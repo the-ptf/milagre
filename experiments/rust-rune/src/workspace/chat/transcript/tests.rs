@@ -201,6 +201,72 @@ fn allow_once_answers_the_approval_and_the_indicator_counts_up() {
     assert!(later.starts_with("2m 0") || later.starts_with("2m 1"), "{later}");
 }
 
+fn seconds(elapsed: &str) -> u64 {
+    elapsed
+        .split(' ')
+        .map(|part| {
+            let value: u64 = part.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0);
+            if part.ends_with('m') { value * 60 } else { value }
+        })
+        .sum()
+}
+
+#[test]
+fn the_run_timer_keeps_counting_when_the_chat_opens_again() {
+    let (mut rt, _) = runtime_with(|_| {});
+    let open = rt.state.model.chat.key.clone();
+    press(&mut rt, "chat/approval/approval-1/once");
+    rt.frame(30.0);
+    rt.frame(0.016);
+    let before = seconds(&element_text(&rt, "chat/run/elapsed").expect("the elapsed time"));
+    let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
+    rt.update(|s, _| s.open_chat(&other));
+    rt.frame(0.016);
+    rt.update(|s, _| s.open_chat(&open));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    let after = seconds(&element_text(&rt, "chat/run/elapsed").expect("the elapsed time"));
+    assert!(after >= before, "the timer went back from {before}s to {after}s");
+}
+
+#[test]
+fn a_fold_header_is_named_by_what_it_shows() {
+    let (mut rt, _) = runtime_with(|_| {});
+    press(&mut rt, "chat/fold/live.f/header");
+    let elements = rt.elements();
+    for key in ["chat/fold/live.f/header", "chat/fold/live.f/step/live-2"] {
+        let at = elements.iter().position(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is not drawn"));
+        let name = elements[at].label.clone().expect("a name");
+        let inside = |mut index: usize| loop {
+            match elements[index].parent {
+                Some(parent) if parent == at => return true,
+                Some(parent) => index = parent,
+                None => return false,
+            }
+        };
+        let shown: Vec<String> = (0..elements.len())
+            .filter(|index| inside(*index))
+            .filter_map(|index| elements[index].text.clone())
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+            .collect();
+        assert!(!shown.is_empty(), "{key} shows no text");
+        for text in shown {
+            assert!(name.contains(&text), "{key} is named {name:?} but shows {text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_commands_output_starts_at_its_first_line() {
+    let mut step = ChatStep::default();
+    step.kind = Some(StepKind::Shell);
+    step.detail = Some("$ npm run build:desktop\n\nbuilt in 41.2s".into());
+    let sections = super::summary::step_sections(&step);
+    assert_eq!(sections.input, "npm run build:desktop");
+    assert_eq!(sections.output, "built in 41.2s");
+}
+
 #[test]
 fn always_allow_and_deny_send_their_answers() {
     for (button, answer) in [("always", SentAnswer::AllowForChat), ("deny", SentAnswer::Deny)] {

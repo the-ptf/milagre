@@ -203,7 +203,7 @@ impl State {
     /// Shows the Chat `key` in the card and leaves a Link, keeping the page it shows beside (a Routine Run's Chat).
     pub fn show_chat(&mut self, key: &str) {
         self.leave_link();
-        let at = self.sidebar.wall.map_or(crate::data::fixture::NOW, |wall| wall());
+        let at = self.sidebar_clock();
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);

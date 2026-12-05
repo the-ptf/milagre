@@ -208,7 +208,8 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
     } else if duration.is_some() {
         line = line.child(el().w(12.0));
     }
-    line = line.children(duration.map(|d| text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End)));
+    line =
+        line.children(duration.clone().map(|d| text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End)));
     let state = if waiting {
         ", Waiting for approval"
     } else if running {
@@ -222,7 +223,8 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
         line = line
             .hover(t.hover)
             .role("button")
-            .label(format!("{}{state}", step.title.replace('`', "")))
+            .label(step_name(step, running && !waiting, waiting, state, duration.as_deref()))
+            .expanded(open)
             .on_press(toggle_step(key.to_owned()));
     }
     let line = match approval {
@@ -246,6 +248,16 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
                 .border_sides([0.0, 0.0, 0.0, 2.0], t.red)
         }))
         .children((open && openable).then(|| details(s, look, key, step, inset)))
+}
+
+/// A step row's accessible name: what it shows, from the title to the time.
+fn step_name(step: &ChatStep, running: bool, waiting: bool, state: &str, duration: Option<&str>) -> String {
+    let note = (!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(ToString::to_string);
+    let mut name = step_display_title(step, running, waiting).replace('`', "");
+    for part in [note, duration.map(str::to_owned)].into_iter().flatten() {
+        name = format!("{name}, {part}");
+    }
+    format!("{name}{state}")
 }
 
 /// `ActivitySources`: up to four 20 px marks, overlapping by 6, a 2 px `page` ring around each.
@@ -292,6 +304,19 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let running_count = fold.steps.iter().filter(|step| step.status == StepStatus::Running).count();
     let duration = activity_duration(&fold.steps, live, now(s));
     let label_style = look.ui(weight(TEXT_12, REGULAR));
+    let name = match current {
+        Some(_) if running_count > 1 && !waiting => format!("Running {running_count} calls"),
+        Some(step) => step_display_title(step, !waiting, waiting).replace('`', ""),
+        None if live => "Working".to_owned(),
+        None => fold.summary.clone(),
+    };
+    let state = [
+        waiting.then(|| "Waiting for approval".to_owned()),
+        (fold.failed > 0).then(|| format!("{} failed", fold.failed)),
+        (live && !waiting).then(|| format!("{} calls", fold.steps.len())),
+        duration.clone(),
+    ];
+    let name = std::iter::once(name).chain(state.into_iter().flatten()).collect::<Vec<_>>().join(", ");
     let label: El = match current {
         Some(_) if running_count > 1 && !waiting => {
             text(format!("Running {running_count} calls")).font(label_style).color(t.ink2).truncate()
@@ -306,7 +331,8 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         .key(format!("{key}/header"))
         .hover(t.hover)
         .role("button")
-        .label(fold.summary.clone())
+        .label(name)
+        .expanded(open)
         .on_press(move |s: &mut State| {
             if !s.chat_column.open_folds.remove(&toggle) {
                 s.chat_column.open_folds.insert(toggle.clone());
