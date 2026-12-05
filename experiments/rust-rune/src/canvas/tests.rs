@@ -343,7 +343,7 @@ fn a_links_push_reads_the_links_again_for_the_sidebar() {
 fn the_canvas_chrome_keeps_off_the_corner_button_and_the_cards() {
     for width in [1100.0, 1240.0, 1440.0] {
         let mut state = State::fixture();
-        state.window = [width, WINDOW_SIZE.1];
+        state.window_resized([width, WINDOW_SIZE.1]);
         scenes::canvas(&mut state);
         let mut rt = Runtime::new(state, crate::workspace::view, (width, WINDOW_SIZE.1), Env::new(true, 2.0));
         rt.frame(0.0);

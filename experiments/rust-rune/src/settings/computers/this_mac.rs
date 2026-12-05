@@ -21,7 +21,7 @@ use crate::ui::overlay::Layer;
 
 /// The map's viewport width: the page's, inside the group's border.
 pub fn map_width(s: &State) -> f32 {
-    let dialog = (s.window[0] - 2.0 * DIALOG_MARGIN).min(DIALOG_WIDTH);
+    let dialog = (s.window()[0] - 2.0 * DIALOG_MARGIN).min(DIALOG_WIDTH);
     ((dialog - NAV_WIDTH).min(PAGE_WIDTH) - 64.0 - 2.0).max(240.0)
 }
 

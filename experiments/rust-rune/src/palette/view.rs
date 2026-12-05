@@ -316,7 +316,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         return;
     }
     let t = look.t;
-    let [w, h] = s.window;
+    let [w, h] = s.window();
     let width = MAX_WIDTH.min(w - 32.0);
     let messages = s.palette.mode == Mode::Messages;
     let room = MAX_HEIGHT.min(h * 0.8) - 49.0 - 33.0 - if messages { 45.0 } else { 0.0 };

@@ -53,6 +53,34 @@ pub fn pixels(name: &str) -> Pixels {
     })
 }
 
+/// Drops the images the open Chat doesn't show, its running turn and lightbox included; another Chat's are drawn
+/// again when it opens.
+pub fn sweep(s: &State) {
+    use super::build::{Card, attachments};
+    use crate::workspace::model::TranscriptItem;
+    let live = super::live::live_turn(s).map(|turn| turn.items).unwrap_or_default();
+    let cards = s.model.chat.items.iter().chain(&live).filter_map(|item| match item {
+        TranscriptItem::Card(card) => Some(card.as_ref().clone()),
+        _ => None,
+    });
+    let mut shown: std::collections::BTreeSet<String> = s.chat_column.preview.iter().cloned().collect();
+    for card in cards.chain(s.model.chat.thread.messages.iter().map(attachments)) {
+        match card {
+            Card::Attachments { images, .. } | Card::Viewed(images) => shown.extend(images),
+            Card::Generated(name) => {
+                shown.insert(name);
+            }
+            _ => {}
+        }
+    }
+    PIXELS.with(|cache| cache.borrow_mut().retain(|name, _| shown.contains(name)));
+}
+
+/// The names of the images drawn and still kept.
+pub fn kept() -> Vec<String> {
+    PIXELS.with(|cache| cache.borrow().keys().cloned().collect())
+}
+
 fn open(name: String) -> impl Fn(&mut State) + 'static {
     move |s: &mut State| {
         s.chat_column.zoom.reset();

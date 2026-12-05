@@ -88,7 +88,7 @@ pub fn model_chip(s: &State, look: Look) -> El {
         .radius(RADIUS_CONTROL)
         .hover_group_pointer()
         .no_window_drag()
-        .on_layout(|s: &mut State, rect| s.composer.anchors.model_chip = rect)
+        .on_layout_tx(super::Anchors::keep(|a| &mut a.model_chip))
         .child(catalog::logo(c.provider, 14.0, t.ink2))
         .child(ink(text(model.name).font(font).color(t.ink2).truncate().max_w(NAME_MAX)))
         .children(effort)

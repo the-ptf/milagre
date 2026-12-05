@@ -84,13 +84,7 @@ fn node_drag(s: &mut State, id: &str, drag: &Drag, card: bool) {
 }
 
 fn hover_node(id: String) -> impl Fn(&mut State, bool, &mut Tx) + 'static {
-    move |s: &mut State, on: bool, _: &mut Tx| {
-        if on {
-            s.canvas.hovered = Some(id.clone());
-        } else if s.canvas.hovered.as_deref() == Some(id.as_str()) {
-            s.canvas.hovered = None;
-        }
-    }
+    move |s: &mut State, on: bool, tx: &mut Tx| crate::ui::hover::track(&mut s.canvas.hovered, &id, on, tx)
 }
 
 /// `SectionNode`: the Project's tint, its header (the drag handle) with the tile, the name, the counts and New Chat.
@@ -243,13 +237,7 @@ fn chat_row(s: &State, look: Look, card: &Card, row_data: &CardRow, single: bool
         .w_full()
         .justify_between()
         .no_window_drag()
-        .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| {
-            if on {
-                s.canvas.row_hover = Some(row_key.clone());
-            } else if s.canvas.row_hover.as_deref() == Some(row_key.as_str()) {
-                s.canvas.row_hover = None;
-            }
-        })
+        .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| crate::ui::hover::track(&mut s.canvas.row_hover, &row_key, on, tx))
         .on_press(move |s: &mut State| s.canvas_open_chat(&scope, id))
         .child(line1)
         .child(line2)

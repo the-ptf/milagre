@@ -2,9 +2,9 @@
 //! prompts, diffs, keybindings, designs) and `data` the domain types, the [`data::DataSource`] trait and its
 //! fixture. Neither depends on a UI framework.
 //!
-//! The UI: `app` (the window's state and spec), `theme` (DESIGN.md's tokens and the rune-kit bridge), `icons`
-//! (every SVG under `assets/`), `ui` (Milagre's primitives), `workspace` (the shell and its regions) and
-//! `snapshot` (the headless scenes). CONVENTIONS.md says where new code goes.
+//! The UI: `app` (the window's state and spec), `memory` (the caches it gives back at rest), `theme` (DESIGN.md's
+//! tokens and the rune-kit bridge), `icons` (every SVG under `assets/`), `ui` (Milagre's primitives), `workspace`
+//! (the shell and its regions) and `snapshot` (the headless scenes). CONVENTIONS.md says where new code goes.
 
 pub mod angelo;
 pub mod app;
@@ -18,6 +18,7 @@ pub mod link;
 pub mod live;
 pub mod logic;
 pub mod markdown;
+pub mod memory;
 pub mod notices;
 pub mod onboarding;
 pub mod palette;

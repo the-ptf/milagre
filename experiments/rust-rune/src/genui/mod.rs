@@ -49,6 +49,11 @@ pub fn parse_cached(code: &str) -> Rc<Block> {
     block
 }
 
+/// Forgets every parse, for a window at rest: a block drawn again parses again.
+pub fn forget_parses() {
+    PARSED.with(|cache| *cache.borrow_mut() = HashMap::new());
+}
+
 /// Whether an `openui` fence draws as components (`false`: it shows as code).
 pub fn draws(code: &str, streaming: bool) -> bool {
     if text_over_limit(code) {

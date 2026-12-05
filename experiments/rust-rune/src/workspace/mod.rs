@@ -34,7 +34,7 @@ mod tests;
 
 pub use model::ShellModel;
 
-use rune::{Cx, El, col, el, row};
+use rune::{Cx, El, Tx, col, el, row};
 
 use crate::app::State;
 use crate::platform::commands::Command;
@@ -73,12 +73,12 @@ pub fn main_left(s: &State) -> f32 {
 
 /// The width the Chat and the panel cards share.
 pub fn dock_room(s: &State) -> f32 {
-    (s.window[0] - main_left(s) - GUTTER).max(0.0)
+    (s.window()[0] - main_left(s) - GUTTER).max(0.0)
 }
 
 /// The room `panelsToClose` measures before it opens a panel: the window right of where the Chat starts.
 pub fn close_room(s: &State) -> f32 {
-    (s.window[0] - main_left(s)).max(0.0)
+    (s.window()[0] - main_left(s)).max(0.0)
 }
 
 /// Whether Routines takes the Chat's place: the whole width, with no panel cards, Details or Terminals, as main's
@@ -110,7 +110,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
     let room = dock_room(s);
     if s.pull_requests.open || s.angelo.open {
         let page = if s.angelo.open { crate::angelo::view::view(s, look) } else { crate::pull_requests::view::view(s, look, layer) };
-        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(page);
+        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);
     let terminal = s.terminal_open && !page;
@@ -130,13 +130,13 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         }))
         .children(terminal.then(|| panel::terminal::drawer(s, look, layer)));
     if page {
-        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat);
+        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(chat);
     }
     row()
         .key("main")
         .absolute(left, CHROME_HEIGHT)
         .w(room)
-        .h((s.window[1] - CHROME_HEIGHT).max(0.0))
+        .h((s.window()[1] - CHROME_HEIGHT).max(0.0))
         .child(chat)
         .child(row().key("main/dock").h_full().pb(GUTTER).children(dock::cards::cards_with(
             look,
@@ -159,6 +159,8 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
 
 /// The whole window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let (width, height) = cx.window_size();
+    s.drawn_window.set([width, height]);
     if let Some(g) = &s.gallery {
         return crate::ui::gallery::view(s, g, cx);
     }
@@ -174,12 +176,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .on_key_up(chat::composer::dictation::shortcut::key_up)
         .fill(look.t.page)
-        .on_layout(|s: &mut State, rect: [f32; 4]| {
-            if [rect[2], rect[3]] != s.window {
-                s.window_resized([rect[2], rect[3]]);
+        .on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            if !s.window_resized([rect[2], rect[3]]) {
+                tx.live_only();
             }
         })
-        .child(backdrop::view(look, s.window))
+        .child(backdrop::view(look, s.window()))
         .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
         .children(sidebar_card::view(s, look))
         .children((!s.canvas.open && !page_shown(s)).then(|| details::view(s, look)).flatten())

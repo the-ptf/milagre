@@ -38,6 +38,17 @@ pub struct DragState {
     pub top: f32,
 }
 
+/// Runs a drag's hover `step`, building nothing when the row and zone it is over stay the same: the pointer's y is
+/// for a drop's popover, which no view reads while the drag moves.
+pub fn unless_moved(s: &mut State, tx: &mut rune::Tx, step: impl FnOnce(&mut State)) {
+    let over = |s: &State| s.sidebar.drag.as_ref().map(|drag| drag.target.clone());
+    let before = over(s);
+    step(s);
+    if over(s) == before {
+        tx.live_only();
+    }
+}
+
 /// The zone at `fraction` (0 top, 1 bottom) of a row: thirds when the row can be linked, halves otherwise.
 pub fn zone_at(fraction: f32, linkable: bool) -> DropZone {
     if linkable {

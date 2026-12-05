@@ -165,7 +165,7 @@ fn footer(look: Look) -> El {
 /// Step 2.
 pub fn view(s: &State, look: Look) -> El {
     col()
-        .w((s.window[0] - 64.0).min(600.0))
+        .w((s.window()[0] - 64.0).min(600.0))
         .gap(28.0)
         .child(sky::header(look, Step::Project, "Open a Project", "Any folder works. Folders with Git give each Chat its own Worktree."))
         .child(tiles(s, look))

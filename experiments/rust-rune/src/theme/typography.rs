@@ -12,6 +12,8 @@ pub const SYSTEM_UI: &str = "System Font";
 pub const SYSTEM_MONO: &str = "ui-monospace";
 /// `font-feature-settings: "cv11", "ss01"` on the desktop's `body`.
 pub const UI_FEATURES: &str = "'cv11' 1, 'ss01' 1";
+/// `tabular-nums` with the UI font's own features.
+pub const UI_TABULAR: &str = "'cv11' 1, 'ss01' 1, 'tnum' 1";
 
 pub const REGULAR: f32 = 400.0;
 pub const MEDIUM: f32 = 500.0;

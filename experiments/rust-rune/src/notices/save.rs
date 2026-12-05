@@ -172,12 +172,12 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
     if items.is_empty() && !away {
         return;
     }
-    let width = (s.window[0] - 32.0).min(672.0);
+    let width = (s.window()[0] - 32.0).min(672.0);
     let list = col()
         .key("save-failures")
         .w(width)
         .gap(8.0)
         .children(away.then(|| reconnecting(look)))
         .children(items.iter().map(|item| card(s, look, item)));
-    layer.push(col().absolute(0.0, 48.0).w(s.window[0]).items_center().child(list));
+    layer.push(col().absolute(0.0, 48.0).w(s.window()[0]).items_center().child(list));
 }

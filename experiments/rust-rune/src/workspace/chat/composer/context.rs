@@ -37,8 +37,6 @@ const BAR_BOX: f32 = 48.0;
 const TRACK: (f32, f32) = (28.0, 6.0);
 const MARK: f32 = 16.0;
 const HEIGHT: f32 = 28.0;
-/// `tabular-nums` with the UI font's own features.
-const TABULAR: &str = "'cv11' 1, 'ss01' 1, 'tnum' 1";
 
 /// `CONTEXT_GRADIENT`: `#78b1b1` 0%, `#e0c271` 55%, `#f1933e` 78%, `#cf4e3e` 100%.
 fn gradient() -> [(f32, Color); 4] {
@@ -198,7 +196,7 @@ fn meter(s: &State, look: Look, capsule: &Capsule, layer: &mut Layer) -> El {
         .radius(RADIUS_CONTROL)
         .no_window_drag()
         .hover_delays(OPEN_DELAY, CLOSE_DELAY)
-        .on_hover_change(|s: &mut State, on: bool, _: &mut Tx| s.composer.context_card = on)
+        .on_hover_change(|s: &mut State, on: bool, tx: &mut Tx| crate::ui::hover::set(&mut s.composer.context_card, on, tx))
         .on_press(|s: &mut State| s.composer.context_card = !s.composer.context_card)
         .child(
             el().w(METER.0)
@@ -208,7 +206,11 @@ fn meter(s: &State, look: Look, capsule: &Capsule, layer: &mut Layer) -> El {
                 .clip_rounded(METER.1 / 2.0)
                 .child(el().w(METER.0 * capsule.percent.clamp(0, 100) as f32 / 100.0).h(METER.1).fill(ink)),
         )
-        .child(text(format!("{}%", capsule.percent)).font(look.ui(weight(TEXT_12, REGULAR)).features(TABULAR)).color(ink));
+        .child(
+            text(format!("{}%", capsule.percent))
+                .font(look.ui(weight(TEXT_12, REGULAR)).features(crate::theme::typography::UI_TABULAR))
+                .color(ink),
+        );
     let trigger = if c.context_card { trigger.fill(t.hover2) } else { trigger.hover(t.hover2) };
     let mut kit = overlay_kit(look);
     kit.radius.lg = RADIUS_WINDOW;

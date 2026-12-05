@@ -62,7 +62,7 @@ pub fn expanded_card(s: &State, look: Look) -> Option<El> {
             break;
         }
     }
-    let height = (s.window[1] - crate::workspace::CHROME_HEIGHT - GUTTER).max(0.0);
+    let height = (s.window()[1] - crate::workspace::CHROME_HEIGHT - GUTTER).max(0.0);
     let card = cards::card_with(look, PanelKind::Browser, right, content(s, look, true), |s: &mut State| &mut s.dock);
     Some(el().key("browser/expanded").absolute(0.0, 0.0).w(right).h(height).child(card))
 }

@@ -62,6 +62,8 @@ pub struct ColumnState {
     pub pending: Vec<Pending>,
     /// Actions sent, oldest first, for a source that answers later and for tests.
     pub sent_actions: Vec<ChatAction>,
+    /// The running turn's clocks the view drew.
+    pub ticks: super::tick::Ticks,
     pub pills: crate::workspace::chat::pills::PillsState,
     pub find: crate::workspace::chat::find::FindState,
 }
@@ -183,6 +185,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         settle(s, result, then);
         changed = true;
     }
+    let visible = shown(s);
     let column = &mut s.chat_column;
     if column.zoom.poll(clock, tx) {
         changed = true;
@@ -191,12 +194,26 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         column.waited.extend(run.approvals.iter().filter_map(|request| request.step_id.as_ref().map(|id| id.to_string())));
         let second = column.clock.floor();
         column.clock = clock;
-        if clock.floor() > second {
-            changed = true;
+        if visible && !column.ticks.is_empty() {
+            if clock.floor() > second && column.ticks.advance(s.model.chat.thread.at + column.elapsed_ms()) {
+                changed = true;
+            }
+            tx.wake_at(clock.floor() + 1.0);
         }
-        tx.wake_at(clock.floor() + 1.0);
     } else {
         column.clock = clock;
+        column.ticks.clear();
     }
     changed
+}
+
+/// Whether the open Chat's transcript is on screen: no Settings, page, canvas or new-Chat tray in its place.
+pub fn shown(s: &State) -> bool {
+    !s.settings.open
+        && !crate::workspace::page_shown(s)
+        && !s.canvas.open
+        && !s.designs_page_open()
+        && s.composer.new_chat.is_none()
+        && s.gallery.is_none()
+        && !s.onboarding.active
 }

@@ -1,7 +1,7 @@
 # Rune fit check (R0)
 
 What Milagre's desktop needs from a UI toolkit, and what Rune (`github.com/anomalyco/rune`, pinned at
-`c56b9816d8d158be506981168018cf5421a5a4db` in `Cargo.toml`) gives for each. The GPUI answers are in
+`4f71f794681774c7887a323f9800516368c8e451` in `Cargo.toml`) gives for each. The GPUI answers are in
 `../rust-gpui/COMPONENT-FIT.md`; the surfaces are the ones `../rust-gpui/PORT-MAP.md` section 2 lists.
 
 Verdicts:

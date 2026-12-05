@@ -58,7 +58,7 @@ fn title(s: &State, look: Look, corner_width: f32) -> El {
     let chat = &s.model.chat;
     let shown = s.composer.new_chat.is_none();
     let left = title_left(s);
-    let width = (chat_right(s) - TITLE_INSET - left).min(s.window[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);
+    let width = (chat_right(s) - TITLE_INSET - left).min(s.window()[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);
     row()
         .key("bar/title")
         .absolute(left, CHROME_TOP)
@@ -225,7 +225,7 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
 fn corner(s: &State, look: Look) -> (El, f32) {
     let buttons = corner_buttons(s, look);
     let width = buttons.len() as f32 * CORNER_PITCH - BAR_GAP;
-    let left = s.window[0] - GUTTER - width;
+    let left = s.window()[0] - GUTTER - width;
     (row().key("corner").absolute(left, CHROME_TOP).gap(BAR_GAP).items_center().children(buttons), width)
 }
 
@@ -234,7 +234,7 @@ pub fn view(s: &State, look: Look) -> El {
     let (corner, corner_width) = corner(s, look);
     el().key("top-row")
         .absolute(0.0, 0.0)
-        .w(s.window[0])
+        .w(s.window()[0])
         .h(CHROME_HEIGHT)
         .window_drag()
         .child(bar(s, look))
