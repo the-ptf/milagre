@@ -13,6 +13,7 @@ import {
   replyParts,
   titleSpans,
   unspokenThought,
+  liveThoughtLine,
 } from "./reply-parts.ts";
 
 const step = (id: string, offset?: number): ChatStep => ({
@@ -99,6 +100,7 @@ test("a reply's last text is its answer; everything before it is activity, in or
     heartbeats: [],
     desktop: [],
     answer: "\n\nDone.",
+    kept: "",
     answerAt: 5,
   });
 });
@@ -113,6 +115,7 @@ test("a reply without steps is all answer; steps alone are all activity", () => 
     heartbeats: [],
     desktop: [],
     answer: "Hello",
+    kept: "",
     answerAt: 0,
   });
   assert.deepEqual(replyActivity("", [step("a", 0)]), {
@@ -124,6 +127,7 @@ test("a reply without steps is all answer; steps alone are all activity", () => 
     heartbeats: [],
     desktop: [],
     answer: "",
+    kept: "",
     answerAt: 1,
   });
 });
@@ -139,6 +143,7 @@ test("text before steps that end the reply is still its answer", () => {
     desktop: [],
     answer: "Running it now.",
     // The step came after the text: it reads after the answer.
+    kept: "",
     answerAt: 0,
   });
 });
@@ -260,6 +265,7 @@ test("the worktree setup is pulled out of the activity and left out of its summa
     heartbeats: [],
     desktop: [],
     answer: "Done.",
+    kept: "",
     answerAt: 2,
   });
   assert.deepEqual(activitySummary(steps), { text: "Thought for 4s · ran 1 command", failed: 0 });
@@ -273,6 +279,7 @@ test("the worktree setup is pulled out of the activity and left out of its summa
     heartbeats: [],
     desktop: [],
     answer: "",
+    kept: "",
     answerAt: 0,
   });
 });
@@ -355,4 +362,77 @@ test("computer use steps leave the activity for their own card", () => {
   assert.equal(desktopStepLabel(act), "Typing the greeting");
   assert.equal(desktopStepLabel(desktopStep("d3", "desktop_act", { action: "type", text: "Hi" })), 'Typed "Hi"');
   assert.deepEqual(desktopStepApps([launch, act]), ["TextEdit"]);
+});
+
+const said = (text: string, offset: number): ChatStep => ({ ...thought(`t${offset}`, offset), detail: text });
+const used = (id: string, name: string, offset: number): ChatStep => ({
+  id,
+  kind: "other",
+  title: `Used \`${name}\``,
+  status: "done",
+  offset,
+  source: { name, server: "milagre" },
+});
+
+const ANSWER =
+  "Rune only adds a window and relies on the Milagre daemon already running on this computer to reach your other machines, so older paired computers work the same as in the Electron app. Some per-feature calls are still refused by an older daemon.";
+
+test("a finished reply keeps a long answer that a short sign-off followed, past thinking and housekeeping", () => {
+  const body = `${ANSWER}\n\nDone.`;
+  const steps = [step("a", 0), thought("t", ANSWER.length), used("p", "phase_set", ANSWER.length)];
+  const reply = replyActivity(body, steps, { settled: true });
+  assert.equal(reply.kept, ANSWER);
+  assert.equal(reply.answer, "\n\nDone.");
+  assert.deepEqual(
+    reply.activity.map((entry) => (entry.type === "step" ? entry.step.id : entry.text)),
+    ["a", "t", "p"],
+  );
+  assert.equal(reply.answerAt, 3);
+  assert.equal(replyActivity(body, steps).kept, "", "a reply still streaming keeps nothing yet");
+});
+
+test("the sign-off rule leaves work, narration, rich sign-offs and similar lengths folded", () => {
+  const settled = (body: string, steps: ChatStep[]) => replyActivity(body, steps, { settled: true }).kept;
+  assert.equal(settled(`${ANSWER}\n\nDone.`, [step("a", ANSWER.length)]), "", "real work came between them");
+  const narration =
+    "I'll check the daemon handshake next and then compare the protocol versions on both sides, so the answer covers older computers too, then I'll get back to the sidebar tabs merge and its tests.";
+  assert.ok(narration.length >= 180);
+  assert.equal(settled(`${narration}\n\nDone.`, [thought("t", narration.length)]), "");
+  assert.equal(settled(`${ANSWER}\n\n## Summary\n- one\n- two`, [thought("t", ANSWER.length)]), "", "the last text is an answer of its own");
+  const long = `${"Merged and deployed. ".repeat(8)}`;
+  assert.equal(settled(`${ANSWER}\n\n${long}`, [thought("t", ANSWER.length)]), "", "the sign-off is not much shorter");
+  assert.equal(
+    settled(
+      `${ANSWER}\n\nDone.`,
+      [1, 2, 3, 4, 5].map((n) => used(`p${n}`, "task_update", ANSWER.length)),
+    ),
+    "",
+    "more than four housekeeping calls",
+  );
+  const card = (id: string, offset: number): ChatStep => ({
+    ...step(id, offset),
+    kind: "artifact",
+    status: "done",
+    artifact: { id: "page", version: 1 } as ChatStep["artifact"],
+  });
+  assert.equal(settled(`${ANSWER}\n\nDone.`, [card("c", ANSWER.length), thought("t", ANSWER.length)]), "", "a card is work, though it renders apart");
+  assert.equal(settled(`${ANSWER}\n\nDone.`, [thought("t", ANSWER.length), card("c", ANSWER.length + 7)]), ANSWER, "a card after the sign-off does not count");
+  const lead = "Opening the page.\n\n";
+  const merged = replyActivity(`${lead}${ANSWER}\n\nDone.`, [card("c", lead.length), used("p", "phase_set", lead.length + ANSWER.length)], { settled: true });
+  assert.equal(merged.kept.trim(), ANSWER.trim(), "a card before the answer leaves it kept");
+  assert.deepEqual(
+    merged.activity.filter((entry) => entry.type === "text").map((entry) => (entry as { text: string }).text.trim()),
+    ["Opening the page."],
+  );
+});
+
+test("the live row shows the latest thought's first sentence, after its last heading", () => {
+  assert.equal(liveThoughtLine([step("a", 0)]), "");
+  assert.equal(liveThoughtLine([said("Checking the **daemon**. Then the relay.", 0), step("a", 0)]), "Checking the daemon.");
+  assert.equal(liveThoughtLine([said("Old idea.", 0), said(`${ANSWER}`, 1)]), ANSWER.slice(0, ANSWER.indexOf(".") + 1));
+  assert.equal(liveThoughtLine([said("**Comparing versions**\n\nThe daemon speaks `v3`. More later.", 0)]), "The daemon speaks v3.");
+  assert.equal(liveThoughtLine([said("**Comparing versions**", 0)]), "", "the title already shows a bare heading");
+  assert.equal(liveThoughtLine([said("**Comparing versions**", 0), step("a", 0), step("b", 0)]), "Comparing versions", "calls after it take the title");
+  assert.equal(liveThoughtLine([said("**Old heading**\n\nEarlier sentence.\n\n**New heading**", 0), step("a", 0)]), "New heading");
+  assert.equal(liveThoughtLine([said("- see [the docs](https://x.y) for it", 0)]), "see the docs for it");
 });

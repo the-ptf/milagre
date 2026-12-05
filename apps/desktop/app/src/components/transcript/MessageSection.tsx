@@ -77,7 +77,7 @@ import { ActivityBlock } from "../agents/ActivityBlock";
 import { GeneratedImage } from "../agents/GeneratedImage";
 import { ViewedImages } from "../agents/ViewedImages";
 import { Markdown, StreamingMarkdown } from "../markdown/Markdown";
-import { loaderActivity, replyActivity, unspokenThought, type ActivityEntry } from "@milagre/shared/reply-parts";
+import { loaderActivity, replyActivity, shownAnswer, unspokenThought, type ActivityEntry } from "@milagre/shared/reply-parts";
 import { useSettings } from "../../lib/settings";
 import { extractOutdatedProvider } from "../../lib/cli-status";
 import { splitFences } from "../../lib/message-fences";
@@ -223,11 +223,12 @@ function ReplyContent({
   onFork?: () => void;
   onSettle?: (snoozeUntil?: number) => void;
 }) {
-  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, answerAt } = replyActivity(body, steps);
+  const { toolCallDisplay } = useSettings();
+  const settled = !streaming && toolCallDisplay !== "full";
+  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, kept, answerAt } = replyActivity(body, steps, { settled });
   const thought = !streaming || asking ? unspokenThought(body, steps) : "";
   const before = answer.trim() ? activity.slice(0, answerAt) : activity;
   const after = answer.trim() ? activity.slice(answerAt) : [];
-  const { toolCallDisplay } = useSettings();
   const loaderHolds = streaming && !asking && toolCallDisplay !== "full" && loaderActivity(body, steps, waitingStepIds).length > 0;
   return (
     <>
@@ -253,11 +254,11 @@ function ReplyContent({
       ))}
       {answer.trim() && (
         <div data-slot="message-content" data-quotable>
-          {streaming && after.length === 0 ? <StreamingMarkdown text={answer} /> : <Markdown text={answer} />}
+          {streaming && after.length === 0 ? <StreamingMarkdown text={answer} /> : <Markdown text={shownAnswer({ kept, answer })} />}
         </div>
       )}
       {after.length > 0 && !loaderHolds && <ActivityBlock entries={after} streaming={streaming} waitingStepIds={waitingStepIds} credits={credits} />}
-      {copyable && <ReplyActions text={answer} streaming={streaming} visible={actionsVisible} onFork={onFork} onSettle={onSettle} />}
+      {copyable && <ReplyActions text={shownAnswer({ kept, answer })} streaming={streaming} visible={actionsVisible} onFork={onFork} onSettle={onSettle} />}
       {thought && (
         <div data-slot="message-thought" data-quotable className="text-ink-2">
           <Markdown text={thought} />
