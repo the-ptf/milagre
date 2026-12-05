@@ -201,6 +201,11 @@ fn tabs(s: &State, look: Look, key: &str, request: &QuestionRequest, ix: usize) 
     }))
 }
 
+/// The banner's `-mx-1 -mt-1`: it reaches past the composer's padding.
+const BLEED: f32 = 4.0;
+/// The banner's `border-b`, which Rune draws inside the box: its `pb-2` grows by it.
+const RULE: f32 = 1.0;
+
 fn banner(s: &State, look: Look, key: &str, request: &QuestionRequest, waiting: usize) -> El {
     let t = look.t;
     let ix = active(s, request);
@@ -247,9 +252,11 @@ fn banner(s: &State, look: Look, key: &str, request: &QuestionRequest, waiting: 
     };
     col()
         .key(format!("{key}/banner"))
-        .w_full()
-        .pb(8.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
+        .self_stretch()
+        .mx(-BLEED)
+        .mt(-BLEED)
+        .pb(8.0 + RULE)
+        .border_sides([0.0, 0.0, RULE, 0.0], t.line)
         .role("group")
         .label(format!("Agent question.{more}"))
         .on_key(number_key)

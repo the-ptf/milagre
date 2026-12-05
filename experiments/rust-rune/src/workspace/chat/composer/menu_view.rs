@@ -141,10 +141,7 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
     let (token, rows) = c.open_menu()?;
     let t = look.t;
     let card = s.composer_anchors.card[2];
-    let width = match tray {
-        Tray::Docked => card,
-        Tray::Centered => card + 2.0 * super::new_chat::TRAY_PAD,
-    } - 2.0 * TRAY_INSET;
+    let width = card - 2.0 * TRAY_INSET;
     let (cap, share) = if tray == Tray::Docked { DOCKED_MAX } else { CENTERED_MAX };
     let mentions = token.kind == MenuKind::At;
     let selected = c.menu.selected(Some(&c.menu_scope(&token)), &rows);

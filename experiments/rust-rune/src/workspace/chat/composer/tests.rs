@@ -181,6 +181,16 @@ fn a_provider_that_cannot_steer_queues_while_running() {
     assert_eq!(sent(&recorder), [("next".to_owned(), Delivery::Queue)]);
     assert_eq!(rt.state.composer.queued.len(), 1);
     assert!(rt.find("composer/queued").is_some());
+    rt.frame(5.0);
+    let (ledge, card) = (rt.presented("composer/ledge").expect("the ledge").0, rt.presented("composer").expect("the composer").0);
+    assert_eq!(ledge[1] + ledge[3] - card[1], super::ledge::OVERLAP, "the composer rides up over the ledge's foot");
+    assert_eq!((ledge[0] - card[0], card[0] + card[2] - ledge[0] - ledge[2]), (16.0, 16.0), "the ledge sits 16 in from each side");
+    rt.update(|s, _| s.composer.queued[0].compaction = true);
+    rt.frame(6.0);
+    assert!(rt.find("composer/ledge").is_none(), "a queued /compact stays off the ledge");
+    rt.update(|s, _| s.composer.queue_held = true);
+    rt.frame(7.0);
+    assert!(rt.find("composer/queued/0").is_some(), "a held queue shows it");
     click(&mut rt, "composer/queued/0/remove");
     assert!(rt.state.composer.queued.is_empty());
     assert!(recorder.actions().iter().any(|action| matches!(action, Action::RemoveQueued { id, .. } if id.starts_with("local-"))));
@@ -551,6 +561,20 @@ fn new_chat_opens_the_tray_and_starts_the_chat() {
     assert!(rt.find("new-chat/heading").is_some());
     assert!(rt.find("chat/scroll").is_none(), "the tray replaces the transcript");
     assert!(rt.find("new-chat/isolation-chip").is_some());
+    let at = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+    let (chips, ledge, card) = (at("new-chat/chips"), at("new-chat/ledge"), at("composer"));
+    assert!(chips[1] + chips[3] <= card[1], "the pickers sit above the composer");
+    assert_eq!(ledge[1] + ledge[3] - card[1], super::ledge::OVERLAP, "on the ledge the composer climbs over");
+    let words = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.rect[1] >= at(key)[1] && e.rect[1] < at(key)[1] + at(key)[3])
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+    };
+    assert!(words("new-chat/branch-chip").iter().any(|w| w == "main"), "the branch chip names the checkout's branch");
+    let corner: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("corner/")).collect();
+    assert!(corner.iter().all(|k| !k.contains("details") && !k.contains("terminal")), "only Canvas in the corner: {corner:?}");
     assert_eq!(rt.state.composer.send_state().label(), "Send");
     focus(&mut rt, INPUT);
     type_text(&mut rt, "Build the thing");
@@ -570,7 +594,7 @@ fn new_chat_clears_the_title_the_selected_row_and_the_changes_panel() {
     let open = (*rt.state.open).clone().expect("an open Chat");
     let title = rt.state.model.info.title.clone();
     let named = |rt: &Runtime<State>| {
-        let bar = rt.presented("bar/title").expect("the title").0;
+        let Some((bar, _)) = rt.presented("bar/title") else { return false };
         rt.elements().into_iter().any(|e| e.text.as_deref() == Some(title.as_str()) && e.rect[1] >= bar[1] && e.rect[1] < bar[1] + bar[3])
     };
     assert!(named(&rt));

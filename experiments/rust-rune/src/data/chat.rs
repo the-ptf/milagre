@@ -182,6 +182,8 @@ pub struct QueuedMessage {
     pub provider: Provider,
     pub queued_at: Millis,
     pub client_message_id: Option<Arc<str>>,
+    /// A queued `/compact` (`context.kind` is `compaction`), which the queue shows only while it is held.
+    pub compaction: bool,
 }
 
 /// `AgentSession.suggestion`: Claude's predicted follow-up.

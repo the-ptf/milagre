@@ -128,8 +128,25 @@ pub fn select<S: 'static>(
         .no_window_drag()
         .child(text(value).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).grow(1.0).truncate())
         .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S14, t.ink3));
+    select_with(look, spot, trigger, choices, selected, MENU_MIN_WIDTH, access, on_select, layer)
+}
+
+/// A select over a trigger of the caller's own: the menu of choices, at least `min_width` wide, with the chosen one
+/// ticked.
+#[allow(clippy::too_many_arguments)]
+pub fn select_with<S: 'static>(
+    look: Look,
+    spot: Spot,
+    trigger: El,
+    choices: &[Choice],
+    selected: usize,
+    min_width: f32,
+    access: Access<S>,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    layer: &mut Layer,
+) -> El {
     let on_select: Pick<S> = Rc::new(on_select);
-    let rows = |m: Menu| choice_rows(m, spot.key, choices, selected, access, &on_select);
+    let rows = |m: Menu| choice_rows(m, spot.key, choices, selected, access, &on_select).min_width(min_width);
     menu(look, spot, trigger, rows, access, layer)
 }
 
@@ -160,7 +177,5 @@ pub fn select_text<S: 'static>(
         .no_window_drag()
         .child(value)
         .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S14, t.ink3));
-    let on_select: Pick<S> = Rc::new(on_select);
-    let rows = |m: Menu| choice_rows(m, spot.key, choices, selected, access, &on_select).min_width(240.0);
-    menu(look, spot, trigger, rows, access, layer)
+    select_with(look, spot, trigger, choices, selected, 240.0, access, on_select, layer)
 }

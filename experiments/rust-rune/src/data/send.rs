@@ -90,6 +90,8 @@ pub struct NewChatRequest {
     pub message: OutgoingMessage,
     /// Starts it from a GitHub issue, always in a new Worktree.
     pub github_issue: Option<GithubIssueStart>,
+    /// The checkout a This-checkout Chat works in; the Project's own folder's when none.
+    pub checkout: Option<super::WorktreeId>,
 }
 
 /// A write a source was asked for.

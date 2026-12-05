@@ -96,7 +96,7 @@ fn page_title(s: &State, look: Look, corner_width: f32) -> Option<El> {
                 .items_center()
                 .child(text(words).font(look.ui(TEXT_13)).color(look.t.ink).truncate()),
         ),
-        None => s.open.is_some().then(|| title(s, look, corner_width)),
+        None => (s.open.is_some() && s.composer.new_chat.is_none()).then(|| title(s, look, corner_width)),
     }
 }
 
@@ -199,7 +199,7 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
         buttons.push(canvas_button(s, look));
         return buttons;
     }
-    if s.open.is_some() {
+    if s.open.is_some() && s.composer.new_chat.is_none() {
         let details = s.layout.details_open;
         buttons.push(
             toggle("corner/details", &icons::ALIGN_BOX_MIDDLE_RIGHT, "Toggle details panel", "Details", details, None)

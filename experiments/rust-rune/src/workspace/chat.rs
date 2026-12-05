@@ -17,7 +17,7 @@ use crate::ui::overlay::Layer;
 /// The space under the last message and around the composer.
 pub const COMPOSER_GAP: f32 = 16.0;
 /// The composer's height at rest, until layout has measured it.
-const COMPOSER_HEIGHT: f32 = 126.0;
+const COMPOSER_HEIGHT: f32 = 128.0;
 pub const BUBBLE_RADIUS: f32 = 18.0;
 pub const SEND_BUTTON: f32 = 28.0;
 /// The space between a pill's panel and the pill row.

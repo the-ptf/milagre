@@ -296,6 +296,8 @@ pub fn chat(value: &Value, path: &str) -> Result<Chat> {
                 provider,
                 queued_at: q.i64("queuedAt")?,
                 client_message_id: q.opt_str("clientMessageId")?,
+                compaction: q.child("context")?.map(|context| context.opt_str("kind")).transpose()?.flatten().as_deref()
+                    == Some("compaction"),
             }))
         })?
         .into_iter()

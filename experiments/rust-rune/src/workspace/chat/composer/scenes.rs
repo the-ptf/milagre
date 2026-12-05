@@ -82,6 +82,7 @@ pub fn running_queue(s: &mut State) {
             provider: Provider::Claude,
             queued_at: 0,
             client_message_id: None,
+            compaction: false,
         })
         .collect();
     c.edit.clear();

@@ -257,14 +257,15 @@ fn the_new_chat_tray_moves_down_for_the_menu_above_it() {
     let (mut rt, _) = runtime(|s| s.composer_open_new_chat());
     rt.update(|_, tx| tx.focus(INPUT, true));
     rt.frame(1.0);
-    let rest = rect(&rt, "new-chat/tray");
+    let rest = rect(&rt, "new-chat/ledge");
     type_text(&mut rt, "@");
-    let tray = rect(&rt, "new-chat/tray");
+    let ledge = rect(&rt, "new-chat/ledge");
+    let card = rect(&rt, "composer");
     let menu = rect(&rt, "composer/menu");
-    assert_eq!(menu[0], tray[0] + 20.0);
-    assert_eq!(menu[2], tray[2] - 40.0);
-    assert_eq!(menu[1] + menu[3], tray[1] + RADIUS_WINDOW, "its foot tucked under the tray");
-    assert!(tray[1] > rest[1], "the tray makes room");
+    assert_eq!(menu[0], card[0] + 20.0);
+    assert_eq!(menu[2], card[2] - 40.0);
+    assert_eq!(menu[1] + menu[3], ledge[1] + RADIUS_WINDOW, "its foot tucked under the ledge");
+    assert!(ledge[1] > rest[1], "the ledge and composer make room");
     assert!(rect(&rt, "composer/menu/list")[3] <= 192.0, "the new-Chat list is at most 12rem");
 }
 

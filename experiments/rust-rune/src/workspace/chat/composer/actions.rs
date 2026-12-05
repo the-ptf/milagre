@@ -31,6 +31,7 @@ impl Composer {
             provider: provider_from_id(self.provider).unwrap_or(Provider::Claude),
             queued_at: wall_clock(),
             client_message_id: None,
+            compaction: false,
         }
     }
 }
@@ -318,7 +319,8 @@ impl State {
             let (computer, project) = (project.computer.clone(), project.path.clone());
             let github_issue = tray.issue.take();
             let isolation = if github_issue.is_some() { crate::data::Isolation::Worktree } else { tray.isolation };
-            let request = NewChatRequest { computer, project, isolation, message, github_issue };
+            let checkout = if github_issue.is_some() { None } else { tray.checkout() };
+            let request = NewChatRequest { computer, project, isolation, message, github_issue, checkout };
             unsent.tray = Some(tray);
             self.source.start_chat(request)
         } else if let Some(chat) = self.composer.chat.clone() {
@@ -464,12 +466,14 @@ impl State {
             && i < tray.projects.len()
         {
             tray.project = i;
+            tray.read_worktrees(self.source.as_ref());
         }
     }
 
     pub fn composer_new_chat_computer(&mut self, computer: &str) {
         if let Some(tray) = &mut self.composer.new_chat {
             tray.choose_computer(computer);
+            tray.read_worktrees(self.source.as_ref());
         }
     }
 }
