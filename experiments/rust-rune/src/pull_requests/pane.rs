@@ -84,7 +84,8 @@ fn review_agent(s: &State, look: Look, pr: &PrRow) -> El {
         );
     } else {
         let row_for_review = pr.clone();
-        line = line.child(text("Not reviewed").font(ui(look, TEXT_12, REGULAR)).color(t.ink3)).child(
+        let reviewed = if s.pull_requests_findings().contains_key(&pr.url) { "Reviewed" } else { "Not reviewed" };
+        line = line.child(text(reviewed).font(ui(look, TEXT_12, REGULAR)).color(t.ink3)).child(
             Button::new("pull-requests/pane/review-for-me", "Review for me")
                 .variant(Variant::Link)
                 .size(Size::Xs)
@@ -125,6 +126,11 @@ pub fn view(s: &State, look: Look, pr: &PrRow, layer: &mut Layer) -> El {
     } else {
         if pr.state == PrState::Open && s.angelo_enabled() {
             card = card.child(review_agent(s, look, pr)).child(hairline(look));
+        }
+        if pr.state == PrState::Open
+            && let Some(findings) = super::findings::view(s, look)
+        {
+            card = card.child(findings).child(hairline(look));
         }
         card = card.child(crate::workspace::panel::pr::body(s, look, layer));
     }

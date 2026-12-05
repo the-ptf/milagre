@@ -1,6 +1,7 @@
 //! The fixture's answers to the Pull requests page (`pull-requests:list`, `pull-requests:checks`) and the review
-//! agent's settings (`pr-reviews:settings:read`): made-up PRs in the repositories of this computer's fieldnotes and
-//! harbor's orbit, read per computer and filtered by state as the host does.
+//! agent (`pr-reviews:*`): made-up PRs in the repositories of this computer's fieldnotes and harbor's orbit, read
+//! per computer and filtered by state as the host does. The review agent is off until `fixture:pr-reviews` turns it
+//! on with a report on each computer.
 
 use serde_json::{Value, json};
 
@@ -21,6 +22,8 @@ pub struct PrChat {
 pub struct Host {
     /// The Chats PRs name, set once the fixture's Chats have their ids.
     pub chats: Vec<PrChat>,
+    /// The review agent's reports, by computer then PR URL, once `fixture:pr-reviews` turned it on.
+    reviews: Option<Vec<(String, Value)>>,
 }
 
 struct Spec {
@@ -291,12 +294,96 @@ fn checks(args: &Value) -> Value {
     Value::Array(list)
 }
 
+/// Two made-up reports: this computer's on the Live Activity PR, the paired computer's on the plan picker.
+fn reviews() -> Vec<(String, Value)> {
+    let finding = |id: &str, severity: &str, path: &str, line: Value, title: &str, body: &str, suggestion: Value, status: &str| json!({ "id": id, "path": path, "line": line, "severity": severity, "title": title, "body": body, "suggestion": suggestion, "status": status });
+    let local = json!({
+        "url": "https://github.com/alex/fieldnotes/pull/214",
+        "summary": "The Live Activity starts and ends cleanly, but a paused timer keeps counting down on the lock screen.",
+        "reviewedAt": NOW - 40 * 60_000,
+        "chatId": null,
+        "babysat": false,
+        "findings": [
+            finding("f1", "high", "ios/RestTimerActivity.swift", json!(88), "Paused timers keep counting down",
+                "The content state never carries the pause, so the lock screen keeps its countdown.",
+                json!("Send pausedAt in the content state and render a static time while it is set."), "open"),
+            finding("f2", "medium", "src/timer/live-activity.ts", json!(41), "Ending the workout leaves the activity up",
+                "endActivity runs before the last update lands.", json!("Await the final update, then end."), "sent"),
+            finding("f3", "low", "src/timer/format.ts", Value::Null, "Seconds under ten show one digit", "", Value::Null, "dismissed"),
+        ],
+    });
+    let harbor = json!({
+        "url": "https://github.com/acme/orbit/pull/88",
+        "summary": "Small and safe.",
+        "reviewedAt": NOW - 3 * 3_600_000,
+        "chatId": null,
+        "babysat": false,
+        "findings": [finding("h1", "low", "web/plans/picker.tsx", json!(12), "The picker loses focus after a change", "", Value::Null, "open")],
+    });
+    vec![(LOCAL.to_owned(), local), (HARBOR.to_owned(), harbor)]
+}
+
+fn counts(report: &Value) -> Value {
+    let mut counts = json!({ "open": 0, "high": 0, "medium": 0, "low": 0, "reviewedAt": report["reviewedAt"] });
+    for finding in report["findings"].as_array().into_iter().flatten().filter(|finding| finding["status"] != "dismissed") {
+        for key in ["open", finding["severity"].as_str().unwrap_or("low")] {
+            counts[key] = json!(counts[key].as_u64().unwrap_or(0) + 1);
+        }
+    }
+    counts
+}
+
+impl Host {
+    fn report(&mut self, computer: &str, url: &str) -> Option<&mut Value> {
+        let reviews = self.reviews.as_mut()?;
+        reviews.iter_mut().find(|(at, report)| at == computer && report["url"] == url).map(|(_, report)| report)
+    }
+
+    fn set_status(&mut self, computer: &str, request: &Value, ids: Vec<Value>, status: &str) -> anyhow::Result<Value> {
+        let url = request["url"].as_str().unwrap_or_default();
+        let report = self.report(computer, url).ok_or_else(|| anyhow::anyhow!("No review of that PR."))?;
+        for finding in report["findings"].as_array_mut().into_iter().flatten().filter(|finding| ids.contains(&finding["id"])) {
+            finding["status"] = json!(status);
+        }
+        Ok(report.clone())
+    }
+
+    fn reviews_call(&mut self, computer: &str, method: &str, args: &Value) -> Option<anyhow::Result<Value>> {
+        let request = &args[0];
+        Some(match method {
+            "pr-reviews:settings:read" => Ok(json!({ "enabled": self.reviews.is_some() })),
+            "pr-reviews:counts" => {
+                let held = self.reviews.iter().flatten().filter(|(at, _)| at == computer);
+                let map: serde_json::Map<String, Value> =
+                    held.map(|(_, report)| (report["url"].as_str().unwrap_or_default().to_owned(), counts(report))).collect();
+                Ok(Value::Object(map))
+            }
+            "pr-reviews:read" => {
+                Ok(self.report(computer, request.as_str().unwrap_or_default()).map(|report| report.clone()).unwrap_or(Value::Null))
+            }
+            "pr-reviews:fix" => self.set_status(computer, request, vec![request["id"].clone()], "sent"),
+            "pr-reviews:set-status" => {
+                let ids = request["ids"].as_array().cloned().unwrap_or_default();
+                let status = request["status"].as_str().unwrap_or("open").to_owned();
+                self.set_status(computer, request, ids, &status)
+            }
+            "fixture:pr-reviews" => {
+                self.reviews = Some(reviews());
+                Ok(Value::Null)
+            }
+            _ => return None,
+        })
+    }
+}
+
 impl Handler for Host {
     fn call(&mut self, computer: &str, method: &str, args: &Value) -> Option<anyhow::Result<Value>> {
+        if let Some(answer) = self.reviews_call(computer, method, args) {
+            return Some(answer);
+        }
         Some(Ok(match method {
             "pull-requests:list" => self.list(computer, args),
             "pull-requests:checks" => checks(args),
-            "pr-reviews:settings:read" => json!({ "enabled": false }),
             _ => return None,
         }))
     }

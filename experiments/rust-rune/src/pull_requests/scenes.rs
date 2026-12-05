@@ -25,6 +25,14 @@ pub fn pane(s: &mut State) {
     s.pull_request_select(LIVE_ACTIVITY);
 }
 
+/// The review agent on: findings on the rows, and the Live Activity PR's report open in the panel.
+pub fn findings(s: &mut State) {
+    s.settings_request("scene", crate::data::LOCAL, "fixture:pr-reviews", serde_json::json!([]), |_, _| {});
+    pin(s);
+    s.pull_request_select(LIVE_ACTIVITY);
+    s.pull_requests.report_shown.open = true;
+}
+
 pub fn filters(s: &mut State) {
     pin(s);
     s.surfaces.open(menus::FILTERS);

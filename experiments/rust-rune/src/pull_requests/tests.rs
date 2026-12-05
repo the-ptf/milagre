@@ -176,3 +176,97 @@ fn a_long_title_truncates_and_keeps_review_for_me_inside_the_row() {
         assert!(button[0] + button[2] <= row[0] + row[2] - 16.0 + 0.5, "at {width}: button {button:?} spills out of row {row:?}");
     }
 }
+
+fn reviewing(fixture: &FixtureSource) {
+    fixture.settings_host().call(crate::data::LOCAL, "fixture:pr-reviews", json!([])).unwrap();
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn the_review_agents_findings_count_on_open_rows_from_the_computer_that_reviewed() {
+    let fixture = FixtureSource::new();
+    reviewing(&fixture);
+    let mut rt = runtime(&fixture, scenes::list);
+    rt.frame(0.5);
+    let asked: Vec<String> = fixture.settings_host().calls_of("pr-reviews:counts").into_iter().map(|call| call.computer).collect();
+    assert!(asked.contains(&crate::data::LOCAL.to_string()) && asked.contains(&crate::data::fixture::HARBOR.to_string()), "{asked:?}");
+    let findings = rt.state.pull_requests_findings();
+    assert_eq!((findings[LIVE_ACTIVITY].open, findings[LIVE_ACTIVITY].high), (2, 1), "a dismissed finding isn't counted");
+    assert_eq!(findings[PLAN_PICKER].source, crate::data::fixture::HARBOR);
+    assert!(rt.find(&format!("pr-row/{LIVE_ACTIVITY}/findings")).is_some() && rt.find(&format!("pr-row/{PLAN_PICKER}/findings")).is_some());
+    let tree = tree(&rt);
+    assert!(tree.contains("2 findings") && tree.contains("1 finding"), "{tree}");
+}
+
+#[test]
+fn without_the_review_agent_no_findings_are_read() {
+    let fixture = FixtureSource::new();
+    let rt = runtime(&fixture, scenes::list);
+    assert!(fixture.settings_host().calls_of("pr-reviews:counts").is_empty());
+    assert!(rt.find(&format!("pr-row/{LIVE_ACTIVITY}/findings")).is_none());
+}
+
+#[test]
+fn the_panel_lists_the_report_and_fix_dismiss_and_restore_answer_it() {
+    let fixture = FixtureSource::new();
+    reviewing(&fixture);
+    let mut rt = runtime(&fixture, scenes::findings);
+    rt.frame(0.5);
+    let read = fixture.settings_host().calls_of("pr-reviews:read");
+    assert_eq!(
+        read.last().map(|call| (call.computer.clone(), call.args.clone())),
+        Some((crate::data::LOCAL.into(), json!([LIVE_ACTIVITY])))
+    );
+    assert!(tree(&rt).contains("Review findings · 2 findings"));
+    assert!(tree(&rt).contains("Reviewed"));
+    assert!(rt.find("pull-requests/finding/f3/restore").is_some(), "a dismissed finding offers Restore");
+    press(&mut rt, "pull-requests/finding/f1/fix");
+    assert_eq!(fixture.settings_host().calls_of("pr-reviews:fix")[0].args, json!([{ "url": LIVE_ACTIVITY, "id": "f1" }]));
+    assert!(rt.find("pull-requests/finding/f1/fix").is_none(), "sent for a fix");
+    press(&mut rt, "pull-requests/finding/f2/dismiss");
+    let status = fixture.settings_host().calls_of("pr-reviews:set-status");
+    assert_eq!(status[0].args, json!([{ "url": LIVE_ACTIVITY, "ids": ["f2"], "status": "dismissed" }]));
+    assert!(rt.find("pull-requests/finding/f2/restore").is_some());
+    press(&mut rt, "pull-requests/finding/f2/restore");
+    assert!(rt.find("pull-requests/finding/f2/dismiss").is_some());
+    press(&mut rt, "pull-requests/findings/toggle");
+    assert!(rt.find("pull-requests/finding/f1").is_none(), "folded");
+}
+
+#[test]
+fn a_review_that_changed_reads_the_counts_again() {
+    let fixture = FixtureSource::new();
+    reviewing(&fixture);
+    let mut rt = runtime(&fixture, scenes::list);
+    let before = fixture.settings_host().calls_of("pr-reviews:counts").len();
+    fixture.recorder().push_with("pr-reviews:changed", json!({ "url": LIVE_ACTIVITY }));
+    rt.frame(1.0);
+    assert!(fixture.settings_host().calls_of("pr-reviews:counts").len() > before);
+}
+
+fn set_harbor(s: &mut State, state: crate::data::ComputerState) {
+    let computers = &mut s.sidebar.data.computers.computers;
+    computers.iter_mut().filter(|c| c.id.as_ref() == crate::data::fixture::HARBOR).for_each(|c| c.state = state);
+}
+
+#[test]
+fn a_paired_computer_coming_back_online_has_its_list_read_again() {
+    let fixture = FixtureSource::new();
+    let harbor = crate::data::fixture::HARBOR;
+    let set = set_harbor;
+    let mut rt = runtime(&fixture, |s| {
+        set_harbor(s, crate::data::ComputerState::Offline);
+        scenes::list(s);
+    });
+    rt.frame(0.5);
+    let reads = || fixture.settings_host().calls_of("pull-requests:list").into_iter().filter(|call| call.computer == harbor).count();
+    assert_eq!(reads(), 0, "an offline computer isn't asked");
+    rt.update(|s, _| set(s, crate::data::ComputerState::Online));
+    rt.frame(1.0);
+    assert_eq!(reads(), 1);
+    rt.frame(2.0);
+    assert_eq!(reads(), 1, "only once it comes back");
+}

@@ -313,6 +313,7 @@ pub const SCENES: &[Scene] = &[
     ("link-issue", crate::palette::scenes::link_issue),
     ("pull-requests", crate::pull_requests::scenes::list),
     ("pull-requests-pane", crate::pull_requests::scenes::pane),
+    ("pull-requests-findings", crate::pull_requests::scenes::findings),
     ("pull-requests-filters", crate::pull_requests::scenes::filters),
     ("pull-requests-search", crate::pull_requests::scenes::search),
     ("pull-requests-empty", crate::pull_requests::scenes::empty),
