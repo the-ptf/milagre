@@ -207,29 +207,50 @@ impl PillTone {
     pub const ALL: [PillTone; 4] = [PillTone::Ink, PillTone::Orange, PillTone::Green, PillTone::Red];
 }
 
-/// `StatusPill`: a glass pill floating over content (the transcript's "Working", "Needs you"), `surface` at 68%
-/// behind an 8pt blur, ringed in its tone at 25%.
-pub fn status_pill(look: Look, key: &str, tone: PillTone, icon: Option<&'static Icon>, label: &str) -> El {
+/// A pill tone's text, glass tint and ring.
+pub fn tone_colors(look: Look, tone: PillTone) -> (Color, Color, Color) {
     let t = look.t;
-    let (ink, ring): (Color, Color) = match tone {
-        PillTone::Ink => (t.ink2, t.line),
-        PillTone::Orange => (t.orange_ink, t.orange.alpha(0.25)),
-        PillTone::Green => (t.green_ink, t.green.alpha(0.25)),
-        PillTone::Red => (t.red_ink, t.red.alpha(0.25)),
+    match tone {
+        PillTone::Ink => (t.ink2, t.surface, t.line),
+        PillTone::Orange => (t.orange_ink, t.orange, t.orange.alpha(0.25)),
+        PillTone::Green => (t.green_ink, t.green, t.green.alpha(0.25)),
+        PillTone::Red => (t.red_ink, t.red, t.red.alpha(0.25)),
+    }
+}
+
+/// `.status-pill`: the glass behind a pill, tinted 9% by its tone at 68%, ringed in the tone at 25%.
+pub fn glass(look: Look, base: El, tone: PillTone) -> El {
+    let t = look.t;
+    let (_, tint, ring) = tone_colors(look, tone);
+    let fill = t.surface.mix(tint, 0.09);
+    let (highlight, drop) = if t.is_dark() {
+        (Color::WHITE.alpha(0.08), Color::BLACK.alpha(0.24))
+    } else {
+        (Color::WHITE.alpha(0.55), Color::BLACK.alpha(0.05))
     };
-    row()
+    base.fill(fill)
+        .hover(t.hover)
+        .box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: ring, inset: false })
+        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true })
+        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false })
+}
+
+/// `StatusPill`: a glass pill floating over content (the transcript's "Working", "Needs you"): `h-7 gap-1.5 px-2.5
+/// text-12 rounded-full`, a 12 px icon, then the label in its tone.
+pub fn status_pill(look: Look, key: &str, tone: PillTone, icon: Option<&'static Icon>, label: &str) -> El {
+    let (ink, _, _) = tone_colors(look, tone);
+    let base = row()
         .key(key)
         .h(CONTROL_SM)
         .px(10.0)
         .gap(6.0)
         .center_y()
         .radius(CONTROL_SM / 2.0)
-        .fill(t.surface)
-        .border(1.0, ring)
         .role("status")
         .label(label)
-        .children(icon.map(|icon| icons::glyph(icon, IconSize::S14, ink)))
-        .child(text(label).font(look.ui(TEXT_12)).color(ink).nowrap())
+        .children(icon.map(|icon| icons::glyph(icon, IconSize::S12, ink)))
+        .child(text(label).font(look.ui(TEXT_12)).color(ink).nowrap());
+    glass(look, base, tone)
 }
 
 #[cfg(test)]

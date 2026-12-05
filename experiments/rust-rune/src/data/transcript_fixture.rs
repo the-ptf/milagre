@@ -341,9 +341,12 @@ pub fn live_run(mut run: AgentRun, now: Millis) -> AgentRun {
     let mut read = step("live-1".into(), StepKind::Read, "Read `apps/desktop/electron/shell-env.ts`", StepStatus::Done);
     read.file = Some("apps/desktop/electron/shell-env.ts".into());
     read.started_at = at(5);
+    read.ended_at = at(5);
+    read.duration_ms = Some(500);
     let mut build = step("live-2".into(), StepKind::Shell, "Ran `npm run build:desktop`", StepStatus::Done);
     build.detail = Some("$ npm run build:desktop\n\nbuilt in 41.2s".into());
     build.started_at = at(6);
+    build.ended_at = at(47);
     build.duration_ms = Some(41_200);
     let mut test = step("live-3".into(), StepKind::Shell, &format!("Run `{LIVE_COMMAND}`"), StepStatus::Running);
     test.started_at = at(50);

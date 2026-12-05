@@ -12,7 +12,7 @@ mod panels;
 #[cfg(test)]
 mod tests;
 
-use rune::{El, Shadow, TextEdit, Tx, el, row, text};
+use rune::{El, TextEdit, Tx, el, row, text};
 
 use crate::app::State;
 use crate::data::Checkpoint;
@@ -21,7 +21,7 @@ use crate::logic::plan::{current_phase, task_counts};
 use crate::theme::Look;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
-use crate::ui::chip::PillTone;
+use crate::ui::chip::{PillTone, glass, tone_colors};
 use crate::workspace::panel::changes::load::Read;
 
 pub use agents::{AgentEntry, AgentKind, agents, agents_label, agents_spoken};
@@ -71,33 +71,6 @@ pub struct PillsState {
 
 /// How long after a press outside closed a panel its own pill's release still counts as that press.
 const DISMISS_WINDOW: f64 = 1.0;
-
-fn tone_colors(look: Look, tone: PillTone) -> (rune::Color, rune::Color, rune::Color) {
-    let t = look.t;
-    match tone {
-        PillTone::Ink => (t.ink2, t.surface, t.line),
-        PillTone::Orange => (t.orange_ink, t.orange, t.orange.alpha(0.25)),
-        PillTone::Green => (t.green_ink, t.green, t.green.alpha(0.25)),
-        PillTone::Red => (t.red_ink, t.red, t.red.alpha(0.25)),
-    }
-}
-
-/// `.status-pill`: the glass behind a pill, tinted 9% by its tone at 68%, ringed in the tone at 25%.
-fn glass(look: Look, base: El, tone: PillTone) -> El {
-    let t = look.t;
-    let (_, tint, ring) = tone_colors(look, tone);
-    let fill = t.surface.mix(tint, 0.09);
-    let (highlight, drop) = if t.is_dark() {
-        (rune::Color::WHITE.alpha(0.08), rune::Color::BLACK.alpha(0.24))
-    } else {
-        (rune::Color::WHITE.alpha(0.55), rune::Color::BLACK.alpha(0.05))
-    };
-    base.fill(fill)
-        .hover(t.hover)
-        .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: ring, inset: false })
-        .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true })
-        .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false })
-}
 
 /// The least a pill whose label gives way keeps: its padding, its faces and the start of its label.
 const SHRUNK_PILL: f32 = 72.0;

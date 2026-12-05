@@ -106,9 +106,9 @@ fn live_title(s: &State, look: Look, steps: &[ChatStep]) -> El {
     }
     let waiting = super::fold::waiting_steps(s);
     let refs: Vec<&str> = waiting.iter().map(String::as_str).collect();
-    current_step(steps, &refs).or(steps.last()).map_or_else(el, |step| {
-        super::fold::title(look, "chat/run/title", step, step.status == StepStatus::Running, false).grow(0.0).shrink()
-    })
+    current_step(steps, &refs)
+        .or(steps.last())
+        .map_or_else(el, |step| super::fold::title(look, "chat/run/title", step, step.status == StepStatus::Running, false).shrink())
 }
 
 /// `RunIndicator`: the logo and elapsed time, or with live calls the current call, the count and a chevron that opens

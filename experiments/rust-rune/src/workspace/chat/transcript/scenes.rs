@@ -17,6 +17,27 @@ pub fn approval_foot(s: &mut State) {
     own(s);
 }
 
+/// A Chat whose last turn failed: the provider's error as the reply.
+pub fn failed(s: &mut State) {
+    let key = crate::workspace::tabs::scenes::key_of(s, "Rust terminal owner migration");
+    s.open_chat(&key);
+    crate::workspace::tabs::sync::update(s, 0.0);
+    own(s);
+}
+
+/// The open Chat's live turn past its approval: the onboarding check runs, so the loader names it.
+pub fn running(s: &mut State) {
+    own(s);
+    s.model.edit_chat(|chat| {
+        if let Some(run) = chat.thread.run.as_mut() {
+            run.approvals.clear();
+            if let Some(test) = run.steps.iter_mut().find(|step| step.id.as_ref() == "live-3") {
+                test.title = format!("Ran `{}`", crate::data::transcript_fixture::LIVE_COMMAND).into();
+            }
+        }
+    });
+}
+
 pub fn fold_open(s: &mut State) {
     own(s);
     s.chat_column.open_folds.insert("chat/fold/live.f".into());
