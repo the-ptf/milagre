@@ -6,6 +6,7 @@
 //! (every SVG under `assets/`), `ui` (Milagre's primitives), `workspace` (the shell and its regions) and
 //! `snapshot` (the headless scenes). CONVENTIONS.md says where new code goes.
 
+pub mod angelo;
 pub mod app;
 pub mod canvas;
 pub mod data;
@@ -21,6 +22,7 @@ pub mod notices;
 pub mod onboarding;
 pub mod palette;
 pub mod platform;
+pub mod pull_requests;
 pub mod routines;
 pub mod settings;
 pub mod snapshot;

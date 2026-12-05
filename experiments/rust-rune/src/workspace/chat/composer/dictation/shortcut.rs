@@ -23,7 +23,7 @@ fn named(key: &Key) -> Key {
 /// Whether something else has the keyboard: a dialog, the palette, Settings or a keybinding being recorded.
 fn elsewhere(s: &State) -> bool {
     s.palette.open
-        || s.dialogs.add_project.is_some()
+        || s.dialogs.any_open()
         || s.settings.open
         || s.settings.keys.recording.is_some()
         || s.routines.open

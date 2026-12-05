@@ -17,7 +17,7 @@ use crate::platform::commands::Command;
 use crate::theme::Look;
 use crate::theme::elevation::{lifted, shadow_card};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
-use crate::ui::button::{IconButton, IconSide};
+use crate::ui::button::{IconButton, IconSide, Toggle};
 use crate::ui::project_tile;
 
 pub const INSET: f32 = 8.0;
@@ -53,7 +53,13 @@ fn plan_usage(s: &State, look: Look) -> El {
 }
 
 fn pull_requests(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/pull-requests", &icons::GIT_PULL_REQUEST, "Pull requests", Some(Command::OpenPullRequests))
+    let command = Command::OpenPullRequests;
+    IconButton::new("sidebar/pull-requests", &icons::GIT_PULL_REQUEST, "Pull requests")
+        .size(IconSide::S32)
+        .shortcut(shortcut(s, command))
+        .toggle(if s.pull_requests.open { Toggle::On } else { Toggle::Off })
+        .on_press(move |s: &mut State, tx| s.run_command(command, tx))
+        .build(look)
 }
 
 fn settings(s: &State, look: Look) -> El {

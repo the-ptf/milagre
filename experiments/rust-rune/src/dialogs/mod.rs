@@ -1,6 +1,10 @@
 //! The small dialogs the palette and the menu bar open. Add Project (`AddProjectDialog.tsx`): open a folder on
-//! this computer, or clone a repository into one.
+//! this computer, or clone a repository into one. New worktree and the issue pickers live in their own files.
 
+pub mod issues;
+pub mod new_worktree;
+#[cfg(test)]
+mod quick_tests;
 #[cfg(test)]
 mod tests;
 
@@ -49,6 +53,15 @@ pub struct AddProject {
 #[derive(Debug, Default)]
 pub struct Dialogs {
     pub add_project: Option<AddProject>,
+    pub new_worktree: Option<new_worktree::NewWorktree>,
+    pub issues: Option<issues::IssuePicker>,
+}
+
+impl Dialogs {
+    /// Whether one of them is open.
+    pub fn any_open(&self) -> bool {
+        self.add_project.is_some() || self.new_worktree.is_some() || self.issues.is_some()
+    }
 }
 
 impl Dialogs {
@@ -233,6 +246,8 @@ fn open_body(look: Look) -> El {
 
 /// Add Project, when open, for the window's overlay layer.
 pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
+    new_worktree::overlay(s, look, layer);
+    issues::overlay(s, look, layer);
     let Some(dialog) = &s.dialogs.add_project else { return };
     let t = look.t;
     let modes = row().w_full().gap(6.0).child(mode_tile(look, AddMode::Open, dialog.mode == AddMode::Open)).child(mode_tile(

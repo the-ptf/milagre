@@ -17,6 +17,7 @@ use crate::settings::nav::Section;
 use crate::settings::search::{self, Entry};
 use crate::settings::store::SettingsStore;
 use crate::theme::ColorMode;
+use crate::workspace::chat::pills::StartMode;
 use crate::workspace::sidebar::list::Row;
 
 /// `RELOAD_HINT`.
@@ -66,13 +67,13 @@ fn action_items(s: &State, row: Option<&Row>) -> Vec<Item> {
         Item::new("new-chat", UI_COPY.new_chat, ACTIONS, Glyph::Add, Action::Command(Command::NewChat))
             .keys("chat.new")
             .words("create agent session"),
-        Item::new("new-worktree", "New worktree…", ACTIONS, Glyph::Add, Action::Unported("worktree.new"))
+        Item::new("new-worktree", "New worktree…", ACTIONS, Glyph::Add, Action::Command(Command::NewWorktree))
             .keys("worktree.new")
             .words("create chat agent background quick"),
     ];
     if show_git(row) {
         items.push(
-            Item::new("github-issue", GITHUB_ISSUE_TITLE, ACTIONS, Glyph::Github, Action::Unported("github-issue"))
+            Item::new("github-issue", GITHUB_ISSUE_TITLE, ACTIONS, Glyph::Github, Action::GithubIssue)
                 .words("github issue gh ticket bug new chat worktree"),
         );
     }
@@ -90,15 +91,15 @@ fn action_items(s: &State, row: Option<&Row>) -> Vec<Item> {
         Item::new("canvas", "Projects and Links", ACTIONS, Glyph::Canvas, Action::Command(Command::OpenCanvas))
             .keys("canvas.open")
             .words("canvas linked worktrees"),
-        Item::new("routines", "Routines", ACTIONS, Glyph::Routines, Action::Unported("routines.open"))
+        Item::new("routines", "Routines", ACTIONS, Glyph::Routines, Action::Routines)
             .words("heartbeats triggers schedule linear webhook automations"),
-        Item::new("pull-requests", "Pull requests", ACTIONS, Glyph::PullRequest, Action::Unported("pull-requests.open"))
+        Item::new("pull-requests", "Pull requests", ACTIONS, Glyph::PullRequest, Action::PullRequests)
             .keys("pull-requests.open")
             .words("prs github review checks merge open"),
     ]);
-    if s.settings.angelo {
+    if s.angelo_enabled() {
         items.push(
-            Item::new("orchestrator", "Angelo", ACTIONS, Glyph::Orchestrator, Action::Unported("orchestrator.open"))
+            Item::new("orchestrator", "Angelo", ACTIONS, Glyph::Orchestrator, Action::Command(Command::OpenOrchestrator))
                 .words("board tasks route mascot box"),
         );
     }
@@ -114,7 +115,7 @@ fn action_items(s: &State, row: Option<&Row>) -> Vec<Item> {
             row_entry(Section::Worktrees, "Clean up worktrees", Some("Storage")),
         )
         .words("disk space worktrees clean up free what milagre uses"),
-        Item::new("triage", "Triage an issue", ACTIONS, Glyph::Triage, Action::Unported("triage"))
+        Item::new("triage", "Triage an issue", ACTIONS, Glyph::Triage, Action::Triage)
             .words("bug report problem diagnose help support broken"),
         Item::new("settings", "Settings", ACTIONS, Glyph::Settings, page(Section::General))
             .keys("settings.open")
@@ -135,7 +136,7 @@ fn action_items(s: &State, row: Option<&Row>) -> Vec<Item> {
     {
         let path = scope.split_once(':').map_or(scope, |(_, path)| path);
         items.push(
-            Item::new("design-library", "Designs", ACTIONS, Glyph::Library, Action::Unported("design-library"))
+            Item::new("design-library", "Designs", ACTIONS, Glyph::Library, Action::DesignLibrary)
                 .detail(row.project.clone())
                 .words("designs project library pages mockups"),
         );
@@ -189,15 +190,18 @@ fn current_chat_items(s: &State, row: &Row) -> Vec<Item> {
     let unread = if row.unread { "Mark as read" } else { "Mark as unread" };
     items.extend([
         Item::new("unread", unread, group, Glyph::Unread, Action::SetUnread(key.clone(), !row.unread)),
-        Item::new("new-subchat", "New Subchat", group, Glyph::Subchat, Action::Unported("subchat")).words("agent delegate child chat"),
-        Item::new("ask-advisor", "Ask an advisor", group, Glyph::Advisor, Action::Unported("advisor")).words("agent review second opinion"),
-        Item::new("btw", "Ask a side question", group, Glyph::Message, Action::Unported("btw")).words("btw ephemeral side question"),
+        Item::new("new-subchat", "New Subchat", group, Glyph::Subchat, Action::AgentStart(key.clone(), StartMode::Subchat))
+            .words("agent delegate child chat"),
+        Item::new("ask-advisor", "Ask an advisor", group, Glyph::Advisor, Action::AgentStart(key.clone(), StartMode::Advisor))
+            .words("agent review second opinion"),
+        Item::new("btw", "Ask a side question", group, Glyph::Message, Action::SideQuestion(key.clone()))
+            .words("btw ephemeral side question"),
         Item::new("fork", UI_COPY.fork_chat, group, Glyph::Git, Action::Fork(key.clone()))
             .words("branch duplicate clone copy conversation"),
     ]);
     if !key.starts_with("link:") {
         items.push(
-            Item::new("validation", "Run validation", group, Glyph::Terminal, Action::Unported("validation"))
+            Item::new("validation", "Run validation", group, Glyph::Terminal, Action::Validation(key.clone()))
                 .words("test typecheck lint check build verify"),
         );
     }
@@ -208,17 +212,17 @@ fn current_chat_items(s: &State, row: &Row) -> Vec<Item> {
     );
     if let Some(linear) = &row.linear {
         items.push(
-            Item::new("unlink-issue", format!("Unlink {linear}"), group, Glyph::Link, Action::Unported("unlink-issue"))
+            Item::new("unlink-issue", format!("Unlink {linear}"), group, Glyph::Link, Action::UnlinkIssue(key.clone()))
                 .words("linear issue ticket branch"),
         );
     } else if git && !row.remote {
         items.push(
-            Item::new("link-issue", "Link Linear issue…", group, Glyph::Link, Action::Unported("link-issue"))
+            Item::new("link-issue", "Link Linear issue…", group, Glyph::Link, Action::LinkIssue(key.clone()))
                 .words("linear issue ticket branch"),
         );
     }
     items.push(
-        Item::new("report-bug", UI_COPY.report_milagre_bug, group, Glyph::Triage, Action::Unported("report-bug"))
+        Item::new("report-bug", UI_COPY.report_milagre_bug, group, Glyph::Triage, Action::ReportBug(key.clone()))
             .words("bug report issue github problem broken feedback"),
     );
     if git && row.path.is_some() {
@@ -461,12 +465,14 @@ pub fn build(s: &State) -> Vec<Item> {
     }
     let row = open_row(s);
     let mut items = action_items(s, row);
-    if s.settings.open {
+    let page = s.routines.open || s.pull_requests.open || s.angelo.open;
+    if s.settings.open || page {
         items.push(Item::new("back-to-chat", UI_COPY.back_to_chat, ACTIONS, Glyph::Chat, Action::BackToChat));
     }
     items.extend(quick_settings(&s.settings.store));
     if let Some(row) = row
         && !s.settings.open
+        && !page
     {
         let mut chat = current_chat_items(s, row);
         chat.append(&mut items);

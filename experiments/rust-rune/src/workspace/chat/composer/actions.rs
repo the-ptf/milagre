@@ -257,7 +257,7 @@ impl State {
         }
     }
 
-    fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
+    pub(crate) fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
         let c = &self.composer;
         let mut images = Vec::new();
         let mut files = Vec::new();

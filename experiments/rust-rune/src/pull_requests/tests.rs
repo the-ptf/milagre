@@ -1,0 +1,161 @@
+use rune::{App, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use serde_json::json;
+
+use super::scenes::{self, LIVE_ACTIVITY, PLAN_PICKER};
+use crate::app::{State, WINDOW_SIZE, spec};
+use crate::data::fixture::FixtureSource;
+use crate::logic::prs::list::{Group, ListState, group};
+
+fn runtime(fixture: &FixtureSource, scene: fn(&mut State)) -> Runtime<State> {
+    let mut state = State::on_fixture(fixture.clone());
+    scene(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = spec().poll;
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    rt.frame(1.0);
+}
+
+fn key(rt: &mut Runtime<State>, key: KeyEvent) {
+    rt.key(key);
+    rt.frame(1.0);
+}
+
+fn escape() -> KeyEvent {
+    KeyEvent { key: Key::Escape, mods: Mods::default() }
+}
+
+fn row_key(url: &str) -> String {
+    format!("pr-row/{url}")
+}
+
+#[test]
+fn the_sidebar_button_opens_the_page_and_again_leaves_it() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, |s| s.pull_requests.now = Some(crate::data::fixture::NOW));
+    assert!(rt.find("pull-requests").is_none());
+    press(&mut rt, "sidebar/pull-requests");
+    assert!(rt.state.pull_requests.open);
+    assert!(rt.find("pull-requests").is_some());
+    assert!(rt.find("composer").is_none(), "the page stands in for the Chat");
+    let asked: Vec<String> = fixture.settings_host().calls_of("pull-requests:list").into_iter().map(|call| call.computer).collect();
+    assert!(asked.contains(&crate::data::LOCAL.to_string()), "{asked:?}");
+    assert!(!asked.iter().any(|computer| computer == "atlas-mini"), "an offline computer isn't asked: {asked:?}");
+    press(&mut rt, "sidebar/pull-requests");
+    assert!(!rt.state.pull_requests.open);
+    assert!(rt.find("composer").is_some());
+}
+
+#[test]
+fn command_shift_p_toggles_the_page() {
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    let shortcut = KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, shift: true, ..Mods::default() } };
+    key(&mut rt, shortcut.clone());
+    assert!(rt.state.pull_requests.open);
+    key(&mut rt, shortcut);
+    assert!(!rt.state.pull_requests.open);
+}
+
+#[test]
+fn rows_land_in_main_groups_from_both_computers() {
+    let fixture = FixtureSource::new();
+    let rt = runtime(&fixture, scenes::list);
+    let shown = rt.state.pull_requests_shown();
+    let groups = group(shown);
+    let ids: Vec<Group> = groups.iter().map(|(id, _)| *id).collect();
+    assert!(ids.contains(&Group::Review), "{ids:?}");
+    let review = &groups.iter().find(|(id, _)| *id == Group::Review).expect("review").1;
+    assert!(review.iter().any(|row| row.url == PLAN_PICKER), "the paired computer's request is listed");
+    assert!(rt.find(&row_key(LIVE_ACTIVITY)).is_some());
+    assert!(rt.find(&format!("pr-row/{PLAN_PICKER}/computer")).is_some(), "a paired computer's row names it");
+    assert!(rt.find(&format!("pr-row/{LIVE_ACTIVITY}/chat")).is_some(), "the Chat that opened it shows");
+}
+
+#[test]
+fn search_and_state_filter_narrow_the_list() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::search);
+    let shown: Vec<u32> = rt.state.pull_requests_shown().iter().map(|row| row.number).collect();
+    assert_eq!(shown, [209], "label:bug keeps the one labelled bug");
+    rt.update(|s, _| {
+        s.pull_requests.query = TextEdit::default();
+        s.pull_requests_set_prefs(|prefs| prefs.filters.state = ListState::Merged);
+    });
+    rt.frame(2.0);
+    let asked = fixture.settings_host().calls_of("pull-requests:list");
+    assert_eq!(asked.last().map(|call| call.args.clone()), Some(json!([{ "state": "merged" }])));
+    let mut numbers: Vec<u32> = rt.state.pull_requests_shown().iter().map(|row| row.number).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, [80, 201]);
+}
+
+#[test]
+fn a_row_opens_the_pr_panel_and_escape_closes_it_then_leaves() {
+    let fixture = FixtureSource::new();
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, _| {
+        *s = State::on_fixture(fixture.clone());
+        scenes::list(s);
+    });
+    rt.frame(0.0);
+    press(&mut rt, &row_key(LIVE_ACTIVITY));
+    assert_eq!(rt.state.pull_requests.selected.as_deref(), Some(LIVE_ACTIVITY));
+    assert!(rt.find("pull-requests/pane").is_some());
+    key(&mut rt, escape());
+    assert!(rt.state.pull_requests.selected.is_none());
+    assert!(rt.state.pull_requests.open);
+    key(&mut rt, escape());
+    assert!(!rt.state.pull_requests.open);
+}
+
+#[test]
+fn the_panel_gives_the_chats_pr_pane_back_when_it_closes() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::pane);
+    assert_eq!(rt.state.review.pr.number, Some(214));
+    press(&mut rt, "pull-requests/pane/close");
+    assert!(rt.state.pull_requests.selected.is_none());
+    assert_ne!(rt.state.review.pr.number, Some(214), "the Chat's own pane is back");
+}
+
+#[test]
+fn opening_a_chat_from_a_row_leaves_the_page() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::list);
+    press(&mut rt, &format!("pr-row/{LIVE_ACTIVITY}/chat"));
+    assert!(!rt.state.pull_requests.open);
+    let title = rt.state.open.as_deref().and_then(|key| rt.state.sidebar.row(key)).map(|row| row.title.clone());
+    assert_eq!(title.as_deref(), Some("Live Activity for rest timer"));
+}
+
+#[test]
+fn review_for_me_sends_main_prompt_to_angelo_and_shows_it_reviewing() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::list);
+    press(&mut rt, &format!("pr-row/{PLAN_PICKER}/review-for-me"));
+    let sent = fixture.settings_host().calls_of("orchestrator:send");
+    assert_eq!(sent.len(), 1);
+    let prompt = sent[0].args[0].as_str().unwrap_or_default();
+    assert!(prompt.contains(PLAN_PICKER), "{prompt}");
+    assert!(rt.state.pull_request_reviewing(PLAN_PICKER), "Angelo's routing task names the PR");
+}
+
+#[test]
+fn the_palette_lists_pull_requests_and_back_to_chat_leaves_the_page() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::list);
+    let ids: Vec<String> = crate::palette::build::build(&rt.state).into_iter().map(|item| item.id).collect();
+    assert!(ids.iter().any(|id| id == "back-to-chat"), "{ids:?}");
+    assert!(!ids.iter().any(|id| id == "unread"), "the Chat's own commands stay off the page");
+    rt.update(|s, tx| {
+        let back = crate::palette::build::build(s).into_iter().find(|item| item.id == "back-to-chat").expect("back to chat");
+        s.palette_run(back, tx);
+    });
+    rt.frame(2.0);
+    assert!(!rt.state.pull_requests.open);
+}

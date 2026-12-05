@@ -887,11 +887,13 @@ impl FixtureSource {
     fn built(no_project: bool) -> Self {
         let mut data = FixtureData::new();
         let canvas = Arc::new(super::canvas_fixture::CanvasFixture::build(&mut data));
+        let host = Arc::new(settings_host::MemoryHost::default());
+        host.set_pull_request_chats(settings_host::pull_requests::chats_in(&data));
         Self {
             data: Arc::new(data),
             no_project,
             settings: Arc::default(),
-            host: Arc::default(),
+            host,
             recorder: Recorder::default(),
             writes: Arc::default(),
             actions: Arc::default(),
