@@ -101,7 +101,8 @@ fn the_side_panel_lists_tasks_by_column_and_done_starts_folded() {
     assert!(rt.find("angelo/task/t1").is_none());
     let key = rt.state.angelo_cards().into_iter().find(|card| card.id == "t3").and_then(|card| card.key).expect("its Chat");
     press(&mut rt, "angelo/task/t3", 5.0);
-    assert!(!rt.state.angelo.open);
+    assert!(rt.state.angelo.open, "a row opens its Chat beside the page");
+    assert_eq!(rt.state.angelo.pane.as_deref(), Some(key.as_str()));
     assert_eq!(rt.state.open.as_deref(), Some(key.as_str()));
 }
 
@@ -118,7 +119,11 @@ fn the_side_panel_remembers_whether_it_shows_its_width_and_its_sections() {
     assert_eq!(saved[super::side::SHOWN_KEY], "0");
     assert_eq!(saved[super::side::WIDTH_KEY], "480");
     assert_eq!(saved[super::side::SECTIONS_KEY], r#"{"done":true}"#);
+    side.set_chat_width(2000.0);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).expect("saved")).expect("JSON");
+    assert_eq!(saved[super::side::CHAT_WIDTH_KEY], "960", "the task pane stops at 960");
     let again = SidePanel::load(Some(file));
     assert!(!again.shown && again.width == RULE.max && again.section_open(Column::Done));
+    assert_eq!(again.chat_width, super::side::CHAT_RULE.max);
     drop(std::fs::remove_dir_all(dir));
 }

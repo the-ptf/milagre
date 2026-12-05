@@ -10,6 +10,7 @@ pub mod actions;
 pub mod board;
 pub mod cards;
 pub mod header;
+pub mod pane;
 pub mod scenes;
 pub mod side;
 pub mod snapshot;
@@ -18,6 +19,8 @@ pub mod view;
 
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod pane_tests;
 #[cfg(test)]
 mod side_tests;
 #[cfg(test)]
@@ -35,6 +38,7 @@ pub use snapshot::{Message, Snapshot, Task};
 
 pub const READ: &str = "angelo-page/read";
 pub const PROJECTS: &str = "angelo-page/projects";
+pub const ACCOUNTS: &str = "angelo-page/accounts";
 pub const SEND: &str = "angelo-page/send";
 pub const INPUT: &str = "angelo/input";
 /// The empty thread's suggestions (`SUGGESTIONS`).
@@ -63,6 +67,16 @@ pub struct Angelo {
     pub board_project: Option<String>,
     /// The board column a dragged card is over.
     pub board_over: Option<tasks::Column>,
+    /// The task pane's header shows how the task was routed.
+    pub why: bool,
+    /// The pane's Task actions show Re-route's rows.
+    pub rerouting: bool,
+    /// A re-routed task whose next Chat opens once it has one: its id and the Chat it left.
+    pub follow: Option<(String, Option<String>)>,
+    /// The accounts a task can use, by id: id and label (`listAccounts`).
+    pub accounts: Vec<(String, String)>,
+    /// The accounts were asked for, once (`accountsRead`).
+    pub accounts_asked: bool,
 }
 
 /// The header's View tabs (`View`).
@@ -96,7 +110,10 @@ impl State {
         self.angelo.asked = true;
         self.angelo.pushes = self.source.topic("orchestrator:changed");
         self.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| match answer {
-            Ok(snapshot) => s.angelo.snapshot = Snapshot::parse(&snapshot),
+            Ok(snapshot) => {
+                s.angelo.snapshot = Snapshot::parse(&snapshot);
+                s.angelo_follow();
+            }
             Err(error) => s.angelo.error = Some(error.to_string()),
         });
         self.settings_request(PROJECTS, LOCAL, "orchestrator:projects", json!([]), |s, answer| {
@@ -135,6 +152,20 @@ impl State {
         self.angelo.open = true;
         self.angelo.draft.focused = true;
         self.angelo_read();
+        if !self.angelo.accounts_asked {
+            self.angelo.accounts_asked = true;
+            self.settings_request(ACCOUNTS, LOCAL, "accounts:list", json!([false]), |s, answer| {
+                if let Ok(snapshot) = answer {
+                    s.angelo.accounts = snapshot["providers"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|group| group["accounts"].as_array().into_iter().flatten())
+                        .filter_map(|account| Some((account["id"].as_str()?.to_string(), account["label"].as_str()?.to_string())))
+                        .collect();
+                }
+            });
+        }
         self.angelo_show_view(self.angelo.view);
     }
 
@@ -246,4 +277,13 @@ pub fn poll(s: &mut State) -> bool {
         s.timers.every(TICK, if counting { 1.0 } else { 30.0 }, |s| s.angelo.open);
     }
     changed
+}
+
+/// Escape on Angelo's page with a task's Chat open: Back to the tasks.
+pub fn escape_key(s: &mut State, key: &rune::KeyEvent, _: &mut Tx) -> bool {
+    if !s.angelo.open || s.angelo.pane.is_none() || key.key != rune::Key::Escape || s.surfaces.any_open() || s.settings.open {
+        return false;
+    }
+    s.angelo_close_pane();
+    true
 }

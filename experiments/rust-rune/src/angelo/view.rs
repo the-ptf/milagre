@@ -29,6 +29,10 @@ fn composer(s: &State, look: Look, large: bool) -> El {
         .on_edit(|s: &mut State| &mut s.angelo.draft)
         .on_key_preview(|s: &mut State, ev, _: &mut Tx| {
             let plain = !(ev.mods.shift || ev.mods.alt || ev.mods.cmd || ev.mods.ctrl);
+            if ev.key == rune::Key::Escape && s.angelo.pane.is_some() && !s.surfaces.any_open() {
+                s.angelo_close_pane();
+                return true;
+            }
             if ev.key == rune::Key::Enter && plain {
                 s.angelo_submit();
                 return true;
@@ -99,8 +103,21 @@ fn empty(s: &State, look: Look) -> El {
         .child(suggestions)
 }
 
-/// The page, in place of the Chat.
+/// The page, in place of the Chat, with a task's Chat beside it while one is open.
 pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
+    let page = page(s, look, layer);
+    match s.angelo.pane.clone().filter(|_| s.angelo.snapshot.enabled) {
+        Some(key) => row()
+            .key("angelo/split")
+            .w_full()
+            .h_full()
+            .child(page.grow(1.0).w(0.0).min_w(0.0))
+            .child(super::pane::view(s, look, layer, &key)),
+        None => page,
+    }
+}
+
+fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let snapshot = &s.angelo.snapshot;
     let page = col().key("angelo").role("region").label(snapshot.name.clone()).w_full().h_full();
     if !snapshot.enabled {
@@ -140,6 +157,6 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
         View::Chat => {}
     }
     let body = row().key("angelo/body").w_full().grow(1.0).min_h(0.0).child(conversation);
-    let body = if s.angelo.side.shown { body.child(super::side::panel(s, look)) } else { body };
+    let body = if s.angelo.side.shown && s.angelo.pane.is_none() { body.child(super::side::panel(s, look)) } else { body };
     page.child(body)
 }

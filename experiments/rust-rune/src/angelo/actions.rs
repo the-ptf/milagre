@@ -10,7 +10,7 @@ use crate::app::State;
 use crate::data::{LOCAL, TaskMark};
 
 impl State {
-    fn angelo_task_call(&mut self, method: &str, args: Value, failure: &'static str) {
+    pub(super) fn angelo_task_call(&mut self, method: &str, args: Value, failure: &'static str) {
         let slot = format!("angelo/task/{method}/{}", args.get(0).and_then(Value::as_str).unwrap_or_default());
         self.settings_request(slot, LOCAL, method, args, move |s, answer| match answer {
             Ok(_) => s.angelo_read(),
@@ -92,8 +92,43 @@ impl State {
         });
     }
 
-    /// A task's Chat, from a card or a row (`onOpen`).
+    /// A task's Chat, from a card or a row (`onOpen`): beside the page, in the side panel's place, read.
     pub fn angelo_open_task(&mut self, key: &str) {
-        self.open_chat(key);
+        if !self.angelo.open {
+            self.open_chat(key);
+            return;
+        }
+        self.angelo.pane = Some(key.to_string());
+        self.angelo.why = false;
+        self.angelo.rerouting = false;
+        let at = self.sidebar_clock();
+        if let Ok(model) = crate::workspace::ShellModel::load_at(self.source.as_ref(), Some(key), at) {
+            *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+            self.model.set(model);
+            self.reload_composer();
+        }
+        if let Some(row) = self.sidebar.data.chat_mut(key) {
+            row.unread = false;
+        }
+    }
+
+    /// Back to the tasks, or Close.
+    pub fn angelo_close_pane(&mut self) {
+        self.angelo.pane = None;
+        self.angelo.why = false;
+        self.angelo.rerouting = false;
+    }
+
+    /// The task followed after a re-route (`followTask`): once it has a Chat other than the one it left, that opens.
+    pub(super) fn angelo_follow(&mut self) {
+        let Some((id, leaving)) = self.angelo.follow.clone() else { return };
+        let Some(task) = self.angelo.snapshot.tasks.iter().find(|task| task.id == id) else {
+            self.angelo.follow = None;
+            return;
+        };
+        if let Some(key) = self.task_chat_key(task).filter(|key| Some(key) != leaving.as_ref()) {
+            self.angelo.follow = None;
+            self.angelo_open_task(&key);
+        }
     }
 }

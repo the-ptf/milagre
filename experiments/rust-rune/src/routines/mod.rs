@@ -283,6 +283,10 @@ impl State {
 
     /// A Run's Chat, beside the page.
     pub fn open_run_chat(&mut self, key: &str) {
+        if self.routines.orchestrated {
+            self.angelo_open_task(key);
+            return;
+        }
         self.routines.run_chat = Some(key.to_string());
         self.show_chat(key);
         if let Some(row) = self.sidebar.data.chat_mut(key) {

@@ -34,3 +34,28 @@ pub fn routines(s: &mut State) {
     s.show_angelo();
     s.angelo_show_view(View::Routines);
 }
+
+fn open_task(s: &mut State, id: &str) {
+    let key = s.angelo.snapshot.tasks.iter().find(|task| task.id == id).and_then(|task| s.task_chat_key(task));
+    if let Some(key) = key {
+        s.angelo_open_task(&key);
+    }
+}
+
+pub fn pane(s: &mut State) {
+    s.angelo.clock = Some(NOW);
+    s.show_angelo();
+    open_task(s, "t-74");
+}
+
+pub fn pane_why(s: &mut State) {
+    pane(s);
+    s.angelo.why = true;
+    s.surfaces.open("angelo/pane/menu");
+}
+
+pub fn pane_reroute(s: &mut State) {
+    pane(s);
+    s.angelo.rerouting = true;
+    s.surfaces.open("angelo/pane/menu");
+}
