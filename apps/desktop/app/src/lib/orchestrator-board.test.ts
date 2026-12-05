@@ -385,3 +385,18 @@ test("a reply quotes one line of the message, or the brief's summary", () => {
   assert.equal(replyLabel({ role: "bot" }, "Pele"), "Pele");
   assert.deepEqual([canReplyTo({ role: "user" }), canReplyTo({ role: "bot" }), canReplyTo({ role: "event" })], [true, true, false]);
 });
+
+test("an accepted task answer leaves Needs you while the desktop run snapshot is still waiting", async () => {
+  const { createAnswerReceipts } = await import("@milagre/shared/subchat-states");
+  const receipts = createAnswerReceipts();
+  const pending = run({ questions: [{ requestId: "question-1", questions: [] }] });
+  const key = "/p/app#1";
+  const cards = () => boardCards([task("t1")], {}, { [key]: receipts.apply(key, pending)! }, NOW);
+  assert.equal(cards()[0]?.column, "needs");
+  await receipts.send(key, "question-1", async () => false);
+  assert.equal(cards()[0]?.column, "needs");
+  await receipts.send(key, "question-1", async () => true);
+  assert.equal(cards()[0]?.column, "running");
+  assert.equal(cards()[0]?.ask, null);
+  assert.equal(boardCounts(cards()).needs, 0);
+});

@@ -140,7 +140,11 @@ the moment the router places it, on desktop and phone, while the call's transcri
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
-the owner shows in Needs you on the board instead.
+the owner shows in Needs you on the board instead. After an answer succeeds, every task list on that client
+reflects it immediately: the phone applies Angelo’s returned task, and both apps keep accepted Chat request ids
+until the host’s run snapshot removes them. Receipts are scoped to the computer and Chat, so a delayed snapshot
+cannot restore Answer and another request stays visible. A failed or refused submission leaves the request
+answerable; neither the receipt nor a local task transition is committed before acceptance.
 
 ## Moving and deleting tasks
 

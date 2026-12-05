@@ -933,3 +933,27 @@ test("a secret value never leaves over a route that ends TLS before the computer
   await loopback.call("secrets:set", [{ name: "A_TOKEN", value: "value-123456", projects: "all" }]);
   assert.equal(sent.length, 3, "a development host on this machine takes it");
 });
+
+test("answer RPCs publish accepted requests to every board on that computer without a snapshot round trip", async () => {
+  const { answerReceipts } = await import("@milagre/shared/subchat-states");
+  const chatId = "/answer-regression#1";
+  for (const method of ["agent:answer-question", "agent:respond-permission"]) {
+    const requestId = method;
+    const run = { questions: [{ requestId }], approvals: [] };
+    let result: boolean | Error = false;
+    const client = createClient({ address: "https://answer-regression.test", token: "test" }, async () =>
+      result instanceof Error ? refusal(result.message, 403) : answer(result),
+    );
+    const key = JSON.stringify([client.url, chatId]);
+    await client.call(method, [{ chatId, requestId }]);
+    assert.equal(answerReceipts.apply(key, run), run);
+    result = new Error("No connection");
+    await assert.rejects(client.call(method, [{ chatId, requestId }]), /No connection/);
+    assert.equal(answerReceipts.apply(key, run), run);
+    result = true;
+    await client.call(method, [{ chatId, requestId }]);
+    assert.deepEqual(answerReceipts.apply(key, run)?.questions, []);
+    assert.equal(answerReceipts.apply(JSON.stringify(["another-computer", chatId]), run), run);
+    answerReceipts.reconcile(key, undefined);
+  }
+});

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { answerReceipts, applyAnswerReceipts } from "@milagre/shared/subchat-states";
 import { chatPullRequests, ownsWorktree } from "@milagre/shared/chats";
 import { pullRequestState, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget } from "@milagre/shared/pr-blockers";
@@ -42,6 +43,7 @@ function useNow(every: number) {
 const mergeTargetOn = (hostId: string | null | undefined, target: BoardMergeTarget | null) => (hostId && target ? { ...target, hostId } : null);
 
 export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null) {
+  const answers = useSyncExternalStore(answerReceipts.subscribe, answerReceipts.snapshot);
   const session = useSession();
   const snapshot = useListSnapshot();
   const views = useComputerViews();
@@ -62,6 +64,10 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
       }),
     [tasks, snapshot, views, home, sessionHost, cachedProject],
   );
+  useEffect(() => {
+    for (const entry of joined)
+      if (entry.chat && entry.at) answerReceipts.reconcile(JSON.stringify([entry.at, `${entry.task.projectPath}#${entry.task.sessionId}`]), entry.chat.run);
+  }, [joined]);
   const missing = joined
     .filter((entry) => entry.task.state === "started" && !entry.chat && entry.task.projectPath && entry.at)
     .map((entry) => `${entry.at}\t${entry.task.projectPath}`);
@@ -99,7 +105,10 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
         const prs = found ? chatPullRequests(entry.prRefs, found.found, entry.owned ? found.branch : undefined) : [];
         return boardItem(
           entry.task,
-          entry.chat,
+          entry.chat && {
+            ...entry.chat,
+            run: applyAnswerReceipts(answers, JSON.stringify([entry.at, `${entry.task.projectPath}#${entry.task.sessionId}`]), entry.chat.run),
+          },
           pullRequestState(
             prs.map((pr) => pr.state),
             entry.prRefs.length,
@@ -111,7 +120,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
           mergeTargetOn(entry.at, boardMergeTarget(prs, entry.prPath ?? undefined)),
         );
       }),
-    [joined, status, now, doneHours],
+    [joined, status, now, doneHours, answers],
   );
   const [kept, setKept] = useState({ from: fresh, items: fresh });
   if (kept.from !== fresh) setKept({ from: fresh, items: keepEqualEntries(kept.items, fresh, (item) => item.task.id) });
