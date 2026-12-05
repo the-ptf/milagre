@@ -16,6 +16,7 @@ import { Button, IconButton } from "./primitives/Button";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
 import { ProgressBar } from "./primitives/ProgressBar";
+import { ScrollArea } from "./primitives/ScrollArea";
 import { SpinnerRing } from "./primitives/SpinnerRing";
 
 const Updates = createContext<UpdateState | null>(null);
@@ -489,24 +490,26 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
           aria-label={open ? title : undefined}
           aria-describedby={open && mode !== "list" ? "update-description" : undefined}
           {...face(open)}
-          className={`absolute bottom-0 w-[400px] data-[app-only=true]:w-[360px] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-auto p-5 ${open ? "visible" : HIDDEN_FACE}`}
+          className={`absolute bottom-0 w-[400px] data-[app-only=true]:w-[360px] max-w-[calc(100vw-2rem)] flex max-h-[70vh] flex-col p-5 ${open ? "visible" : HIDDEN_FACE}`}
         >
           <NoticeHeader {...{ single, title, mode, acting, dismiss }} collapse={() => close(true)} />
-          {mode === "app" && state && (
-            <AppUpdateBody
-              state={state}
-              error={error}
-              busy={busy}
-              pending={pending}
-              onAct={() => void act()}
-              onNotes={() => setNotesVersion(version)}
-              notesTrigger={notesTrigger}
-            />
-          )}
-          {mode === "list" && <p className="mt-1 text-12 text-ink-3">Agent CLIs on your computer</p>}
-          {single && <ProviderUpdateBody item={single} onInstall={() => void providers.install(single.provider)} />}
-          {mode === "list" && <UpdatesList state={state} app={appShown} items={items} providers={providers} busy={busy} onAct={() => void act()} />}
-          {mode !== "app" && <ProviderUpdateFooter busy={cliBusy} dismiss={acting || allDone ? undefined : dismiss} />}
+          <ScrollArea>
+            {mode === "app" && state && (
+              <AppUpdateBody
+                state={state}
+                error={error}
+                busy={busy}
+                pending={pending}
+                onAct={() => void act()}
+                onNotes={() => setNotesVersion(version)}
+                notesTrigger={notesTrigger}
+              />
+            )}
+            {mode === "list" && <p className="mt-1 text-12 text-ink-3">Agent CLIs on your computer</p>}
+            {single && <ProviderUpdateBody item={single} onInstall={() => void providers.install(single.provider)} />}
+            {mode === "list" && <UpdatesList state={state} app={appShown} items={items} providers={providers} busy={busy} onAct={() => void act()} />}
+            {mode !== "app" && <ProviderUpdateFooter busy={cliBusy} dismiss={acting || allDone ? undefined : dismiss} />}
+          </ScrollArea>
         </motion.section>
         <motion.button
           ref={measurePill}
