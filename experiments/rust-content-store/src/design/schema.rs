@@ -36,6 +36,7 @@ pub fn parse(schema: &Value, input: &Value, path: &[Value]) -> Result<Value> {
             "minItems",
             "maxItems",
             "items",
+            "prefixItems",
             "enum",
             "description",
         ]
@@ -128,13 +129,26 @@ pub fn parse(schema: &Value, input: &Value, path: &[Value]) -> Result<Value> {
             let values = input
                 .as_array()
                 .ok_or_else(|| fail("Expected a Design array."))?;
+            let prefix = schema["prefixItems"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice);
+            if schema["items"] == false && values.len() > prefix.len() {
+                return Err(fail("Too many Design tuple items."));
+            }
+            if values.len() < prefix.len() {
+                return Err(fail("Too few Design tuple items."));
+            }
             bounds(values.len() as f64, schema, "minItems", "maxItems", path)?;
             Ok(Value::Array(
                 values
                     .iter()
                     .enumerate()
                     .map(|(index, value)| {
-                        parse(&schema["items"], value, &child(path, json!(index)))
+                        parse(
+                            prefix.get(index).unwrap_or(&schema["items"]),
+                            value,
+                            &child(path, json!(index)),
+                        )
                     })
                     .collect::<Result<_>>()?,
             ))

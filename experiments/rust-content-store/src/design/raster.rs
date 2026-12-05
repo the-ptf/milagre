@@ -20,6 +20,8 @@ use tokio::{
 const MAX_INPUT: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_EDGE: f64 = 1568.0;
+const MIN_EDGE: f64 = 512.0;
+const MAX_UPSCALE: f64 = 4.0;
 const MAX_IMAGE_EDGE: u32 = 4096;
 const MAX_DECODE_PIXELS: u64 = 64 * 1024 * 1024;
 
@@ -377,12 +379,17 @@ pub fn helper_request(request: &Value) -> Result<Value> {
         document["width"].as_f64().unwrap(),
         document["height"].as_f64().unwrap(),
     ));
-    let scale = (MAX_EDGE / width.max(height)).min(1.0);
+    let longest = width.max(height);
+    let scale = (MAX_EDGE / longest).min(MAX_UPSCALE.min(MIN_EDGE / longest).max(1.0));
     let svg = render_svg(&document, &json!({"embedFonts":false,"onCanvasOnly":true}))?;
     let image = draw(
         &svg,
         &fonts(&document)?,
-        if dimensions.is_some() { 1.0 } else { scale },
+        if dimensions.is_some() {
+            scale.max(1.0)
+        } else {
+            scale
+        },
     )?;
     if let Some((x, y, w, h)) = dimensions {
         let bytes = STANDARD.encode(

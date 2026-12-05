@@ -1,5 +1,5 @@
 use milagre_content_store::{
-    design::{apply_operations, validate_consistency, validate_document},
+    design::{apply_operations, validate_consistency, validate_document, Live},
     ArtifactStore, Error, Result, Runtime,
 };
 use milagre_owner_store::{jsjson, Isolation, Policy};
@@ -186,8 +186,25 @@ fn node_saved_revisions_variants_and_real_rendered_previews_match() {
     let expected = oracle("store", Some(isolation.root()));
     let clock = Arc::new(Clock(AtomicU64::new(1000)));
     let mut store = store(isolation.clone(), clock.clone());
-    let kit = expected["kit"].clone();
-    let reader = |_: &Value| Ok(kit.clone());
+    let kits = expected["kits"].clone();
+    let published = std::cell::Cell::new(false);
+    let reader = |request: &Value| {
+        let id = request["id"].as_str().unwrap_or_default();
+        let history = kits[id].as_array().cloned().unwrap_or_default();
+        let history = if published.get() {
+            history
+        } else {
+            history.into_iter().take(1).collect()
+        };
+        let found = match request.get("version").filter(|version| !version.is_null()) {
+            None => history.last().cloned(),
+            Some(version) => history
+                .iter()
+                .find(|item| item["version"].as_f64() == version.as_f64())
+                .cloned(),
+        };
+        found.ok_or_else(|| Error::new("No such kit version."))
+    };
     // Cache only identical documents; every cached preview was rendered by the
     // production renderer from that document. No screenshot/mock substitution.
     let cache = std::cell::RefCell::new(BTreeMap::<String, String>::new());
@@ -211,14 +228,31 @@ fn node_saved_revisions_variants_and_real_rendered_previews_match() {
         );
         let result = match action[0].as_str().unwrap() {
             "showDesign" => store
-                .prepare_design_show(&request, &reader)
+                .prepare_design_show(&request, &reader, &renderer)
                 .and_then(|prepared| store.commit_design(prepared, &reader, &renderer)),
             "apply" => store
-                .prepare_design_apply(&request, &reader)
+                .prepare_design_apply(&request, &reader, &renderer)
                 .and_then(|prepared| store.commit_design(prepared, &reader, &renderer)),
-            "get" => store.get(&request),
-            "exportDesign" => store.export_design(&request),
-            "list" => store.list(&request),
+            "get" => store.get_with(
+                &request,
+                Some(Live {
+                    read_kit: &reader,
+                    renderer: &renderer,
+                }),
+            ),
+            "exportDesign" => store.export_design(
+                &request,
+                Some(Live {
+                    read_kit: &reader,
+                    renderer: &renderer,
+                }),
+            ),
+            "list" => store.list_with(&request, Some(&reader)),
+            "deleteDesign" => store.delete_design(&request),
+            "publishKits" => {
+                published.set(true);
+                Ok(Value::Null)
+            }
             _ => unreachable!(),
         };
         let actual = match result {
@@ -312,9 +346,13 @@ fn prepared_revision_rechecks_version_kit_and_active_owner_before_commit() {
     let reader = |_: &Value| Err(Error::new("Unexpected kit read"));
     let source = json!({"schemaVersion":1,"width":390,"height":844,"nodes":[]});
     let request = json!({"chatId":"/fixture#7","id":"screen","title":"Screen","document":source});
-    let first = store.prepare_design_show(&request, &reader).unwrap();
-    let obsolete = store.prepare_design_show(&request, &reader).unwrap();
-    let preview = render(first.document()).unwrap();
+    let first = store
+        .prepare_design_show(&request, &reader, &render)
+        .unwrap();
+    let obsolete = store
+        .prepare_design_show(&request, &reader, &render)
+        .unwrap();
+    let preview = render(first.document().unwrap()).unwrap();
     let renderer = |_: &Value| Ok(preview.clone());
     store.commit_design(first, &reader, &renderer).unwrap();
     let called = std::cell::Cell::new(false);
@@ -331,14 +369,16 @@ fn prepared_revision_rechecks_version_kit_and_active_owner_before_commit() {
     );
     assert!(!called.get());
     let before = tree(&isolation.root().join("rust-design-store"));
-    let rejected_intent = store.prepare_design_apply(&json!({"chatId":"/fixture#7","id":"screen","expectedVersion":1,"intent":{"mode":"text-only","textIds":["missing"]},"operations":[{"op":"document","patch":{"width":390}}]}), &reader);
+    let rejected_intent = store.prepare_design_apply(&json!({"chatId":"/fixture#7","id":"screen","expectedVersion":1,"intent":{"mode":"text-only","textIds":["missing"]},"operations":[{"op":"document","patch":{"width":390}}]}), &reader, &render);
     assert_eq!(
         rejected_intent.err().unwrap().code,
         "DESIGN_INTENT_VIOLATION"
     );
     assert_eq!(tree(&isolation.root().join("rust-design-store")), before);
     let replacement = json!({"expectedVersion":1,"chatId":"/fixture#7","id":"screen","title":"Replacement","document":source});
-    let prepared = store.prepare_design_show(&replacement, &reader).unwrap();
+    let prepared = store
+        .prepare_design_show(&replacement, &reader, &render)
+        .unwrap();
     let failed = |_: &Value| {
         Err(Error::coded(
             "RENDER_UNAVAILABLE",
@@ -357,7 +397,7 @@ fn prepared_revision_rechecks_version_kit_and_active_owner_before_commit() {
     let mut pinned = replacement.clone();
     pinned["document"]["kit"] = kit.clone();
     let prepared = store
-        .prepare_design_show(&pinned, &|_| Ok(kit.clone()))
+        .prepare_design_show(&pinned, &|_| Ok(kit.clone()), &render)
         .unwrap();
     let moved = |_: &Value| Ok(json!({"different":"snapshot"}));
     assert!(store
@@ -389,7 +429,9 @@ fn prepared_revision_rechecks_version_kit_and_active_owner_before_commit() {
         Arc::new(Clock(AtomicU64::new(2000))),
     )
     .unwrap();
-    let prepared = store.prepare_design_show(&replacement, &reader).unwrap();
+    let prepared = store
+        .prepare_design_show(&replacement, &reader, &render)
+        .unwrap();
     checks.store(0, Ordering::SeqCst);
     reject_at.store(5, Ordering::SeqCst);
     assert_eq!(
@@ -413,7 +455,9 @@ fn archived_future_documents_remain_readable_and_design_paths_do_not_follow_syml
     let reader = |_: &Value| Err(Error::new("Unexpected kit"));
     let source = json!({"schemaVersion":1,"width":390,"height":844,"nodes":[]});
     let request = json!({"chatId":"/fixture#7","id":"archive","title":"Archive","document":source});
-    let prepared = store.prepare_design_show(&request, &reader).unwrap();
+    let prepared = store
+        .prepare_design_show(&request, &reader, &render)
+        .unwrap();
     store.commit_design(prepared, &reader, &render).unwrap();
     let chat_hash = hex::encode(Sha256::digest(b"/fixture#7"));
     let folder = isolation
@@ -431,7 +475,7 @@ fn archived_future_documents_remain_readable_and_design_paths_do_not_follow_syml
         archived["document"], future,
         "Reads preserve saved unknown fields for recovery"
     );
-    assert!(store.prepare_design_apply(&json!({"chatId":"/fixture#7","id":"archive","expectedVersion":1,"operations":[{"op":"document","patch":{"width":400}}]}),&reader).is_err());
+    assert!(store.prepare_design_apply(&json!({"chatId":"/fixture#7","id":"archive","expectedVersion":1,"operations":[{"op":"document","patch":{"width":400}}]}),&reader,&render).is_err());
     let outside = temporary.path().join("outside.json");
     fs::write(&outside, b"{\"outside\":true}").unwrap();
     fs::remove_file(folder.join("v1.design.json")).unwrap();

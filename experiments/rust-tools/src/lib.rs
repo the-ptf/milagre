@@ -78,6 +78,7 @@ struct Stores {
 enum Work {
     Done(Value),
     Preview(Box<Preview>),
+    Interactive(Value),
 }
 struct Preview {
     saved: Value,
@@ -85,6 +86,8 @@ struct Preview {
     crop: Option<Value>,
     intent: Option<Value>,
     inspection: Option<Value>,
+    mode: Option<String>,
+    system: Option<Vec<String>>,
 }
 /// One serialized owner shared by renderer requests and immutable MCP sessions.
 pub struct ContentOwner {
@@ -92,6 +95,7 @@ pub struct ContentOwner {
     stores: Mutex<Option<Stores>>,
     project_for_chat: ProjectForChat,
     owner_active: ActiveCheck,
+    runtime: Arc<dyn Runtime>,
     raster: Option<Arc<RasterRenderer>>,
     active: Arc<AtomicBool>,
     fault: Mutex<Option<String>>,
@@ -133,7 +137,7 @@ impl ContentOwner {
             &artifacts,
             Arc::new(move |chat| resolver(chat).map(|_| ())),
             owner_active.clone(),
-            runtime,
+            runtime.clone(),
         )?;
         let kits = DesignKits::open(
             isolation.clone(),
@@ -149,6 +153,7 @@ impl ContentOwner {
             })),
             project_for_chat,
             owner_active,
+            runtime,
             raster,
             active: Arc::new(AtomicBool::new(true)),
             fault: Mutex::new(None),
@@ -400,21 +405,28 @@ impl ContentOwner {
                 "Chat outside the renderer's scope.",
             ));
         }
-        self.with_stores(caller, |store, kits| match method {
-            "artifact:list" => store.list(request),
-            "artifact:get" => store.get(request),
-            "artifact:asset" => store.asset(request),
-            "artifact:comments" => store.comments(request),
-            "artifact:apply" => {
-                let kits = RefCell::new(kits);
-                let read = |r: &Value| kits.borrow_mut().read(r);
-                let prepared = store.prepare_design_apply(request, &read)?;
-                store.commit_design(prepared, &read, &design::render_html)
+        self.with_stores(caller, |store, kits| {
+            let kits = RefCell::new(kits);
+            let read = |r: &Value| kits.borrow_mut().read(r);
+            let live = design::Live {
+                read_kit: &read,
+                renderer: &design::render_html,
+            };
+            match method {
+                "artifact:list" => store.list_with(request, Some(&read)),
+                "artifact:get" => store.get_with(request, Some(live)),
+                "artifact:asset" => store.asset(request),
+                "artifact:comments" => store.comments(request),
+                "artifact:apply" => {
+                    let prepared =
+                        store.prepare_design_apply(request, &read, &design::render_html)?;
+                    store.commit_design(prepared, &read, &design::render_html)
+                }
+                _ => Err(Error::coded(
+                    "COMMAND_FAILED",
+                    format!("Unknown command: {method}"),
+                )),
             }
-            _ => Err(Error::coded(
-                "COMMAND_FAILED",
-                format!("Unknown command: {method}"),
-            )),
         })
     }
     pub fn storage_fault(&self) -> Option<String> {
@@ -502,7 +514,13 @@ fn available(caller: &Caller, tool: &Value) -> bool {
     if name.starts_with("design_") {
         return caller.designs;
     }
-    if ["artifact_comments", "artifact_resolve_comment"].contains(&name) {
+    if [
+        "artifact_comments",
+        "artifact_reply_comment",
+        "artifact_resolve_comment",
+    ]
+    .contains(&name)
+    {
         return caller.html || caller.designs;
     }
     caller.html
@@ -947,7 +965,7 @@ impl Dispatcher {
         let empty = json!({});
         let args = match schema::parse(
             &contract()["parsing"][name],
-            if args.is_null() { &empty } else { args },
+            &trimmed(name, if args.is_null() { &empty } else { args }),
         ) {
             Ok(v) => v,
             Err(e) => return tool_error(e),
@@ -960,6 +978,7 @@ impl Dispatcher {
                 caller: &self.caller,
                 artifacts,
                 kits: RefCell::new(kits),
+                runtime: self.owner.runtime.as_ref(),
             }
             .run(name, &args);
             if mutating && result.is_ok() {
@@ -969,6 +988,7 @@ impl Dispatcher {
         });
         let result = match work {
             Ok(Work::Done(value)) => Ok(value),
+            Ok(Work::Interactive(saved)) => Ok(feedback::interactive(&saved)),
             Ok(Work::Preview(preview)) => {
                 let Preview {
                     saved,
@@ -976,13 +996,19 @@ impl Dispatcher {
                     crop,
                     intent,
                     inspection,
+                    mode,
+                    system,
                 } = *preview;
                 let value = feedback::feedback(
                     saved,
                     &document,
                     self.owner.raster.as_deref(),
-                    crop.as_ref(),
-                    intent.as_ref(),
+                    feedback::Options {
+                        crop: crop.as_ref(),
+                        intent: intent.as_ref(),
+                        mode: mode.as_deref(),
+                        system: system.as_deref(),
+                    },
                 )
                 .await;
                 value.map(|mut value| {
@@ -1013,6 +1039,20 @@ impl Dispatcher {
         }
     }
 }
+/// Zod trims a decision's summary and reason before checking them; the JSON Schema snapshot can't say so.
+fn trimmed(name: &str, args: &Value) -> Value {
+    let mut args = args.clone();
+    if name == "design_kit_save" {
+        if let Some(decision) = args.get_mut("decision").and_then(Value::as_object_mut) {
+            for field in ["summary", "reason"] {
+                if let Some(Value::String(text)) = decision.get_mut(field) {
+                    *text = milagre_content_store::trim(text).to_owned();
+                }
+            }
+        }
+    }
+    args
+}
 fn post_call_error(error: Error, effect: ToolEffect, receipt: &CallReceipt) -> Error {
     if effect != ToolEffect::Read && receipt.status().mutation != MutationOutcome::NotAttempted {
         Error::coded("HOST_CALL_EXPIRED","External host scope ended after a mutation began; mutation may have committed. Do not replay.")
@@ -1024,6 +1064,7 @@ struct Execution<'a> {
     caller: &'a Caller,
     artifacts: &'a mut ArtifactStore,
     kits: RefCell<&'a mut DesignKits>,
+    runtime: &'a dyn Runtime,
 }
 impl Execution<'_> {
     fn permit(&self, id: Option<&str>) -> Result<()> {
@@ -1088,14 +1129,17 @@ impl Execution<'_> {
             "artifact_show" => Ok(text(self.artifacts.show(&request, &self.caller.roots)?)),
             "artifact_read" => Ok(text(self.artifacts.artifact_read(&request)?)),
             "artifact_list" | "design_list" => {
-                let mut list = self.artifacts.list(&self.request(
+                let request = self.request(
                     args,
                     Some(if name == "design_list" {
                         "design"
                     } else {
                         "html"
                     }),
-                ))?;
+                );
+                let kits = &self.kits;
+                let read = |r: &Value| kits.borrow_mut().read(r);
+                let mut list = self.artifacts.list_with(&request, Some(&read))?;
                 if name == "design_list" {
                     list.as_array_mut()
                         .unwrap()
@@ -1111,9 +1155,13 @@ impl Execution<'_> {
                         .unwrap()
                         .retain(|c| !jsjson::truthy(c.get("resolved")));
                 }
+                comments
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|c| !jsjson::truthy(c.get("deletedAt")));
                 Ok(text(comments))
             }
-            "artifact_resolve_comment" => {
+            "artifact_resolve_comment" | "artifact_reply_comment" => {
                 if !(self.caller.html
                     && self.caller.designs
                     && matches!(self.caller.design_scope, DesignScope::All))
@@ -1129,48 +1177,120 @@ impl Execution<'_> {
                     ));
                 }
                 (self.caller.assert_active)()?;
-                Ok(text(self.artifacts.resolve_comment(&request)?))
+                Ok(text(if name == "artifact_reply_comment" {
+                    self.artifacts.reply_comment(&request, "agent")?
+                } else {
+                    self.artifacts.resolve_comment(&request)?
+                }))
             }
             "design_kit_read" => Ok(text(self.kits.borrow_mut().read(&request)?)),
-            "design_kit_save" => Ok(text(self.kits.borrow_mut().save(&request)?)),
+            "design_kit_history" => Ok(text(self.kits.borrow_mut().history(&request)?)),
+            "design_kit_save" => {
+                let decision = design::validate_decision(&args["decision"])?;
+                let mut request = request;
+                remove(&mut request, "decision");
+                let mut kits = self.kits.borrow_mut();
+                let kit = kits.save(&request)?;
+                let logged = kits
+                    .record_decision(
+                        &json!({"chatId":self.caller.chat_id,"id":kit["id"],"version":kit["version"],"decision":decision}),
+                        self.runtime.now_ms(),
+                    )
+                    .err()
+                    .map(|error| {
+                        format!(
+                            "Version {} is saved, but its decision wasn't recorded: {}",
+                            jsjson::to_string(&kit["version"]),
+                            error.message
+                        )
+                    });
+                Ok(text(match logged {
+                    Some(logged) => json!({"kit":kit,"decisionLog":logged}),
+                    None => kit,
+                }))
+            }
             "design_read" => {
-                let mut saved = self.artifacts.get(&self.request(args, Some("design")))?;
-                remove(&mut saved, "html");
+                let request = self.request(args, Some("design"));
+                let mut saved =
+                    self.with_live(|artifacts, live| artifacts.get_with(&request, Some(live)))?;
+                if saved["interactive"] != true {
+                    remove(&mut saved, "html");
+                }
                 Ok(text(saved))
             }
-            "design_export" => Ok(text(self.artifacts.export_design(&request)?)),
-            "design_validate" => self.validate(args).map(text),
+            "design_export" => {
+                Ok(text(self.with_live(|artifacts, live| {
+                    artifacts.export_design(&request, Some(live))
+                })?))
+            }
+            "design_validate" => return self.validate(args),
             "design_show" | "design_apply" => {
                 if name == "design_show"
-                    && args.get("document").is_some() == args.get("from").is_some()
+                    && ["document", "html", "from"]
+                        .iter()
+                        .filter(|key| args.get(**key).is_some())
+                        .count()
+                        != 1
                 {
-                    return Err(Error::new("Send document OR from (with operations)."));
+                    return Err(Error::new(
+                        "Send document (layers), html (interactive) OR from (with operations or edits).",
+                    ));
                 }
+                if name == "design_apply"
+                    && args.get("operations").is_some() == args.get("edits").is_some()
+                {
+                    return Err(Error::new(
+                        "Send operations (layer design) OR edits (interactive design).",
+                    ));
+                }
+                let mut request = request;
+                remove(&mut request, "mode");
                 let kit = |r: &Value| self.kits.borrow_mut().read(r);
                 let prepared = if name == "design_show" {
-                    self.artifacts.prepare_design_show(&request, &kit)?
+                    self.artifacts
+                        .prepare_design_show(&request, &kit, &design::render_html)?
                 } else {
-                    self.artifacts.prepare_design_apply(&request, &kit)?
+                    self.artifacts
+                        .prepare_design_apply(&request, &kit, &design::render_html)?
                 };
-                let document = prepared.document().clone();
+                let document = prepared.document().cloned();
                 let mut saved =
                     self.artifacts
                         .commit_design(prepared, &kit, &design::render_html)?;
                 remove(&mut saved, "html");
                 remove(&mut saved, "document");
+                let Some(document) = document.filter(|_| saved["interactive"] != true) else {
+                    return Ok(Work::Interactive(saved));
+                };
+                let system = self.repeated(saved["id"].as_str().unwrap_or_default(), &document);
                 return Ok(Work::Preview(Box::new(Preview {
                     saved,
                     document,
                     crop: None,
                     intent: args.get("intent").cloned(),
                     inspection: None,
+                    mode: args["mode"].as_str().map(str::to_owned),
+                    system: Some(system),
                 })));
             }
             "design_inspect" => {
-                let mut saved = self.artifacts.get(&self.request(args, Some("design")))?;
+                let mut request = self.request(args, Some("design"));
+                remove(&mut request, "nodeId");
+                remove(&mut request, "mode");
+                let mut saved =
+                    self.with_live(|artifacts, live| artifacts.get_with(&request, Some(live)))?;
                 let document = saved["document"].clone();
                 remove(&mut saved, "html");
                 remove(&mut saved, "document");
+                if saved["interactive"] == true {
+                    if args.get("nodeId").is_some() {
+                        return Err(Error::new(
+                            "An interactive design has no layers; inspect it without nodeId.",
+                        ));
+                    }
+                    return Ok(Work::Interactive(saved));
+                }
+                let mode = args["mode"].as_str();
                 let bounds = design::layout(&document)?;
                 let crop = args["nodeId"]
                     .as_str()
@@ -1182,7 +1302,10 @@ impl Execution<'_> {
                     .transpose()?;
                 let crop = crop.map(|b| json!({"x":b.x,"y":b.y,"width":b.width,"height":b.height}));
                 let version = saved["version"].clone();
-                let diagnostics = match design::diagnostics(&document) {
+                let diagnostics = match design::diagnostics(&design::tokens::document_for_mode(
+                    &document,
+                    mode.unwrap_or("light"),
+                )) {
                     Ok(mut d) => {
                         let mut out = json!({"status":"checked"});
                         for (k, v) in d.as_object_mut().unwrap() {
@@ -1192,10 +1315,23 @@ impl Execution<'_> {
                     }
                     Err(e) => json!({"status":"failed","error":e.message}),
                 };
-                let mut inspection = json!({"version":version,"bounds":bounds.into_iter().map(|(k,b)|(k,json!({"x":b.x,"y":b.y,"width":b.width,"height":b.height}))).collect::<serde_json::Map<_,_>>(),"diagnostics":diagnostics,"preview":{"renderer":"resvg","remoteImages":"placeholder","unbundledFonts":feedback::families(&document),"undrawableText":feedback::undrawable(&document)}});
+                let mut inspection = json!({"version":version});
                 if let Some(id) = args.get("nodeId") {
                     inspection["nodeId"] = id.clone();
                 }
+                inspection["mode"] = json!(mode.unwrap_or("light"));
+                inspection["bounds"] = bounds
+                    .into_iter()
+                    .map(|(k, b)| {
+                        (
+                            k,
+                            json!({"x":b.x,"y":b.y,"width":b.width,"height":b.height}),
+                        )
+                    })
+                    .collect::<serde_json::Map<_, _>>()
+                    .into();
+                inspection["diagnostics"] = diagnostics;
+                inspection["preview"] = json!({"renderer":"resvg","remoteImages":"placeholder","unbundledFonts":feedback::families(&document),"undrawableText":feedback::undrawable(&document)});
                 if let Some(crop) = &crop {
                     inspection["preview"]["crop"] = crop.clone();
                 }
@@ -1205,13 +1341,128 @@ impl Execution<'_> {
                     crop,
                     intent: None,
                     inspection: Some(inspection),
+                    mode: mode.map(str::to_owned),
+                    system: None,
                 })));
             }
             _ => Err(Error::new("Tool unavailable for this connection")),
         };
         result.map(Work::Done)
     }
-    fn validate(&mut self, args: &Value) -> Result<Value> {
+    fn with_live<T>(
+        &mut self,
+        operation: impl FnOnce(&mut ArtifactStore, design::Live<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let kits = &self.kits;
+        let read = |r: &Value| kits.borrow_mut().read(r);
+        operation(
+            self.artifacts,
+            design::Live {
+                read_kit: &read,
+                renderer: &design::render_html,
+            },
+        )
+    }
+    /// `repeatedComponents`: this design's local components that another of the Chat's layer designs also holds.
+    fn repeated(&mut self, id: &str, document: &Value) -> Vec<String> {
+        fn local(document: &Value) -> Vec<&Value> {
+            document["nodes"]
+                .as_array()
+                .map(|nodes| {
+                    nodes
+                        .iter()
+                        .filter(|node| {
+                            jsjson::truthy(node.get("component"))
+                                && !node["id"].as_str().is_some_and(|id| {
+                                    document["kit"]["components"]
+                                        .as_object()
+                                        .is_some_and(|components| components.contains_key(id))
+                                })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+        fn key(node: &Value) -> String {
+            node.get("name")
+                .filter(|name| !name.is_null())
+                .unwrap_or(&node["id"])
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase()
+        }
+        let own = local(document);
+        if own.is_empty() {
+            return Vec::new();
+        }
+        let chat = self.caller.chat_id.clone();
+        let others = self
+            .artifacts
+            .list(&json!({"chatId":chat,"format":"design"}))
+            .ok()
+            .and_then(|list| list.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|item| item["id"] != id && !jsjson::truthy(item.get("interactive")))
+            .take(20)
+            .collect::<Vec<_>>();
+        let mut found: Vec<(String, Vec<String>)> = Vec::new();
+        for other in &others {
+            let request = json!({"chatId":chat,"id":other["id"],"format":"design"});
+            let read = self
+                .with_live(|artifacts, live| artifacts.get_with(&request, Some(live)))
+                .ok();
+            let keys = read
+                .as_ref()
+                .filter(|read| read["document"].is_object())
+                .map(|read| {
+                    local(&read["document"])
+                        .into_iter()
+                        .map(key)
+                        .collect::<BTreeSet<_>>()
+                })
+                .unwrap_or_default();
+            for node in &own {
+                if keys.contains(&key(node)) {
+                    let component = node["id"].as_str().unwrap_or_default().to_owned();
+                    let screen = format!("\"{}\"", other["title"].as_str().unwrap_or_default());
+                    match found.iter_mut().find(|(id, _)| *id == component) {
+                        Some((_, screens)) => screens.push(screen),
+                        None => found.push((component, vec![screen])),
+                    }
+                }
+            }
+        }
+        found
+            .into_iter()
+            .map(|(component, screens)| format!("\"{component}\" (also on {})", screens.join(", ")))
+            .collect()
+    }
+    fn validate(&mut self, args: &Value) -> Result<Work> {
+        if let Some(html) = args.get("html") {
+            if ["document", "id", "operations"]
+                .iter()
+                .any(|key| args.get(*key).is_some())
+                || !jsjson::truthy(args.get("width"))
+                || !jsjson::truthy(args.get("height"))
+            {
+                return Err(Error::new(
+                    "Send html with width and height, and nothing else.",
+                ));
+            }
+            let problems = design::html::code_problems(html.as_str().unwrap_or_default());
+            if !problems.is_empty() {
+                return Ok(Work::Done(text(json!({"valid":false,"errors":problems}))));
+            }
+            return Ok(Work::Interactive(
+                json!({"valid":true,"width":args["width"],"height":args["height"]}),
+            ));
+        }
+        self.validate_document(args)
+            .map(|value| Work::Done(text(value)))
+    }
+    fn validate_document(&mut self, args: &Value) -> Result<Value> {
         let attempt = (|| -> Result<Value> {
             let document = if let Some(document) = args.get("document") {
                 if ["id", "operations", "expectedVersion", "intent"]
@@ -1232,9 +1483,9 @@ impl Execution<'_> {
                         "Send document OR id, expectedVersion and operations.",
                     ));
                 }
-                let current = self
-                    .artifacts
-                    .get(&self.request(&json!({"id":args["id"]}), Some("design")))?;
+                let request = self.request(&json!({"id":args["id"]}), Some("design"));
+                let current =
+                    self.with_live(|artifacts, live| artifacts.get_with(&request, Some(live)))?;
                 if !jsjson::strict_equals(&current["version"], &args["expectedVersion"]) {
                     return Err(Error::new(format!(
                         "Design version conflict: expected {}, latest {}. Read again.",

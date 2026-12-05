@@ -59,7 +59,6 @@ async function scenario(failure) {
     const chatId = `${project}#1`;
     const root = path.join(metadata.profile, "artifacts");
     const kitRoot = path.join(metadata.profile, "design-kits");
-    const sourceBefore = files(root);
     const kitsBefore = files(kitRoot);
     const oracleDirectory = path.join(oracleRoot, "artifacts");
     const oracleKits = path.join(oracleRoot, "design-kits");
@@ -94,10 +93,14 @@ async function scenario(failure) {
     const beforeState = await runtime.invoke("state:read", [project]);
     const before = await runtime.invoke("artifact:get", [{ chatId, id: "welcome" }]);
     assert.deepEqual(before, await oracle.get({ chatId, id: "welcome" }));
-    assert.equal(before.document.kit.version, 1);
+    assert.equal(before.document.kit.version, 2);
+    assert.deepEqual(before.kitFollowed, { from: 1, to: 2 });
     assert.equal((await kits.read({ chatId })).version, 2);
+    const followed = files(root);
     if (failure) {
       stage = `${failure} forbids Design commit and latches owner inactive`;
+      const pinnedKit = await kits.read({ chatId, version: 1 });
+      const repinned = { ...request, operations: [{ op: "document", patch: { kit: { ...pinnedKit, colors: { ...pinnedKit.colors, ink: "#111111" } } } }] };
       const file = failure.startsWith("kit-")
         ? path.join(kitRoot, createHash("sha256").update(project).digest("hex"), "project.json")
         : path.join(project, ".milagre/runtime.lock/owner.json");
@@ -112,13 +115,15 @@ async function scenario(failure) {
             : JSON.stringify({ pid: child.pid, token: "isolated-design-test-replacement" }),
       );
       try {
-        await assert.rejects(runtime.invoke("artifact:apply", [request]), { code: failure.startsWith("kit-") ? "INVALID_CONTENT_STORAGE" : "OWNERSHIP_LOST" });
+        await assert.rejects(runtime.invoke("artifact:apply", [failure.startsWith("kit-") ? repinned : request]), {
+          code: failure.startsWith("kit-") ? "INVALID_CONTENT_STORAGE" : "OWNERSHIP_LOST",
+        });
       } finally {
         fs.unlinkSync(file);
         fs.renameSync(saved, file);
       }
       await assert.rejects(runtime.invoke("artifact:apply", [request]), { code: "CONTENT_OWNER_INACTIVE" });
-      assert.deepEqual(files(root), sourceBefore, "rejected writes cannot create a source or preview revision");
+      assert.deepEqual(files(root), followed, "rejected writes cannot create a source or preview revision");
       assert.deepEqual(files(kitRoot), kitsBefore);
       return;
     }
@@ -155,7 +160,7 @@ async function scenario(failure) {
     assert.equal(edited.version, 2);
     assert.equal(edited.latest, 2);
     assert.equal(edited.document.nodes[0].text, request.operations[0].patch.text);
-    assert.equal(edited.document.kit.version, 1);
+    assert.equal(edited.document.kit.version, 2);
     assert.ok(edited.html.includes("data:font/ttf;base64,"));
     assert.ok(edited.html.includes("Edited by the Rust runtime"));
     assert.ok(edited.html.length > 4096, "real renderer output must cross the paged wire boundary");

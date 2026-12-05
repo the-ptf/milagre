@@ -67,6 +67,9 @@ pub fn format(value: Option<&Value>) -> Result<()> {
     }
     Ok(())
 }
+pub fn interactive_of(entry: &Value) -> bool {
+    format_of(entry) == "design" && entry["interactive"] == serde_json::json!(true)
+}
 pub fn format_of(entry: &Value) -> &'static str {
     if entry["format"] == "design" {
         "design"

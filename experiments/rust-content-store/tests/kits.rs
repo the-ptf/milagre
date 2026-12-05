@@ -1,6 +1,6 @@
 use milagre_content_store::{design::DesignKits, Error};
 use milagre_owner_store::{jsjson, Isolation, Policy};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     fs,
     path::Path,
@@ -38,39 +38,34 @@ fn project_scoped_immutable_kits_match_node_store() {
     )
     .unwrap();
     for (index, action) in fixture["actions"].as_array().unwrap().iter().enumerate() {
-        let result = if action[0] == "read" {
-            kits.read(&action[1])
-        } else {
-            kits.save(&action[1])
+        let result = match action[0].as_str().unwrap() {
+            "read" => kits.read(&action[1]),
+            "history" => kits.history(&action[1]),
+            "recordDecision" => kits.record_decision(&action[1], 5000).map(|_| Value::Null),
+            _ => kits.save(&action[1]),
         };
         let actual = match result {
+            Ok(Value::Null) if action[0] == "recordDecision" => json!({}),
             Ok(value) => json!({"result":jsjson::parse(&jsjson::to_string(&value)).unwrap()}),
             Err(error) => json!({"error":error.message}),
         };
         assert_eq!(actual, fixture["outputs"][index], "Kit mismatch at {index}");
     }
-    let mut files = serde_json::Map::new();
-    for project in fs::read_dir(isolation.root().join("rust-kits"))
-        .unwrap()
-        .map(|item| item.unwrap())
-    {
-        if !project.file_type().unwrap().is_dir() {
-            continue;
-        }
-        for file in fs::read_dir(project.path())
-            .unwrap()
-            .map(|item| item.unwrap())
-        {
-            files.insert(
-                format!(
-                    "{}/{}",
-                    project.file_name().to_string_lossy(),
-                    file.file_name().to_string_lossy()
-                ),
-                jsjson::parse_bytes(&fs::read(file.path()).unwrap()).unwrap(),
-            );
+    fn visit(folder: &Path, prefix: &str, files: &mut serde_json::Map<String, Value>) {
+        for entry in fs::read_dir(folder).unwrap().map(|item| item.unwrap()) {
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            if entry.file_type().unwrap().is_dir() {
+                visit(&entry.path(), &format!("{name}/"), files);
+            } else if !prefix.is_empty() {
+                files.insert(
+                    name,
+                    jsjson::parse_bytes(&fs::read(entry.path()).unwrap()).unwrap(),
+                );
+            }
         }
     }
+    let mut files = serde_json::Map::new();
+    visit(&isolation.root().join("rust-kits"), "", &mut files);
     assert_eq!(json!(files), fixture["files"]);
 }
 #[cfg(unix)]
@@ -148,7 +143,7 @@ fn native_kit_reader_and_renderer_commit_a_real_design_revision() {
         Arc::new(SystemRuntime),
     )
     .unwrap();
-    let prepared=store.prepare_design_show(&json!({"chatId":"/project#1","id":"welcome","title":"Welcome","document":{"schemaVersion":1,"width":390,"height":844,"background":"$paper","kit":kit,"consistency":{"mode":"strict"},"nodes":[{"id":"heading","type":"text","width":300,"height":40,"text":"Saved by Rust","textStyle":"body","fill":"$ink"}]}}),&read_kit).unwrap();
+    let prepared=store.prepare_design_show(&json!({"chatId":"/project#1","id":"welcome","title":"Welcome","document":{"schemaVersion":1,"width":390,"height":844,"background":"$paper","kit":kit,"consistency":{"mode":"strict"},"nodes":[{"id":"heading","type":"text","width":300,"height":40,"text":"Saved by Rust","textStyle":"body","fill":"$ink"}]}}),&read_kit,&render_html).unwrap();
     let saved = store
         .commit_design(prepared, &read_kit, &render_html)
         .unwrap();

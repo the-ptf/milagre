@@ -193,10 +193,14 @@ async function main() {
   const { CodexSession, codexPolicy } = require("../../../packages/core/src/agents/codex-provider.cjs");
   async function nodeTurn(prompt, effort, replies, threadId, mode) {
     let native;
-    const session = {
+    const session = Object.assign(Object.create(CodexSession.prototype), {
       cwd: first.project,
       access: { roots: [], learned() {} },
-      permissions: { setMode() {} },
+      permissions: {
+        setMode(value) {
+          this.mode = value;
+        },
+      },
       state: { threadId, turnId: null },
       starting: Promise.resolve(),
       rpc: {
@@ -206,7 +210,7 @@ async function main() {
           return { turn: { id: "oracle-turn" } };
         },
       },
-    };
+    });
     const result = await CodexSession.prototype.beginTurn.call(session, {
       prompt,
       model: "fixture-model",

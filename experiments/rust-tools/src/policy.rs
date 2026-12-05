@@ -133,9 +133,11 @@ pub(crate) fn read_only(name: &str) -> Option<bool> {
         | "design_apply"
         | "design_kit_save"
         | "artifact_show"
+        | "artifact_reply_comment"
         | "artifact_resolve_comment" => false,
         "design_read" | "design_inspect" | "design_validate" | "design_export" | "design_list"
-        | "design_kit_read" | "artifact_read" | "artifact_list" | "artifact_comments" => true,
+        | "design_kit_read" | "design_kit_history" | "artifact_read" | "artifact_list"
+        | "artifact_comments" => true,
         _ => return None,
     })
 }

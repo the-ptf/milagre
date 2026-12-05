@@ -5,6 +5,7 @@ const { createDesignKits } = require("../../../packages/core/src/design-kits.cjs
   const root = path.resolve(process.argv[2]);
   await fs.access(path.join(root, "MILAGRE-ISOLATED-COPY"));
   const directory = path.join(root, "node-kits");
+  Date.now = () => 5000;
   const api = createDesignKits({
     directory,
     projectForChat: async (chat) => {
@@ -48,6 +49,18 @@ const { createDesignKits } = require("../../../packages/core/src/design-kits.cjs
     ],
     ["save", { chatId: "/two#1", expectedVersion: 0, kit }],
     ["read", { chatId: "/one#1", id: "missing", version: 1 }],
+    ["recordDecision", { chatId: "/one#1", version: 1, decision: { summary: "  Brand colors  ", reason: " Launch " } }],
+    ["recordDecision", { chatId: "/one#2", version: 2 }],
+    ["recordDecision", { chatId: "/one#1", version: 1, decision: { summary: "Brand colours" } }],
+    ["recordDecision", { chatId: "/one#1", version: 2, decision: { summary: "   " } }],
+    ["recordDecision", { chatId: "/one#1", version: 2, decision: { summary: "Extra", extra: true } }],
+    ["recordDecision", { chatId: "/unknown#1", version: 1 }],
+    ["recordDecision", { chatId: "/two#1", version: 1, decision: { summary: "  Two  ", reason: " Why " } }],
+    ["history", { chatId: "/one#1" }],
+    ["history", { chatId: "/one#2" }],
+    ["history", { chatId: "/two#1" }],
+    ["history", { chatId: "/one#1", id: "missing" }],
+    ["history", { chatId: "/unknown#1" }],
   ];
   for (let index = 0; index < 101; index++)
     actions.push(["save", { chatId: "/one#1", id: "history", expectedVersion: index, kit: { ...kit, title: `Version ${index + 1}` } }]);
@@ -60,10 +73,13 @@ const { createDesignKits } = require("../../../packages/core/src/design-kits.cjs
     }
   }
   const files = {};
-  for (const project of await fs.readdir(directory)) {
-    for (const name of await fs.readdir(path.join(directory, project)))
-      files[`${project}/${name}`] = JSON.parse(await fs.readFile(path.join(directory, project, name), "utf8"));
+  async function visit(folder, prefix) {
+    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+      if (entry.isDirectory()) await visit(path.join(folder, entry.name), `${prefix}${entry.name}/`);
+      else if (prefix) files[`${prefix}${entry.name}`] = JSON.parse(await fs.readFile(path.join(folder, entry.name), "utf8"));
+    }
   }
+  await visit(directory, "");
   process.stdout.write(JSON.stringify({ actions, outputs, files }));
 })().catch((error) => {
   console.error(error);

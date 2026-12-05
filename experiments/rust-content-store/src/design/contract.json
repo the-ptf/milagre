@@ -1,28 +1,30 @@
 {
   "sources": {
-    "design.mjs": "bb4c042de7f222ef3fb305ba90cfe008070b4ae453b715efd65cf4b6e7c5bc60",
-    "design-kit.mjs": "8cb10062ad400f4f1b59bb59b71992a62773455eecd6565e021d3571faeae65b",
-    "design-components.mjs": "ad94b91db90f3571bdad531bbb28b6782bf5701533d072e491008b15859266ba",
-    "design-fonts.mjs": "ba22ab9691675d57b1d3164e2b2798e4ad7fe554febcca3786eefcc4e08de9d0",
-    "design-colors.mjs": "f6b22c05f57d03cee8e3cc6d88fb4b9cac5f0170fe615bf9b38b6af719d2d6b8",
+    "design.mjs": "6887da915ce663f15ac6ff70898e56a92eeb56e73e3139c82c185d0dca76ffb1",
+    "design-kit.mjs": "ae15bf44d4508d8a5005b2c83c5e586e4fd2a498b3a72c81e52082e61ed5ef4b",
+    "design-components.mjs": "bdd003d0dd4d7b2dead034c96f984e949e97d8922980edfcd2b1b09bf24a70af",
+    "design-fonts.mjs": "94ef1cfd4a8dcd799c895604d6c8f26d155faa6c9a2541525491d050246d975a",
+    "design-colors.mjs": "ea8f0e015445f04f5eebc4a7d543623bbca3c32ce3e52281778502b85f94832d",
     "design-icons.mjs": "4902e7ee8e9067b9ba376edb804c95909b268c0af047debcaa4a79324033a004",
-    "design-paint.mjs": "e1a664424694c55bcce99891f46c8ddb5c5ddf29e67f0bff7a43c4d71826cd68",
-    "design-intent.mjs": "3a459daab16cdde8a8b45ff2aa674a8690e24bc6445037ad0a32fd8affe8891d"
+    "design-paint.mjs": "0e77d9c3c4aa0108b6b70b752bdac8f785d0e340f9f18f838badd0dd4541cbb9",
+    "design-intent.mjs": "ee24a1d985644151d0a2b60845f73873e0d4e38d1f01cc4c61d14bfae2cc7eb1",
+    "design-schemas.mjs": "a0f86c8dbaffc787b52b8042e14964f87e1fd7d73cf92fc3d5bbbd4f3707e2c6",
+    "design-tokens.mjs": "e240ad7266badb6ec089f8a21196b3fd36ba32dda5d09425f2224b2465ba8bda",
+    "design-modes.mjs": "84b58edfe4478073f9f2a161e33cbdff4ecf78cff497762074147ee97bd74130",
+    "design-path.mjs": "5302b577d89180849ad96be1c5f44bb02d4b07996553fbf87d0acc61c76df9ec",
+    "design-symbols.mjs": "6094460ae5eb3ebb78c0fb8a49d47fb10289576f1a13843f8a5f99d14c794165",
+    "design-local-fonts.mjs": "751d84490632246d1faac40650f1ca164c0568a7bc6b60aa44f5d3ef93bfadaa",
+    "design-font-family.mjs": "edc74494060a45cc34d5b362d6f9fdb7049c0e33121ed9a67470b9cc54f0e4b2"
   },
-  "zodVersion": "4.6.5",
+  "zodVersion": "4.6.7",
   "document": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
       "schemaVersion": { "type": "number", "const": 1 },
-      "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-      "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-      "background": {
-        "anyOf": [
-          { "type": "string", "maxLength": 100 },
-          { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-        ]
-      },
+      "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+      "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+      "background": { "type": "string", "maxLength": 400 },
       "kit": {
         "type": "object",
         "properties": {
@@ -30,7 +32,21 @@
           "colors": {
             "type": "object",
             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-            "additionalProperties": { "type": "string", "maxLength": 100 }
+            "additionalProperties": {
+              "anyOf": [
+                { "type": "string", "maxLength": 400 },
+                {
+                  "type": "object",
+                  "properties": {
+                    "light": { "type": "string", "maxLength": 400 },
+                    "dark": { "type": "string", "maxLength": 400 },
+                    "contrast": { "type": "string", "maxLength": 400 }
+                  },
+                  "required": ["light"],
+                  "additionalProperties": false
+                }
+              ]
+            }
           },
           "textStyles": {
             "type": "object",
@@ -41,7 +57,8 @@
                 "fontFamily": { "type": "string", "maxLength": 160 },
                 "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                 "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
               },
               "required": ["fontSize"],
               "additionalProperties": false
@@ -56,6 +73,16 @@
             "type": "object",
             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
             "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+          },
+          "tracking": {
+            "type": "object",
+            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+            "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+          },
+          "opacity": {
+            "type": "object",
+            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
           },
           "components": {
             "type": "object",
@@ -86,6 +113,7 @@
         "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
         "additionalProperties": false
       },
+      "kitFrozen": { "type": "boolean" },
       "consistency": {
         "type": "object",
         "properties": {
@@ -122,7 +150,21 @@
       "tokens": {
         "type": "object",
         "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-        "additionalProperties": { "type": "string", "maxLength": 100 }
+        "additionalProperties": {
+          "anyOf": [
+            { "type": "string", "maxLength": 400 },
+            {
+              "type": "object",
+              "properties": {
+                "light": { "type": "string", "maxLength": 400 },
+                "dark": { "type": "string", "maxLength": 400 },
+                "contrast": { "type": "string", "maxLength": 400 }
+              },
+              "required": ["light"],
+              "additionalProperties": false
+            }
+          ]
+        }
       },
       "nodes": {
         "maxItems": 1000,
@@ -132,7 +174,7 @@
           "properties": {
             "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
             "name": { "type": "string", "maxLength": 160 },
-            "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+            "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
             "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
             "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
             "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -150,18 +192,8 @@
             },
             "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
             "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-            "fill": {
-              "anyOf": [
-                { "type": "string", "maxLength": 100 },
-                { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-              ]
-            },
-            "stroke": {
-              "anyOf": [
-                { "type": "string", "maxLength": 100 },
-                { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-              ]
-            },
+            "fill": { "type": "string", "maxLength": 400 },
+            "stroke": { "type": "string", "maxLength": 400 },
             "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
             "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
             "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -175,12 +207,52 @@
               "minimum": 0.5,
               "maximum": 5
             },
+            "letterSpacing": {
+              "description": "Tracking in pixels added after each character; negative tightens.",
+              "type": "number",
+              "minimum": -100,
+              "maximum": 100
+            },
             "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
             "src": { "type": "string", "maxLength": 500000 },
             "icon": {
               "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
               "type": "string",
               "maxLength": 64
+            },
+            "path": {
+              "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+              "type": "string",
+              "maxLength": 20000
+            },
+            "viewBox": {
+              "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+              "type": "array",
+              "prefixItems": [
+                { "type": "number", "minimum": -32000, "maximum": 32000 },
+                { "type": "number", "minimum": -32000, "maximum": 32000 },
+                { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+              ],
+              "items": false,
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "arc": {
+              "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+              "type": "object",
+              "properties": { "start": { "type": "number", "minimum": -360, "maximum": 360 }, "sweep": { "type": "number", "minimum": -360, "maximum": 360 } },
+              "required": ["sweep"],
+              "additionalProperties": false
+            },
+            "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+            "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+            "strokeDash": {
+              "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": { "type": "number", "minimum": 0, "maximum": 2000 }
             },
             "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
             "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -204,7 +276,9 @@
                 "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                 "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                 "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
               },
               "additionalProperties": false
             },
@@ -258,14 +332,9 @@
           "patch": {
             "type": "object",
             "properties": {
-              "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "background": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
+              "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "background": { "type": "string", "maxLength": 400 },
               "kit": {
                 "type": "object",
                 "properties": {
@@ -273,7 +342,21 @@
                   "colors": {
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                    "additionalProperties": { "type": "string", "maxLength": 100 }
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "type": "string", "maxLength": 400 },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "light": { "type": "string", "maxLength": 400 },
+                            "dark": { "type": "string", "maxLength": 400 },
+                            "contrast": { "type": "string", "maxLength": 400 }
+                          },
+                          "required": ["light"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
                   },
                   "textStyles": {
                     "type": "object",
@@ -284,7 +367,8 @@
                         "fontFamily": { "type": "string", "maxLength": 160 },
                         "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                         "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                        "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                       },
                       "required": ["fontSize"],
                       "additionalProperties": false
@@ -299,6 +383,16 @@
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                  },
+                  "tracking": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                  },
+                  "opacity": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                   },
                   "components": {
                     "type": "object",
@@ -329,6 +423,7 @@
                 "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                 "additionalProperties": false
               },
+              "kitFrozen": { "type": "boolean" },
               "consistency": {
                 "type": "object",
                 "properties": {
@@ -365,7 +460,21 @@
               "tokens": {
                 "type": "object",
                 "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                "additionalProperties": { "type": "string", "maxLength": 100 }
+                "additionalProperties": {
+                  "anyOf": [
+                    { "type": "string", "maxLength": 400 },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "light": { "type": "string", "maxLength": 400 },
+                        "dark": { "type": "string", "maxLength": 400 },
+                        "contrast": { "type": "string", "maxLength": 400 }
+                      },
+                      "required": ["light"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
               }
             },
             "additionalProperties": false
@@ -416,7 +525,7 @@
             "type": "object",
             "properties": {
               "name": { "type": "string", "maxLength": 160 },
-              "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+              "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
               "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
               "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
               "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -434,18 +543,8 @@
               },
               "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
               "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-              "fill": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
-              "stroke": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
+              "fill": { "type": "string", "maxLength": 400 },
+              "stroke": { "type": "string", "maxLength": 400 },
               "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
               "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
               "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -459,12 +558,55 @@
                 "minimum": 0.5,
                 "maximum": 5
               },
+              "letterSpacing": {
+                "description": "Tracking in pixels added after each character; negative tightens.",
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100
+              },
               "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
               "src": { "type": "string", "maxLength": 500000 },
               "icon": {
                 "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                 "type": "string",
                 "maxLength": 64
+              },
+              "path": {
+                "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                "type": "string",
+                "maxLength": 20000
+              },
+              "viewBox": {
+                "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                "type": "array",
+                "prefixItems": [
+                  { "type": "number", "minimum": -32000, "maximum": 32000 },
+                  { "type": "number", "minimum": -32000, "maximum": 32000 },
+                  { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                  { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                ],
+                "items": false,
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "arc": {
+                "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                "type": "object",
+                "properties": {
+                  "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                  "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                },
+                "required": ["sweep"],
+                "additionalProperties": false
+              },
+              "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+              "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+              "strokeDash": {
+                "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": { "type": "number", "minimum": 0, "maximum": 2000 }
               },
               "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
               "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -488,7 +630,9 @@
                   "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                  "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                  "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                 },
                 "additionalProperties": false
               },
@@ -539,7 +683,7 @@
             "properties": {
               "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
               "name": { "type": "string", "maxLength": 160 },
-              "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+              "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
               "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
               "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
               "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -557,18 +701,8 @@
               },
               "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
               "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-              "fill": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
-              "stroke": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
+              "fill": { "type": "string", "maxLength": 400 },
+              "stroke": { "type": "string", "maxLength": 400 },
               "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
               "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
               "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -582,12 +716,55 @@
                 "minimum": 0.5,
                 "maximum": 5
               },
+              "letterSpacing": {
+                "description": "Tracking in pixels added after each character; negative tightens.",
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100
+              },
               "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
               "src": { "type": "string", "maxLength": 500000 },
               "icon": {
                 "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                 "type": "string",
                 "maxLength": 64
+              },
+              "path": {
+                "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                "type": "string",
+                "maxLength": 20000
+              },
+              "viewBox": {
+                "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                "type": "array",
+                "prefixItems": [
+                  { "type": "number", "minimum": -32000, "maximum": 32000 },
+                  { "type": "number", "minimum": -32000, "maximum": 32000 },
+                  { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                  { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                ],
+                "items": false,
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "arc": {
+                "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                "type": "object",
+                "properties": {
+                  "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                  "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                },
+                "required": ["sweep"],
+                "additionalProperties": false
+              },
+              "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+              "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+              "strokeDash": {
+                "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": { "type": "number", "minimum": 0, "maximum": 2000 }
               },
               "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
               "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -611,7 +788,9 @@
                   "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                  "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                  "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                 },
                 "additionalProperties": false
               },
@@ -669,14 +848,9 @@
             "type": "object",
             "properties": {
               "schemaVersion": { "type": "number", "const": 1 },
-              "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "background": {
-                "anyOf": [
-                  { "type": "string", "maxLength": 100 },
-                  { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                ]
-              },
+              "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "background": { "type": "string", "maxLength": 400 },
               "kit": {
                 "type": "object",
                 "properties": {
@@ -684,7 +858,21 @@
                   "colors": {
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                    "additionalProperties": { "type": "string", "maxLength": 100 }
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "type": "string", "maxLength": 400 },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "light": { "type": "string", "maxLength": 400 },
+                            "dark": { "type": "string", "maxLength": 400 },
+                            "contrast": { "type": "string", "maxLength": 400 }
+                          },
+                          "required": ["light"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
                   },
                   "textStyles": {
                     "type": "object",
@@ -695,7 +883,8 @@
                         "fontFamily": { "type": "string", "maxLength": 160 },
                         "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                         "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                        "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                       },
                       "required": ["fontSize"],
                       "additionalProperties": false
@@ -710,6 +899,16 @@
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                  },
+                  "tracking": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                  },
+                  "opacity": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                   },
                   "components": {
                     "type": "object",
@@ -740,6 +939,7 @@
                 "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                 "additionalProperties": false
               },
+              "kitFrozen": { "type": "boolean" },
               "consistency": {
                 "type": "object",
                 "properties": {
@@ -776,7 +976,21 @@
               "tokens": {
                 "type": "object",
                 "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                "additionalProperties": { "type": "string", "maxLength": 100 }
+                "additionalProperties": {
+                  "anyOf": [
+                    { "type": "string", "maxLength": 400 },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "light": { "type": "string", "maxLength": 400 },
+                        "dark": { "type": "string", "maxLength": 400 },
+                        "contrast": { "type": "string", "maxLength": 400 }
+                      },
+                      "required": ["light"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
               },
               "nodes": {
                 "maxItems": 1000,
@@ -786,7 +1000,7 @@
                   "properties": {
                     "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "name": { "type": "string", "maxLength": 160 },
-                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
                     "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
                     "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -804,18 +1018,8 @@
                     },
                     "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
                     "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-                    "fill": {
-                      "anyOf": [
-                        { "type": "string", "maxLength": 100 },
-                        { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                      ]
-                    },
-                    "stroke": {
-                      "anyOf": [
-                        { "type": "string", "maxLength": 100 },
-                        { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                      ]
-                    },
+                    "fill": { "type": "string", "maxLength": 400 },
+                    "stroke": { "type": "string", "maxLength": 400 },
                     "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -829,12 +1033,55 @@
                       "minimum": 0.5,
                       "maximum": 5
                     },
+                    "letterSpacing": {
+                      "description": "Tracking in pixels added after each character; negative tightens.",
+                      "type": "number",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
                     "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
                     "src": { "type": "string", "maxLength": 500000 },
                     "icon": {
                       "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                       "type": "string",
                       "maxLength": 64
+                    },
+                    "path": {
+                      "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "viewBox": {
+                      "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                      "type": "array",
+                      "prefixItems": [
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    "arc": {
+                      "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                      "type": "object",
+                      "properties": {
+                        "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                        "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                      },
+                      "required": ["sweep"],
+                      "additionalProperties": false
+                    },
+                    "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+                    "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+                    "strokeDash": {
+                      "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": { "type": "number", "minimum": 0, "maximum": 2000 }
                     },
                     "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
                     "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -858,7 +1105,9 @@
                         "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                       },
                       "additionalProperties": false
                     },

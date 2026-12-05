@@ -39,18 +39,21 @@ pub fn apply_operations(
         match tag.as_str() {
             "document" => {
                 let patch = &operation["patch"];
-                let tokens = if let Some(kit) = patch.get("kit") {
-                    let mut tokens = kit["colors"].clone();
-                    if let Some(overlay) = patch.get("tokens") {
+                let own = match patch.get("kit") {
+                    Some(kit) => Some(tokens::kit_tokens(
+                        result.get("tokens"),
+                        result.get("kit"),
+                        kit,
+                    )),
+                    None => result.get("tokens").cloned(),
+                };
+                let tokens = match patch.get("tokens") {
+                    Some(overlay) => {
+                        let mut tokens = own.unwrap_or(json!({}));
                         merge(&mut tokens, overlay);
+                        Some(tokens)
                     }
-                    Some(tokens)
-                } else if let Some(overlay) = patch.get("tokens") {
-                    let mut tokens = result.get("tokens").cloned().unwrap_or(json!({}));
-                    merge(&mut tokens, overlay);
-                    Some(tokens)
-                } else {
-                    result.get("tokens").cloned()
+                    None => own,
                 };
                 merge(&mut result, patch);
                 if let Some(tokens) = tokens {
@@ -217,9 +220,15 @@ pub fn apply_operations(
             let mut next = result["nodes"][index].clone();
             merge(&mut next, patch);
             if !has(patch, "textStyle")
-                && ["fontFamily", "fontSize", "fontWeight", "lineHeight"]
-                    .iter()
-                    .any(|field| has(patch, field))
+                && [
+                    "fontFamily",
+                    "fontSize",
+                    "fontWeight",
+                    "lineHeight",
+                    "letterSpacing",
+                ]
+                .iter()
+                .any(|field| has(patch, field))
             {
                 remove(&mut next, "textStyle");
             }

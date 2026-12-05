@@ -220,9 +220,9 @@ async function scenario(name) {
         const image = feedback.content.find((block) => block.type === "image");
         assert.equal(image.mimeType, "image/png");
         const png = PNG.sync.read(Buffer.from(image.data, "base64"));
-        assert.equal(png.width, 240);
-        assert.equal(png.height, 240);
-        assert.deepEqual([...png.data.subarray((120 * 240 + 120) * 4, (120 * 240 + 120) * 4 + 4)], expected[i]);
+        assert.equal(png.width, 512);
+        assert.equal(png.height, 512);
+        assert.deepEqual([...png.data.subarray((256 * 512 + 256) * 4, (256 * 512 + 256) * 4 + 4)], expected[i]);
         const saved = JSON.parse(feedback.content[0].text.split("\n")[0]);
         assert.equal(saved.version, i + 1);
       }

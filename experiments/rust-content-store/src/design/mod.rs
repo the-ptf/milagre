@@ -3,25 +3,28 @@
 //! authority before persisting a source/preview revision.
 mod colors;
 mod diagnostics;
-mod diff;
 pub use diagnostics::{diagnostics, warning_text};
-pub use diff::document_diff;
 mod components;
 pub(crate) mod font_cache;
+pub mod html;
 mod intent;
 mod kit;
 mod kits;
 mod layout;
+pub mod live;
 pub mod raster;
-pub use kits::{validate_kit, AuthorizedKits, DesignKits, ProjectForChat};
-pub use layout::{layout, Bounds};
+pub use kits::{validate_decision, validate_kit, AuthorizedKits, DesignKits, ProjectForChat};
+pub use layout::{font_substitute, layout, substituted, Bounds};
 mod operations;
 mod render;
-pub use render::{render_html, render_html_with_options};
+pub use render::render_html;
+mod path;
 mod schema;
 mod store;
 mod svg;
-pub use store::{KitReader, PreparedDesign, Renderer};
+pub mod symbols;
+pub mod tokens;
+pub use store::{KitReader, Live, PreparedDesign, Renderer};
 pub use svg::render_svg;
 
 use crate::{
@@ -90,16 +93,18 @@ fn checked(input: &Value, synchronize: bool) -> Result<Value> {
         }
     }
     let check_color = |value: Option<&Value>, path: &[Value]| -> Result<()> {
-        if let Some(value) = value
-            .and_then(Value::as_str)
-            .filter(|value| value.starts_with('$'))
+        if let Some(problem) =
+            value.and_then(|value| tokens::problem(document.get("tokens"), value))
         {
-            if document["tokens"].get(&value[1..]).is_none() {
-                return Err(Error::at(format!("Color token \"{value}\" does not exist. Add it to tokens or the pinned kit."),path));
-            }
+            return Err(Error::at(problem, path));
         }
         Ok(())
     };
+    if let Some(tokens) = document.get("tokens").and_then(Value::as_object) {
+        for (name, value) in tokens {
+            check_color(Some(value), &[json!("tokens"), json!(name)])?;
+        }
+    }
     check_color(document.get("background"), &[json!("background")])?;
     for (index, node) in nodes(&document).iter().enumerate() {
         let id = sid(node, "id");
@@ -114,14 +119,13 @@ fn checked(input: &Value, synchronize: bool) -> Result<Value> {
             if name.is_empty() {
                 return Err(error(format!("Icon layer \"{id}\" needs an icon name.")));
             }
-            if !schema::contract()["icons"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|item| item == &name)
-            {
+            if name.starts_with("sf:") {
+                if !symbols::syntax(&name) {
+                    return Err(error(format!("\"{name}\" on layer \"{id}\" isn't an SF Symbol name: write sf: and the symbol's name, such as sf:heart.fill.")));
+                }
+            } else if !symbols::lucide(&name) {
                 return Err(error(format!(
-                    "Unknown icon \"{name}\" on layer \"{id}\". Did you mean {}?",
+                    "Unknown icon \"{name}\" on layer \"{id}\". Did you mean {}? Name an SF Symbol as sf:name.",
                     icon_suggestions(&name).join(", ")
                 )));
             }
@@ -137,6 +141,9 @@ fn checked(input: &Value, synchronize: bool) -> Result<Value> {
                 "Only icon layers use \"icon\"; \"{id}\" is a {}.",
                 sid(node, "type")
             )));
+        }
+        if let Some(problem) = path::problem(node) {
+            return Err(Error::at(problem, &[json!("nodes"), json!(index)]));
         }
         let mut seen = BTreeSet::from([id.clone()]);
         let mut parent = node.get("parentId");
@@ -193,14 +200,19 @@ fn icon_suggestions(name: &str) -> Vec<String> {
     ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     ranked.into_iter().take(3).map(|(_, name)| name).collect()
 }
-fn color(value: &Value, reference: bool, path: &[Value]) -> Result<()> {
-    let value = value.as_str().unwrap();
-    let token = reference
-        && regex::Regex::new(r"^\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$")
-            .unwrap()
-            .is_match(value);
-    if !token && colors::paint(value).is_none() {
-        return Err(Error::at("Use a valid CSS color.", path));
+fn color(value: &Value, path: &[Value]) -> Result<()> {
+    let valid = match value {
+        Value::String(text) => tokens::syntax(text),
+        Value::Object(modes) => modes
+            .values()
+            .all(|value| tokens::syntax(value.as_str().unwrap())),
+        _ => false,
+    };
+    if !valid {
+        return Err(Error::at(
+            "Use a valid CSS color, a $token (with /0.4 for alpha) or color-mix(in srgb, A 40%, B).",
+            path,
+        ));
     }
     Ok(())
 }
@@ -222,11 +234,19 @@ fn font(value: &Value, path: &[Value]) -> Result<()> {
 fn refine_node(node: &Value, path: &[Value]) -> Result<()> {
     for field in ["fill", "stroke"] {
         if let Some(value) = node.get(field) {
-            color(value, true, &child(path, field))?;
+            color(value, &child(path, field))?;
         }
     }
     if let Some(value) = node.get("fontFamily") {
         font(value, &child(path, "fontFamily"))?;
+    }
+    if let Some(value) = node.get("path") {
+        if !path::valid(value.as_str().unwrap()) {
+            return Err(Error::at(
+                "Use SVG path data only: commands and numbers, starting with M.",
+                &child(path, "path"),
+            ));
+        }
     }
     if let Some(value) = node.get("src") {
         let value = value.as_str().unwrap();
@@ -254,7 +274,7 @@ fn refine_node(node: &Value, path: &[Value]) -> Result<()> {
 }
 fn refine_document(document: &Value, path: &[Value]) -> Result<()> {
     if let Some(value) = document.get("background") {
-        color(value, true, &child(path, "background"))?;
+        color(value, &child(path, "background"))?;
     }
     if let Some(tokens) = document.get("tokens") {
         if object(tokens).len() > 200 {
@@ -264,7 +284,7 @@ fn refine_document(document: &Value, path: &[Value]) -> Result<()> {
             ));
         }
         for (name, value) in object(tokens) {
-            color(value, false, &child(&child(path, "tokens"), name.clone()))?;
+            color(value, &child(&child(path, "tokens"), name.clone()))?;
         }
     }
     if let Some(kit) = document.get("kit") {
@@ -273,6 +293,8 @@ fn refine_document(document: &Value, path: &[Value]) -> Result<()> {
             ("textStyles", 100),
             ("spacing", 100),
             ("radii", 100),
+            ("tracking", 100),
+            ("opacity", 100),
             ("components", 30),
         ] {
             if let Some(map) = kit.get(field) {
@@ -286,7 +308,6 @@ fn refine_document(document: &Value, path: &[Value]) -> Result<()> {
                     for (name, value) in object(map) {
                         color(
                             value,
-                            false,
                             &child(&child(&child(path, "kit"), field), name.clone()),
                         )?;
                     }
