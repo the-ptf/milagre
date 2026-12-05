@@ -27,6 +27,7 @@ pub mod model;
 pub mod panel;
 pub mod sidebar;
 pub mod sidebar_card;
+pub mod tabs;
 pub mod top_bar;
 
 #[cfg(test)]
