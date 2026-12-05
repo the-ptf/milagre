@@ -200,7 +200,10 @@ pub fn review_button(s: &State, look: Look, pr: &PrRow, color: &str, reviewing: 
         .hover_fill(t.hover)
         .role("button")
         .label("Review for me")
-        .on_press(move |s: &mut State| s.pull_request_review(&row_for_review))
+        .on_press(move |s: &mut State| {
+            s.angelo_flight_from(&format!("row:{}", row_for_review.url));
+            s.pull_request_review(&row_for_review);
+        })
         .child(text("Review for me").font(ui(look, TEXT_12, MEDIUM)).color(t.ink).nowrap());
     with_shadows(button, shadow_btn(t))
 }
@@ -268,8 +271,13 @@ pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer)
             .child(row().w(80.0).justify_end().child(counts(look, pr.additions, pr.deletions, false)))
             .child(text(updated).font(ui(look, TEXT_11, MEDIUM)).color(t.ink3).w(32.0).align(rune::Align::End));
     }
+    let source = format!("row:{}", pr.url);
     let mut line = row()
         .key(format!("pr-row/{}", pr.url))
+        .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            s.angelo_flight_source(&source, rect);
+            tx.live_only();
+        })
         .h(48.0)
         .w_full()
         .px(16.0)

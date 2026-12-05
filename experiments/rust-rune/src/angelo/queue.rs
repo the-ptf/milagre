@@ -27,7 +27,6 @@ use crate::workspace::chat::transcript::approval::{always_allow_label, approval_
 use crate::workspace::chat::transcript::state::{Then, act};
 
 pub const KEY: &str = "angelo/queue";
-pub const ANSWER: &str = "angelo/queue/answer";
 const OPTIONS_MAX: f32 = 280.0;
 
 /// What a waiting task Chat asks the owner, answerable outside its transcript (`TaskAsk`).
@@ -83,7 +82,7 @@ pub fn sent_id(card: &Card) -> String {
 }
 
 /// `kindIcon`.
-fn kind_icon(card: &Card) -> &'static rune::Icon {
+pub fn kind_icon(card: &Card) -> &'static rune::Icon {
     match (&card.kind, &card.ask) {
         (Kind::PickProject, _) => &icons::FOLDER_01,
         (_, Some(Ask::Approval(_))) => &icons::SHIELD_ALERT,
@@ -392,7 +391,16 @@ impl State {
 }
 
 /// `QuestionOptionRow`.
-fn option_row(look: Look, index: usize, label: &str, description: Option<&str>, on: bool, multi: bool, disabled: bool) -> El {
+/// An option row's state: picked, one of several that can be picked, and greyed while an answer is on its way.
+#[derive(Clone, Copy)]
+struct Pick {
+    on: bool,
+    multi: bool,
+    disabled: bool,
+}
+
+fn option_row(look: Look, at: &str, index: usize, label: &str, description: Option<&str>, pick: Pick) -> El {
+    let Pick { on, multi, disabled } = pick;
     let t = look.t;
     let mark: El = if multi && on {
         icons::glyph(&icons::TICK_02, IconSize::S12, t.on_ink)
@@ -404,7 +412,7 @@ fn option_row(look: Look, index: usize, label: &str, description: Option<&str>, 
         })
     };
     row()
-        .key(format!("{KEY}/option/{index}"))
+        .key(format!("{at}/option/{index}"))
         .w_full()
         .gap(10.0)
         .items_start()
@@ -454,7 +462,7 @@ fn heading(look: Look, words: &str) -> El {
 }
 
 /// `OwnQuestion`: what Angelo asked before starting, or which Project it is for.
-fn own_question(s: &State, look: Look, card: &Card) -> El {
+fn own_question(s: &State, look: Look, card: &Card, at: &str) -> El {
     let busy = s.angelo.queue.busy;
     let rows: Vec<El> = if card.kind == Kind::Answer {
         card.task
@@ -464,7 +472,7 @@ fn own_question(s: &State, look: Look, card: &Card) -> El {
             .enumerate()
             .map(|(i, option)| {
                 let (id, label) = (card.id.clone(), option.label.clone());
-                option_row(look, i, &option.label, Some(&option.description), false, false, busy)
+                option_row(look, at, i, &option.label, Some(&option.description), Pick { on: false, multi: false, disabled: busy })
                     .on_press(move |s: &mut State| s.angelo_queue_call("orchestrator:task:answer", json!([id, label])))
             })
             .collect()
@@ -475,7 +483,7 @@ fn own_question(s: &State, look: Look, card: &Card) -> El {
             .enumerate()
             .map(|(i, (path, name))| {
                 let (id, path) = (card.id.clone(), path.clone());
-                option_row(look, i, name, None, false, false, busy)
+                option_row(look, at, i, name, None, Pick { on: false, multi: false, disabled: busy })
                     .on_press(move |s: &mut State| s.angelo_queue_call("orchestrator:task:project", json!([id, path])))
             })
             .collect()
@@ -487,12 +495,12 @@ fn own_question(s: &State, look: Look, card: &Card) -> El {
     };
     let mut body = col().w_full().gap(6.0).child(heading(look, &card.detail));
     if !rows.is_empty() {
-        body = body.child(options(look, KEY, &card.detail, false, rows, heights));
+        body = body.child(options(look, at, &card.detail, false, rows, heights));
     }
     body
 }
 
-fn failed(s: &State, look: Look, card: &Card) -> El {
+fn failed(s: &State, look: Look, card: &Card, at: &str) -> El {
     let busy = s.angelo.queue.busy;
     let (reroute, dismiss) = (card.id.clone(), card.id.clone());
     col()
@@ -505,7 +513,7 @@ fn failed(s: &State, look: Look, card: &Card) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(
-                    Button::new(format!("{KEY}/reroute"), "Re-route")
+                    Button::new(format!("{at}/reroute"), "Re-route")
                         .variant(Variant::Secondary)
                         .size(Size::Xs)
                         .disabled(busy)
@@ -514,7 +522,7 @@ fn failed(s: &State, look: Look, card: &Card) -> El {
                 )
                 .child(el().grow(1.0))
                 .child(
-                    Button::new(format!("{KEY}/dismiss"), "Dismiss")
+                    Button::new(format!("{at}/dismiss"), "Dismiss")
                         .variant(Variant::Quiet)
                         .size(Size::Xs)
                         .disabled(busy)
@@ -525,19 +533,19 @@ fn failed(s: &State, look: Look, card: &Card) -> El {
 }
 
 /// `PermissionCard variant="inline"`: the kind, the title, the note and parameters, and Deny, Always allow, Allow once.
-fn approval(look: Look, chat: &str, request: &PermissionRequest) -> El {
+fn approval(look: Look, at: &str, chat: &str, request: &PermissionRequest) -> El {
     let t = look.t;
     let setup = request.kind == PermissionKind::Setup;
     let answer = |key: &str, label: String, variant: Variant, sent: SentAnswer| {
         let (chat, id) = (chat.to_string(), request.request_id.clone());
-        Button::new(format!("{KEY}/{key}"), label)
+        Button::new(format!("{at}/{key}"), label)
             .variant(variant)
             .on_press(move |s: &mut State, _| s.queue_respond(chat.clone(), id.clone(), sent))
             .build(look)
     };
     let note = approval_note(request, 0);
     col()
-        .key(format!("{KEY}/approval"))
+        .key(format!("{at}/approval"))
         .role("group")
         .label("Tool approval")
         .w_full()
@@ -568,7 +576,7 @@ fn approval(look: Look, chat: &str, request: &PermissionRequest) -> El {
 }
 
 /// `CompactQuestionComposer`: the Chat's question, its options and a field for a typed answer.
-fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
+fn chat_question(s: &State, look: Look, request: &QuestionRequest, at: &str) -> El {
     let t = look.t;
     let tab = s.queue_tab(request);
     let question: &AgentQuestion = &request.questions[tab];
@@ -589,7 +597,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
                     .px(4.0),
             )
             .child(
-                IconButton::new(format!("{KEY}/question/previous"), &icons::ARROW_LEFT_01, "Previous question")
+                IconButton::new(format!("{at}/question/previous"), &icons::ARROW_LEFT_01, "Previous question")
                     .size(IconSide::S24)
                     .disabled(tab == 0)
                     .on_press(move |s: &mut State, _| s.queue_select_tab(&back, tab.saturating_sub(1)))
@@ -597,7 +605,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
             )
             .child(text(format!("{} of {}", tab + 1, request.questions.len())).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3))
             .child(
-                IconButton::new(format!("{KEY}/question/next"), &icons::ARROW_RIGHT_01, "Next question")
+                IconButton::new(format!("{at}/question/next"), &icons::ARROW_RIGHT_01, "Next question")
                     .size(IconSide::S24)
                     .disabled(tab + 1 >= request.questions.len())
                     .on_press(move |s: &mut State, _| s.queue_select_tab(&on, tab + 1))
@@ -607,7 +615,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
         top = top.child(el().grow(1.0).min_w(0.0).child(heading(look, &question.question)));
     }
     top = top.child(
-        Button::new(format!("{KEY}/skip"), "Skip")
+        Button::new(format!("{at}/skip"), "Skip")
             .variant(Variant::Quiet)
             .size(Size::Xs)
             .on_press(|s: &mut State, _| s.angelo_queue_skip())
@@ -621,12 +629,11 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
             let label = option.label.clone();
             option_row(
                 look,
+                at,
                 i,
                 &option.label,
                 option.description.as_deref(),
-                picks.is_some_and(|set| set.contains(&option.label)),
-                question.multi_select,
-                false,
+                Pick { on: picks.is_some_and(|set| set.contains(&option.label)), multi: question.multi_select, disabled: false },
             )
             .on_press(move |s: &mut State| s.angelo_queue_pick(&label))
         })
@@ -639,7 +646,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
     };
     let ready = s.queue_answered(request, tab);
     let mut input = entry(look, &s.angelo.queue.field, look.ui(weight(TEXT_13, REGULAR)), placeholder)
-        .key(ANSWER)
+        .key(format!("{at}/answer"))
         .label(placeholder)
         .grow(1.0)
         .min_w(0.0)
@@ -654,7 +661,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
         });
     }
     let send = el()
-        .key(format!("{KEY}/send"))
+        .key(format!("{at}/send"))
         .role("button")
         .label("Send answer")
         .size(28.0, 28.0)
@@ -681,7 +688,7 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
                 )
                 .children(
                     (!rows.is_empty()).then(|| {
-                        options(look, &format!("{KEY}/question"), &question.question, question.multi_select, rows, heights).mt(10.0)
+                        options(look, &format!("{at}/question"), &question.question, question.multi_select, rows, heights).mt(10.0)
                     }),
                 ),
         )
@@ -690,12 +697,13 @@ fn chat_question(s: &State, look: Look, request: &QuestionRequest) -> El {
         )
 }
 
-fn body(s: &State, look: Look, card: &Card) -> El {
+/// The card's question, approval or failure; `at` keys its controls.
+pub fn body(s: &State, look: Look, card: &Card, at: &str) -> El {
     match (card.kind, &card.key, &card.ask) {
-        (Kind::Answer | Kind::PickProject, _, _) => own_question(s, look, card),
-        (Kind::Failed, _, _) => failed(s, look, card),
-        (_, Some(_), Some(Ask::Question(request))) if asks_in_composer(request) => chat_question(s, look, request),
-        (_, Some(key), Some(Ask::Approval(request))) => approval(look, key, request),
+        (Kind::Answer | Kind::PickProject, _, _) => own_question(s, look, card, at),
+        (Kind::Failed, _, _) => failed(s, look, card, at),
+        (_, Some(_), Some(Ask::Question(request))) if asks_in_composer(request) => chat_question(s, look, request, at),
+        (_, Some(key), Some(Ask::Approval(request))) => approval(look, at, key, request),
         _ => text(card.detail.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(look.t.ink2).wrap().px(4.0),
     }
 }
@@ -785,7 +793,7 @@ pub fn view(s: &State, look: Look) -> Option<El> {
             .mb(8.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
             .child(header)
-            .child(body(s, look, card))
+            .child(body(s, look, card, KEY))
             .children((!queue.error.is_empty()).then(|| {
                 text(queue.error.clone())
                     .key(format!("{KEY}/error"))

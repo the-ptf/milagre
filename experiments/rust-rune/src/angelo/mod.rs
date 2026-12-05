@@ -9,9 +9,12 @@
 pub mod actions;
 pub mod board;
 pub mod cards;
+pub mod flight;
 pub mod header;
 pub mod pane;
 pub mod queue;
+pub mod quick;
+pub mod row;
 pub mod scenes;
 pub mod side;
 pub mod snapshot;
@@ -82,6 +85,23 @@ pub struct Angelo {
     pub accounts_asked: bool,
     /// Above the box: the tasks waiting on the owner, one at a time (`useAnswerQueue`).
     pub queue: queue::Queue,
+    /// The sidebar's row ([`row`]): where its button and mascot sit, and the sidebar card's right edge.
+    pub row_rect: Option<flight::Rect>,
+    pub mascot_rect: Option<flight::Rect>,
+    pub row_right: f32,
+    /// The waiting panel beside the row shows, and holds focus.
+    pub waiting: bool,
+    pub waiting_focus: bool,
+    /// The row's menu, at the pointer.
+    pub menu: Option<rune::PointerPress>,
+    /// The row's name field while renaming.
+    pub rename: Option<TextEdit>,
+    pub quick: Option<quick::Quick>,
+    pub flight: Option<flight::Flight>,
+    /// Where Review for me's PR rows and the PR panel's review line sit, by [`flight`] source key.
+    pub flight_sources: std::collections::HashMap<String, flight::Rect>,
+    /// Where Review for me was pressed, until its task is sent.
+    pub flight_from: Option<flight::Rect>,
 }
 
 /// The header's View tabs (`View`).
@@ -278,6 +298,7 @@ pub fn poll(s: &mut State) -> bool {
         s.routines_load();
         changed = true;
     }
+    row::poll(s);
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);
     } else {

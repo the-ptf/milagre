@@ -67,6 +67,10 @@ fn review_agent(s: &State, look: Look, pr: &PrRow) -> El {
     let reviewing = s.pull_request_reviewing(&pr.url);
     let mut line = row()
         .key("pull-requests/pane/review-agent")
+        .on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            s.angelo_flight_source("pane", rect);
+            tx.live_only();
+        })
         .w_full()
         .px(16.0)
         .py(8.0)
@@ -88,7 +92,10 @@ fn review_agent(s: &State, look: Look, pr: &PrRow) -> El {
             Button::new("pull-requests/pane/review-for-me", "Review for me")
                 .variant(Variant::Link)
                 .size(Size::Xs)
-                .on_press(move |s: &mut State, _: &mut Tx| s.pull_request_review(&row_for_review))
+                .on_press(move |s: &mut State, _: &mut Tx| {
+                    s.angelo_flight_from("pane");
+                    s.pull_request_review(&row_for_review);
+                })
                 .build(look),
         );
     }

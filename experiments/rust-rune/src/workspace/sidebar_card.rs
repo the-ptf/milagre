@@ -143,6 +143,7 @@ fn rail(s: &State, look: Look) -> El {
         .w_full()
         .h_full()
         .items_center()
+        .children(crate::angelo::row::rail(s, look))
         .child(col().key("rail/scroll").grow(1.0).min_h(0.0).w_full().scroll(ScrollSpec::default()).child(tiles))
         .child(bottom)
 }
