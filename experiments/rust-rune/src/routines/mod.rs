@@ -174,6 +174,8 @@ impl State {
         if self.designs_page_open() {
             self.designs_page_close();
         }
+        self.leave_pull_requests();
+        self.leave_angelo();
         self.routines.open = true;
         self.routines.page = None;
         self.routines.editor = None;

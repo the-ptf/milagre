@@ -11,6 +11,8 @@ pub struct Host {
     projects: Vec<Value>,
     notes: Vec<Value>,
     imported: bool,
+    messages: Vec<Value>,
+    tasks: Vec<Value>,
 }
 
 impl Default for Host {
@@ -39,6 +41,8 @@ impl Default for Host {
                 note("n4", "Uses oxlint, not ESLint.", "tools", false, Value::Null, "Learned"),
             ],
             imported: true,
+            messages: Vec::new(),
+            tasks: Vec::new(),
         }
     }
 }
@@ -51,7 +55,20 @@ impl Host {
     }
 
     fn snapshot(&self) -> Value {
-        json!({ "settings": self.settings, "tasks": [], "memory": self.memory(), "messages": [] })
+        json!({ "settings": self.settings, "tasks": self.tasks, "memory": self.memory(), "messages": self.messages })
+    }
+
+    /// `orchestrator:send [text, options]`: the message joins the thread waiting for Angelo, and a task starts deciding.
+    fn send(&mut self, args: &Value) -> Value {
+        let text = args.get(0).and_then(Value::as_str).unwrap_or_default().to_string();
+        let mode = args.get(1).and_then(|options| options["permissionMode"].as_str()).unwrap_or("ask");
+        let id = format!("t{}", self.tasks.len() + 1);
+        let at = crate::data::fixture::NOW;
+        let title: String = text.chars().take(60).collect();
+        self.messages.push(json!({ "id": format!("m{}", self.messages.len() + 1), "role": "user", "kind": "text", "text": text, "at": at, "taskId": id, "images": 0, "pending": true, "brief": null, "replyTo": null }));
+        let task = json!({ "id": id, "prompt": text, "title": title, "state": "routing", "createdAt": at, "permissionMode": mode, "projectPath": null, "sessionId": null, "computer": null });
+        self.tasks.push(task.clone());
+        task
     }
 
     fn save(&mut self, args: &Value) -> Value {
@@ -84,6 +101,7 @@ impl Handler for Host {
     fn call(&mut self, _computer: &str, method: &str, args: &Value) -> Option<anyhow::Result<Value>> {
         Some(Ok(match method {
             "orchestrator:read" => self.snapshot(),
+            "orchestrator:send" => self.send(args),
             "orchestrator:settings:save" => self.save(args),
             "orchestrator:projects" => Value::Array(self.projects.clone()),
             "orchestrator:computers" => computers(),

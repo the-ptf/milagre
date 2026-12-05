@@ -20,6 +20,10 @@ fn every_scene_draws_the_shell() {
                 &["top-row", "canvas"]
             } else if name.starts_with("routine") || name.starts_with("flow") {
                 &["top-row", "main/chat"]
+            } else if name.starts_with("pull-requests") {
+                &["top-row", "pull-requests"]
+            } else if name.starts_with("angelo") {
+                &["top-row", "angelo"]
             } else if name.starts_with("designs-page-") && *name != "designs-page-menu" {
                 &["top-row", "designs/home"]
             } else {

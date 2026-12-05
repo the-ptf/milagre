@@ -71,6 +71,31 @@ fn title(s: &State, look: Look, corner_width: f32) -> El {
         )
 }
 
+/// The title where a Chat's goes: "Pull requests" or Angelo's name over their pages, else the open Chat's.
+fn page_title(s: &State, look: Look, corner_width: f32) -> Option<El> {
+    if s.canvas.open {
+        return None;
+    }
+    let page = if s.pull_requests.open {
+        Some("Pull requests".to_string())
+    } else if s.angelo.open {
+        Some(s.angelo.snapshot.name.clone())
+    } else {
+        None
+    };
+    match page {
+        Some(words) => Some(
+            row()
+                .key("bar/title")
+                .absolute(title_left(s), CHROME_TOP)
+                .h(CONTROL_MD)
+                .items_center()
+                .child(text(words).font(look.ui(TEXT_13)).color(look.t.ink).truncate()),
+        ),
+        None => s.open.is_some().then(|| title(s, look, corner_width)),
+    }
+}
+
 /// One corner toggle: `label` for assistive technology, "Show …" or "Hide …" as its tooltip.
 fn toggle(key: &str, icon: &'static rune::Icon, label: &str, title: &str, open: bool, keys: Option<String>) -> IconButton {
     IconButton::new(key, icon, label)
@@ -152,6 +177,9 @@ fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
 /// (`LinkCornerButtons`).
 pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     let mut buttons = Vec::new();
+    if s.pull_requests.open || s.angelo.open {
+        return buttons;
+    }
     if s.canvas.open {
         buttons.push(canvas_button(s, look));
         return buttons;
@@ -207,6 +235,6 @@ pub fn view(s: &State, look: Look) -> El {
         .window_drag()
         .child(bar(s, look))
         .children(s.canvas.open.then(|| crate::canvas::chrome::bar(s, look, s.canvas_model().as_ref())))
-        .children((s.open.is_some() && !s.canvas.open).then(|| title(s, look, corner_width)))
+        .children(page_title(s, look, corner_width))
         .child(corner)
 }

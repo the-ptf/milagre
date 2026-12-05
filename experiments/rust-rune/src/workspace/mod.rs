@@ -97,6 +97,10 @@ pub fn shortcut(s: &State, command: Command) -> Option<String> {
 fn main(s: &State, look: Look, layer: &mut Layer) -> El {
     let left = main_left(s);
     let room = dock_room(s);
+    if s.pull_requests.open || s.angelo.open {
+        let page = if s.angelo.open { crate::angelo::view::view(s, look) } else { crate::pull_requests::view::view(s, look, layer) };
+        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(page);
+    }
     let chat = col()
         .key("main/chat")
         .h_full()
@@ -162,7 +166,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(backdrop::view(look, s.window))
         .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
         .children(sidebar_card::view(s, look))
-        .children((!s.canvas.open).then(|| details::view(s, look)).flatten())
+        .children((!s.canvas.open && !s.pull_requests.open && !s.angelo.open).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
         .child(top_bar::view(s, look));
     crate::canvas::chrome::overlays(s, look, &mut layer);

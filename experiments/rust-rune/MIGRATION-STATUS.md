@@ -34,6 +34,21 @@ Every `DataSource` method has a live implementation; none answers "can't" any mo
 | `browser_proxy` | Wired | `computers:browser-proxy [computerId]` → `{ port }`, filling `BrowserState.proxies` for remote Chats' pages. |
 | `topic`, `last_push`, `panel_asks`, `disconnected`, `wakes_window` | Wired | Push versions and each channel's last payload, the host's Browser panel asks, the reconnecting notice, the store's waker. |
 
+## Pages and palette actions
+
+These go through `settings_call`, which sends main's method and arguments to the named computer on the `SETTINGS`
+lane; the fixture's settings host answers the same methods with made-up data, and the unit tests check the
+arguments each sends.
+
+| What | Methods |
+| --- | --- |
+| Pull requests page (sidebar footer, ⌘⇧P, palette) | `pull-requests:list [{ state, force? }]` on every computer that is on, at open, every minute while it shows and when the State filter changes; `pull-requests:checks [{ repo, number }]` for a row's checks; `pr-reviews:settings:read` decides whether Review for me asks for a report; Review for me is `orchestrator:send`. The row's panel is the Changes panel's PR pane. Escape closes the panel, then clears the search, then leaves, as main's capture-phase pane handler and `leavesOnEscape` do. |
+| Angelo page (palette, `orchestrator.open` when Angelo is on) | `orchestrator:read` at start and on `orchestrator:changed`, `orchestrator:send` from its composer. Escape doesn't leave it, as in main. |
+| `worktree.new` | The New worktree box sends a Worktree `start_chat` (`worktree:create` then `chat:send` live); Enter opens the Chat, the stay chord keeps the box for another. |
+| GitHub issue, Link / Unlink Linear issue | `github:issues [{ projectPath, query, fresh }]`, `linear:issues [{ query, fresh }]`, `worktree:link-issue [{ projectPath, worktreeId, key, workspace? }]`, `worktree:unlink-issue [{ projectPath, worktreeId }]`. A GitHub issue starts the New Chat with main's first message. |
+| Validation, Triage | `validation:run [{ chatId }]`; `triage:prepare [build]`, then the New Chat tray with its prompt typed. |
+| Report a bug, Side question, Subchat, Advisor, Routines, Pull requests, Design library | Composer text (`REPORT_BUG_PROMPT`, `/btw `), the Agents pill's start form, and the existing pages. `link.add` and `link.edit` stay unported. |
+
 ## Browser panel
 
 | What | Live |
@@ -78,3 +93,6 @@ Every `DataSource` method has a live implementation; none answers "can't" any mo
 - The Browser panel doesn't read its list again on window focus or after a step completes (main reads at most every 15 s on steps); paired computers' servers (`agent:ports` from `computers:event`) aren't listed, as main's start page doesn't list them either.
 - Opening the panel on a Chat with no tabs gives a blank tab; main opens the first streamed page instead.
 - Login capture, saved logins and session import in the Browser panel (`browser-panel:save-login`, `import-*`): Electron main process only.
+- Pull requests: no review findings counts or report panel (`pr-reviews:counts`, `pr-reviews:changed`), no author avatars, no fly-to-Angelo animation on Review for me, and lists aren't read again when a paired computer reconnects.
+- Angelo: the page has the thread and composer only; main's board, Routines tab, voice, tour, reply, images and the `orchestrator.open` quick box are missing.
+- The issue pickers ask on every keystroke (main waits 250 ms) and have no Linear workspace tabs; a GitHub issue's Chat doesn't carry main's issue fields. The New worktree box takes no images; Side question types `/btw ` instead of main's overlay.

@@ -11,6 +11,8 @@ pub mod designs;
 pub mod devices;
 pub mod models;
 pub mod projects;
+pub mod pull_requests;
+pub mod quick;
 pub mod secrets;
 pub mod simulators;
 pub mod skills;
@@ -57,6 +59,8 @@ struct Hosts {
     voice: voice::Host,
     simulators: simulators::Host,
     designs: designs::Host,
+    pull_requests: pull_requests::Host,
+    quick: quick::Host,
 }
 
 #[derive(Debug, Default)]
@@ -124,7 +128,7 @@ impl MemoryHost {
         }
         let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let hosts = &mut *hosts;
-        let handlers: [&mut dyn Handler; 15] = [
+        let handlers: [&mut dyn Handler; 17] = [
             &mut hosts.usage,
             &mut hosts.models,
             &mut hosts.accounts,
@@ -140,6 +144,8 @@ impl MemoryHost {
             &mut hosts.voice,
             &mut hosts.simulators,
             &mut hosts.designs,
+            &mut hosts.pull_requests,
+            &mut hosts.quick,
         ];
         for handler in handlers {
             if let Some(answer) = handler.call(computer, method, &args) {
@@ -147,6 +153,11 @@ impl MemoryHost {
             }
         }
         Err(anyhow!("This computer doesn't know {method}."))
+    }
+
+    /// Names the Chats that opened the fixture's PRs, once the fixture's Chats have their ids.
+    pub fn set_pull_request_chats(&self, chats: Vec<pull_requests::PrChat>) {
+        self.hosts.lock().unwrap_or_else(|p| p.into_inner()).pull_requests.chats = chats;
     }
 
     /// The calls received so far, oldest first.

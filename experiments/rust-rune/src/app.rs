@@ -95,6 +95,10 @@ pub struct State {
     pub canvas: crate::canvas::Canvas,
     /// The Link workspace (`link`).
     pub link: crate::link::Links,
+    /// The Pull requests page (`pull_requests`).
+    pub pull_requests: crate::pull_requests::PullRequests,
+    /// Angelo: what the window knows of it, and its page (`angelo`).
+    pub angelo: crate::angelo::Angelo,
 }
 
 impl State {
@@ -156,6 +160,8 @@ impl State {
             designs: Default::default(),
             canvas: Default::default(),
             link: Default::default(),
+            pull_requests: Default::default(),
+            angelo: Default::default(),
         }
         .with_composer()
     }
@@ -189,6 +195,8 @@ impl State {
             self.close_canvas();
         }
         self.leave_link();
+        self.leave_pull_requests();
+        self.leave_angelo();
         let at = self.sidebar.wall.map_or(crate::data::fixture::NOW, |wall| wall());
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
@@ -321,6 +329,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let terminals = dictation::poll(s, clock, tx) | terminals;
     let canvas = crate::canvas::poll(s, clock, tx) | crate::link::poll(s, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
-    let timers = s.palette_search_poll() | timers;
+    let timers = s.palette_search_poll() | crate::dialogs::issues::poll(s) | timers;
+    let timers = crate::pull_requests::poll(s, clock, tx) | crate::angelo::poll(s) | timers;
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }

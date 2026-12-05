@@ -144,7 +144,7 @@ pub fn covered(s: &State) -> bool {
         || s.settings.open
         || s.palette.open
         || s.onboarding.active
-        || s.dialogs.add_project.is_some()
+        || s.dialogs.any_open()
         || s.terminals.confirm_link.is_some()
         || s.notices.notes.is_some()
         || (s.notices.shown(update) && s.notices.open(update))

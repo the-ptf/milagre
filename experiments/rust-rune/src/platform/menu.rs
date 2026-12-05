@@ -40,8 +40,8 @@ const GO: Place = Place::Menu("Go");
 const WINDOW: Place = Place::After("Window", "performMiniaturize:");
 const HELP: Place = Place::Menu("Help");
 
-/// Catalogue commands with no item: `chat.sendStay` belongs to the composer, and the others open surfaces this port
-/// doesn't draw yet (the new-worktree box, the Angelo box, the pull requests page).
+/// Catalogue commands with no item: `chat.sendStay` belongs to the composer, and main opens the new-worktree box, the
+/// Angelo page and the Pull requests page from their keys, the sidebar and the palette only.
 pub const NOT_IN_MENU: &[Command] = &[Command::NewWorktree, Command::OpenOrchestrator, Command::OpenPullRequests, Command::SendStay];
 
 /// The menu bar, in order within each menu.

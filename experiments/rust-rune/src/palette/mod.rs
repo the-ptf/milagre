@@ -12,10 +12,13 @@ pub mod commands;
 pub mod corpus;
 pub mod fallback;
 pub mod host;
+pub mod run;
 pub mod scenes;
 pub mod search;
 mod view;
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;
 
@@ -251,6 +254,9 @@ impl State {
     }
 
     fn palette_act(&mut self, action: Action, tx: &mut Tx) {
+        if self.palette_surface(&action, tx) {
+            return;
+        }
         match action {
             Action::Command(command) => self.run_command(command, tx),
             Action::AddProject => self.dialogs.open_add_project(),
@@ -297,11 +303,15 @@ impl State {
                 edit.focused = true;
                 self.composer.edit = edit;
             }
-            Action::BackToChat => self.close_settings(),
+            Action::BackToChat => {
+                self.close_settings();
+                self.leave_routines();
+                self.leave_pull_requests();
+                self.leave_angelo();
+            }
             Action::LinkPick(session) => self.link_pick(session),
-            Action::Unported("routines.open") => self.open_routines(),
-            Action::Unported("design-library") => self.designs_page_toggle(),
             Action::Unported(id) => self.palette.waiting.push(id),
+            _ => {}
         }
     }
 

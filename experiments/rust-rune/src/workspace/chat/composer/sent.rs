@@ -67,7 +67,7 @@ impl State {
 
     /// Opens the Chat the host made for a new Chat's first message, now when the window lists it, else as soon as it
     /// does ([`poll`]).
-    fn composer_open_started(&mut self, key: String) {
+    pub(crate) fn composer_open_started(&mut self, key: String) {
         if self.model.row(&key).is_some() {
             self.open_chat(&key);
         } else {

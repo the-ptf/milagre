@@ -12,7 +12,7 @@ pub enum Command {
     /// `messages.search`: the palette on message search, or closes it.
     SearchMessages,
     NewChat,
-    /// `worktree.new`: the new-worktree box, which this port doesn't draw yet.
+    /// `worktree.new`: the new-worktree box over the current Project.
     NewWorktree,
     AddProject,
     OpenSettings,
@@ -20,9 +20,9 @@ pub enum Command {
     ToggleSidebar,
     OpenCanvas,
     OpenUsage,
-    /// `orchestrator.open`: the Angelo box, which this port doesn't draw yet.
+    /// `orchestrator.open`: the Angelo page, when Angelo is on.
     OpenOrchestrator,
-    /// `pull-requests.open`: the pull requests page, which this port doesn't draw yet.
+    /// `pull-requests.open`: the Pull requests page, or back to the Chat.
     OpenPullRequests,
     ParentChat,
     /// `chat.jump.N`: the sidebar's Nth Chat, from 0.
