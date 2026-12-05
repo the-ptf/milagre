@@ -205,7 +205,7 @@ impl State {
         match action {
             MenuAction::Pin => self.sidebar_pin(key),
             MenuAction::Unpin => self.sidebar_pin_at(key, None),
-            MenuAction::Done => self.sidebar_done(key),
+            MenuAction::Done => self.sidebar_row_done(key),
             MenuAction::Reopen => self.sidebar_reopen(key),
             MenuAction::Rename => self.sidebar_rename(key, tx),
             MenuAction::Reload => self.sidebar_reload(key),

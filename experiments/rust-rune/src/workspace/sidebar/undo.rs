@@ -67,9 +67,13 @@ impl UndoBook {
     }
 
     fn queue_op(&self, op: Op) -> impl Fn() -> bool + 'static {
+        self.queue_ops(vec![op])
+    }
+
+    fn queue_ops(&self, ops: Vec<Op>) -> impl Fn() -> bool + 'static {
         let queue = Rc::clone(&self.queue);
         move || {
-            queue.borrow_mut().push(op.clone());
+            queue.borrow_mut().extend(ops.iter().cloned());
             true
         }
     }
@@ -80,12 +84,15 @@ impl UndoBook {
     }
 
     /// Done as a step: ⌘Z reopens the Chat, ⇧⌘Z moves it to Done again.
-    pub fn done(&mut self, key: &str, undone_text: &str) {
+    pub fn done(&mut self, keys: &[String], undone_text: &str) {
+        let redo = self.queue_ops(keys.iter().cloned().map(Op::Done).collect());
         self.history.record(UndoAction {
             kind: Some(ToastKind::Done),
             undone_text: Some(undone_text.into()),
-            redo: Some(self.queue_redo(Op::Done(key.into()))),
-            ..UndoAction::new("Moved to Done", self.queue_op(Op::Reopen(key.into())))
+            redo: Some(Box::new(move || {
+                redo();
+            })),
+            ..UndoAction::new("Moved to Done", self.queue_ops(keys.iter().cloned().map(Op::Reopen).collect()))
         });
     }
 
@@ -130,12 +137,17 @@ impl UndoBook {
     }
 
     /// A deletion, undoable only inside its window; no redo.
-    pub fn delete(&mut self, key: &str) {
+    pub fn delete(&mut self, keys: &[String]) {
+        let (text, undone) = if keys.len() == 1 {
+            ("Chat deleted".to_owned(), "Chat restored")
+        } else {
+            (format!("{} Chats deleted", keys.len()), "Chats restored")
+        };
         self.history.record(UndoAction {
             kind: Some(ToastKind::Deleted),
-            undone_text: Some("Chat restored".into()),
+            undone_text: Some(undone.into()),
             undo_window_ms: Some(DELETE_UNDO_MS),
-            ..UndoAction::new("Chat deleted", self.queue_op(Op::Unarchive(key.into())))
+            ..UndoAction::new(text, self.queue_ops(keys.iter().cloned().map(Op::Unarchive).collect()))
         });
     }
 }

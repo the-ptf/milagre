@@ -355,3 +355,91 @@ fn undoing_done_from_a_tab_shows_back_in_its_tab_and_restores_it() {
     assert!(rt.find("sidebar/toast").is_some());
     assert!(rt.a11y_json().contains("Back in its tab"));
 }
+
+#[test]
+fn the_folded_row_carries_attention_and_reopens_the_front_chat() {
+    let mut rt = runtime(scenes::family);
+    let main = key_of(&rt.state, MAIN);
+    let port = key_of(&rt.state, PORT);
+    let align = key_of(&rt.state, ALIGN);
+    let row = rt.state.sidebar.lists.entries.iter().filter_map(|entry| entry.row()).find(|row| row.key == main).unwrap();
+    assert!(row.represents(&port) && row.represents(&align));
+    assert!(row.unread);
+    assert_eq!(row.mark, crate::logic::marks::ChatMark::Question);
+    assert!(rt.presented(&main).is_some());
+    assert!(rt.presented(&port).is_none());
+    assert!(rt.presented(&align).is_none());
+
+    key(&mut rt, cmd('2'));
+    let elsewhere = key_of(&rt.state, "Release train v0.233");
+    rt.update(|s, _| s.open_chat(&elsewhere));
+    step(&mut rt);
+    press(&mut rt, &main);
+    assert!(open_is(&rt, PORT));
+}
+
+#[test]
+fn a_vertical_wheel_moves_the_overflowing_strip_sideways() {
+    let mut rt = runtime(scenes::overflow);
+    let [x, y, w, h] = rt.presented("tabs/list").unwrap().0;
+    let tab = format!("tabs/tab/{}", chat_tab(&rt.state, MAIN));
+    let before = rt.presented(&tab).unwrap().0[0];
+    rt.wheel_event(rune::WheelEvent::new(0.0, -40.0).at(x + w / 2.0, y + h / 2.0));
+    rt.frame(0.0);
+    assert!(rt.presented(&tab).unwrap().0[0] < before);
+}
+
+#[test]
+fn dragging_at_the_edge_scrolls_under_a_stationary_pointer() {
+    let mut rt = runtime(scenes::overflow);
+    let [left, top, width, height] = rt.presented("tabs/list").unwrap().0;
+    let tab = format!("tabs/tab/{}", chat_tab(&rt.state, MAIN));
+    let from = rt.find(&tab).unwrap();
+    let edge = (left + width - 4.0, top + height / 2.0);
+    rt.pointer_move(from.0, from.1);
+    rt.pointer_down(from.0, from.1);
+    rt.frame(0.0);
+    rt.pointer_move(edge.0, edge.1);
+    rt.frame(1.0 / 60.0);
+    let before = rt.presented("tabs/content").unwrap().0[0];
+    for _ in 0..12 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.presented("tabs/content").unwrap().0[0] < before);
+    rt.pointer_up(edge.0, edge.1);
+}
+
+#[test]
+fn a_link_tab_switches_chats_and_the_draft_can_return_to_its_set() {
+    let mut rt = runtime(scenes::link);
+    assert_eq!(ids(&rt).len(), 2);
+    assert_eq!(front(&rt).as_deref(), Some("chat:1"));
+    assert!(crate::test_support::tree(&rt).contains("Shared receipt layout"));
+    let (x, y) = rt.find("tabs/tab/chat:2").expect("the other Link Chat has a tab");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    step(&mut rt);
+    assert_eq!(rt.state.link.open.as_ref().unwrap().session, Some(2));
+    rt.update(|s, tx| s.run_command(Command::NewChat, tx));
+    step(&mut rt);
+    assert!(rt.find("tabs/tab/draft").is_some());
+    press(&mut rt, "tabs/close/draft");
+    assert_eq!(rt.state.link.open.as_ref().unwrap().session, Some(2));
+    assert!(rt.find("tabs/tab/draft").is_none());
+}
+
+#[test]
+fn done_on_the_folded_row_moves_its_chats_as_one_step() {
+    let mut rt = runtime(scenes::family);
+    let main = key_of(&rt.state, MAIN);
+    let port = key_of(&rt.state, PORT);
+    rt.update(|s, _| s.sidebar_row_done(&main));
+    step(&mut rt);
+    assert!(rt.state.sidebar.lists.done.iter().any(|row| row.key == main));
+    assert!(rt.state.sidebar.lists.done.iter().any(|row| row.key == port));
+    rt.update(|s, _| assert!(s.sidebar_undo()));
+    step(&mut rt);
+    let row = rt.state.sidebar.lists.entries.iter().filter_map(|entry| entry.row()).find(|row| row.key == main).unwrap();
+    assert!(row.represents(&port));
+}

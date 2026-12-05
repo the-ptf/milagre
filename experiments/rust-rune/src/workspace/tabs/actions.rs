@@ -23,7 +23,7 @@ impl State {
     /// Brings tab `id` forward and shows what it holds: its Chat, or the Chat whose page it is.
     pub fn tabs_select(&mut self, id: &str) {
         let Some(ws) = self.tabs_edit(|_, set| set.select(id)) else { return };
-        if drafting(self) {
+        if self.link.open.is_none() && drafting(self) {
             self.composer_close_new_chat();
         }
         self.tabs_show_front(&ws);
@@ -41,16 +41,30 @@ impl State {
     fn tabs_show_front(&mut self, ws: &Workspace) {
         let set = self.tabs.set(&ws.key);
         let Some(front) = set.front() else {
-            self.tabs_open_new_chat();
+            if self.link.open.is_some() {
+                self.link_pick(None);
+            } else {
+                self.tabs_open_new_chat();
+            }
             return;
         };
-        if let Some(chat) = front.tab.chat() {
-            let key = ws.chat_key(chat);
-            if self.open.as_deref() != Some(key.as_str()) {
-                self.open_chat(&key);
-                self.tabs.followed = Some(key);
-            }
+        let chat = front.tab.chat().or_else(|| drafting(self).then(|| super::set::main_chat(&ws.members)).flatten());
+        if let Some(chat) = chat {
+            self.tabs_open_chat(ws, chat);
         }
+    }
+
+    pub(crate) fn tabs_open_chat(&mut self, ws: &Workspace, chat: u64) {
+        let key = ws.chat_key(chat);
+        if self.open.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        if self.link.open.is_some() {
+            self.link_pick(Some(chat));
+        } else {
+            self.open_chat(&key);
+        }
+        self.tabs.followed = Some(key);
     }
 
     /// The close button, a middle click or Close tab: a Chat's tab may ask first or set the Chat aside.
@@ -106,8 +120,11 @@ impl State {
 
     /// A Chat that lives only as a tab: its tab closes into Done, stopping its turn first when `stop`.
     pub fn tabs_set_aside(&mut self, id: &str, key: &str, stop: bool) {
-        if stop && let Some((at, chat)) = self.sidebar.data.locate(key) {
-            let scope = self.sidebar.data.scopes[at].project.scope();
+        let target = self.sidebar.data.locate(key).map(|(at, chat)| (self.sidebar.data.scopes[at].project.scope(), chat)).or_else(|| {
+            let link = self.link.open.as_ref()?;
+            Some((link.opened.link.scope(), self.tabs.current.as_ref()?.chat_of(key)?))
+        });
+        if stop && let Some((scope, chat)) = target {
             let _ = crate::workspace::chat::composer::ready_now(self.source.interrupt(scope, chat));
         }
         self.tabs_close(id);
@@ -143,13 +160,20 @@ impl State {
         let Some(parent) = self.tabs.set(&ws.key).get(id).and_then(|open| open.tab.chat()).and_then(|chat| ws.parent_of(chat)) else {
             return;
         };
-        self.open_chat(&ws.chat_key(parent));
+        let tab = Tab::Chat { chat: parent };
+        self.tabs_edit(|_, set| set.open(tab, true, None, Some(false)));
+        self.tabs_open_chat(&ws, parent);
     }
 
     /// The strip's + (`openNewTab`): a New tab in front, after the draft gives way to its Chat.
     pub fn tabs_new_tab(&mut self) {
         if drafting(self) {
             self.composer_close_new_chat();
+            if self.link.open.is_some()
+                && let Some(ws) = self.tabs.current.clone()
+            {
+                self.tabs_show_front(&ws);
+            }
         }
         let tab = self.tabs.new_tab();
         self.tabs.launch = 0;

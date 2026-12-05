@@ -2,8 +2,8 @@
 //! every Chat in it, or the Chat's own in the Project folder.
 
 use super::set::{Member, workspace_key};
-use crate::data::ChatId;
-use crate::workspace::sidebar::list::SidebarData;
+use crate::data::{Chat, ChatId, ChatRuns, OpenLink};
+use crate::workspace::sidebar::list::{ScopeData, SidebarData};
 
 /// One tab set's place: its key, the scope its Chats' keys start with, and its Chats.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,14 +46,27 @@ pub fn of_chat(data: &SidebarData, key: &str) -> Option<Workspace> {
     let scope_data = &data.scopes[at];
     let state = &scope_data.state;
     let chat = state.sessions.get(&id)?;
-    let folder = scope_data.project.path.as_ref();
-    let worktree = state.worktree_of(chat).filter(|worktree| worktree.path.as_ref() != folder).map(|worktree| worktree.id);
+    let worktree = worktree_id(scope_data, chat);
     let scope = scope_data.project.scope();
     let chats: Vec<_> = match worktree {
         Some(worktree) => state.sessions.values().filter(|other| other.worktree_id == worktree).collect(),
         None => vec![chat],
     };
-    let runs = &data.runs;
+    Some(from_chats(workspace_key(scope.as_str(), worktree, id), scope.as_str(), &chats, &data.runs))
+}
+
+pub fn worktree_id(scope: &ScopeData, chat: &Chat) -> Option<u64> {
+    scope.state.worktree_of(chat).filter(|worktree| worktree.path != scope.project.path).map(|worktree| worktree.id)
+}
+
+pub fn of_link(link: &OpenLink, runs: &ChatRuns) -> Workspace {
+    let scope = link.link.scope();
+    let chats: Vec<_> = link.state.sessions.values().collect();
+    from_chats(format!("{}#wt:link", scope.as_str()), scope.as_str(), &chats, runs)
+}
+
+fn from_chats(key: String, scope: &str, chats: &[&Chat], runs: &ChatRuns) -> Workspace {
+    let chat_key = |id| format!("{scope}#{id}");
     let members = chats
         .iter()
         .map(|chat| Member { id: chat.id, parent: chat.parent, archived: chat.archived, done: chat.done_at.is_some() })
@@ -61,11 +74,11 @@ pub fn of_chat(data: &SidebarData, key: &str) -> Option<Workspace> {
     let listed = chats
         .iter()
         .filter(|chat| {
-            let run = runs.get(&scope.chat_key(chat.id));
+            let run = runs.get(&chat_key(chat.id));
             !chat.archived && chat.is_listed(run.is_some_and(|run| run.waiting() || run.asking()))
         })
         .map(|chat| chat.id)
         .collect();
-    let running = chats.iter().filter(|chat| runs.get(&scope.chat_key(chat.id)).is_some()).map(|chat| chat.id).collect();
-    Some(Workspace { key: workspace_key(scope.as_str(), worktree, id), scope: scope.as_str().to_owned(), members, listed, running })
+    let running = chats.iter().filter(|chat| runs.get(&chat_key(chat.id)).is_some()).map(|chat| chat.id).collect();
+    Workspace { key, scope: scope.to_owned(), members, listed, running }
 }

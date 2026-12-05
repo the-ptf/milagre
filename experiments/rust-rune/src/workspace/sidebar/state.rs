@@ -248,15 +248,21 @@ impl State {
         if ages_shown(self) && !self.timers.pending(NOW_TICK) {
             self.timers.every(NOW_TICK, NOW_EVERY, tick_now);
         }
+        let tabs = self.settings.store.workspace_tabs;
+        let tabs_changed = self.sidebar.prefs.workspace_tabs != tabs;
+        if tabs_changed {
+            self.sidebar.prefs.workspace_tabs = tabs;
+            self.sidebar.refresh();
+        }
         self.sidebar.book.tick(clock);
         if sidebar_quiet(&self.sidebar, clock, tx) {
-            return false;
+            return tabs_changed;
         }
         let sidebar = &mut self.sidebar;
         if std::mem::take(&mut sidebar.rewind) {
             tx.scroll_to_instant(super::LIST_SCROLL, 0.0, 0.0);
         }
-        let mut changed = false;
+        let mut changed = tabs_changed;
         if let Some(future) = sidebar.loading.take() {
             match poll_once(future) {
                 Polled::Ready(result) => {
@@ -341,8 +347,21 @@ impl State {
 
     fn sidebar_set_done(&mut self, key: &str, done: bool) {
         let at = done.then_some(self.sidebar_clock());
-        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
-        chat.done_at = at;
+        let chat = if let Some(chat) = self.sidebar.data.chat_mut(key) {
+            Some(chat)
+        } else if let Some(link) = &mut self.link.open {
+            let scope = link.opened.link.scope();
+            key.rsplit_once('#')
+                .filter(|(prefix, _)| *prefix == scope.as_str())
+                .and_then(|(_, id)| link.opened.state.sessions.get_mut(&id.parse::<u64>().ok()?))
+        } else {
+            None
+        };
+        if let Some(chat) = chat {
+            chat.done_at = at;
+        } else if !key.rsplit_once('#').is_some_and(|(scope, _)| crate::logic::identity::scopes::is_link_scope_key(scope)) {
+            return;
+        }
         self.sidebar_patch(key, ChatPatch::DoneAt(at));
     }
 
@@ -363,20 +382,39 @@ impl State {
         self.sidebar_send(write);
     }
 
+    fn sidebar_row_keys(&self, key: &str) -> Vec<String> {
+        let tabs = self
+            .sidebar
+            .lists
+            .entries
+            .iter()
+            .filter_map(|entry| entry.row())
+            .find(|row| row.key == key)
+            .map(|row| row.tab_chats.as_slice())
+            .unwrap_or_default();
+        std::iter::once(key.to_owned()).chain(tabs.iter().cloned()).collect()
+    }
+
+    pub fn sidebar_row_done(&mut self, key: &str) {
+        self.sidebar_done_keys(self.sidebar_row_keys(key), "Back in Chats");
+    }
+
+    fn sidebar_done_keys(&mut self, keys: Vec<String>, undone_text: &str) {
+        self.sidebar.menu = None;
+        for key in &keys {
+            self.sidebar_set_done(key, true);
+        }
+        self.sidebar.book.done(&keys, undone_text);
+        self.sidebar_after_book();
+    }
+
     /// Mark Done: the Chat leaves the list for the Done section; ⌘Z brings it back.
     pub fn sidebar_done(&mut self, key: &str) {
-        self.sidebar_done_with_toast(key, "Back in Chats");
+        self.sidebar_done_keys(vec![key.to_owned()], "Back in Chats");
     }
 
     pub fn sidebar_done_from_tab(&mut self, key: &str) {
-        self.sidebar_done_with_toast(key, "Back in its tab");
-    }
-
-    fn sidebar_done_with_toast(&mut self, key: &str, undone_text: &str) {
-        self.sidebar.menu = None;
-        self.sidebar_set_done(key, true);
-        self.sidebar.book.done(key, undone_text);
-        self.sidebar_after_book();
+        self.sidebar_done_keys(vec![key.to_owned()], "Back in its tab");
     }
 
     pub fn sidebar_reopen(&mut self, key: &str) {
@@ -404,8 +442,11 @@ impl State {
     /// Delete: hides the Chat at once (`HIDE_ONLY`); the toast's Undo takes it back for six seconds.
     pub fn sidebar_delete(&mut self, key: &str) {
         self.sidebar.menu = None;
-        self.sidebar_set_archived(key, true);
-        self.sidebar.book.delete(key);
+        let keys = self.sidebar_row_keys(key);
+        for key in &keys {
+            self.sidebar_set_archived(key, true);
+        }
+        self.sidebar.book.delete(&keys);
         self.sidebar_after_book();
     }
 

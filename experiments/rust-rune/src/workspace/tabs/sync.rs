@@ -14,26 +14,28 @@ use crate::workspace::panel::changes;
 /// Whether the setting is on and the window shows a Chat the strip can belong to.
 pub fn enabled(s: &State) -> bool {
     s.settings.store.workspace_tabs
-        && s.open.is_some()
+        && (s.open.is_some() || s.link.open.is_some())
         && !s.canvas.open
         && !crate::workspace::page_shown(s)
         && !s.designs_page_open()
-        && s.link.open.is_none()
 }
 
 /// The New Chat tray is open: the strip ends in its draft tab.
 pub fn drafting(s: &State) -> bool {
-    s.composer.new_chat.is_some()
+    if let Some(link) = &s.link.open { link.session.is_none() } else { s.composer.new_chat.is_some() }
 }
 
 /// Whether the strip draws in place of the Chat's title.
 pub fn strip_shown(s: &State) -> bool {
-    enabled(s) && s.tabs.current.is_some() && set::tab_strip_shown(s.tabs.shown().unwrap_or(&TabSet::default()), drafting(s))
+    enabled(s)
+        && s.tabs.current.is_some()
+        && !(s.link.open.is_some() && s.review.diff.open && changes::shown(s))
+        && set::tab_strip_shown(s.tabs.shown().unwrap_or(&TabSet::default()), drafting(s))
 }
 
 /// The tab in front of the shown set, unless the draft is.
 pub fn front(s: &State) -> Option<OpenTab> {
-    if drafting(s) {
+    if !enabled(s) || drafting(s) {
         return None;
     }
     s.tabs.shown().and_then(TabSet::front).cloned()
@@ -68,14 +70,19 @@ pub fn update(s: &mut State, clock: f64) -> bool {
     }
     let mut changed = false;
     let open = (*s.open).clone().unwrap_or_default();
-    let found = workspace::of_chat(&s.sidebar.data, &open);
+    let found = if let Some(link) = &s.link.open {
+        Some(workspace::of_link(&link.opened, &s.sidebar.data.runs))
+    } else {
+        workspace::of_chat(&s.sidebar.data, &open)
+    };
+    let workspace_changed = s.tabs.current.as_ref().map(|ws| &ws.key) != found.as_ref().map(|ws| &ws.key);
     if s.tabs.current != found {
         s.tabs.current = found.clone();
         changed = true;
     }
     let Some(ws) = found else { return changed };
     if drafting(s) {
-        return follow(s, &ws) | changed;
+        return follow(s, &ws, workspace_changed) | changed;
     }
     let before = s.tabs.set(&ws.key);
     let mut next = before.clone();
@@ -92,7 +99,7 @@ pub fn update(s: &mut State, clock: f64) -> bool {
         s.tabs.followed = Some(open);
         changed = true;
     }
-    follow(s, &ws) | changed
+    follow(s, &ws, workspace_changed) | changed
 }
 
 /// The set as the window now has it: listed Chats only, a tab for each lone Chat and the open one, a tab per page.
@@ -150,10 +157,10 @@ fn pages(s: &State, ws: &Workspace, open_chat: Option<u64>, set: &mut TabSet) {
 }
 
 /// The panels follow the tab in front: what the last front tab opened closes, what this one shows opens.
-fn follow(s: &mut State, ws: &Workspace) -> bool {
+fn follow(s: &mut State, ws: &Workspace, workspace_changed: bool) -> bool {
     let front = front(s);
     let front_id = front.as_ref().map(OpenTab::id);
-    if s.tabs.staged == front_id {
+    if s.tabs.staged == front_id && !workspace_changed {
         return refollow(s, ws, front.as_ref());
     }
     let previous = std::mem::replace(&mut s.tabs.staged, front_id);
@@ -232,7 +239,7 @@ fn refollow(s: &mut State, ws: &Workspace, front: Option<&OpenTab>) -> bool {
         unstage_browser(s);
         let key = ws.chat_key(chat);
         if s.open.as_deref() != Some(key.as_str()) {
-            s.open_chat(&key);
+            s.tabs_open_chat(ws, chat);
         }
     }
     true

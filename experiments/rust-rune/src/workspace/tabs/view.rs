@@ -50,7 +50,16 @@ pub fn strip_right(s: &State, corner: usize) -> f32 {
 
 /// A Chat's title as its row shows it.
 pub fn chat_title(s: &State, key: &str) -> String {
-    s.sidebar.data.chat(key).map(|chat| chat.display_title(&[])).unwrap_or_default()
+    s.sidebar.data.chat(key).or_else(|| link_chat(s, key)).map(|chat| chat.display_title(&[])).unwrap_or_default()
+}
+
+fn link_chat<'a>(s: &'a State, key: &str) -> Option<&'a crate::data::Chat> {
+    let link = s.link.open.as_ref()?;
+    let (scope, id) = key.rsplit_once('#')?;
+    if link.opened.link.scope().as_str() != scope {
+        return None;
+    }
+    link.opened.state.chat(id.parse().ok()?)
 }
 
 /// The shown set's page titles. The strip reads them before its zone so panel polling does not rebuild it.
@@ -127,6 +136,8 @@ fn strip(s: &State, look: Look, corner: usize, draft: bool, pages: &PageNames, l
         list = list.child(draft_tab(look));
     }
     let list = list.on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| measured(s, "~content", rect, tx));
+    let offset = s.tabs.offset.clone();
+    let wheel_offset = offset.clone();
     let scroller = row()
         .key("tabs/list")
         .role("tablist")
@@ -136,6 +147,17 @@ fn strip(s: &State, look: Look, corner: usize, draft: bool, pages: &PageNames, l
         .shrink()
         .min_w(0.0)
         .scroll_x()
+        .scroll_fade(rune::ScrollFade::strength(28.0).full_at(0.01).linear())
+        .scroll_drag_auto_scroll(rune::DragAutoScroll::new(32.0, 600.0).on_pointer_drag(true))
+        .on_scroll_offset(move |position| offset.set(position.offset[0]))
+        .on_wheel(move |_: &mut State, wheel, tx| {
+            if wheel.dy.abs() <= wheel.dx.abs() {
+                return false;
+            }
+            tx.scroll_to_instant("tabs/list", wheel_offset.get() - wheel.dy, 0.0);
+            tx.live_only();
+            true
+        })
         .child(list)
         .on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| measured(s, "~list", rect, tx));
     let new = IconButton::new("tabs/new", &icons::PLUS_SIGN, NEW_TAB_LABEL)
@@ -184,8 +206,20 @@ fn tab(s: &State, look: Look, strip: &Strip, open: &OpenTab, layer: &mut Layer) 
         .filter(|_| matches!(open.tab, Tab::Chat { .. }))
         .and_then(|chat| crate::workspace::sidebar::list::chat_row(&s.sidebar.data, &ws.chat_key(chat), s.sidebar.now));
     let subchat = matches!(open.tab, Tab::Chat { chat } if ws.parent_of(chat).is_some_and(|parent| ws.has(parent)));
-    let mark = chat_row.as_ref().map(|row| row.mark).filter(|mark| !matches!(mark, ChatMark::Idle | ChatMark::Unread));
+    let link_chat = match open.tab {
+        Tab::Chat { chat } if chat_row.is_none() => {
+            let key = ws.chat_key(chat);
+            link_chat(s, &key).map(|chat| (crate::workspace::sidebar::list::mark_of(chat, &key, &s.sidebar.data.runs), chat.unread))
+        }
+        _ => None,
+    };
+    let mark = chat_row
+        .as_ref()
+        .map(|row| row.mark)
+        .or(link_chat.map(|(mark, _)| mark))
+        .filter(|mark| !matches!(mark, ChatMark::Idle | ChatMark::Unread));
     let mark = mark.or_else(|| chat_row.as_ref().filter(|row| row.failed && !row.unread).map(|_| ChatMark::Failed));
+    let unread = open.unread || chat_row.as_ref().is_some_and(|row| row.unread) || link_chat.is_some_and(|(_, unread)| unread);
     let ink = if active || dragging { t.ink } else { t.ink3 };
     let mut e = row()
         .key(format!("tabs/tab/{id}"))
@@ -211,9 +245,7 @@ fn tab(s: &State, look: Look, strip: &Strip, open: &OpenTab, layer: &mut Layer) 
                 .truncate()
                 .shrink(),
         )
-        .children(
-            (open.unread && !active).then(|| crate::ui::dot(t.accent, 6.0).key(format!("tabs/unread/{id}")).role("img").label("Unread")),
-        )
+        .children((unread && !active).then(|| crate::ui::dot(t.accent, 6.0).key(format!("tabs/unread/{id}")).role("img").label("Unread")))
         .children(open.beside.then(|| icons::glyph(&icons::LAYOUT_TWO_COLUMN, IconSize::S12, t.ink3)))
         .child(close_button(look, &id, &label, active));
     e = if active || dragging { e.fill(t.hover2) } else { e.hover_fill(t.hover) };
@@ -238,7 +270,10 @@ fn tab(s: &State, look: Look, strip: &Strip, open: &OpenTab, layer: &mut Layer) 
             s.tabs_drag(&drag, d);
         })
         .on_middle_press(move |s: &mut State, _: &mut Tx| s.tabs_request_close(&close))
-        .on_layout(move |s: &mut State, rect: [f32; 4]| s.tabs_laid_out(&laid, rect));
+        .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx| {
+            s.tabs_laid_out(&laid, rect);
+            tx.live_only();
+        });
     let e = card::with_menu(s, look, ws, open, e, layer);
     match chat_row {
         Some(row) => card::with_hover_card(s, look, &id, set.shortcut_digit(&id), &row, e, layer),

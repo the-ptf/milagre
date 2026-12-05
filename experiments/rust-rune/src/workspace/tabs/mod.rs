@@ -25,9 +25,10 @@ mod set_tests;
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 
@@ -96,6 +97,7 @@ pub struct Tabs {
     /// The New tab page's highlighted launch.
     pub launch: usize,
     next_new: u64,
+    pub(crate) offset: Rc<Cell<f32>>,
     /// The tabs' rects from their last layout, for drags: written by layout, read by handlers only.
     pub(crate) rects: RefCell<HashMap<String, [f32; 4]>>,
 }

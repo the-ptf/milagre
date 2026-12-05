@@ -107,8 +107,12 @@ fn time_slot(look: Look, r: &Row, style: RowStyle, show: ChatRowShow) -> Option<
         _ => None,
     };
     let base = row().key("sidebar/time").gap(6.0).items_center().pl(if classic { 4.0 } else { 8.0 });
+    let unread = r.unread.then(|| {
+        let mark = dot(t.accent, 8.0).key("unread").role("img").label("Unread");
+        if classic { mark.mx(4.0) } else { mark }
+    });
     if let Some(mark) = mark {
-        return Some(base.child(mark));
+        return Some(base.child(mark).children(unread.filter(|_| !r.tab_chats.is_empty())));
     }
     let ago = show.last_activity.then(|| {
         let style = if classic { resize(TEXT_12, -0.5) } else { TEXT_12 };
@@ -118,10 +122,6 @@ fn time_slot(look: Look, r: &Row, style: RowStyle, show: ChatRowShow) -> Option<
             (false, _) => (weight(style, REGULAR), t.ink3),
         };
         text(r.age.clone()).key("sidebar/ago").font(look.sidebar(style)).color(ink)
-    });
-    let unread = r.unread.then(|| {
-        let mark = dot(t.accent, 8.0).key("mark").role("img").label("Unread");
-        if classic { mark.mx(4.0) } else { mark }
     });
     let failed = (!r.unread && r.failed).then(|| {
         let mark = if classic { dot(t.red, 8.0).mx(4.0) } else { hug(&icons::ALERT_CIRCLE, 14.0, 1.8, t.red) };
@@ -471,7 +471,7 @@ fn done_button(look: Look, r: &Row, style: RowStyle) -> El {
         .role("button")
         .label(format!("Mark {} Done", r.title))
         .hover_alone()
-        .on_press(move |s: &mut State| s.sidebar_done(&key))
+        .on_press(move |s: &mut State| s.sidebar_row_done(&key))
         .child(hug(&icons::TICK_02, tick, stroke, t.ink2))
         .child(text("Done").font(look.sidebar(font)).color(t.ink2))
 }
@@ -534,8 +534,8 @@ fn body(s: &State, look: Look, r: &Row, style: RowStyle, family: Option<Family>,
 pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Family>) -> El {
     let t = look.t;
     let style = s.sidebar.style;
-    let active =
-        !super::new_chat_open(s) && (s.open.as_deref() == Some(r.key.as_str()) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str()));
+    let active = !super::new_chat_open(s)
+        && (s.open.as_deref().is_some_and(|key| r.represents(key)) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str()));
     let renaming = s.sidebar.renaming.as_ref().is_some_and(|(key, _)| *key == r.key);
     let doneable = !r.done() && !renaming && s.sidebar.drag.is_none();
     let key = r.key.clone();
@@ -559,7 +559,7 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
     }
     if !renaming {
         button = button
-            .on_press_tx(move |s: &mut State, tx| s.pick_chat(&key, tx))
+            .on_press_tx(move |s: &mut State, tx| super::fold::pick(s, &key, tx))
             .on_secondary_press(move |s: &mut State, at, _| s.sidebar_open_menu(&menu_key, at))
             .on_key(move |s: &mut State, event: &rune::KeyEvent, _| s.sidebar_drag_key(&key_key, event))
             .drag_threshold(4.0)
