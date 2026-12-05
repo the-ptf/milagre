@@ -1,8 +1,7 @@
 //! Beside Angelo's conversation, every task by column in sections that fold (`OrchestratorSidePanel` and
-//! `TaskListSections`), and the header's controls (`OrchestratorHeader`): while the panel shows they span its width,
-//! starting at its left edge, with its toggle at the right edge. Whether it shows, its width and which sections are
-//! open persist under main's keys, `milagre.orchestrator.sidePanel`, `milagre.panelWidth.orchestratorSide` and
-//! `milagre.orchestratorSections`, in `angelo.json` in this app's state folder.
+//! `TaskListSections`). Whether it shows, its width and which sections are open persist under main's keys,
+//! `milagre.orchestrator.sidePanel`, `milagre.panelWidth.orchestratorSide` and `milagre.orchestratorSections`, in
+//! `angelo.json` in this app's state folder.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -10,14 +9,13 @@ use std::path::PathBuf;
 use rune::{Cursor, El, Phase, Tx, col, el, row, text};
 use serde_json::{Map, Value, json};
 
-use super::tasks::{Card, Column, DONE_PREVIEW, Mark, since_label};
+use super::tasks::{Card, Column, DONE_PREVIEW};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{lifted, shadow_card};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{IconButton, IconSide, Toggle};
 use crate::workspace::dock::WidthRule;
 
 pub const SHOWN_KEY: &str = "milagre.orchestrator.sidePanel";
@@ -115,33 +113,6 @@ impl SidePanel {
     }
 }
 
-/// The header's controls: the side panel's toggle, in a group as wide as the panel while it shows.
-pub fn controls(s: &State, look: Look) -> El {
-    let shown = s.angelo.side.shown;
-    let toggle = IconButton::new(
-        "angelo/side-toggle",
-        if shown { &icons::PANEL_RIGHT_CLOSE } else { &icons::PANEL_RIGHT_OPEN },
-        if shown { "Hide the side panel" } else { "Show the side panel" },
-    )
-    .size(IconSide::S32)
-    .toggle(if shown { Toggle::On } else { Toggle::Off })
-    .on_press(|s: &mut State, _: &mut Tx| s.angelo.side.toggle())
-    .build(look);
-    let group = row().key("angelo/header/controls").gap(8.0).center_y();
-    if shown { group.w(s.angelo.side.width).child(el().grow(1.0)).child(toggle) } else { group.child(toggle) }
-}
-
-fn mark(look: Look, mark: Mark) -> El {
-    let t = look.t;
-    let slot = el().w(14.0).h(14.0).center();
-    match mark {
-        Mark::Spinner => slot.child(crate::workspace::panel::changes::kit::spinner_ring(look, 14.0, t.ink3)),
-        Mark::Waiting => slot.child(el().size(8.0, 8.0).radius(4.0).fill(t.orange)),
-        Mark::Failed => slot.child(el().size(8.0, 8.0).radius(4.0).fill(t.red)),
-        Mark::None => slot,
-    }
-}
-
 fn task_row(look: Look, card: &Card, now: crate::data::Millis) -> El {
     let t = look.t;
     let needs = card.column == Column::Needs;
@@ -183,10 +154,10 @@ fn task_row(look: Look, card: &Card, now: crate::data::Millis) -> El {
         .hover_fill(t.hover)
         .on_press(move |s: &mut State| {
             if let Some(key) = &key {
-                s.open_chat(key);
+                s.angelo_open_task(key);
             }
         })
-        .child(mark(look, card.mark))
+        .child(super::cards::status_mark(look, &card.mark))
         .child(
             col()
                 .grow(1.0)
@@ -195,7 +166,7 @@ fn task_row(look: Look, card: &Card, now: crate::data::Millis) -> El {
                 .child(text(card.title.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
                 .child(under),
         )
-        .child(text(since_label(card.created_at, now)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))
+        .child(super::cards::card_time(look, card, now))
 }
 
 fn section(s: &State, look: Look, column: Column, list: &[&Card]) -> El {

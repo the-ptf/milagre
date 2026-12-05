@@ -6,119 +6,39 @@
 //! The Pull requests page reads it too: Review for me shows while Angelo is on and is busy while a running task's
 //! prompt names the PR (`reviewingUrls`).
 
+pub mod actions;
+pub mod board;
+pub mod cards;
+pub mod header;
 pub mod scenes;
 pub mod side;
+pub mod snapshot;
 pub mod tasks;
 pub mod view;
 
+#[cfg(test)]
+mod board_tests;
 #[cfg(test)]
 mod side_tests;
 #[cfg(test)]
 mod tests;
 
 use rune::{TextEdit, Tx};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::data::{Millis, SessionStatus};
 use crate::logic::prs::list::mentions_url;
 
+pub use snapshot::{Message, Snapshot, Task};
+
 pub const READ: &str = "angelo-page/read";
+pub const PROJECTS: &str = "angelo-page/projects";
 pub const SEND: &str = "angelo-page/send";
 pub const INPUT: &str = "angelo/input";
 /// The empty thread's suggestions (`SUGGESTIONS`).
 pub const SUGGESTIONS: [&str; 3] = ["What's running?", "Review today's PRs", "Pause everything tonight"];
-
-/// One message of the thread.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Message {
-    pub id: String,
-    /// `user`, `bot` or `event`.
-    pub role: String,
-    pub text: String,
-    pub pending: bool,
-}
-
-/// One task, as far as the window follows it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Task {
-    pub id: String,
-    pub state: String,
-    pub prompt: String,
-    pub project: Option<String>,
-    pub computer: Option<String>,
-    pub session: Option<u64>,
-    pub title: String,
-    pub created_at: Millis,
-    /// `reply`, `pull-request` or `merged`.
-    pub outcome: String,
-    /// What Angelo asked before starting, while `needs-answer`.
-    pub question: Option<String>,
-    pub error: Option<String>,
-    /// When a `waiting` task starts on its own.
-    pub start_at: Option<Millis>,
-}
-
-/// `orchestrator:read`'s answer, as the window keeps it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Snapshot {
-    pub enabled: bool,
-    pub name: String,
-    pub color: String,
-    pub messages: Vec<Message>,
-    pub tasks: Vec<Task>,
-}
-
-impl Default for Snapshot {
-    fn default() -> Self {
-        Snapshot { enabled: false, name: "Angelo".into(), color: "#3e9afd".into(), messages: Vec::new(), tasks: Vec::new() }
-    }
-}
-
-fn text_of(value: &Value, key: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
-}
-
-impl Snapshot {
-    pub fn parse(value: &Value) -> Snapshot {
-        let settings = &value["settings"];
-        let name = settings["name"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or("Angelo");
-        let color = settings["mascotColor"].as_str().unwrap_or("#3e9afd");
-        let list = |key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-        Snapshot {
-            enabled: settings["enabled"].as_bool().unwrap_or(false),
-            name: name.into(),
-            color: color.into(),
-            messages: list("messages")
-                .iter()
-                .map(|m| Message {
-                    id: text_of(m, "id"),
-                    role: text_of(m, "role"),
-                    text: text_of(m, "text"),
-                    pending: m["pending"].as_bool().unwrap_or(false),
-                })
-                .collect(),
-            tasks: list("tasks")
-                .iter()
-                .map(|t| Task {
-                    id: text_of(t, "id"),
-                    state: text_of(t, "state"),
-                    prompt: text_of(t, "prompt"),
-                    project: t["projectPath"].as_str().map(str::to_string),
-                    computer: t["computer"].as_str().map(str::to_string),
-                    session: t["sessionId"].as_u64(),
-                    title: text_of(t, "title"),
-                    created_at: t["createdAt"].as_i64().unwrap_or(0),
-                    outcome: t["outcome"].as_str().unwrap_or("reply").to_string(),
-                    question: t["question"]["text"].as_str().map(str::to_string),
-                    error: t["error"].as_str().map(str::to_string),
-                    start_at: t["startAt"].as_i64(),
-                })
-                .collect(),
-        }
-    }
-}
 
 /// The page and what it read.
 #[derive(Default)]
@@ -134,11 +54,34 @@ pub struct Angelo {
     pub side: side::SidePanel,
     /// The time the task rows read; `None` is the system clock. Scenes and tests pin it.
     pub clock: Option<Millis>,
+    pub view: View,
+    /// The Projects Angelo routes to (`orchestrator:projects`, the included ones), by name: path and name.
+    pub projects: Vec<(String, String)>,
+    /// The task's Chat open beside the thread, in the side panel's place, by Chat key.
+    pub pane: Option<String>,
+    /// The board's Project filter; `None` is All Projects.
+    pub board_project: Option<String>,
+    /// The board column a dragged card is over.
+    pub board_over: Option<tasks::Column>,
+}
+
+/// The header's View tabs (`View`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Chat,
+    Board,
+    Routines,
 }
 
 impl Angelo {
     pub fn now(&self) -> Millis {
         self.clock.unwrap_or_else(crate::routines::timer::system_now)
+    }
+
+    /// The view on screen: the Board falls back to the Chat while the board is hidden.
+    pub fn shown_view(&self) -> View {
+        if self.view == View::Board && self.snapshot.board_hidden { View::Chat } else { self.view }
     }
 }
 
@@ -155,6 +98,17 @@ impl State {
         self.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| match answer {
             Ok(snapshot) => s.angelo.snapshot = Snapshot::parse(&snapshot),
             Err(error) => s.angelo.error = Some(error.to_string()),
+        });
+        self.settings_request(PROJECTS, LOCAL, "orchestrator:projects", json!([]), |s, answer| {
+            if let Ok(serde_json::Value::Array(list)) = answer {
+                let mut projects: Vec<(String, String)> = list
+                    .iter()
+                    .filter(|project| project["included"].as_bool() != Some(false))
+                    .filter_map(|project| Some((project["path"].as_str()?.to_string(), project["name"].as_str()?.to_string())))
+                    .collect();
+                projects.sort_by(|a, b| a.1.cmp(&b.1));
+                s.angelo.projects = projects;
+            }
         });
     }
 
@@ -181,10 +135,36 @@ impl State {
         self.angelo.open = true;
         self.angelo.draft.focused = true;
         self.angelo_read();
+        self.angelo_show_view(self.angelo.view);
     }
 
     pub fn leave_angelo(&mut self) {
         self.angelo.open = false;
+        self.angelo.pane = None;
+        if self.routines.orchestrated {
+            self.routines.orchestrated = false;
+            self.routines.page = None;
+            self.routines.editor = None;
+            self.routines.run_chat = None;
+        }
+    }
+
+    /// A View tab: the thread, the board, or the Routines whose Runs become Angelo tasks.
+    pub fn angelo_show_view(&mut self, view: View) {
+        self.angelo.view = view;
+        let routines = self.angelo.shown_view() == View::Routines;
+        if routines && !self.routines.orchestrated {
+            self.routines.orchestrated = true;
+            self.routines.page = None;
+            self.routines.editor = None;
+            self.routines.confirm_delete = None;
+            self.routines_load();
+        } else if !routines && self.routines.orchestrated {
+            self.routines.orchestrated = false;
+            self.routines.page = None;
+            self.routines.editor = None;
+            self.routines.run_chat = None;
+        }
     }
 
     /// Sends `text` to Angelo (`sendOrchestratorTask`): the thread shows it once the daemon has it.
@@ -219,7 +199,7 @@ impl State {
         match task.state.as_str() {
             "routing" | "waiting" => true,
             "started" => {
-                let computer = task.computer.as_deref().unwrap_or(LOCAL);
+                let computer = task.remote.as_deref().unwrap_or(LOCAL);
                 let (Some(project), Some(id)) = (task.project.as_deref(), task.session) else { return false };
                 self.sidebar
                     .data
@@ -233,11 +213,37 @@ impl State {
     }
 }
 
-/// `AppSpec::poll`: the first read, then each `orchestrator:changed`.
+/// A task's model and effort as its card says them (`routeLabel`): "Opus 5.5 · High", or "No model".
+pub fn route_label(_: &State, task: &Task) -> String {
+    let Some(model) = task.model.as_deref() else { return "No model".into() };
+    let name = crate::logic::routines::model_name(task.provider.as_deref().and_then(crate::data::Provider::from_id), model);
+    match task.effort.as_deref() {
+        Some(effort) => format!("{name} \u{b7} {}", crate::logic::copy::model_copy::effort_copy(effort).name),
+        None => name,
+    }
+}
+
+/// Redraws the countdowns ("Starts in 8 s", "Answering for you in 5 s", Done's time left) each second while one
+/// counts, else every 30 seconds (`TICK_MS`, `COUNTDOWN_TICK_MS`).
+pub const TICK: &str = "angelo/tick";
+
+/// `AppSpec::poll`: the first read, then each `orchestrator:changed`; the Routines tab's lists on `routines:changed`;
+/// the countdowns' tick while the page shows on the system clock.
 pub fn poll(s: &mut State) -> bool {
+    let mut changed = false;
     if !s.angelo.asked || s.source.topic("orchestrator:changed") != s.angelo.pushes {
         s.angelo_read();
-        return true;
+        changed = true;
     }
-    false
+    if s.angelo.open && s.routines.orchestrated && s.source.topic("routines:changed") != s.routines.pushes {
+        s.routines_load();
+        changed = true;
+    }
+    if !s.angelo.open || s.angelo.clock.is_some() {
+        s.timers.cancel(TICK);
+    } else {
+        let counting = s.angelo.snapshot.tasks.iter().any(|task| task.state == "waiting" || !task.answered.is_empty());
+        s.timers.every(TICK, if counting { 1.0 } else { 30.0 }, |s| s.angelo.open);
+    }
+    changed
 }

@@ -109,7 +109,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
     let left = main_left(s);
     let room = dock_room(s);
     if s.pull_requests.open || s.angelo.open {
-        let page = if s.angelo.open { crate::angelo::view::view(s, look) } else { crate::pull_requests::view::view(s, look, layer) };
+        let page = if s.angelo.open { crate::angelo::view::view(s, look, layer) } else { crate::pull_requests::view::view(s, look, layer) };
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);

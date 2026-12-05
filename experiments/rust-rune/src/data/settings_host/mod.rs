@@ -160,6 +160,11 @@ impl MemoryHost {
         self.hosts.lock().unwrap_or_else(|p| p.into_inner()).pull_requests.chats = chats;
     }
 
+    /// Angelo's sample tasks, started on the fixture's Chats.
+    pub fn set_angelo_chats(&self, chats: &[angelo::TaskChat]) {
+        self.hosts.lock().unwrap_or_else(|p| p.into_inner()).angelo.start_on(chats);
+    }
+
     /// The calls received so far, oldest first.
     pub fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap_or_else(|p| p.into_inner()).clone()

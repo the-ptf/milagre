@@ -377,7 +377,11 @@ impl State {
     pub fn routine_new(&mut self) {
         let now = self.routines.now();
         let zone = zone_name(self);
-        let mut editor = Editor::open(None, empty_form(&zone, now), false, now, zone, self.routines.zone());
+        let mut form = empty_form(&zone, now);
+        if self.routines.orchestrated {
+            form.run_in = RunIn::Orchestrator;
+        }
+        let mut editor = Editor::open(None, form, false, now, zone, self.routines.zone());
         let mut sources = vec![LOCAL.to_string()];
         sources
             .extend(self.routines.lists.iter().filter(|(id, list)| id.as_str() != LOCAL && list.ok().is_some()).map(|(id, _)| id.clone()));

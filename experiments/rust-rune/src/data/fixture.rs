@@ -823,6 +823,7 @@ impl FixtureSource {
         let canvas = Arc::new(super::canvas_fixture::CanvasFixture::build(&mut data));
         let host = Arc::new(settings_host::MemoryHost::default());
         host.set_pull_request_chats(settings_host::pull_requests::chats_in(&data));
+        host.set_angelo_chats(&settings_host::angelo::chats_in(&data));
         Self {
             data: Arc::new(data),
             no_project,
