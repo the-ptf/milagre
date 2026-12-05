@@ -121,12 +121,12 @@ pub struct MarkPresentation {
 /// Idle is a solid `ink4` dot with no words (`chatMarkTone` says `ink3`, but the presentation overrides it).
 pub fn chat_mark_presentation(mark: ChatMark) -> MarkPresentation {
     let (icon, label) = match mark {
-        ChatMark::Question => (MarkIcon::Bubble, "Needs reply"),
-        ChatMark::Waiting => (MarkIcon::ShieldAlert, "Needs approval"),
-        ChatMark::Delegated => (MarkIcon::Link, "On a Delegation"),
+        ChatMark::Question => (MarkIcon::Bubble, "Asking you"),
+        ChatMark::Waiting => (MarkIcon::ShieldAlert, "Waiting for you"),
+        ChatMark::Delegated => (MarkIcon::Link, "Working on a Delegation"),
         ChatMark::Interrupted => (MarkIcon::Alert, "Interrupted"),
         ChatMark::Running => (MarkIcon::Spinner, "Running"),
-        ChatMark::Background => (MarkIcon::Ring, "In the background"),
+        ChatMark::Background => (MarkIcon::Ring, "Working in the background"),
         ChatMark::Failed => (MarkIcon::Dot, "Failed"),
         ChatMark::Unread => (MarkIcon::Dot, "Unread"),
         ChatMark::Idle => (MarkIcon::Dot, ""),
@@ -195,12 +195,12 @@ mod tests {
             let presentation = chat_mark_presentation(mark);
             (presentation.icon.key(), presentation.label, presentation.tone.key())
         };
-        assert_eq!(present(ChatMark::Question), ("bubble", "Needs reply", "accent"));
-        assert_eq!(present(ChatMark::Waiting), ("shield-alert", "Needs approval", "orange"));
-        assert_eq!(present(ChatMark::Delegated), ("link", "On a Delegation", "accent"));
+        assert_eq!(present(ChatMark::Question), ("bubble", "Asking you", "accent"));
+        assert_eq!(present(ChatMark::Waiting), ("shield-alert", "Waiting for you", "orange"));
+        assert_eq!(present(ChatMark::Delegated), ("link", "Working on a Delegation", "accent"));
         assert_eq!(present(ChatMark::Interrupted), ("alert", "Interrupted", "orange"));
         assert_eq!(present(ChatMark::Running), ("spinner", "Running", "accent"));
-        assert_eq!(present(ChatMark::Background), ("ring", "In the background", "accent"));
+        assert_eq!(present(ChatMark::Background), ("ring", "Working in the background", "accent"));
         assert_eq!(present(ChatMark::Failed), ("dot", "Failed", "red"));
         assert_eq!(present(ChatMark::Unread), ("dot", "Unread", "accent"));
         assert_eq!(present(ChatMark::Idle), ("dot", "", "ink4"));
