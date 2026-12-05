@@ -12,7 +12,7 @@ use super::{CHROME_HEIGHT, GUTTER, chat_right};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::elevation::{BLUR_CHIP, glass, shadow_glass, with_shadows};
+use crate::theme::elevation::{glass, shadow_glass, with_shadows};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 
@@ -102,7 +102,6 @@ pub fn view(s: &State, look: Look) -> Option<El> {
         .max_h((s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0))
         .radius(RADIUS_WINDOW)
         .fill(glass(t))
-        .backdrop_blur(BLUR_CHIP)
         .role("complementary")
         .label("Details")
         .child(

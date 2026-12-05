@@ -2,7 +2,8 @@
 //! `shadow-plugin` stacks Tailwind's `--shadow-xs`…`--shadow-lg` map to; dark has its own, deeper ones.
 //!
 //! Also the two glass looks of floating controls: the composer (`.promptbar-surface`) and the Details overlay
-//! (`.details-glass`), the surface at 76% over [`BLUR_CHIP`].
+//! (`.details-glass`). Main draws them at 76% over an 8px backdrop blur; here they are a nearly opaque flat fill,
+//! because any backdrop blur on screen makes Rune repaint the whole window every frame.
 
 use rune::{Color, El, Shadow};
 
@@ -127,18 +128,16 @@ pub fn shadow_composer(t: &Theme) -> Vec<Shadow> {
     }
 }
 
-/// The glass fill of a floating control: the surface at 76%, over [`BLUR_CHIP`].
+/// The flat fill standing in for a floating control's glass.
 pub fn glass(t: &Theme) -> Color {
     t.surface.alpha(t.surface.a * GLASS_ALPHA)
 }
 
-/// How much of the surface a glass control keeps.
-pub const GLASS_ALPHA: f32 = 0.76;
+/// How much of the surface a floating control keeps.
+pub const GLASS_ALPHA: f32 = 0.96;
 
 /// `backdrop-blur-overlay`: the scrim behind a dialog, the palette or a viewer.
 pub const BLUR_OVERLAY: f32 = 3.0;
-/// `backdrop-blur-chip`: a floating control such as the composer or a status pill.
-pub const BLUR_CHIP: f32 = 8.0;
 /// `backdrop-blur-edge`: content scrolling under a window edge.
 pub const BLUR_EDGE: f32 = 4.0;
 

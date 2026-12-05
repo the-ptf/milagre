@@ -10,7 +10,7 @@ use rune::{Color, El, Shadow, auto_grow, col, text, text_input};
 use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
 use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
-use crate::theme::elevation::{BLUR_CHIP, with_shadows};
+use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
 use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
 use crate::theme::{Look, Theme};
 use crate::ui::overlay::Layer;
@@ -81,11 +81,11 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
     let (border, fill) = if c.ultracode {
-        (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(0.80))
+        (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(GLASS_ALPHA))
     } else if c.open_menu().is_some() {
         (t.line, t.surface)
     } else {
-        (t.line, t.surface.alpha(0.76))
+        (t.line, t.surface.alpha(GLASS_ALPHA))
     };
     let surface = col()
         .key(CARD)
@@ -97,7 +97,6 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .radius(COMPOSER_RADIUS)
         .border(1.0, border)
         .fill(fill)
-        .backdrop_blur(BLUR_CHIP)
         .on_layout(|s: &mut State, rect| s.composer.anchors.card = rect)
         .on_drop_files(|s: &mut State, paths, _| s.composer_attach(paths.to_vec()))
         .children(question::header(s, look))

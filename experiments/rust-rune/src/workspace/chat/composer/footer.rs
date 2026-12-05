@@ -8,7 +8,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::prs::blockers::BlockerTone;
 use crate::theme::Look;
-use crate::theme::elevation::{BLUR_CHIP, with_shadows};
+use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::button::{Button, DISABLED_OPACITY, Variant};
 use crate::ui::motion::PRESS_SCALE;
@@ -30,7 +30,7 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
         BlockerTone::Orange => (t.orange, t.orange_ink),
     };
     let disabled = c.block.is_some() || c.running;
-    let fill = t.surface.mix(tint, 0.09).alpha(0.68);
+    let fill = t.surface.mix(tint, 0.09).alpha(GLASS_ALPHA);
     let highlight = if t.is_dark() { Color::WHITE.alpha(0.08) } else { Color::WHITE.alpha(0.55) };
     let drop = if t.is_dark() { Color::BLACK.alpha(0.24) } else { t.ink.alpha(0.05) };
     let button = row()
@@ -44,7 +44,6 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
         .shrink()
         .radius(PILL_HEIGHT / 2.0)
         .fill(fill)
-        .backdrop_blur(BLUR_CHIP)
         .child(icons::glyph(&icons::GIT_PULL_REQUEST, IconSize::S12, ink))
         .child(text(pill.blocker.action_label()).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap().shrink().truncate());
     let button =

@@ -5,7 +5,7 @@ use rune::{Color, El, Icon, Tx, row, text};
 
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::elevation::{BLUR_CHIP, shadow_btn, with_shadows};
+use crate::theme::elevation::{GLASS_ALPHA, shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_SM, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, weight};
 use crate::ui::button::{Bind, enable, press};
@@ -224,8 +224,7 @@ pub fn status_pill(look: Look, key: &str, tone: PillTone, icon: Option<&'static 
         .gap(6.0)
         .center_y()
         .radius(CONTROL_SM / 2.0)
-        .fill(t.surface.alpha(t.surface.a * 0.68))
-        .backdrop_blur(BLUR_CHIP)
+        .fill(t.surface.alpha(t.surface.a * GLASS_ALPHA))
         .border(1.0, ring)
         .role("status")
         .label(label)

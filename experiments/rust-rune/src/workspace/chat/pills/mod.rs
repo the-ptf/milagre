@@ -19,7 +19,7 @@ use crate::data::Checkpoint;
 use crate::icons::{self, IconSize};
 use crate::logic::plan::{current_phase, task_counts};
 use crate::theme::Look;
-use crate::theme::elevation::BLUR_CHIP;
+use crate::theme::elevation::GLASS_ALPHA;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::chip::PillTone;
@@ -93,8 +93,7 @@ fn glass(look: Look, base: El, tone: PillTone) -> El {
     } else {
         (rune::Color::WHITE.alpha(0.55), rune::Color::BLACK.alpha(0.05))
     };
-    base.fill(fill.alpha(0.68))
-        .backdrop_blur(BLUR_CHIP)
+    base.fill(fill.alpha(GLASS_ALPHA))
         .hover(t.hover)
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: ring, inset: false })
         .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true })
