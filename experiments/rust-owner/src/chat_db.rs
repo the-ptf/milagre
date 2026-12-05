@@ -18,6 +18,8 @@ use serde_json::{Map, Value};
 use crate::error::{Result, StoreError};
 use crate::jsjson;
 
+const BUSY_WAIT: std::time::Duration = std::time::Duration::from_millis(2000);
+
 /// A Chat (session) id. Node passes `[...chats].map(Number)` to SQLite as JSON; ids are integers in practice.
 pub type ChatId = i64;
 
@@ -274,7 +276,7 @@ impl ChatDb {
     }
 
     /// Opens (creating `.milagre/` and the file when `create`) read-write with the schema, as chat-db.cjs `open`
-    /// does: node:sqlite's defaults, so no busy timeout. Owner only.
+    /// does, with its 2 s busy timeout. Owner only.
     pub(crate) fn open_writable(&self, create: bool) -> Result<Option<Connection>> {
         let file = self.file();
         if create {
@@ -289,7 +291,7 @@ impl ChatDb {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
         }
         let connection = Connection::open_with_flags(&file, flags)?;
-        connection.busy_timeout(std::time::Duration::ZERO)?;
+        connection.busy_timeout(BUSY_WAIT)?;
         connection.execute_batch(SCHEMA)?;
         Ok(Some(connection))
     }
@@ -332,6 +334,7 @@ impl ChatDb {
                 | OpenFlags::SQLITE_OPEN_URI
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        connection.busy_timeout(BUSY_WAIT)?;
         let has_table: bool = connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages')",
             [],
