@@ -66,24 +66,28 @@ import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-ques
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
 
-function composerFrameClass(project: boolean, offline: boolean) {
-  if (project || !offline) return "";
-  return "rounded-window border border-line-strong bg-inset p-1.5 pt-1";
+function composerSlotClass(placement: "docked" | "centered" | "hidden", project: boolean, offline: ReactNode) {
+  if (placement === "hidden") return "hidden";
+  return project || offline ? "relative -mt-3.5" : undefined;
 }
 
-function composerSlotClass(placement: "docked" | "centered" | "hidden", tucked: boolean) {
-  if (placement === "hidden") return "hidden";
-  return tucked ? "relative -mt-3.5" : undefined;
+function ComposerLedge({ children }: { children: ReactNode }) {
+  return <div className="mx-4 rounded-t-window border border-b-0 border-line bg-inset pt-1 pb-4.5">{children}</div>;
 }
 
 function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {
-  if (!shown) return offline;
+  if (!shown) return null;
   return (
-    <div data-new-chat-ledge className="mx-4 rounded-t-window border border-b-0 border-line bg-inset pt-1 pb-4.5">
+    <ComposerLedge>
       {children}
       {offline}
-    </div>
+    </ComposerLedge>
   );
+}
+
+function OfflineLedge({ project, tray }: { project: boolean; tray: ReactNode }) {
+  if (project || !tray) return null;
+  return <ComposerLedge>{tray}</ComposerLedge>;
 }
 
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
@@ -565,7 +569,6 @@ export function ChatComposer({
                 placement={trayPlacement}
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
-                className={composerFrameClass(projectNewChat, Boolean(offlineTray))}
               >
                 <NewChatLedge shown={projectNewChat} offline={offlineTray}>
                   <NewChatHeader
@@ -609,7 +612,8 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <div className={composerSlotClass(trayPlacement, projectNewChat)}>
+                <OfflineLedge project={projectNewChat} tray={offlineTray} />
+                <div className={composerSlotClass(trayPlacement, projectNewChat, offlineTray)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}

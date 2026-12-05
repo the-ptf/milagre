@@ -10,7 +10,6 @@ import { tap } from "./primitives/tap";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
 
-const offlineTrayRadius = radius.composer + space.xs;
 const ledgeOverlap = space.xl;
 
 export type OfflineTrayTarget = { computerId: string; owner: string; sessionId: number | null; computerName: string; offline: boolean };
@@ -28,30 +27,7 @@ function useTray(target: OfflineTrayTarget) {
 export function ComposerTray({ start, target, ledge, children }: { start: boolean; target: OfflineTrayTarget; ledge: ReactNode; children: ReactNode }) {
   const { colors } = useTheme();
   const { shown } = useTray(target);
-  if (start)
-    return (
-      <View>
-        <View
-          style={{
-            marginHorizontal: space.xl,
-            backgroundColor: colors.inset,
-            borderWidth: 1,
-            borderBottomWidth: 0,
-            borderColor: colors.line,
-            borderTopLeftRadius: radius.sheet,
-            borderTopRightRadius: radius.sheet,
-            borderCurve: "continuous",
-            paddingHorizontal: space.xs,
-            paddingTop: space.xxs,
-            paddingBottom: ledgeOverlap + space.xs,
-          }}
-        >
-          {ledge}
-        </View>
-        <View style={{ marginTop: -ledgeOverlap }}>{children}</View>
-      </View>
-    );
-  if (!shown)
+  if (!start && !shown)
     return (
       <View>
         {ledge}
@@ -59,21 +35,25 @@ export function ComposerTray({ start, target, ledge, children }: { start: boolea
       </View>
     );
   return (
-    <View
-      style={{
-        backgroundColor: colors.inset,
-        borderWidth: 1,
-        borderColor: "transparent",
-        borderRadius: offlineTrayRadius,
-        borderCurve: "continuous",
-        padding: space.xs,
-        paddingTop: space.xxs,
-        gap: 2,
-        boxShadow: colors.shadowRaised,
-      }}
-    >
-      {ledge}
-      {children}
+    <View>
+      <View
+        style={{
+          marginHorizontal: space.xl,
+          backgroundColor: colors.inset,
+          borderWidth: 1,
+          borderBottomWidth: 0,
+          borderColor: colors.line,
+          borderTopLeftRadius: radius.sheet,
+          borderTopRightRadius: radius.sheet,
+          borderCurve: "continuous",
+          paddingHorizontal: space.xs,
+          paddingTop: space.xxs,
+          paddingBottom: ledgeOverlap + space.xs,
+        }}
+      >
+        {ledge}
+      </View>
+      <View style={{ marginTop: -ledgeOverlap }}>{children}</View>
     </View>
   );
 }
