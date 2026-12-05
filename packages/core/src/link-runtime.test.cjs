@@ -878,7 +878,7 @@ test("adopted Chat permissions start Ask and only the permission-change path can
   assert.equal((await restarted.invoke("link:snapshot", [shared.linkId])).state.sessions[1].permissionMode, "ask");
 });
 
-test("canvas conversion refuses scheduled Heartbeats, and read-only histories cannot acquire new ones", async (t) => {
+test("canvas conversion refuses scheduled Heartbeats either way, read-only histories cannot acquire new ones, and the shared Chat can", async (t) => {
   const f = await fixture(t);
   const { sides, link } = await existingLink(f);
   const target = { kind: "chat", chatId: `${sides[0].project.path}#${sides[0].session.id}` };
@@ -889,10 +889,11 @@ test("canvas conversion refuses scheduled Heartbeats, and read-only histories ca
   await f.runtime.invoke("routines:delete", [routine.id]);
   const shared = (await f.runtime.invoke("canvas:chat-mode", [link.id, "shared"])).find((item) => item.id === link.id).sharedChat;
   await assert.rejects(f.runtime.invoke("routines:create", [input]), /read-only/);
-  await assert.rejects(
-    f.runtime.invoke("routines:create", [{ ...input, target: { kind: "chat", chatId: chatKeyForScope({ kind: "link", linkId: shared.linkId }, 1) } }]),
-    /Project|listed/,
-  );
+  const sharedChatId = chatKeyForScope({ kind: "link", linkId: shared.linkId }, 1);
+  const { routine: own } = await f.runtime.invoke("routines:create", [{ ...input, target: { kind: "chat", chatId: sharedChatId } }]);
+  assert.deepEqual(own.target, { kind: "chat", chatId: sharedChatId });
+  await assert.rejects(f.runtime.invoke("canvas:chat-mode", [link.id, "separate"]), /End.*Heartbeats.*Babysit/);
+  await f.runtime.invoke("routines:delete", [own.id]);
   await f.runtime.invoke("canvas:chat-mode", [link.id, "separate"]);
   await assert.rejects(f.runtime.invoke("routines:create", [input]), /read-only/);
   const state = (await f.runtime.openProject(sides[0].project.path)).state;
