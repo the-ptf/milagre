@@ -403,3 +403,21 @@ fn filters_submenus_and_row_menus_answer_assistive_actions() {
         assert!(run.shown(&format!("{key}-sub-menu")) || run.shown(&format!("{key}-sub")), "{key}'s submenu is drawn");
     }
 }
+
+#[test]
+fn an_idle_window_wakes_only_for_its_spinners_steps_and_its_clocks() {
+    let mut run = Run::new();
+    run.settle();
+    let start = 31.0 / 60.0;
+    let mut clock = start;
+    let mut wakes = 0;
+    while clock - start < 5.0 {
+        let Some(due) = run.rt.wake_deadline() else { break };
+        let next = due.max(clock + 1.0 / 120.0);
+        run.rt.frame(next - clock);
+        clock = next;
+        wakes += 1;
+    }
+    let most = 5.0 * (f64::from(crate::ui::SPIN_FPS) + 1.0) + 4.0;
+    assert!(f64::from(wakes) <= most, "{wakes} wakes in 5 s of idle, more than a spinner's steps and a clock's ticks ({most})");
+}
