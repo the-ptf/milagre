@@ -40,3 +40,20 @@ test("Angelo never routes a task to a signed-out account, whose empty usage woul
   assert.equal((await choose([signedOut, personal])).accountId, "personal");
   assert.equal((await choose([signedOut])).accountId, "team");
 });
+
+test("a cached usage window whose reset has passed doesn't keep an account full, and a full window carries its reset", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const reset = {
+    provider: "claude",
+    windows: [
+      { usedPercent: 100, resetsAt: "2026-12-04T11:00:00Z" },
+      { usedPercent: 30, resetsAt: null },
+    ],
+    account: { id: "a", state: "ready" },
+  };
+  const full = { provider: "codex", windows: [{ usedPercent: 100, resetsAt: "2026-12-04T15:00:00Z" }], account: { id: "b", state: "ready" } };
+  assert.deepEqual(signedInAccountUsage({ providers: [reset, full] }, now), [
+    { provider: "claude", accountId: "a", usedPercent: 30 },
+    { provider: "codex", accountId: "b", usedPercent: 100, resetsAt: "2026-12-04T15:00:00Z" },
+  ]);
+});

@@ -12,7 +12,7 @@ const {
 } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
-const { createAccounts, createLimitWatch } = require("./limits.cjs");
+const { createAccounts, createLimitWatch, outOfLimitError } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
@@ -125,6 +125,29 @@ function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
   };
 }
 
+/** A message to a started task's Chat, here or on the computer that runs it. */
+async function sendToTask({ store, ports }, taskId, text) {
+  const task = store.task(taskId);
+  if (!task) throw new Error("That task is gone.");
+  if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
+  assertExecutionGrant(task, task.projectPath);
+  if (!task.projectPath || task.sessionId === null || !task.provider) throw new Error("That task has no Chat yet.");
+  await ports.send({
+    projectPath: task.projectPath,
+    sessionId: task.sessionId,
+    worktreeId: task.worktreeId,
+    provider: task.provider,
+    model: task.model,
+    ...(task.effort ? { effort: task.effort } : {}),
+    permissionMode: task.permissionMode,
+    body: text,
+    prompt: task.analysis ? analysisPrompt(text) : text,
+    images: [],
+    files: [],
+  });
+  return store.task(taskId);
+}
+
 /** A call's voice as an app sent it, kept to the fields the host speaks with. */
 function callOptions(options) {
   const voices = options?.voices;
@@ -192,6 +215,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       : await roleWithRoom(wanted, route.projectPath);
     if (analysis && roomy.account.limited)
       throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
+    if (roomy.exhausted) throw outOfLimitError({ store, taskId, limits: roomy.exhausted, title: route.title, now });
     const { role, account } = roomy;
     let worktreeId = null;
     try {
@@ -238,27 +262,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     return store.task(taskId);
   }
 
-  async function messageTask(taskId, text) {
-    const task = store.task(taskId);
-    if (!task) throw new Error("That task is gone.");
-    if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
-    assertExecutionGrant(task, task.projectPath);
-    if (!task.projectPath || task.sessionId === null || !task.provider) throw new Error("That task has no Chat yet.");
-    await ports.send({
-      projectPath: task.projectPath,
-      sessionId: task.sessionId,
-      worktreeId: task.worktreeId,
-      provider: task.provider,
-      model: task.model,
-      ...(task.effort ? { effort: task.effort } : {}),
-      permissionMode: task.permissionMode,
-      body: text,
-      prompt: task.analysis ? analysisPrompt(text) : text,
-      images: [],
-      files: [],
-    });
-    return store.task(taskId);
-  }
+  const messageTask = (taskId, text) => sendToTask({ store, ports }, taskId, text);
 
   const taskStatuses = createTaskStatuses({ store, ports });
   const assistant = createAssistant({ store, settings, ports, now });
@@ -287,22 +291,25 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     isStarting: (taskId) => starting.has(taskId),
     restart: async (task, route) => {
       await dropChat(task);
-      startInBackground(task.id, route);
+      await new Promise((resolve) => startInBackground(task.id, route, resolve));
     },
+    say,
+    now,
   });
 
   let importing = null;
 
   const readMemory = () => readMemoryInto({ store, ports, settings, now });
 
-  function startInBackground(taskId, route) {
+  function startInBackground(taskId, route, started = () => {}) {
     store.updateTask(taskId, () => ({ state: "routing", error: null }));
     void start(taskId, route)
       .then(announce)
       .catch((error) => {
         store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
         announce(store.task(taskId));
-      });
+      })
+      .finally(started);
     return store.task(taskId);
   }
 

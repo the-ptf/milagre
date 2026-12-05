@@ -162,10 +162,19 @@ Undo toast first; the phone asks to confirm. A task on another computer forwards
 names a Project that isn't listed, keyword matching on names and hints decides. With no Project, the task waits in Needs you
 unless Settings say Best guess.
 
-The role sets provider, model and effort. The account is the least used one under its limit, pinned on the task Chat as
+The role sets provider, model and effort. The account is the least used one under its limit (or, on the Project's account
+setting, the Project's account while it has room, else the least used one), pinned on the task Chat as
 `orchestrator.accounts[provider]`: `startAgentTurn` resolves it through `taskAccounts` in `runtime/orchestrator-wiring.cjs`
 instead of the Project's account, and the limit-resume check compares against it too. Every task gets its own Worktree; when
 making one fails it runs in the Project folder.
+
+An account is out of room when a usage window is full (cached windows past their reset count as empty) or one of its task
+Chats hit a limit that hasn't reset (`orchestrator/limits.cjs`). With no room on the role's provider, the first role on
+another provider with room takes the task. When every provider's account is known to be full, the task doesn't start: it
+fails with an "Out of usage limit" message naming the first reset, so no Chat is made on an account that can't run it.
+A limit on a task's first turn moves it once to an account with room, archiving the limited Chat; with none left, the
+Chat stays (limit-resume can continue it at reset) and the thread says the owner is out of limit. The host's limit
+auto-switch skips pinned task Chats: a Project switch can't move them, and Angelo moving the task is the one restart.
 
 ## Choosing an analysis agent
 
@@ -213,7 +222,8 @@ within it keep the analysis and handoff instructions. A reply carrying a new ana
 The selection is stored on the task, separate from the router's role. Project selection, rerouting, restarts and
 handoff to another computer preserve it. Models are checked again on the destination before creating a Chat.
 Computers that don't advertise `analysisSelection` cannot receive these requests; they stay on a compatible computer.
-A usage limit leaves the analysis failed or limited for the owner to resolve, without falling back to another model.
+A usage limit on its first turn moves the analysis to another account of the same provider with room; with none, it
+stays failed or limited for the owner to resolve, without falling back to another model.
 
 ## Routines
 
