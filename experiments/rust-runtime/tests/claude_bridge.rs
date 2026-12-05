@@ -686,6 +686,7 @@ fn cards(events: &[ProviderEvent]) -> Vec<Value> {
 
 /// Full, Auto and Ask through the fixture adapter. The fake child asserts Node's launch mode
 /// (bypassPermissions), the setPermissionMode/effort order and each recorded `can_use_tool` answer.
+/// Full and Auto (a command Node's `commandRisk` found safe) answer without a card; Ask asks.
 #[test]
 fn full_auto_ask_turns_match_node_and_settle_cards_through_the_owner_contract() {
     let trace = modes_trace();
@@ -693,7 +694,7 @@ fn full_auto_ask_turns_match_node_and_settle_cards_through_the_owner_contract() 
     let m = p.monitor();
     let mut all = Vec::new();
     let mut pid = None;
-    for (index, decision) in [(0, None), (1, Some("allow")), (2, Some("deny"))] {
+    for (index, decision) in [(0, None), (1, None), (2, Some("deny"))] {
         let turn = TurnId(index as u64 + 1);
         p.start_turn(turn, &modes_request(&p, &trace, index))
             .unwrap();
@@ -728,7 +729,12 @@ fn full_auto_ask_turns_match_node_and_settle_cards_through_the_owner_contract() 
                 }
             ))
             .count(),
-        2
+        trace["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|card| card["type"] == "permission-request")
+            .count()
     );
     for event in &all {
         if let ProviderEvent::Agent {
@@ -755,26 +761,28 @@ fn full_auto_ask_turns_match_node_and_settle_cards_through_the_owner_contract() 
     assert!(!m.cleanup_failed());
 }
 
-/// A card pending in Auto cannot be answered once its session is closed: the turn is cancelled,
+/// A card pending in Ask cannot be answered once its session is closed: the turn is cancelled,
 /// its process reaped, and a late answer for that generation is refused before enqueue.
 #[test]
-fn pending_auto_card_is_revoked_by_close_and_late_answers_are_refused() {
+fn pending_ask_card_is_revoked_by_close_and_late_answers_are_refused() {
     let trace = modes_trace();
     let mut p = ClaudeFixture::create(Scenario::Modes).unwrap();
     let m = p.monitor();
-    p.start_turn(TurnId(1), &modes_request(&p, &trace, 0))
-        .unwrap();
-    collect(&mut p, |e| e.iter().any(terminal));
-    p.start_turn(TurnId(2), &modes_request(&p, &trace, 1))
+    for (index, turn) in [(0, TurnId(1)), (1, TurnId(2))] {
+        p.start_turn(turn, &modes_request(&p, &trace, index))
+            .unwrap();
+        collect(&mut p, |e| e.iter().any(terminal));
+    }
+    p.start_turn(TurnId(3), &modes_request(&p, &trace, 2))
         .unwrap();
     let seen = collect(&mut p, |e| !cards(e).is_empty());
     let card = cards(&seen)[0].clone();
     let pid = m.pid("fixture").unwrap();
-    p.close_chat("fixture", TurnId(2)).unwrap();
+    p.close_chat("fixture", TurnId(3)).unwrap();
     assert!(p
         .respond_permission(
             "fixture",
-            TurnId(2),
+            TurnId(3),
             AnswerId(9),
             card["requestId"].as_str().unwrap(),
             "allow"
@@ -785,13 +793,13 @@ fn pending_auto_card_is_revoked_by_close_and_late_answers_are_refused() {
             matches!(
                 e,
                 ProviderEvent::Exited {
-                    turn: TurnId(2),
+                    turn: TurnId(3),
                     ..
                 }
             )
         })
     });
-    assert!(events.iter().any(|e| matches!(e, ProviderEvent::Agent { turn: TurnId(2), event: RawJson(v), .. } if v["type"] == "turn-cancelled")));
+    assert!(events.iter().any(|e| matches!(e, ProviderEvent::Agent { turn: TurnId(3), event: RawJson(v), .. } if v["type"] == "turn-cancelled")));
     assert!(cards(&events)
         .iter()
         .any(|c| c["type"] == "permission-resolved" && c["decision"] == "cancelled"));

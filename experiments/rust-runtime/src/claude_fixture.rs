@@ -1889,6 +1889,11 @@ impl Worker {
         }
         options.event_capacity = 256;
         options.event_bytes = BYTES;
+        if matches!(self.scenario, Some(Scenario::Modes)) {
+            if let Ok(trace) = serde_json::from_str::<Value>(MODES_TRACE) {
+                options.command_risk = Some(recorded_command_risk(&trace, &self.project));
+            }
+        }
         let _registration = match &self.content {
             Some(content) => match content.attach(&self.chat, &mut options, &self.content_scope) {
                 Ok(registration) => Some(registration),
@@ -2107,6 +2112,45 @@ fn ordinary_scripts(trace: &Value) -> Result<Vec<Value>, Box<dyn std::error::Err
 /// The Node mode trace as one fake process: launch in Full (bypassPermissions), then per turn Node's
 /// mode/effort controls, the user message and one Bash `can_use_tool` whose answer must equal the
 /// recorded Node answer (Full allows without a card; Auto/Ask wait for the owner's answer).
+/// Node's `commandRisk` answers recorded with the modes trace. The trace's Chat folder stands for
+/// this Project; a command the trace did not classify counts as risky, so Auto asks.
+fn recorded_command_risk(trace: &Value, project: &Path) -> milagre_claude::session::CommandRisk {
+    let folder = trace["request"]["cwd"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let project = project.to_string_lossy().into_owned();
+    let local = move |text: &str| {
+        if text == folder {
+            project.clone()
+        } else {
+            text.to_owned()
+        }
+    };
+    let answers: Vec<(String, String, Vec<String>, Option<String>)> = trace["risks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|case| {
+            let roots = case["roots"].as_array().into_iter().flatten();
+            (
+                case["command"].as_str().unwrap_or_default().to_owned(),
+                local(case["cwd"].as_str().unwrap_or_default()),
+                roots.filter_map(Value::as_str).map(&local).collect(),
+                case["risk"].as_str().map(str::to_owned),
+            )
+        })
+        .collect();
+    Arc::new(move |command: &str, cwd: &str, roots: &[String]| {
+        answers
+            .iter()
+            .find(|(c, d, r, _)| c == command && d == cwd && r == roots)
+            .map_or_else(
+                || Some("is not in the recorded Node trace".to_owned()),
+                |(_, _, _, risk)| risk.clone(),
+            )
+    })
+}
 fn modes_script(trace: &Value) -> Result<Value, Box<dyn std::error::Error>> {
     let query = &trace["queries"][0];
     let permissions = trace["permissions"]
