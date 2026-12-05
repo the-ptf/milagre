@@ -16,7 +16,7 @@ import { MessageScroller } from "/src/components/agents/message-scroller";
 import { Markdown, StreamingMarkdown } from "/src/components/markdown/Markdown";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
-window.milagre = Object.freeze({ listEditors: async () => [], retrySave: () => new Promise(resolve => { window.finishSave = resolve; }) });
+window.milagre = Object.freeze({ listEditors: async () => [], searchProjectFiles: async () => ["notes.txt"], retrySave: () => new Promise(resolve => { window.finishSave = resolve; }) });
 const noop = () => {};
 function Fixture() {
   const [saveScopes, setSaveScopes] = useState([]);
@@ -156,8 +156,35 @@ async function browserChecks() {
         .capturePage()
         .then((image) => require("node:fs").writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, "new-chat-focus.png"), image.toPNG()));
     console.log("PASS: New Chat keyboard focus follows setup, prompt and action controls in both directions");
+    const openTray = async (token) => {
+      await evaluate(`(() => { const editor = document.querySelector('[data-prompt-editor]'); editor.focus(); editor.value = ${JSON.stringify(token)}; })()`);
+      await waitFor('document.querySelector("[data-prompt-menu] [role=option]")?.ariaSelected === "true"');
+      await waitFor('document.querySelector("[data-prompt-menu]").getAnimations().every(animation => animation.playState === "finished")');
+    };
+    const trayGeometry = (surfaceSelector) =>
+      evaluate(`(() => {
+        const panel = document.querySelector('[data-prompt-menu]').getBoundingClientRect();
+        const surface = document.querySelector(${JSON.stringify(surfaceSelector)}).getBoundingClientRect();
+        return { inset: panel.left - surface.left, overlap: panel.bottom - surface.top, top: panel.top };
+      })()`);
+    await openTray("/");
+    const centeredTray = await trayGeometry("[data-composer-tray]");
+    assert.equal(centeredTray.inset, 20);
+    assert.equal(centeredTray.overlap, 14, "The tray extends behind the whole New Chat setup frame");
+    assert.ok((await evaluate('document.querySelector("[data-new-chat-heading]").getBoundingClientRect().bottom')) <= centeredTray.top);
     await evaluate('window.setMessageCount(50); window.setDraft("")');
     await waitFor('document.querySelectorAll("[data-slot=preview-rail-item]").length > 0');
+    const dockedTop = await evaluate('document.querySelector(".promptbar-surface").getBoundingClientRect().top');
+    await openTray("@");
+    const dockedTray = await trayGeometry(".promptbar-surface");
+    assert.equal(dockedTray.inset, 20);
+    assert.equal(dockedTray.overlap, 14);
+    assert.equal(
+      await evaluate('document.querySelector(".promptbar-surface").getBoundingClientRect().top'),
+      dockedTop,
+      "An open tray keeps the Chat composer anchored",
+    );
+    await evaluate('window.setDraft("")');
     assert.ok(
       await evaluate(`(() => {
         const links = [...document.querySelectorAll('.markdown a')];

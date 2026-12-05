@@ -281,6 +281,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/prompt-parts" ||
           id === "@milagre/shared/appearance" ||
           id === "@milagre/shared/prompt-mentions" ||
+          id === "@milagre/shared/skill-catalog" ||
           id === "@milagre/shared/themes" ||
           id === "@milagre/shared/file-kinds" ||
           id === "@milagre/shared/streaming-blocks" ||
@@ -622,6 +623,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return {
           useReturnKey: () => ({ attach() {} }),
           useOnScreenReturn: () => ({}),
+          useMenuKeys() {},
           useHardwareShortcuts() {},
           chatShortcutIndex: () => null,
           SHORTCUTS: [],
@@ -796,9 +798,12 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "model-sheet-route" && !(id in modules))
         return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
-      if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
-      // The @ menu has its own module; no test here opens it.
-      if (base === "prompt-mention-menu" && !(id in modules)) return { MentionMenu: () => null };
+      if (base === "milagre-mention-rows" && !(id in modules)) return { useMilagreMentionItems: () => [] };
+      // The @ menu's rows have their own module; a test that opens it passes it in.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { useMentionItems: () => [], MentionStatus: () => null };
+      // The / and @ menus draw by name; a test reads the rows from its items.
+      if (base === "prompt-suggestions" && !(id in modules)) return { SuggestionList: "SuggestionList" };
+      if (base === "composer-suggestions" && !(id in modules)) return load("composer-suggestions.ts", modules, "", cache);
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -817,6 +822,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
     // The host's Error, so `failure instanceof Error` holds for errors a test's fake client throws.
     Error,
     Date,
+    performance: modules.performance ?? performance,
     URL,
     TextDecoder,
     // React Native provides it globally; downloads cancel through it.
@@ -2357,6 +2363,10 @@ test("mobile inbox position track jumps across long lists and keeps count and ac
   }
 });
 
+/** The rows of the composer's open `/` or `@` menu (SuggestionList in prompt-suggestions.tsx), or none while it is closed. */
+const suggestionRows = (tree) => find(tree, (node) => node.type === "SuggestionList")?.props.items ?? [];
+const suggestionRow = (tree, title) => suggestionRows(tree).find((row) => row.title === title);
+
 test("mobile slash suggestions filter skills and insert at the caret while preserving surrounding text", () => {
   const react = hookHost();
   let draft = "Please /tl afterwards";
@@ -2403,33 +2413,23 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
-  const suggestion = find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr");
-  assert.equal(find(render(), (node) => node.type === "ListRow").props.title, "/tldr", "name prefixes come before description matches");
+  const suggestion = suggestionRow(render(), "/tldr");
+  assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
   assert.ok(suggestion, "a partial slash skill must open a suggestion");
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    undefined,
-  );
-  suggestion.props.onPress();
+  assert.equal(suggestionRow(render(), "/docs"), undefined);
+  suggestion.onPress();
   assert.equal(draft, "Please /tldr afterwards");
   assert.deepEqual({ ...field().props.selection }, { start: 13, end: 13 });
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-    "choosing a skill closes suggestions",
-  );
+  assert.deepEqual(suggestionRows(render()), [], "choosing a skill closes suggestions");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
   for (const punctuation of [".", ",", ":"]) {
     draft = `Please /tl${punctuation} afterwards`;
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: 10, end: 10 } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr").props.onPress();
+    suggestionRow(render(), "/tldr").onPress();
     assert.equal(draft, `Please /tldr${punctuation} afterwards`, "completion preserves sentence punctuation");
-    assert.equal(
-      find(render(), (node) => node.type === "ListRow"),
-      undefined,
-    );
+    assert.deepEqual(suggestionRows(render()), []);
   }
   for (const [partial, name] of [
     ["plugin:", "plugin:review-code"],
@@ -2439,22 +2439,16 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: draft.length, end: draft.length } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === `/${name}`).props.onPress();
+    suggestionRow(render(), `/${name}`).onPress();
     assert.equal(draft, `/${name} `, "qualified prefixes do not leave duplicate punctuation");
   }
   draft = "/";
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 1, end: 1 } },
   });
-  assert.ok(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    "a bare slash opens the full catalog",
-  );
+  assert.ok(suggestionRow(render(), "/docs"), "a bare slash opens the full catalog");
   field().props.onBlur();
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-  );
+  assert.deepEqual(suggestionRows(render()), []);
 });
 
 for (const reactCompiler of [false, true])
@@ -2551,7 +2545,7 @@ test("mobile skill input preserves edits and clears its description when the car
       render(),
       (node) =>
         (node.type === "Text" && node.props.children === "Rewrite for a skimming reader.") ||
-        (node.type === "ListRow" && node.props.subtitle === "Rewrite for a skimming reader."),
+        (node.type === "SuggestionList" && node.props.items.some((row) => row.subtitle === "Rewrite for a skimming reader.")),
     );
   assert.equal("value" in field().props, false, "native attributed children must not be combined with value");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
@@ -20662,12 +20656,50 @@ test("an iPad's on-screen return key sends; a hardware keyboard's shortcut bar a
   assert.equal(Object.keys(returnOn(true, { isVisible: true, height: 400 })(undefined)).length, 0, "nothing to send, nothing changes");
 });
 
+test("an iPad on-screen Return only performs the composer action offered at the time of the press", () => {
+  const react = hookHost({ effects: true });
+  let now = 10;
+  const { useOnScreenReturn } = load("hardware-keys.ts", {
+    react,
+    performance: { now: () => now },
+    "react-native": { Platform: { OS: "ios", isPad: true } },
+    "expo-modules-core": { requireOptionalNativeModule: () => null },
+    "react-native-keyboard-controller": { useKeyboardState: () => true },
+    "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
+  });
+  const actions = [];
+  const render = (action) => {
+    react.begin();
+    return useOnScreenReturn(() => actions.push(action), action).onSubmitEditing;
+  };
+  const pick = render("pick first");
+  pick({ timeStamp: 11 });
+  now = 20;
+  const send = render("send");
+  send({ timeStamp: 19 });
+  send({ timeStamp: 20 });
+  now = 30;
+  render("send")({ timeStamp: 21 });
+  now = 40;
+  const reopened = render("pick first");
+  reopened({ timeStamp: 12 });
+  now = 50;
+  const replacement = render("pick second");
+  replacement({ timeStamp: 41 });
+  replacement({ timeStamp: 51 });
+  react.unmount();
+  replacement({ timeStamp: 52 });
+  assert.deepEqual(actions, ["pick first", "send", "pick second"]);
+});
+
 test("hardware Return retries early native attachment, rebinds on focus and cleans up pending attempts", async () => {
   const react = hookHost({ effects: true });
   const frames = new Map();
   const attached = [],
     detached = [];
-  let nextFrame = 0,
+  const actions = new Map();
+  let attachedBinding,
+    nextFrame = 0,
     listener,
     sends = 0,
     accepts = false;
@@ -20680,7 +20712,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
         },
       };
     },
-    attachReturnAsync: async (tag) => {
+    setKeyAction: (id, action) => actions.set(id, action),
+    attachReturnAsync: async (tag, binding) => {
+      await Promise.resolve();
+      attachedBinding = binding;
       attached.push(tag);
       return accepts;
     },
@@ -20711,9 +20746,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
     onReturn = () => {
       sends++;
     },
+    actionKey = "send",
   ) => {
     react.begin();
-    return useReturnKey(ref, onReturn);
+    return useReturnKey(ref, onReturn, actionKey);
   };
   const tick = async () => {
     const pending = [...frames.values()];
@@ -20728,9 +20764,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   accepts = true;
   await tick();
   assert.deepEqual(attached, [10, 10]);
-  listener({ target: 99 });
+  const capture = (target) => ({ target, action: actions.get(attachedBinding) });
+  listener(capture(99));
   assert.equal(sends, 0);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 1);
   binding.attach();
   await settle();
@@ -20738,25 +20775,45 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => {
     sends += 10;
   });
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11, "the handler reads the current draft's callback");
   ref.current = { tag: 20 };
   binding.attach();
   await settle();
   assert.deepEqual(detached, [10]);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11);
-  listener({ target: 20 });
+  listener(capture(20));
   assert.equal(sends, 21);
+  binding = render(() => assert.fail("retired suggestion picked"), "pick:review.md");
+  const pendingPick = capture(20);
+  binding = render(() => sends++);
+  const pendingSend = capture(20);
+  listener(pendingPick);
+  assert.equal(sends, 21, "removing the last result cannot turn a delayed pick into a send");
+  listener(pendingSend);
+  assert.equal(sends, 22, "an intentional Return can still send");
+  assert.equal(attached.length, 4, "changing the action never waits for another native view attachment");
+  let picks = 0;
+  binding = render(() => picks++, "pick:another.md");
+  listener(pendingSend);
+  listener(pendingPick);
+  assert.equal(picks, 0, "events from an earlier action cannot pick a replacement row");
+  binding = render(() => picks++, "pick:review.md");
+  listener(pendingPick);
+  assert.equal(picks, 0, "reopening a row does not revive its old Return");
+  listener(capture(20));
+  assert.equal(picks, 1);
   accepts = false;
   binding.attach();
   await settle();
   assert.equal(frames.size, 1);
+  const attempts = attached.length;
   react.unmount();
   assert.equal(frames.size, 0);
   assert.equal(listener, null);
   await tick();
-  assert.equal(attached.length, 5, "unmount cannot attach a retired field on a later frame");
+  assert.equal(attached.length, attempts, "unmount cannot attach a retired field on a later frame");
 });
 
 test("the pinned sidebar stays mounted, hidden, when the window narrows, so a Chat it is opening still arrives", () => {
@@ -20840,6 +20897,39 @@ test("mobile simulator relayed frames stay in two cache files and never enter in
   assert.equal(h.files.size, 0);
 });
 
+test("the mobile file menu offers only results for its current computer, root and query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useFileSearch } = load(
+    "prompt-field.tsx",
+    {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text", View: "View" },
+      "react-native-reanimated": reanimatedStub,
+      "@milagre/shared/prompt-skills": require("@milagre/shared/prompt-skills"),
+      "./use-rpc": {},
+      "./ui": {},
+    },
+    "\nexport { useFileSearch };",
+  );
+  const render = (client, query, root = "/work") => {
+    react.begin();
+    return useFileSearch(client, root, query);
+  };
+  const client = { call: async () => ["alpha.txt"] };
+  render(client, "a");
+  t.mock.timers.tick(120);
+  await Promise.resolve();
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  for (const menu of [render(client, "ab"), render(client, "a", "/other"), render({ ...client }, "a")]) {
+    assert.equal(menu.loading, true);
+    assert.equal(menu.items.length, 0);
+  }
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  react.unmount();
+});
+
 test("phone Chat mentions work without a Worktree and never search or attach files", async () => {
   const react = hookHost();
   react.useEffect = react.effect;
@@ -20864,7 +20954,7 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Text: "Text" },
-      "./ui": { ListRow: "ListRow", PageScroll: "PageScroll", useStyles: () => ({ muted: {} }) },
+      "./ui": { ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
     }),
   });
   const chats = [
@@ -20890,19 +20980,11 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     let field = find(render(), (node) => node.type === "Field");
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
-    const menu = () => {
-      const host = find(render(), (node) => node.type?.name === "MentionMenu");
-      const rows = find(host.type(host.props), (node) => node.type?.name === "MentionRows");
-      return rows.type(rows.props);
-    };
-    const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");
+    const row = suggestionRow(render(), "Plan review");
     assert.ok(row);
-    assert.equal(row.props.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
-    assert.equal(
-      find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan self"),
-      undefined,
-    );
-    row.props.onPress();
+    assert.equal(row.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
+    assert.equal(suggestionRow(render(), "Plan self"), undefined);
+    row.onPress();
     assert.equal(draft, "@chat:12 ");
     field = find(render(), (node) => node.type === "Field");
     assert.equal(textOf(field), "@Plan review ", "the field shows the Chat's title, not its id");
@@ -23493,13 +23575,14 @@ test("Project Git settings on phone save as you type, validate names and preserv
   assert.equal(field("Branch name").props.value, "");
 });
 
-test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+function hardwareKeyboard() {
   const react = hookHost({ effects: true });
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   let listener,
-    offered = [],
-    sent = 0;
+    offered = [];
+  const actions = new Map();
   const native = {
+    setKeyAction: (id, action) => actions.set(id, action),
     addListener: (_name, callback) => {
       listener = callback;
       return {
@@ -23512,7 +23595,7 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
       offered = keys;
     },
   };
-  const { useHardwareShortcuts, useCommentSendKey } = load("hardware-keys.ts", {
+  const keys = load("hardware-keys.ts", {
     react,
     "react-native": { Platform: { OS: "ios" }, TextInput: { State: { currentlyFocusedInput: () => null } } },
     "expo-modules-core": { requireOptionalNativeModule: () => native },
@@ -23520,6 +23603,67 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
     "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
     "./undo-history": { undoHistory: { subscribe() {}, toast: () => null } },
   });
+  const capture = (id) => {
+    const event = { id, action: actions.get(id) };
+    return () => listener(event);
+  };
+  return { react, keys, offered: () => offered, capture, press: (id) => capture(id)(), listening: () => Boolean(listener) };
+}
+
+test("a pending iPad Tab applies only to the composer query that registered it", () => {
+  const { react, keys, offered, capture, press } = hardwareKeyboard();
+  const { useComposerSuggestions } = load("composer-suggestions.ts", {
+    react,
+    "./hardware-keys": keys,
+    "./prompt-mention-menu": { useMentionItems: () => [] },
+  });
+  const picked = [];
+  const render = (query, name = query, destination = "/first") => {
+    react.begin();
+    useComposerSuggestions({
+      destination,
+      skillToken: { start: 0, query },
+      skills: [{ name, description: "" }],
+      chooseSkill: (name) => picked.push(name),
+    });
+    keys.useHardwareShortcuts([], () => assert.fail("menu shortcut reached Chat commands"));
+    return offered().find((shortcut) => shortcut.input === "\t").id;
+  };
+  const firstTab = render("review");
+  const queuedFirst = capture(firstTab);
+  render("lint");
+  queuedFirst();
+  assert.deepEqual(picked, [], "a queued Tab cannot pick a row in the new query");
+  press(firstTab);
+  assert.deepEqual(picked, ["lint"], "a fresh press of the already installed Tab command picks the new query's row");
+  const reopenedTab = render("review");
+  queuedFirst();
+  press(reopenedTab);
+  assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
+  const delayedPick = capture(reopenedTab);
+  const replacementTab = render("review", "review-notes");
+  delayedPick();
+  assert.deepEqual(picked, ["lint", "review"], "an earlier Tab cannot pick a replacement within the same query");
+  press(replacementTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes"], "a fresh Tab picks the replacement immediately");
+  const previousProject = capture(replacementTab);
+  const nextProjectTab = render("review", "review-notes", "/second");
+  previousProject();
+  assert.equal(picked.length, 3, "a queued Tab cannot edit the new Project's draft even when the same skill is selected");
+  press(nextProjectTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes", "review-notes"]);
+  react.unmount();
+});
+
+test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+  const {
+    react,
+    keys: { useHardwareShortcuts, useCommentSendKey },
+    offered,
+    press,
+    listening,
+  } = hardwareKeyboard();
+  let sent = 0;
   const render = (active, value) => {
     react.begin();
     useCommentSendKey(active, () => {
@@ -23529,22 +23673,22 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
   };
   render(true, 1);
   assert.deepEqual(
-    Array.from(offered, (key) => Array.from(key.modifiers)),
+    Array.from(offered(), (key) => Array.from(key.modifiers)),
     [["command"], ["control"]],
   );
-  listener({ id: "comment.send" });
+  press("comment.send");
   assert.equal(sent, 1);
   render(true, 2);
-  listener({ id: "comment.send.control" });
+  press("comment.send.control");
   assert.equal(sent, 2, "sends the latest edited draft");
   render(false, 3);
-  assert.equal(offered.length, 0, "blur restores the ordinary keyboard shortcuts");
-  listener({ id: "comment.send" });
+  assert.equal(offered().length, 0, "blur restores the ordinary keyboard shortcuts");
+  press("comment.send");
   assert.equal(sent, 2, "a late native event cannot send after blur");
   render(true, 4);
   react.unmount();
-  assert.equal(offered.length, 0);
-  assert.equal(listener, null);
+  assert.equal(offered().length, 0);
+  assert.equal(listening(), false);
 });
 
 test("the shared comment bubble stays by its pin when an iPad sheet already fits above the keyboard", () => {

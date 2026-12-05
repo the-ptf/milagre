@@ -323,3 +323,18 @@ export function editShownPrompt(draft, shown, next, selection) {
   const moved = start !== range.start || end !== range.end || inserted !== range.inserted;
   return { value, caret: moved ? from + inserted.length : null };
 }
+
+/**
+ * The index of the row the `/` or `@` menu shows selected and picks: the row whose key the user moved to, wherever later
+ * results put it, or the first row when there is none or it is gone.
+ */
+export function menuSelection(rows, selectedKey) {
+  const index = selectedKey == null ? -1 : rows.findIndex((row) => row.key === selectedKey);
+  return index < 0 ? 0 : index;
+}
+
+/** The key of the row an arrow key selects: the next or previous one, wrapping at both ends. */
+export function stepMenuSelection(rows, selectedKey, step) {
+  if (!rows.length) return null;
+  return rows[(menuSelection(rows, selectedKey) + step + rows.length) % rows.length].key;
+}

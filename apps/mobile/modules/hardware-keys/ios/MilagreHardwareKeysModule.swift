@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import UIKit
+import os
 
 struct Shortcut: Record {
   @Field var id: String = ""
@@ -10,6 +11,7 @@ struct Shortcut: Record {
 
 public final class MilagreHardwareKeysModule: Module {
   private let inputs = NSMapTable<NSNumber, UIView>(keyOptions: .strongMemory, valueOptions: .weakMemory)
+  private let actions = OSAllocatedUnfairLock(initialState: [String: Int]())
   private var observer: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
@@ -19,14 +21,22 @@ public final class MilagreHardwareKeysModule: Module {
     OnCreate {
       self.observer = NotificationCenter.default.addObserver(forName: .MilagreShortcut, object: nil, queue: .main) { [weak self] note in
         guard let id = note.userInfo?["id"] as? String else { return }
-        self?.sendEvent("shortcut", ["id": id])
+        guard let self else { return }
+        var event: [String: Any] = ["id": id]
+        if let action = self.actions.withLock({ $0[id] }) { event["action"] = action }
+        self.sendEvent("shortcut", event)
       }
     }
 
-    AsyncFunction("attachReturnAsync") { (tag: Int) -> Bool in
+    Function("setKeyAction") { (binding: String, action: Int?) in
+      self.actions.withLock { $0[binding] = action }
+    }
+
+    AsyncFunction("attachReturnAsync") { (tag: Int, binding: String) -> Bool in
       guard let view = self.appContext?.findView(withTag: tag, ofType: UIView.self) else { return false }
       let attached = MilagreAttachReturn(view) { [weak self] in
-        self?.sendEvent("returnKey", ["target": tag])
+        guard let self, let action = self.actions.withLock({ $0[binding] }) else { return }
+        self.sendEvent("returnKey", ["target": tag, "action": action])
       }
       if attached { self.inputs.setObject(view, forKey: NSNumber(value: tag)) }
       return attached
@@ -41,8 +51,7 @@ public final class MilagreHardwareKeysModule: Module {
       MilagreSetShortcuts(list.map { item in
         let command = UIKeyCommand(
           title: item.title,
-          // Answered by every responder (MilagreKeysHook.m), whatever holds focus.
-          action: Selector(("milagre_shortcut:")),
+          action: item.id.hasPrefix("menu.") ? Selector(("milagre_menuShortcut:")) : Selector(("milagre_shortcut:")),
           input: item.input,
           modifierFlags: Self.flags(item.modifiers),
           propertyList: item.id

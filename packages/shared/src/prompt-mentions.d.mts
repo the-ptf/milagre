@@ -40,3 +40,5 @@ export function editShownPrompt(
   next: string,
   selection?: { start: number; end: number },
 ): { value: string; caret: number | null };
+export function menuSelection(rows: readonly { key: string }[], selectedKey: string | null): number;
+export function stepMenuSelection(rows: readonly { key: string }[], selectedKey: string | null, step: 1 | -1): string | null;

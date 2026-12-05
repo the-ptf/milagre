@@ -6,6 +6,6 @@ typedef void (^MilagreReturnHandler)(void);
 BOOL MilagreAttachReturn(UIView *view, MilagreReturnHandler handler);
 void MilagreDetachReturn(UIView *view);
 
-/** Key commands every window offers, whatever has focus. Each one posts MilagreShortcutNotification with its id. */
+/** Menu commands belong to the focused input outside composition; windows offer the other shortcuts. */
 void MilagreSetShortcuts(NSArray<UIKeyCommand *> *commands);
 FOUNDATION_EXPORT NSNotificationName const MilagreShortcutNotification;
