@@ -238,6 +238,7 @@ pub fn view(s: &State, look: Look, footer: El) -> El {
         .w_full()
         .h_full()
         .child(announcement(s))
+        .children(crate::angelo::row::view(s, look))
         .children(pin_zone(s, look))
         .child(list(s, look))
         .children(done::section(s, look))

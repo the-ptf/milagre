@@ -33,15 +33,11 @@ fn task(id: &str, state: &str, title: &str) -> Task {
         id: id.into(),
         state: state.into(),
         prompt: title.into(),
-        project: None,
-        computer: None,
-        session: None,
         title: title.into(),
         created_at: NOW - 5 * 60_000,
         outcome: "reply".into(),
-        question: None,
-        error: None,
-        start_at: None,
+        role: "build".into(),
+        ..Task::default()
     }
 }
 
@@ -64,7 +60,9 @@ fn the_view_controls_start_at_the_side_panels_left_edge_and_end_at_its_right() {
     assert!(!rt.state.angelo.side.shown);
     assert!(rt.find("angelo/side").is_none());
     let (controls, toggle) = (rect(&rt, "angelo/header/controls"), rect(&rt, "angelo/side-toggle"));
-    assert!((controls[2] - toggle[2]).abs() < 0.5, "hidden, the controls hug the toggle: {controls:?} {toggle:?}");
+    let tabs = rect(&rt, "angelo/views");
+    assert!((controls[0] + controls[2] - toggle[0] - toggle[2]).abs() < 0.5, "hidden, the toggle ends the controls");
+    assert!((controls[0] - tabs[0]).abs() < 0.5 && controls[2] < RULE.default, "and they hug the tabs: {controls:?} {tabs:?}");
     let tree = format!("{:?}", rt.accessibility_tree());
     assert!(tree.contains("Show the side panel"), "{tree}");
 }
@@ -74,7 +72,7 @@ fn the_side_panel_lists_tasks_by_column_and_done_starts_folded() {
     let mut rt = runtime();
     rt.update(|s, _| {
         let mut asking = task("t1", "needs-answer", "Pick a database");
-        asking.question = Some("Postgres or SQLite?".into());
+        asking.question = Some(super::snapshot::Question { text: "Postgres or SQLite?".into(), options: Vec::new() });
         let mut failed = task("t2", "failed", "Rename the app");
         failed.error = Some("No Project matched".into());
         let started = s.sidebar.data.scopes.iter().find_map(|scope| {
@@ -103,7 +101,8 @@ fn the_side_panel_lists_tasks_by_column_and_done_starts_folded() {
     assert!(rt.find("angelo/task/t1").is_none());
     let key = rt.state.angelo_cards().into_iter().find(|card| card.id == "t3").and_then(|card| card.key).expect("its Chat");
     press(&mut rt, "angelo/task/t3", 5.0);
-    assert!(!rt.state.angelo.open);
+    assert!(rt.state.angelo.open, "a row opens its Chat beside the page");
+    assert_eq!(rt.state.angelo.pane.as_deref(), Some(key.as_str()));
     assert_eq!(rt.state.open.as_deref(), Some(key.as_str()));
 }
 
@@ -120,7 +119,11 @@ fn the_side_panel_remembers_whether_it_shows_its_width_and_its_sections() {
     assert_eq!(saved[super::side::SHOWN_KEY], "0");
     assert_eq!(saved[super::side::WIDTH_KEY], "480");
     assert_eq!(saved[super::side::SECTIONS_KEY], r#"{"done":true}"#);
+    side.set_chat_width(2000.0);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).expect("saved")).expect("JSON");
+    assert_eq!(saved[super::side::CHAT_WIDTH_KEY], "960", "the task pane stops at 960");
     let again = SidePanel::load(Some(file));
     assert!(!again.shown && again.width == RULE.max && again.section_open(Column::Done));
+    assert_eq!(again.chat_width, super::side::CHAT_RULE.max);
     drop(std::fs::remove_dir_all(dir));
 }

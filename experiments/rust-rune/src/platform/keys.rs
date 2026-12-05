@@ -110,6 +110,8 @@ pub fn route(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         || crate::workspace::chat::find::window_key(s, key, tx)
         || crate::routines::escape_key(s, key, tx)
         || crate::pull_requests::escape_key(s, key, tx)
+        || crate::angelo::escape_key(s, key, tx)
+        || crate::angelo::row::waiting_key(s, key, tx)
         || (tx.focused().is_none() && (s.composer_btw_escape(key, tx) || s.composer_escape(key, tx)))
     {
         return true;
@@ -117,6 +119,7 @@ pub fn route(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     let context = context(s, tx.text_focused());
     let command = s.host.keymap.command_id(&context, |chord| chord.matches_tx(key, tx)).and_then(Command::from_id);
     match command {
+        Some(Command::OpenOrchestrator) => crate::angelo::quick::shortcut(s, tx),
         Some(command) => {
             s.run_command(command, tx);
             true

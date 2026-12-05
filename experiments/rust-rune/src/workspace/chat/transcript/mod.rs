@@ -18,7 +18,7 @@
 //! | `state.rs` | [`ColumnState`], actions through the source, loading earlier pages |
 //! | `scenes.rs` | Snapshot scenes: an open fold, the pill panels, the find bar |
 
-mod approval;
+pub mod approval;
 pub mod build;
 mod cards;
 mod dividers;

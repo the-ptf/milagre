@@ -20,8 +20,8 @@ use crate::data::{
     ChatRuns, ChatStep, ChatSummary, ContextUsage, DelegationTarget, DiffStat, DividerStatus, FormerWorktree, ImageAttachment, LOCAL,
     LimitResume, MessageChanges, MessagePage, OpenProject, Outcome, PermissionKind, PermissionMode, PermissionRequest, PersistenceFailure,
     Project, ProjectKind, Provider, QuestionOption, QuestionRequest, QueuedMessage, Role, RoutineRef, ScopeState, SecretRequest,
-    SentAnswer, SessionStatus, SharedChat, StateRead, StateStamp, StepKind, StepStatus, Subagent, SubagentStatus, Suggestion, TaskStatus,
-    Worktree, WorktreeId,
+    SentAnswer, SessionStatus, SharedChat, StateRead, StateStamp, StepKind, StepStatus, Subagent, SubagentStatus, Suggestion, TaskMark,
+    TaskStatus, Worktree, WorktreeId,
 };
 
 struct Obj<'a> {
@@ -311,6 +311,13 @@ pub fn chat(value: &Value, path: &str) -> Result<Chat> {
         })
         .transpose()?;
     chat.read_only_reason = o.opt_str("readOnlyReason")?;
+    chat.orchestrator = o
+        .child("orchestrator")?
+        .map(|mark| -> Result<_> {
+            let blocked = mark.child("blocked")?.map(|blocked| blocked.opt_str("reason")).transpose()?.flatten();
+            Ok(TaskMark { hidden: mark.opt_flag("hidden")?.unwrap_or(false), column: mark.opt_str("column")?, blocked })
+        })
+        .transpose()?;
     Ok(chat)
 }
 

@@ -1,0 +1,272 @@
+//! `orchestrator:read`'s answer as the window keeps it (`normalizeOrchestratorSettings`, `normalizeOrchestratorTask`
+//! and `normalizeOrchestratorMessage`): the settings the page reads, the thread and the tasks.
+
+use serde_json::Value;
+
+use crate::data::Millis;
+
+/// One message of the thread.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Message {
+    pub id: String,
+    /// `user`, `bot` or `event`.
+    pub role: String,
+    /// `text`, `brief`, `started`, `needs-project`, `failed`, `answer` or `cancelled`.
+    pub kind: String,
+    pub text: String,
+    pub at: Millis,
+    pub task_id: Option<String>,
+    /// How many images came with it.
+    pub images: u32,
+    pub pending: bool,
+    /// A brief's summary, shown in place of an empty text.
+    pub brief: Option<String>,
+    /// The message it answers: its id and a line of it.
+    pub reply_to: Option<(String, String)>,
+    /// The tasks a reply started, shown as rows under it.
+    pub task_ids: Vec<String>,
+    /// The Routine whose Run sent it.
+    pub routine: Option<String>,
+}
+
+/// One option of a question Angelo asks before starting.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+/// What Angelo asked before starting a task.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Question {
+    pub text: String,
+    pub options: Vec<QuestionOption>,
+}
+
+/// Why the router picked what it picked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reason {
+    pub project: Option<String>,
+    pub role: Option<String>,
+    pub account: Option<String>,
+    pub computer: Option<String>,
+}
+
+/// One answer autopilot gave, or is about to give, for a task's Chat (`task.answered`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answered {
+    pub request_id: String,
+    /// `answered`, `asked` or `vetoed` (waiting out its veto window).
+    pub decision: String,
+    pub until: Option<Millis>,
+    pub summary: String,
+}
+
+/// A task's provider at its usage limit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limit {
+    pub provider: String,
+    pub resets_at: Option<String>,
+}
+
+/// One task, as far as the window follows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Task {
+    pub id: String,
+    pub state: String,
+    pub prompt: String,
+    /// What the owner typed, when the router rewrote it as `prompt`.
+    pub request: Option<String>,
+    pub project: Option<String>,
+    /// The other computer's name it runs on.
+    pub computer: Option<String>,
+    /// The other computer's id, for the Chat's scope.
+    pub remote: Option<String>,
+    pub session: Option<u64>,
+    pub title: String,
+    pub created_at: Millis,
+    /// `reply`, `pull-request` or `merged`.
+    pub outcome: String,
+    pub question: Option<Question>,
+    pub error: Option<String>,
+    /// When a `waiting` task starts on its own.
+    pub start_at: Option<Millis>,
+    pub role: String,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub account: Option<String>,
+    pub reason: Reason,
+    pub answered: Vec<Answered>,
+    pub images: u32,
+    pub limit: Option<Limit>,
+    pub routine: Option<String>,
+}
+
+/// A role a task can take; only those with a provider and model are active (`activeRoles`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Role {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+}
+
+/// `orchestrator:read`'s answer, as the window keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub enabled: bool,
+    pub name: String,
+    pub color: String,
+    /// The Board tab is hidden (`boardHidden`, on unless turned off).
+    pub board_hidden: bool,
+    pub tour_done: bool,
+    /// `answer`, `ask` or `off`.
+    pub autopilot: String,
+    pub roles: Vec<Role>,
+    pub messages: Vec<Message>,
+    pub tasks: Vec<Task>,
+    /// The memory as sent, for the first-run tour.
+    pub memory: Value,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Snapshot {
+            enabled: false,
+            name: "Angelo".into(),
+            color: "#3e9afd".into(),
+            board_hidden: true,
+            tour_done: true,
+            autopilot: "answer".into(),
+            roles: Vec::new(),
+            messages: Vec::new(),
+            tasks: Vec::new(),
+            memory: Value::Null,
+        }
+    }
+}
+
+fn text_of(value: &Value, key: &str) -> String {
+    value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+fn opt_text(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_string)
+}
+
+fn count(value: &Value, key: &str) -> u32 {
+    value.get(key).and_then(Value::as_u64).map_or(0, |n| n.min(10) as u32)
+}
+
+fn list(value: &Value, key: &str) -> Vec<Value> {
+    value.get(key).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn question(raw: &Value) -> Option<Question> {
+    let text = opt_text(raw, "text")?;
+    let options = list(raw, "options")
+        .iter()
+        .filter_map(|option| Some(QuestionOption { label: opt_text(option, "label")?, description: text_of(option, "description") }))
+        .take(4)
+        .collect();
+    Some(Question { text, options })
+}
+
+fn routine_name(raw: &Value) -> Option<String> {
+    raw.get("routine").and_then(|routine| opt_text(routine, "name"))
+}
+
+pub fn parse_message(m: &Value) -> Message {
+    Message {
+        id: text_of(m, "id"),
+        role: text_of(m, "role"),
+        kind: opt_text(m, "kind").unwrap_or_else(|| "text".into()),
+        text: text_of(m, "text"),
+        at: m["at"].as_i64().unwrap_or(0),
+        task_id: opt_text(m, "taskId"),
+        images: count(m, "images"),
+        pending: m["pending"].as_bool().unwrap_or(false),
+        brief: m.get("brief").and_then(|brief| opt_text(brief, "summary")),
+        reply_to: m.get("replyTo").and_then(|reply| Some((opt_text(reply, "id")?, text_of(reply, "text")))),
+        task_ids: list(m, "taskIds").iter().filter_map(|id| id.as_str().map(str::to_string)).collect(),
+        routine: routine_name(m),
+    }
+}
+
+pub fn parse_task(t: &Value) -> Task {
+    let reason = &t["reason"];
+    Task {
+        id: text_of(t, "id"),
+        state: opt_text(t, "state").unwrap_or_else(|| "routing".into()),
+        prompt: text_of(t, "prompt"),
+        request: opt_text(t, "request"),
+        project: opt_text(t, "projectPath"),
+        computer: opt_text(t, "computer"),
+        remote: opt_text(t, "remoteComputerId"),
+        session: t["sessionId"].as_u64(),
+        title: text_of(t, "title"),
+        created_at: t["createdAt"].as_i64().unwrap_or(0),
+        outcome: opt_text(t, "outcome").unwrap_or_else(|| "reply".into()),
+        question: t.get("question").and_then(question),
+        error: opt_text(t, "error"),
+        start_at: t["startAt"].as_i64(),
+        role: opt_text(t, "role").unwrap_or_else(|| "build".into()),
+        provider: opt_text(t, "provider"),
+        model: opt_text(t, "model"),
+        effort: opt_text(t, "effort"),
+        account: opt_text(t, "accountId"),
+        reason: Reason {
+            project: opt_text(reason, "project"),
+            role: opt_text(reason, "role"),
+            account: opt_text(reason, "account"),
+            computer: opt_text(reason, "computer"),
+        },
+        answered: list(t, "answered")
+            .iter()
+            .map(|entry| Answered {
+                request_id: text_of(entry, "requestId"),
+                decision: text_of(entry, "decision"),
+                until: entry["until"].as_i64(),
+                summary: text_of(entry, "summary"),
+            })
+            .collect(),
+        images: count(t, "images"),
+        limit: t
+            .get("limit")
+            .and_then(|limit| Some(Limit { provider: opt_text(limit, "provider")?, resets_at: opt_text(limit, "resetsAt") })),
+        routine: routine_name(t),
+    }
+}
+
+impl Snapshot {
+    pub fn parse(value: &Value) -> Snapshot {
+        let settings = &value["settings"];
+        let name = settings["name"].as_str().filter(|name| !name.trim().is_empty()).unwrap_or("Angelo");
+        let color = settings["mascotColor"].as_str().unwrap_or("#3e9afd");
+        Snapshot {
+            enabled: settings["enabled"].as_bool().unwrap_or(false),
+            name: name.into(),
+            color: color.into(),
+            board_hidden: settings["boardHidden"].as_bool() != Some(false),
+            tour_done: settings["tourDone"].as_bool() == Some(true),
+            autopilot: opt_text(settings, "autopilot").unwrap_or_else(|| "answer".into()),
+            roles: list(settings, "roles")
+                .iter()
+                .map(|role| Role {
+                    id: text_of(role, "id"),
+                    name: text_of(role, "name"),
+                    active: opt_text(role, "provider").is_some() && opt_text(role, "model").is_some(),
+                })
+                .collect(),
+            messages: list(value, "messages").iter().map(parse_message).collect(),
+            tasks: list(value, "tasks").iter().map(parse_task).collect(),
+            memory: value.get("memory").cloned().unwrap_or(Value::Null),
+        }
+    }
+
+    /// `roleById`: the task's active role, else Build, else the first active one.
+    pub fn role(&self, id: &str) -> Option<&Role> {
+        let mut active = self.roles.iter().filter(|role| role.active);
+        active.clone().find(|role| role.id == id).or_else(|| active.clone().find(|role| role.id == "build")).or_else(|| active.next())
+    }
+}

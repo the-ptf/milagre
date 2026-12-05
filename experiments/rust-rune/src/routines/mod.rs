@@ -108,6 +108,8 @@ pub struct Routines {
     /// A text field's edits when no editor is open to take them.
     pub scratch: rune::TextEdit,
     pub flow: flow::FlowState,
+    /// Shown as Angelo's Routines tab: only the Routines whose Runs become Angelo tasks, and new ones start there.
+    pub orchestrated: bool,
 }
 
 impl Routines {
@@ -176,6 +178,7 @@ impl State {
         }
         self.leave_pull_requests();
         self.leave_angelo();
+        self.routines.orchestrated = false;
         self.routines.open = true;
         self.routines.page = None;
         self.routines.editor = None;
@@ -280,6 +283,10 @@ impl State {
 
     /// A Run's Chat, beside the page.
     pub fn open_run_chat(&mut self, key: &str) {
+        if self.routines.orchestrated {
+            self.angelo_open_task(key);
+            return;
+        }
         self.routines.run_chat = Some(key.to_string());
         self.show_chat(key);
         if let Some(row) = self.sidebar.data.chat_mut(key) {

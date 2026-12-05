@@ -255,6 +255,17 @@ pub struct Chat {
     pub limit_resume: Option<LimitResume>,
     /// `readOnlyReason`: why the Chat only keeps its history (a Link's shared conversation after the switch).
     pub read_only_reason: Option<Arc<str>>,
+    /// `orchestrator`: the Angelo task this Chat runs, when it runs one.
+    pub orchestrator: Option<TaskMark>,
+}
+
+/// `session.orchestrator`: how the owner placed an Angelo task's Chat: kept off the sidebar, moved to a board column by
+/// hand, or blocked on them (`task_blocked`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TaskMark {
+    pub hidden: bool,
+    pub column: Option<Arc<str>>,
+    pub blocked: Option<Arc<str>>,
 }
 
 /// `LimitResume`: when a stopped reply continues, and the send that will do it.
@@ -303,6 +314,7 @@ impl Chat {
             limit_turn: None,
             limit_resume: None,
             read_only_reason: None,
+            orchestrator: None,
         }
     }
 

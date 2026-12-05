@@ -110,7 +110,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
     let left = main_left(s);
     let room = dock_room(s);
     if s.pull_requests.open || s.angelo.open {
-        let page = if s.angelo.open { crate::angelo::view::view(s, look) } else { crate::pull_requests::view::view(s, look, layer) };
+        let page = if s.angelo.open { crate::angelo::view::view(s, look, layer) } else { crate::pull_requests::view::view(s, look, layer) };
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);
@@ -193,6 +193,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     tabs::card::close_dialog(s, look, &mut layer);
     crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
+    layer.extend(crate::angelo::row::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
     panel::simulator::overlays(s, look, &mut layer);
     crate::notices::overlay(s, look, &mut layer);
@@ -200,7 +201,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::dialogs::overlay(s, look, &mut layer);
     if !s.settings.open {
         crate::palette::overlay(s, look, &mut layer);
+        crate::angelo::quick::overlay(s, look, &mut layer);
     }
+    layer.extend(crate::angelo::flight::overlay(s, look));
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }

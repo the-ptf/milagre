@@ -26,6 +26,8 @@ const COMPUTER_MENU: &str = "routines/computer";
 
 /// "Routines run while the computer they are on is awake…" under No Routines yet (`emptyHelp`).
 pub const EMPTY_HELP: &str = "Routines run while the computer they are on is awake. Closing the lid on battery pauses them.";
+/// The empty list in Angelo's Routines tab (`ORCHESTRATOR_HELP`).
+pub const ORCHESTRATOR_HELP: &str = "Each Run sends its prompt to Angelo as a new task, on a schedule or when something happens in Linear. Routines run while this computer is awake.";
 
 /// A page's centred column: `mx-auto max-w-[w] px-6 pt-14 pb-10`.
 pub fn page_column(key: &str, max: f32, narrow: bool) -> El {
@@ -113,7 +115,9 @@ pub fn view(s: &State, look: Look, layer: &mut Layer, narrow: bool) -> El {
     let unread = unread_routines(s);
     let remote = remote_choices(s);
     let on_computer = s.routines.on_computer.as_deref().filter(|id| *id == LOCAL || remote.iter().any(|r| r == id));
-    let all = s.routines.all();
+    let orchestrated = s.routines.orchestrated;
+    let all: Vec<&Routine> =
+        s.routines.all().into_iter().filter(|r| !orchestrated || r.target == crate::data::routines::Target::Orchestrator).collect();
     let on_each = |id: Option<&str>| all.iter().filter(|r| id.is_none_or(|id| r.computer == id)).count();
     let scoped: Vec<&Routine> = all.iter().copied().filter(|r| on_computer.is_none_or(|id| r.computer == id)).collect();
     let groups = group_routines(&scoped);
@@ -213,7 +217,7 @@ pub fn view(s: &State, look: Look, layer: &mut Layer, narrow: bool) -> El {
                 "routines/empty",
                 Some(&icons::TIME_SCHEDULE),
                 "No Routines yet",
-                Some(EMPTY_HELP),
+                Some(if orchestrated { ORCHESTRATOR_HELP } else { EMPTY_HELP }),
             ))),
         );
     }

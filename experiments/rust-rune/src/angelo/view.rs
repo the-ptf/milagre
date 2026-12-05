@@ -1,10 +1,11 @@
-//! Angelo's page (`OrchestratorPage`): "Angelo is off." while it is off, else the thread with the box under it, or
-//! the mascot, "What should we work on?", the box and the suggestions while the thread is empty; the task side panel
-//! ([`super::side`]) beside it.
+//! Angelo's page (`OrchestratorPage`): "Angelo is off." while it is off, else the header ([`super::header`]) over the
+//! view its tabs pick: the thread with the box under it (or the mascot, "What should we work on?", the box and the
+//! suggestions while the thread is empty) with the task side panel ([`super::side`]) beside it, the board
+//! ([`super::board`]), or the Routines whose Runs become Angelo tasks.
 
 use rune::{El, Tx, col, el, row, text};
 
-use super::{INPUT, Message, SUGGESTIONS};
+use super::{INPUT, Message, SUGGESTIONS, View};
 use crate::app::State;
 use crate::routines::list::{empty_state, inline_error, page_scroll};
 use crate::settings::angelo::look::mascot;
@@ -14,19 +15,24 @@ use crate::theme::metrics::{RADIUS_CARD, RADIUS_WINDOW};
 use crate::theme::typography::{CHAT_TEXT, REGULAR, TEXT_13, TEXT_22, weight};
 use crate::ui::chip::{Chip, ChipKind};
 use crate::ui::field::entry;
+use crate::ui::overlay::Layer;
 
 const COLUMN: f32 = 680.0;
 
 fn composer(s: &State, look: Look, large: bool) -> El {
     let t = look.t;
     let name = &s.angelo.snapshot.name;
-    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), format!("Ask {name} to do something…"))
+    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), s.angelo_placeholder())
         .key(INPUT)
         .label(format!("Message {name}"))
         .w_full()
         .on_edit(|s: &mut State| &mut s.angelo.draft)
         .on_key_preview(|s: &mut State, ev, _: &mut Tx| {
             let plain = !(ev.mods.shift || ev.mods.alt || ev.mods.cmd || ev.mods.ctrl);
+            if ev.key == rune::Key::Escape && s.angelo.pane.is_some() && !s.surfaces.any_open() {
+                s.angelo_close_pane();
+                return true;
+            }
             if ev.key == rune::Key::Enter && plain {
                 s.angelo_submit();
                 return true;
@@ -41,6 +47,7 @@ fn composer(s: &State, look: Look, large: bool) -> El {
         .py(12.0)
         .radius(RADIUS_WINDOW)
         .fill(t.surface)
+        .children(super::queue::view(s, look))
         .child(input);
     with_shadows(box_, shadow_card(t))
 }
@@ -97,34 +104,21 @@ fn empty(s: &State, look: Look) -> El {
         .child(suggestions)
 }
 
-fn header(s: &State, look: Look) -> El {
-    let t = look.t;
-    let count = s
-        .sidebar
-        .data
-        .scopes
-        .iter()
-        .filter(|scope| scope.project.kind == crate::data::ProjectKind::Project && !scope.project.hidden)
-        .count();
-    row()
-        .key("angelo/header")
-        .w_full()
-        .h(44.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .child(text(s.angelo.snapshot.name.clone()).font(look.ui(weight(TEXT_13, 600.0))).color(t.ink).role("heading").level(1))
-        .child(
-            text(format!("{count} {}", if count == 1 { "Project" } else { "Projects" }))
-                .font(look.ui(weight(TEXT_13, REGULAR)))
-                .color(t.ink3),
-        )
-        .child(el().grow(1.0))
-        .child(super::side::controls(s, look))
+/// The page, in place of the Chat, with a task's Chat beside it while one is open.
+pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
+    let page = page(s, look, layer);
+    match s.angelo.pane.clone().filter(|_| s.angelo.snapshot.enabled) {
+        Some(key) => row()
+            .key("angelo/split")
+            .w_full()
+            .h_full()
+            .child(page.grow(1.0).w(0.0).min_w(0.0))
+            .child(super::pane::view(s, look, layer, &key)),
+        None => page,
+    }
 }
 
-/// The page, in place of the Chat.
-pub fn view(s: &State, look: Look) -> El {
+fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let snapshot = &s.angelo.snapshot;
     let page = col().key("angelo").role("region").label(snapshot.name.clone()).w_full().h_full();
     if !snapshot.enabled {
@@ -155,7 +149,15 @@ pub fn view(s: &State, look: Look) -> El {
                 .child(el().w_full().max_w(COLUMN).child(composer(s, look, false))),
         )
     };
+    let page = page.child(super::header::view(s, look));
+    match s.angelo.shown_view() {
+        View::Board => return page.child(super::board::view(s, look, layer)),
+        View::Routines => {
+            return page.child(col().key("angelo/routines").w_full().grow(1.0).min_h(0.0).child(crate::routines::view(s, look, layer)));
+        }
+        View::Chat => {}
+    }
     let body = row().key("angelo/body").w_full().grow(1.0).min_h(0.0).child(conversation);
-    let body = if s.angelo.side.shown { body.child(super::side::panel(s, look)) } else { body };
-    page.child(header(s, look)).child(body)
+    let body = if s.angelo.side.shown && s.angelo.pane.is_none() { body.child(super::side::panel(s, look)) } else { body };
+    page.child(body)
 }
