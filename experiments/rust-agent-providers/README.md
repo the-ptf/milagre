@@ -95,8 +95,8 @@ These Node dependencies have no Rust port yet. Where one would allow something, 
   the workspace and the workspace note names only it; late-root learning in `WorkspaceAccess` is not ported.
 - **Subagents.** Pi has none in Node either.
 - **Images.** The adapter keeps the `Provider` default and refuses image turns.
-- **Model listing.** `pi::listing::model_source` ports `listPiModels` except the 6-hourly `pi update --models`
-  catalog refresh, and it reads only a plain-HTTP loopback `OLLAMA_HOST` (any other counts as Ollama down). The
+- **Model listing.** `pi::listing::model_source` ports `listPiModels`, the 6-hourly `pi update --models` catalog
+  refresh included, but it reads only a plain-HTTP loopback `OLLAMA_HOST` (any other counts as Ollama down). The
   user's Pi folder is `$HOME/.pi/agent` from the session's environment.
 - **SessionManager restarts** for a changed tldr setting, account, ambient secrets, `canStart` or `rewind`; the 50 ms
   stream batching, which the host owns.

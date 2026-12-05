@@ -1,6 +1,7 @@
 //! `listPiModels` against Node's `createPiModels` over the same fakes: a stand-in Ollama on a loopback port, a
 //! stand-in Pi answering `get_available_models`, and a user Pi folder under a temporary `HOME`. Both sides list the
-//! same models, hide the same providers and write the same profile files.
+//! same models, hide the same providers and write the same profile files, and both refresh Pi's catalogs once and
+//! ask again after it.
 use milagre_agent_providers::pi::{listing::model_source, Cancel, ModelQuery};
 use serde_json::{json, Value};
 use std::{
@@ -84,7 +85,8 @@ fn fake_ollama() -> u16 {
     port
 }
 
-/// A stand-in Pi that answers only `get_available_models`, logging each launch's arguments.
+/// A stand-in Pi that answers only `get_available_models`, logging each launch's arguments and whether it ran
+/// offline. `update` waits for the `FAKE_PI_RELEASE` file (ten seconds at most) and logs its end.
 fn fake_pi(dir: &Path) -> PathBuf {
     let reported = json!([
         { "provider": "openrouter", "id": "z-ai/glm-4.6", "name": "GLM 4.6", "contextWindow": 202752, "reasoning": true, "cost": { "input": 0.6, "output": 2.2 } },
@@ -96,13 +98,25 @@ fn fake_pi(dir: &Path) -> PathBuf {
     fs::write(
         &script,
         format!(
-            "require('node:fs').appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');\n\
-             if (process.env.FAKE_PI_PIDS) require('node:fs').appendFileSync(process.env.FAKE_PI_PIDS, process.pid + '\\n');\n\
+            "const fs = require('node:fs');\n\
+             const args = process.argv.slice(2);\n\
+             fs.appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify({{ args, offline: process.env.PI_OFFLINE ?? null }}) + '\\n');\n\
+             if (args[0] === 'update') {{\n\
+               const started = Date.now();\n\
+               const wait = () => {{\n\
+                 if (!fs.existsSync(process.env.FAKE_PI_RELEASE ?? '') && Date.now() - started < 10000) return setTimeout(wait, 10);\n\
+                 fs.appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify({{ updated: true }}) + '\\n');\n\
+                 process.exit(0);\n\
+               }};\n\
+               wait();\n\
+             }} else {{\n\
+             if (process.env.FAKE_PI_PIDS) fs.appendFileSync(process.env.FAKE_PI_PIDS, process.pid + '\\n');\n\
              require('node:readline').createInterface({{ input: process.stdin }}).on('line', (line) => {{\n\
                const record = JSON.parse(line);\n\
                if (process.env.FAKE_PI_SILENT) return;\n\
                if (record.type === 'get_available_models') process.stdout.write(JSON.stringify({{ type: 'response', id: record.id, command: record.type, success: true, data: {{ models: {reported} }} }}) + '\\n');\n\
-             }});\n"
+             }});\n\
+             }}\n"
         ),
     )
     .unwrap();
@@ -166,8 +180,15 @@ fn side(
             "PI_CODING_AGENT_DIR".to_owned(),
             profile.display().to_string(),
         ),
+        (
+            "FAKE_PI_RELEASE".to_owned(),
+            dir.join("release").display().to_string(),
+        ),
     ]);
     let first = run(&program, &profile, &home, &env);
+    let launches = asked(&log);
+    fs::write(dir.join("release"), "").unwrap();
+    wait_for(|| logged(&log).contains(&json!({ "updated": true })));
     let mut linked: Vec<String> = fs::read_dir(&profile)
         .unwrap()
         .flatten()
@@ -179,25 +200,48 @@ fn side(
         listed: first,
         models_json: fs::read_to_string(profile.join("models.json")).unwrap(),
         linked,
-        launches: fs::read_to_string(&log).unwrap_or_default().lines().count(),
+        launches,
+    }
+}
+
+fn logged(log: &Path) -> Vec<Value> {
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// How many times a Pi was asked for its models.
+fn asked(log: &Path) -> usize {
+    logged(log)
+        .iter()
+        .filter(|entry| entry["args"][0] == "--mode")
+        .count()
+}
+
+fn wait_for(done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "the wait timed out");
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
 fn node_list(program: &Path, profile: &Path, home: &Path, env: &BTreeMap<String, String>) -> Value {
     let script = format!(
-        "const {{ createPiModels }} = require({profile_cjs:?});\n\
-         const list = createPiModels({{ userDir: {user:?} }});\n\
+        "const {{ listPiModels: list }} = require({profile_cjs:?});\n\
          (async () => {{\n\
            const env = {env};\n\
            const one = await list({{ command: {program:?}, profile: {profile:?}, env }});\n\
            const two = await list({{ command: {program:?}, profile: {profile:?}, env }});\n\
            process.stdout.write(JSON.stringify([one, two], (_, value) => (value instanceof Set ? [...value] : value)));\n\
+           process.exit(0);\n\
          }})().catch((error) => {{ console.error(error); process.exit(1); }});\n",
         profile_cjs = root()
             .join("../../packages/core/src/agents/pi-profile.cjs")
             .display()
             .to_string(),
-        user = home.join(".pi/agent").display().to_string(),
         env = serde_json::to_string(env).unwrap(),
         program = program.display().to_string(),
         profile = profile.display().to_string(),
@@ -351,3 +395,107 @@ fn a_cancelled_listing_returns_and_stops_its_pi() {
         "the asked Pi outlived the cancel"
     );
 }
+
+/// Lists once, lets the catalog refresh end, lists until Pi is asked again, then lists once more; the launch log.
+fn refreshed_log(base: &Path, name: &str, port: u16, node_side: bool) -> Vec<Value> {
+    let dir = base.join(name);
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    user_dir(&home, &json!({}));
+    let program = fake_pi(&dir);
+    let profile = dir.join("profile");
+    let log = dir.join("launches.log");
+    let release = dir.join("release");
+    let env = BTreeMap::from([
+        ("HOME".to_owned(), home.display().to_string()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("OLLAMA_HOST".to_owned(), format!("127.0.0.1:{port}")),
+        ("FAKE_PI_LOG".to_owned(), log.display().to_string()),
+        ("FAKE_PI_RELEASE".to_owned(), release.display().to_string()),
+        ("PI_OFFLINE".to_owned(), "1".to_owned()),
+    ]);
+    if node_side {
+        let script = format!(
+            "const fs = require('node:fs');\n\
+             const {{ listPiModels: list }} = require({profile_cjs:?});\n\
+             const asked = () => fs.readFileSync({log:?}, 'utf8').split('\\n').filter((line) => line.includes('\"--mode\"')).length;\n\
+             (async () => {{\n\
+               const query = {{ command: {program:?}, profile: {profile:?}, env: {env} }};\n\
+               await list(query);\n\
+               fs.writeFileSync({release:?}, '');\n\
+               const deadline = Date.now() + 15000;\n\
+               while (asked() < 2) {{\n\
+                 if (Date.now() > deadline) throw new Error('Pi was never asked again');\n\
+                 await new Promise((resolve) => setTimeout(resolve, 10));\n\
+                 await list(query);\n\
+               }}\n\
+               await list(query);\n\
+               process.exit(0);\n\
+             }})().catch((error) => {{ console.error(error); process.exit(1); }});\n",
+            profile_cjs = root()
+                .join("../../packages/core/src/agents/pi-profile.cjs")
+                .display()
+                .to_string(),
+            log = log.display().to_string(),
+            release = release.display().to_string(),
+            env = serde_json::to_string(&env).unwrap(),
+            program = program.display().to_string(),
+            profile = profile.display().to_string(),
+        );
+        let output = Command::new(node())
+            .arg("-e")
+            .arg(script)
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    } else {
+        let source = model_source();
+        let query = ModelQuery {
+            program,
+            profile,
+            env,
+        };
+        source(&query, &Cancel::never()).unwrap();
+        fs::write(&release, "").unwrap();
+        wait_for(|| {
+            source(&query, &Cancel::never()).unwrap();
+            asked(&log) >= 2
+        });
+        source(&query, &Cancel::never()).unwrap();
+    }
+    logged(&log)
+}
+
+#[test]
+fn pi_refreshes_its_catalogs_once_online_and_is_asked_again_after() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let port = fake_ollama();
+    let node = refreshed_log(&base, "node", port, true);
+    let rust = refreshed_log(&base, "rust", port, false);
+    assert_eq!(rust, node);
+    assert_eq!(
+        rust,
+        [
+            json!({ "args": ASK, "offline": "1" }),
+            json!({ "args": ["update", "--models"], "offline": null }),
+            json!({ "updated": true }),
+            json!({ "args": ASK, "offline": "1" }),
+        ]
+    );
+}
+
+const ASK: [&str; 7] = [
+    "--mode",
+    "rpc",
+    "--no-session",
+    "--no-extensions",
+    "--no-skills",
+    "--no-mcp",
+    "--no-context-files",
+];

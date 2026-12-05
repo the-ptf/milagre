@@ -1,6 +1,7 @@
 //! `listPiModels` (`pi-profile.cjs`, `ollama.cjs`): links the user's Pi sign-ins into the profile, reads Ollama's
 //! models, writes the profile's `models.json`, and asks a short-lived Pi which hosted models it can run, cached for
-//! a few minutes per profile.
+//! a few minutes per profile. Every six hours per profile it also has Pi refresh the catalogs it fetches
+//! (`pi update --models`) and asks again once that ends.
 use super::{
     models::{
         hidden_providers, models_config_text, ollama_entries, ollama_url, pi_models,
@@ -21,6 +22,7 @@ use std::{
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOUD_TTL: Duration = Duration::from_secs(5 * 60);
+const CATALOG_REFRESH: Duration = Duration::from_secs(6 * 60 * 60);
 const OLLAMA_TIMEOUT: Duration = Duration::from_secs(5);
 const ASK_ARGS: [&str; 7] = [
     "--mode",
@@ -34,17 +36,24 @@ const ASK_ARGS: [&str; 7] = [
 
 type Cloud = Arc<Mutex<HashMap<PathBuf, (Instant, Vec<Value>)>>>;
 
+/// The hosted lists and when each profile's catalogs were last refreshed.
+#[derive(Clone, Default)]
+struct Hosted {
+    cloud: Cloud,
+    refreshed: Arc<Mutex<HashMap<PathBuf, Instant>>>,
+}
+
 /// `listPiModels` as a [`ModelSource`]: the user's Pi folder is `$HOME/.pi/agent` from the query's environment.
 pub fn model_source() -> ModelSource {
-    let cloud = Cloud::default();
+    let hosted = Hosted::default();
     Arc::new(
         move |query, cancel| match tokio::runtime::Handle::try_current() {
-            Ok(handle) => handle.block_on(list(query, &cloud, cancel)),
+            Ok(handle) => handle.block_on(list(query, &hosted, cancel)),
             Err(_) => tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(list(query, &cloud, cancel)),
+                .block_on(list(query, &hosted, cancel)),
         },
     )
 }
@@ -52,7 +61,7 @@ pub fn model_source() -> ModelSource {
 /// What a cancelled list answers.
 pub use crate::adapter::SESSION_CLOSED as CANCELLED;
 
-async fn list(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<ModelList, String> {
+async fn list(query: &ModelQuery, lists: &Hosted, cancel: &Cancel) -> Result<ModelList, String> {
     if cancel.is_cancelled() {
         return Err(CANCELLED.to_owned());
     }
@@ -79,7 +88,7 @@ async fn list(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<Mode
     let reported = if query.program.as_os_str().is_empty() {
         Vec::new()
     } else {
-        hosted(query, cloud, cancel).await?
+        hosted(query, lists, cancel).await?
     };
     let reported = reported_models(&reported, &hidden);
     Ok(ModelList {
@@ -89,7 +98,8 @@ async fn list(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<Mode
     })
 }
 
-async fn hosted(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<Vec<Value>, String> {
+async fn hosted(query: &ModelQuery, lists: &Hosted, cancel: &Cancel) -> Result<Vec<Value>, String> {
+    let cloud = &lists.cloud;
     let cached = cloud
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -109,7 +119,61 @@ async fn hosted(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<Ve
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .insert(query.profile.clone(), (Instant::now(), models.clone()));
+    let due = {
+        let mut refreshed = lists
+            .refreshed
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let due = refreshed
+            .get(&query.profile)
+            .is_none_or(|at| at.elapsed() > CATALOG_REFRESH);
+        if due {
+            refreshed.insert(query.profile.clone(), Instant::now());
+        }
+        due
+    };
+    if due {
+        refresh_catalogs(query, cloud.clone());
+    }
     Ok(models)
+}
+
+/// `refreshPiCatalogs`: `pi update --models` online, in the background, for at most the list timeout; the profile's
+/// hosted list is asked again once it ends.
+fn refresh_catalogs(query: &ModelQuery, cloud: Cloud) {
+    let (program, profile) = (query.program.clone(), query.profile.clone());
+    let online: Vec<(String, String)> = query
+        .env
+        .iter()
+        .filter(|(name, _)| *name != "PI_OFFLINE")
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    std::thread::spawn(move || {
+        let child = std::process::Command::new(&program)
+            .args(["update", "--models"])
+            .current_dir(std::env::temp_dir())
+            .env_clear()
+            .envs(online)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            let deadline = Instant::now() + LIST_TIMEOUT;
+            while matches!(child.try_wait(), Ok(None)) {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        cloud
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(&profile);
+    });
 }
 
 /// Why `askPiModels` has no answer.
