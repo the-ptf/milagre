@@ -471,20 +471,19 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
     let t = look.t;
     let trail = search::trail(&hit.entry);
     let entry = hit.entry.clone();
-    let mut title = row();
-    let chars: Vec<char> = hit.entry.title.chars().collect();
-    let mut at = 0;
-    for &(start, end) in hit.ranges.iter().chain(std::iter::once(&(chars.len(), chars.len()))) {
-        if start > at {
-            title = title
-                .child(text(chars[at..start].iter().collect::<String>()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink2).nowrap());
-        }
-        if end > start {
-            title = title
-                .child(text(chars[start..end].iter().collect::<String>()).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).nowrap());
-        }
-        at = end;
-    }
+    let byte = |char_at: usize| hit.entry.title.char_indices().nth(char_at).map_or(hit.entry.title.len(), |(at, _)| at);
+    let spans = hit
+        .ranges
+        .iter()
+        .filter(|(start, end)| end > start)
+        .map(|&(start, end)| rune::Span::new(byte(start), byte(end)).weight(SEMIBOLD).color(t.ink))
+        .collect();
+    let title = rune::rich(hit.entry.title.clone(), spans)
+        .key(format!("settings/hit/{index}/title"))
+        .font(look.ui(weight(TEXT_13, MEDIUM)))
+        .color(t.ink2)
+        .nowrap()
+        .truncate();
     let row = row()
         .key(format!("settings/hit/{index}"))
         .role("button")
@@ -501,11 +500,10 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         .no_window_drag()
         .child(el().w(20.0).h(20.0).center().child(hit_glyph(look, &hit.entry, computers)))
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(title.min_w(0.0))
-                .children((trail != hit.entry.title).then(|| text(trail).font(look.ui(TEXT_12)).color(t.ink3).truncate())),
+            col().grow(1.0).min_w(0.0).child(title).children(
+                (trail != hit.entry.title)
+                    .then(|| text(trail).key(format!("settings/hit/{index}/trail")).font(look.ui(TEXT_12)).color(t.ink3).truncate()),
+            ),
         )
         .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
         .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));

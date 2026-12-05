@@ -1,8 +1,8 @@
 //! The fixture backend: three computers (this Mac, an offline one and an online one), their Projects and Chats
 //! homes, and in them Chats in every state the lists show: running, waiting on an approval, asking, unread, failed,
 //! background work, pinned, Done, archived, Subchat families (one opened, one folded), a Routine's Run Chats (one
-//! hidden and idle, one hidden but waiting, one kept), PRs in every state, and plan usage with a failed read, a
-//! warning and a critical window. [`FixtureSource`] serves it through [`DataSource`] the way the daemons would.
+//! hidden and idle, one hidden but waiting, one kept), PRs in every state, and plan usage (Settings › Usage's
+//! accounts, whose defaults fill the sidebar's meters). [`FixtureSource`] serves it through [`DataSource`] the way the daemons would.
 //!
 //! The Chats named in [`FixtureData::build`] are the screen the sidebar is judged on; the rest come from small
 //! tables and a fixed LCG, so every run and test sees the same lists. The All Chats list (pinned rows, then every
@@ -217,7 +217,6 @@ pub struct FixtureData {
     pub scopes: Vec<FixtureScope>,
     /// `chat:runs` of each computer that answers (an offline one does not).
     pub runs: BTreeMap<Arc<str>, ChatRuns>,
-    pub usage: UsageSnapshot,
     /// The Subchat families this Mac opened, by the parent's Chat key (the desktop keeps them in
     /// `milagre.subchatsOpen`); every other family starts folded.
     pub open_families: Vec<String>,
@@ -464,7 +463,7 @@ impl FixtureData {
         let open_families = vec![key_of(open)];
         let shown = specs.iter().position(|spec| spec.title == SHOWN).expect("the Chat on screen");
         let open_chat = key_of(shown);
-        Self { computers, scopes, runs, usage: usage(), open_families, open_chat, current: ADE }
+        Self { computers, scopes, runs, open_families, open_chat, current: ADE }
     }
 
     pub fn scope_at(&self, scope: &ScopeKey) -> Option<&FixtureScope> {
@@ -778,76 +777,8 @@ pub fn chat_page(messages: Vec<ChatMessage>, page: PageRequest) -> MessagePage {
     MessagePage { has_more: start > 0, total, messages: messages[start..end].to_vec() }
 }
 
-fn window(id: &str, label: &str, short: &str, used: f64, resets_in_hours: Option<i64>) -> WindowUsage {
-    WindowUsage {
-        id: id.to_owned(),
-        label: label.to_owned(),
-        short_label: short.to_owned(),
-        used_percent: used,
-        resets_at: resets_in_hours.map(|hours| iso(usage_clock() + hours * 60 * MINUTE)),
-        detail: None,
-    }
-}
-
-/// The usage fixture's "now": the fixture clock in tests, the real one in the app, so "Updated 4m ago" and "Resets in 2d 2h"
-/// read right whenever the app runs.
-fn usage_clock() -> Millis {
-    if cfg!(test) {
-        NOW
-    } else {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(NOW, |d| d.as_millis() as Millis)
-    }
-}
-
-/// An ISO time for a fixture clock reading (whole minutes on 2026-11-11 and the days after).
-fn iso(at: Millis) -> String {
-    crate::logic::usage::time::format_iso(at)
-}
-
-/// This Mac's usage: Claude's read failed (last-known numbers and why), Codex past the warning line, Antigravity's
-/// week past the critical line, Kiro with no numbers (left out of the sidebar).
-fn usage() -> UsageSnapshot {
-    let updated = iso(usage_clock() - 4 * MINUTE);
-    let provider =
-        |provider: Provider, status: UsageStatus, windows: Vec<WindowUsage>, message: Option<&str>, banked: Option<u32>| ProviderUsage {
-            usage: AccountUsage {
-                account: Some(AccountRef {
-                    id: format!("{}-default", provider.id()),
-                    label: "Personal".into(),
-                    email: Some(format!("alex@{}.example", provider.id())),
-                }),
-                provider,
-                status,
-                windows,
-                updated_at: updated.clone(),
-                banked_resets: banked,
-            },
-            checked_at: Some(iso(usage_clock() - MINUTE).into()),
-            message: message.map(Into::into),
-        };
-    UsageSnapshot {
-        account_key: Some("default".into()),
-        generated_at: Some(iso(usage_clock()).into()),
-        providers: vec![
-            provider(
-                Provider::Claude,
-                UsageStatus::Error,
-                vec![window("five_hour", "5-hour", "5h", 2.0, Some(3)), window("seven_day", "Weekly", "wk", 3.0, Some(96))],
-                Some("Couldn't read usage: the Claude Code sign-in expired."),
-                None,
-            ),
-            provider(Provider::Codex, UsageStatus::Ok, vec![window("weekly", "Weekly", "wk", 86.0, Some(50))], None, Some(1)),
-            provider(
-                Provider::Antigravity,
-                UsageStatus::Ok,
-                vec![window("five_hour", "5-hour", "5h", 0.0, Some(5)), window("weekly", "Weekly", "wk", 97.0, Some(30))],
-                None,
-                None,
-            ),
-            provider(Provider::Kiro, UsageStatus::Unavailable, Vec::new(), Some("Kiro CLI is not signed in."), None),
-        ],
-    }
-}
+/// An answered approval or question: its Chat's key and its request id.
+type Answered = (String, Arc<str>);
 
 /// [`FixtureData`] behind the [`DataSource`] calls; every answer is ready at once.
 #[derive(Clone, Default)]
@@ -872,6 +803,9 @@ pub struct FixtureSource {
     canvas: Arc<super::canvas_fixture::CanvasFixture>,
     /// The sidebar choices kept for the next window on this source.
     sidebar_prefs: Arc<Mutex<serde_json::Value>>,
+    /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
+    /// leaves them out.
+    resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
 }
 
 impl FixtureSource {
@@ -902,6 +836,7 @@ impl FixtureSource {
             routines: Arc::default(),
             canvas,
             sidebar_prefs: Arc::default(),
+            resolved: Arc::default(),
         }
     }
 
@@ -961,6 +896,12 @@ impl FixtureSource {
             ChatAction::CreateSubchat { parent, .. } => {
                 ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
             }
+            ChatAction::RespondPermission { chat, request_id, .. } | ChatAction::AnswerQuestion { chat, request_id, .. } => {
+                if let Ok(mut resolved) = self.resolved.lock() {
+                    resolved.insert((chat.clone(), request_id.clone()));
+                }
+                ActionReply::default()
+            }
             _ => ActionReply::default(),
         };
         if let Ok(mut sent) = self.actions.lock() {
@@ -978,6 +919,17 @@ impl FixtureSource {
             }),
             None => ready(answer),
         }
+    }
+
+    fn unresolved(&self, mut runs: ChatRuns) -> ChatRuns {
+        let resolved = self.resolved.lock().map(|resolved| resolved.clone()).unwrap_or_default();
+        for (chat, request) in &resolved {
+            if let Some(run) = runs.runs.get_mut(chat) {
+                run.approvals.retain(|item| item.request_id != *request);
+                run.questions.retain(|item| item.request_id != *request);
+            }
+        }
+        runs
     }
 
     fn routine_host(&self, computer: &str) -> anyhow::Result<()> {
@@ -1062,7 +1014,7 @@ impl DataSource for FixtureSource {
             return ready(Err(error));
         }
         let result = match self.data.runs.get(&computer) {
-            Some(runs) => Ok(runs.clone()),
+            Some(runs) => Ok(self.unresolved(runs.clone())),
             None if self.data.computers.is_offline(&computer) => Err(anyhow!("{} is offline.", self.data.computers.name_of(&computer))),
             None => Ok(ChatRuns::default()),
         };
@@ -1088,7 +1040,7 @@ impl DataSource for FixtureSource {
     }
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
-        ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
+        ready(Ok(super::settings_host::usage::cached(&computer)))
     }
 
     fn pr_detail(&self, _cwd: Arc<str>, number: u32) -> DataFuture<PullRequestDetail> {

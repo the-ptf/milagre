@@ -52,11 +52,18 @@ pub fn drawer(s: &State, look: Look, layer: &mut Layer) -> El {
     if let Some(link) = &s.terminals.confirm_link {
         confirm(look, link, layer);
     }
-    el().key("terminal").role("region").label("Terminals").w_full().h(s.terminals.height).child(section).child(handle(s))
+    el().key("terminal").role("region").label("Terminals").w_full().h(shown_height(s)).child(section).child(handle(s))
+}
+
+/// The drawer's height: the saved one, up to three quarters of the Chat pane (`min(height, 75%)`), so the composer
+/// and the pills keep their room above it.
+pub fn shown_height(s: &State) -> f32 {
+    let pane = (s.window[1] - crate::workspace::CHROME_HEIGHT - crate::workspace::GUTTER).max(0.0);
+    s.terminals.height.min((pane * 0.75).max(super::MIN_HEIGHT))
 }
 
 fn handle(s: &State) -> El {
-    let start = s.terminals.height;
+    let start = shown_height(s);
     el().key("terminal/resize")
         .role("separator")
         .label("Resize Terminals")

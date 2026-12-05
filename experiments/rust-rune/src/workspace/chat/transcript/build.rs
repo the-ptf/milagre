@@ -477,7 +477,7 @@ pub fn subchats(scope: &ScopeKey, state: &ScopeState, parent: ChatId, runs: &Cha
             let key = scope.chat_key(chat.id);
             let run = runs.get(&key);
             let tone = match run {
-                Some(run) if !run.approvals.is_empty() || !run.questions.is_empty() => SubchatTone::NeedsYou,
+                Some(run) if run.waiting() => SubchatTone::NeedsYou,
                 Some(_) => SubchatTone::Working,
                 None if chat.last_outcome() == Some(Outcome::Failed) => SubchatTone::Failed,
                 None => SubchatTone::Done,

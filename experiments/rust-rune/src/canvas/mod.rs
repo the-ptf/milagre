@@ -430,7 +430,7 @@ impl State {
         match self.canvas_model().and_then(|model| model.graph.bounds()) {
             Some(bounds) => {
                 let (x, y, zoom) = layout::fit(bounds, size, ZOOM_MIN, 1.0);
-                View { x, y, zoom }
+                view::clear_of_zoom_bar(View { x, y, zoom }, bounds, size)
             }
             None => View { x: 0.0, y: 0.0, zoom: 1.0 },
         }

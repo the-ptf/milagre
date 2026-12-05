@@ -56,6 +56,7 @@ pub fn title_left(s: &State) -> f32 {
 fn title(s: &State, look: Look, corner_width: f32) -> El {
     let t = look.t;
     let chat = &s.model.chat;
+    let shown = s.composer.new_chat.is_none();
     let left = title_left(s);
     let width = (chat_right(s) - TITLE_INSET - left).min(s.window[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);
     row()
@@ -65,9 +66,12 @@ fn title(s: &State, look: Look, corner_width: f32) -> El {
         .h(CONTROL_MD)
         .items_center()
         .gap(8.0)
-        .children((!chat.title.is_empty()).then(|| text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink()))
         .children(
-            (!chat.project.is_empty()).then(|| text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate()),
+            (shown && !chat.title.is_empty()).then(|| text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink()),
+        )
+        .children(
+            (shown && !chat.project.is_empty())
+                .then(|| text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate()),
         )
 }
 

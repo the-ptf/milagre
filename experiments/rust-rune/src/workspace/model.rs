@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use rune::Color;
 
 use crate::data::fixture::NOW;
-use crate::data::{ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
+use crate::data::{AgentRun, ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
@@ -173,40 +173,10 @@ impl ShellModel {
                     done += 1;
                     continue;
                 }
-                let key = scope.project.scope().chat_key(chat.id);
-                let run = runs.get(&key);
-                let waiting = run.is_some_and(|run| !run.approvals.is_empty());
-                let asking = run.is_some_and(|run| run.approvals.is_empty() && !run.questions.is_empty());
-                if !chat.is_listed(waiting || asking) {
-                    continue;
+                let row = chat_row(scope, chat, &computers, &runs, at);
+                if chat.is_listed(matches!(row.mark, ChatMark::Waiting | ChatMark::Question)) {
+                    rows.push(row);
                 }
-                let mut mark = chat_mark(MarkInput {
-                    asking,
-                    waiting,
-                    running: run.is_some(),
-                    background: run.is_none() && !chat.background_tasks.is_empty(),
-                    unread: chat.unread,
-                    ..MarkInput::default()
-                });
-                if mark == ChatMark::Idle && chat.last_outcome() == Some(Outcome::Failed) {
-                    mark = ChatMark::Failed;
-                }
-                let sort_at = chat.summary.as_ref().and_then(|summary| summary.last_at).unwrap_or(0);
-                let chats_home = scope.project.is_chats_home();
-                rows.push(ChatRow {
-                    key,
-                    title: chat.display_title(&[]),
-                    project: if chats_home { CHATS_GROUP_LABEL.to_owned() } else { scope.project.name.to_string() },
-                    initial: project_initial(&scope.project.name),
-                    tile: scope.project.tile.and_then(|tile| rune::color::hex(&tile.to_hex())),
-                    chats_home,
-                    computer: computers.name_of(&scope.computer).to_string(),
-                    offline: computers.is_offline(&scope.computer),
-                    mark,
-                    age: activity_ago(sort_at as f64, at as f64),
-                    pinned: chat.pinned,
-                    sort_at,
-                });
             }
         }
         rows.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.sort_at.cmp(&a.sort_at)));
@@ -224,10 +194,22 @@ impl ShellModel {
                     .collect()
             })
             .unwrap_or_default();
-        let open_key = open.filter(|key| rows.iter().any(|row| row.key == *key)).map(str::to_owned);
-        let open_key = open_key.or_else(|| rows.first().map(|row| row.key.clone()));
+        let unlisted = open.filter(|key| rows.iter().all(|row| row.key != *key)).and_then(|key| {
+            scopes.iter().find_map(|scope| {
+                let chat = scope.state.sessions.values().find(|chat| scope.project.scope().chat_key(chat.id) == key)?;
+                (!chat.archived).then(|| chat_row(scope, chat, &computers, &runs, at))
+            })
+        });
+        let open_key = match (&unlisted, open) {
+            (Some(row), _) => Some(row.key.clone()),
+            (None, Some(key)) if rows.iter().any(|row| row.key == key) => Some(key.to_owned()),
+            _ => rows.first().map(|row| row.key.clone()),
+        };
         let chat = match open_key {
-            Some(key) => open_chat(source, &scopes, &rows, &key, &runs, at),
+            Some(key) => {
+                let found: Vec<ChatRow> = rows.iter().chain(unlisted.as_ref()).filter(|row| row.key == key).cloned().collect();
+                open_chat(source, &scopes, &found, &key, &runs, at)
+            }
             None => OpenChat::default(),
         };
         Ok(ShellModel { rows, done, usage, chat })
@@ -259,6 +241,40 @@ impl ShellModel {
 
     pub fn row(&self, key: &str) -> Option<&ChatRow> {
         self.rows.iter().find(|row| row.key == key)
+    }
+}
+
+fn chat_row(scope: &Scope, chat: &crate::data::Chat, computers: &crate::data::ComputersSnapshot, runs: &ChatRuns, at: Millis) -> ChatRow {
+    let key = scope.project.scope().chat_key(chat.id);
+    let run = runs.get(&key);
+    let waiting = run.is_some_and(|run| run.open_approval().is_some());
+    let asking = run.is_some_and(AgentRun::asking);
+    let mut mark = chat_mark(MarkInput {
+        asking,
+        waiting,
+        running: run.is_some(),
+        background: run.is_none() && !chat.background_tasks.is_empty(),
+        unread: chat.unread,
+        ..MarkInput::default()
+    });
+    if mark == ChatMark::Idle && chat.last_outcome() == Some(Outcome::Failed) {
+        mark = ChatMark::Failed;
+    }
+    let sort_at = chat.summary.as_ref().and_then(|summary| summary.last_at).unwrap_or(0);
+    let chats_home = scope.project.is_chats_home();
+    ChatRow {
+        key,
+        title: chat.display_title(&[]),
+        project: if chats_home { CHATS_GROUP_LABEL.to_owned() } else { scope.project.name.to_string() },
+        initial: project_initial(&scope.project.name),
+        tile: scope.project.tile.and_then(|tile| rune::color::hex(&tile.to_hex())),
+        chats_home,
+        computer: computers.name_of(&scope.computer).to_string(),
+        offline: computers.is_offline(&scope.computer),
+        mark,
+        age: activity_ago(sort_at as f64, at as f64),
+        pinned: chat.pinned,
+        sort_at,
     }
 }
 

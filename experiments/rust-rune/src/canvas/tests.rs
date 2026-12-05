@@ -338,3 +338,31 @@ fn a_links_push_reads_the_links_again_for_the_sidebar() {
     });
     assert!(!rt.state.sidebar.data.links.is_empty());
 }
+
+#[test]
+fn the_canvas_chrome_keeps_off_the_corner_button_and_the_cards() {
+    for width in [1100.0, 1240.0, 1440.0] {
+        let mut state = State::fixture();
+        state.window = [width, WINDOW_SIZE.1];
+        scenes::canvas(&mut state);
+        let mut rt = Runtime::new(state, crate::workspace::view, (width, WINDOW_SIZE.1), Env::new(true, 2.0));
+        rt.frame(0.0);
+        tick(&mut rt);
+        tick(&mut rt);
+        let rect = |key: &str| rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0;
+        let filter = rect("canvas/filter");
+        let corner = rect("corner/canvas");
+        assert!(filter[0] + filter[2] <= corner[0] + 0.5, "at {width}: the filter {filter:?} runs under the corner button {corner:?}");
+        let bar = rect("canvas/zoom-bar");
+        let cards: Vec<[f32; 4]> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.key.filter(|key| key.starts_with("canvas/card/")))
+            .filter_map(|key| rt.presented(&key).map(|shown| shown.0))
+            .filter(|card| card[1] < bar[1] + bar[3] && card[1] + card[3] > bar[1] && card[0] + card[2] > 0.0)
+            .collect();
+        for card in cards {
+            assert!(card[0] >= bar[0] + bar[2], "at {width}: a card {card:?} sits under the zoom bar {bar:?}");
+        }
+    }
+}

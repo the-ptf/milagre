@@ -161,9 +161,13 @@ fn a_closed_window_opens_again() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture, NOW + 30 * MINUTE);
     assert!(tree(&rt).contains("Pairing is closed to new devices."));
-    rt.state.settings.pages.devices.now = NOW;
     press(&mut rt, &row_key("Allow pairing again"));
     assert_eq!(fixture.settings_host().calls_of("phone:open-pairing").len(), 2);
+    rt.update(|s, _| {
+        s.settings.clock = Some(NOW);
+        s.settings.pages.devices.now = NOW;
+    });
+    rt.frame(1.0);
     assert!(rt.find("settings/devices/pairing/open").is_some());
 }
 

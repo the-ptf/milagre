@@ -81,9 +81,20 @@ pub fn close_room(s: &State) -> f32 {
     (s.window[0] - main_left(s)).max(0.0)
 }
 
+/// Whether Routines takes the Chat's place: the whole width, with no panel cards, Details or Terminals, as main's
+/// `view === "routines"` shows.
+pub fn page_shown(s: &State) -> bool {
+    s.routines.open || s.pull_requests.open || s.angelo.open
+}
+
+/// The Chat area's width in a dock area `room` wide: all of it while a page shows.
+pub fn chat_area_width(s: &State, room: f32) -> f32 {
+    if page_shown(s) { room } else { dock::cards::chat_width(&s.dock, room) }
+}
+
 /// Where the Chat area ends: left of the open panel cards.
 pub fn chat_right(s: &State) -> f32 {
-    main_left(s) + dock::cards::chat_width(&s.dock, dock_room(s))
+    main_left(s) + chat_area_width(s, dock_room(s))
 }
 
 /// The key hint for `command` in a tooltip ("⌘B"), from the keymap the menu bar shows.
@@ -101,11 +112,13 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         let page = if s.angelo.open { crate::angelo::view::view(s, look) } else { crate::pull_requests::view::view(s, look, layer) };
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
+    let page = page_shown(s);
+    let terminal = s.terminal_open && !page;
     let chat = col()
         .key("main/chat")
         .h_full()
-        .w(dock::cards::chat_width(&s.dock, room))
-        .pb(if s.terminal_open { GUTTER } else { 0.0 })
+        .w(chat_area_width(s, room))
+        .pb(if terminal { GUTTER } else { 0.0 })
         .child(panel::diff::card(s, look, layer).unwrap_or_else(|| {
             if s.designs_page_open() {
                 panel::designs::page::view(s, look, layer)
@@ -115,7 +128,10 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
                 chat::card(s, look, layer)
             }
         }))
-        .children(s.terminal_open.then(|| panel::terminal::drawer(s, look, layer)));
+        .children(terminal.then(|| panel::terminal::drawer(s, look, layer)));
+    if page {
+        return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat);
+    }
     row()
         .key("main")
         .absolute(left, CHROME_HEIGHT)
@@ -166,7 +182,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(backdrop::view(look, s.window))
         .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
         .children(sidebar_card::view(s, look))
-        .children((!s.canvas.open && !s.pull_requests.open && !s.angelo.open).then(|| details::view(s, look)).flatten())
+        .children((!s.canvas.open && !page_shown(s)).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
         .child(top_bar::view(s, look));
     crate::canvas::chrome::overlays(s, look, &mut layer);

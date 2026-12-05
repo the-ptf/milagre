@@ -32,6 +32,39 @@ fn the_top_bar_button_opens_the_list_with_both_groups() {
 }
 
 #[test]
+fn the_top_bar_button_and_a_sidebar_chat_leave_routines() {
+    let mut rt = runtime(scenes::list);
+    press(&mut rt, "bar/routines");
+    assert!(!rt.state.routines.open);
+    assert!(rt.find("routines/page").is_none());
+    press(&mut rt, "bar/routines");
+    assert!(rt.state.routines.open);
+    let other = rt.state.model.rows.iter().map(|row| row.key.clone()).find(|key| Some(key) != rt.state.open.as_ref()).expect("another row");
+    rt.state.open_chat(&other);
+    rt.frame(2.0);
+    assert!(!rt.state.routines.open);
+    assert_eq!(rt.state.open.as_deref(), Some(other.as_str()));
+}
+
+#[test]
+fn routines_take_the_whole_width_over_the_panels() {
+    let mut rt = runtime(|s| {
+        s.open_dock(crate::workspace::dock::PanelKind::Changes);
+        s.open_dock(crate::workspace::dock::PanelKind::Browser);
+        s.terminal_open = true;
+        s.layout.set_details_open(true);
+        scenes::list(s);
+    });
+    rt.frame(1.0);
+    let main = rt.presented("main").expect("main").0;
+    let chat = rt.presented("main/chat").expect("chat area").0;
+    assert_eq!(chat[2], main[2]);
+    assert!(rt.presented("main/dock").is_none());
+    assert!(rt.presented("terminal").is_none());
+    assert!(rt.presented("details").is_none());
+}
+
+#[test]
 fn a_row_opens_its_page_and_back_returns_to_the_list() {
     let mut rt = runtime(scenes::list);
     press(&mut rt, &format!("routines/row/{NIGHTLY}/open"));

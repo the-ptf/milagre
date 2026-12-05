@@ -242,3 +242,68 @@ fn pressing_a_row_opens_it() {
     rt.frame(1.0);
     assert_eq!(rt.state.open.as_deref(), Some(second.as_str()));
 }
+
+fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
+    inner[0] >= outer[0] - 0.5 && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+}
+
+#[test]
+fn a_narrow_chat_keeps_its_parts_inside_the_column() {
+    let rt = runtime(|s| {
+        s.open_dock(PanelKind::Changes);
+        s.open_dock(PanelKind::Browser);
+    });
+    let chat = rect(&rt, "main/chat");
+    assert!(chat[2] < 360.0, "both panels leave a narrow Chat: {chat:?}");
+    let bubbles: Vec<_> = (0..rt.state.model.chat.items.len()).filter_map(|i| rt.presented(&format!("chat/item/{i}/bubble"))).collect();
+    assert!(!bubbles.is_empty());
+    for (bubble, _) in bubbles {
+        assert!(inside(chat, bubble), "bubble {bubble:?} leaves {chat:?}");
+    }
+    for key in ["composer/send", "pills/agents", "chat/approval/approval-1/deny", "chat/approval/approval-1/once"] {
+        assert!(inside(chat, rect(&rt, key)), "{key} leaves the Chat");
+    }
+    let tabs = rect(&rt, "changes/tabs");
+    let refresh = rect(&rt, "changes/refresh");
+    assert!(tabs[0] + tabs[2] <= refresh[0] + 0.5, "the PR tabs run under Refresh: {tabs:?} {refresh:?}");
+}
+
+#[test]
+fn a_tall_terminal_leaves_the_chat_its_quarter() {
+    let rt = runtime(|s| {
+        s.terminals.height = 2000.0;
+        s.terminal_open = true;
+    });
+    let pane = rect(&rt, "main/chat");
+    let drawer = rect(&rt, "terminal");
+    assert!(drawer[3] <= (pane[3] - GUTTER) * 0.75 + 0.5, "the drawer {drawer:?} takes more than three quarters of {pane:?}");
+    let composer = rect(&rt, "composer");
+    assert!(composer[1] + composer[3] <= drawer[1] + 0.5, "the composer {composer:?} runs into the drawer {drawer:?}");
+    let pills = rect(&rt, "pills");
+    assert!(pills[1] + pills[3] <= composer[1] + 0.5);
+}
+
+fn fixture_key(title: &str) -> String {
+    let source = crate::data::FixtureSource::new();
+    source
+        .data()
+        .scopes
+        .iter()
+        .find_map(|scope| {
+            let chat = scope.state.sessions.values().find(|chat| chat.display_title(&[]) == title)?;
+            Some(scope.scope().chat_key(chat.id))
+        })
+        .unwrap_or_else(|| panic!("no fixture Chat titled {title}"))
+}
+
+#[test]
+fn subchats_and_done_chats_open_themselves() {
+    let mut s = State::fixture();
+    for title in ["Sidebar snapshot check", "Align the data layer with the app", "Mac Disk Cleanup"] {
+        let key = fixture_key(title);
+        s.open_chat(&key);
+        assert_eq!(s.open.as_deref(), Some(key.as_str()), "{title}");
+        assert_eq!(s.model.chat.title, title);
+        assert!(!s.model.chat.project.is_empty(), "{title} names its Project");
+    }
+}

@@ -200,3 +200,26 @@ fn the_tasks_panel_folds_a_parent_and_collapses() {
     press(&mut rt, "pills/tasks/collapse");
     assert_eq!(rt.state.chat_column.pills.open, None);
 }
+
+#[test]
+fn escape_its_pill_or_a_press_outside_closes_the_panel_and_only_one_shows() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.on_key = crate::app::spec().on_key;
+    press(&mut rt, "pills/agents");
+    assert_eq!(rt.state.chat_column.pills.open, Some(Panel::Agents));
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    rt.frame(2.0);
+    assert_eq!(rt.state.chat_column.pills.open, None, "Escape closes it");
+    press(&mut rt, "pills/agents");
+    press(&mut rt, "pills/agents");
+    assert_eq!(rt.state.chat_column.pills.open, None, "its own pill closes it");
+    press(&mut rt, "pills/agents");
+    press(&mut rt, "corner/details");
+    assert!(rt.state.layout.details_open);
+    assert_eq!(rt.state.chat_column.pills.open, None, "Details takes its place");
+    assert!(rt.presented("pills/panel").is_none());
+    press(&mut rt, "pills/tasks");
+    assert_eq!(rt.state.chat_column.pills.open, Some(Panel::Tasks));
+    press(&mut rt, "pills/agents");
+    assert_eq!(rt.state.chat_column.pills.open, Some(Panel::Agents), "another pill opens its own panel");
+}

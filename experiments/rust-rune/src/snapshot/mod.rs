@@ -61,6 +61,11 @@ fn panel_browser(s: &mut State) {
     s.toggle_dock(PanelKind::Browser);
 }
 
+fn chat_narrow(s: &mut State) {
+    s.open_dock(PanelKind::Changes);
+    s.open_dock(PanelKind::Browser);
+}
+
 fn panel_artifact(s: &mut State) {
     crate::workspace::panel::designs::scenes::open(s);
 }
@@ -90,6 +95,7 @@ pub const SCENES: &[Scene] = &[
     ("details-folded", details_folded),
     ("panel-changes", panel_changes),
     ("panel-browser", panel_browser),
+    ("chat-narrow", chat_narrow),
     ("panel-browser-tabs", crate::workspace::panel::browser::scenes::tabs),
     ("panel-browser-servers", crate::workspace::panel::browser::scenes::servers),
     ("panel-browser-error", crate::workspace::panel::browser::scenes::error),

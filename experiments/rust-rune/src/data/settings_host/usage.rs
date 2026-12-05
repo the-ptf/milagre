@@ -1,5 +1,6 @@
 //! The fixture's answers to Usage's daemon methods (`usage:accounts:read`, `usage:accounts:cached`,
-//! `token-usage:read`), in their JSON shapes. This computer has usage for every provider; the online paired computer
+//! `token-usage:read`), in their JSON shapes. This computer has usage for every provider (Claude's reads failing, Codex
+//! past the warning line, Antigravity past the critical one); the online paired computer
 //! has one Claude account and no token usage yet; others can't be reached. Names and emails are fixture ones.
 
 use anyhow::anyhow;
@@ -53,18 +54,11 @@ fn plan_usage(computer: &str) -> anyhow::Result<Value> {
     let providers = if computer == LOCAL {
         vec![
             entry(
-                "codex",
-                account("default", "Codex CLI", "work@example.com", true),
-                "ok",
-                vec![window("5h", "5-hour limit", "5h", 82.0, 2 * HOUR + 10 * MINUTE), window("week", "Weekly limit", "wk", 41.0, 3 * DAY)],
-                None,
-            ),
-            entry(
                 "claude",
                 account("default", "Claude Code", "work@example.com", true),
-                "ok",
+                "error",
                 vec![window("5h", "5-hour limit", "5h", 24.0, 3 * HOUR), window("week", "Weekly limit", "wk", 63.0, 4 * DAY + 5 * HOUR)],
-                None,
+                Some("Couldn't read usage: the Claude Code sign-in expired."),
             ),
             entry(
                 "claude",
@@ -72,6 +66,13 @@ fn plan_usage(computer: &str) -> anyhow::Result<Value> {
                 "error",
                 vec![window("5h", "5-hour limit", "5h", 12.0, 90 * MINUTE)],
                 Some("Claude didn't answer. Showing the last numbers."),
+            ),
+            entry(
+                "codex",
+                account("default", "Codex CLI", "work@example.com", true),
+                "ok",
+                vec![window("5h", "5-hour limit", "5h", 82.0, 2 * HOUR + 10 * MINUTE), window("week", "Weekly limit", "wk", 41.0, 3 * DAY)],
+                None,
             ),
             entry(
                 "antigravity",
@@ -100,6 +101,16 @@ fn plan_usage(computer: &str) -> anyhow::Result<Value> {
         return Err(anyhow!("Could not reach {computer}."));
     };
     Ok(json!({ "accountKey": "default", "generatedAt": format_iso(clock()), "providers": providers }))
+}
+
+/// `usage:cached`: each provider's default account, which the sidebar's meters show; Settings › Usage lists every
+/// account from the same numbers.
+pub fn cached(computer: &str) -> crate::data::UsageSnapshot {
+    let mut plan = plan_usage(computer).unwrap_or_default();
+    if let Some(providers) = plan["providers"].as_array_mut() {
+        providers.retain(|entry| entry["account"]["default"] == true);
+    }
+    crate::data::UsageSnapshot::read(&plan)
 }
 
 fn totals(cost: f64, tokens: f64, requests: f64) -> Value {

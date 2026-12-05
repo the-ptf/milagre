@@ -426,7 +426,7 @@ pub(super) fn place(c: &Composer) -> Option<(f32, f32, f32)> {
 pub fn view(s: &State, look: Look, chip: El, layer: &mut Layer) -> El {
     let spot = Spot::of(&s.surfaces, MODEL_CHIP, "Model");
     let anchor = trigger_key(MODEL_CHIP);
-    let trigger = row().key(anchor.clone()).child(
+    let trigger = row().key(anchor.clone()).shrink().child(
         chip.expanded(spot.open)
             .has_popup(rune::HasPopup::Dialog)
             .focusable(true)

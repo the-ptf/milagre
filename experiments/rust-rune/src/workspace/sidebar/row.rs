@@ -530,7 +530,8 @@ fn body(s: &State, look: Look, r: &Row, style: RowStyle, family: Option<Family>,
 pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Family>) -> El {
     let t = look.t;
     let style = s.sidebar.style;
-    let active = s.open.as_deref() == Some(r.key.as_str()) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str());
+    let active = s.composer.new_chat.is_none()
+        && (s.open.as_deref() == Some(r.key.as_str()) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str()));
     let renaming = s.sidebar.renaming.as_ref().is_some_and(|(key, _)| *key == r.key);
     let doneable = !r.done() && !renaming && s.sidebar.drag.is_none();
     let key = r.key.clone();

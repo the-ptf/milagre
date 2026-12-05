@@ -183,8 +183,9 @@ fn the_source_answers_every_call() {
     assert_eq!(usage.providers[0].status, UsageStatus::Error);
     assert!(usage.providers[0].message.is_some());
     assert_eq!(usage_tone(usage.providers[1].windows[0].used_percent), UsageTone::Warning);
-    assert_eq!(usage_tone(usage.providers[2].windows[1].used_percent), UsageTone::Critical);
-    assert!(now(source.cached_usage(HARBOR.into())).unwrap().providers.is_empty());
+    assert_eq!(usage_tone(usage.providers[2].windows[0].used_percent), UsageTone::Critical);
+    assert_eq!(now(source.cached_usage(HARBOR.into())).unwrap().providers.len(), 1);
+    assert!(now(source.cached_usage(super::fixture::ATLAS.into())).unwrap().providers.is_empty(), "an offline computer has no usage");
 }
 
 #[test]
