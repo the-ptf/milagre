@@ -17,6 +17,7 @@ use crate::text::{js_trim, utf16_len, utf16_slice, Obj};
 
 pub const RESUME_FAILED_MESSAGE: &str =
     "Couldn't resume this chat's earlier agent session; it may have been deleted. Send your message again to continue in a fresh session.";
+pub const AUTH_RETRY_MESSAGE: &str = "Claude Code couldn't authenticate this turn, but it is still signed in. Send your message again.";
 const CLI_NAME: &str = "Claude Code";
 
 /// Whether an event ends a turn (`isTurnEnd`).

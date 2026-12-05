@@ -6,6 +6,7 @@
 //! card/result shapes ([`milagre`]), the event mapper ([`events`]) and Chat session ([`session`]).
 //! See README.md for sources, conformance coverage and remaining integration gaps.
 
+pub mod auth;
 mod budget;
 pub use budget::EventBudget;
 
@@ -34,7 +35,7 @@ pub use client::{ClaudeClient, ClaudeEvent, ClientError, ControlReply, Diagnosti
 pub use handlers::{
     BoxFuture, CancelReason, CancelSignal, Handlers, HookHandler, McpHandler, OtherRequestHandler, PermissionHandler, QuestionHandler,
 };
-pub use launch::{HookMatcher, InitializeOptions, LaunchOptions, SystemPrompt};
+pub use launch::{HookMatcher, InitializeOptions, LaunchOptions, Plugin, SystemPrompt};
 pub use protocol::{HookCallback, McpMessage, PermissionRequest, PermissionResult};
 
 pub use events::ClaudeMapper;

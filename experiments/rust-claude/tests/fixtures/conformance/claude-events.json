@@ -24337,7 +24337,7 @@
               "type": "subagent-update",
               "agent": {
                 "id": "a",
-                "title": "Tests",
+                "title": "Review auth",
                 "status": "running",
                 "startedAt": 1000,
                 "transcript": [
@@ -24373,7 +24373,7 @@
               "type": "subagent-update",
               "agent": {
                 "id": "a",
-                "title": "Tests",
+                "title": "Review auth",
                 "status": "completed",
                 "startedAt": 1000,
                 "transcript": [

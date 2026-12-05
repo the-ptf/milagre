@@ -16,6 +16,24 @@ use serde_json::{json, Map, Value};
 /// Python SDK uses `sdk-py`. The CLI reads it for telemetry and SDK-specific behavior.
 pub const DEFAULT_ENTRYPOINT: &str = "sdk-ts";
 
+/// An SDK `plugins` entry (`{"type":"local","path":...}`): one `--plugin-dir <path>` flag, or
+/// `--plugin-dir-no-mcp <path>` when the host owns the plugin's MCP connections (`skipMcpDiscovery`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugin {
+    pub path: PathBuf,
+    pub skip_mcp_discovery: bool,
+}
+
+impl Plugin {
+    pub fn flag(&self) -> &'static str {
+        if self.skip_mcp_discovery {
+            "--plugin-dir-no-mcp"
+        } else {
+            "--plugin-dir"
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum SystemPrompt {
     /// The CLI's own `claude_code` prompt, optionally with text appended (`--append-system-prompt`).
@@ -48,6 +66,7 @@ pub struct LaunchOptions {
     pub settings: Option<Value>,
     pub setting_sources: Option<Vec<String>>,
     pub add_dirs: Vec<PathBuf>,
+    pub plugins: Vec<Plugin>,
     pub system_prompt: SystemPrompt,
     pub allowed_tools: Vec<String>,
     pub disallowed_tools: Vec<String>,
@@ -85,6 +104,7 @@ impl fmt::Debug for LaunchOptions {
             .field("effort", &self.effort)
             .field("settings", &redacted(self.settings.is_some()))
             .field("system_prompt", &redacted(!matches!(self.system_prompt, SystemPrompt::Preset { append: None })))
+            .field("plugins", &self.plugins)
             .field("mcp_servers", &self.mcp_servers.keys().collect::<Vec<_>>())
             .field("resume", &self.resume)
             .field("extra_args", &self.extra_args.iter().map(|(flag, _)| flag).collect::<Vec<_>>())
@@ -134,6 +154,7 @@ impl LaunchOptions {
             settings: None,
             setting_sources: None,
             add_dirs: Vec::new(),
+            plugins: Vec::new(),
             system_prompt: SystemPrompt::Preset { append: None },
             allowed_tools: Vec::new(),
             disallowed_tools: Vec::new(),
@@ -219,6 +240,9 @@ impl LaunchOptions {
         }
         for dir in &self.add_dirs {
             pair("--add-dir", dir.to_string_lossy().into_owned());
+        }
+        for plugin in &self.plugins {
+            pair(plugin.flag(), plugin.path.to_string_lossy().into_owned());
         }
         if !self.mcp_servers.is_empty() {
             let config = json!({ "mcpServers": self.mcp_servers }).to_string();
@@ -412,6 +436,8 @@ mod tests {
         options.settings = Some(json!({"fastMode": false}));
         options.resume = Some("-weird".into());
         options.add_dirs = vec!["/a".into()];
+        options.plugins =
+            vec![Plugin { path: "/skills".into(), skip_mcp_discovery: true }, Plugin { path: "/own".into(), skip_mcp_discovery: false }];
         options.allowed_tools = vec!["mcp__milagre__tasks_read".into()];
         options.extra_args = vec![("debug".into(), None), ("x".into(), Some("-y".into()))];
         let args = options.args();
@@ -422,6 +448,8 @@ mod tests {
             "--permission-mode default",
             "--settings {\"fastMode\":false}",
             "--add-dir /a",
+            "--plugin-dir-no-mcp /skills",
+            "--plugin-dir /own",
             "--allowedTools mcp__milagre__tasks_read",
             "--mcp-config {\"mcpServers\":{\"milagre\":{\"type\":\"sdk\",\"name\":\"milagre\"}}}",
             "--allow-dangerously-skip-permissions",

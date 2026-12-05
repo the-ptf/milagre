@@ -142,6 +142,15 @@ async function ordinary() {
     fake.loaded = true;
     for (const name of ["agents/events.cjs", "agents/claude-provider.cjs"]) delete require.cache[path.join(core, name)];
     require.cache[bundledPath] = fake;
+    // Every commandRisk answer the provider asks for, so a Rust owner's classifier can be held to Node's.
+    const risk = require(path.join(core, "agents/command-risk.cjs"));
+    const commandRisk = risk.commandRisk;
+    const risks = [];
+    risk.commandRisk = (command, context) => {
+      const answer = commandRisk(command, context);
+      risks.push({ command, cwd: context.cwd, roots: context.roots, risk: answer });
+      return answer;
+    };
     const events = require(path.join(core, "agents/events.cjs"));
     const { ClaudeSession: OrdinarySession } = require(path.join(core, "agents/claude-provider.cjs"));
     const { SessionManager } = require(path.join(core, "agents/session-manager.cjs"));
@@ -311,7 +320,8 @@ async function ordinary() {
     };
     const verb = record(path.join(__dirname, "../tests/fixtures/conformance/claude-ordinary.json"), output, 1);
     console.log(`${verb} ordinary trace: ${queries.length} queries, ${suggestions.length} suggestion cases`);
-    await modes({ OrdinarySession, SessionManager, events, host, config, bundle: output.bundle, core });
+    risks.length = 0;
+    await modes({ OrdinarySession, SessionManager, events, host, config, bundle: output.bundle, core, risks });
     await liveModes({ OrdinarySession, SessionManager, events, host, config, bundle: output.bundle });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -323,7 +333,7 @@ async function ordinary() {
 // Permission modes through the actual SessionManager and ClaudeSession: a first turn in Full, then Auto with a new effort,
 // then Ask. Each turn's fake CLI asks canUseTool for one Bash command; cards are answered through the manager (Auto
 // allow, Ask deny) and each result is recorded. Then WorkspaceAccess.answer over a real temporary layout.
-async function modes({ OrdinarySession, SessionManager, events, host, config, bundle, core }) {
+async function modes({ OrdinarySession, SessionManager, events, host, config, bundle, core, risks }) {
   const queries = [];
   const permissions = [];
   const sent = [];
@@ -496,6 +506,7 @@ async function modes({ OrdinarySession, SessionManager, events, host, config, bu
     turns,
     queries: recorded,
     permissions,
+    risks: [...risks],
     cards: sent.filter((event) => event.type === "permission-request" || event.type === "permission-resolved"),
     events: sent.filter((event) => ["turn-started", "session-started", "turn-completed"].includes(event.type)).map((event) => event.type),
     access: { layout, cases },

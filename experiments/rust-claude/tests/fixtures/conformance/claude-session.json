@@ -217,7 +217,7 @@
         },
         {
           "type": "turn-failed",
-          "message": "Claude Code isn't logged in. Run `claude auth login` in a terminal, then send your message again.",
+          "message": "Claude Code couldn't authenticate this turn, but it is still signed in. Send your message again.",
           "notice": true,
           "login": true
         }
@@ -252,7 +252,7 @@
         },
         {
           "type": "turn-failed",
-          "message": "Claude Code isn't logged in. Run `claude auth login` in a terminal, then send your message again.",
+          "message": "Claude Code couldn't authenticate this turn, but it is still signed in. Send your message again.",
           "notice": true,
           "login": true
         }
