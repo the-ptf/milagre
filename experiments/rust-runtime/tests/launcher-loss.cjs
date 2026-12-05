@@ -80,7 +80,7 @@ let nativePid;
   fs.writeFileSync(
     scriptPath,
     JSON.stringify([
-      ...original.slice(0, 5),
+      ...original.slice(0, 7),
       { expect: { type: "user" } },
       { emit: { type: "system", subtype: "init", session_id: "launcher-loss-native" } },
       { wait_eof: true },

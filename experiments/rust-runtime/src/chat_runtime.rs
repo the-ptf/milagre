@@ -1035,6 +1035,7 @@ fn fixture_script(root: &DataRoot) -> Result<Value, RpcError> {
         };
         let mut script = json!([
             {"expect":{"subtype":"initialize"}}, {"reply":{}},
+            {"expect":{"subtype":"get_context_usage"}}, {"reply":{}},
             {"expect":{"subtype":"set_max_thinking_tokens"}}, {"reply":{}},
             {"expect":{"type":"user","fields":{"/message/content":[{"type":"text","text":format!("Check the scheduled actor fixture{}","\n\nIf nothing needs doing, reply starting with \"(pass)\" and a short reason.")}]}}},
             {"emit":{"type":"system","subtype":"init","session_id":"actor-routine-native"}},
@@ -1043,7 +1044,7 @@ fn fixture_script(root: &DataRoot) -> Result<Value, RpcError> {
             {"wait_eof":true}
         ]);
         if blocked {
-            script.as_array_mut().unwrap().truncate(6);
+            script.as_array_mut().unwrap().truncate(8);
             script
                 .as_array_mut()
                 .unwrap()
@@ -1072,6 +1073,8 @@ fn fixture_script(root: &DataRoot) -> Result<Value, RpcError> {
     let mut steps = vec![
         json!({"expect_launch":launch}),
         json!({"expect":{"subtype":"initialize"}}),
+        json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage"}}),
         json!({"reply":{}}),
         json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
         json!({"reply":{}}),
