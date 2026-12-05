@@ -110,7 +110,7 @@ impl OpenCodeDriver {
         &self.config
     }
 
-    /// `stopOpenCodeServers`: stops the shared servers, for an owner shutting down.
+    /// Stops the shared servers, for an owner shutting down.
     pub async fn stop_servers(&self) {
         self.config.servers.stop_all().await;
     }

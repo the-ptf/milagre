@@ -15,7 +15,8 @@ The owner builds `Config` once: the `opencode` program (`None` gives Node's miss
 environment it captured (HOME, PATH, USER, OpenCode's profile dirs), the precomputed `sessionInstructions(...)`, the
 bundled skills directory, the server's directory (`os.tmpdir()`'s real path), the command classifiers (`Policy`), and
 the `Servers` registry its sessions share. `OpenCodeDriver::list_models` is `listOpenCodeModels`;
-`OpenCodeDriver::stop_servers` is `stopOpenCodeServers`, for an owner shutting down.
+`OpenCodeDriver::stop_servers` stops the shared servers for an owner shutting down (Node dropped
+`stopOpenCodeServers`; its servers stop only after their 30 s idle).
 
 HTTP is a small loopback-only HTTP/1.1 client with an SSE reader (`opencode::http`). The Basic auth password is made
 per server, sent only to that server's loopback origin, and never logged.

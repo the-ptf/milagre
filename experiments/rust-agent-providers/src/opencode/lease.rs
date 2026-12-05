@@ -180,7 +180,7 @@ impl Servers {
         Ok(lease)
     }
 
-    /// `stopOpenCodeServers`: stops every server, for an owner shutting down, and waits for those an idle close is
+    /// Stops every server, for an owner shutting down, and waits for those an idle close is
     /// already stopping.
     pub async fn stop_all(&self) {
         let mut servers: Vec<Arc<Server>> = {

@@ -157,8 +157,8 @@ pub struct OpenCodeServers {
 }
 
 impl OpenCodeServers {
-    /// `stopOpenCodeServers`, once the owner's sessions are gone: `true` when every server exited by `deadline`.
-    /// Asked again (the owner checks its drains twice), it answers at once.
+    /// Stops the shared OpenCode servers once the owner's sessions are gone: `true` when every server exited by
+    /// `deadline`. Asked again (the owner checks its drains twice), it answers at once.
     fn stop(&self, deadline: Instant) -> bool {
         if self.stopped.load(Ordering::SeqCst) && self.servers.running() == 0 {
             return true;

@@ -20,7 +20,7 @@ Module._resolveFilename = function (request, ...rest) {
 
 const agents = path.join(root, "packages/core/src/agents");
 const { OpenCodeSession } = require(path.join(agents, "opencode-session.cjs"));
-const { stopOpenCodeServers } = require(path.join(agents, "opencode-server.cjs"));
+const { leaseOpenCodeServer } = require(path.join(agents, "opencode-server.cjs"));
 const { sessionInstructions } = require(path.join(agents, "events.cjs"));
 
 const scenario = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -33,6 +33,17 @@ let instructions = null;
 const WAIT_MS = 20_000;
 let idleTimer = null;
 let closing = Promise.resolve();
+const servers = new Set();
+
+async function lease(options) {
+  const leased = await leaseOpenCodeServer(options);
+  servers.add(leased.server);
+  return leased;
+}
+
+async function stopOpenCodeServers() {
+  await Promise.all([...servers].map((server) => server.stop().catch(() => {})));
+}
 
 // SessionManager's idle close, when the scenario sets idleMs.
 function scheduleIdle() {
@@ -58,6 +69,7 @@ function make(request) {
     command: scenario.command,
     env: scenario.env,
     emit: (event) => forward(made, event),
+    lease,
     workspaceRoots: request.workspaceRoots,
     readOnlyRoots: request.readOnlyRoots,
     ...(scenario.interruptGraceMs ? { interruptGraceMs: scenario.interruptGraceMs } : {}),
