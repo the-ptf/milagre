@@ -32,6 +32,8 @@ mod sessions;
 pub mod settings;
 mod turn_defaults;
 
+#[cfg(feature = "chat-fixture")]
+pub use handler::shift_clock;
 use handler::{DataLock, Profile};
 pub use handler::{TitleModel, TitleSignal};
 use milagre_owner_store::{

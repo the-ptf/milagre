@@ -55,11 +55,23 @@ pub type Drains = Arc<Mutex<Vec<Stopped>>>;
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[cfg(feature = "chat-fixture")]
+static CLOCK_SHIFT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Runs this process's clock `ms` ahead of the system's, for a differential that lets time pass.
+#[cfg(feature = "chat-fixture")]
+pub fn shift_clock(ms: i64) {
+    CLOCK_SHIFT.store(ms, std::sync::atomic::Ordering::SeqCst);
+}
+
 pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|time| time.as_millis() as i64)
-        .unwrap_or(0)
+        .unwrap_or(0);
+    #[cfg(feature = "chat-fixture")]
+    let now = now + CLOCK_SHIFT.load(std::sync::atomic::Ordering::SeqCst);
+    now
 }
 
 fn failed(message: impl Into<String>) -> RpcError {
@@ -144,6 +156,7 @@ pub(crate) struct Core {
     titles_resumed: HashSet<PathBuf>,
     /// Projects whose first read refreshed their Worktrees' diff line counts (runtime.cjs `readOnce`).
     diffs_read: HashSet<PathBuf>,
+    limits: limits::Limits,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -252,6 +265,7 @@ impl Profile {
                 naming: Vec::new(),
                 titles_resumed: HashSet::new(),
                 diffs_read: HashSet::new(),
+                limits: limits::Limits::default(),
             }),
         })
     }
@@ -1100,6 +1114,8 @@ mod checkpoint_handler;
 mod diffs;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "limits.rs"]
+mod limits;
 #[path = "titles.rs"]
 mod titles;
 pub use titles::{TitleModel, TitleSignal};

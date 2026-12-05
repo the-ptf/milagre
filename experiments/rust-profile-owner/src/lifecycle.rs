@@ -321,18 +321,11 @@ impl Profile {
                     return Err(failed("Open this Chat before changing its continuation."));
                 };
                 if method == "chat:limit-resume" {
-                    if positive(arg(2)).is_none() {
-                        return Err(failed("Choose a usage-limited reply."));
-                    }
-                    let state = self.state(core, &path, key)?;
-                    if !jsjson::truthy(state["sessions"][id.to_string()].get("limitTurn")) {
-                        return Err(failed(
-                            "This Chat no longer has a usage-limited turn to continue.",
-                        ));
-                    }
-                    return Err(store(milagre_owner_store::chat_host::gate(
-                        "Continuing a usage-limited turn at its reset",
-                    )));
+                    let source =
+                        positive(arg(2)).ok_or_else(|| failed("Choose a usage-limited reply."))?;
+                    return self
+                        .schedule_limit_resume(core, &path, id, source, publication)
+                        .map(|scheduled| Step::Done(json!(scheduled)));
                 }
                 let send = arg(2)
                     .and_then(Value::as_str)
@@ -463,7 +456,8 @@ impl Profile {
         Ok(changed)
     }
 
-    /// ChatHost.cancelLimitResume: drops a pending continuation and stops automatic resume of the limited turn.
+    /// ChatHost.cancelLimitResume: drops a pending continuation and stops automatic resume of the limited turn. A
+    /// Chat with nothing to drop is only invalidated, without taking its Project.
     pub(super) fn cancel_limit_resume(
         &self,
         core: &mut Core,
@@ -483,43 +477,18 @@ impl Profile {
             }
         };
         if !wanted {
+            if expected.is_none() {
+                core.host
+                    .invalidate_limit_resume(&format!("{}#{id}", path.to_string_lossy()));
+            }
             return Ok(false);
         }
         self.admit_chat_project(core, &path.to_string_lossy())?;
-        let (_, changed) = core
+        let changed = core
             .host
-            .states
-            .try_update(path, Some(&[]), true, |latest| {
-                let Some(Value::Object(session)) =
-                    latest.sessions().and_then(|s| s.get(&id.to_string()))
-                else {
-                    return Ok(None);
-                };
-                if expected
-                    .is_some_and(|send| session["limitResume"]["sendId"].as_str() != Some(send))
-                {
-                    return Ok(None);
-                }
-                let turn = session.get("limitTurn").filter(|t| jsjson::truthy(Some(t)));
-                if !jsjson::truthy(session.get("limitResume"))
-                    && turn.is_none_or(|t| t.get("automatic") == Some(&Value::Bool(false)))
-                {
-                    return Ok(None);
-                }
-                let mut next = session.clone();
-                next.shift_remove("limitResume");
-                if let Some(turn) = turn {
-                    let mut turn = crate::settings::spread(turn);
-                    turn.insert("automatic".into(), json!(false));
-                    next.insert("limitTurn".into(), Value::Object(turn));
-                }
-                Ok(Some(milagre_owner_store::agent_runs::with_session(
-                    latest, id, next,
-                )))
-            })
+            .cancel_limit_resume(path, id, expected)
             .map_err(store)?;
         if changed {
-            core.host.states.flush(Some(path)).map_err(store)?;
             self.broadcast(core, path, publication)?;
         }
         Ok(changed)
@@ -881,6 +850,13 @@ impl Profile {
                 .collect();
             for id in ids {
                 self.cancel_limit_resume(core, &path, id, None, publication)?;
+            }
+        }
+        if let Some(project) = key.as_str() {
+            for chat in core.host.limit_resume_chats() {
+                if project_of_key(&chat) == project {
+                    core.host.invalidate_limit_resume(&chat);
+                }
             }
         }
         let scope = self.account_scope(core, Some(key))?;

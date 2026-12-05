@@ -69,6 +69,7 @@ function seed(project) {
       8: { id: 8, worktree_id: 1, title: "Background", provider: "claude", backgroundTasks: [{ id: "bg-1", startedAt: DATE }] },
       9: { id: 9, worktree_id: 1, title: "To delete", provider: "claude" },
       10: { id: 10, worktree_id: 1, title: "Deleted while running", provider: "claude" },
+      11: { id: 11, worktree_id: 1, title: "Limit live", provider: "claude" },
     },
     messages: [
       { ...message(1, 1, "user", "First question"), clientMessageId: "cm-1" },
@@ -133,10 +134,19 @@ function cleanEnvironment(layout) {
   process.env.GIT_CONFIG_NOSYSTEM = "1";
 }
 
-// The scenario: every step is a call, an agent event for a Chat, or a wait until no turn runs.
+// The clock both owners read: the scenario moves it forward to let a usage limit reset.
+const HOUR = 60 * 60 * 1000;
+let shift = 0;
+const now = () => Date.now() + shift;
+
+// The scenario: every step is a call, an agent event for a Chat, a wait until no turn runs or until the state
+// shows something, or the clock moving forward.
 function scenario(alpha) {
   const chat = (id) => `${alpha}#${id}`;
   const send = (session, body, id) => ["chat:send", [{ projectPath: alpha, sessionId: session, provider: "claude", model: "m", body, prompt: body, images: [], files: [], clientMessageId: id }]];
+  const limited = () => ({ type: "turn-failed", message: "Usage limit reached", limit: { provider: "claude", accountId: A, resetsAt: new Date(now() + HOUR).toISOString() } });
+  const pending = (state) => Boolean(state.sessions[11]?.limitResume);
+  const lastKind = (state) => state.messages.filter((message) => message.session_id === 11).at(-1)?.context?.kind;
   return [
     { call: ["project:read", [alpha, { state: true }]], quiet: true },
     { call: ["accounts:list", []] },
@@ -226,30 +236,78 @@ function scenario(alpha) {
     { idle: true },
     { state: true },
     { call: ["accounts:list", []] },
+    { call: send(11, "Write the report", "cm-send-11"), quiet: true },
+    { emit: [11, { type: "session-started", nativeId: "native-11" }] },
+    { emit: [11, limited] },
+    { until: pending },
+    { state: true },
+    { clock: HOUR + 61_000 },
+    { until: (state) => lastKind(state) === "limit-reset" },
+    { emit: [11, { type: "turn-completed" }] },
+    { idle: true },
+    { state: true },
+    { call: send(11, "Write it again", "cm-send-11b"), quiet: true },
+    { emit: [11, limited] },
+    { until: pending },
+    { call: ["chat:limit-resume:cancel", [alpha, 11, { $send: 11 }]] },
+    { call: ["chat:limit-resume", [alpha, 11, 1]] },
+    { call: ["chat:limit-resume", [alpha, 11, { $source: 11 }]] },
+    { call: ["chat:limit-resume", [alpha, 11, { $source: 11 }]] },
+    { state: true },
+    { call: send(11, "Never mind", "cm-send-11c"), quiet: true },
+    { emit: [11, { type: "turn-completed" }] },
+    { idle: true },
+    { call: ["chat:limit-resume", [alpha, 11, { $source: 11 }]] },
+    { state: true },
   ];
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const TIME = /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 function normalize(value, key) {
-  if (Array.isArray(value)) return value.map((item) => normalize(item));
+  if (Array.isArray(value)) return value.map((item) => normalize(item, key === "clientMessageIds" ? "clientMessageId" : undefined));
   if (value && typeof value === "object")
     return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
   if (typeof value === "number" && value > 1.7e12 && value < 4.2e12) return "<ms>";
   if (typeof value === "string" && TIME.test(value) && !value.startsWith("2099")) return "<time>";
   if (key === "turnId" && value != null) return "<turn>";
   if (key === "epoch" || key === "version") return "<n>";
+  if ((key === "sendId" || key === "clientMessageId") && typeof value === "string" && UUID.test(value)) return "<uuid>";
   return value;
 }
 
+function resolve(args, state) {
+  return args.map((arg) => {
+    if (arg?.$send) return state.sessions[arg.$send]?.limitResume?.sendId ?? "";
+    if (arg?.$source) return state.sessions[arg.$source]?.limitTurn?.sourceMessageId ?? 0;
+    return arg;
+  });
+}
+
 const RECORDED = new Set(["project:state", "accounts:changed", "linked:changed"]);
-async function run(layout, client, emit) {
+async function run(layout, client, emit, clock) {
   const events = [];
   client.on("event", (event) => events.push(event));
   const cases = [];
   const runs = async () => Object.keys((await client.call("chat:runs", [])).runs ?? {}).length;
   for (const step of scenario(layout.alpha)) {
     if (step.emit) {
-      await emit(`${layout.alpha}#${step.emit[0]}`, step.emit[1]);
+      const event = typeof step.emit[1] === "function" ? step.emit[1]() : step.emit[1];
+      await emit(`${layout.alpha}#${step.emit[0]}`, event);
+      continue;
+    }
+    if (step.clock) {
+      shift += step.clock;
+      await clock(shift);
+      continue;
+    }
+    if (step.until) {
+      const until = Date.now() + 10000;
+      while (!step.until((await client.call("state:read", [layout.alpha])).state)) {
+        assert(Date.now() < until, `the state never showed ${step.until}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       continue;
     }
     if (step.idle) {
@@ -266,10 +324,11 @@ async function run(layout, client, emit) {
       continue;
     }
     const [method, args] = step.call;
+    const resolved = args.some((arg) => arg?.$send || arg?.$source) ? resolve(args, (await client.call("state:read", [layout.alpha])).state) : args;
     const from = events.length;
     let outcome;
     try {
-      outcome = { result: (await client.call(method, args)) ?? null };
+      outcome = { result: (await client.call(method, resolved)) ?? null };
     } catch (error) {
       outcome = { error: { code: error.code, message: error.message } };
     }
@@ -288,6 +347,7 @@ async function nodeRun(layout, out) {
   const { startDaemon } = require(path.join(repo, "apps/daemon/src/server.cjs"));
   const { connect } = require(path.join(repo, "apps/daemon/src/client.cjs"));
   const sessions = [];
+  const ticks = [];
   let started = 0;
   const createSession = (provider, options) => {
     const session = {
@@ -325,6 +385,16 @@ async function nodeRun(layout, out) {
       titleModels: {},
       createSession,
       agentCli: async (provider) => (provider === "claude" ? { command: layout.claude } : { command: null }),
+      limitResume: {
+        now,
+        timers: {
+          setInterval: (tick) => {
+            ticks.push(tick);
+            return { unref() {} };
+          },
+          clearInterval() {},
+        },
+      },
     },
   });
   const client = await connect({ dataDir: layout.dataDir });
@@ -339,6 +409,8 @@ async function nodeRun(layout, out) {
       const session = live();
       if (/^turn-(completed|failed|cancelled)$/.test(event.type)) session.turnActive = false;
       session.options.emit(event);
+    }, async () => {
+      for (const tick of ticks) tick();
     });
     fs.writeFileSync(out, JSON.stringify(cases, null, 2));
   } finally {
@@ -352,11 +424,17 @@ async function clientRun(layout, out) {
   const answers = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const client = await connect({ dataDir: layout.dataDir });
   try {
-    const cases = await run(layout, client, async (chatId, event) => {
-      process.stdout.write(`EMIT ${JSON.stringify({ chatId, event })}\n`);
+    const answered = async (line) => {
+      process.stdout.write(`${line}\n`);
       const { value } = await answers.next();
       assert.equal(value, "OK");
-    });
+    };
+    const cases = await run(
+      layout,
+      client,
+      (chatId, event) => answered(`EMIT ${JSON.stringify({ chatId, event })}`),
+      (ms) => answered(`CLOCK ${ms}`),
+    );
     fs.writeFileSync(out, JSON.stringify(cases, null, 2));
   } finally {
     client.close();
