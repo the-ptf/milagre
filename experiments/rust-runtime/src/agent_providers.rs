@@ -5,7 +5,7 @@ use crate::{
     instructions::Bundle,
     profile_providers::{Adapter, Check, Launch},
 };
-pub use milagre_agent_providers::acp::Vendor;
+pub use milagre_agent_providers::acp::{profiles::grok_gate, Vendor};
 pub use milagre_agent_providers::pi::ModelSource as PiModels;
 use milagre_agent_providers::{
     acp,
@@ -194,6 +194,7 @@ pub fn acp_config(
     };
     match (variable, profile) {
         (Some(variable), Some(profile)) => {
+            prepare_profile(vendor, launch, profile)?;
             env.push((variable.into(), profile.to_string_lossy().into_owned()))
         }
         (None, None) => {}
@@ -214,6 +215,27 @@ pub fn acp_config(
         );
     }
     Ok(config)
+}
+
+/// The command Grok's hook runs: this executable's `grok-gate`, which answers with [`grok_gate`].
+fn grok_gate_command() -> Result<String, String> {
+    let program = std::env::current_exe().map_err(text)?;
+    Ok(format!("\"{}\" grok-gate", program.display()))
+}
+
+fn prepare_profile(vendor: Vendor, launch: &AgentLaunch, profile: &Path) -> Result<(), String> {
+    match vendor {
+        Vendor::Antigravity => {
+            acp::profiles::prepare_antigravity_profile(profile, &launch.home).map_err(text)
+        }
+        Vendor::Grok => grok_gate_command()
+            .and_then(|gate| {
+                acp::profiles::prepare_grok_profile(profile, &launch.home.join(".grok"), &gate)
+                    .map_err(text)
+            })
+            .map_err(|error| format!("Milagre couldn't set up Grok's profile: {error}")),
+        Vendor::Kiro => Ok(()),
+    }
 }
 
 /// Antigravity, Kiro or Grok with TLDR on or off, from [`acp_config`]. An Antigravity session records the models it

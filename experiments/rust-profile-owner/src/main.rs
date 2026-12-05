@@ -28,6 +28,14 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(feature = "real-providers")]
+    if args == ["grok-gate"] {
+        let mut input = String::new();
+        let _ = io::stdin().read_to_string(&mut input);
+        let answer = milagre_rust_runtime::agent_providers::grok_gate(&input);
+        print!("{answer}");
+        return;
+    }
+    #[cfg(feature = "real-providers")]
     let (args, launch) = match milagre_profile_owner::real::take_launch_argument(args) {
         Ok(taken) => taken,
         Err(error) => {

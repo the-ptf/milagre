@@ -130,6 +130,13 @@ fn differential(logged_in: bool, signed_in_antigravity: bool) {
         call(&socket, "agent:models", json!([null]))["result"],
     ]);
     assert!(owner.stop().success());
+    assert!(gemini.join("antigravity-acp").is_dir());
+    assert_eq!(
+        fs::read_link(grok.join("auth.json")).unwrap(),
+        home.join(".grok/auth.json")
+    );
+    let hooks = fs::read_to_string(grok.join("hooks/milagre.json")).unwrap();
+    assert!(hooks.contains("grok-gate"), "{hooks}");
 
     let output = Command::new(node())
         .env_remove("ELECTRON_RUN_AS_NODE")

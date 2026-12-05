@@ -6,6 +6,7 @@ pub mod discovery;
 pub mod models;
 pub mod permission;
 pub(crate) mod process;
+pub mod profiles;
 mod session;
 mod start;
 pub mod vendor;
