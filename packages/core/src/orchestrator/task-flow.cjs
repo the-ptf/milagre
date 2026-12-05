@@ -93,7 +93,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
 
   function announce(task, answers = null) {
     if (!task) return task;
-    if (task.state === "started")
+    if (task.state === "started" && !task.limit)
       say({
         role: "event",
         kind: "started",
@@ -108,7 +108,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", startAt: null }));
