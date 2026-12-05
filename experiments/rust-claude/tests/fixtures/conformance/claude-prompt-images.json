@@ -4,10 +4,10 @@
  "scope": "Actual Node validation and prompt ordering; fixed fake SDK captures real ClaudeSession user content. Signature checks are not image decoding.",
  "sources": {
   "packages/core/src/image-input.cjs": "834bafe4211715c7a990a48aa2217bde31c0944def883d200089d71038071268",
-  "packages/core/src/agents/claude-provider.cjs": "e2244244f021ce18b7f1f8608d26491f2a4a02e91a3edebe367bea46f093b173",
-  "packages/shared/src/prompt-parts.mjs": "5f3dce1fdcd2a19363d0348c37abecc8395843d44f5d16a013427e0ca332d118",
-  "packages/shared/src/prompt-skills.mjs": "23194990da013e98b543f3c9c1839314b390864b3acf5ecf5be1161551ec1ae5",
-  "packages/shared/src/limits.mjs": "fc1e9e1b22a6bfdd4ebc712dd939d8c6e85e199e42e9fe5129d2984aa1bb139d",
+  "packages/core/src/agents/claude-provider.cjs": "0e06c77b0289b2ed8b3e0a6639597226efafd9328978cb902a6073ec96e68abd",
+  "packages/shared/src/prompt-parts.mjs": "f0320bc50f219b8232837131f0ef6821c48368f3bb3ea4e995c668b610351f16",
+  "packages/shared/src/prompt-skills.mjs": "169de35346f0ccc229089789000fffa55b4519ddb04b4efe6be5437151184bf0",
+  "packages/shared/src/limits.mjs": "7d9410b638f31baf4bfbabf54a10673044caf0dd112c06d4efbabdcb3e2babcc",
   "experiments/rust-claude/scripts/generate-prompt-images.cjs": "34db4a3ffff27d1b516aaa9f909422e3ce9e3db65bc8ee3812d6ccf07d5e9b8b"
  },
  "validation": [
