@@ -102,6 +102,7 @@ pub struct ListPrefs {
     pub hidden_computers: HashSet<String>,
     pub order: ChatOrder,
     pub grouping: Grouping,
+    pub workspace_tabs: bool,
     /// The Subchat families this device opened, by the parent's key (`milagre.subchatsOpen`).
     pub open_families: HashSet<String>,
     /// Every family folded, as Title first rows draw them (`ALL_FOLDED`).
@@ -117,6 +118,7 @@ impl Default for ListPrefs {
             hidden_computers: HashSet::new(),
             order: ChatOrder::Recent,
             grouping: Grouping::None,
+            workspace_tabs: false,
             open_families: HashSet::new(),
             all_folded: false,
             folded: HashSet::new(),
@@ -140,6 +142,7 @@ pub struct Row {
     pub key: String,
     pub scope: usize,
     pub id: u64,
+    pub tab_chats: Vec<String>,
     /// The parent's key, for a Subchat.
     pub parent: Option<String>,
     pub title: String,
@@ -172,6 +175,10 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn represents(&self, key: &str) -> bool {
+        self.key == key || self.tab_chats.iter().any(|chat| chat == key)
+    }
+
     pub fn done(&self) -> bool {
         self.done_at.is_some()
     }
@@ -286,20 +293,24 @@ fn badges(data: &ScopeData, chat: &Chat, folder: Option<&str>) -> Vec<PrBadge> {
         .collect()
 }
 
+pub(crate) fn mark_of(chat: &Chat, key: &str, runs: &ChatRuns) -> ChatMark {
+    let marks = RunMarks(runs);
+    let running = marks.running(key);
+    chat_mark(MarkInput {
+        asking: marks.asking(key),
+        waiting: marks.waiting(key),
+        running,
+        background: !running && chat.activity(None).activity == Activity::Background,
+        unread: chat.unread,
+        ..MarkInput::default()
+    })
+}
+
 fn row_of(data: &SidebarData, scope: usize, chat: &Chat, marks: &RunMarks, now: Millis) -> Row {
     let scope_data = &data.scopes[scope];
     let project = &scope_data.project;
     let key = project.scope().chat_key(chat.id);
-    let running = marks.running(&key);
-    let activity = chat.activity(None);
-    let mark = chat_mark(MarkInput {
-        asking: marks.asking(&key),
-        waiting: marks.waiting(&key),
-        running,
-        background: !running && activity.activity == Activity::Background,
-        unread: chat.unread,
-        ..MarkInput::default()
-    });
+    let mark = mark_of(chat, &key, marks.0);
     let worktree = scope_data.state.worktree_of(chat);
     let gitless = project.is_chats_home() || !project.git;
     let summary = chat.summary.as_ref();
@@ -310,6 +321,7 @@ fn row_of(data: &SidebarData, scope: usize, chat: &Chat, marks: &RunMarks, now: 
         parent: chat.parent.map(|parent| project.scope().chat_key(parent)),
         scope,
         id: chat.id,
+        tab_chats: Vec::new(),
         title: chat.display_title(&[]),
         project: if project.is_chats_home() { CHATS_GROUP_LABEL.to_owned() } else { project.name.to_string() },
         initial: project_initial(&project.name),
@@ -458,8 +470,16 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
     let all: Vec<(usize, Vec<Row>)> = order.iter().map(|ix| (*ix, scope_rows(data, *ix, prefs, &marks, now))).collect();
     let mut done: Vec<Row> = all.iter().flat_map(|(_, rows)| rows.iter().filter(|row| row.done()).cloned()).collect();
     done.sort_by(|a, b| crate::logic::lists::done::by_done_at(a.done_at, b.done_at));
-    let live: Vec<(usize, Vec<Row>)> =
-        all.into_iter().map(|(ix, rows)| (ix, rows.into_iter().filter(|row| !row.done()).collect())).collect();
+    let live: Vec<(usize, Vec<Row>)> = all
+        .into_iter()
+        .map(|(ix, mut rows)| {
+            rows.retain(|row| !row.done());
+            if prefs.workspace_tabs {
+                rows = super::fold::worktree_rows(&data.scopes[ix], rows);
+            }
+            (ix, rows)
+        })
+        .collect();
     let parents: HashMap<String, String> = data
         .scopes
         .iter()

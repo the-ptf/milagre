@@ -37,6 +37,13 @@ impl State {
             Command::FocusSimulator => crate::workspace::panel::simulator::toggle_focus(self),
             Command::ToggleTerminal => self.toggle_terminal(),
             Command::NewTerminal => crate::workspace::panel::terminal::open_new(self, None, None),
+            Command::JumpToChat(index) if self.sidebar.prefs.workspace_tabs => {
+                let key =
+                    self.sidebar.lists.entries.iter().filter_map(|entry| entry.row()).nth(usize::from(index)).map(|row| row.key.clone());
+                if let Some(key) = key {
+                    crate::workspace::sidebar::fold::pick(self, &key, tx);
+                }
+            }
             Command::JumpToChat(index) => {
                 if let Some(key) = self.model.rows.get(usize::from(index)).map(|row| row.key.clone()) {
                     self.open_chat(&key);

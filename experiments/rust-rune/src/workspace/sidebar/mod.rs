@@ -20,6 +20,7 @@
 pub mod done;
 pub mod drag;
 pub mod filters;
+pub(crate) mod fold;
 pub mod kept;
 pub mod link_popover;
 pub mod links;

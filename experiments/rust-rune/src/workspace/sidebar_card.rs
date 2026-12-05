@@ -83,25 +83,60 @@ fn open(s: &State, look: Look) -> El {
     sidebar::view(s, look, footer(s, look))
 }
 
-fn rail_tile(s: &State, look: Look, i: usize) -> El {
+fn rail_tile(look: Look, (key, title, project): (&str, &str, &str), selected: bool, tile: El) -> El {
     let t = look.t;
-    let r = &s.model.rows[i];
-    let key = r.key.clone();
-    let selected = s.open.as_deref() == Some(r.key.as_str());
-    let tile =
-        if r.chats_home { icons::glyph(&icons::BUBBLE_CHAT, IconSize::S16, t.ink3) } else { project_tile(look, &r.initial, r.tile, 24.0) };
-    el().key(format!("rail/{}", r.key))
+    let open = key.to_owned();
+    el().key(format!("rail/{key}"))
         .size(RAIL_TILE, RAIL_TILE)
         .center()
         .radius(RADIUS_CONTROL)
         .fill(if selected { t.hover2 } else { Color::TRANSPARENT })
         .hover(t.hover)
         .role("button")
-        .label(format!("{}, {}", r.project, r.title))
-        .help(r.title.clone())
+        .label(format!("{project}, {title}"))
+        .help(title.to_owned())
         .checked(selected)
-        .on_press_tx(move |s: &mut State, tx| s.pick_chat(&key, tx))
+        .on_press_tx(move |s: &mut State, tx| sidebar::fold::pick(s, &open, tx))
         .child(tile)
+}
+
+fn rail_tiles(s: &State, look: Look) -> Vec<El> {
+    let icon = |home, initial: &str, tile| {
+        if home { icons::glyph(&icons::BUBBLE_CHAT, IconSize::S16, look.t.ink3) } else { project_tile(look, initial, tile, 24.0) }
+    };
+    let open = s.open.as_deref();
+    if !s.sidebar.prefs.workspace_tabs {
+        return s
+            .model
+            .rows
+            .iter()
+            .map(|r| rail_tile(look, (&r.key, &r.title, &r.project), open == Some(&r.key), icon(r.chats_home, &r.initial, r.tile)))
+            .collect();
+    }
+    s.sidebar
+        .lists
+        .entries
+        .iter()
+        .filter_map(|entry| entry.row())
+        .map(|r| {
+            use crate::logic::marks::ChatMark;
+            let t = look.t;
+            let mark = match r.mark {
+                ChatMark::Idle if r.failed => Some(t.red),
+                ChatMark::Idle => None,
+                ChatMark::Question | ChatMark::Waiting | ChatMark::Interrupted => Some(t.orange_ink),
+                ChatMark::Unread => Some(t.accent),
+                _ => Some(t.ink3),
+            };
+            let tile = rail_tile(
+                look,
+                (&r.key, &r.title, &r.project),
+                open.is_some_and(|key| r.represents(key)),
+                icon(r.chats_home, &r.initial, r.tile),
+            );
+            tile.children(mark.map(|ink| crate::ui::dot(ink, 8.0).pin(None, Some(2.0), Some(2.0), None)))
+        })
+        .collect()
 }
 
 fn rail(s: &State, look: Look) -> El {
@@ -126,7 +161,7 @@ fn rail(s: &State, look: Look) -> El {
         .items_center()
         .gap(RAIL_GAP)
         .pt(INSET)
-        .children((0..s.model.rows.len()).map(|i| rail_tile(s, look, i)))
+        .children(rail_tiles(s, look))
         .child(el().size(RAIL_TILE, RAIL_TILE).mt(RAIL_GAP).center().child(new_chat));
     let bottom = col()
         .key("rail/footer")

@@ -26,6 +26,7 @@ pub const DETAIL_WIDTH: f32 = 160.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launch {
     NewChat,
+    NewLinkChat,
     Terminal,
     Browser,
     Changes,
@@ -37,6 +38,7 @@ impl Launch {
     pub fn label(self) -> String {
         match self {
             Launch::NewChat => "New Chat in this Worktree".into(),
+            Launch::NewLinkChat => "New Chat in this Link".into(),
             Launch::Terminal => "Terminal".into(),
             Launch::Browser => "Browser".into(),
             Launch::Changes => "Changes".into(),
@@ -47,7 +49,7 @@ impl Launch {
 
     fn icon(self) -> &'static rune::Icon {
         match self {
-            Launch::NewChat => &icons::BUBBLE_CHAT,
+            Launch::NewChat | Launch::NewLinkChat => &icons::BUBBLE_CHAT,
             Launch::Terminal => &icons::COMPUTER_TERMINAL_01,
             Launch::Browser => &icons::GLOBE_02,
             Launch::Changes => &icons::FILE_DIFF,
@@ -58,7 +60,7 @@ impl Launch {
 
     fn command(self) -> Option<Command> {
         match self {
-            Launch::NewChat => Some(Command::NewChat),
+            Launch::NewChat | Launch::NewLinkChat => Some(Command::NewChat),
             Launch::Terminal => Some(Command::ToggleTerminal),
             Launch::Browser => Some(Command::ToggleBrowser),
             Launch::Changes => Some(Command::ToggleChanges),
@@ -69,7 +71,8 @@ impl Launch {
 
 /// The launches the open Chat offers, in main's order.
 pub fn launches(s: &State) -> Vec<Launch> {
-    let mut out = vec![Launch::NewChat, Launch::Terminal, Launch::Browser, Launch::Changes];
+    let chat = if s.link.open.is_some() { Launch::NewLinkChat } else { Launch::NewChat };
+    let mut out = vec![chat, Launch::Terminal, Launch::Browser, Launch::Changes];
     if let Some(number) = s.review.target.prs.iter().find_map(|pr| pr.number) {
         out.push(Launch::PullRequest(number));
     }
@@ -92,6 +95,7 @@ impl State {
         self.tabs_close(id);
         match launch {
             Launch::NewChat => self.composer_new_chat(tx),
+            Launch::NewLinkChat => self.link_pick(None),
             Launch::Terminal => *self.terminal_open = true,
             Launch::Browser => self.tabs_new_page(),
             Launch::Paradise => self.open_dock(crate::workspace::dock::PanelKind::Artifacts),

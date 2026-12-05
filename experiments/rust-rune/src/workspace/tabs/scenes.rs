@@ -93,3 +93,27 @@ pub fn close_main(s: &mut State) {
     let id = chat_tab(s, MAIN);
     s.tabs_request_close(&id);
 }
+
+pub fn overflow(s: &mut State) {
+    family(s);
+    for _ in 0..16 {
+        s.tabs_new_tab();
+    }
+    let main = chat_tab(s, MAIN);
+    s.tabs_select(&main);
+}
+
+pub fn link(s: &mut State) {
+    s.settings.store.workspace_tabs = true;
+    s.open_link_workspace(crate::data::canvas_fixture::CHECKOUT, Some(1));
+    sync::update(s, 0.0);
+}
+
+pub fn folded(s: &mut State) {
+    family(s);
+    s.sidebar.prefs.workspace_tabs = true;
+    s.sidebar.refresh();
+    let port = chat_tab(s, PORT);
+    s.tabs_select(&port);
+    sync::update(s, 0.0);
+}
