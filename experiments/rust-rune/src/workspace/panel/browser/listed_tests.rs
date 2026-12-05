@@ -172,3 +172,26 @@ fn the_window_coming_back_to_the_front_reads_the_list_again() {
     poll_at(&mut rt, 1003.0);
     assert_eq!(reads(), first + 1);
 }
+
+#[test]
+fn opening_the_panel_with_no_tabs_shows_the_first_streamed_page_instead_of_a_blank_one() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime_on(State::on_fixture(fixture.clone()), |s| {
+        let key = (*s.open).clone().unwrap();
+        s.settings_request("t", LOCAL, "fixture:browser-list", json!([key, streamed()]), |_, _| {});
+    });
+    let key = (*rt.state.open).clone().unwrap();
+    assert!(rt.state.browser.tabs.chat(&key).tabs.is_empty());
+    rt.update(|s, _| s.browser_dismiss_target("chrome-1:page-1"));
+    rt.update(|s, _| s.open_browser());
+    step(&mut rt);
+    let tabs: Vec<String> = rt.state.browser.tabs.chat(&key).tabs.iter().map(|tab| tab.url.clone()).collect();
+    assert_eq!(tabs, ["https://github.com/pulls"], "the first page not dismissed, and no blank tab");
+    assert!(rt.state.dock.is_open(PanelKind::Browser));
+
+    let mut rt = runtime_on(State::on_fixture(FixtureSource::new()), |_| {});
+    rt.update(|s, _| s.open_browser());
+    let key = (*rt.state.open).clone().unwrap();
+    assert!(rt.state.browser_tab().is_some_and(|tab| tab.blank()), "nothing streamed: a blank tab");
+    assert_eq!(rt.state.browser.tabs.chat(&key).tabs.len(), 1);
+}
