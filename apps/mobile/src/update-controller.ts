@@ -34,6 +34,8 @@ function updateDetails(manifest: unknown): Pick<UpdateState, "updateId"> {
   return { updateId: typeof id === "string" ? id : undefined };
 }
 
+export const undatedRollbackId = "rollback:undated";
+
 function rollbackId(info: NativeUpdateState["availableUpdate"]) {
   const time = info?.type === "rollback" ? info.createdAt?.getTime() : undefined;
   return time !== undefined && Number.isFinite(time) ? `rollback:${time}` : undefined;
@@ -50,7 +52,6 @@ export function createUpdateController({ enabled, runningUpdateId, isEmbeddedLau
   let state: UpdateState = { status: enabled ? "idle" : "disabled", error: "" };
   let inFlight: Promise<void> | null = null;
   let lastCheck = -Infinity;
-  let awaitingRollback = false;
   const listeners = new Set<() => void>();
   const applying = () => state.status === "restarting";
   function publish(status: UpdateState["status"], error = "", details: Pick<UpdateState, "updateId"> = { updateId: state.updateId }) {
@@ -66,10 +67,8 @@ export function createUpdateController({ enabled, runningUpdateId, isEmbeddedLau
       publish("ready", same ? state.error : "", details);
     }
   }
-  function offerRollback() {
-    const updateId = rollbackId(snapshot.availableUpdate) ?? rollbackId(snapshot.downloadedUpdate);
-    awaitingRollback = !updateId;
-    if (updateId) offerDownloaded({ updateId });
+  function currentRollbackId() {
+    return rollbackId(snapshot.availableUpdate) ?? rollbackId(snapshot.downloadedUpdate);
   }
   function syncNative(next = snapshot) {
     const previous = snapshot;
@@ -77,7 +76,8 @@ export function createUpdateController({ enabled, runningUpdateId, isEmbeddedLau
     if (!enabled || state.status === "restarting") return;
     if (!inFlight && (snapshot.isChecking || snapshot.isStartupProcedureRunning)) lastCheck = now();
     if (inFlight && state.status !== "checking") return; // A stale native pending flag must not interrupt a replacement download.
-    if (awaitingRollback) offerRollback();
+    const datedRollback = state.updateId === undatedRollbackId && currentRollbackId();
+    if (datedRollback) offerDownloaded({ updateId: datedRollback });
     else if (snapshot.isDownloading) publish("downloading");
     else if (
       snapshot.isUpdatePending &&
@@ -121,11 +121,10 @@ export function createUpdateController({ enabled, runningUpdateId, isEmbeddedLau
           return;
         }
         if (ready && details.updateId && details.updateId === state.updateId) return;
-        awaitingRollback = false;
         publish("downloading", "", details);
         const downloaded = await fetch();
         if (applying()) return;
-        if (downloaded.isRollBackToEmbedded) offerRollback();
+        if (downloaded.isRollBackToEmbedded) offerDownloaded({ updateId: currentRollbackId() ?? undatedRollbackId });
         else if (downloaded.isNew) offerDownloaded(updateDetails(downloaded.manifest));
         else publish("error", "Could not download the update. Try again.");
       } catch {

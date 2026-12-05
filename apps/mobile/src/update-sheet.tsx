@@ -3,7 +3,7 @@ import { AppState, Image, Modal, View, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
-import { createUpdateController, watchUpdates, type UpdateState } from "./update-controller";
+import { createUpdateController, undatedRollbackId, watchUpdates, type UpdateState } from "./update-controller";
 import { lineHeight, radius, type } from "./design-tokens";
 import { SpinnerRing } from "./icons";
 import { useTheme } from "./theme";
@@ -101,7 +101,7 @@ export function useUpdatePresentation(state: UpdateState) {
     }
   });
   const actionable = state.status === "ready" || state.status === "error";
-  const eligible = actionable && (!state.updateId || state.updateId !== dismissedId);
+  const eligible = actionable && state.updateId !== undatedRollbackId && (!state.updateId || state.updateId !== dismissedId);
   const [presentation, setPresentation] = useState({
     status: state.status,
     updateId: state.updateId,

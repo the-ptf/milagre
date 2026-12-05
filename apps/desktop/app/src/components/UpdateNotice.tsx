@@ -6,6 +6,7 @@ import { useProviderUpdates, type ProviderUpdateTransport } from "@milagre/share
 import { updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";
 import type { UpdateState } from "../electron";
 import { useMotionScale } from "../lib/ease";
+import { preferenceStorage } from "../lib/preference-storage";
 import { useDismiss } from "../lib/use-dismiss";
 import { HIDDEN_FACE, MORPH_SURFACE, morphFace, useSize } from "./motion/morph";
 import { UpdateReleaseNotes } from "./UpdateReleaseNotes";
@@ -310,7 +311,10 @@ function noticeTitle(app: UpdateState | null, single: ProviderUpdateItem | undef
 const dismissedUpdateKey = "milagre.dismissed-update.v1";
 
 function readUpdatePresentation() {
-  const version = localStorage.getItem(dismissedUpdateKey) ?? "";
+  let version = "";
+  try {
+    version = preferenceStorage.getItem(dismissedUpdateKey) ?? "";
+  } catch {}
   return { version, open: false, app: false, dismissed: !!version };
 }
 
@@ -355,7 +359,9 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   const dismiss = () => {
     if (acting || cliBusy) return;
     if (appShown) {
-      localStorage.setItem(dismissedUpdateKey, version);
+      try {
+        preferenceStorage.setItem(dismissedUpdateKey, version);
+      } catch {}
       setPresentation({ version, open: false, app: false, dismissed: true });
     } else close();
     providers.dismiss();

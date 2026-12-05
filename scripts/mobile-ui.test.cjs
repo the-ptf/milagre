@@ -9637,7 +9637,7 @@ function updatesHost(storage = new Map()) {
       setItemAsync: async (key, value) => storage.set(key, value),
     },
     "expo-updates": {},
-    "./update-controller": {},
+    "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
   });
@@ -9812,7 +9812,11 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
 
 test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
   const disk = new Map();
+  const { undatedRollbackId } = load("update-controller.ts", {});
   const first = updatesHost(disk);
+  first.set("ready", "", undatedRollbackId);
+  assert.equal(first.render().presented, false);
+  assert.ok(first.render().badge);
   first.set("ready", "", "v1");
   first.render().dismiss();
   first.cleanup();
