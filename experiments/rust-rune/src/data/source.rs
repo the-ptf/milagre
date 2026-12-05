@@ -427,6 +427,26 @@ pub fn poll_once<T>(mut future: DataFuture<T>) -> Polled<T> {
     }
 }
 
+/// Runs `future` to completion on this thread, parking it between polls (the client's futures need no executor).
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    use std::task::{Context, Poll, Wake};
+    struct Unpark(std::thread::Thread);
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut cx = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
+        std::thread::park();
+    }
+}
+
 /// The answer of a future that is ready at once (every [`super::FixtureSource`] future), without an executor.
 /// Panics on a future that is still pending: use it only on sources that answer synchronously.
 pub fn now<T>(future: DataFuture<T>) -> anyhow::Result<T> {

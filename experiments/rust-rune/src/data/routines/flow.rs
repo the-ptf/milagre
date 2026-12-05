@@ -191,13 +191,6 @@ impl IfStep {
             Branch::Otherwise => &self.otherwise,
         }
     }
-
-    pub fn path_mut(&mut self, branch: Branch) -> &mut Vec<FlowStep> {
-        match branch {
-            Branch::Yes => &mut self.yes,
-            Branch::Otherwise => &mut self.otherwise,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

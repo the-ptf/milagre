@@ -12,12 +12,10 @@
 //!   doubling up to 10 s, reset by a sync that succeeds.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::future::Future;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Wake};
 use std::time::Duration;
 
 use milagre_daemon_client::Notice;
@@ -39,24 +37,7 @@ pub const REMOTE_PROJECTS: usize = 12;
 /// How long a push waits for the ones after it before its read (a turn pushes many).
 pub const FOLLOW_AFTER: Duration = Duration::from_millis(250);
 
-/// Runs `future` to completion on this thread (the client's futures need no executor).
-pub fn block_on<F: Future>(future: F) -> F::Output {
-    struct Unpark(std::thread::Thread);
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Arc::new(Unpark(std::thread::current())).into();
-    let mut cx = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
-            return value;
-        }
-        std::thread::park();
-    }
-}
+pub use crate::data::block_on;
 
 enum Command {
     Sync,

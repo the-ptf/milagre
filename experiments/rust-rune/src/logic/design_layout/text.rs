@@ -11,6 +11,8 @@ use super::data::{Family, find_range, tables};
 use super::document::DesignNode;
 use super::js_round;
 
+pub use crate::logic::copy::js::is_space as js_space;
+
 pub const DEFAULT_FONT_FAMILY: &str = "Inter, Arial, sans-serif";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,15 +57,6 @@ pub fn drawn_weight(node: &DesignNode) -> f64 {
         Some(entry) => nearest_weight(entry.weights.iter().map(|(w, _)| *w), requested) as f64,
         None => requested,
     }
-}
-
-/// `/\s/u` in JavaScript: White_Space plus U+FEFF, without U+0085.
-pub fn js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
-    )
 }
 
 fn js_trim_end(text: &str) -> &str {

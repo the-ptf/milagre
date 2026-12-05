@@ -52,11 +52,6 @@ impl AppUpdate {
         Self { status, ..Self::default() }
     }
 
-    pub fn with_version(mut self, version: &str) -> Self {
-        self.version = Some(version.to_string());
-        self
-    }
-
     pub fn ready(&self) -> bool {
         self.status == UpdateStatus::Downloaded
     }

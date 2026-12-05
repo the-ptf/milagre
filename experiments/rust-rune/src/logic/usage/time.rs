@@ -218,11 +218,6 @@ pub fn day_key(utc_ms: i64, zone: &dyn Zone) -> String {
     format!("{:04}-{:02}-{:02}", local.year, local.month, local.day)
 }
 
-/// Whether the text parses (`Number.isFinite(Date.parse(text))`).
-pub fn is_date(text: &str) -> bool {
-    parse_iso_ms(text).is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

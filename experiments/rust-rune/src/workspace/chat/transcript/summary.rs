@@ -23,19 +23,6 @@ pub fn format_duration(ms: f64) -> String {
     if seconds < 60 { format!("{seconds}s") } else { format!("{}m {}s", seconds / 60, seconds % 60) }
 }
 
-/// `formatElapsed`: the running turn's clock, "42s", "3m 07s", "1h 02m 09s".
-pub fn format_elapsed(ms: i64) -> String {
-    let seconds = ms.max(0) / 1000;
-    if seconds < 60 {
-        return format!("{seconds}s");
-    }
-    let minutes = seconds / 60;
-    if minutes < 60 {
-        return format!("{minutes}m {:02}s", seconds % 60);
-    }
-    format!("{}h {:02}m {:02}s", minutes / 60, minutes % 60, seconds % 60)
-}
-
 /// `creditsText`: what a turn cost, "0.04 credits", "1 credit", "<0.01 credits".
 pub fn credits_text(credits: f64) -> String {
     if credits > 0.0 && credits < 0.01 {

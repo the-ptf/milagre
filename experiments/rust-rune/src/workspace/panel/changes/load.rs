@@ -3,12 +3,10 @@
 //! the same frame; a pending future runs on its own thread and lands through [`Read::land`], which the window's poll
 //! calls each frame.
 
-use std::future::Future;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::Waker;
 
-use crate::data::{DataFuture, Polled, poll_once};
+use crate::data::{DataFuture, Polled, block_on, poll_once};
 
 /// A read's last answer and the one in flight.
 #[derive(Debug)]
@@ -112,23 +110,5 @@ impl<T> Read<T> {
     pub fn clear(&mut self) {
         self.value = None;
         self.pending = None;
-    }
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    struct Unpark(std::thread::Thread);
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Arc::new(Unpark(std::thread::current())).into();
-    let mut cx = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
-            return value;
-        }
-        std::thread::park();
     }
 }

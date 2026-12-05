@@ -174,9 +174,3 @@ pub fn fit(rows: &[Row], id: Option<&str>, width: f64, height: f64, size: impl F
     }
     view
 }
-
-/// The frame whose body holds the canvas point `(x, y)`, front first.
-pub fn body_at(board: &Board, view: View, x: f64, y: f64) -> Option<&Placed> {
-    let (bx, by) = ((x - view.x) / view.scale, (y - view.y) / view.scale);
-    board.frames.iter().rev().find(|f| bx >= f.body.x && bx <= f.body.x + f.body.w && by >= f.body.y && by <= f.body.y + f.body.h)
-}

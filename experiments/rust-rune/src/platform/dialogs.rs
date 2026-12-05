@@ -1,5 +1,5 @@
-//! The native Open, Save and folder panels Milagre shows (`project:choose-folder`, the composer's attachments,
-//! `image:save`), on Rune's file dialogs. Each wraps [`rune::Tx`]'s call with the desktop's titles and filters and
+//! The native Open and folder panels Milagre shows (`project:choose-folder` and the composer's attachments), on
+//! Rune's file dialogs. Each wraps [`rune::Tx`]'s call with the desktop's titles and filters and
 //! hands the answer to a callback on the state. Background mode answers as a cancel without showing anything, as
 //! Electron's quiet `dialog` does.
 
@@ -9,7 +9,7 @@ use rune::{FileDialogOptions, Tx};
 
 use crate::app::State;
 
-/// The image types the composer attaches and `image:save` writes.
+/// The image types the composer attaches.
 pub const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "heic"];
 
 /// "Add Project": a folder.
@@ -20,18 +20,6 @@ pub fn choose_folder_options(start: Option<&Path>) -> FileDialogOptions {
 /// The composer's paperclip: any files.
 pub fn attach_options() -> FileDialogOptions {
     FileDialogOptions { title: "Attach files".into(), ..FileDialogOptions::default() }
-}
-
-/// "Save Image…": the image's own name in Downloads, keeping its type.
-pub fn save_image_options(file: &Path, name: Option<&str>) -> FileDialogOptions {
-    let file_name = name.map(str::to_string).or_else(|| file.file_name().map(|n| n.to_string_lossy().into_owned()));
-    let extension = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
-    let downloads = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads"));
-    let options = FileDialogOptions { title: "Save Image".into(), directory: downloads, file_name, ..FileDialogOptions::default() };
-    match extension.as_deref() {
-        Some(ext) if IMAGE_TYPES.contains(&ext) => options.filter("Image", &[ext]),
-        _ => options,
-    }
 }
 
 /// Shows the folder panel; `then` gets the folder, or `None` on cancel (and on any error, which it also logs).
@@ -53,21 +41,6 @@ pub fn attach_files(tx: &mut Tx, then: fn(&mut State, Vec<PathBuf>, &mut Tx)) {
             None
         });
         then(s, files.unwrap_or_default(), tx)
-    });
-}
-
-/// `image:save`: asks where, then copies the file there.
-pub fn save_image(tx: &mut Tx, file: &Path, name: Option<&str>) {
-    if super::background() {
-        return;
-    }
-    let source = file.to_path_buf();
-    tx.save_file(save_image_options(file, name), move |_: &mut State, result, _| {
-        if let Some(dest) = answered(result)
-            && let Err(error) = std::fs::copy(&source, &dest)
-        {
-            eprintln!("save image: {error}");
-        }
     });
 }
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rune::{Env, Key, KeyEvent, Runtime};
 
 use super::build::{Card, DividerKind, attachments, rows};
-use super::summary::{activity_summary, diff_counts, format_duration, format_elapsed, step_display_title, title_spans};
+use super::summary::{activity_summary, diff_counts, format_duration, step_display_title, title_spans};
 use crate::app::{State, WINDOW_SIZE};
 use crate::data::fixture::{FixtureSource, NOW};
 use crate::data::transcript_fixture;
@@ -11,6 +11,7 @@ use crate::data::{
     AgentQuestion, AnsweredQuestion, ChatAction, ChatMessage, ChatStep, QuestionAnswer, QuestionOption, QuestionRequest, Role, SentAnswer,
     StepKind, StepStatus,
 };
+use crate::logic::marks::display_clock::format_elapsed;
 use crate::workspace::model::TranscriptItem;
 use crate::workspace::view;
 
@@ -160,8 +161,8 @@ fn the_activity_words_match_the_desktop() {
     assert_eq!(activity_summary(&[], Some(1.0)).0, "1 credit");
     assert_eq!(format_duration(134_000.0), "2m 14s");
     assert_eq!(format_duration(10.0), "1s");
-    assert_eq!(format_elapsed(125_000), "2m 05s");
-    assert_eq!(format_elapsed(3_725_000), "1h 02m 05s");
+    assert_eq!(format_elapsed(125_000.0), "2m 05s");
+    assert_eq!(format_elapsed(3_725_000.0), "1h 02m 05s");
     assert_eq!(title_spans("Ran `npm test` now"), vec![("Ran ".into(), false), ("npm test".into(), true), (" now".into(), false)]);
     let running = step(StepKind::Shell, "Ran `npm test`", None);
     assert_eq!(step_display_title(&running, true, false), "Running `npm test`");

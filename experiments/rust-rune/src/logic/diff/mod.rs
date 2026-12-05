@@ -26,25 +26,4 @@ pub use tree::{DiffTreeNode, build_diff_tree};
 #[cfg(test)]
 mod tests;
 
-/// JavaScript's `\s` and `String.prototype.trim` whitespace (not the same set as `char::is_whitespace`).
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\u{9}'..='\u{d}'
-            | ' '
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    )
-}
-
-/// `string.length` in JavaScript: the number of UTF-16 code units.
-pub(crate) fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
+pub(crate) use crate::logic::copy::js::{is_space as is_js_space, utf16_len};

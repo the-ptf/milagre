@@ -45,10 +45,6 @@ pub const STEP_TYPES: [StepType; 6] = [
     StepType { kind: StepKind::LinearComment, name: "Comment on Linear", short: "Comment", description: "Posts to the issue once per Run" },
 ];
 
-pub fn step_type(kind: StepKind) -> StepType {
-    STEP_TYPES.into_iter().find(|ty| ty.kind == kind).expect("every kind has a type")
-}
-
 /// A field a step can read, as `{{ref}}` in its texts or an If's field.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Readable {
