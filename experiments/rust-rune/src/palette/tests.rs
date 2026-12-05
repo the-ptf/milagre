@@ -184,6 +184,16 @@ fn command_k_opens_and_escape_closes() {
 }
 
 #[test]
+fn a_long_list_fills_the_palette_to_main_s_560() {
+    let mut rt = runtime();
+    press(&mut rt, cmd('k'));
+    let palette = rt.presented("palette").expect("the palette").0;
+    let input = rt.presented(super::INPUT).expect("the input").0;
+    assert_eq!(palette[3], 560.0, "the 45 px input bar, the list and the 33 px key hints");
+    assert!(input[1] + input[3] <= palette[1] + 45.0);
+}
+
+#[test]
 fn arrows_wrap_and_enter_runs_the_row() {
     let mut rt = runtime();
     press(&mut rt, cmd('k'));

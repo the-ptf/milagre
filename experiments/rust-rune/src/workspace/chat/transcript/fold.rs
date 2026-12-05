@@ -32,6 +32,7 @@ const DETAIL_MAX: f32 = 384.0;
 const TITLE_MIN: f32 = 96.0;
 const MARK: f32 = 20.0;
 const MARK_OVERLAP: f32 = 6.0;
+const MARK_RING: f32 = 2.0;
 
 /// Where a row's text starts and how far its hover fill bleeds: 0 and 13 in the transcript, 12 and 0 in a card.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,15 +51,31 @@ impl Inset {
     }
 }
 
-/// `SweepText`: `label` in `ink-3` with a brighter copy seen through a 100 px soft window that crosses it every
-/// 320 px at 1.2 s a tile; still under reduced motion.
-pub fn shimmer(look: Look, key: &str, label: &str, style: TextStyle) -> El {
+/// A title's parts in `color`: backticked parts as code chips, on `hover-2` when `filled`; the last part truncates.
+fn spans(look: Look, key: &str, parts: &[(String, bool)], style: TextStyle, color: rune::Color, filled: bool) -> El {
+    let last = parts.len().saturating_sub(1);
+    row().gap(0.0).items_center().children(parts.iter().enumerate().map(|(i, (part, code))| {
+        let part = if *code {
+            code_chip(look, part.clone(), style, color, i == last, filled)
+        } else {
+            let words = text(part.clone()).font(style).color(color).nowrap();
+            if i == last { words.truncate() } else { words }
+        };
+        part.key(format!("{key}/{i}"))
+    }))
+}
+
+/// `SweepText`: the title's parts in `ink-3` with a brighter copy seen through a 100 px soft window that crosses it
+/// every 320 px at 1.2 s a tile; still under reduced motion. Code chips keep their fill under the copy, whose own
+/// chips are clear (`.sweep-band-copy *`).
+pub fn shimmer(look: Look, key: &str, parts: &[(String, bool)], style: TextStyle) -> El {
     let t = look.t;
-    let base = text(label.to_owned()).font(style).color(t.ink3).nowrap().truncate();
+    let base = spans(look, key, parts, style, t.ink3, true).min_w(0.0).shrink();
     if look.ap.motion == crate::theme::MotionSpeed::Off {
         return row().key(key.to_owned()).min_w(0.0).shrink().child(base);
     }
-    let width = (label.chars().count() as f32 * style.size * 0.56).max(SWEEP_WINDOW);
+    let chars: usize = parts.iter().map(|(part, _)| part.chars().count()).sum();
+    let width = (chars as f32 * style.size * 0.56).max(SWEEP_WINDOW);
     let tiles = ((width + SWEEP_WINDOW) / SWEEP_TILE).ceil().max(1.0);
     let period = SWEEP_PERIOD * f64::from(tiles);
     let travel = tiles * SWEEP_TILE / SWEEP_WINDOW;
@@ -68,7 +85,7 @@ pub fn shimmer(look: Look, key: &str, label: &str, style: TextStyle) -> El {
         .w(SWEEP_WINDOW)
         .h_full()
         .looping(spec(1.0, 1.0 - travel))
-        .child(text(label.to_owned()).font(style).color(t.ink).nowrap().absolute(0.0, 0.0));
+        .child(spans(look, &format!("{key}/lit"), parts, style, t.ink, false).absolute(0.0, 0.0).h_full());
     let sweep = el()
         .key(format!("{key}/sheen"))
         .absolute(0.0, 0.0)
@@ -81,13 +98,14 @@ pub fn shimmer(look: Look, key: &str, label: &str, style: TextStyle) -> El {
     row().key(key.to_owned()).min_w(0.0).shrink().clip_rounded(0.0).child(base).child(sweep)
 }
 
-/// `CODE_CHIP`: inline code in a title, `hover-2` behind mono at 0.875 em.
-fn code_chip(look: Look, part: String, style: TextStyle, color: rune::Color, last: bool) -> El {
+/// `CODE_CHIP`: inline code in a title, mono at 0.875 em on `hover-2` when `filled`.
+fn code_chip(look: Look, part: String, style: TextStyle, color: rune::Color, last: bool, filled: bool) -> El {
     let t = look.t;
     let code = look.ap.code();
     let font = TextStyle { size: style.size * 0.875, line_height: style.line_height, weight: REGULAR, ..code };
     let words = text(part).font(font).color(color).nowrap();
-    let chip = el().px(4.0).radius(RADIUS_INLINE).fill(t.hover2);
+    let chip = el().px(4.0).py(1.0).radius(RADIUS_INLINE);
+    let chip = if filled { chip.fill(t.hover2) } else { chip };
     if last { chip.shrink().child(words.truncate()) } else { chip.child(words) }
 }
 
@@ -96,15 +114,15 @@ pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: boo
     let t = look.t;
     let label = step_display_title(step, running && !waiting, waiting);
     let style = look.ui(weight(TEXT_12, REGULAR));
+    let parts = title_spans(&label);
     if running && !waiting {
-        return shimmer(look, &format!("{key}/title"), &label.replace('`', ""), style).grow(1.0);
+        return shimmer(look, &format!("{key}/title"), &parts, style);
     }
-    let spans = title_spans(&label);
-    let last = spans.len().saturating_sub(1);
-    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).shrink().min_w(TITLE_MIN).clip_rounded(0.0).children(
-        spans.into_iter().enumerate().map(|(i, (part, code))| {
+    let last = parts.len().saturating_sub(1);
+    row().key(format!("{key}/title")).gap(0.0).items_center().shrink().min_w(TITLE_MIN).clip_rounded(0.0).children(
+        parts.into_iter().enumerate().map(|(i, (part, code))| {
             let part = if code {
-                code_chip(look, part, style, t.ink, i == last)
+                code_chip(look, part, style, t.ink, i == last, true)
             } else {
                 let words = text(part).font(style).color(t.ink2).nowrap();
                 if i == last { words.truncate() } else { words }
@@ -193,7 +211,7 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
     let openable = expandable(step);
     let duration = step_duration(step, now(s));
     let mut line =
-        inset.row().key(key.to_owned()).child(step_glyph(step, t.ink2)).child(title(look, key, step, running, waiting)).children(
+        inset.row().key(key.to_owned()).child(step_glyph(step, t.ink2)).child(title(look, key, step, running, waiting).grow(1.0)).children(
             (!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(|note| {
                 let color = if step.status == StepStatus::Failed { t.red_ink } else { t.ink3 };
                 text(note.to_string()).key(format!("{key}/note")).font(look.ui(TEXT_11)).color(color).truncate().max_w(240.0)
@@ -275,13 +293,15 @@ fn step_name(step: &ChatStep, running: bool, waiting: bool, state: &str, duratio
     format!("{name}{state}")
 }
 
-/// `ActivitySources`: up to four 20 px marks, overlapping by 6, a 2 px `page` ring around each.
+/// `ActivitySources`: up to four 20 px marks, overlapping by 6, a 2 px `page` ring around each. The ring takes no
+/// room (`ring-2`), so each mark sits 14 px after the one before and the row is `6 + 14n` wide.
 fn sources(look: Look, steps: &[ChatStep]) -> El {
     let t = look.t;
-    row().pl(MARK_OVERLAP).items_center().a11y_hidden().children(activity_sources(steps).iter().map(|source| {
-        el().ml(-MARK_OVERLAP)
-            .size(MARK + 4.0, MARK + 4.0)
-            .radius(MARK)
+    let ring = MARK + 2.0 * MARK_RING;
+    row().pl(MARK_OVERLAP + MARK_RING).mr(-MARK_RING).items_center().a11y_hidden().children(activity_sources(steps).iter().map(|source| {
+        el().ml(-MARK_OVERLAP - 2.0 * MARK_RING)
+            .size(ring, ring)
+            .radius(ring / 2.0)
             .fill(t.page)
             .center()
             .child(el().size(MARK, MARK).radius(MARK / 2.0).fill(t.field).center().child(source_glyph(source, IconSize::S12, t.ink2)))
@@ -314,23 +334,24 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         return col().key(key.to_owned()).w_full().child(step_row(s, look, &step_key(step), step, is_waiting(step), approval));
     }
     let open = s.chat_column.open_folds.contains(key);
-    let current = if live { current_step(&fold.steps, &waiting_refs) } else { None };
+    let streaming = live && fold.streaming;
+    let current = if streaming { current_step(&fold.steps, &waiting_refs) } else { None };
     let waiting = current.is_some_and(is_waiting);
     let running_count = fold.steps.iter().filter(|step| step.status == StepStatus::Running).count();
-    let duration = activity_duration(&fold.steps, live, now(s));
-    let ticking = fold.steps.iter().filter_map(|step| step.started_at).min().filter(|_| live && duration.is_some());
+    let duration = activity_duration(&fold.steps, streaming, now(s));
+    let ticking = fold.steps.iter().filter_map(|step| step.started_at).min().filter(|_| streaming && duration.is_some());
     let clock = format!("{key}/duration");
     let label_style = look.ui(weight(TEXT_12, REGULAR));
     let name = match current {
         Some(_) if running_count > 1 && !waiting => format!("Running {running_count} calls"),
         Some(step) => step_display_title(step, !waiting, waiting).replace('`', ""),
-        None if live => "Working".to_owned(),
+        None if streaming => "Working".to_owned(),
         None => fold.summary.clone(),
     };
     let state = [
         waiting.then(|| "Waiting for approval".to_owned()),
         (fold.failed > 0).then(|| format!("{} failed", fold.failed)),
-        (live && !waiting).then(|| format!("{} calls", fold.steps.len())),
+        (streaming && !waiting).then(|| format!("{} calls", fold.steps.len())),
         duration.clone().filter(|_| ticking.is_none()),
     ];
     let name = std::iter::once(name).chain(state.into_iter().flatten()).collect::<Vec<_>>().join(", ");
@@ -339,7 +360,7 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
             text(format!("Running {running_count} calls")).font(label_style).color(t.ink2).truncate()
         }
         Some(step) => title(look, &format!("{key}/current"), step, !waiting, waiting),
-        None if live => text("Working").font(label_style).color(t.ink2).truncate(),
+        None if streaming => text("Working").font(label_style).color(t.ink2).truncate(),
         None => text(fold.summary.clone()).font(label_style).color(t.ink2).truncate(),
     };
     let toggle = key.to_owned();
@@ -362,7 +383,9 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         .child(el().min_w(0.0).shrink().child(label))
         .children(waiting.then(|| waiting_badge(look)))
         .children((fold.failed > 0).then(|| failed_mark(look, Some(format!("{} failed", fold.failed)))))
-        .children((live && !waiting).then(|| text(format!("{} calls", fold.steps.len())).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
+        .children(
+            (streaming && !waiting).then(|| text(format!("{} calls", fold.steps.len())).font(look.ui(TEXT_11)).color(t.ink3).nowrap()),
+        )
         .children(duration.map(|d| {
             match ticking {
                 Some(start) => s.chat_column.ticks.text(&clock, Clock::Step(start), now(s), look.ui(TEXT_11)),

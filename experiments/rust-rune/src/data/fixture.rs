@@ -512,6 +512,10 @@ impl FixtureData {
         }
         if let Some(last) = messages.iter_mut().rev().find(|message| message.role == Role::Assistant) {
             last.outcome = summary.last_outcome;
+            if last.outcome == Some(Outcome::Failed) {
+                last.body = FAILED_REPLY.into();
+                last.steps.clear();
+            }
         }
         Some(messages)
     }
@@ -729,6 +733,9 @@ fn stamp() -> StateStamp {
 }
 
 /// One Chat's messages, oldest first: user and assistant in turn, ids `chat * 1000 + i`.
+/// What a failed turn's reply says: the provider's error.
+pub const FAILED_REPLY: &str = "API Error: 529 Overloaded. The provider is at capacity; try again in a minute.";
+
 pub fn alternating(chat: ChatId, count: usize) -> Vec<ChatMessage> {
     const ASKS: [&str; 4] = [
         "Why does the sidebar jump when a Chat finishes?",

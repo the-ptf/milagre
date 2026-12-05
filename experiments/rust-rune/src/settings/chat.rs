@@ -3,6 +3,7 @@
 
 use rune::{El, col};
 
+use super::previews::Preview;
 use super::rows::{Card, cards, choice_group, flag, group, page_title, select, setting, store_flag};
 use crate::app::State;
 use crate::theme::Look;
@@ -19,13 +20,13 @@ pub const DEVICE_NOTES_HINT: &str =
     "Tells the agent when you write from your phone, iPad or another computer. Adds about 100 tokens to each of those messages.";
 
 pub const REASONING: [Card<'static>; 2] = [
-    Card { id: "folded", label: "Folded", description: "Thinking stays in its row until you open it." },
-    Card { id: "expanded", label: "Expanded", description: "Thinking shows open above each answer." },
+    Card { id: "folded", label: "Folded", description: "Thinking stays in its row until you open it.", preview: Preview::Folded },
+    Card { id: "expanded", label: "Expanded", description: "Thinking shows open above each answer.", preview: Preview::Expanded },
 ];
 
 pub const TOOL_CALLS: [Card<'static>; 2] = [
-    Card { id: "compact", label: "Compact", description: "One line per reply." },
-    Card { id: "full", label: "Full detail", description: "Each call on its own row." },
+    Card { id: "compact", label: "Compact", description: "One line per reply.", preview: Preview::Compact },
+    Card { id: "full", label: "Full detail", description: "Each call on its own row.", preview: Preview::Full },
 ];
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {

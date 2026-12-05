@@ -28,6 +28,8 @@ pub struct Fold {
     pub entries: Vec<FoldEntry>,
     pub summary: String,
     pub failed: usize,
+    /// Whether the fold is the running turn's live group: it names the current call and its time counts on.
+    pub streaming: bool,
 }
 
 impl Fold {
@@ -38,7 +40,11 @@ impl Fold {
 
     pub fn with_entries(steps: Vec<crate::data::ChatStep>, entries: Vec<FoldEntry>, credits: Option<f64>) -> Fold {
         let (summary, failed) = activity_summary(&steps, credits);
-        Fold { steps, entries, summary, failed }
+        Fold { steps, entries, summary, failed, streaming: false }
+    }
+
+    pub fn streaming(self, streaming: bool) -> Fold {
+        Fold { streaming, ..self }
     }
 
     pub fn running(&self) -> bool {
@@ -378,7 +384,8 @@ fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
     let after_credits = !activity.after.0.is_empty();
     if !activity.before.1.is_empty() && !(holds && !answered) {
         let (steps, entries) = activity.before;
-        rows.fold(format!("{id}.f"), Fold::with_entries(steps, entries, if after_credits { None } else { credits }));
+        let streaming = live.is_some() && !after_credits && (!answered || steps.iter().any(|step| step.status == StepStatus::Running));
+        rows.fold(format!("{id}.f"), Fold::with_entries(steps, entries, if after_credits { None } else { credits }).streaming(streaming));
     }
     let viewed: Vec<String> = steps
         .iter()
@@ -398,7 +405,7 @@ fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
     }
     if after_credits && !holds {
         let (steps, entries) = activity.after;
-        rows.fold(format!("{id}.g"), Fold::with_entries(steps, entries, credits));
+        rows.fold(format!("{id}.g"), Fold::with_entries(steps, entries, credits).streaming(live.is_some()));
     }
     let thought = if live.is_none_or(|live| live.asking) { unspoken_thought(body, steps) } else { String::new() };
     if !thought.is_empty() {

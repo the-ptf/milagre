@@ -169,6 +169,15 @@ fn the_glass_reads_as_main_composites_it_over_the_page() {
 }
 
 #[test]
+fn a_chosen_segment_is_surface_in_light_and_lifted_field_in_dark() {
+    assert_eq!(Theme::light().segment_on(), Theme::light().surface);
+    let hex = Theme::dark().segment_on().hex();
+    let channel = |i: usize| u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).expect("hex");
+    let main = [0x39u8, 0x43, 0x54];
+    assert!((0..3).all(|i| channel(i).abs_diff(main[i]) <= 1), "{hex} is main's #394354");
+}
+
+#[test]
 fn the_dot_grid_is_line_strong_in_light_and_line_in_dark() {
     assert_eq!(Theme::light().dots, Theme::light().line_strong);
     assert_eq!(Theme::dark().dots, Theme::dark().line);

@@ -312,21 +312,16 @@ fn an_idle_running_turn_builds_nothing_while_its_clocks_tick() {
     let (header, call) = ("chat/fold/live.f/header", "chat/fold/live.g/step/live-3/duration");
     let (name, said) = spoken(&rt, header).expect("the fold header's name");
     let (time, _) = spoken(&rt, call).expect("the running call's time");
-    let width = |label: Option<String>| label.map(|label| label.chars().count());
-    let widths = |rt: &Runtime<State>| {
-        (width(rt.state.chat_column.ticks.label("chat/fold/live.f/duration")), width(rt.state.chat_column.ticks.label(call)))
-    };
-    let (rebuilds, before) = (rt.stats.rebuilds, widths(&rt));
+    let width = |rt: &Runtime<State>| rt.state.chat_column.ticks.label(call).map(|label| label.chars().count());
+    let (rebuilds, before) = (rt.stats.rebuilds, width(&rt));
     for _ in 0..6 {
         rt.frame(1.0);
     }
-    assert_eq!(widths(&rt), before, "the clocks kept their widths, which a build reserves");
+    assert_eq!(width(&rt), before, "the clock kept its width, which a build reserves");
     assert_eq!(rt.stats.rebuilds, rebuilds, "six seconds of a running turn built the view {} times", rt.stats.rebuilds - rebuilds);
     let ticks = &rt.state.chat_column.ticks;
-    let (after, now) = spoken(&rt, header).expect("a name");
-    assert_eq!(after, name, "the fold header's name holds still");
-    assert_ne!(now, said, "its description follows its clock");
-    assert_eq!(now, ticks.label("chat/fold/live.f/duration"), "it says the time its clock shows");
+    assert_eq!(spoken(&rt, header), Some((name, said)), "the answered group before the running call holds still");
+    assert_eq!(ticks.label("chat/fold/live.f/duration"), None, "only the live group's calls keep time");
     let (later, _) = spoken(&rt, call).expect("the running call's time");
     assert_ne!(later, time, "a reader hears the call's time move");
     assert_eq!(Some(later), ticks.label(call));
@@ -336,10 +331,15 @@ fn an_idle_running_turn_builds_nothing_while_its_clocks_tick() {
 fn a_clock_that_takes_another_shape_builds_the_transcript_for_its_wider_box() {
     let (mut rt, _) = runtime_with(|_| {});
     rt.frame(1.0);
-    let key = "chat/fold/live.f/duration";
+    let key = "chat/fold/live.g/step/live-3/duration";
     let shape = |label: &str| label.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>();
-    let label = |rt: &Runtime<State>| rt.state.chat_column.ticks.label(key).expect("the fold's clock");
-    let (start, width) = (label(&rt), rt.presented(key).expect("the fold's clock").0[2]);
+    let label = |rt: &Runtime<State>| rt.state.chat_column.ticks.label(key).expect("the call's clock");
+    let narrow = |label: &str| shape(label).chars().count();
+    while narrow(&label(&rt)) >= narrow("0m 00s") {
+        rt.frame(1.0);
+    }
+    rt.frame(0.016);
+    let (start, width) = (label(&rt), rt.presented(key).expect("the call's clock").0[2]);
     let builds = crate::ui::zone::builds("chat/scroll");
     while shape(&label(&rt)) == shape(&start) {
         assert_eq!(crate::ui::zone::builds("chat/scroll"), builds, "{} kept the shape of {start}", label(&rt));

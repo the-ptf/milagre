@@ -26,6 +26,7 @@ pub mod keybindings;
 pub mod models;
 pub mod nav;
 pub mod notifications;
+pub mod previews;
 pub mod projects;
 pub mod rows;
 pub mod scenes;
@@ -60,7 +61,7 @@ use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_13, weight};
 use crate::ui::overlay::{self, Layer, Surfaces};
-use crate::ui::scroll::scroll_area;
+use crate::ui::scroll::{scroll_area, scroll_area_watched};
 use nav::{NAV_WIDTH, Section};
 use search::{Entry, Hit};
 use store::SettingsStore;
@@ -94,6 +95,35 @@ pub const SEARCH: &str = "settings/search";
 /// How long a row a search hit jumped to stays lit (`useFoundRow`'s 2600 ms).
 pub const FOUND_FOR: f64 = 2.6;
 
+/// Main's classic scroll bar, `::-webkit-scrollbar { width: 10px }`, which takes its width from a scroller whose
+/// content overflows.
+pub const SCROLL_BAR: f32 = 10.0;
+
+/// What the sidebar's lists leave on their right: main's stable scroll-bar gutter and the sidebar's 1 px border,
+/// which takes layout there.
+const NAV_GUTTER: f32 = SCROLL_BAR + 1.0;
+
+/// How far the page column sits left of centre: half of what main's scroll bar takes from it while the page
+/// overflows, set from the scroller each frame so it never runs the view.
+#[derive(Clone, Debug)]
+pub struct Gutter(rune::Live<[f32; 2]>);
+
+impl Default for Gutter {
+    fn default() -> Self {
+        Gutter(rune::Live::new([0.0; 2]))
+    }
+}
+
+impl Gutter {
+    fn follow(&self, at: rune::ScrollPos) {
+        let spare = (at.viewport[0] - PAGE_WIDTH).clamp(0.0, SCROLL_BAR);
+        let shift = if at.max[1] > 0.0 { -spare / 2.0 } else { 0.0 };
+        if self.0.get() != [shift, 0.0] {
+            self.0.set([shift, 0.0]);
+        }
+    }
+}
+
 /// What each page read when it opened, and what it is editing.
 #[derive(Clone, Debug, Default)]
 pub struct Pages {
@@ -124,6 +154,7 @@ pub struct Settings {
     pub highlight: Option<String>,
     /// The jumped-to row is still lit, until [`FOUND_FOR`] has passed (`settings-found`).
     pub found: bool,
+    pub gutter: Gutter,
     /// The select open on the page.
     pub surfaces: Surfaces,
     pub keys: keybindings::Keys,
@@ -483,8 +514,10 @@ fn hits(look: Look, s: &State) -> El {
     }
     let computers = s.settings_computers();
     let active = s.settings_active(hits.len());
-    let list =
-        hits.iter().enumerate().fold(col().key("settings/hits").role("list").label("Settings search results").pb(8.0), |list, (i, hit)| {
+    let list = hits
+        .iter()
+        .enumerate()
+        .fold(col().key("settings/hits").role("list").label("Settings search results").pb(8.0).pr(NAV_GUTTER), |list, (i, hit)| {
             list.child(hit_row(look, i, active == Some(i), hit, &computers))
         });
     scroll_area(look, "settings/hits-scroll", list, 0.0).grow(1.0)
@@ -498,7 +531,7 @@ fn sidebar(look: Look, s: &State) -> El {
     } else {
         let update_ready = s.host.updates.state().ready();
         let list = nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready);
-        scroll_area(look, "settings/nav-scroll", list, 0.0).grow(1.0)
+        scroll_area(look, "settings/nav-scroll", list.pr(NAV_GUTTER), 0.0).grow(1.0)
     };
     col()
         .key("settings/sidebar")
@@ -551,8 +584,9 @@ fn content(s: &State, look: Look, layer: &mut Layer) -> El {
         .pb(40.0)
         .child(page_body(s, look, layer))
         .children(s.settings.error.as_ref().map(|error| text(error.clone()).error12(look).mt(16.0).role("alert").wrap()));
-    let centred = row().w_full().justify_center().child(page);
-    scroll_area(look, "settings/content", centred, 0.0).grow(1.0).min_w(0.0).h_full()
+    let gutter = s.settings.gutter.clone();
+    let centred = row().w_full().justify_center().child(page.live_offset(&gutter.0));
+    scroll_area_watched(look, "settings/content", centred, 0.0, move |at| gutter.follow(at)).grow(1.0).min_w(0.0).h_full()
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {

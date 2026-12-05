@@ -3,7 +3,7 @@
 
 use rune::{El, col, row, text};
 
-use super::rows::{Flag, flag, flags, group, note, page_title, select_w, setting, store_flag, toggle_pill};
+use super::rows::{Flag, flag, flags, group, note, page_title, select_w, setting, setting_spaced, store_flag, toggle_pill};
 use super::store::Schedule;
 use crate::app::State;
 use crate::icons::{self, IconSize};
@@ -172,7 +172,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         });
     });
     let schedule_row =
-        setting(look, s, "Notification schedule", Some("Quiet outside these hours. Unread Chats stay in your inbox."), mode_select);
+        setting_spaced(look, s, "Notification schedule", "Quiet outside these hours. Unread Chats stay in your inbox.", mode_select);
     let schedule_block = match &store.schedule {
         Some(schedule) => col().w_full().child(schedule_row).child(hours(look, s, schedule, layer)),
         None => schedule_row,

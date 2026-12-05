@@ -8,8 +8,8 @@ use rune::{El, Icon, Tx, col, el, row, text};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
-use crate::theme::metrics::{CONTROL_SM, CONTROL_XS, RADIUS_CONTROL, RADIUS_INLINE};
-use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
+use crate::theme::metrics::{CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
+use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, UI_TABULAR, weight};
 use crate::ui::button::{Bind, enable, press};
 use crate::ui::motion::Press;
 
@@ -79,7 +79,14 @@ pub enum SegmentSize {
     Large,
 }
 
-/// `SegmentedControl`: a `field` track holding a raised `surface` segment for the choice.
+/// A segment: its label and the count after it.
+#[derive(Clone, Copy, Debug)]
+pub struct Segment<'a> {
+    pub label: &'a str,
+    pub count: Option<usize>,
+}
+
+/// `Segmented` with plain labels, as wide as they are.
 pub fn segmented<S: 'static>(
     look: Look,
     key: &str,
@@ -89,26 +96,58 @@ pub fn segmented<S: 'static>(
     size: SegmentSize,
     on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
 ) -> El {
+    let options: Vec<Segment> = items.iter().map(|label| Segment { label, count: None }).collect();
+    segmented_with(look, key, label, &options, selected, size, false, on_select)
+}
+
+/// `Segmented`: a `field` track with 2 padding and 2 gaps; segments `rounded-chip`, medium, `ink-2` that turn ink
+/// under the pointer; the chosen one `ink` on [`crate::theme::Theme::segment_on`] with `shadow-btn`; counts in
+/// tabular `ink-3` (`ink-2` on the chosen one). `full` stretches the track and shares it out equally.
+#[allow(clippy::too_many_arguments)]
+pub fn segmented_with<S: 'static>(
+    look: Look,
+    key: &str,
+    label: &str,
+    options: &[Segment],
+    selected: usize,
+    size: SegmentSize,
+    full: bool,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
+) -> El {
     let t = look.t;
     let on_select: Select<S> = Rc::new(on_select);
     let (height, font, px) = match size {
         SegmentSize::Small => (CONTROL_XS, TEXT_12, 10.0),
         SegmentSize::Large => (CONTROL_SM, TEXT_13, 12.0),
     };
+    let font = look.ui(weight(font, MEDIUM));
     let mut track = row().key(key).role("radiogroup").label(label).focus_group().padding(2.0).gap(2.0).radius(RADIUS_CONTROL).fill(t.field);
-    for (i, item) in items.iter().enumerate() {
+    if full {
+        track = track.w_full();
+    }
+    for (i, option) in options.iter().enumerate() {
         let on = i == selected;
         let mut segment = row()
             .key(format!("{key}/{i}"))
             .role("radio")
-            .label(*item)
+            .label(option.label)
             .h(height)
             .px(px)
+            .gap(6.0)
             .center()
-            .radius(RADIUS_CONTROL - 2.0)
+            .radius(RADIUS_CHIP)
             .no_window_drag()
-            .child(text(*item).font(look.ui(weight(font, MEDIUM))).color(if on { t.ink } else { t.ink2 }).nowrap());
-        segment = if on { with_shadows(segment.fill(t.surface), shadow_btn(t)) } else { segment.hover(t.hover) };
+            .hover_group()
+            .child(text(option.label).font(font).color(if on { t.ink } else { t.ink2 }).group_color(t.ink).nowrap())
+            .children(
+                option.count.map(|n| text(n.to_string()).font(font.features(UI_TABULAR)).color(if on { t.ink2 } else { t.ink3 }).nowrap()),
+            );
+        if full {
+            segment = segment.w(0.0).grow(1.0);
+        }
+        if on {
+            segment = with_shadows(segment.fill(t.segment_on()), shadow_btn(t));
+        }
         track = track.child(chooser(segment, &on_select, i, on));
     }
     track
@@ -124,8 +163,14 @@ pub enum Check {
     Mixed,
 }
 
+impl From<bool> for Check {
+    fn from(on: bool) -> Check {
+        if on { Check::On } else { Check::Off }
+    }
+}
+
 /// The 16px box: an `ink-3` border on `surface`, filled ink with an `on-ink` tick when on.
-fn check_box(look: Look, state: Check, round: bool) -> El {
+pub fn check_box(look: Look, state: Check, round: bool) -> El {
     let t = look.t;
     let radius = if round { 8.0 } else { RADIUS_INLINE };
     let b = el().size(16.0, 16.0).radius(radius).center().a11y_hidden();

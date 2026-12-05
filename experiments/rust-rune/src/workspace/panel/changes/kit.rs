@@ -8,8 +8,7 @@ use rune_kit::{Placement, scrim_tx};
 use crate::icons::{self, IconSize};
 use crate::logic::diff::git::DiffStatus;
 use crate::theme::Look;
-use crate::theme::elevation::{shadow_btn, with_shadows};
-use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
+use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::field::entry;
@@ -78,52 +77,18 @@ pub fn status_box(look: Look, status: DiffStatus) -> El {
         .child(text(letter).font(TextStyle { weight: SEMIBOLD, ..mono(look, 10.0) }).color(ink))
 }
 
-/// A `Segmented` option: its label and the count after it.
-pub struct Segment<'a> {
-    pub label: &'a str,
-    pub count: Option<usize>,
-}
+pub use crate::ui::choice::Segment;
 
-/// `Segmented` (small, full width): a `field` track with 2 padding, 24-high segments in `rounded-chip`, the chosen
-/// one on `surface` with `shadow-btn`, counts in `ink-3` (`ink-2` on the chosen one).
+/// `Segmented` (small, full width) with counts.
 pub fn segmented<S: 'static>(
     look: Look,
     key: &str,
     label: &str,
     options: &[Segment],
     selected: usize,
-    on_select: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
 ) -> El {
-    let t = look.t;
-    let mut track =
-        row().key(key).role("radiogroup").label(label).focus_group().w_full().padding(2.0).gap(2.0).radius(RADIUS_CONTROL).fill(t.field);
-    for (i, option) in options.iter().enumerate() {
-        let on = i == selected;
-        let pick = on_select.clone();
-        let mut segment = row()
-            .key(format!("{key}/{i}"))
-            .role("radio")
-            .label(option.label)
-            .checked(on)
-            .focusable(true)
-            .focus_selected(on)
-            .w(0.0)
-            .grow(1.0)
-            .h(CONTROL_XS)
-            .px(10.0)
-            .gap(6.0)
-            .center()
-            .radius(RADIUS_CHIP)
-            .no_window_drag()
-            .on_press_tx(move |s: &mut S, tx: &mut Tx| pick(s, i, tx))
-            .child(text(option.label).font(ui(look, TEXT_12, MEDIUM)).color(if on { t.ink } else { t.ink2 }).nowrap())
-            .children(
-                option.count.map(|n| text(n.to_string()).font(ui(look, TEXT_12, MEDIUM)).color(if on { t.ink2 } else { t.ink3 }).nowrap()),
-            );
-        segment = if on { with_shadows(segment.fill(t.surface), shadow_btn(t)) } else { segment };
-        track = track.child(segment);
-    }
-    track
+    crate::ui::choice::segmented_with(look, key, label, options, selected, crate::ui::choice::SegmentSize::Small, true, on_select)
 }
 
 /// The notice line: `px-3 py-2`, 11 `ink-3`.
