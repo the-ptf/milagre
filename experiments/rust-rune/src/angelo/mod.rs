@@ -164,8 +164,11 @@ impl State {
         tx.focus(INPUT, false);
     }
 
-    /// The page in place of the Chat, read again.
+    /// The page in place of the Chat, read again; from a Link, once the Link has closed on a Project.
     pub fn show_angelo(&mut self) {
+        if self.link.open.is_some() && !self.leave_link_for_angelo() {
+            return;
+        }
         if self.canvas.open {
             self.close_canvas();
         }
