@@ -28,6 +28,8 @@ mod pane_tests;
 #[cfg(test)]
 mod queue_tests;
 #[cfg(test)]
+mod row_tests;
+#[cfg(test)]
 mod side_tests;
 #[cfg(test)]
 mod tests;
@@ -96,6 +98,8 @@ pub struct Angelo {
     pub menu: Option<rune::PointerPress>,
     /// The row's name field while renaming.
     pub rename: Option<TextEdit>,
+    /// Where a closed field's last edits land.
+    pub scratch: TextEdit,
     pub quick: Option<quick::Quick>,
     pub flight: Option<flight::Flight>,
     /// Where Review for me's PR rows and the PR panel's review line sit, by [`flight`] source key.

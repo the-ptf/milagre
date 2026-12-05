@@ -140,7 +140,13 @@ pub fn overlay(s: &State, look: Look, layer: &mut crate::ui::overlay::Layer) {
         .grow(1.0)
         .min_w(0.0)
         .min_h(20.0)
-        .on_edit(|s: &mut State| &mut s.angelo.quick.get_or_insert_with(Quick::default).edit)
+        .on_edit(|s: &mut State| {
+            let angelo = &mut *s.angelo;
+            match &mut angelo.quick {
+                Some(quick) => &mut quick.edit,
+                None => &mut angelo.scratch,
+            }
+        })
         .on_key_preview(|s: &mut State, ev, _: &mut Tx| {
             if ev.key == rune::Key::Enter && !(ev.mods.shift || ev.mods.alt || ev.mods.cmd || ev.mods.ctrl) {
                 s.angelo_quick_send();

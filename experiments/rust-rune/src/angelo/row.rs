@@ -233,7 +233,13 @@ fn rename_field(s: &State, look: Look) -> El {
                     .width(None)
                     .height(20.0)
                     .text_style(look.sidebar(weight(TEXT_13, SEMIBOLD)))
-                    .on_edit(|s: &mut State| s.angelo.rename.get_or_insert_with(TextEdit::default))
+                    .on_edit(|s: &mut State| {
+                        let angelo = &mut *s.angelo;
+                        match &mut angelo.rename {
+                            Some(edit) => edit,
+                            None => &mut angelo.scratch,
+                        }
+                    })
                     .on_submit(|s: &mut State, _| s.angelo_rename_commit())
                     .on_key(|s: &mut State, key: &rune::KeyEvent, _| {
                         if key.key == rune::Key::Escape {
