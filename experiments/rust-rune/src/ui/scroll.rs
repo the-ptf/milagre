@@ -1,18 +1,25 @@
 //! `ScrollArea`: a vertical scroller with rune-kit's overlay scroll bar (transparent at rest, shown while hovered
 //! or scrolling, as on macOS) and an optional fade where content runs under an edge.
 
-use rune::{El, ScrollSpec, col};
+use rune::{El, ScrollPos, ScrollSpec, col};
 
 use crate::theme::{Look, kit};
 
 /// `content` scrolling inside a column keyed `key`; size the returned element as the scroller should be.
 /// `fade` is the width of the edge fade, 0 for none.
 pub fn scroll_area(look: Look, key: &str, content: El, fade: f32) -> El {
-    let mut viewport = col().scroll(ScrollSpec::default()).w_full().grow(1.0).min_h(0.0).child(content);
-    if fade > 0.0 {
-        viewport = viewport.scroll_edge_fade(fade);
-    }
+    rune_kit::scroll_bar(&kit(look), &format!("{key}-area"), key, viewport(content, fade)).min_h(0.0)
+}
+
+/// [`scroll_area`] calling `on_offset` wherever it's scrolled to, and whenever it or its content resizes.
+pub fn scroll_area_watched(look: Look, key: &str, content: El, fade: f32, on_offset: impl Fn(ScrollPos) + 'static) -> El {
+    let viewport = viewport(content, fade).on_scroll_offset(on_offset);
     rune_kit::scroll_bar(&kit(look), &format!("{key}-area"), key, viewport).min_h(0.0)
+}
+
+fn viewport(content: El, fade: f32) -> El {
+    let viewport = col().scroll(ScrollSpec::default()).w_full().grow(1.0).min_h(0.0).child(content);
+    if fade > 0.0 { viewport.scroll_edge_fade(fade) } else { viewport }
 }
 
 #[cfg(test)]

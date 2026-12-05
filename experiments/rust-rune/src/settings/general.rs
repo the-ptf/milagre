@@ -4,6 +4,7 @@
 use rune::{El, col};
 
 use super::editors::pick;
+use super::previews::Preview;
 use super::rows::{Card, cards, choice_group, flag, group, page_title, select, select_w, setting, store_flag, value};
 use super::snooze::{DURATIONS, duration_label};
 use crate::app::State;
@@ -16,14 +17,20 @@ pub const DONE_RETENTION: [(u32, &str); 6] =
     [(1, "1 hour"), (8, "8 hours"), (24, "24 hours"), (72, "3 days"), (168, "1 week"), (0, "Never")];
 
 pub const CHAT_LISTS: [Card<'static>; 4] = [
-    Card { id: "list", label: "One list", description: "Newest first, Project on each row." },
+    Card { id: "list", label: "One list", description: "Newest first, Project on each row.", preview: Preview::OneList },
     Card {
         id: "title-first",
         label: "Title first",
         description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
+        preview: Preview::TitleFirst,
     },
-    Card { id: "grouped", label: "By Project", description: "A group per Project that folds." },
-    Card { id: "tree", label: "Tree", description: "Each Project with its Worktrees, each Link with its Projects." },
+    Card { id: "grouped", label: "By Project", description: "A group per Project that folds.", preview: Preview::Grouped },
+    Card {
+        id: "tree",
+        label: "Tree",
+        description: "Each Project with its Worktrees, each Link with its Projects.",
+        preview: Preview::Tree,
+    },
 ];
 
 pub const KEEP_AWAKE: &str = "Keep the Mac awake";

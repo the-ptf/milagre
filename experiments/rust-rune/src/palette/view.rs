@@ -21,6 +21,12 @@ use crate::ui::scroll::scroll_area;
 
 const MAX_WIDTH: f32 = 640.0;
 const MAX_HEIGHT: f32 = 560.0;
+/// The input and filter bars: `py-3` round a 20 px line, or `py-2` round a 28 px chip, and a 1 px rule.
+const BAR: f32 = 45.0;
+/// The key hints: `py-2` round a 16 px line and a 1 px rule.
+const BAR_FOOT: f32 = 33.0;
+/// A bar's 1 px rule, which takes room in main (`box-sizing: border-box`) and only paints in Rune.
+const RULE: f32 = 1.0;
 
 /// A row's element key.
 pub fn row_key(id: &str) -> String {
@@ -193,7 +199,8 @@ fn header(s: &State, look: Look) -> El {
     row()
         .w_full()
         .px(16.0)
-        .py(12.0)
+        .pt(12.0)
+        .pb(12.0 + RULE)
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
@@ -218,7 +225,8 @@ fn filter_bar(s: &State, look: Look) -> El {
     row()
         .w_full()
         .px(16.0)
-        .py(8.0)
+        .pt(8.0)
+        .pb(8.0 + RULE)
         .gap(12.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
@@ -250,7 +258,8 @@ fn footer(look: Look) -> El {
     row()
         .w_full()
         .px(16.0)
-        .py(8.0)
+        .pt(8.0 + RULE)
+        .pb(8.0)
         .gap(16.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .opacity(0.0)
@@ -317,7 +326,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
     let [w, h] = s.window();
     let width = MAX_WIDTH.min(w - 32.0);
     let messages = s.palette.mode == Mode::Messages;
-    let room = MAX_HEIGHT.min(h * 0.8) - 49.0 - 33.0 - if messages { 45.0 } else { 0.0 };
+    let room = MAX_HEIGHT.min(h * 0.8) - BAR - BAR_FOOT - if messages { BAR } else { 0.0 };
     let surface = col()
         .key("palette")
         .role("dialog")

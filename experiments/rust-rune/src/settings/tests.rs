@@ -445,3 +445,44 @@ fn the_dialog_keeps_clear_of_the_window_strip() {
     assert_eq!([dialog[1], dialog[1] + dialog[3]], [strip, h - strip], "44 above and below, as main's SettingsModal");
     assert_eq!([dialog[0], dialog[2]], [(w - super::DIALOG_WIDTH) / 2.0, super::DIALOG_WIDTH]);
 }
+
+#[test]
+fn nav_rows_leave_main_s_scroll_bar_gutter() {
+    let rt = runtime(|_| {});
+    let nav = rt.presented("settings/sidebar").expect("the sidebar").0;
+    let general = rt.presented(&Section::General.nav_key()).expect("General's row").0;
+    assert_eq!([general[0] - nav[0], general[2]], [8.0, 221.0], "mx-2 in a 248 column, less its border and 10 px gutter");
+}
+
+#[test]
+fn the_page_column_moves_half_a_scroll_bar_left_while_it_overflows() {
+    let gutter = super::Gutter::default();
+    let mut at = rune::ScrollPos::default();
+    at.viewport = [900.0, 600.0];
+    gutter.follow(at);
+    assert_eq!(gutter.0.get(), [0.0, 0.0], "a page that fits stays centred");
+    at.max = [0.0, 120.0];
+    gutter.follow(at);
+    assert_eq!(gutter.0.get(), [-5.0, 0.0]);
+    at.viewport = [684.0, 600.0];
+    gutter.follow(at);
+    assert_eq!(gutter.0.get(), [-2.0, 0.0], "only the room the column has spare");
+}
+
+#[test]
+fn choice_cards_share_a_row_height_with_main_s_gap() {
+    let rt = runtime(|_| {});
+    let one = rt.presented(&row_key("One list")).expect("One list").0;
+    let title = rt.presented(&row_key("Title first")).expect("Title first").0;
+    assert_eq!(title[0] - (one[0] + one[2]), 12.0, "gap-3 between the columns");
+    assert_eq!([one[2], one[3]], [title[2], title[3]], "a row of cards takes its tallest card's height");
+}
+
+#[test]
+fn the_notification_schedule_row_keeps_main_s_roomier_padding() {
+    let rt = runtime(|s| s.settings.go(Section::Notifications, super::Target::None));
+    let schedule = rt.presented(&row_key("Notification schedule")).expect("the schedule row").0;
+    let chime = rt.presented(&row_key("Notification chime")).expect("the chime row").0;
+    assert_eq!(schedule[3], 62.0, "py-3 round a title, mt-1 and a description");
+    assert_eq!(chime[3], 52.0);
+}

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuItem};
 
+use super::previews::{self, Preview};
 use super::search::fold;
 use super::store::SettingsStore;
 use crate::app::State;
@@ -14,12 +15,16 @@ use crate::icons::{self, IconSize};
 use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, ROW_TWO_LINE};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
 use crate::ui::button::{Button, DISABLED_OPACITY, Size, Variant};
+use crate::ui::choice::{self, Check};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
 use crate::ui::overlay::menu::menu;
+
+/// A card's 1 px border, which takes room inside it in main (`box-sizing: border-box`) and only paints in Rune.
+const BORDER: f32 = 1.0;
 
 /// The row or group a title names, for search to scroll to.
 pub fn row_key(title: &str) -> String {
@@ -75,7 +80,7 @@ pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>
 /// `divide-y divide-line rounded-card border border-line bg-surface`: `rows` in one card.
 pub fn list(look: Look, rows: Vec<El>) -> El {
     let t = look.t;
-    let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
+    let mut card = col().w_full().padding(BORDER).radius(RADIUS_CARD).border(BORDER, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
             card = card.child(el().h(1.0).w_full().fill(t.line));
@@ -105,6 +110,19 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
     light(s, title, setting_with(look, title, head, description, control))
 }
 
+/// [`setting`] spaced as a row that opens a block under it (`NotificationScheduleSetting`): `px-4 py-3`, the
+/// description `mt-1` under the title and `gap-3` to the control.
+pub fn setting_spaced(look: Look, s: &State, title: &str, description: &str, control: El) -> El {
+    let words = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(4.0)
+        .child(text(title).medium13(look).w_full().wrap())
+        .child(text(description).hint12(look).w_full().wrap());
+    let r = row().key(row_key(title)).role("group").label(title).description(description).w_full().px(16.0).py(12.0).gap(12.0).center_y();
+    light(s, title, r.child(words).child(control))
+}
+
 fn setting_with(look: Look, title: &str, head: El, description: Option<&str>, control: El) -> El {
     let words = col().grow(1.0).min_w(0.0).gap(2.0).child(head).children(description.map(|d| text(d).hint12(look).w_full().wrap()));
     row()
@@ -123,9 +141,7 @@ fn setting_with(look: Look, title: &str, head: El, description: Option<&str>, co
 
 /// The 16px box of a checkbox, ticked when `on`.
 pub fn check_box(look: Look, on: bool) -> El {
-    let t = look.t;
-    let b = el().size(16.0, 16.0).radius(RADIUS_INLINE).center().a11y_hidden();
-    if on { b.fill(t.ink).child(icons::glyph(&icons::TICK_02, IconSize::S14, t.on_ink)) } else { b.fill(t.surface).border(1.0, t.ink3) }
+    choice::check_box(look, Check::from(on), false)
 }
 
 /// [`check_box`] as a disabled `Checkbox` draws it, faded to [`DISABLED_OPACITY`].
@@ -191,6 +207,7 @@ pub struct Card<'a> {
     pub id: &'a str,
     pub label: &'a str,
     pub description: &'a str,
+    pub preview: Preview,
 }
 
 type Pick = Rc<dyn Fn(&mut State, &str)>;
@@ -208,9 +225,9 @@ pub fn cards(
 ) -> El {
     let t = look.t;
     let pick: Pick = Rc::new(pick);
-    let mut grid = col().key(key).role("radiogroup").label(label).focus_group().gap(10.0).w_full();
+    let mut grid = col().key(key).role("radiogroup").label(label).focus_group().gap(12.0).w_full();
     for pair in choices.chunks(2) {
-        let mut line = row().gap(10.0).w_full();
+        let mut line = row().gap(12.0).w_full().items_stretch();
         for card in pair {
             let on = card.id == selected;
             let id = card.id.to_string();
@@ -225,24 +242,26 @@ pub fn cards(
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .padding(12.0)
-                .gap(4.0)
+                .px(16.0 + BORDER)
+                .py(12.0 + BORDER)
+                .gap(8.0)
                 .radius(RADIUS_CARD)
-                .border(if on { 2.0 } else { 1.0 }, if on { t.ink } else { t.line })
+                .border(BORDER, if on { t.ink } else { t.line })
                 .fill(t.surface)
                 .no_window_drag()
+                .child(previews::frame(look, card.preview))
                 .child(
                     row()
                         .gap(8.0)
                         .center_y()
-                        .child(text(card.label).strong13(look).grow(1.0).truncate())
-                        .children(on.then(|| icons::glyph(&icons::TICK_02, IconSize::S14, t.ink))),
+                        .child(choice::check_box(look, Check::from(on), true))
+                        .child(text(card.label).strong13(look).min_w(0.0).truncate()),
                 )
                 .child(text(card.description).meta12(look).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, &id));
             if lit(s, card.label) {
                 c = light(s, card.label, c);
-            } else if !on {
+            } else {
                 c = c.hover(t.hover);
             }
             line = line.child(c);

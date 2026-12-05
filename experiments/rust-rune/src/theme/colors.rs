@@ -249,6 +249,10 @@ pub fn color(hex: &str) -> Color {
     rune::color::hex(hex).unwrap_or_else(|| panic!("{hex} is not #rgb, #rrggbb or #rrggbbaa"))
 }
 
+/// The sample Projects' avatars in Settings' choice-card previews (`ChatDisplayChoices.tsx` `AVATARS`), the same in
+/// every theme.
+pub const SAMPLE_AVATARS: [&str; 3] = ["#565f89", "#9e7b5a", "#bb9af7"];
+
 static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| Theme::from_table(Scheme::Dark, &DARK));
 static LIGHT_THEME: LazyLock<Theme> = LazyLock::new(|| Theme::from_table(Scheme::Light, &LIGHT));
 
@@ -270,6 +274,17 @@ impl Theme {
 
     pub fn is_dark(&self) -> bool {
         self.scheme == Scheme::Dark
+    }
+
+    /// A segmented control's chosen segment: `surface`, or in dark `field` 86% mixed with `ink` in OKLab, so it
+    /// lifts off the track (`Segmented.tsx`).
+    pub fn segment_on(&self) -> Color {
+        if !self.is_dark() {
+            return self.surface;
+        }
+        let (a, b) = (self.field.to_oklab(), self.ink.to_oklab());
+        let lerp = |i: usize| a[i] + (b[i] - a[i]) * 0.14;
+        Color::from_oklab([lerp(0), lerp(1), lerp(2), lerp(3)])
     }
 
     pub fn from_table(scheme: Scheme, h: &HexTable) -> Theme {
