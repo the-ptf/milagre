@@ -438,6 +438,26 @@ impl ProjectStore {
     }
 }
 
+impl ProjectStore {
+    /// pastStoredIds: `next_id` raised past every message and Chat id chats.db holds, kept or dropped, so a restored or
+    /// older coordination.json can't hand out an id an old row holds.
+    fn past_stored_ids(&self, state: &mut Value) -> Result<()> {
+        let Some(top) = self.chats.stored_top()? else {
+            return Ok(());
+        };
+        if top == 0.0 || top.is_nan() {
+            return Ok(());
+        }
+        if let Value::Object(fields) = state {
+            let next = jsjson::to_number(fields.get("next_id"));
+            if next.is_nan() || next <= top {
+                fields.insert("next_id".into(), jsjson::number(top + 1.0));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ProjectRepository for ProjectStore {
     fn read_raw(&self) -> Result<Value> {
         let file = state_file(&self.root);
@@ -458,6 +478,7 @@ impl ProjectRepository for ProjectStore {
     fn read_project_state_uncompacted(&self) -> Result<ProjectStateRead> {
         let mut state = self.read_raw()?;
         Self::without_suggestions(&mut state);
+        self.past_stored_ids(&mut state)?;
         let storage = if is_marker(state.get("messages")) {
             let rows = self
                 .chats

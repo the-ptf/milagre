@@ -175,6 +175,17 @@ pub(crate) const SCHEMA: &str = "
   CREATE INDEX IF NOT EXISTS messages_position ON messages (position);
 ";
 
+/// chat-db.cjs MAX_ID: ids above it don't count toward [`ChatDb::stored_top`].
+const MAX_ID: &str = "9007199254740991";
+
+fn has_table(connection: &Connection, name: &str) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
+        [name],
+        |row| row.get(0),
+    )?)
+}
+
 enum Opened {
     Missing,
     Empty,
@@ -429,6 +440,36 @@ impl ChatDb {
 }
 
 const CHATS: &str = "session_id IN (SELECT value FROM json_each(?))";
+
+impl ChatDb {
+    /// storedTop: the highest message or Chat id chats.db holds, kept or dropped (`Math.floor`ed), or None without a
+    /// chats.db. A read-only copy without the dropped tables counts them as empty, as Node's CREATE would leave them.
+    pub fn stored_top(&self) -> Result<Option<f64>> {
+        self.with(
+            || None,
+            || Some(0.0),
+            |connection| {
+                let mut parts = vec![
+                    format!("COALESCE((SELECT MAX(id) FROM messages WHERE id <= {MAX_ID}), 0)"),
+                    "COALESCE((SELECT MAX(session_id) FROM messages), 0)".to_string(),
+                ];
+                if has_table(connection, "dropped_messages")? {
+                    parts.push(format!(
+                        "COALESCE((SELECT MAX(id) FROM dropped_messages WHERE id <= {MAX_ID}), 0)"
+                    ));
+                    parts
+                        .push("COALESCE((SELECT MAX(session_id) FROM dropped_messages), 0)".into());
+                }
+                let top = connection.query_row(
+                    &format!("SELECT MAX({}) AS top", parts.join(", ")),
+                    [],
+                    |row| Ok(sql_value(row.get_ref(0)?)),
+                )?;
+                Ok(Some(jsjson::to_number(Some(&top)).floor()))
+            },
+        )
+    }
+}
 
 impl MessageRepository for ChatDb {
     fn read_rows(&self) -> Result<Option<Vec<Row>>> {

@@ -330,6 +330,8 @@ async function expectedFor(source) {
           return [id, rest];
         }),
       );
+    const top = await chatDb.storedTop(uncompactedCopy);
+    if (top && !(Number(parsedRaw.next_id) > top)) parsedRaw.next_id = top + 1;
     if (chatDb.isMarker(parsedRaw.messages)) {
       const rows = await chatDb.readRows(uncompactedCopy);
       if (!rows) throw new Error(`This Project's messages are kept in ${path.join(uncompactedCopy, ".milagre", "chats.db")}, which is missing.`);
