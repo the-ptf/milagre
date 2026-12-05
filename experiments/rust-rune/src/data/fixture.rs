@@ -425,7 +425,11 @@ impl FixtureData {
             let id = ids[ix];
             let parent = spec.parent.map(|parent| ids[parent]);
             let scope = &mut scopes[spec.scope];
-            let worktree = worktree_for(&scope.project, id, &spec.title);
+            let mut root = ix;
+            while let Some(parent) = specs[root].parent {
+                root = parent;
+            }
+            let worktree = worktree_for(&scope.project, ids[root], &specs[root].title);
             let mut chat = chat_for(spec, id, parent, &worktree);
             let shown = spec.title == SHOWN;
             if shown {

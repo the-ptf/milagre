@@ -18,8 +18,11 @@ pub mod sync;
 pub mod view;
 pub mod workspace;
 
+pub mod scenes;
 #[cfg(test)]
 mod set_tests;
+#[cfg(test)]
+mod tests;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
