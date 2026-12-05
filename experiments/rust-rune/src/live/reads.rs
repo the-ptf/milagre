@@ -43,6 +43,11 @@ pub fn files(answer: &Value) -> Vec<Arc<str>> {
     answer.as_array().map(|files| files.iter().filter_map(|file| file.as_str().map(Arc::from)).collect()).unwrap_or_default()
 }
 
+/// The store's key for `skills:list` on `scope`, which [`super::topics::Follow::Cached`] lands under.
+pub fn skills_key(scope: &str) -> String {
+    format!("skills:list|{scope}")
+}
+
 pub fn skills(answer: &Value) -> Vec<Skill> {
     let list = answer.as_array().map(Vec::as_slice).unwrap_or_default();
     list.iter()

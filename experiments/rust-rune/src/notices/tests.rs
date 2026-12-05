@@ -172,6 +172,35 @@ fn a_cli_installing_shows_its_download_and_a_refusal_says_why() {
     assert_eq!(state.notices.providers[0].error.as_deref(), Some("The host didn't answer."));
 }
 
+fn claude_models(state: &State) -> Vec<&'static str> {
+    state.composer.models.iter().filter(|model| model.provider == "claude").map(|model| model.name).collect()
+}
+
+fn staging_opus_6(fixture: &crate::data::FixtureSource) {
+    let opus = crate::data::ReportedModel { id: "claude-opus-6".into(), name: "Opus 6".into(), recommended: true, ..Default::default() };
+    fixture.stage_models(vec![("claude".into(), vec![opus])]);
+}
+
+#[test]
+fn an_installed_cli_has_the_model_picker_read_its_models_again() {
+    let (fixture, mut state) = offering_cli_updates();
+    assert!(!claude_models(&state).contains(&"Opus 6"));
+    staging_opus_6(&fixture);
+    state.provider_update_install("claude");
+    assert_eq!(state.notices.providers[0].status, Status::Done);
+    assert_eq!(claude_models(&state), ["Opus 6"]);
+}
+
+#[test]
+fn a_failed_cli_update_reads_no_models_again() {
+    let (fixture, mut state) = offering_cli_updates();
+    staging_opus_6(&fixture);
+    fixture.settings_host().call(crate::data::LOCAL, "fixture:fail", serde_json::json!(["agent:update-cli"])).unwrap();
+    state.provider_update_install("claude");
+    assert_eq!(state.notices.providers[0].status, Status::Failed);
+    assert!(!claude_models(&state).contains(&"Opus 6"));
+}
+
 #[test]
 fn a_dismissed_release_stays_hidden_when_the_list_is_read_again() {
     let (_, mut state) = offering_cli_updates();

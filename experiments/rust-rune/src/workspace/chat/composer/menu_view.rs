@@ -2,7 +2,7 @@
 //! `styles.css`): a tray that rises from behind the composer, 20 in from its sides, its top corners at the window
 //! radius and its foot tucked 14 under the card, which turns solid while it shows. In an open Chat it docks over the
 //! card; in the new-Chat tray it sits in the flow above the tray and pushes it down. One line per row (name, muted
-//! description, source) and one highlight on the selected row.
+//! description, source) and one highlight that slides to the selected row (`data-prompt-menu-highlight`).
 
 use rune::{Anim, Color, El, Icon, Transition, Tx, col, el, row, text};
 
@@ -16,10 +16,12 @@ use crate::theme::colors::color;
 use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
-use crate::ui::motion::{EASE_ENTER, SLOW, curve};
+use crate::ui::motion::{BASE, EASE_ENTER, SLOW, curve};
 
 /// The list's key, which the selection scrolls inside.
 pub const LIST: &str = "composer/menu/list";
+/// The highlight behind the selected row.
+pub const HIGHLIGHT: &str = "composer/menu/highlight";
 /// `inset-inline: 20px` and `margin-inline: 20px` on the tray slot.
 const TRAY_INSET: f32 = 20.0;
 /// The panel's `px-1.5 pt-1.5` and its `pb-5`, of which the card covers the window radius.
@@ -77,7 +79,7 @@ fn row_view(look: Look, i: usize, menu_row: &MenuRow, current: bool, mentions: b
         Pick::File(path) => path.clone(),
         _ => menu_row.desc.clone(),
     };
-    let row = row()
+    row()
         .key(format!("composer/menu/row/{i}"))
         .role("option")
         .label(format!("{} {}", menu_row.name, menu_row.desc))
@@ -110,8 +112,26 @@ fn row_view(look: Look, i: usize, menu_row: &MenuRow, current: bool, mentions: b
                 .grow(1.0)
                 .shrink(),
         )
-        .children(menu_row.source.clone().map(|source| text(source).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap()));
-    if current { row.fill(t.hover2) } else { row }
+        .children(menu_row.source.clone().map(|source| text(source).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap()))
+}
+
+/// The selected row's highlight: `top` and `height` move on `180ms var(--ease-enter)`, as main's span does.
+fn highlight(look: Look, selected: usize) -> El {
+    el().key(HIGHLIGHT)
+        .pin(Some(0.0), Some(selected as f32 * CONTROL_MD), Some(0.0), None)
+        .h(CONTROL_MD)
+        .radius(RADIUS_CONTROL)
+        .fill(look.t.hover2)
+        .frame_motion(curve(BASE, EASE_ENTER, look.ap.motion))
+}
+
+/// What the list says with no rows: skills still loading for `/`, else that nothing matches.
+fn empty_copy(c: &super::Composer, token: &super::PromptToken) -> String {
+    if token.kind == MenuKind::Slash && c.skills_loading {
+        "Loading skills…".to_owned()
+    } else {
+        format!("No matches for \"{}\"", token.query)
+    }
 }
 
 /// The panel for the token the caret is in, `None` while no menu is open. Names truncate once layout has measured
@@ -138,12 +158,15 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
         .max_h(cap.min(s.window()[1] * share))
         .scroll(rune::ScrollSpec::default())
         .scroll_edge_fade(SCROLL_FADE);
-    for (i, menu_row) in rows.iter().enumerate() {
-        list = list.child(row_view(look, i, menu_row, i == selected, mentions, name_max));
-    }
     if rows.is_empty() {
-        let empty = text(format!("No matches for \"{}\"", token.query)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3);
-        list = list.child(row().h(CONTROL_MD).px(ROW_PAD).items_center().child(empty));
+        let empty = text(empty_copy(c, &token)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3);
+        list = list.child(row().key("composer/menu/empty").h(CONTROL_MD).px(ROW_PAD).items_center().child(empty));
+    } else {
+        let mut items = col().key("composer/menu/rows").w_full().child(highlight(look, selected));
+        for (i, menu_row) in rows.iter().enumerate() {
+            items = items.child(row_view(look, i, menu_row, i == selected, mentions, name_max));
+        }
+        list = list.child(items);
     }
     let panel = col()
         .key("composer/menu")

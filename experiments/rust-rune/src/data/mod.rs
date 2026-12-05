@@ -33,6 +33,7 @@
 //! `workspace/` or `ui/`.
 
 mod actions;
+mod btw;
 mod canvas;
 pub mod canvas_fixture;
 mod chat;
@@ -61,6 +62,7 @@ mod write;
 mod tests;
 
 pub use actions::*;
+pub use btw::*;
 pub use canvas::*;
 pub use chat::*;
 pub use color::{Rgba, hex};
@@ -73,6 +75,6 @@ pub use provider::Provider;
 pub use runs::*;
 pub use send::*;
 pub use settings::{MemorySettings, SettingsMap};
-pub use source::{DataFuture, DataSource, HOST_SETTINGS, Polled, block_on, now, poll_once, ready, repo_step, then};
+pub use source::{DataFuture, DataSource, HOST_SETTINGS, MODELS, Picture, Polled, block_on, now, poll_once, ready, repo_step, then};
 pub use usage::*;
 pub use write::*;

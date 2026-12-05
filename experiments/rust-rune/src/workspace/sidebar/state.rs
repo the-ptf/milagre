@@ -241,6 +241,11 @@ impl State {
         }
     }
 
+    /// Reads the sidebar's data again, landing from `poll`: the Projects or computers it lists changed.
+    pub fn sidebar_read_again(&mut self) {
+        self.sidebar.loading = Some(SidebarData::load(self.source.clone()));
+    }
+
     /// `AppSpec::poll`: the clock for the undo book, writes and a load still on their way, and the toast's timer.
     pub fn sidebar_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         if ages_shown(self) && !self.timers.pending(NOW_TICK) {

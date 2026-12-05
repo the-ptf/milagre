@@ -10,7 +10,7 @@ use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
 use super::sent::Unsent;
 use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
 use crate::app::State;
-use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage, then};
+use crate::data::{Delivery, NewChatRequest, OutgoingMessage, Provider, QueuedMessage, ScopeKey, then};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
 use crate::logic::prompts::parts::ComposerQuote;
@@ -43,7 +43,11 @@ impl State {
         let follow_ups = self.composer.follow_ups;
         let focused = self.composer.edit.focused;
         let key = self.model.chat.key.clone();
+        let side = std::mem::take(&mut self.composer.btw);
         *self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
+        if side.chat.as_deref() == Some(key.as_str()) {
+            self.composer.btw = side;
+        }
         self.composer.follow_ups = follow_ups;
         self.composer.pr_dismissed = dismissed;
         self.composer.edit.focused = focused;
@@ -85,6 +89,9 @@ impl State {
     pub fn composer_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = key.mods;
         let plain = !mods.shift && !mods.alt && !mods.cmd && !mods.ctrl;
+        if self.composer_btw_escape(key, tx) {
+            return true;
+        }
         if let Some((token, rows)) = self.composer.open_menu() {
             match &key.key {
                 Key::Up | Key::Down if plain && !rows.is_empty() => {
@@ -269,21 +276,9 @@ impl State {
 
     pub(crate) fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
         let c = &self.composer;
-        let mut images = Vec::new();
-        let mut files = Vec::new();
-        for attachment in &c.attachments {
-            if attachment.is_image() {
-                images.push(OutgoingImage {
-                    index: images.len() as u64 + 1,
-                    name: attachment.name.clone(),
-                    path: attachment.path.clone(),
-                    bytes: attachment.bytes,
-                    data: attachment.data.clone(),
-                });
-            } else if let Some(path) = &attachment.path {
-                files.push(path.clone());
-            }
-        }
+        let images = super::attachments::outgoing_images(&c.attachments);
+        let files =
+            c.attachments.iter().filter(|attachment| !attachment.is_image()).filter_map(|attachment| attachment.path.clone()).collect();
         let quotes: Vec<&str> = c.quotes.iter().map(|quote| quote.text.as_str()).collect();
         OutgoingMessage {
             body: quoted_message(&quotes, &c.prompt()).into(),
@@ -315,13 +310,15 @@ impl State {
             was_running: c.running,
             ..Unsent::default()
         };
-        let answer = if let Some(tray) = self.composer.new_chat.take() {
+        let answer = if let Some(mut tray) = self.composer.new_chat.take() {
             let Some(project) = tray.chosen() else {
                 self.composer.new_chat = Some(tray);
                 return;
             };
-            let request =
-                NewChatRequest { computer: project.computer.clone(), project: project.path.clone(), isolation: tray.isolation, message };
+            let (computer, project) = (project.computer.clone(), project.path.clone());
+            let github_issue = tray.issue.take();
+            let isolation = if github_issue.is_some() { crate::data::Isolation::Worktree } else { tray.isolation };
+            let request = NewChatRequest { computer, project, isolation, message, github_issue };
             unsent.tray = Some(tray);
             self.source.start_chat(request)
         } else if let Some(chat) = self.composer.chat.clone() {
@@ -444,6 +441,17 @@ impl State {
         *self.composer = composer;
         self.surfaces.close();
         self.dock.close(crate::workspace::dock::PanelKind::Changes);
+    }
+
+    /// The open Chat's, or the tray's Project's, computer's model lists read again (a CLI update installed).
+    pub fn composer_models_again(&mut self) {
+        let chat = self.composer.chat.as_ref().map(|chat| chat.scope.clone());
+        let tray = self.composer.new_chat.as_ref().and_then(|tray| tray.projects.get(tray.project));
+        let Some(scope) = chat.or_else(|| tray.map(|project| ScopeKey::project(&project.computer, &project.path))) else { return };
+        let models = super::models_of(self.source.as_ref(), &scope);
+        if models != self.composer.models {
+            self.composer.models = models;
+        }
     }
 
     /// Closes the tray, back to the open Chat.

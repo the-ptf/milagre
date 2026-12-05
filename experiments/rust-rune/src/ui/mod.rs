@@ -20,6 +20,7 @@ pub mod motion;
 pub mod overlay;
 pub mod scroll;
 pub mod slider;
+pub mod splash;
 pub mod timers;
 pub mod zone;
 pub mod zoom;

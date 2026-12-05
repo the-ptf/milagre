@@ -5,11 +5,15 @@
 //! - `row.rs`: one PR's row and its checks hover card.
 //! - `menus.rs`: Sort, Filters and the Computer choice.
 //! - `pane.rs`: the PR panel beside the list, on the Changes panel's PR pane.
+//! - `findings.rs`: the review agent's findings, counted on the rows and listed in the panel.
 //!
 //! Each computer that is on and not away answers `pull-requests:list [{ state, force? }]` (`lib/pull-requests.ts`);
-//! the lists are read when the page opens, every minute while it shows, and again when the State filter changes.
+//! the lists are read when the page opens, every minute while it shows, when the State filter changes and when a
+//! paired computer comes back online.
 //! The sort, filters and computer persist in `pull-requests.json` under main's `milagre.pullRequests`.
 
+pub mod avatars;
+pub mod findings;
 pub mod menus;
 pub mod pane;
 pub mod prefs;
@@ -21,6 +25,8 @@ pub mod view;
 mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+use findings::{Counts, Shown};
 
 use rune::{KeyEvent, TextEdit, Tx};
 use serde_json::json;
@@ -67,8 +73,18 @@ pub struct PullRequests {
     pub checks: HashMap<String, ChecksRead>,
     /// Review for me sends waiting for Angelo.
     pub sending: HashSet<String>,
-    /// The review agent is on (`pr-reviews:settings:read`): Review for me asks for a report.
+    /// The review agent is on (`pr-reviews:settings:read`): Review for me asks for a report, and findings show.
     pub report: bool,
+    /// Each computer's `pr-reviews:counts`, by computer id, then PR URL.
+    pub findings: BTreeMap<String, BTreeMap<String, Counts>>,
+    /// The report of the PR in the panel.
+    pub report_shown: Shown,
+    /// The `pr-reviews:changed` pushes taken.
+    pub reviews_seen: u64,
+    /// The computers that were on and reachable at the last look, once the page has looked.
+    pub online: Option<HashSet<String>>,
+    /// GitHub avatars of the authors, reviewers and commenters drawn, by login.
+    pub avatars: avatars::Avatars,
     /// The Chat's PR pane, kept while the page's panel borrows it.
     pub saved_pane: Option<PrPane>,
     /// "Now" for ages, set by scenes and tests; the system clock otherwise.
@@ -123,8 +139,10 @@ impl State {
             self.pull_requests.prefs = prefs::read(prefs::file().as_deref());
         }
         self.pull_requests_refresh(false);
+        self.pull_requests.reviews_seen = self.source.topic(findings::CHANGED);
         self.settings_request("pull-requests/report", LOCAL, "pr-reviews:settings:read", json!([]), |s, answer| {
             s.pull_requests.report = answer.ok().and_then(|settings| settings["enabled"].as_bool()).unwrap_or(false);
+            s.pull_requests_read_findings();
         });
     }
 
@@ -134,6 +152,7 @@ impl State {
             return;
         }
         self.pull_requests.open = false;
+        self.pull_requests.online = None;
         self.pull_request_close();
     }
 
@@ -152,6 +171,20 @@ impl State {
             self.pull_requests_read(&computer, force);
         }
         self.pull_requests.read_at = None;
+    }
+
+    /// Reads the list of each paired computer that came back online since the last look.
+    fn pull_requests_follow_computers(&mut self) -> bool {
+        let on: HashSet<String> = self.pull_request_computers().into_iter().filter(|(_, away)| !away).map(|(id, _)| id).collect();
+        let Some(before) = self.pull_requests.online.replace(on.clone()) else { return false };
+        let back: Vec<String> = on.difference(&before).cloned().collect();
+        for computer in &back {
+            self.pull_requests_read(computer, false);
+        }
+        if !back.is_empty() {
+            self.pull_requests_read_findings();
+        }
+        !back.is_empty()
     }
 
     fn pull_requests_read(&mut self, computer: &str, force: bool) {
@@ -254,11 +287,13 @@ impl State {
             let source = self.source.clone();
             self.review.pr.refresh(source.as_ref(), cwd, row.number);
         }
+        self.pull_request_read_report();
     }
 
     /// The panel's Close, and Escape while it is open: the Chat's own PR pane comes back.
     pub fn pull_request_close(&mut self) {
         self.pull_requests.selected = None;
+        self.pull_requests.report_shown = Shown::default();
         if let Some(pane) = self.pull_requests.saved_pane.take() {
             self.review.pr = pane;
         }
@@ -315,13 +350,15 @@ impl State {
 
 /// `AppSpec::poll`: the minute's read while the page shows.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let faces = avatars::poll(s);
     if !s.pull_requests.open {
-        return false;
+        return faces;
     }
+    let moved = faces | findings::follow(s) | s.pull_requests_follow_computers();
     let Some(read_at) = s.pull_requests.read_at else {
         s.pull_requests.read_at = Some(clock);
         tx.wake_at(clock + POLL_SECONDS);
-        return false;
+        return moved;
     };
     if clock - read_at >= POLL_SECONDS {
         s.pull_requests_refresh(false);
@@ -330,7 +367,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         return true;
     }
     tx.wake_at(read_at + POLL_SECONDS);
-    false
+    moved
 }
 
 /// Escape on the page: closes the panel, then clears the search, then leaves the page.

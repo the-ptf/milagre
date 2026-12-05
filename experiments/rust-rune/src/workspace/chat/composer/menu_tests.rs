@@ -52,7 +52,13 @@ fn fill(rt: &Runtime<State>, key: &str) -> Color {
 
 fn highlighted(rt: &Runtime<State>) -> Vec<usize> {
     let (_, rows) = rt.state.composer.open_menu().expect("an open menu");
-    (0..rows.len()).filter(|i| fill(rt, &format!("composer/menu/row/{i}")) != Color::TRANSPARENT).collect()
+    let [_, top, _, height] = rect(rt, super::menu_view::HIGHLIGHT);
+    (0..rows.len())
+        .filter(|i| {
+            let [_, y, _, h] = rect(rt, &format!("composer/menu/row/{i}"));
+            (y - top).abs() < 0.5 && (h - height).abs() < 0.5
+        })
+        .collect()
 }
 
 fn mention(rt: &Runtime<State>, i: usize) -> String {
@@ -141,6 +147,54 @@ fn the_pointer_moves_the_selection_and_leaving_the_menu_keeps_it() {
     let chosen = mention(&rt, 2);
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.composer.prompt(), chosen);
+}
+
+#[test]
+fn the_highlight_slides_to_the_next_row_instead_of_jumping() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "@src/");
+    let from = rect(&rt, "composer/menu/row/0")[1];
+    let to = rect(&rt, "composer/menu/row/1")[1];
+    assert_eq!(fill(&rt, super::menu_view::HIGHLIGHT), rt.state.look(true).t.hover2);
+    assert_eq!(fill(&rt, "composer/menu/row/1"), Color::TRANSPARENT, "rows draw no fill of their own");
+    rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+    rt.frame(0.0);
+    rt.frame(0.03);
+    let between = rect(&rt, super::menu_view::HIGHLIGHT)[1];
+    assert!(between > from && between < to, "{from} < {between} < {to}");
+    rt.frame(1.0);
+    assert_eq!(highlighted(&rt), [1]);
+}
+
+#[test]
+fn slash_says_loading_skills_until_they_land() {
+    let fixture = FixtureSource::new();
+    fixture.hold_skills(true);
+    let held = fixture.clone();
+    let mut state = State::on_fixture(fixture);
+    state.reload_composer();
+    let mut rt = window(state);
+    rt.update(|_, tx| tx.focus(INPUT, true));
+    rt.frame(0.0);
+    type_text(&mut rt, "/tl");
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("Loading skills…"), "{tree}");
+    rt.update(|s, _| assert!(!super::poll(s), "nothing lands while the host hasn't answered"));
+    held.hold_skills(false);
+    rt.update(|s, _| assert!(super::poll(s)));
+    rt.frame(1.0);
+    let (_, rows) = rt.state.composer.open_menu().expect("the / menu");
+    assert_eq!(rows[0].name, "/tldr");
+    assert!(rt.find("composer/menu/empty").is_none());
+}
+
+#[test]
+fn slash_without_a_match_says_so_once_skills_are_read() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "/zzz");
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("No matches for \\\"zzz\\\""), "{tree}");
+    assert!(!tree.contains("Loading skills"));
 }
 
 #[test]

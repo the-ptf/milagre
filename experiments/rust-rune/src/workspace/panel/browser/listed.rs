@@ -1,8 +1,9 @@
 //! What the Browser panel shows besides its own tabs, read from the host as main's `useChatBrowserTargets` and
 //! `useAgentPorts` keep it, and what the host asks of the panel ([`crate::data::panel`]):
 //!
-//! - `browser:list [{ chatId }]` on the open Chat's computer when the Chat opens, when its turn ends, and every
-//!   [`POLL`] seconds while its panel is open, pages are streamed in or a browser is being attached. A Chat on this
+//! - `browser:list [{ chatId }]` on the open Chat's computer when the Chat opens, when its turn ends, when the window
+//!   comes back to the front, after a step completes (at most every [`POLL`] seconds) and every [`POLL`] seconds
+//!   while its panel is open, pages are streamed in or a browser is being attached. A Chat on this
 //!   computer leaves out its own panel's pages (`withoutOwnPanel`); a computer that can't list browsers shows none.
 //! - Attach and Detach (`browser:attach`, `browser:detach`) answer the list as it is after; Attach opens the
 //!   attached browser's first page here.
@@ -46,6 +47,12 @@ pub struct Listing {
     ported: HashSet<String>,
     /// The last host ask taken.
     asked: u64,
+    /// The window came back to the front: the next frame reads the list.
+    again: bool,
+    /// The open Chat's turn's steps completed at the last look.
+    steps: usize,
+    /// When a completed step has the list read: at most every [`POLL`] seconds.
+    soon: Option<f64>,
 }
 
 fn source(value: &Value) -> Option<TargetSource> {
@@ -103,9 +110,17 @@ pub fn ports(snapshot: &Value) -> HashMap<String, Vec<ChatPort>> {
 }
 
 impl State {
+    /// The window came back to the front: the open Chat's list is read again.
+    pub fn browser_focused(&mut self) {
+        self.browser.listing.again = true;
+    }
+
     fn browser_list_read(&mut self, key: String, clock: f64) {
-        self.browser.listing.chat = Some(key.clone());
-        self.browser.listing.read_at = clock;
+        let listing = &mut self.browser.listing;
+        listing.chat = Some(key.clone());
+        listing.read_at = clock;
+        listing.again = false;
+        listing.soon = None;
         let computer = computer_of_key(&key).to_owned();
         let args = json!([{ "chatId": unqualify_key(&key) }]);
         self.settings_request(LIST, &computer, "browser:list", args, move |s, answer| s.browser_list_landed(&key, answer, None));
@@ -213,24 +228,43 @@ fn take_asks(s: &mut State) -> bool {
     took
 }
 
-/// Each frame: the host's asks, the servers, and the open Chat's list when it is due.
+/// The open Chat's turn's steps that completed.
+fn steps_done(s: &State, key: &str) -> usize {
+    let chat = &s.model.chat;
+    let run = chat.thread.run.as_ref().filter(|_| chat.key == key);
+    run.map_or(0, |run| run.steps.iter().filter(|step| step.status != crate::data::StepStatus::Running).count())
+}
+
+/// Each frame: the host's asks, the servers, and the open Chat's list when it is due: a Chat opened, its turn ended,
+/// the window came to the front, every [`POLL`] seconds while it is watched, and after a step completes, at most
+/// every [`POLL`] seconds.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = take_asks(s) | follow_ports(s);
     let Some(key) = s.browser_key() else { return changed };
     let running = s.sidebar.data.runs.get(&key).is_some();
-    let listing = &s.browser.listing;
+    let steps = steps_done(s, &key);
+    let listing = &mut s.browser.listing;
     let fresh = listing.chat.as_deref() != Some(key.as_str());
     let ended = !fresh && listing.running && !running;
-    s.browser.listing.running = running;
+    listing.running = running;
+    if !fresh && steps > listing.steps && listing.soon.is_none() {
+        listing.soon = Some(listing.read_at + POLL);
+    }
+    listing.steps = steps;
+    let stepped = listing.soon.is_some_and(|at| clock >= at);
+    let again = listing.again;
     let feed = s.browser.feed(&key);
     let watched = !feed.targets.is_empty() || s.browser.tabs.chat(&key).open || feed.attaching.is_some();
     let due = watched && clock >= s.browser.listing.read_at + POLL;
-    if fresh || ended || due {
+    if fresh || ended || again || stepped || due {
         s.browser_list_read(key, clock);
         changed = true;
     }
     if watched {
         tx.wake_at(s.browser.listing.read_at + POLL);
+    }
+    if let Some(at) = s.browser.listing.soon {
+        tx.wake_at(at);
     }
     changed
 }

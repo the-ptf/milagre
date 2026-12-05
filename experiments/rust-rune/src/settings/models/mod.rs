@@ -65,6 +65,10 @@ pub const SAVE: &str = "models/save";
 pub fn provider_for_id(id: &str) -> &'static str {
     if id.starts_with("kiro:") {
         "kiro"
+    } else if id.starts_with("grok:") {
+        "grok"
+    } else if id.starts_with("opencode:") {
+        "opencode"
     } else if id.starts_with("pi:") || id.starts_with("ollama:") {
         "pi"
     } else if id.starts_with("gemini") || id.starts_with("antigravity:") {

@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use rune::{TextEdit, Tx};
 
-pub use view::{content, expanded_card};
+pub use view::{content, expanded_card, tab_name};
 
 use crate::app::State;
 use crate::platform::webview::{self, PageCommand, PageEvent, PageKey, Session, WebSource, WebSpec};
@@ -64,6 +64,8 @@ pub struct BrowserState {
     listing: listed::Listing,
     /// Maximize browser.
     pub expanded: bool,
+    /// The page a Workspace tab shows over or beside the Chat: the card drops its own tab row.
+    pub staged: Option<String>,
     pub address: TextEdit,
     /// The address bar has been typed in since it last read the page's address.
     pub editing: bool,
@@ -181,13 +183,24 @@ impl State {
         self.browser.tabs.chat(self.open.as_deref()?).active_tab()
     }
 
-    /// Opens the panel on the open Chat, with a blank tab when it has none.
+    /// Opens the panel on the open Chat. One with no tabs opens the first page streamed in, else a blank tab.
     pub fn open_browser(&mut self) {
         self.open_dock(PanelKind::Browser);
-        if let Some(key) = self.browser_key() {
-            self.browser.tabs.set_open(&key, true);
-            self.browser.chat_seen = Some(key);
+        let Some(key) = self.browser_key() else { return };
+        match self.browser_first_streamed(&key).filter(|_| self.browser.tabs.chat(&key).tabs.is_empty()) {
+            Some(url) => {
+                self.browser.tabs.open_tab(&key, &url, false, false);
+            }
+            None => self.browser.tabs.set_open(&key, true),
         }
+        self.browser.chat_seen = Some(key);
+    }
+
+    /// The first page streamed into `key`'s panel that isn't dismissed.
+    fn browser_first_streamed(&self, key: &str) -> Option<String> {
+        let dismissed = self.browser.tabs.dismissed(key);
+        let mut shown = self.browser.feed(key).shown_targets(&dismissed, &[]);
+        shown.find(|target| is_page_url(&target.url)).map(|target| target.url.clone())
     }
 
     /// Hide Browser panel: the tabs stay for the next time.
@@ -238,10 +251,7 @@ impl State {
         if !self.browser.tabs.chat(&key).tabs.is_empty() {
             return;
         }
-        let dismissed = self.browser.tabs.dismissed(&key);
-        let left =
-            self.browser.feed(&key).shown_targets(&dismissed, &[]).find(|target| is_page_url(&target.url)).map(|target| target.url.clone());
-        match left {
+        match self.browser_first_streamed(&key) {
             Some(url) => {
                 self.browser.tabs.open_tab(&key, &url, false, false);
             }

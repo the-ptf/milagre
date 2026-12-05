@@ -27,6 +27,7 @@ pub mod model;
 pub mod panel;
 pub mod sidebar;
 pub mod sidebar_card;
+pub mod tabs;
 pub mod top_bar;
 
 #[cfg(test)]
@@ -166,7 +167,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let look: Look = s.look(cx.system_dark());
     overlay::install(cx, look);
-    if s.onboarding.active {
+    if s.onboarding.active && !s.boot.waiting {
         return crate::onboarding::view(s, look, cx);
     }
     let mut layer = Layer::new();
@@ -183,10 +184,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
         .child(backdrop::view(look, s.window()))
         .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
+        .children(tabs::new_tab::view(s, look))
         .children(sidebar_card::view(s, look))
         .children((!s.canvas.open && !page_shown(s)).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
-        .child(top_bar::view(s, look));
+        .child(top_bar::view(s, look, &mut layer))
+        .children(crate::ui::splash::overlay(*s.boot, look));
+    tabs::card::close_dialog(s, look, &mut layer);
     crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
     layer.extend(crate::angelo::row::overlays(s, look));

@@ -22,6 +22,8 @@ pub enum AgentState {
     Missing,
     Outdated,
     SignedOut,
+    /// `accounts:login` started: the browser is open, and Cancel stops it.
+    SigningIn,
 }
 
 /// One agent's row.
@@ -30,7 +32,12 @@ pub struct AgentRow {
     pub provider: &'static str,
     pub state: AgentState,
     pub detail: String,
+    /// The account a Sign in or Cancel acts on, once `accounts:list` named it.
+    pub account: Option<String>,
 }
+
+/// What a row says while its browser sign-in runs.
+pub const SIGNING_IN: &str = "Finish signing in in your browser";
 
 /// The agents installed and updated by hand: how, and where they come from (`SELF_INSTALLED`).
 pub struct SelfInstalled {
@@ -87,9 +94,32 @@ pub fn agent_rows(usage: Option<&UsageSnapshot>) -> Vec<AgentRow> {
                         .to_string(),
                 ),
             };
-            AgentRow { provider, state, detail }
+            AgentRow { provider, state, detail, account: None }
         })
         .collect()
+}
+
+/// `agentRows`' account half over the plan reads: an installed agent's chosen account (else its first) says whether
+/// it is signing in, signed out or signed in, as `accounts:list` reports it.
+pub fn apply_accounts(rows: &mut [AgentRow], accounts: &serde_json::Value) {
+    for row in rows.iter_mut().filter(|row| !matches!(row.state, AgentState::Missing | AgentState::Outdated)) {
+        let Some(id) = super::act::account_of(accounts, row.provider) else { continue };
+        let group = accounts["providers"].as_array().and_then(|groups| groups.iter().find(|group| group["provider"] == row.provider));
+        let account = group.and_then(|group| group["accounts"].as_array()?.iter().find(|account| account["id"] == id.as_str()));
+        let Some(account) = account else { continue };
+        let message = account["message"].as_str().filter(|message| !message.is_empty());
+        (row.state, row.detail) = match account["state"].as_str() {
+            Some("signing-in") => (AgentState::SigningIn, SIGNING_IN.into()),
+            Some("error") => (AgentState::SignedOut, message.unwrap_or("Installed · not signed in").into()),
+            Some("signed-out") => (AgentState::SignedOut, "Installed · not signed in".into()),
+            Some("ready") if row.state != AgentState::Ready => {
+                let plan = account["plan"].as_str().filter(|plan| !plan.is_empty());
+                (AgentState::Ready, plan.map_or("Signed in".into(), |plan| format!("Signed in · {plan} plan")))
+            }
+            _ => (row.state, std::mem::take(&mut row.detail)),
+        };
+        row.account = Some(id);
+    }
 }
 
 fn host(site: &str) -> &str {
@@ -141,11 +171,12 @@ fn action(s: &State, look: Look, row: &AgentRow) -> Option<El> {
         AgentState::Missing => "Install",
         AgentState::Outdated => "Update",
         AgentState::SignedOut => "Sign in",
+        AgentState::SigningIn => "Cancel",
     };
     Some(
         Button::new(key, label)
             .variant(Variant::Secondary)
-            .disabled(s.onboarding.working.is_some())
+            .disabled(s.onboarding.working.is_some() || (row.state == AgentState::SigningIn && row.account.is_none()))
             .on_press(move |s: &mut State, _: &mut Tx| s.onboarding_act(provider))
             .build(look)
             .min_w(84.0),

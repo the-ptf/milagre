@@ -117,6 +117,7 @@ fn section(s: &State, look: Look, (group_id, rows): (Group, Vec<PrRow>), narrow:
     let t = look.t;
     let picked = picked_computer(s);
     let now = s.pull_requests.now_ms();
+    let findings = s.pull_requests_findings();
     let items = rows
         .iter()
         .map(|pr| {
@@ -127,6 +128,7 @@ fn section(s: &State, look: Look, (group_id, rows): (Group, Vec<PrRow>), narrow:
                 narrow,
                 computer: if picked == "all" { row_computer(s, pr) } else { None },
                 review,
+                findings: (pr.state == PrState::Open).then(|| findings.get(&pr.url).cloned()).flatten(),
                 now,
             };
             pr_row::view(s, look, pr, spec, layer)

@@ -291,6 +291,9 @@ impl FixtureData {
                 0 | 5 => Provider::Codex,
                 7 => Provider::Antigravity,
                 11 => Provider::Kiro,
+                3 => Provider::Grok,
+                9 => Provider::OpenCode,
+                12 => Provider::Pi,
                 _ => Provider::Claude,
             };
             specs.push(Spec {
@@ -425,7 +428,11 @@ impl FixtureData {
             let id = ids[ix];
             let parent = spec.parent.map(|parent| ids[parent]);
             let scope = &mut scopes[spec.scope];
-            let worktree = worktree_for(&scope.project, id, &spec.title);
+            let mut root = ix;
+            while let Some(parent) = specs[root].parent {
+                root = parent;
+            }
+            let worktree = worktree_for(&scope.project, ids[root], &specs[root].title);
             let mut chat = chat_for(spec, id, parent, &worktree);
             let shown = spec.title == SHOWN;
             if shown {
@@ -634,6 +641,9 @@ fn model_of(provider: Provider) -> &'static str {
         Provider::Codex => "gpt-5.5-codex",
         Provider::Antigravity => "gemini-3-pro",
         Provider::Kiro => "kiro-auto",
+        Provider::Grok => "grok:grok-4.7",
+        Provider::OpenCode => "opencode:opencode/big-pickle",
+        Provider::Pi => "pi:ollama/qwen3",
     }
 }
 
@@ -806,6 +816,10 @@ pub struct FixtureSource {
     /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
     /// leaves them out.
     resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
+    /// What `agent:models` answers, and what it answers once the window reads it again ([`Self::stage_models`]).
+    models: Arc<Mutex<(AgentModels, Option<AgentModels>)>>,
+    /// While set, `skills:list` hasn't answered: [`DataSource::skills_ready`] is false and the list empty.
+    skills_held: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FixtureSource {
@@ -838,7 +852,21 @@ impl FixtureSource {
             canvas,
             sidebar_prefs: Arc::default(),
             resolved: Arc::default(),
+            models: Arc::new(Mutex::new((fixture_models(), None))),
+            skills_held: Arc::default(),
         }
+    }
+
+    /// What `agent:models` answers after [`DataSource::read_models_again`] (a CLI update installed new models).
+    pub fn stage_models(&self, models: AgentModels) {
+        if let Ok(mut held) = self.models.lock() {
+            held.1 = Some(models);
+        }
+    }
+
+    /// Holds `skills:list` back (`true`) or lets it answer; clones of this source share the switch.
+    pub fn hold_skills(&self, held: bool) {
+        self.skills_held.store(held, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The actions sent so far, oldest first.
@@ -1150,7 +1178,14 @@ impl DataSource for FixtureSource {
         ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
     }
 
-    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+    fn skills_ready(&self, _scope: &ScopeKey) -> bool {
+        !self.skills_held.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        if !self.skills_ready(&scope) {
+            return ready(Ok(Vec::new()));
+        }
         let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
             name: name.into(),
             description: description.into(),
@@ -1233,7 +1268,19 @@ impl DataSource for FixtureSource {
     }
 
     fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
-        ready(Ok(fixture_models()))
+        ready(Ok(self.models.lock().map(|held| held.0.clone()).unwrap_or_default()))
+    }
+
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<Picture>> {
+        ready(Ok(Some(crate::pull_requests::avatars::identicon(&login))))
+    }
+
+    fn read_models_again(&self) {
+        if let Ok(mut held) = self.models.lock()
+            && let Some(next) = held.1.take()
+        {
+            held.0 = next;
+        }
     }
 
     fn write(&self, write: Write) -> DataFuture<ActionReply> {

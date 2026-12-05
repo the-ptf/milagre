@@ -1,6 +1,6 @@
 //! The fixture's answers to the palette's one-shot methods: `validation:run` (a run starts), `triage:prepare` (the
 //! triage prompt for this build), `github:issues` (a made-up repository's issues, filtered by the query),
-//! `linear:issues` (made-up Linear issues) and `worktree:link-issue` / `-unlink-issue` (renaming a branch the first
+//! `linear:issues` (made-up Linear issues in two workspaces, the first listed unless one is asked for) and `worktree:link-issue` / `-unlink-issue` (renaming a branch the first
 //! time, keeping it after).
 
 use serde_json::{Value, json};
@@ -19,11 +19,15 @@ const GITHUB: &[GithubIssue] = &[
     (215, "Apple Watch complication", "closed", Some("not_planned"), &["watch"]),
 ];
 
-const LINEAR: &[(&str, &str, &str)] = &[
-    ("FLD-42", "Rest timer drifts on the lock screen", "In Progress"),
-    ("FLD-39", "Sync journal photos over cellular", "Todo"),
-    ("FLD-31", "Onboarding asks for HealthKit twice", "Backlog"),
+const LINEAR: &[(&str, &str, &str, &str)] = &[
+    ("fieldnotes", "FLD-42", "Rest timer drifts on the lock screen", "In Progress"),
+    ("fieldnotes", "FLD-39", "Sync journal photos over cellular", "Todo"),
+    ("fieldnotes", "FLD-31", "Onboarding asks for HealthKit twice", "Backlog"),
+    ("harbor-labs", "HBR-12", "Ferry times are an hour off after the clocks change", "Todo"),
+    ("harbor-labs", "HBR-9", "Dock map pins overlap when zoomed out", "In Review"),
 ];
+
+const WORKSPACES: &[(&str, &str)] = &[("fieldnotes", "Fieldnotes"), ("harbor-labs", "Harbor Labs")];
 
 #[derive(Debug, Default)]
 pub struct Host {
@@ -69,14 +73,24 @@ fn github(args: &Value) -> Value {
 
 fn linear(args: &Value) -> Value {
     let words = query(args);
+    let asked = args.get(0).and_then(|a| a.get("workspace")).and_then(Value::as_str);
+    let workspace = WORKSPACES.iter().map(|(id, _)| *id).find(|id| Some(*id) == asked).unwrap_or(WORKSPACES[0].0);
     let issues: Vec<Value> = LINEAR
         .iter()
-        .filter(|(key, title, _)| words.is_empty() || title.to_lowercase().contains(&words) || key.to_lowercase() == words)
-        .map(|(key, title, state)| {
-            json!({ "key": key, "title": title, "state": { "name": state }, "url": format!("https://linear.app/fieldnotes/issue/{key}") })
+        .filter(|(space, ..)| *space == workspace)
+        .filter(|(_, key, title, _)| words.is_empty() || title.to_lowercase().contains(&words) || key.to_lowercase() == words)
+        .map(|(space, key, title, state)| {
+            json!({
+                "key": key,
+                "title": title,
+                "state": { "name": state },
+                "workspace": space,
+                "url": format!("https://linear.app/{space}/issue/{key}"),
+            })
         })
         .collect();
-    json!({ "issues": issues })
+    let workspaces: Vec<Value> = WORKSPACES.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    json!({ "issues": issues, "workspaces": workspaces, "workspace": workspace })
 }
 
 impl Handler for Host {

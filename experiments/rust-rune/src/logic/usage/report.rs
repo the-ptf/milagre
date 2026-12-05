@@ -6,8 +6,8 @@ use super::tokens::format_tokens;
 use crate::data::{Provider, UsageStatus};
 use crate::logic::copy::js;
 
-/// Picker order of the providers (`PROVIDERS` in `providers.mjs`; not the order of [`Provider::ALL`]).
-pub const PROVIDER_ORDER: [Provider; 4] = [Provider::Codex, Provider::Claude, Provider::Antigravity, Provider::Kiro];
+/// Picker order of the providers (`PROVIDERS` in `providers.mjs`).
+pub const PROVIDER_ORDER: [Provider; 7] = Provider::ALL;
 
 /// `UsageDisplay`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

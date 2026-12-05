@@ -13,6 +13,7 @@ use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key
 /// What a [`Follow`] read.
 pub enum Landed {
     Usage(UsageSnapshot),
+    Models(crate::data::AgentModels),
     RemoteState { computer: String, scope: String, read: StateRead },
     RemoteRuns(String, ChatRuns),
     PullRequests(String, PullRequestSnapshot),
@@ -30,6 +31,7 @@ pub fn read(daemon: &Daemon, follow: &Follow) -> anyhow::Result<Option<Landed>> 
     Ok(Some(match follow {
         Follow::Computers => return Ok(None),
         Follow::Usage => Landed::Usage(crate::data::UsageSnapshot::read(&call(daemon, LOCAL, "usage:cached", json!([]))?)),
+        Follow::Models => Landed::Models(map::agent_models(&call(daemon, LOCAL, "agent:models", json!([]))?)),
         Follow::RemoteState { computer, scope } => {
             let body = call(daemon, computer, "state:read", json!([unqualify_key(scope)]))?;
             Landed::RemoteState { computer: computer.clone(), scope: scope.clone(), read: map::state_read(&body)? }
@@ -56,6 +58,7 @@ pub fn read(daemon: &Daemon, follow: &Follow) -> anyhow::Result<Option<Landed>> 
 pub fn land(reducer: &mut Reducer, landed: Landed) {
     match landed {
         Landed::Usage(usage) => reducer.usage = usage,
+        Landed::Models(models) => reducer.set_models(models),
         Landed::RemoteState { computer, scope, read } => {
             if let Some(remote) = reducer.remote.get_mut(&computer) {
                 remote.states.insert(scope, read);

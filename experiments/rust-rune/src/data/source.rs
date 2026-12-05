@@ -34,6 +34,21 @@ use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenPr
 use super::{NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
 
+/// A picture as 8-bit RGBA, decoded off the window's thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Picture {
+    /// Whether its bytes are its size, four to a pixel, and it isn't empty.
+    pub fn fits(&self) -> bool {
+        self.width > 0 && self.height > 0 && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+}
+
 /// A boxed `Send` future of a daemon call's result.
 pub type DataFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'static>>;
 
@@ -205,6 +220,13 @@ pub trait DataSource: Send + Sync + 'static {
     /// `skills:list [projectPath]` → `SkillOption[]`: the skills `/` offers in that Project.
     fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>>;
 
+    /// Whether [`DataSource::skills`] has answered for `scope` yet (`useSkills`'s `loading` is its opposite). A
+    /// source that answers at once always has.
+    fn skills_ready(&self, scope: &ScopeKey) -> bool {
+        let _ = scope;
+        true
+    }
+
     /// The draft a Chat's composer kept (`chat-drafts.ts`), by Chat key.
     fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>>;
 
@@ -238,8 +260,19 @@ pub trait DataSource: Send + Sync + 'static {
     /// `agent:models [scope]` → `AgentModels`: each provider's reported models on the scope's computer.
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
 
+    /// Reads this computer's `agent:models` again (main's `PROVIDERS_UPDATED`, after a CLI update installs);
+    /// [`MODELS`] moves when it lands. Sources whose lists don't change do nothing.
+    fn read_models_again(&self) {}
+
+    /// A GitHub user's avatar (`https://github.com/<login>.png?size=40`), for the Pull requests page and the PR panel;
+    /// `None` when there is none to show. Sources that don't reach GitHub have none.
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<Picture>> {
+        let _ = login;
+        ready(Ok(None))
+    }
+
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
-    /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
+    /// (`/compact`, the PR pill, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
     /// [`Write::Chat`], a PR's [`Write::Pr`] and the commit dialog's [`Write::Repo`], answered with what the column
     /// action or the dialog step replies (empty for the others). A source that can't write answers an error the view
     /// shows.
@@ -376,6 +409,10 @@ pub trait DataSource: Send + Sync + 'static {
 /// The [`DataSource::topic`] that moves when the settings the host keeps (follow-ups, Done retention, device notes,
 /// Auto update) have been read into [`DataSource::read_settings`].
 pub const HOST_SETTINGS: &str = "settings:host";
+
+/// The [`DataSource::topic`] that moves when this computer's `agent:models` lands again: the window read it after its
+/// first frame, or after a CLI update ([`DataSource::read_models_again`]).
+pub const MODELS: &str = "agent:models";
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))

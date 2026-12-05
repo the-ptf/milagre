@@ -114,3 +114,84 @@ fn an_agent_opens_and_closes_pages_in_a_chats_panel() {
     assert!(rt.state.browser.tabs.chat(&key).tabs.is_empty());
     assert!(!rt.state.dock.is_open(PanelKind::Browser));
 }
+
+fn closed_panel_reads(fixture: &FixtureSource) -> (rune::Runtime<State>, impl Fn() -> usize + '_) {
+    let rt = runtime_on(State::on_fixture(fixture.clone()), |_| {});
+    (rt, || fixture.settings_host().calls_of("browser:list").len())
+}
+
+fn poll_at(rt: &mut rune::Runtime<State>, clock: f64) {
+    rt.update(|s, tx| {
+        super::listed::poll(s, clock, tx);
+    });
+}
+
+fn finish_steps(rt: &mut rune::Runtime<State>, done: usize) {
+    rt.update(|s, _| {
+        let step = |n: usize| crate::data::ChatStep { id: format!("s{n}").into(), ..crate::data::ChatStep::default() };
+        let steps = (0..done).map(step).collect();
+        s.model.edit_chat(|chat| chat.thread.run = Some(crate::data::AgentRun { steps, ..crate::data::AgentRun::default() }));
+    });
+}
+
+#[test]
+fn a_completed_step_reads_the_list_again_at_most_every_fifteen_seconds() {
+    let fixture = FixtureSource::new();
+    let (mut rt, reads) = closed_panel_reads(&fixture);
+    finish_steps(&mut rt, 0);
+    poll_at(&mut rt, 1000.0);
+    let first = reads();
+    assert!(!rt.state.browser.tabs.chat(rt.state.open.as_deref().unwrap()).open, "nothing watches the list");
+    poll_at(&mut rt, 1030.0);
+    assert_eq!(reads(), first, "a closed panel with nothing streamed isn't polled");
+    finish_steps(&mut rt, 1);
+    poll_at(&mut rt, 1031.0);
+    assert_eq!(reads(), first + 1, "the last read is more than fifteen seconds old");
+    finish_steps(&mut rt, 2);
+    poll_at(&mut rt, 1032.0);
+    finish_steps(&mut rt, 3);
+    poll_at(&mut rt, 1040.0);
+    assert_eq!(reads(), first + 1, "steps right after a read wait for fifteen seconds");
+    poll_at(&mut rt, 1046.0);
+    assert_eq!(reads(), first + 2, "and then read once");
+    poll_at(&mut rt, 1080.0);
+    assert_eq!(reads(), first + 2);
+}
+
+#[test]
+fn the_window_coming_back_to_the_front_reads_the_list_again() {
+    let fixture = FixtureSource::new();
+    let (mut rt, reads) = closed_panel_reads(&fixture);
+    poll_at(&mut rt, 1000.0);
+    let first = reads();
+    poll_at(&mut rt, 1001.0);
+    assert_eq!(reads(), first);
+    rt.update(|s, _| s.window_focused());
+    poll_at(&mut rt, 1002.0);
+    assert_eq!(reads(), first + 1);
+    poll_at(&mut rt, 1003.0);
+    assert_eq!(reads(), first + 1);
+}
+
+#[test]
+fn opening_the_panel_with_no_tabs_shows_the_first_streamed_page_instead_of_a_blank_one() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime_on(State::on_fixture(fixture.clone()), |s| {
+        let key = (*s.open).clone().unwrap();
+        s.settings_request("t", LOCAL, "fixture:browser-list", json!([key, streamed()]), |_, _| {});
+    });
+    let key = (*rt.state.open).clone().unwrap();
+    assert!(rt.state.browser.tabs.chat(&key).tabs.is_empty());
+    rt.update(|s, _| s.browser_dismiss_target("chrome-1:page-1"));
+    rt.update(|s, _| s.open_browser());
+    step(&mut rt);
+    let tabs: Vec<String> = rt.state.browser.tabs.chat(&key).tabs.iter().map(|tab| tab.url.clone()).collect();
+    assert_eq!(tabs, ["https://github.com/pulls"], "the first page not dismissed, and no blank tab");
+    assert!(rt.state.dock.is_open(PanelKind::Browser));
+
+    let mut rt = runtime_on(State::on_fixture(FixtureSource::new()), |_| {});
+    rt.update(|s, _| s.open_browser());
+    let key = (*rt.state.open).clone().unwrap();
+    assert!(rt.state.browser_tab().is_some_and(|tab| tab.blank()), "nothing streamed: a blank tab");
+    assert_eq!(rt.state.browser.tabs.chat(&key).tabs.len(), 1);
+}

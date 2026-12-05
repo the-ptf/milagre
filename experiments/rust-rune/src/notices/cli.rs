@@ -144,6 +144,8 @@ impl State {
                 Ok(result) if result["ok"] == true => {
                     item.status = Status::Done;
                     item.progress = None;
+                    self.source.read_models_again();
+                    self.composer_models_again();
                 }
                 Ok(result) => {
                     item.status = Status::Failed;

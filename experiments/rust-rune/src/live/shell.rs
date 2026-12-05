@@ -1,7 +1,8 @@
-//! The window on the live source: [`State::live`] builds the first state with a blocking sync (so a headless
-//! `--snap` already shows the daemon's data), [`setup`] hands the window's waker to the store and the rebuilds, and
-//! [`poll`] rebuilds the [`ShellModel`] off the UI thread (`rune::Latest`) whenever the store's version moves. A Chat
-//! the user opens is rebuilt at once, from what the store holds.
+//! The window on the live source: [`State::live`] starts the connection without waiting and draws main's splash until
+//! the snapshot and this computer's recent Projects land (a headless `--snap` waits for them instead, so it shows the
+//! daemon's data); usage, models and paired computers fill in after. [`setup`] hands the window's waker to the store
+//! and the rebuilds, and [`poll`] rebuilds the [`ShellModel`] off the UI thread (`rune::Latest`) whenever the store's
+//! version moves. A Chat the user opens is rebuilt at once, from what the store holds.
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +19,10 @@ use crate::workspace::ShellModel;
 pub struct LiveShell {
     pub source: LiveSource,
     seen: u64,
+    /// The store's [`super::store::Reducer::lists`] the sidebar last read.
+    lists: u64,
+    /// The store's [`crate::data::MODELS`] version the composer last read.
+    models: u64,
     open: Option<String>,
     rebuild: Latest<ShellModel>,
 }
@@ -42,10 +47,45 @@ impl LiveShell {
         let shell = LiveShell {
             source,
             seen: live.store.version(),
+            lists: live.store.read(|reducer| reducer.lists),
+            models: live.store.read(|reducer| reducer.topics.version(crate::data::MODELS)),
             open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
             rebuild: Latest::default(),
         };
         (shell, model)
+    }
+
+    /// Starts the connection and returns at once, with nothing read yet: the window draws its splash meanwhile.
+    pub fn start(profile: Option<std::path::PathBuf>) -> LiveShell {
+        let live = Live::start(profile);
+        let publisher = live.clone();
+        crate::platform::webview::cdp::set_publisher(Box::new(move |publication| super::browser::publish(publisher.as_ref(), publication)));
+        let source = LiveSource::new(live.clone());
+        LiveShell { source, seen: 0, lists: 0, models: 0, open: None, rebuild: Latest::default() }
+    }
+
+    /// The model the splash gives way to, built now from what the store holds.
+    pub fn first_model(&mut self) -> ShellModel {
+        self.rebuild.cancel();
+        self.seen = self.live().store.version();
+        ShellModel::load_at(&self.source, None, now_ms()).unwrap_or_default()
+    }
+
+    /// Whether the window still waits for its first frame's data.
+    pub fn booting(&self) -> bool {
+        self.live().store.read(super::store::Reducer::booting)
+    }
+
+    /// True once when the Projects or computers the sidebar lists moved since it last read them.
+    pub fn lists_moved(&mut self) -> bool {
+        let lists = self.live().store.read(|reducer| reducer.lists);
+        std::mem::replace(&mut self.lists, lists) != lists
+    }
+
+    /// True once when this computer's model lists changed since the composer last read them.
+    pub fn models_moved(&mut self) -> bool {
+        let models = self.live().store.read(|reducer| reducer.topics.version(crate::data::MODELS));
+        std::mem::replace(&mut self.models, models) != models
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -82,9 +122,15 @@ impl LiveShell {
 impl State {
     /// The window on Milagre's daemon (`profile`: a throwaway data folder; `None`: the installed Milagre's).
     pub fn live(profile: Option<std::path::PathBuf>) -> State {
-        let (shell, model) = LiveShell::connect(profile);
+        let (shell, model) =
+            if rune::is_headless() { LiveShell::connect(profile) } else { (LiveShell::start(profile), ShellModel::default()) };
+        let booting = shell.booting();
         let source: Arc<dyn DataSource> = Arc::new(shell.source.clone());
         let mut state = State { live: Some(shell), ..State::with_model(model, source, &[]) };
+        if booting {
+            state.onboarding.active = false;
+            state.boot.waiting = true;
+        }
         state.dictation.recorder = Arc::new(crate::platform::speech::take::Microphone { host: crate::platform::speech::host().clone() });
         state.sidebar.wall = Some(now_ms);
         state.sidebar.now = now_ms();
@@ -102,9 +148,31 @@ pub fn setup(s: &mut State, waker: Waker) {
 }
 
 /// `AppSpec::poll`: takes a rebuilt model.
-pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
+pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let booted = s.boot.waiting && s.live.as_ref().is_some_and(|shell| !shell.booting());
+    let lists = s.live.as_mut().is_some_and(LiveShell::lists_moved);
+    let models = s.live.as_mut().is_some_and(LiveShell::models_moved);
+    if booted {
+        let first = s.live.as_mut().map(LiveShell::first_model).unwrap_or_default();
+        land(s, first);
+        tx.animated();
+        s.boot_done();
+        return true;
+    }
     let open = (*s.open).clone();
-    let Some(model) = s.live.as_mut().and_then(|shell| shell.poll(open.as_deref())) else { return false };
+    let model = s.live.as_mut().and_then(|shell| shell.poll(open.as_deref()));
+    let landed = model.is_some_and(|model| land(s, model));
+    if lists && !s.boot.waiting {
+        s.sidebar_read_again();
+    }
+    if models && !s.boot.waiting {
+        s.composer_models_again();
+    }
+    landed || lists || models
+}
+
+fn land(s: &mut State, model: ShellModel) -> bool {
+    let open = (*s.open).clone();
     let shown = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
     let moved = shown != open;
     if moved {

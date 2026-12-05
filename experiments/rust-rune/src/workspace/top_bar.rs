@@ -141,7 +141,8 @@ fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
             .on_press(move |s: &mut State, tx| s.run_command(command, tx))
             .build(look)
     };
-    if s.dock.is_open(PanelKind::Artifacts) {
+    let tabbed = crate::workspace::tabs::sync::strip_shown(s);
+    if s.dock.is_open(PanelKind::Artifacts) && !tabbed {
         buttons.push(dock(
             PanelKind::Artifacts,
             "corner/artifacts",
@@ -151,14 +152,16 @@ fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
             Command::ToggleArtifacts,
         ));
     }
-    buttons.push(dock(
-        PanelKind::Browser,
-        "corner/browser",
-        &icons::GLOBE_02,
-        "Toggle browser panel",
-        "Browser panel",
-        Command::ToggleBrowser,
-    ));
+    if !tabbed {
+        buttons.push(dock(
+            PanelKind::Browser,
+            "corner/browser",
+            &icons::GLOBE_02,
+            "Toggle browser panel",
+            "Browser panel",
+            Command::ToggleBrowser,
+        ));
+    }
     if s.simulator.offered() {
         buttons.push(
             toggle(
@@ -203,18 +206,20 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
                 .on_press(|s: &mut State, _| s.toggle_details())
                 .build(look),
         );
-        buttons.push(
-            toggle(
-                "corner/terminal",
-                &icons::COMPUTER_TERMINAL_01,
-                "Toggle Terminals panel",
-                "Terminals",
-                *s.terminal_open,
-                shortcut(s, Command::ToggleTerminal),
-            )
-            .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
-            .build(look),
-        );
+        if !crate::workspace::tabs::sync::strip_shown(s) {
+            buttons.push(
+                toggle(
+                    "corner/terminal",
+                    &icons::COMPUTER_TERMINAL_01,
+                    "Toggle Terminals panel",
+                    "Terminals",
+                    *s.terminal_open,
+                    shortcut(s, Command::ToggleTerminal),
+                )
+                .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
+                .build(look),
+            );
+        }
         buttons.push(changes_toggle(s, look));
         side_toggles(s, look, &mut buttons);
     }
@@ -222,16 +227,18 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     buttons
 }
 
-fn corner(s: &State, look: Look) -> (El, f32) {
+fn corner(s: &State, look: Look) -> (El, f32, usize) {
     let buttons = corner_buttons(s, look);
-    let width = buttons.len() as f32 * CORNER_PITCH - BAR_GAP;
+    let count = buttons.len();
+    let width = count as f32 * CORNER_PITCH - BAR_GAP;
     let left = s.window()[0] - GUTTER - width;
-    (row().key("corner").absolute(left, CHROME_TOP).gap(BAR_GAP).items_center().children(buttons), width)
+    (row().key("corner").absolute(left, CHROME_TOP).gap(BAR_GAP).items_center().children(buttons), width, count)
 }
 
-/// The strip: it drags the window; its controls don't.
-pub fn view(s: &State, look: Look) -> El {
-    let (corner, corner_width) = corner(s, look);
+/// The strip: it drags the window; its controls don't. With Workspace tabs on, the tab strip takes the title's place.
+pub fn view(s: &State, look: Look, layer: &mut crate::ui::overlay::Layer) -> El {
+    let (corner, corner_width, corner_count) = corner(s, look);
+    let tabs = crate::workspace::tabs::sync::strip_shown(s).then(|| crate::workspace::tabs::view::view(s, look, corner_count, layer));
     el().key("top-row")
         .absolute(0.0, 0.0)
         .w(s.window()[0])
@@ -239,6 +246,7 @@ pub fn view(s: &State, look: Look) -> El {
         .window_drag()
         .child(bar(s, look))
         .children(s.canvas.open.then(|| crate::canvas::chrome::bar(s, look, s.canvas_model().as_ref())))
-        .children(page_title(s, look, corner_width))
+        .children(if tabs.is_some() { None } else { page_title(s, look, corner_width) })
+        .children(tabs)
         .child(corner)
 }

@@ -217,6 +217,28 @@ fn filters_projects_shows_a_hidden_project_again() {
 }
 
 #[test]
+fn the_filters_glyph_is_ink_while_filters_hides_something() {
+    let mut run = Run::new();
+    let glyph = |run: &Run| {
+        let elements = run.rt.elements();
+        let button = elements.iter().position(|e| e.key.as_deref() == Some("sidebar/filters")).expect("Filters is drawn");
+        let child = elements.iter().find(|e| e.parent == Some(button)).expect("Filters has a glyph");
+        child.text_color.unwrap_or(child.fill)
+    };
+    let t = run.read(|s| s.look(true).t);
+    assert!(run.read(|s| s.sidebar_filtered()), "the fixture hides a Project");
+    assert_eq!(glyph(&run), t.ink, "text-ink while filtering");
+    run.act(|s, _| {
+        let hidden: Vec<usize> = (0..s.sidebar.data.scopes.len()).filter(|&i| s.sidebar.data.scopes[i].project.hidden).collect();
+        for scope in hidden {
+            s.sidebar_set_project_hidden(scope, false);
+        }
+    });
+    assert!(!run.read(|s| s.sidebar_filtered()));
+    assert_eq!(glyph(&run), t.ink3, "ink-3 at rest");
+}
+
+#[test]
 fn filters_show_turns_a_row_fact_on() {
     let mut run = Run::new();
     run.press("sidebar/filters");

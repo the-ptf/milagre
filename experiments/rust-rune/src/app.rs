@@ -107,6 +107,10 @@ pub struct State {
     pub pull_requests: Tracked<crate::pull_requests::PullRequests>,
     /// Angelo: what the window knows of it, and its page (`angelo`).
     pub angelo: Tracked<crate::angelo::Angelo>,
+    /// The startup splash, while the live window waits for its first snapshot (`ui::splash`).
+    pub boot: Tracked<crate::ui::splash::Boot>,
+    /// Workspace tabs: each Worktree's tab set and the strip's own state (`workspace::tabs`).
+    pub tabs: Tracked<crate::workspace::tabs::Tabs>,
 }
 
 impl State {
@@ -174,6 +178,8 @@ impl State {
             link: Tracked::new(Default::default()),
             pull_requests: Tracked::new(Default::default()),
             angelo: Tracked::new(Default::default()),
+            boot: Tracked::new(Default::default()),
+            tabs: Tracked::new(Default::default()),
         }
         .with_composer()
     }
@@ -310,6 +316,8 @@ fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         || workspace::panel::simulator::escape(s, key)
         || workspace::chat::pills::escape(s, key)
         || crate::canvas::escape_key(s, key, tx)
+        || crate::workspace::tabs::keys::on_key(s, key, tx)
+        || crate::workspace::tabs::new_tab::on_key(s, key, tx)
         || crate::platform::keys::route(s, key, tx)
 }
 
@@ -338,9 +346,26 @@ pub fn run() {
         .on_rest(crate::memory::rest)
         .on_key_capture(dictation::shortcut::capture)
         .on_modifiers(dictation::shortcut::modifiers)
-        .on_focus(dictation::shortcut::focus)
+        .on_focus(window_focus)
         .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
+}
+
+/// The window coming to the front or leaving it: the dictation shortcut lets go when it leaves.
+fn window_focus(s: &mut State, focused: bool, tx: &mut Tx) {
+    dictation::shortcut::focus(s, focused, tx);
+    if focused {
+        s.window_focused();
+    }
+}
+
+impl State {
+    /// The window came back to the front: what main's `focus` listeners read again, onboarding's agents and the
+    /// Browser panel's list.
+    pub fn window_focused(&mut self) {
+        self.onboarding_focused();
+        self.browser_focused();
+    }
 }
 
 /// The question `confirmQuit` asks before a quit (`quit-flow.cjs`).
@@ -370,7 +395,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    let live = crate::workspace::chat::composer::poll(s) | live;
+    let live = crate::workspace::chat::composer::poll(s) | crate::workspace::chat::composer::btw::poll(s) | live;
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
@@ -382,6 +407,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
     let timers = s.palette_search_poll() | crate::dialogs::issues::poll(s) | timers;
     let timers = crate::pull_requests::poll(s, clock, tx) | crate::angelo::poll(s) | timers;
+    let timers = crate::workspace::tabs::sync::poll(s, clock, tx) | timers;
     crate::memory::poll(s, clock);
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }
