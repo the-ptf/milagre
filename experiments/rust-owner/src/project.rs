@@ -10,12 +10,13 @@
 //!   persists them before saving a state that points at them). `read_project_state_uncompacted` gives the state before
 //!   that step.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::chat_db::{ChatDb, MessageRepository};
+use crate::chat_db::{ChatDb, ChatId};
 use crate::error::{Result, StoreError};
 use crate::jsjson;
 
@@ -438,30 +439,40 @@ impl ProjectStore {
     }
 }
 
-impl ProjectRepository for ProjectStore {
-    fn read_raw(&self) -> Result<Value> {
-        let file = state_file(&self.root);
-        let bytes = std::fs::read(&file).map_err(|error| StoreError::io(error, "open", &file))?;
-        jsjson::parse_bytes(&bytes).map_err(|message| StoreError::Json {
-            context: file.display().to_string(),
-            message,
-        })
+impl ProjectStore {
+    /// pastStoredIds: `next_id` raised past every message and Chat id chats.db holds, kept or dropped, so a restored or
+    /// older coordination.json can't hand out an id an old row holds.
+    fn past_stored_ids(&self, state: &mut Value) -> Result<()> {
+        let Some(top) = self.chats.stored_top()? else {
+            return Ok(());
+        };
+        if top == 0.0 || top.is_nan() {
+            return Ok(());
+        }
+        if let Value::Object(fields) = state {
+            let next = jsjson::to_number(fields.get("next_id"));
+            if next.is_nan() || next <= top {
+                fields.insert("next_id".into(), jsjson::number(top + 1.0));
+            }
+        }
+        Ok(())
     }
 
-    fn read_project_state(&self) -> Result<ProjectStateRead> {
-        let mut read = self.read_project_state_uncompacted()?;
-        read.pending_detail_compaction.clear();
-        self.compact_in_memory(&mut read);
-        Ok(read)
-    }
-
-    fn read_project_state_uncompacted(&self) -> Result<ProjectStateRead> {
+    /// readProjectState with `skipChats`: `skip(sessions)` names the Chats whose rows stay on disk (asked only when the
+    /// messages are in chats.db); they come back beside the read for the caller to mark unloaded.
+    pub fn read_project_state_skipping(
+        &self,
+        skip: &mut dyn FnMut(&Value) -> BTreeSet<ChatId>,
+    ) -> Result<(ProjectStateRead, BTreeSet<ChatId>)> {
         let mut state = self.read_raw()?;
         Self::without_suggestions(&mut state);
+        self.past_stored_ids(&mut state)?;
+        let mut skipped = BTreeSet::new();
         let storage = if is_marker(state.get("messages")) {
+            skipped = skip(state.get("sessions").unwrap_or(&Value::Object(Map::new())));
             let rows = self
                 .chats
-                .read_rows()?
+                .read_rows_except(&skipped)?
                 .ok_or_else(|| StoreError::MissingChatsDb(self.chats.file()))?;
             if let Value::Object(fields) = &mut state {
                 fields.insert(
@@ -484,12 +495,39 @@ impl ProjectRepository for ProjectStore {
                 .collect(),
             _ => Vec::new(),
         };
-        Ok(ProjectStateRead {
-            state,
-            storage,
-            pending_detail_compaction,
-            pending_sidecars: Vec::new(),
+        Ok((
+            ProjectStateRead {
+                state,
+                storage,
+                pending_detail_compaction,
+                pending_sidecars: Vec::new(),
+            },
+            skipped,
+        ))
+    }
+}
+
+impl ProjectRepository for ProjectStore {
+    fn read_raw(&self) -> Result<Value> {
+        let file = state_file(&self.root);
+        let bytes = std::fs::read(&file).map_err(|error| StoreError::io(error, "open", &file))?;
+        jsjson::parse_bytes(&bytes).map_err(|message| StoreError::Json {
+            context: file.display().to_string(),
+            message,
         })
+    }
+
+    fn read_project_state(&self) -> Result<ProjectStateRead> {
+        let mut read = self.read_project_state_uncompacted()?;
+        read.pending_detail_compaction.clear();
+        self.compact_in_memory(&mut read);
+        Ok(read)
+    }
+
+    fn read_project_state_uncompacted(&self) -> Result<ProjectStateRead> {
+        Ok(self
+            .read_project_state_skipping(&mut |_| BTreeSet::new())?
+            .0)
     }
     fn with_details_from(
         &self,

@@ -240,6 +240,24 @@ pub struct MessageStore {
     pub saved: Option<SavedMsgs>,
     /// Some Chat was unloaded and not every one loaded back since.
     pub unloaded: bool,
+    /// skippedChats: Chats an open left on disk that nothing has loaded since.
+    pub skipped: BTreeSet<ChatId>,
+}
+
+/// openUnloaded: `chats`, whose rows an open left on disk, marked unloaded in `state` as unloadChats would after
+/// reading them.
+pub fn open_unloaded(
+    store: &mut MessageStore,
+    state: &ProjectState,
+    chats: &BTreeSet<ChatId>,
+) -> ProjectState {
+    store.unloaded = true;
+    store.skipped.extend(chats.iter().copied());
+    let mut next = state.clone();
+    let mut unloaded = (*state.unloaded).clone();
+    unloaded.extend(chats.iter().copied());
+    next.unloaded = Arc::new(unloaded);
+    next
 }
 
 /// readableUnloaded: the unloaded Chats the state still has a session for.
@@ -332,6 +350,9 @@ pub fn load_chats(
         return Ok(state.clone());
     }
     let rows = rows_of(db, &wanted)?;
+    for chat in &wanted {
+        store.skipped.remove(chat);
+    }
     let present: HashSet<String> = state
         .message_list()
         .iter()

@@ -4,7 +4,7 @@
 //! be the only process writing the Project. `OwnedProject` can only be made inside an [`crate::isolation::Isolation`]
 //! and holds the lock for its lifetime; there is no way to point these at a live profile or Project.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Duration;
 
@@ -27,6 +27,16 @@ pub struct WriteOptions {
     pub keep: BTreeSet<ChatId>,
     /// Unloaded Chats gone from the state: their rows are deleted.
     pub drop: BTreeSet<ChatId>,
+    /// The Chats whose rows may be deleted (rows without a Chat always may); every Chat's when None.
+    pub removable: Option<BTreeSet<ChatId>>,
+    /// The Chats the saved state lists. Rows of other Chats that go are moved to `dropped_messages` first, and
+    /// dropped rows older than seven days are deleted. None: rows are deleted outright.
+    pub live: Option<BTreeSet<ChatId>>,
+    /// Leaving Chats' `{ session, worktree }` as the last saved coordination.json had them: kept in `dropped_chats`
+    /// for each of them whose rows were moved.
+    pub retiring: BTreeMap<ChatId, Value>,
+    /// `dropped_at`, in milliseconds since the epoch; the system clock when None.
+    pub now_ms: Option<f64>,
 }
 
 /// chat-db.cjs writeMessages stats.
@@ -45,7 +55,10 @@ pub struct WriteStats {
 /// 3. Walks `messages` in order. A message keeps its known position while that stays strictly increasing; otherwise
 ///    it takes `MAX(position) + 1`. A row is upserted (by `id`) when it is new, its message changed or its position
 ///    changed. `client_message_id`, `operation_id` and `session_id` columns mirror the payload.
-/// 4. Deletes known rows the messages no longer have, unless their Chat is in `keep`; deletes every row of `drop`.
+/// 4. Deletes known rows the messages no longer have, unless their Chat is in `keep` or isn't `removable`; deletes
+///    every row of each removable Chat in `drop`. With `live`, rows of Chats outside it are copied to
+///    `dropped_messages` before they go, the `retiring` entry of each such Chat to `dropped_chats`, and both tables
+///    lose what is older than seven days.
 /// 5. When `MAX(position) != COUNT(*) - 1`, renumbers positions 0..n-1 in (position, id) order.
 /// 6. Returns the next `SavedRows` (`saved` updated, or only what was written when `saved` was None) and stats.
 ///

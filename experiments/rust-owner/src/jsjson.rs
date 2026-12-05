@@ -711,6 +711,64 @@ pub fn strict_equals(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// JavaScript `Number(value)` for values `JSON.parse` returns; `None` stands for `undefined`.
+pub fn to_number(value: Option<&Value>) -> f64 {
+    match defined(value) {
+        None => f64::NAN,
+        Some(Value::Null) => 0.0,
+        Some(Value::Bool(flag)) => f64::from(u8::from(*flag)),
+        Some(Value::Number(number)) => as_f64(number),
+        Some(Value::String(text)) => string_to_number(text),
+        Some(Value::Array(items)) => match items.as_slice() {
+            [] => 0.0,
+            [item @ (Value::Number(_) | Value::String(_))] => to_number(Some(item)),
+            [Value::Null] => 0.0,
+            _ => f64::NAN,
+        },
+        Some(Value::Object(_)) => f64::NAN,
+    }
+}
+
+fn string_to_number(text: &str) -> f64 {
+    let text =
+        text.trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}');
+    if text.is_empty() {
+        return 0.0;
+    }
+    let radix = |digits: &str, radix: u32| {
+        if digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
+            return f64::NAN;
+        }
+        digits.chars().fold(0.0, |total, digit| {
+            total * f64::from(radix) + f64::from(digit.to_digit(radix).unwrap())
+        })
+    };
+    match text.get(..2) {
+        Some("0x" | "0X") => return radix(&text[2..], 16),
+        Some("0o" | "0O") => return radix(&text[2..], 8),
+        Some("0b" | "0B") => return radix(&text[2..], 2),
+        _ => {}
+    }
+    let unsigned = text.trim_start_matches(['+', '-']);
+    if unsigned == "Infinity" && text.len() - unsigned.len() <= 1 {
+        return if text.starts_with('-') {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        };
+    }
+    let decimal = text.len() - unsigned.len() <= 1
+        && !unsigned.is_empty()
+        && unsigned.chars().all(|character| {
+            character.is_ascii_digit() || matches!(character, '.' | 'e' | 'E' | '+' | '-')
+        });
+    if decimal {
+        text.parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
 /// JavaScript truthiness of a parsed value; `None` stands for `undefined`.
 pub fn truthy(value: Option<&Value>) -> bool {
     match defined(value) {

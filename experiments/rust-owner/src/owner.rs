@@ -6,7 +6,7 @@
 //! dropped, so a Node runtime and a Rust owner exclude each other. Everything it writes is what Node writes, byte for
 //! byte (see tests/writer.rs, which runs the real Node writers on the same scenarios).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -22,7 +22,9 @@ use crate::commands::ProjectReader;
 use crate::error::{Result, StoreError};
 use crate::isolation::Isolation;
 use crate::jsjson;
-use crate::message_store::{id_key, MessageStore, Msg, MsgRef, ProjectState, SavedMsgs, SavedRow};
+use crate::message_store::{
+    chat_number, id_key, MessageStore, Msg, MsgRef, ProjectState, SavedMsgs, SavedRow,
+};
 use crate::ownership::{self, OwnerGuard, RustOwnerLock, StrandedLocks};
 use crate::project::{
     inside, is_sidecar_name, sha256_hex, state_file, MessageStorage, ProjectRepository,
@@ -41,6 +43,9 @@ pub fn messages_marker() -> Value {
 
 /// project-store.cjs `counter`: temporary file names are `coordination.json.<pid>.<n>.tmp`.
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// chat-db.cjs DROPPED_KEPT_MS: dropped rows and Chats are kept seven days.
+const DROPPED_KEPT_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
 const MAX_ATTACHMENT_BYTES: usize = 50 * 1024 * 1024;
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -74,6 +79,51 @@ pub struct OwnedProject {
     settled: Option<HashMap<String, String>>,
     /// project-store.cjs `swept`: the first save of a run sweeps old sidecars even when it wrote none.
     swept: bool,
+    /// project-store.cjs `seenChats`: the Chats the last read or save listed. Only their rows may leave with them.
+    seen_chats: Option<BTreeSet<ChatId>>,
+}
+
+/// chatIds: `Object.keys(sessions ?? {}).map(Number)` (ids that aren't integers match no row).
+fn chat_ids(state: &Value) -> BTreeSet<ChatId> {
+    state
+        .get("sessions")
+        .and_then(Value::as_object)
+        .map(|sessions| {
+            sessions
+                .keys()
+                .filter_map(|key| chat_number(Some(&Value::String(key.clone()))))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn epoch_ms(time: SystemTime) -> f64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+/// referencedSidecars over `sessions`: every subagent's transcript sidecar names.
+fn referenced_sidecars<'a>(sessions: impl Iterator<Item = &'a Value>, into: &mut HashSet<String>) {
+    for session in sessions {
+        for agent in session
+            .get("subagents")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let listed = agent
+                .get("transcriptFiles")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for name in agent.get("transcriptFile").into_iter().chain(listed.iter()) {
+                if let Value::String(name) = name {
+                    into.insert(name.clone());
+                }
+            }
+        }
+    }
 }
 
 impl OwnedProject {
@@ -99,6 +149,7 @@ impl OwnedProject {
             messages: MessageStore::default(),
             settled: None,
             swept: false,
+            seen_chats: None,
         })
     }
 
@@ -815,8 +866,48 @@ impl OwnedProject {
                 chat.as_f64()
                     .is_some_and(|chat| options.keep.iter().any(|keep| *keep as f64 == chat))
             };
+            let removable_chat = |chat: ChatId| {
+                options
+                    .removable
+                    .as_ref()
+                    .is_none_or(|removable| removable.contains(&chat))
+            };
+            let removable = |chat: &Value| {
+                chat.is_null() || chat_number(Some(chat)).is_some_and(removable_chat)
+            };
+            let retired = |chat: &Value| {
+                options.live.as_ref().is_some_and(|live| {
+                    !chat.is_null()
+                        && !chat_number(Some(chat)).is_some_and(|chat| live.contains(&chat))
+                })
+            };
+            let now = options
+                .now_ms
+                .unwrap_or_else(|| epoch_ms(SystemTime::now()));
+            let columns = "id, session_id, position, client_message_id, operation_id, payload";
+            let mut trash = connection.prepare(&format!(
+                "INSERT INTO dropped_messages ({columns}, dropped_at) SELECT {columns}, ? FROM messages WHERE id = ?"
+            ))?;
+            let mut trash_chat = connection.prepare(&format!(
+                "INSERT INTO dropped_messages ({columns}, dropped_at) SELECT {columns}, ? FROM messages WHERE session_id = ?"
+            ))?;
+            let mut trashed: Vec<ChatId> = Vec::new();
+            let mut note = |chat: Option<ChatId>| {
+                if let Some(chat) = chat {
+                    if !trashed.contains(&chat) {
+                        trashed.push(chat);
+                    }
+                }
+            };
             for (key, row) in &known {
-                if !ids.contains(key) && !kept(&row.chat) {
+                if !ids.contains(key) && !kept(&row.chat) && removable(&row.chat) {
+                    if retired(&row.chat)
+                        && trash
+                            .execute([rusqlite::types::Value::Real(now), bind_js(&row.id, 2)?])?
+                            > 0
+                    {
+                        note(chat_number(Some(&row.chat)));
+                    }
                     remove.execute([bind_js(&row.id, 1)?])?;
                     removals.push(key.clone());
                     stats.removed += 1;
@@ -825,8 +916,36 @@ impl OwnedProject {
             let mut remove_chat =
                 connection.prepare("DELETE FROM messages WHERE session_id = ?")?;
             for chat in &options.drop {
-                stats.removed +=
-                    remove_chat.execute([rusqlite::types::Value::Real(*chat as f64)])? as u64;
+                if !removable_chat(*chat) {
+                    continue;
+                }
+                let bound = rusqlite::types::Value::Real(*chat as f64);
+                if options.live.is_some()
+                    && trash_chat.execute([rusqlite::types::Value::Real(now), bound.clone()])? > 0
+                {
+                    note(Some(*chat));
+                }
+                stats.removed += remove_chat.execute([bound])? as u64;
+            }
+            let mut keep_chat = connection.prepare(
+                "INSERT INTO dropped_chats (session_id, payload, dropped_at) VALUES (?, ?, ?)",
+            )?;
+            for chat in &trashed {
+                if let Some(retiring) = options.retiring.get(chat) {
+                    keep_chat.execute([
+                        rusqlite::types::Value::Real(*chat as f64),
+                        rusqlite::types::Value::Text(jsjson::to_string(retiring)),
+                        rusqlite::types::Value::Real(now),
+                    ])?;
+                }
+            }
+            if options.live.is_some() {
+                let before = rusqlite::types::Value::Real(now - DROPPED_KEPT_MS);
+                connection.execute(
+                    "DELETE FROM dropped_messages WHERE dropped_at < ?",
+                    [before.clone()],
+                )?;
+                connection.execute("DELETE FROM dropped_chats WHERE dropped_at < ?", [before])?;
             }
             let (last, count): (Value, i64) = connection.query_row(
                 "SELECT MAX(position) AS last, COUNT(*) AS count FROM messages",
@@ -914,6 +1033,8 @@ impl OwnedProject {
             .copied()
             .filter(|chat| !keep.contains(chat))
             .collect();
+        let live = chat_ids(&rest);
+        let seen = self.seen_chats.clone().unwrap_or_default();
         let mut stats = WriteStats::default();
         if let Some(messages) = &compacted {
             if self.messages.saved.is_none() {
@@ -924,6 +1045,18 @@ impl OwnedProject {
                     let _ = std::fs::copy(&from, &to);
                 }
             }
+            let leaving: Vec<ChatId> = seen
+                .iter()
+                .copied()
+                .filter(|chat| !live.contains(chat) && !self.messages.skipped.contains(chat))
+                .collect();
+            let retiring = if leaving.is_empty() {
+                BTreeMap::new()
+            } else {
+                self.retiring_chats(&leaving)
+            };
+            let mut removable = live.clone();
+            removable.extend(retiring.keys().copied());
             let (next, written) = self.write_rows(
                 messages,
                 self.messages.saved.as_ref(),
@@ -931,6 +1064,10 @@ impl OwnedProject {
                     durable: options.durable,
                     keep,
                     drop,
+                    removable: Some(removable),
+                    live: Some(live.clone()),
+                    retiring,
+                    now_ms: options.now.map(epoch_ms),
                 },
                 same,
             )?;
@@ -945,34 +1082,30 @@ impl OwnedProject {
             jsjson::to_string(&rest)
         };
         self.write_state_file(&contents, options.durable)?;
+        self.seen_chats = Some(live.clone());
         self.settled = Some(settle);
         let wrote = details_wrote || subagents_wrote;
         if wrote || !self.swept {
             self.swept = true;
-            let mut sidecars = HashSet::new();
-            if let Some(Value::Object(sessions)) = rest.get("sessions") {
-                for session in sessions.values() {
-                    for agent in session
-                        .get("subagents")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                    {
-                        let listed = agent
-                            .get("transcriptFiles")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default();
-                        for name in agent.get("transcriptFile").into_iter().chain(listed.iter()) {
-                            if let Value::String(name) = name {
-                                sidecars.insert(name.clone());
-                            }
-                        }
-                    }
-                }
-            }
+            let retained = match compacted {
+                Some(_) => self.store.chats().retained_refs(&live)?,
+                None => Default::default(),
+            };
             let now = options.now.unwrap_or_else(SystemTime::now);
-            self.sweep("subagents", &sidecars, options.sweep_min_age, now);
+            if !retained.orphans {
+                let mut sidecars = HashSet::new();
+                if let Some(Value::Object(sessions)) = rest.get("sessions") {
+                    referenced_sidecars(sessions.values(), &mut sidecars);
+                }
+                let dropped: Vec<Value> = retained
+                    .chats
+                    .iter()
+                    .filter_map(|chat| chat.get("session").filter(|session| !session.is_null()))
+                    .cloned()
+                    .collect();
+                referenced_sidecars(dropped.iter(), &mut sidecars);
+                self.sweep("subagents", &sidecars, options.sweep_min_age, now);
+            }
             let mut details: HashSet<String> = compacted
                 .iter()
                 .flatten()
@@ -996,6 +1129,7 @@ impl OwnedProject {
                     .read_detail_refs(&readable)
                     .unwrap_or_default(),
             );
+            details.extend(retained.details);
             self.sweep("details", &details, options.sweep_min_age, now);
         }
         Ok(SaveReport {
@@ -1009,12 +1143,28 @@ impl OwnedProject {
     /// readProjectState as the owner runs it, keeping the messages shared with the saved rows (as Node's are): a hot
     /// journal is rolled back, the detail sidecars compaction moved are written.
     pub fn load_shared(&mut self) -> Result<(ProjectState, ProjectStateRead)> {
+        let (state, read, _) = self.load_skipping(&mut |_| BTreeSet::new())?;
+        Ok((state, read))
+    }
+
+    /// [`Self::load_shared`] with readProjectState's `skipChats`: `skip(sessions)` names the Chats whose rows stay on
+    /// disk, returned beside the read for the caller to mark unloaded ([`crate::message_store::open_unloaded`]).
+    pub fn load_skipping(
+        &mut self,
+        skip: &mut dyn FnMut(&Value) -> BTreeSet<ChatId>,
+    ) -> Result<(ProjectState, ProjectStateRead, BTreeSet<ChatId>)> {
         self.verify_owned()?;
         self.messages.saved = None;
-        let read = ProjectRepository::read_project_state_uncompacted(&self.store)?;
+        self.messages.skipped.clear();
+        let (read, skipped) = self.store.read_project_state_skipping(skip)?;
+        self.seen_chats = Some(chat_ids(&read.state));
         let mut state = ProjectState::from_value(&read.state);
         if read.storage == MessageStorage::ChatsDb {
-            let rows = self.store.chats().read_rows()?.unwrap_or_default();
+            let rows = self
+                .store
+                .chats()
+                .read_rows_except(&skipped)?
+                .unwrap_or_default();
             let mut saved = SavedMsgs::new();
             for (row, message) in rows.into_iter().zip(state.message_list().iter()) {
                 saved.insert(
@@ -1046,7 +1196,37 @@ impl OwnedProject {
             pending_detail_compaction: pending,
             pending_sidecars: Vec::new(),
         };
-        Ok((state, read))
+        Ok((state, read, skipped))
+    }
+
+    /// retiringChats: each leaving Chat's `{ session, worktree }` as the saved coordination.json has them (none when
+    /// it can't be read).
+    fn retiring_chats(&self, chats: &[ChatId]) -> BTreeMap<ChatId, Value> {
+        let mut retiring = BTreeMap::new();
+        let Ok(saved) = self.store.read_raw() else {
+            return retiring;
+        };
+        for chat in chats {
+            let Some(session) = saved
+                .get("sessions")
+                .and_then(|sessions| sessions.get(chat.to_string()))
+                .filter(|session| jsjson::truthy(Some(session)))
+            else {
+                continue;
+            };
+            let key = jsjson::property_key(session.get("worktree_id"));
+            let worktree = saved
+                .get("worktrees")
+                .and_then(|worktrees| worktrees.get(&key))
+                .filter(|worktree| !worktree.is_null())
+                .cloned()
+                .unwrap_or(Value::Null);
+            retiring.insert(
+                *chat,
+                serde_json::json!({ "session": session.clone(), "worktree": worktree }),
+            );
+        }
+        retiring
     }
 }
 
