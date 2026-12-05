@@ -382,7 +382,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         .key(ISSUES)
         .role("dialog")
         .label(title)
-        .w(WIDTH.min(s.window[0] - 32.0))
+        .w(WIDTH.min(s.window()[0] - 32.0))
         .padding(6.0)
         .radius(RADIUS_CARD)
         .fill(t.surface)

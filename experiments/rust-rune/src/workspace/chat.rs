@@ -49,7 +49,7 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .pl(look.ap.column_inset(area))
         .pr(crate::theme::appearance::COLUMN_PAD)
         .items_center()
-        .on_layout(|s: &mut State, rect| s.composer.anchors.chat = rect)
+        .on_layout_tx(composer::Anchors::keep(|a| &mut a.chat))
         .children(s.composer.new_chat.is_none().then(|| transcript::transcript(s, column)))
         .children(s.composer.new_chat.is_none().then(|| pills::row_view(s, look, column)))
         .child(if s.composer.new_chat.is_some() {

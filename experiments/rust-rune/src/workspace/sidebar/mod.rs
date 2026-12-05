@@ -108,7 +108,9 @@ fn pin_zone(s: &State, look: Look) -> Option<El> {
         .border_dash(4.0, 3.0)
         .fill(if over { t.accent_tint } else { rune::Color::TRANSPARENT })
         .accepts_payload(|_: &State, payload: &rune::DragPayload| payload.downcast_ref::<drag::ChatDrag>().is_some())
-        .on_payload_hover(|s: &mut State, hover: &rune::PayloadHover, _| s.sidebar_drag_over_zone(hover))
+        .on_payload_hover(|s: &mut State, hover: &rune::PayloadHover, tx: &mut rune::Tx| {
+            drag::unless_moved(s, tx, |s| s.sidebar_drag_over_zone(hover))
+        })
         .on_payload_drop_as::<State, drag::ChatDrag>(|s: &mut State, _: &drag::ChatDrag, _, _| s.sidebar_drop_on_zone())
         .child(text("Drop here to pin").font(look.sidebar(weight(TEXT_12, REGULAR))).color(if over { t.accent_ink } else { t.ink3 }));
     Some(col().key("sidebar/pin-area").w_full().child(pinned_label(look)).child(zone))
@@ -251,7 +253,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
         return layer;
     }
     let running = s.sidebar.book.history.toast().is_some_and(|toast| s.sidebar.toast_until.is_some_and(|(id, _)| id == toast.id));
-    let right = s.window[0] - super::chat_right(s);
+    let right = s.window()[0] - super::chat_right(s);
     layer.extend(undo::toast(look, &s.sidebar.book, running, super::main_left(s), right));
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);

@@ -223,13 +223,8 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
                         .fill(shades[level.min(5)])
                         .opacity(if lit { 1.0 } else { 0.35 })
                         .no_window_drag()
-                        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-                            let page = &mut s.settings.pages.usage;
-                            if inside {
-                                page.hovered = Some(hover.clone());
-                            } else if page.hovered.as_deref() == Some(hover.as_str()) {
-                                page.hovered = None;
-                            }
+                        .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
+                            crate::ui::hover::track(&mut s.settings.pages.usage.hovered, &hover, inside, tx)
                         })
                         .on_drag(move |s: &mut State, drag: &mut Drag, _: &mut Tx| drag_days(s, drag, &keys, column_at, row_at, &sweep))
                         .on_press(move |s: &mut State| {

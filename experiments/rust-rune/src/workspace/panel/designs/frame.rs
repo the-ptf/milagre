@@ -323,12 +323,8 @@ fn controls(s: &State, look: Look, key: &str, design: &Summary, shown: Option<&S
     with_shadows(
         row()
             .key(format!("{key}/controls"))
-            .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| {
-                if on {
-                    s.designs.hover_controls = Some(hover_id.clone());
-                } else if s.designs.hover_controls.as_deref() == Some(hover_id.as_str()) {
-                    s.designs.hover_controls = None;
-                }
+            .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| {
+                crate::ui::hover::track(&mut s.designs.hover_controls, &hover_id, on, tx)
             })
             .absolute(6.0, board::HEADER as f32 + 6.0)
             .padding(4.0)
@@ -422,13 +418,7 @@ pub fn frame(s: &State, look: Look, _layer: &mut Layer, design: &Summary, row_of
         .absolute(x as f32, y as f32 - board::HEADER as f32)
         .w(width)
         .h(board::HEADER as f32 + (placed.body.h * view.scale) as f32)
-        .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| {
-            if on {
-                s.designs.hover = Some(id.clone());
-            } else if s.designs.hover.as_deref() == Some(id.as_str()) {
-                s.designs.hover = None;
-            }
-        })
+        .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| crate::ui::hover::track(&mut s.designs.hover, &id, on, tx))
         .child(header)
         .child(body(s, look, design, placed, view, border, dim && !hovered && !active));
     let deleting = d.deleting.as_ref().is_some_and(|(x, _)| *x == design.id);

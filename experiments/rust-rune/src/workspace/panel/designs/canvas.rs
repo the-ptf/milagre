@@ -53,9 +53,9 @@ pub fn canvas_size(s: &State) -> (f32, f32) {
         return size;
     }
     if s.designs_page_open() {
-        return ((dock_room(s) - page::RAIL).max(1.0), (s.window[1] - CHROME_HEIGHT - page::TOP_BAR).max(1.0));
+        return ((dock_room(s) - page::RAIL).max(1.0), (s.window()[1] - CHROME_HEIGHT - page::TOP_BAR).max(1.0));
     }
-    let height = s.window[1] - CHROME_HEIGHT - GUTTER - HEADER_HEIGHT;
+    let height = s.window()[1] - CHROME_HEIGHT - GUTTER - HEADER_HEIGHT;
     (card_width(s).max(1.0), height.max(1.0))
 }
 
@@ -167,7 +167,7 @@ pub fn expanded_card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
         return None;
     }
     let width = card_width(s);
-    let height = (s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0);
+    let height = (s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0);
     let card = cards::card_with(look, PanelKind::Artifacts, width, content(s, look, layer, true), |s: &mut State| &mut s.dock);
     Some(el().key("designs/expanded").absolute(0.0, 0.0).w(width).h(height).child(card))
 }

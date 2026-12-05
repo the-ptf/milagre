@@ -220,7 +220,7 @@ pub fn view(s: &State, look: Look) -> El {
         None => "Continue".into(),
     };
     col()
-        .w((s.window[0] - 64.0).min(520.0))
+        .w((s.window()[0] - 64.0).min(520.0))
         .gap(28.0)
         .child(sky::header(
             look,

@@ -307,3 +307,35 @@ fn subchats_and_done_chats_open_themselves() {
         assert!(!s.model.chat.project.is_empty(), "{title} names its Project");
     }
 }
+
+#[test]
+fn a_resize_builds_the_view_once_per_frame() {
+    let mut rt = runtime(|_| {});
+    rt.check_live_only(false);
+    rt.frame(1.0);
+    let (rebuilds, commits) = (rt.stats.rebuilds, rt.stats.commits);
+    let mut t = 1.0;
+    for step in 1..=10 {
+        rt.set_viewport((W + 10.0 * step as f32, H), 2.0);
+        t += 0.016;
+        rt.frame(t);
+    }
+    assert_eq!(rt.stats.rebuilds - rebuilds, 10, "one build for each new size, none for the layout that follows");
+    assert_eq!(rt.stats.commits - commits, 10);
+    assert_eq!(rect(&rt, "window")[2], W + 100.0);
+    assert_eq!(rt.state.window(), [W + 100.0, H]);
+}
+
+#[test]
+fn a_resize_into_a_narrow_window_still_collapses_the_sidebar() {
+    let mut rt = runtime(|_| {});
+    rt.set_viewport((1000.0, H), 2.0);
+    rt.frame(0.032);
+    rt.frame(0.048);
+    assert!(!rt.state.sidebar_open);
+    assert_eq!(rect(&rt, "window")[2], 1000.0);
+    rt.set_viewport((1200.0, H), 2.0);
+    rt.frame(0.064);
+    rt.frame(0.08);
+    assert!(rt.state.sidebar_open);
+}

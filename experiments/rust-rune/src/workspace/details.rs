@@ -99,7 +99,7 @@ pub fn view(s: &State, look: Look) -> Option<El> {
         .key("details")
         .absolute(right - WIDTH, CHROME_HEIGHT)
         .w(WIDTH)
-        .max_h((s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0))
+        .max_h((s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0))
         .radius(RADIUS_WINDOW)
         .fill(glass(t))
         .role("complementary")

@@ -117,14 +117,14 @@ pub fn steps_column(s: &State, look: Look, content: El) -> El {
         .py(56.0)
         .child(content);
     let column = if s.onboarding.intro_shown { column.sequence(Sequence::new(STEPS_ENTER).delay(0.35)) } else { column };
-    el().absolute(0.0, 0.0).w(s.window[0]).h(s.window[1]).child(
+    el().absolute(0.0, 0.0).w(s.window()[0]).h(s.window()[1]).child(
         crate::ui::scroll::scroll_area(
             look,
             "onboarding/scroll",
-            col().w(s.window[0]).min_h(s.window[1]).justify_center().child(column),
+            col().w(s.window()[0]).min_h(s.window()[1]).justify_center().child(column),
             0.0,
         )
-        .w(s.window[0])
-        .h(s.window[1]),
+        .w(s.window()[0])
+        .h(s.window()[1]),
     )
 }

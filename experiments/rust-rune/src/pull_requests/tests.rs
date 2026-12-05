@@ -163,7 +163,7 @@ fn the_palette_lists_pull_requests_and_back_to_chat_leaves_the_page() {
 fn at_width(fixture: &FixtureSource, width: f32) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     scenes::list(&mut state);
-    state.window = [width, WINDOW_SIZE.1];
+    state.window_resized([width, WINDOW_SIZE.1]);
     let mut rt = Runtime::new(state, crate::workspace::view, (width, WINDOW_SIZE.1), Env::new(true, 2.0));
     rt.poll = spec().poll;
     rt.frame(0.0);

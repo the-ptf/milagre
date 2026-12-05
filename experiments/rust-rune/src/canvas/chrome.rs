@@ -101,7 +101,7 @@ fn filter_bar(s: &State, look: Look, counts: [usize; 3]) -> El {
 /// The bar in the top strip while the canvas shows, in place of the Chat's title.
 pub fn bar(s: &State, look: Look, model: Option<&Model>) -> El {
     let left = main_left(s).max(BAR_END + BAR_GAP);
-    let right = s.window[0] - GUTTER - CORNER_PITCH;
+    let right = s.window()[0] - GUTTER - CORNER_PITCH;
     let selected = s.canvas.selected.as_deref().and_then(|id| s.canvas.link(id));
     let counts = model.map_or([0; 3], |model| model.counts);
     let mut trailing = row().key("canvas/bar/trailing").gap(8.0).items_center().no_window_drag();

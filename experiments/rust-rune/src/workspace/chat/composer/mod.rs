@@ -92,6 +92,20 @@ pub struct Anchors {
     pub model_chip: [f32; 4],
 }
 
+impl Anchors {
+    /// A layout handler keeping the rect `pick` names. Only a pill's panel, the model picker and a composer menu draw
+    /// from these, so while none is open the view doesn't build again for them.
+    pub fn keep(pick: fn(&mut Anchors) -> &mut [f32; 4]) -> impl Fn(&mut State, [f32; 4], &mut rune::Tx) + 'static {
+        move |s: &mut State, rect: [f32; 4], tx: &mut rune::Tx| {
+            *pick(&mut s.composer.anchors) = rect;
+            let shown = s.chat_column.pills.open.is_some() || s.surfaces.is_open(bar::MODEL_CHIP) || s.composer.open_menu().is_some();
+            if !shown {
+                tx.live_only();
+            }
+        }
+    }
+}
+
 /// The PR blocker the open Chat's pill offers (`pullRequestAction`), with the request it sends.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrPill {
@@ -437,7 +451,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let c = &s.composer;
     col()
         .key("composer/dock")
-        .on_layout(|s: &mut State, rect| s.composer.anchors.dock = rect)
+        .on_layout_tx(Anchors::keep(|a| &mut a.dock))
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)

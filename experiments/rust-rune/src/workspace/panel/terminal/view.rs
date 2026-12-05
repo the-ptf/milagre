@@ -58,7 +58,7 @@ pub fn drawer(s: &State, look: Look, layer: &mut Layer) -> El {
 /// The drawer's height: the saved one, up to three quarters of the Chat pane (`min(height, 75%)`), so the composer
 /// and the pills keep their room above it.
 pub fn shown_height(s: &State) -> f32 {
-    let pane = (s.window[1] - crate::workspace::CHROME_HEIGHT - crate::workspace::GUTTER).max(0.0);
+    let pane = (s.window()[1] - crate::workspace::CHROME_HEIGHT - crate::workspace::GUTTER).max(0.0);
     s.terminals.height.min((pane * 0.75).max(super::MIN_HEIGHT))
 }
 

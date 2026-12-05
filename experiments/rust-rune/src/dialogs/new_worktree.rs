@@ -219,7 +219,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
             .child(icons::glyph(&icons::ALERT_CIRCLE, IconSize::S12, t.red_ink))
             .child(text(error).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).w_full().wrap())
     });
-    let [w, h] = s.window;
+    let [w, h] = s.window();
     let surface = col()
         .key(NEW_WORKTREE)
         .role("dialog")

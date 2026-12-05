@@ -27,9 +27,10 @@ pub const MIN_WINDOW: (f32, f32) = (980.0, 680.0);
 pub struct State {
     pub ap: Appearance,
     pub sidebar_open: bool,
-    /// The window's size in points, from the root's last layout: what the backdrop's vignette and the auto-collapse
-    /// read.
-    pub window: [f32; 2],
+    /// The window's size in points, as the view last built it: what layouts and handlers read.
+    pub drawn_window: Cell<[f32; 2]>,
+    /// The size the root's layout last handled, for the auto-collapse.
+    pub resized: [f32; 2],
     /// The open sidebar's width, the Details overlay's switch and where they persist.
     pub layout: Layout,
     /// Changes, Browser, Simulator and Artifact: the floating panel cards on the right.
@@ -125,7 +126,8 @@ impl State {
         State {
             ap: Appearance::default(),
             sidebar_open: true,
-            window: [WINDOW_SIZE.0, WINDOW_SIZE.1],
+            drawn_window: Cell::new([WINDOW_SIZE.0, WINDOW_SIZE.1]),
+            resized: [WINDOW_SIZE.0, WINDOW_SIZE.1],
             layout: Layout::default(),
             dock: Dock::default(),
             terminal_open: false,
@@ -225,11 +227,17 @@ impl State {
     }
 
     /// The root's layout: remembers the window's size and collapses the sidebar at 1024 points or less, opening it
-    /// again when the window widens, unless it was toggled since (`useSidebarCollapse`).
-    pub fn window_resized(&mut self, size: [f32; 2]) {
+    /// again when the window widens, unless it was toggled since (`useSidebarCollapse`). True when that, or a dock
+    /// panel closing for room, changed what the view draws beyond the size, which the view reads as it builds.
+    pub fn window_resized(&mut self, size: [f32; 2]) -> bool {
+        self.drawn_window.set(size);
+        if size == self.resized {
+            return false;
+        }
         let narrow = size[0] <= workspace::AUTO_COLLAPSE_WIDTH;
-        let was_narrow = self.window[0] <= workspace::AUTO_COLLAPSE_WIDTH;
-        self.window = size;
+        let was_narrow = self.resized[0] <= workspace::AUTO_COLLAPSE_WIDTH;
+        self.resized = size;
+        let sidebar = self.sidebar_open;
         if narrow && !was_narrow && self.sidebar_open {
             self.sidebar_open = false;
             self.auto_collapsed = true;
@@ -237,7 +245,13 @@ impl State {
             self.sidebar_open = true;
             self.auto_collapsed = false;
         }
-        self.dock.make_room(workspace::close_room(self));
+        let closed = self.dock.make_room(workspace::close_room(self));
+        sidebar != self.sidebar_open || !closed.is_empty()
+    }
+
+    /// The window's size in points, as the view last built it.
+    pub fn window(&self) -> [f32; 2] {
+        self.drawn_window.get()
     }
 
     /// The Details overlay's corner toggle.

@@ -224,7 +224,7 @@ fn card(s: &State, look: Look, update: &AppUpdate) -> El {
         .key("update/card")
         .role("dialog")
         .label(heading)
-        .w(CARD_WIDTH.min(s.window[0] - 32.0))
+        .w(CARD_WIDTH.min(s.window()[0] - 32.0))
         .padding(20.0)
         .child(header)
         .child(body)
@@ -375,7 +375,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         };
         layer.push(match at {
             Some((anchor, gap)) => surface.anchored(anchor, Side::Top, Align::Center, gap),
-            None => col().absolute(0.0, 0.0).w(s.window[0]).h(s.window[1]).justify_end().items_start().padding(16.0).child(surface),
+            None => col().absolute(0.0, 0.0).w(s.window()[0]).h(s.window()[1]).justify_end().items_start().padding(16.0).child(surface),
         });
     }
     if let Some(version) = &s.notices.notes {

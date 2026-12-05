@@ -196,7 +196,7 @@ fn meter(s: &State, look: Look, capsule: &Capsule, layer: &mut Layer) -> El {
         .radius(RADIUS_CONTROL)
         .no_window_drag()
         .hover_delays(OPEN_DELAY, CLOSE_DELAY)
-        .on_hover_change(|s: &mut State, on: bool, _: &mut Tx| s.composer.context_card = on)
+        .on_hover_change(|s: &mut State, on: bool, tx: &mut Tx| crate::ui::hover::set(&mut s.composer.context_card, on, tx))
         .on_press(|s: &mut State| s.composer.context_card = !s.composer.context_card)
         .child(
             el().w(METER.0)

@@ -255,7 +255,7 @@ pub fn view(s: &State, look: Look, _cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(look.t.page)
-        .child(sky::view(look, s.onboarding.step, s.window))
+        .child(sky::view(look, s.onboarding.step, s.window()))
         .child(sky::steps_column(s, look, steps))
-        .children(s.onboarding.intro.then(|| intro::view(s.window, s.onboarding.still)))
+        .children(s.onboarding.intro.then(|| intro::view(s.window(), s.onboarding.still)))
 }

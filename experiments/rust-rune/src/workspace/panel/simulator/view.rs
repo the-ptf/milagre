@@ -385,8 +385,8 @@ pub fn focus_card(s: &State, look: Look) -> Option<El> {
     }
     let t = look.t;
     let (header, body) = content(s, look);
-    let width = (s.window[0] - GUTTER * 2.0).max(0.0);
-    let height = (s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0);
+    let width = (s.window()[0] - GUTTER * 2.0).max(0.0);
+    let height = (s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0);
     let card = col()
         .key("simulator/focus-card")
         .role("dialog")

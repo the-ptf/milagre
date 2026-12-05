@@ -152,7 +152,7 @@ fn handle(s: &State) -> El {
     el().key("sidebar/resize")
         .absolute(GUTTER + width - HANDLE / 2.0, CHROME_HEIGHT)
         .w(HANDLE)
-        .h((s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0))
+        .h((s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0))
         .cursor(Cursor::ResizeEw)
         .no_window_drag()
         .role("separator")
@@ -173,7 +173,7 @@ pub fn view(s: &State, look: Look) -> Vec<El> {
         .key("sidebar")
         .absolute(GUTTER, CHROME_HEIGHT)
         .w(sidebar_width(s))
-        .h((s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0))
+        .h((s.window()[1] - CHROME_HEIGHT - GUTTER).max(0.0))
         .fill(t.surface)
         .role("navigation")
         .label("Workspace navigation");

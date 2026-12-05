@@ -45,7 +45,7 @@ pub fn clear_of_zoom_bar(view: View, bounds: Rect, size: (f32, f32)) -> View {
 
 /// The surface's size: from the sidebar card's edge to the window's right and bottom edges.
 pub fn surface_size(s: &State) -> (f32, f32) {
-    ((s.window[0] - sidebar_right(s)).max(1.0), s.window[1].max(1.0))
+    ((s.window()[0] - sidebar_right(s)).max(1.0), s.window()[1].max(1.0))
 }
 
 fn pane_drag(s: &mut State, drag: &Drag, tx: &mut Tx) {

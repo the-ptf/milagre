@@ -91,9 +91,13 @@ fn row_view(look: Look, i: usize, menu_row: &MenuRow, current: bool, mentions: b
         .radius(RADIUS_CONTROL)
         .no_window_drag()
         .on_press(move |s: &mut State| s.composer_pick(i))
-        .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| {
+        .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| {
+            let before = s.composer.menu.clone();
             if on {
                 s.composer_select(i);
+            }
+            if s.composer.menu == before {
+                tx.live_only();
             }
         })
         .children(mentions.then(|| mention_icon(look, &menu_row.pick)))
@@ -131,7 +135,7 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
         .role("listbox")
         .label(label)
         .w_full()
-        .max_h(cap.min(s.window[1] * share))
+        .max_h(cap.min(s.window()[1] * share))
         .scroll(rune::ScrollSpec::default())
         .scroll_edge_fade(SCROLL_FADE);
     for (i, menu_row) in rows.iter().enumerate() {

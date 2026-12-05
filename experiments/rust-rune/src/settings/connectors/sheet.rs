@@ -270,7 +270,7 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
             .pin(None, Some(16.0), Some(16.0), None)
             .child(IconButton::new("settings/connectors/sheet/close", &icons::CANCEL_01, "Close").on_press(close).build(look)),
     );
-    let (w, h) = size(s.window);
+    let (w, h) = size(s.window());
     let surface = row()
         .key("settings/connectors/sheet")
         .role("dialog")

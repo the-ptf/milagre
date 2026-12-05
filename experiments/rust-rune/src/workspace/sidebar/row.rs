@@ -572,7 +572,9 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
                 }
             })
             .accepts_payload(|_: &State, payload: &DragPayload| payload.downcast_ref::<ChatDrag>().is_some())
-            .on_payload_hover(move |s: &mut State, hover: &rune::PayloadHover, _| s.sidebar_drag_over(&over_key, hover))
+            .on_payload_hover(move |s: &mut State, hover: &rune::PayloadHover, tx: &mut rune::Tx| {
+                super::drag::unless_moved(s, tx, |s| s.sidebar_drag_over(&over_key, hover))
+            })
             .on_payload_drop_as::<State, ChatDrag>(move |s: &mut State, _: &ChatDrag, point, _| s.sidebar_drop_on(&drop_key, &point));
     }
     if doneable {

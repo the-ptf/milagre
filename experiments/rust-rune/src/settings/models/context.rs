@@ -349,7 +349,7 @@ fn marker(look: Look, handle: Handle, shown: Values, close: bool, disabled: bool
 /// The bar's width in the dialog the window holds: the page column less its padding and the block's
 /// padding. A marker's drag turns pointer travel into percent with it.
 pub fn bar_width(s: &State) -> f32 {
-    let [w, h] = s.window;
+    let [w, h] = s.window();
     ((super::super::dialog_size(w, h).0 - NAV_WIDTH).min(PAGE_WIDTH) - 64.0 - 32.0).max(1.0)
 }
 
