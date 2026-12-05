@@ -107,6 +107,11 @@ pub fn is_chat_path(path: &str) -> bool {
     digits > 0 && !rest.starts_with('0') && rest[digits..].chars().all(is_trailing_punctuation)
 }
 
+/// `/^(computer|project):/`: a path that reads as a computer or Project reference.
+pub fn is_named_path(path: &str) -> bool {
+    path.starts_with("computer:") || path.starts_with("project:")
+}
+
 /// `Number.isSafeInteger` bound for ids read from digits.
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 

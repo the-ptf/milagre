@@ -217,7 +217,12 @@ fn answered(look: Look, key: &str, answers: &[crate::data::AnsweredQuestion]) ->
                     .py(8.0)
                     .border_sides([if i == 0 { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0], t.line)
                     .child(text(answer.question.to_string()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).wrap())
-                    .child(text(answer.answers.join(", ")).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap().selectable(true))
+                    .child(crate::markdown::prompt::prompt_text(
+                        look,
+                        &format!("{key}/answer/{i}"),
+                        &answer.answers.join(", "),
+                        look.ui(weight(TEXT_13, MEDIUM)),
+                    ))
             })),
     )
 }

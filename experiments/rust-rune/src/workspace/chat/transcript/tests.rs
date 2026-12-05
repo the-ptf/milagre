@@ -8,7 +8,10 @@ use super::summary::{activity_summary, diff_counts, format_duration, format_elap
 use crate::app::{State, WINDOW_SIZE};
 use crate::data::fixture::{FixtureSource, NOW};
 use crate::data::transcript_fixture;
-use crate::data::{AgentQuestion, ChatAction, ChatStep, QuestionAnswer, QuestionOption, QuestionRequest, SentAnswer, StepKind, StepStatus};
+use crate::data::{
+    AgentQuestion, AnsweredQuestion, ChatAction, ChatMessage, ChatStep, QuestionAnswer, QuestionOption, QuestionRequest, Role, SentAnswer,
+    StepKind, StepStatus,
+};
 use crate::workspace::model::TranscriptItem;
 use crate::workspace::view;
 
@@ -489,4 +492,28 @@ fn a_narrow_chat_cuts_a_step_title_at_its_end_not_its_first_word() {
     assert!(width(&narrow, 1) < width(&wide, 1), "the command chip gives way instead");
     let browser = runtime_with(|s| s.toggle_dock(crate::workspace::dock::PanelKind::Browser)).0;
     assert_eq!(width(&browser, 0), width(&wide, 0), "and beside the Browser panel");
+}
+
+#[test]
+fn a_typed_answer_shows_its_computer_and_project_mentions_as_chips() {
+    let (rt, _) = runtime_with(|s| {
+        without_run(s);
+        let model = Rc::make_mut(&mut s.model);
+        let thread = &mut model.chat.thread;
+        let mut answer = ChatMessage::text(1, thread.chat_id, Role::User, "On @computer:\"Build Box\".");
+        answer.answered = vec![AnsweredQuestion {
+            header: "Placement".into(),
+            question: "Where should the build run?".into(),
+            answers: vec!["On @computer:\"Build Box\" in @project:/srv/ferry-app.".into()],
+        }];
+        thread.messages = vec![answer];
+        let (items, keys) = rows(&thread.messages);
+        thread.keys = keys;
+        model.chat.items = items;
+    });
+    assert_eq!(
+        element_text(&rt, "chat/card/m1.a/answer/0").as_deref(),
+        Some("On \u{2068}Build Box\u{2069} in \u{2068}ferry-app\u{2069}."),
+        "each mention is a chip"
+    );
 }

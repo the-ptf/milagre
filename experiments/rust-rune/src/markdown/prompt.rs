@@ -1,13 +1,16 @@
-//! The user's message: `PromptText.tsx`. Mentions of skills, files, Chats, computers and images show as chips in
-//! the text (`PromptChip`), drawn as Rune pills so the message stays one selectable run that copies as it reads.
+//! The user's message and a typed answer: `PromptText.tsx`. Mentions of skills, files, Chats, computers, Projects and
+//! images show as chips in the text (`PromptChip`), drawn as Rune pills so the message stays one selectable run that
+//! copies as it reads. Every computer and Project mention is a chip, even one this window can't resolve.
 
 use std::ops::Range;
 
-use rune::{El, PillStyle, text};
+use rune::{El, PillStyle, TextStyle, text};
 
 use crate::icons;
 use crate::logic::files::file_link::file_link_name;
-use crate::logic::prompts::parts::{Images, PromptPart, PromptPartsOptions, image_label, prompt_parts, skill_label};
+use crate::logic::prompts::parts::{
+    Images, PromptPart, PromptPartsOptions, image_label, project_mention_label, sent_prompt_parts, skill_label,
+};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CHIP;
 
@@ -23,6 +26,7 @@ pub enum Chip {
     File,
     Chat,
     Computer,
+    Project,
     Image,
 }
 
@@ -30,10 +34,10 @@ pub enum Chip {
 pub fn layout(prompt: &str, images: usize) -> (String, Vec<(Range<usize>, Chip)>) {
     let yes = |_: &str| true;
     let any_chat = |_: u64| true;
-    let options = PromptPartsOptions { skills: SKILLS, files: &yes, images: Images::Count(images), chats: &any_chat, computers: &yes };
+    let options = PromptPartsOptions { images: Images::Count(images), chats: &any_chat, ..PromptPartsOptions::new(SKILLS, &yes) };
     let mut out = String::with_capacity(prompt.len());
     let mut chips = Vec::new();
-    for part in prompt_parts(prompt, &options) {
+    for part in sent_prompt_parts(prompt, &options) {
         let (label, chip) = match part {
             PromptPart::Text { text } => {
                 out.push_str(&text);
@@ -43,6 +47,7 @@ pub fn layout(prompt: &str, images: usize) -> (String, Vec<(Range<usize>, Chip)>
             PromptPart::File { path, .. } => (file_link_name(&path).to_string(), Chip::File),
             PromptPart::Chat { .. } => ("Chat".to_string(), Chip::Chat),
             PromptPart::Computer { name, .. } => (name, Chip::Computer),
+            PromptPart::Project { name, .. } => (project_mention_label(&name).to_owned(), Chip::Project),
             PromptPart::Image { index, .. } => (image_label(index), Chip::Image),
         };
         let start = out.len();
@@ -63,6 +68,7 @@ fn style(look: Look, chip: Chip) -> PillStyle {
                 Chip::File => &icons::FILE_01,
                 Chip::Chat => &icons::BUBBLE_CHAT,
                 Chip::Computer => &icons::COMPUTER,
+                Chip::Project => &icons::FOLDER_01,
                 _ => &icons::IMAGE_01,
             };
             base.bg(t.hover).fg(t.ink).ring(t.line_strong, 1.0).icon(icon)
@@ -72,10 +78,15 @@ fn style(look: Look, chip: Chip) -> PillStyle {
 
 /// The user's message as selectable text with its chips.
 pub fn prompt(look: Look, key: &str, body: &str) -> El {
+    prompt_text(look, key, body, look.ap.chat())
+}
+
+/// [`prompt`] in another font: an answer in the answered-questions card.
+pub fn prompt_text(look: Look, key: &str, body: &str, font: TextStyle) -> El {
     let (shown, chips) = layout(body, 0);
     text(shown)
         .key(key.to_string())
-        .font(look.ap.chat())
+        .font(font)
         .color(look.t.ink)
         .wrap()
         .selectable(true)
@@ -93,6 +104,16 @@ mod tests {
         assert_eq!(
             chips.iter().map(|(range, chip)| (&shown[range.clone()], *chip)).collect::<Vec<_>>(),
             [("Review Pr", Chip::Skill), ("main.rs", Chip::File)]
+        );
+    }
+
+    #[test]
+    fn every_computer_and_project_mention_is_a_chip_named_by_its_folder() {
+        let (shown, chips) = layout("On @computer:\"Build Box\" in @project:/srv/ferry-app.", 0);
+        assert_eq!(shown, "On Build Box in ferry-app.");
+        assert_eq!(
+            chips.iter().map(|(range, chip)| (&shown[range.clone()], *chip)).collect::<Vec<_>>(),
+            [("Build Box", Chip::Computer), ("ferry-app", Chip::Project)]
         );
     }
 }
