@@ -329,7 +329,10 @@ impl State {
         self.settings_request(format!("pull-requests/review/{url}"), LOCAL, "orchestrator:send", args, move |s, answer| {
             s.pull_requests.sending.remove(&url);
             match answer {
-                Ok(_) => s.angelo_read(),
+                Ok(task) => {
+                    s.angelo_sent(&task);
+                    s.angelo_read();
+                }
                 Err(error) => {
                     let words = format!("Couldn't send the review to {}: {error}", s.angelo.snapshot.name);
                     s.settings_effect(move |s, tx| s.notify(words, tx));

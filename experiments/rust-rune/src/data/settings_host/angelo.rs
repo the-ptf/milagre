@@ -32,9 +32,7 @@ const STARTED: [(&str, &str, &str, &str, &str, i64); 5] = [
 /// The Chat Angelo's own conversation opens in (`orchestrator:assistant:open`).
 const ASSISTANT: &str = "What's a good name for a CLI?";
 
-/// A one-pixel PNG: what the fixture's attached images hold.
-const PIXEL: &str =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+pub(crate) const PREVIEW_IMAGE: &str = "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAABJElEQVR4nO3YMQ0CURQFUYwhER3oQAQ1FQ6gIgQ0UGz+Mu8kI+Amp7uH6/2hcIflC7RpgOMBjgc4HuB4gOMBjgc4HuB4gOMBjgc4HuB4gOMBjgc4HuB4gOMBjgc4HuB4WwG/3h/9GuB4gOMBjgc4HuB4gOMBjgc4Xg34fLlNCHA8wPEAxwMcby6wAM8KcDzA8QDHAxwPcDzA8WrAyy8IRwdgwIABAx4KLMCzAhwPcDzA8QDHAxwPcDzA8QDHawIfT8+1LXcFDBgwYMCAAQMGDBgwYMCAAQMGDBjwDoAFeEqA4wGOBzge4HiA4wGOBzge4HiA4/0TsHYS4HiA4wGOBzge4HiA4wGOBzge4HiA4wGOBzge4HiA4wGOBzge4HiA4wGO9wW0qw+Vl5BNzAAAAABJRU5ErkJggg==";
 
 /// The sample tasks' Chats, as `data` numbered them.
 pub fn chats_in(data: &FixtureData) -> Vec<TaskChat> {
@@ -90,6 +88,7 @@ pub struct Host {
     imported: bool,
     messages: Vec<Value>,
     tasks: Vec<Value>,
+    next_id: usize,
     assistant: Option<(String, u64)>,
 }
 
@@ -134,6 +133,7 @@ impl Default for Host {
             imported: true,
             messages: Vec::new(),
             tasks: waiting_tasks(),
+            next_id: 1,
             assistant: None,
         }
     }
@@ -154,9 +154,22 @@ impl Host {
         self.assistant = chats.iter().find(|chat| chat.title == ASSISTANT).map(|chat| (chat.project.clone(), chat.id));
     }
 
+    pub(super) fn sample_thread(&mut self) {
+        let review = self
+            .tasks
+            .iter()
+            .find(|task| task["title"] == "Fix the onboarding hang on Linux")
+            .and_then(|task| task["id"].as_str())
+            .unwrap_or_default();
+        self.messages = sample_messages(review);
+        self.tasks.push(json!({
+            "id": "t-preview", "state": "waiting", "title": "Update the preview checklist", "projectPath": "/fixture/site",
+            "provider": "codex", "model": "gpt-6.1-sol", "createdAt": NOW - MINUTE,
+        }));
+    }
+
     fn memory(&self) -> Value {
-        let sources =
-            json!([{ "name": "Claude Code", "found": true }, { "name": "Codex", "found": true }, { "name": "Cursor", "found": false }]);
+        let sources = json!([{ "name": "Claude Code", "found": true, "count": 2, "unit": "rules" }, { "name": "Codex", "found": true, "count": 1, "unit": "rules" }, { "name": "Cursor", "found": false }]);
         json!({ "notes": self.notes, "sources": sources, "importedAt": if self.imported { json!(1_764_000_000_000_u64) } else { Value::Null } })
     }
 
@@ -174,11 +187,13 @@ impl Host {
         let reply = options["replyTo"]
             .as_str()
             .and_then(|id| self.messages.iter().find(|message| message["id"] == id))
-            .map(|message| json!({ "id": message["id"], "text": message["text"] }));
-        let id = format!("t{}", self.tasks.len() + 1);
+            .map(|message| json!({ "id": message["id"], "text": message["text"].as_str().filter(|text| !text.is_empty()).unwrap_or(message["brief"]["summary"].as_str().unwrap_or_default()) }));
+        let serial = self.next_id;
+        self.next_id += 1;
+        let id = format!("sent-{serial}");
         let title: String = text.chars().take(60).collect();
         self.messages.push(json!({
-            "id": format!("m{}", self.messages.len() + 1), "role": "user", "kind": "text", "text": text, "at": NOW, "taskId": id,
+            "id": format!("message-{serial}"), "role": "user", "kind": "text", "text": text, "at": NOW, "taskId": id,
             "images": images, "pending": true, "brief": null, "replyTo": reply,
         }));
         let task = json!({
@@ -245,7 +260,7 @@ impl Host {
     fn images(&self, args: &Value) -> Value {
         let id = args.get(0).and_then(Value::as_str).unwrap_or_default();
         let count = self.messages.iter().find(|message| message["id"] == id).and_then(|message| message["images"].as_u64()).unwrap_or(0);
-        (0..count).map(|n| json!({ "id": format!("{id}-{n}"), "name": format!("photo-{}.png", n + 1), "dataUrl": PIXEL })).collect()
+        (0..count).map(|n| json!({ "id": format!("{id}-{n}"), "name": format!("photo-{}.png", n + 1), "dataUrl": format!("data:image/png;base64,{PREVIEW_IMAGE}") })).collect()
     }
 
     fn save(&mut self, args: &Value) -> Value {
@@ -281,6 +296,7 @@ impl Handler for Host {
         }
         Some(Ok(match method {
             "orchestrator:read" => self.snapshot(),
+            "pr:merge" if args[0]["number"] == 1020 && args[0]["method"] == "squash" => json!({"ok": true}),
             "orchestrator:send" => self.send(args),
             "orchestrator:assistant:open" => match &self.assistant {
                 Some((path, id)) => json!({ "projectPath": path, "sessionId": id }),
@@ -306,4 +322,32 @@ impl Handler for Host {
             _ => return None,
         }))
     }
+}
+
+fn sample_messages(review: &str) -> Vec<Value> {
+    vec![
+        json!({
+            "id": "trail-request", "role": "user", "kind": "text", "at": NOW - MINUTE * 4,
+            "text": "Tidy the docs index for the next preview."
+        }),
+        json!({
+            "id": "trail-brief", "role": "bot", "kind": "brief", "at": NOW - MINUTE * 3, "taskId": "t-wait",
+            "brief": {
+                "title": "Tidy the docs index",
+                "summary": "Give the docs index clearer sections and check that the links still work.",
+                "assumptions": ["Keep the existing URLs.", "Check the links in the preview build."],
+                "prompt": "Group the documentation by topic, preserve existing routes, and run the preview link check."
+            }
+        }),
+        json!({
+            "id": "trail-reply", "role": "bot", "kind": "text", "at": NOW - MINUTE,
+            "text": "Two tasks are ready to start. The onboarding fix is still running its checks.",
+            "taskIds": ["t-wait", "t-preview", review],
+            "cards": [
+                { "kind": "issue", "title": "Preview documentation", "detail": "HBR-28 · Harbor", "status": "Open", "url": "https://example.com/harbor/28" },
+                { "kind": "file", "title": "Preview checklist", "detail": "docs/preview.md" }
+            ],
+            "sources": [{ "title": "Harbor release notes", "url": "https://example.com/harbor/notes" }]
+        }),
+    ]
 }

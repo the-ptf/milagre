@@ -194,6 +194,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
     layer.extend(crate::angelo::row::overlays(s, look));
+    layer.extend(crate::angelo::started::overlay(s, look));
+    layer.extend(crate::angelo::photos::overlay(s, look, cx));
+
     layer.extend(chat::overlays(s, look, cx));
     panel::simulator::overlays(s, look, &mut layer);
     crate::notices::overlay(s, look, &mut layer);
