@@ -570,6 +570,9 @@ export function ChatComposer({
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
               >
+                {approval && (isNewChat || messages.length === 0) && (
+                  <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
+                )}
                 <NewChatLedge shown={projectNewChat} offline={offlineTray}>
                   <NewChatHeader
                     worktrees={worktrees}
@@ -597,9 +600,6 @@ export function ChatComposer({
                     items={queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item))}
                     disabled={sendBlocked}
                   />
-                )}
-                {approval && (isNewChat || messages.length === 0) && (
-                  <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
                 )}
                 {review.view !== "closed" && !isNewChat && (
                   <UndoPanel

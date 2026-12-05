@@ -28,17 +28,9 @@ export function ComposerTray({ start, target, ledge, children }: { start: boolea
   const { colors } = useTheme();
   const { shown } = useTray(target);
   const overlap = start ? ledgeOverlap : 0;
-  if (!start && !shown)
-    return (
-      <View>
-        {ledge}
-        {children}
-      </View>
-    );
-  return (
-    <View>
-      <View
-        style={{
+  const ledgeStyle =
+    start || shown
+      ? {
           marginHorizontal: space.xl,
           backgroundColor: colors.inset,
           borderWidth: 1,
@@ -46,14 +38,15 @@ export function ComposerTray({ start, target, ledge, children }: { start: boolea
           borderColor: colors.line,
           borderTopLeftRadius: radius.sheet,
           borderTopRightRadius: radius.sheet,
-          borderCurve: "continuous",
+          borderCurve: "continuous" as const,
           paddingHorizontal: space.xs,
           paddingTop: space.xxs,
           paddingBottom: overlap + space.xs,
-        }}
-      >
-        {ledge}
-      </View>
+        }
+      : undefined;
+  return (
+    <View>
+      <View style={ledgeStyle}>{ledge}</View>
       <View style={{ marginTop: -overlap }}>{children}</View>
     </View>
   );
