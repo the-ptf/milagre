@@ -11,7 +11,7 @@ export interface ProviderUpdateTransport {
   /** Calls back with install progress, or with nothing when the host's list changed and should be read again. */
   watch?: (listener: (progress?: { provider: ModelProvider } & ProviderUpdateProgress) => void) => () => void;
 }
-type Run = { status: "updating" | "failed"; progress?: ProviderUpdateProgress; error?: string; log?: string };
+type Run = { version: string; status: "updating" | "queued" | "failed"; progress?: ProviderUpdateProgress; error?: string; log?: string };
 
 const ORDER: ModelProvider[] = ["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"];
 const keyOf = (update: ProviderUpdate) => `${update.provider}:${update.version}`;
@@ -25,6 +25,7 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
   const [done, setDone] = useState<ProviderUpdate[]>([]);
   const generation = useRef(0);
   const busy = useRef(new Set<ModelProvider>());
+  const legacyTail = useRef(Promise.resolve(false));
   const revision = useRef(0);
   const latest = useRef<ProviderUpdate[]>([]);
   const [source, setSource] = useState(transport);
@@ -45,6 +46,7 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
       if (generation.current === current && request === revision.current) {
         latest.current = next;
         setUpdates(next);
+        setDone((previous) => previous.filter((item) => !next.some((offer) => offer.provider === item.provider && offer.version !== item.version)));
       }
     } catch {
       /* An older or offline computer simply has no update notice. */
@@ -59,7 +61,8 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     setDismissalsRead(!transport?.dismissals);
     setRuns(new Map());
     setDone([]);
-    busy.current.clear();
+    busy.current = new Set();
+    legacyTail.current = Promise.resolve(false);
     const active = generation.current;
     const dismissals = transport?.dismissals;
     if (dismissals)
@@ -79,8 +82,8 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
       const { provider, ...rest } = progress;
       setRuns((previous) => {
         const run = previous.get(provider);
-        if (run?.status !== "updating") return previous;
-        return new Map(previous).set(provider, { ...run, progress: rest as ProviderUpdateProgress });
+        if (!run || run.status === "failed") return previous;
+        return new Map(previous).set(provider, { ...run, status: "updating", progress: rest as ProviderUpdateProgress });
       });
     });
     return () => {
@@ -97,9 +100,10 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     const open = updates
       .filter((update) => !dismissed.has(keyOf(update)) && !done.some((item) => item.provider === update.provider))
       .map((update): ProviderUpdateItem => {
-        const run = runs.get(update.provider);
-        if (run) return { ...update, ...run, progress: run.progress ?? update.progress };
-        return { ...update, status: update.progress ? "updating" : "available" };
+        const latestRun = runs.get(update.provider);
+        const run = latestRun?.version === update.version ? latestRun : undefined;
+        const hostStatus = update.queueState === "queued" ? "queued" : update.progress || update.queueState === "updating" ? "updating" : undefined;
+        return { ...update, ...run, status: hostStatus ?? run?.status ?? update.queueState ?? "available", progress: run?.progress ?? update.progress };
       });
     return [...finished, ...open].sort((a, b) => ORDER.indexOf(a.provider) - ORDER.indexOf(b.provider));
   }, [shown, updates, dismissed, runs, done]);
@@ -108,37 +112,45 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     const update = latest.current.find((item) => item.provider === provider);
     if (!update || !transport || busy.current.has(provider)) return false;
     const active = generation.current;
-    busy.current.add(provider);
+    const requests = busy.current;
+    const queued = requests.size > 0 || latest.current.some((item) => item.progress || item.queueState === "updating");
+    requests.add(provider);
     revision.current++;
-    setRun(provider, { status: "updating", progress: update.progress });
-    try {
-      const result = await transport.install(update);
+    setRun(provider, { version: update.version, status: queued ? "queued" : "updating" });
+    const run = async () => {
       if (active !== generation.current) return false;
-      if (result.ok) {
-        setDone((previous) => [...previous.filter((item) => item.provider !== provider), update]);
-        setRun(provider, null);
-        return true;
+      if (!update.queueState) setRun(provider, { version: update.version, status: "updating" });
+      try {
+        const result = await transport.install(update);
+        if (active !== generation.current) return false;
+        if (result.ok) {
+          setDone((previous) => [...previous.filter((item) => item.provider !== provider), update]);
+          setRun(provider, null);
+          return true;
+        }
+        setRun(provider, { version: update.version, status: "failed", error: result.error || FAILED, log: result.log });
+        return false;
+      } catch (reason) {
+        if (active === generation.current)
+          setRun(provider, { version: update.version, status: "failed", error: reason instanceof Error ? reason.message : FAILED });
+        return false;
+      } finally {
+        requests.delete(provider);
+        if (active === generation.current) void refresh();
       }
-      setRun(provider, { status: "failed", error: result.error || FAILED, log: result.log });
-      return false;
-    } catch (reason) {
-      if (active === generation.current) setRun(provider, { status: "failed", error: reason instanceof Error ? reason.message : FAILED });
-      return false;
-    } finally {
-      busy.current.delete(provider);
-      if (active === generation.current) void refresh();
-    }
+    };
+    if (update.queueState) return run();
+    legacyTail.current = legacyTail.current.then(run);
+    return legacyTail.current;
   };
-  const installAll = async () => {
-    for (const item of items) if (item.status === "available" || item.status === "failed") await install(item.provider);
-  };
+  const installAll = () => Promise.all(items.filter((item) => item.status === "available" || item.status === "failed").map((item) => install(item.provider)));
   /** Hides every update shown now until a newer release; one that is installing keeps going. */
   const dismiss = () => {
     const keys = items.filter((item) => item.status === "available" || item.status === "failed").map(keyOf);
     setDismissed((previous) => new Set([...previous, ...keys]));
     for (const key of keys) void transport?.dismissals?.add(key).catch(() => {});
     setDone([]);
-    setRuns((previous) => new Map([...previous].filter(([, run]) => run.status === "updating")));
+    setRuns((previous) => new Map([...previous].filter(([, run]) => run.status !== "failed")));
   };
   const clearDone = useCallback(() => setDone([]), []);
   return { items, install, installAll, dismiss, clearDone, refresh };

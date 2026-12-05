@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -25,7 +25,7 @@ import { DISABLED_OPACITY, IconButton, PageScroll, PullDown, useStyles } from ".
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
-import { ProviderUpdatePill } from "./provider-update-notice";
+import { ProviderUpdatePill, useUpdatePanelRoom } from "./provider-update-notice";
 import { AgentsPill, SubchatAsk, type AgentsPanelState } from "./agents-pill";
 import { PlanPill, type PlanPanelState } from "./plan-pill";
 import { PullRequestAction, PullRequestMerge, PullRequestReview } from "./status-indicators";
@@ -432,7 +432,6 @@ function DraftComposer(props: DraftComposerProps) {
 type ChatComposerDockProps = {
   column: ViewStyle;
   padding: number;
-  onRoom: PlanPanelState["attachRoom"];
   onHeight: (height: number) => void;
   client: Client;
   project: Project;
@@ -507,13 +506,24 @@ function QuestionInComposer({
   );
 }
 
-export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }: ChatComposerDockProps) {
+export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatComposerDockProps) {
   const { client, project, chat, chatId, chatsHomeOpen, question, answering } = props;
+  const updateRoom = useUpdatePanelRoom();
+  const { attachRoom: planRoom } = props.chips.planPanel;
+  const { attachRoom: agentsRoom } = props.agentsPanel;
+  const attachRoom = useCallback(
+    (node: ViewInstance | null) => {
+      planRoom(node);
+      agentsRoom(node);
+      updateRoom?.(node);
+    },
+    [planRoom, agentsRoom, updateRoom],
+  );
   const asking = !question || answering;
   const inComposer = question && !answering && asksInComposer(question) ? question : undefined;
   return (
     <View
-      ref={onRoom}
+      ref={attachRoom}
       collapsable={false}
       onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
       style={[column, { paddingHorizontal: 12, paddingTop: 6, paddingBottom: padding, gap: 8 }]}

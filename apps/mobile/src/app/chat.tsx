@@ -118,6 +118,7 @@ import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeader
 import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
+import { ProviderUpdatePane } from "../provider-update-notice";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
 import { AgentsPanel, useAgentsPanel } from "../agents-pill";
 import { useTheme } from "../theme";
@@ -221,21 +222,25 @@ export default function ChatScreen() {
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.page }}>
       <SettleFlight style={{ flex: 1, overflow: "hidden" }} onTouchStart={routedTouched}>
-        <ChatPane key="routed" params={params} pane={shown ? "primary" : "single"} keyboard={!besideTyping} onTyping={routedTypes} onClose={promote} />
+        <ProviderUpdatePane paneKey={routeKey}>
+          <ChatPane key="routed" params={params} pane={shown ? "primary" : "single"} keyboard={!besideTyping} onTyping={routedTypes} onClose={promote} />
+        </ProviderUpdatePane>
       </SettleFlight>
       {shown && (
         <>
           <View style={{ width: StyleSheet.hairlineWidth, backgroundColor: colors.line }} />
           <SettleFlight style={{ flex: 1, overflow: "hidden" }} onTouchStart={besideTouched}>
             <BesideSession key={`${shown.hostId}|${shown.projectPath}`} chat={shown}>
-              <ChatPane
-                key={`${shown.hostId}|${shown.projectPath}#${shown.chatId}`}
-                params={{ id: String(shown.chatId), hostId: shown.hostId, projectPath: shown.projectPath }}
-                pane="secondary"
-                keyboard={besideTyping}
-                onTyping={besideTypes}
-                onClose={closeBeside}
-              />
+              <ProviderUpdatePane paneKey={String(shown.chatId)}>
+                <ChatPane
+                  key={`${shown.hostId}|${shown.projectPath}#${shown.chatId}`}
+                  params={{ id: String(shown.chatId), hostId: shown.hostId, projectPath: shown.projectPath }}
+                  pane="secondary"
+                  keyboard={besideTyping}
+                  onTyping={besideTypes}
+                  onClose={closeBeside}
+                />
+              </ProviderUpdatePane>
             </BesideSession>
           </SettleFlight>
         </>
@@ -782,12 +787,6 @@ function ChatPane({
   const planPanel = usePlanPanel(shownChat?.plan, shownKey);
   const taskEffort = useTaskEffort(session.client, shownChat?.orchestrator?.taskId);
   const agentsPanel = useAgentsPanel(params.id && Number(params.id) > 0 ? session.snapshot?.project?.state.sessions : undefined, shownKey, shownChat);
-  const { attachRoom: attachPlanRoom } = planPanel;
-  const { attachRoom: attachAgentsRoom } = agentsPanel;
-  const attachPanelRooms = useCallback(
-    (node: Parameters<typeof attachPlanRoom>[0]) => (attachPlanRoom(node), attachAgentsRoom(node)),
-    [attachPlanRoom, attachAgentsRoom],
-  );
   const portsChat = params.id && Number(params.id) > 0 && session.snapshot ? `${session.snapshot.project.path}#${params.id}` : undefined;
   const { ports } = useChatPorts(portsChat ? session.client : null, portsChat);
   const btw = useBtw(session.client, portsChat, !!session.error);
@@ -1818,7 +1817,6 @@ function ChatPane({
       editing={edit.card}
       column={column}
       padding={dockPadding}
-      onRoom={attachPanelRooms}
       onHeight={setDockHeight}
       client={client}
       project={project}
