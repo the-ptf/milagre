@@ -181,7 +181,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The sidebar's pure rows (navigation-rows.ts) name their imports with extensions for Node's own tests.
       if (file === "navigation-rows.ts" && /^\.\/.+\.ts$/.test(id)) id = id.slice(0, -3);
       if (/^\.\.?\/offline-tray$/.test(id) && !(id in modules))
-        return { ComposerTray: ({ children }) => children, OfflineTray: "OfflineTray", WaitingLabel: () => null };
+        return { ComposerTray: ({ ledge, children }) => [ledge, children], OfflineTray: "OfflineTray", WaitingLabel: () => null };
       if (/^\.\.?\/outbox$/.test(id) && !(id in modules))
         return {
           hasQueuedChat: () => false,
@@ -4024,6 +4024,7 @@ function familyPullDown(title) {
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
   "ChatComposerDock",
+  "ComposerTray",
   "DockChips",
   "DraftComposer",
   "AttachmentStrip",

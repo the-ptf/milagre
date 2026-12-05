@@ -329,19 +329,19 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
   return (
     <View
       ref={field}
       style={{
         backgroundColor: start ? colors.surface : "transparent",
-        borderWidth: 1,
-        borderColor: start ? colors.lineStrong : ultracodeOn ? colors.line : "transparent",
+        borderWidth: outlined ? 1 : 0,
+        borderColor: start ? colors.lineStrong : colors.line,
         borderRadius: radius.composer,
         borderCurve: "continuous",
-        paddingTop: 8,
-        paddingHorizontal: 8,
-        paddingBottom: 6,
+        padding: space.md,
+        paddingBottom: space.sm,
         gap: 4,
         // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
         boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
@@ -521,6 +521,7 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
   );
   const asking = !question || answering;
   const inComposer = question && !answering && asksInComposer(question) ? question : undefined;
+  const queued = chat?.queued?.filter((item) => !compactionContext(item) || chat.queueHeld) ?? [];
   return (
     <View
       ref={attachRoom}
@@ -542,17 +543,6 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
       {asking && (
         <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
       )}
-      {chat?.queued?.length ? (
-        <QueuedMessages
-          items={chat.queued.filter((item) => !compactionContext(item) || chat.queueHeld)}
-          held={Boolean(chat.queueHeld)}
-          running={props.running}
-          canSteer={props.canSteer}
-          disabled={props.actionBusy}
-          onSendNow={props.onQueueSend}
-          onRemove={props.onQueueRemove}
-        />
-      ) : null}
       {props.waiting && <SubchatWaitingNote note={props.waiting} />}
       {props.approvals}
       {question && !asksInComposer(question) && (
@@ -578,9 +568,26 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
           <>
             {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
             <SettleDrag actions={props.settle}>
-              <ComposerTray start={props.start} target={props.trayTarget}>
-                {props.tray}
-                <OfflineTray target={props.trayTarget} chip={!props.start} />
+              <ComposerTray
+                start={props.start}
+                target={props.trayTarget}
+                queued={queued.length > 0}
+                ledge={
+                  <>
+                    {props.tray}
+                    <QueuedMessages
+                      items={queued}
+                      held={Boolean(chat?.queueHeld)}
+                      running={props.running}
+                      canSteer={props.canSteer}
+                      disabled={props.actionBusy}
+                      onSendNow={props.onQueueSend}
+                      onRemove={props.onQueueRemove}
+                    />
+                    <OfflineTray target={props.trayTarget} chip={!props.start} />
+                  </>
+                }
+              >
                 {inComposer ? (
                   <QuestionInComposer {...props} question={inComposer} />
                 ) : (

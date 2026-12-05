@@ -6,6 +6,7 @@ import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import Tooltip from "./primitives/Tooltip";
 import { Button, IconButton } from "./primitives/Button";
+import { ScrollArea } from "./primitives/ScrollArea";
 
 export interface QueueControls {
   items: QueuedMessage[];
@@ -19,15 +20,11 @@ export interface QueueControls {
 export function QueuedMessages({ items, held, running, canSteer = false, onSendNow, onRemove, disabled }: QueueControls & { disabled?: boolean }) {
   if (!items.length) return null;
   return (
-    <div
-      data-queued-messages
-      className="mb-2 w-full rounded-card bg-surface px-1.5 py-1.5 text-13 text-ink shadow-overlay"
-      style={{ animation: "fade-up var(--duration-slow) var(--ease-enter) backwards" }}
-    >
-      <p className="px-2 pt-0.5 pb-1 text-12 text-ink-3">
+    <div data-queued-messages className="w-full px-1.5 text-13 text-ink">
+      <p className="px-2 pt-1 pb-1 text-12 text-ink-3">
         <span className="font-medium text-ink-2">Queued</span> · {queueStatus({ count: items.length, held, running })}
       </p>
-      <ul className="flex flex-col">
+      <ScrollArea as="ul" className="flex max-h-30 flex-col">
         {items.map((item) => (
           <li key={item.id} data-queued-message={item.id} className="group flex items-center gap-2 rounded-control px-2 py-1 transition-colors hover:bg-hover">
             <span className="min-w-0 flex-1 truncate">
@@ -49,7 +46,7 @@ export function QueuedMessages({ items, held, running, canSteer = false, onSendN
             </Tooltip>
           </li>
         ))}
-      </ul>
+      </ScrollArea>
     </div>
   );
 }
