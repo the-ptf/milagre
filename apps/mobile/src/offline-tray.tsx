@@ -10,7 +10,8 @@ import { tap } from "./primitives/tap";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
 
-const startTrayRadius = radius.composer + space.xs;
+const trayPadding = space.sm;
+const startTrayRadius = radius.composer + trayPadding;
 
 export type OfflineTrayTarget = { computerId: string; owner: string; sessionId: number | null; computerName: string; offline: boolean };
 
@@ -33,13 +34,13 @@ export function ComposerTray({ start, target, children }: { start: boolean; targ
       style={{
         backgroundColor: colors.inset,
         borderWidth: 1,
-        borderColor: "transparent",
+        borderColor: start ? colors.line : colors.lineStrong,
         borderRadius: startTrayRadius,
         borderCurve: "continuous",
-        padding: space.xs,
-        paddingTop: space.xxs,
-        gap: 2,
-        boxShadow: colors.shadowRaised,
+        padding: trayPadding,
+        paddingTop: space.xs,
+        gap: space.xs,
+        boxShadow: start ? undefined : colors.shadowRaised,
       }}
     >
       {children}

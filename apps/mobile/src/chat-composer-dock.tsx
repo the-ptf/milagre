@@ -336,7 +336,7 @@ function DraftComposer(props: DraftComposerProps) {
       style={{
         backgroundColor: start ? colors.surface : "transparent",
         borderWidth: 1,
-        borderColor: start ? colors.lineStrong : ultracodeOn ? colors.line : "transparent",
+        borderColor: start ? colors.line : ultracodeOn ? colors.line : "transparent",
         borderRadius: radius.composer,
         borderCurve: "continuous",
         paddingTop: 8,

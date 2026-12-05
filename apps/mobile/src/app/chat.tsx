@@ -1803,7 +1803,7 @@ function ChatPane({
         onIssue={() => void chooseIssue()}
         github={githubIssues}
         onGithubIssue={() => void pickIssue((client) => pickGithubIssue(client, project.path, (issue) => startIssue.current(issue)))}
-        labelIssue={trayRowWidth >= COMPACT_TRAY_ROW_WIDTH}
+        wide={trayRowWidth >= COMPACT_TRAY_ROW_WIDTH}
         onRowWidth={setTrayRowWidth}
       />
     ) : !params.id && project.link && linearActive ? (
