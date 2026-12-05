@@ -20,6 +20,7 @@ use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_XS, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::field::entry;
 use crate::workspace::panel::changes::kit::{counts, ic, status_box, ui};
 use crate::workspace::panel::changes::load::Read;
 
@@ -316,12 +317,9 @@ pub fn icon_button(look: Look, key: String, glyph: &'static rune::Icon, label: &
 fn editor(look: Look, view: &FileView, draft: &Draft, review: bool) -> El {
     let t = look.t;
     let empty = draft.text.text.trim().is_empty();
-    let input = rune::text_input(&draft.text, ui(look, TEXT_12, REGULAR))
+    let input = entry(look, &draft.text, ui(look, TEXT_12, REGULAR), "Leave a comment")
         .key("diff/comment-input")
         .label("Comment")
-        .placeholder("Leave a comment", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .on_edit(|s: &mut State| &mut s.review.diff.draft.get_or_insert_with(Draft::default).text)
         .on_escape(|s: &mut State, _: &mut Tx| s.review.diff.draft = None)
         .w_full();

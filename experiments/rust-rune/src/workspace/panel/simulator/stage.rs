@@ -3,9 +3,7 @@
 //! More's extras, Type and paste, and the keyboard hint and toasts on the screen. The picture draws from the viewer's
 //! [`rune::Pixels`] or [`rune::NativeSurface`], so a new frame never runs this view.
 
-use rune::{
-    Anim, Color, Drag, El, Key, KeyEvent, LiveRegion, Phase, Shadow, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text, text_input,
-};
+use rune::{Anim, Color, Drag, El, Key, KeyEvent, LiveRegion, Phase, Shadow, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use super::geometry::{Geometry, STAGE_INSET, bezel_and_radius, corner_share, geometry, hidden, point};
 use super::types::{Input, TouchPhase};
@@ -16,6 +14,7 @@ use crate::icons;
 use crate::theme::Look;
 use crate::theme::colors::color;
 use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::ui::field::entry;
 
 /// The stage's key: it takes focus to send keys.
 pub const STAGE: &str = "simulator/stage";
@@ -370,12 +369,9 @@ fn typing_section(look: Look, v: &Viewer) -> El {
     let t = look.t;
     let can = typing::typable(v);
     let idle = can && !v.typing.texting;
-    let input = text_input(&v.typing.draft, look.ui(weight(TEXT_13, REGULAR)))
+    let input = entry(look, &v.typing.draft, look.ui(weight(TEXT_13, REGULAR)), "Type text to send")
         .key("simulator/type-text")
         .label("Text to type into the simulator")
-        .placeholder("Type text to send", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .max_len(TEXT_LIMIT)
         .read_only(!can)
         .on_edit(draft)

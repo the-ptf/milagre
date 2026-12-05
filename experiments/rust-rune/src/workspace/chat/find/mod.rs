@@ -4,7 +4,7 @@
 //! the button turns the passage into a composer quote. Sources: `FindBar.tsx`, `MessageSelection.tsx`,
 //! `app/useFindInChat.ts` and `lib/find-in-chat.ts` in `apps/desktop/app/src/`.
 
-use rune::{Align, Color, El, Key, KeyEvent, SelectionChange, Side, TextEdit, TextHighlight, Tx, el, row, text, text_input};
+use rune::{Align, Color, El, Key, KeyEvent, SelectionChange, Side, TextEdit, TextHighlight, Tx, el, row, text};
 
 use crate::app::State;
 use crate::icons;
@@ -16,6 +16,7 @@ use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide};
+use crate::ui::field::entry;
 use crate::workspace::model::TranscriptItem;
 
 #[cfg(test)]
@@ -213,13 +214,10 @@ pub fn window_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn query_field(look: Look, query: &TextEdit) -> El {
-    let t = look.t;
-    text_input(query, look.ui(weight(TEXT_13, REGULAR)))
+    let _t = look.t;
+    entry(look, query, look.ui(weight(TEXT_13, REGULAR)), "Find in chat")
         .key("find/field")
         .label("Find in chat")
-        .placeholder("Find in chat", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .w(FIELD_WIDTH)
         .single_line()
         .on_edit(|s: &mut State| &mut s.chat_column.find.query)

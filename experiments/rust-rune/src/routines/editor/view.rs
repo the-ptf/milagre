@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, Icon, Tx, col, row, text, text_input};
+use rune::{El, Icon, Tx, col, row, text};
 
 use super::panels::{field_error, linear_rows, popover_chip, problem, schedule_panel, text_field, webhook_rows, where_panel};
 use super::pick::{Opt, Trigger, select};
@@ -21,7 +21,7 @@ use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, TEXT_22, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::chip::{Chip, ChipKind};
-use crate::ui::field::{FieldLook, FieldSize};
+use crate::ui::field::{FieldLook, FieldSize, entry};
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::catalog::{CATALOG, ModelOption, logo};
 
@@ -70,12 +70,9 @@ fn field_label(look: Look, words: &str) -> El {
 
 fn header(editor: &Editor, look: Look, name_error: bool) -> El {
     let t = look.t;
-    let name = text_input(&editor.texts.name, look.ui(TEXT_22))
+    let name = entry(look, &editor.texts.name, look.ui(TEXT_22), "Name this Routine")
         .key("routines/editor/name")
         .label("Name")
-        .placeholder("Name this Routine", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .grow(1.0)
         .min_w(0.0)
         .single_line()

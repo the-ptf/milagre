@@ -2,7 +2,7 @@
 //! the mascot, "What should we work on?", the box and the suggestions while the thread is empty; the task side panel
 //! ([`super::side`]) beside it.
 
-use rune::{El, Tx, col, el, row, text, text_input};
+use rune::{El, Tx, col, el, row, text};
 
 use super::{INPUT, Message, SUGGESTIONS};
 use crate::app::State;
@@ -13,18 +13,16 @@ use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_WINDOW};
 use crate::theme::typography::{CHAT_TEXT, REGULAR, TEXT_13, TEXT_22, weight};
 use crate::ui::chip::{Chip, ChipKind};
+use crate::ui::field::entry;
 
 const COLUMN: f32 = 680.0;
 
 fn composer(s: &State, look: Look, large: bool) -> El {
     let t = look.t;
     let name = &s.angelo.snapshot.name;
-    let input = text_input(&s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)))
+    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), format!("Ask {name} to do something…"))
         .key(INPUT)
         .label(format!("Message {name}"))
-        .placeholder(format!("Ask {name} to do something…"), t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .w_full()
         .on_edit(|s: &mut State| &mut s.angelo.draft)
         .on_key_preview(|s: &mut State, ev, _: &mut Tx| {

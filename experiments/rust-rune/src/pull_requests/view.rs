@@ -2,7 +2,7 @@
 //! skeleton rows while nothing is listed, the empty states, then one card per group with the PR panel beside the
 //! list.
 
-use rune::{El, col, el, row, text, text_input};
+use rune::{El, col, el, row, text};
 
 use super::SEARCH;
 use super::menus::{self, picked_computer};
@@ -16,6 +16,7 @@ use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::CONTROL_MD;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13};
+use crate::ui::field::entry;
 use crate::ui::overlay::Layer;
 use crate::workspace::panel::changes::kit::{ic, spinner_ring, ui};
 
@@ -24,12 +25,9 @@ const GAP: f32 = 12.0;
 
 fn search(s: &State, look: Look) -> El {
     let t = look.t;
-    let input = text_input(&s.pull_requests.query, ui(look, TEXT_13, REGULAR))
+    let input = entry(look, &s.pull_requests.query, ui(look, TEXT_13, REGULAR), "Search pull requests, or label:bug")
         .key(SEARCH)
         .label("Search pull requests")
-        .placeholder("Search pull requests, or label:bug", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .single_line()
         .grow(1.0)
         .min_w(0.0)

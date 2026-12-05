@@ -54,16 +54,14 @@ fn frame(look: Look, invalid: bool) -> El {
     row().radius(RADIUS_CONTROL).fill(t.field).border(1.0, if invalid { t.red } else { t.line_strong })
 }
 
-fn input(look: Look, key: &str, edit: &TextEdit, style: TextStyle, spec: FieldLook) -> El {
+/// Rune's `text_input` in the field colours: `ink` text, an `ink-3` placeholder and the accent caret.
+pub fn entry(look: Look, edit: &TextEdit, style: TextStyle, placeholder: impl Into<String>) -> El {
     let t = look.t;
-    text_input(edit, look.ui(style))
-        .key(key)
-        .label(spec.label)
-        .placeholder(spec.placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
-        .grow(1.0)
-        .min_w(0.0)
+    text_input(edit, style).placeholder(placeholder, t.ink3).caret(t.ink, t.accent.alpha(0.25)).color(t.ink)
+}
+
+fn input(look: Look, key: &str, edit: &TextEdit, style: TextStyle, spec: FieldLook) -> El {
+    entry(look, edit, look.ui(style), spec.placeholder).key(key).label(spec.label).grow(1.0).min_w(0.0)
 }
 
 /// A one-line field; `edit` routes its edits back into the state.

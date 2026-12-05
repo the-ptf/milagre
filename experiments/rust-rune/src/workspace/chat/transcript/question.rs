@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use super::state::{Then, act};
 use crate::app::State;
@@ -17,6 +17,7 @@ use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::field::entry;
 
 const OPTIONS_MAX: f32 = 320.0;
 
@@ -301,18 +302,15 @@ pub fn header(s: &State, look: Look) -> Option<El> {
 /// it takes one; Enter is Send.
 pub fn answer_input(s: &State, look: Look, font: TextStyle) -> Option<El> {
     let (request, _) = asking(s)?;
-    let t = look.t;
+    let _t = look.t;
     let question = &request.questions[active(s, request)];
     let draft = draft_key(&request.request_id, &question.id);
     let edit = s.chat_column.typed.get(&draft).cloned().unwrap_or_else(|| TextEdit::new(""));
     let (on_edit, on_change, multi) = (draft.clone(), draft, question.multi_select);
     Some(
-        text_input(&edit, font)
+        entry(look, &edit, font, placeholder(question))
             .key(field_key(request))
             .label(placeholder(question))
-            .placeholder(placeholder(question), t.ink3)
-            .caret(t.ink, t.accent.alpha(0.25))
-            .color(t.ink)
             .read_only(!question.allow_other)
             .on_edit(move |s: &mut State| s.chat_column.typed.entry(on_edit.clone()).or_insert_with(|| TextEdit::new("")))
             .on_input_change(move |s: &mut State, _| {

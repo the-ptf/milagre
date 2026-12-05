@@ -12,6 +12,7 @@ use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::DISABLED_OPACITY;
+use crate::ui::field::entry;
 use crate::ui::overlay::popover::{GAP, trigger_key};
 use crate::ui::overlay::{Access, Layer, MENU_MAX_HEIGHT, Spot, overlay_kit, raised};
 
@@ -203,12 +204,9 @@ pub fn picker_search<S: 'static>(
     edit: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static,
 ) -> El {
     let t = look.t;
-    let input = rune::text_input(value, ui(look, TEXT_13, REGULAR))
+    let input = entry(look, value, ui(look, TEXT_13, REGULAR), placeholder)
         .key(key)
         .label(placeholder)
-        .placeholder(placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .single_line()
         .on_edit(edit)
         .grow(1.0)
