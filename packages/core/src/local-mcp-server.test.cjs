@@ -239,3 +239,20 @@ test("a tool result with images answers with text then image content", async (t)
     { type: "image", data: "AAAA", mimeType: "image/png" },
   ]);
 });
+
+test("HTTP MCP takes a free port when the one it used last is taken, so client entries can follow it", async (t) => {
+  const { createLocalMcpServer } = require("./local-mcp-server.cjs");
+  const taken = http.createServer();
+  await new Promise((resolve) => taken.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => taken.close(resolve)));
+  const server = createLocalMcpServer({
+    authenticate: () => {
+      throw Error("Unauthorized");
+    },
+    toolsFor: () => [],
+  });
+  t.after(() => server.close());
+  const url = await server.listen(taken.address().port);
+  assert.notEqual(Number(new URL(url).port), taken.address().port);
+  assert.equal((await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
+});

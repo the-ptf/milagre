@@ -281,7 +281,7 @@ function routineChats({
       let asks = 0;
       let sending;
       try {
-        await startCheck({ kind: "chat", chatId }, { babysit: Boolean(context?.babysit) });
+        await startCheck({ kind: "chat", chatId });
         const state = await openState(projectPath, sessionId);
         const target = state?.sessions?.[sessionId];
         if (!target) throw new Error("That Chat is no longer in its Project.");
@@ -369,7 +369,7 @@ function routineChats({
     headBranch,
     async pullRequestWorktree(chatId, url) {
       if (!isLinkScopeKey(projectOfKey(chatId))) return { branch: await headBranch(chatId) };
-      const target = await startCheck({ kind: "chat", chatId }, { babysit: true });
+      const target = await startCheck({ kind: "chat", chatId });
       const matches = await Promise.all(
         target.worktrees.map(async (member) => {
           const { pr } = await readBranchPr(member.worktreePath);
@@ -711,10 +711,7 @@ function createRoutines({
 
   return {
     definitions: (chatId, reachProject) =>
-      [
-        ...tools.definitions(chatId, { babysitOnly: isLinkScopeKey(projectOfKey(chatId)), reachProject }),
-        ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : []),
-      ]
+      [...tools.definitions(chatId, { reachProject }), ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : [])]
         .filter((tool) => !startedByRoutine(chatId) || !WITHHELD.has(tool.name))
         .map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
     observe(chatId, event) {
@@ -747,7 +744,7 @@ function createRoutines({
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
     async createBabysit({ chatId, url, repo, number, settings }) {
-      const target = await checkTarget({ kind: "chat", chatId }, { babysit: true });
+      const target = await checkTarget({ kind: "chat", chatId });
       const days = settings.stopAfterDays?.on ? settings.stopAfterDays.days : BABYSIT_DEFAULT_DAYS;
       const name = `Babysit PR #${number}`;
       const routine = store.create({
