@@ -3,17 +3,67 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createCipheriv, createHash } = require("node:crypto");
+const { createCipheriv, createHash, randomBytes } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies, MAX_SITES } = require("./browser-session-import.cjs");
 
 const FUTURE = Math.floor(Date.now() / 1000) + 86400 * 30;
 const KEYCHAIN_PASSWORD = "keychain-secret";
+const WIN_KEY = randomBytes(32);
 
 function encryptChromium(value, host, password) {
   const cipher = createCipheriv("aes-128-cbc", chromiumKey(password), Buffer.alloc(16, 0x20));
   const plain = Buffer.concat([createHash("sha256").update(host).digest(), Buffer.from(value)]);
   return Buffer.concat([Buffer.from("v10"), cipher.update(plain), cipher.final()]);
+}
+
+function encryptChromiumWin(value, host, key) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, nonce);
+  const plain = Buffer.concat([createHash("sha256").update(host).digest(), Buffer.from(value)]);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([Buffer.from("v10"), nonce, body, cipher.getAuthTag()]);
+}
+
+function winCookieDb(file, rows) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '24');");
+  db.exec(
+    "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, top_frame_site_key TEXT DEFAULT '')",
+  );
+  const insert = db.prepare(
+    "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) VALUES (?, ?, '', ?, '/', ?, 1, 1, 1)",
+  );
+  const chromeExpiry = (FUTURE + 11644473600) * 1e6;
+  for (const [host, name, encrypted] of rows) insert.run(host, name, encrypted, chromeExpiry);
+  db.close();
+}
+
+function chromeWinProfiles(home) {
+  const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+  fs.mkdirSync(root, { recursive: true });
+  const encryptedKey = Buffer.concat([Buffer.from("DPAPI"), Buffer.from("wrapped-dpapi-blob")]).toString("base64");
+  fs.writeFileSync(
+    path.join(root, "Local State"),
+    JSON.stringify({
+      os_crypt: {
+        encrypted_key: encryptedKey,
+        app_bound_encrypted_key: "QUJD",
+      },
+      profile: {
+        info_cache: {
+          Default: { name: "Personal" },
+          "Profile 1": { name: "Work" },
+        },
+      },
+    }),
+  );
+  winCookieDb(path.join(root, "Default", "Network", "Cookies"), [
+    [".github.com", "user_session", encryptChromiumWin("gh-win-value", ".github.com", WIN_KEY)],
+    [".newer.example", "sid", Buffer.from("v20a-format-app-bound-cannot-read")],
+  ]);
+  winCookieDb(path.join(root, "Profile 1", "Network", "Cookies"), [[".linear.app", "session", encryptChromiumWin("linear-win", ".linear.app", WIN_KEY)]]);
 }
 
 function chromeProfile(home) {
@@ -100,7 +150,11 @@ function fixture(t, { platform = "darwin" } = {}) {
         if (cookie.name.startsWith("__Host-") && cookie.domain) throw new Error("__Host- cookies can't name a domain");
         jar.push(cookie);
       },
-      get: async () => jar.map((cookie) => ({ ...cookie, domain: cookie.domain ?? new URL(cookie.url).hostname })),
+      get: async () =>
+        jar.map((cookie) => ({
+          ...cookie,
+          domain: cookie.domain ?? new URL(cookie.url).hostname,
+        })),
       remove: async (url, name) =>
         jar.splice(
           jar.findIndex((cookie) => cookie.name === name && new URL(cookie.url).hostname === new URL(url).hostname),
@@ -110,8 +164,18 @@ function fixture(t, { platform = "darwin" } = {}) {
     },
   };
   const keychain = { wait: null };
-  const run = async (command, args) => (commands.push([command, ...args]), await keychain.wait, KEYCHAIN_PASSWORD);
-  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir });
+  const run = async (command, args) => {
+    commands.push([command, ...args]);
+    await keychain.wait;
+    return command === "powershell" ? WIN_KEY.toString("base64") : KEYCHAIN_PASSWORD;
+  };
+  const importer = createSessionImport({
+    session: () => /** @type {any} */ (session),
+    home,
+    platform,
+    run,
+    dataDir,
+  });
   return { home, importer, jar, commands, keychain };
 }
 
@@ -143,7 +207,10 @@ test("Chrome's sites are listed with counts and no values, and only the picked o
     { site: "newer.example", cookies: 1 },
   ]);
   assert.equal(commands.length, 0, "listing sites never asks the Keychain");
-  const result = await importer.import({ source: "chrome:Default", sites: ["github.com"] });
+  const result = await importer.import({
+    source: "chrome:Default",
+    sites: ["github.com"],
+  });
   assert.deepEqual(result, { sites: [{ site: "github.com", imported: 2, failed: 1 }] }, "a value that won't decrypt counts as failed and the rest come in");
   assert.deepEqual(commands, [["security", "find-generic-password", "-w", "-s", "Chrome Safe Storage", "-a", "Chrome"]]);
   assert.deepEqual(
@@ -164,12 +231,91 @@ test("Chrome's sites are listed with counts and no values, and only the picked o
   );
 });
 
+test("on Windows, Chrome's profiles are each a source with no OS prompt", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  chromeWinProfiles(home);
+  const chromium = (await importer.sources()).filter((source) => source.kind === "chromium");
+  assert.deepEqual(
+    chromium.map((source) => [source.id, source.browser, source.profile]),
+    [
+      ["chrome:Default", "Google Chrome", "Personal"],
+      ["chrome:Profile 1", "Google Chrome", "Work"],
+    ],
+  );
+  assert.equal(chromium[0].prompt, undefined, "Windows unwraps the key silently, so no Keychain prompt line");
+});
+
+test("on Windows, a v10 cookie is decrypted with the DPAPI-unwrapped key and a v20 one fails by itself", async (t) => {
+  const { home, importer, jar, commands } = fixture(t, { platform: "win32" });
+  chromeWinProfiles(home);
+  assert.deepEqual(await importer.sites("chrome:Default"), [
+    { site: "github.com", cookies: 1 },
+    { site: "newer.example", cookies: 1 },
+  ]);
+  assert.equal(commands.filter((command) => command[0] === "powershell").length, 0, "listing sites never unwraps the key");
+  const result = await importer.import({
+    source: "chrome:Default",
+    sites: ["github.com", "newer.example"],
+  });
+  assert.deepEqual(result, {
+    sites: [
+      { site: "github.com", imported: 1, failed: 0 },
+      { site: "newer.example", imported: 0, failed: 1 },
+    ],
+  });
+  assert.deepEqual(
+    jar.map((cookie) => [cookie.name, cookie.value]),
+    [["user_session", "gh-win-value"]],
+  );
+  assert.equal(commands.filter((command) => command[0] === "powershell").length, 1, "the key is unwrapped once for the profile");
+});
+
+test("on Windows, importing only an app-bound v20 site never unwraps the key", async (t) => {
+  const { home, importer, jar, commands } = fixture(t, { platform: "win32" });
+  chromeWinProfiles(home);
+  assert.deepEqual(
+    await importer.import({
+      source: "chrome:Default",
+      sites: ["newer.example"],
+    }),
+    {
+      sites: [{ site: "newer.example", imported: 0, failed: 1 }],
+    },
+  );
+  assert.deepEqual(jar, []);
+  assert.equal(commands.filter((command) => command[0] === "powershell").length, 0);
+});
+
+test(
+  "a cookie file locked by an open browser fails with a clear message",
+  {
+    skip: process.platform === "win32" ? "needs POSIX permissions to simulate the lock" : false,
+  },
+  async (t) => {
+    const { home, importer } = fixture(t);
+    chromeProfile(home);
+    const file = path.join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Network", "Cookies");
+    fs.chmodSync(file, 0o000);
+    await assert.rejects(
+      importer.import({ source: "chrome:Default", sites: ["github.com"] }),
+      (error) => error.code === "browser-open" && /open/i.test(error.message),
+    );
+    fs.chmodSync(file, 0o600);
+  },
+);
+
 test("a site whose cookies are in a format Milagre can't read never asks the Keychain", async (t) => {
   const { home, importer, jar, commands } = fixture(t);
   chromeProfile(home);
-  assert.deepEqual(await importer.import({ source: "chrome:Default", sites: ["newer.example"] }), {
-    sites: [{ site: "newer.example", imported: 0, failed: 1 }],
-  });
+  assert.deepEqual(
+    await importer.import({
+      source: "chrome:Default",
+      sites: ["newer.example"],
+    }),
+    {
+      sites: [{ site: "newer.example", imported: 0, failed: 1 }],
+    },
+  );
   assert.deepEqual(commands, []);
   assert.deepEqual(jar, []);
 });
@@ -178,7 +324,10 @@ test("Firefox needs no Keychain, and a site can be forgotten again", async (t) =
   const { home, importer, jar, commands } = fixture(t);
   firefoxProfile(home);
   assert.deepEqual(await importer.sites("firefox:abc123.default-release"), [{ site: "linear.app", cookies: 1 }]);
-  await importer.import({ source: "firefox:abc123.default-release", sites: ["linear.app"] });
+  await importer.import({
+    source: "firefox:abc123.default-release",
+    sites: ["linear.app"],
+  });
   assert.deepEqual(
     jar.map((cookie) => [cookie.name, cookie.value, cookie.sameSite]),
     [["session", "linear-value", "unspecified"]],
@@ -187,22 +336,55 @@ test("Firefox needs no Keychain, and a site can be forgotten again", async (t) =
   await importer.forget("linear.app");
   assert.deepEqual(jar, []);
   assert.deepEqual(await importer.imported(), []);
-  await importer.import({ source: "firefox:abc123.default-release", sites: ["linear.app"] });
+  await importer.import({
+    source: "firefox:abc123.default-release",
+    sites: ["linear.app"],
+  });
   await importer.cleared();
   assert.deepEqual(await importer.imported(), [], "signing the whole panel out forgets what was imported");
 });
 
 test("Safari's binary cookie file is read, and without Full Disk Access the import says how to allow it", async (t) => {
   const parsed = parseBinaryCookies(
-    binaryCookies([{ host: ".vercel.com", name: "authorization", path: "/", value: "vercel-value", flags: 5, expires: FUTURE }]),
+    binaryCookies([
+      {
+        host: ".vercel.com",
+        name: "authorization",
+        path: "/",
+        value: "vercel-value",
+        flags: 5,
+        expires: FUTURE,
+      },
+    ]),
   );
   assert.deepEqual(parsed, [
-    { host: ".vercel.com", name: "authorization", path: "/", value: "vercel-value", secure: true, httpOnly: true, expires: FUTURE, sameSite: "unspecified" },
+    {
+      host: ".vercel.com",
+      name: "authorization",
+      path: "/",
+      value: "vercel-value",
+      secure: true,
+      httpOnly: true,
+      expires: FUTURE,
+      sameSite: "unspecified",
+    },
   ]);
   const { home, importer } = fixture(t);
   const file = path.join(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies");
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, binaryCookies([{ host: ".vercel.com", name: "authorization", path: "/", value: "vercel-value", flags: 5, expires: FUTURE }]));
+  fs.writeFileSync(
+    file,
+    binaryCookies([
+      {
+        host: ".vercel.com",
+        name: "authorization",
+        path: "/",
+        value: "vercel-value",
+        flags: 5,
+        expires: FUTURE,
+      },
+    ]),
+  );
   assert.deepEqual(await importer.sites("safari:default"), [{ site: "vercel.com", cookies: 1 }]);
   fs.chmodSync(file, 0o000);
   await assert.rejects(importer.sites("safari:default"), (error) => error.code === "full-disk-access" && /Full Disk Access/.test(error.message));
@@ -213,7 +395,13 @@ test("an import names its sites, at most a handful, from a profile that exists",
   const { home, importer } = fixture(t);
   chromeProfile(home);
   await assert.rejects(importer.import({ source: "chrome:Default", sites: [] }), /at least one site/);
-  await assert.rejects(importer.import({ source: "chrome:Default", sites: Array.from({ length: MAX_SITES + 1 }, (_, index) => `s${index}.com`) }), /at most/);
+  await assert.rejects(
+    importer.import({
+      source: "chrome:Default",
+      sites: Array.from({ length: MAX_SITES + 1 }, (_, index) => `s${index}.com`),
+    }),
+    /at most/,
+  );
   await assert.rejects(importer.import({ source: "chrome:Other", sites: ["github.com"] }), /isn't on this computer/);
   assert.deepEqual(await fixture(t, { platform: "linux" }).importer.sources(), []);
 });
@@ -223,7 +411,10 @@ test("reading and importing answer only the Milagre window on its own channel; o
   const shared = [];
   const milagre = { id: 1 };
   handleSessionImport(
-    { window: { handle: (name, handler) => window.set(name, handler) }, shared: { handle: (name) => shared.push(name) } },
+    {
+      window: { handle: (name, handler) => window.set(name, handler) },
+      shared: { handle: (name) => shared.push(name) },
+    },
     /** @type {any} */ ({ sources: async () => ["profiles"] }),
     async () => {},
     () => /** @type {any} */ (milagre),
@@ -239,7 +430,10 @@ test("a Sign out started while an import waits on the Keychain lands after it, s
   chromeProfile(home);
   let approve = () => {};
   keychain.wait = new Promise((resolve) => (approve = resolve));
-  const importing = importer.import({ source: "chrome:Default", sites: ["github.com"] });
+  const importing = importer.import({
+    source: "chrome:Default",
+    sites: ["github.com"],
+  });
   const order = [];
   const signingOut = importer.exclusive(async () => {
     order.push(`sign out with ${jar.length} cookies`);

@@ -153,7 +153,7 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
               options={(sources ?? []).map((entry) => ({ value: entry.id, label: sourceLabel(entry) }))}
             />
           </div>
-          {source?.kind === "chromium" && <p className="text-12 text-ink-3">{COPY.keychain(source.browser)}</p>}
+          {source?.prompt === "keychain" && <p className="text-12 text-ink-3">{COPY.keychain(source.browser)}</p>}
           <div className="flex items-center gap-3">
             <Input
               size={32}
