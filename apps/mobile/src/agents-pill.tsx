@@ -27,7 +27,8 @@ import {
 } from "@milagre/shared/subchat-states";
 import { AgentsFooter, useAgentActions } from "./agent-actions";
 import { AgentStart, type AgentStartMode } from "./agent-start";
-import { Add01Icon } from "./icon-data";
+import { Add01Icon, BotIcon } from "./icon-data";
+import { Icon } from "./icons";
 import { IconButton } from "./ui";
 import { AgentSwipeRow } from "./agent-swipe-row";
 import { useDisplayNow } from "./display-clock";
@@ -109,10 +110,11 @@ type Faces = { provider?: ModelProvider; sessions?: Record<number, AgentSession 
 
 function SummaryContent({ summary, entries, faces }: { summary: AgentsSummary; entries: readonly AgentEntry[]; faces: Faces }) {
   const { colors } = useTheme();
-  const lead = summary.lead === "needs-you" ? colors.orangeInk : summary.lead === "failed" ? colors.redInk : colors.ink;
+  const lead = summary.lead === "needs-you" ? colors.orangeInk : summary.lead === "failed" ? colors.redInk : colors.ink2;
+  const live = agentsPillFaces(entries);
   return (
     <>
-      <AgentFaces entries={agentsPillFaces(entries)} provider={faces.provider} sessions={faces.sessions} />
+      {live.length ? <AgentFaces entries={live} provider={faces.provider} sessions={faces.sessions} /> : <Icon icon={BotIcon} tone="ink2" size={12} />}
       <Text numberOfLines={1} style={{ fontSize: type.caption2, lineHeight: lineHeight.caption2, fontVariant: ["tabular-nums"] }}>
         {summary.parts.slice(0, 2).map((part, index) => (
           <Text key={part.kind} style={{ color: index === 0 ? lead : colors.ink3 }}>

@@ -2,7 +2,16 @@ import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { useDisplayNow } from "../../lib/display-clock";
-import { StopIcon, AlertCircleIcon, Archive02Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowShrink02Icon } from "@hugeicons/core-free-icons";
+import {
+  StopIcon,
+  AlertCircleIcon,
+  BotIcon,
+  Archive02Icon,
+  ArrowDown01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  ArrowShrink02Icon,
+} from "@hugeicons/core-free-icons";
 import { subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { lastSaid, planCounts, subagentOutcome, subagentSteps, toolSummary } from "@milagre/shared/subagent-glance";
 import { qaFleetFirst, qaPersona, qaPersonaMood } from "@milagre/shared/qa-personas";
@@ -474,6 +483,7 @@ export function SubagentTrack({
     return entry && agentRowAction(entry) === "stop" ? { busy: stops.busy, run: () => void stops.stop([entry]) } : undefined;
   };
   const label = agentsPillLabel(summary) || "Agents";
+  const faces = agentsPillFaces(entries);
   const chatOf = (key: string) => family?.sessions?.[key.slice(key.lastIndexOf("#") + 1)];
   const openChat = (key: string, close: () => void) => {
     close();
@@ -551,10 +561,9 @@ export function SubagentTrack({
       width={child ? 440 : 420}
       height={child ? 600 : 460}
       pill={{
-        leading: <AgentFaces entries={agentsPillFaces(entries)} provider={provider} sessions={family?.sessions} />,
+        ...(faces.length ? { leading: <AgentFaces entries={faces} provider={provider} sessions={family?.sessions} />, className: "gap-2" } : { icon: BotIcon }),
         label,
         tone: summary.lead === "needs-you" ? "orange" : summary.lead === "failed" ? "red" : "ink",
-        className: "gap-2",
         "aria-label": summary.parts.length ? agentsSpoken(summary) : "Agents",
       }}
     >

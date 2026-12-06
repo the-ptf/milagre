@@ -184,22 +184,24 @@ export function StatusPill({
               <Animated.View entering={kit.contentIn} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 {leading}
                 {icon && <Icon icon={icon} tone={tone} size={ICON_SIZE} />}
-                <Animated.View layout={kit.layout} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  {label !== undefined && <Letters text={label} style={text} />}
-                  {count !== undefined && (
-                    <Animated.View entering={kit.countIn} exiting={kit.countOut} style={{ flexDirection: "row", alignItems: "center" }}>
-                      <RollingNumber value={count} style={text} />
-                      {suffix && <Text style={text}>{suffix}</Text>}
-                      {total !== undefined && (
-                        <>
-                          <Text style={text}>/</Text>
-                          <RollingNumber value={total} style={text} />
-                        </>
-                      )}
-                    </Animated.View>
-                  )}
-                  {trailing && <Text style={text}>{trailing}</Text>}
-                </Animated.View>
+                {(label !== undefined || count !== undefined || trailing) && (
+                  <Animated.View layout={kit.layout} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    {label !== undefined && <Letters text={label} style={text} />}
+                    {count !== undefined && (
+                      <Animated.View entering={kit.countIn} exiting={kit.countOut} style={{ flexDirection: "row", alignItems: "center" }}>
+                        <RollingNumber value={count} style={text} />
+                        {suffix && <Text style={text}>{suffix}</Text>}
+                        {total !== undefined && (
+                          <>
+                            <Text style={text}>/</Text>
+                            <RollingNumber value={total} style={text} />
+                          </>
+                        )}
+                      </Animated.View>
+                    )}
+                    {trailing && <Text style={text}>{trailing}</Text>}
+                  </Animated.View>
+                )}
               </Animated.View>
             </View>
           </>
