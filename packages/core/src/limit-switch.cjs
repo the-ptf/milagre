@@ -53,12 +53,12 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
     return { continued, label };
   }
 
-  async function observe(chatId, event, token) {
+  async function observe(chatId, event, token, { switchAccount = true } = {}) {
     const limit = event.type === "turn-failed" ? event.limit : null;
     if (!limit?.accountId) return null;
     const resetsAt = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
     limited.set(key(limit.provider, limit.accountId), Number.isFinite(resetsAt) && resetsAt > now() ? resetsAt : now() + UNKNOWN_RESET_MS);
-    if (!autoSwitch()) return null;
+    if (!switchAccount || !autoSwitch()) return null;
     const projectPath = projectOfKey(chatId);
     const group = (await scope(projectPath)).providers.find((item) => item.provider === limit.provider);
     if (token && !token.valid()) return { continued: false, cancelled: true };
@@ -92,4 +92,9 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
   return { limitedUntil, decorate, switchTo, observe, autoSwitch, setAutoSwitch, resumeAtReset, setResumeAtReset };
 }
 
-module.exports = { createLimitSwitch, UNKNOWN_RESET_MS };
+async function recoverLimit({ limitSwitch, limitResume, routing }, chatId, event, token) {
+  const switched = await limitSwitch.observe(chatId, event, token, { switchAccount: !routing });
+  if (!switched && !(await routing)) return limitResume?.observe(chatId, event, token);
+}
+
+module.exports = { createLimitSwitch, recoverLimit, UNKNOWN_RESET_MS };

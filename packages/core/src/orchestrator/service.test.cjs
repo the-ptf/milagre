@@ -10,9 +10,15 @@ const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator"
 const { setup, until, settled, PROJECTS } = require("./service-test-helpers.cjs");
 
 test("a sent prompt starts a hidden task Chat in the routed Project on the least used account", async (t) => {
-  const { orchestrator, store, calls } = setup(t, {
+  const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
   });
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "default", usedPercent: 100 },
+    { provider: "claude", accountId: "unread", usedPercent: null },
+    { provider: "claude", accountId: "team", usedPercent: 61 },
+    { provider: "claude", accountId: "personal", usedPercent: 22 },
+  ];
   const task = await orchestrator.send("the rest timer in my gym app skips when locked", { permissionMode: "full" });
   await settled(orchestrator, task.id);
   const saved = store.task(task.id);
@@ -28,6 +34,87 @@ test("a sent prompt starts a hidden task Chat in the routed Project on the least
   assert.equal(calls.sent[0].provider, "claude");
   assert.equal(calls.sent[0].model, "claude-opus-5-5");
   assert.equal(calls.sent[0].worktreeId, "wt-1");
+});
+
+test("first-turn usage limits retry each available account once, even during the original send", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+  });
+  const initial = Promise.withResolvers();
+  const order = [];
+  ports.accountUsage = async () => ["personal", "team", "last"].map((accountId, i) => ({ provider: "claude", accountId, usedPercent: 20 + 20 * i }));
+  ports.send = async (request) => {
+    calls.sent.push(request);
+    const { claude } = calls.emptyChats.at(-1).options.orchestrator.accounts;
+    order.push(claude);
+    if (claude === "last") return;
+    const key = ports.chatKey(request.projectPath, request.sessionId);
+    const event = { type: "turn-failed", limit: { provider: "claude", accountId: claude } };
+    orchestrator.observe(key, { type: "turn-started" });
+    orchestrator.observe(key, event);
+    orchestrator.observe(key, event);
+    assert.ok(orchestrator.limitRouting(key));
+    if (claude === "personal") await initial.promise;
+  };
+  const task = await orchestrator.send("fix the rest timer");
+  await until(() => calls.sent.length === 1);
+  assert.equal(calls.archived.length, 0);
+  initial.resolve();
+  await until(() => store.task(task.id).accountId === "last" && !orchestrator.isStarting(task.id));
+  assert.deepEqual(order, ["personal", "team", "last"]);
+  assert.deepEqual(
+    calls.archived.map(({ sessionId }) => sessionId),
+    [7, 8],
+  );
+  assert.ok(calls.sent.every(({ worktreeId, body }) => worktreeId === "wt-1" && body === "fix the rest timer"));
+  assert.ok(!store.read().messages.some((message) => message.kind === "failed"));
+});
+
+test("when cached usage shows every available account is full, Angelo alerts without creating a Chat", async (t) => {
+  const { orchestrator, store, calls } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    now: () => Date.parse("2026-12-04T15:00:00Z"),
+    extraPorts: {
+      accountAvailable: async () => false,
+      accountUsage: async () => [
+        { provider: "claude", accountId: "personal", usedPercent: 100, resetsAt: "2026-12-08T20:00:00Z" },
+        { provider: "claude", accountId: "team", usedPercent: 100, resetsAt: "2026-12-09T22:00:00Z" },
+      ],
+    },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "failed");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: "2026-12-08T20:00:00.000Z" });
+  assert.equal(calls.emptyChats.length, 0);
+  const alert = store.read().messages.find((message) => message.taskId === task.id && message.kind === "failed");
+  assert.match(alert.text, /Fix the rest timer.*all available Claude accounts have reached their usage limit/);
+  assert.match(alert.text, /The next known reset is Dec 8/);
+});
+
+test("when each attempted account hits its usage limit, Angelo alerts once and keeps the last Chat for recovery", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: { accountAvailable: async () => false },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const failure = (sessionId) => {
+    const key = ports.chatKey("/p/happiergym", sessionId);
+    const event = { type: "turn-failed", limit: { provider: "claude" } };
+    orchestrator.observe(key, event);
+    orchestrator.observe(key, event);
+    return orchestrator.limitRouting(key);
+  };
+  assert.equal(await failure(7), true);
+  await until(() => store.task(task.id).accountId === "team" && !orchestrator.isStarting(task.id));
+  assert.equal(await failure(8), false);
+  assert.equal(calls.sent.length, 2);
+  assert.equal(calls.archived.length, 1);
+  assert.equal(store.task(task.id).sessionId, 8);
+  const alerts = store.read().messages.filter((message) => message.taskId === task.id && message.kind === "failed");
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].text, /all available Claude accounts have reached their usage limit.*Try again after an account resets/);
 });
 
 test("a first turn that hits a usage limit moves the task to a role on a provider with room, and later sends skip it", async (t) => {
@@ -56,9 +143,9 @@ test("a limit after the task did some work keeps its Chat and says so on the car
   const task = await orchestrator.send("fix the rest timer");
   await settled(orchestrator, task.id);
   const key = `${store.task(task.id).projectPath}#${store.task(task.id).sessionId}`;
-  orchestrator.observe(key, { type: "turn-completed" });
+  orchestrator.observe(key, { type: "step-started", step: { id: "command-1", kind: "shell" } });
   orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" } });
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(orchestrator.limitRouting(key), undefined);
   assert.equal(calls.sent.length, 1);
   assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" });
   orchestrator.observe(key, { type: "turn-started" });
