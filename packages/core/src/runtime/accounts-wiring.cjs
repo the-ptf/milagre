@@ -210,10 +210,13 @@ function registerAccountScopes({
       return accounts.assign(validated, provider, id);
     });
   }
+  const readState = (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key));
   const limitSwitch = createLimitSwitch({
     file: path.join(dataDir, "limit-switch.json"),
     assign: assignAccount,
     scope: async (key) => accounts.scope(await validateAccountScope(key)),
+    pinned: async (chatId, provider) =>
+      Boolean((await readState(projectOfKey(chatId)).catch(() => null))?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator?.accounts?.[provider]),
     chats,
   });
   commands.handle("accounts:scope", async (_event, key, refresh) =>
@@ -243,7 +246,7 @@ function registerAccountScopes({
         ]),
       ];
     },
-    readState: (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key)),
+    readState,
     prepareScope: async (key) => {
       await environmentReady;
       if (!isLinkScopeKey(key)) await ownProject(key);

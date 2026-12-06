@@ -65,6 +65,96 @@ test("a limit after the task did some work keeps its Chat and says so on the car
   assert.equal(store.task(task.id).limit, null);
 });
 
+const GYM_ROUTE = { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 };
+
+test("on the Project's account setting, a full Project account hands the task to another account of the same provider with room", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, { reply: GYM_ROUTE });
+  orchestrator.saveSettings({ account: "project" });
+  ports.selectedAccount = () => "team";
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "team", usedPercent: 100, resetsAt: "1970-01-02T00:00:00Z" },
+    { provider: "claude", accountId: "personal", usedPercent: 40 },
+  ];
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).provider, "claude", "it stays on the routed role");
+  assert.equal(store.task(task.id).accountId, "personal");
+  assert.deepEqual(calls.emptyChats[0].options.orchestrator.accounts, { claude: "personal" });
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "team", usedPercent: 50 },
+    { provider: "claude", accountId: "personal", usedPercent: 10 },
+  ];
+  const next = await orchestrator.send("and the timer sound");
+  await settled(orchestrator, next.id);
+  assert.equal(store.task(next.id).accountId, "team", "the Project's account is kept while it has room");
+});
+
+test("a first-turn limit moves the task once to another account with room, even when the limit is reported twice", async (t) => {
+  const { orchestrator, store, calls } = setup(t, { reply: GYM_ROUTE });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const first = store.task(task.id);
+  assert.equal(first.accountId, "personal");
+  const key = `${first.projectPath}#${first.sessionId}`;
+  const limit = { type: "turn-failed", limit: { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" } };
+  orchestrator.observe(key, limit);
+  orchestrator.observe(key, limit);
+  await until(() => store.task(task.id).sessionId !== first.sessionId && store.task(task.id).state === "started");
+  await new Promise((resolve) => setImmediate(resolve));
+  orchestrator.observe(key, limit);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.sent.length, 2, "the task started once more, not once per limit report");
+  assert.equal(calls.emptyChats.length, 2);
+  assert.equal(calls.sent[1].provider, "claude");
+  assert.equal(store.task(task.id).accountId, "team");
+  assert.deepEqual(calls.emptyChats[1].options.orchestrator.accounts, { claude: "team" });
+  assert.deepEqual(calls.archived, [{ projectPath: "/p/happiergym", sessionId: first.sessionId }]);
+});
+
+test("when every account is out of limit, the task doesn't start and the thread says so", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, { reply: GYM_ROUTE });
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "personal", usedPercent: 100, resetsAt: "1970-01-01T05:00:00Z" },
+    { provider: "codex", accountId: "default", usedPercent: 100, resetsAt: "1970-01-01T03:00:00Z" },
+  ];
+  ports.selectedAccount = (provider) => (provider === "claude" ? "personal" : "default");
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const saved = store.task(task.id);
+  assert.equal(saved.state, "failed");
+  assert.match(
+    saved.error,
+    /^Out of usage limit: every Claude and Codex account Angelo can use is at its limit, so Fix the rest timer can't start\. Codex resets at /,
+  );
+  assert.deepEqual(saved.limit, { provider: "codex", resetsAt: "1970-01-01T03:00:00Z" });
+  assert.equal(calls.emptyChats.length, 0, "no Chat is made on an account that can't run it");
+  assert.equal(calls.sent.length, 0);
+  const alert = store.read().messages.find((message) => message.taskId === task.id && message.role === "event");
+  assert.equal(alert.kind, "failed");
+  assert.match(alert.text, /^Out of usage limit/);
+});
+
+test("a first-turn limit with no account left anywhere keeps the Chat and tells the owner they are out of limit", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, { reply: GYM_ROUTE });
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "personal", usedPercent: 30 },
+    { provider: "codex", accountId: "default", usedPercent: 100 },
+  ];
+  ports.selectedAccount = (provider) => (provider === "claude" ? "personal" : "default");
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const first = store.task(task.id);
+  orchestrator.observe(`${first.projectPath}#${first.sessionId}`, { type: "turn-failed", limit: { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" } });
+  await until(() => store.read().messages.some((message) => message.taskId === task.id && message.kind === "failed"));
+  const alert = store.read().messages.find((message) => message.taskId === task.id && message.kind === "failed");
+  assert.match(alert.text, /^Out of usage limit: every Claude and Codex account Angelo can use is at its limit, so Fix the rest timer can't start\./);
+  assert.equal(calls.sent.length, 1, "nothing restarts it on a full account");
+  assert.deepEqual(calls.archived, [], "its Chat stays, so it can continue once the limit resets");
+  assert.equal(store.task(task.id).state, "started");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" });
+});
+
 test("with no matching Project the task waits for the owner, then starts where they pick", async (t) => {
   const { orchestrator, store, calls } = setup(t, {
     reply: { project: null, role: "build", title: "Write a poem", reason: "Nothing matched", confidence: 0.2 },

@@ -74,14 +74,20 @@ function routerModels({ agentCli, clientVersion }) {
 }
 
 /** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
-function signedInAccountUsage(snapshot) {
+/** Each signed-in account's fullest window; a cached window whose reset has passed counts as empty. */
+function signedInAccountUsage(snapshot, now = Date.now()) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
-    .map((entry) => ({
-      provider: entry.provider,
-      accountId: entry.account.id,
-      usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
-    }));
+    .map((entry) => {
+      const windows = (entry.windows ?? []).filter((window) => !(Date.parse(window.resetsAt ?? "") <= now));
+      const fullest = windows.reduce((best, window) => ((Number(window.usedPercent) || 0) > (Number(best?.usedPercent) || 0) ? window : best), null);
+      return {
+        provider: entry.provider,
+        accountId: entry.account.id,
+        usedPercent: Math.max(0, Number(fullest?.usedPercent) || 0),
+        ...(fullest?.resetsAt ? { resetsAt: fullest.resetsAt } : {}),
+      };
+    });
 }
 
 function withTaskChat(state, sessionId, orchestrator) {

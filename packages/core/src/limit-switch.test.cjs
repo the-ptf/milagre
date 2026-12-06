@@ -9,7 +9,7 @@ const PROJECT = "/work/app";
 const NOW = Date.parse("2026-10-13T12:00:00.000Z");
 const RESET = "2026-10-13T16:10:00.000Z";
 
-function setup({ effectiveId = "default", accounts } = {}) {
+function setup({ effectiveId = "default", accounts, pinned } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "limit-switch-"));
   const choices = accounts ?? [
     { id: "default", provider: "claude", label: "Default", state: "ready", email: "me@home.com" },
@@ -21,6 +21,7 @@ function setup({ effectiveId = "default", accounts } = {}) {
   const limits = createLimitSwitch({
     file: path.join(dir, "limit-switch.json"),
     now: () => NOW,
+    pinned,
     scope: async () => snapshot(),
     assign: async (scopeKey, provider, id) => {
       calls.push(["assign", scopeKey, provider, id]);
@@ -90,6 +91,14 @@ test("auto-switch leaves a Project someone already moved to another account", as
   limits.setAutoSwitch(true);
   assert.equal(await limits.observe(`${PROJECT}#3`, failed("default", RESET)), null);
   assert.deepEqual(calls, []);
+});
+
+test("auto-switch leaves an Angelo task Chat pinned to its account, so the task isn't run twice, but marks the account limited", async () => {
+  const { limits, calls, snapshot } = setup({ pinned: async (chatId, provider) => chatId === `${PROJECT}#3` && provider === "claude" });
+  limits.setAutoSwitch(true);
+  assert.equal(await limits.observe(`${PROJECT}#3`, failed("default", RESET)), null);
+  assert.deepEqual(calls, []);
+  assert.equal(limits.decorate(snapshot()).providers[0].accounts[0].limitedUntil, RESET);
 });
 
 test("failures that aren't the usage limit are ignored", async () => {
