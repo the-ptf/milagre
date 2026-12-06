@@ -28,7 +28,7 @@ import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
-import { sentId } from "./orchestrator-waiting-sheet";
+import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -158,7 +158,6 @@ function Conversation({
   const [dockHeight, setDockHeight] = useState(0);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
-  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
@@ -188,7 +187,7 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
-  const needs = columnItems(items, "needs").filter((item) => !sent.has(sentId(item)));
+  const needs = columnItems(items, "needs");
   const index = Math.max(
     0,
     needs.findIndex((item) => item.task.id === focus),
@@ -239,19 +238,13 @@ function Conversation({
     following.current = true;
     const replying = reply;
     const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
-    if (answer) {
-      const item = current;
-      return answer
-        .then((result) => {
-          if (result === false) throw new Error("This is no longer waiting.");
-          if (item) setSent((known) => new Set(known).add(sentId(item)));
-          return true;
-        })
-        .catch((failure: Error) => {
-          setSendError(failure.message || "Couldn't send your answer.");
-          return false;
+    if (answer && current)
+      return sentAnswers
+        .send(answerKey(current), () => answer)
+        .then((failure) => {
+          if (failure) setSendError(failure);
+          return !failure;
         });
-    }
     setSending(true);
     setReply(null);
     return readPermission()
@@ -353,7 +346,6 @@ function Conversation({
                     home={home}
                     onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
                     onCollapse={() => setCollapsed(true)}
-                    onSent={(key) => setSent((known) => new Set(known).add(key))}
                   />
                 ) : null
               }
