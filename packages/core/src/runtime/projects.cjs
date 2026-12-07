@@ -126,6 +126,7 @@ function registerCanvas({
     store: linkStore,
     scheduled: () => routines().list().routines,
     validating: (chatId) => Boolean(validations()?.busy(chatId)),
+    stopValidation: (chatId) => validations()?.cancelChat(chatId, "The Chat switched to separate Chats"),
     states,
     readProject,
     ownProject,

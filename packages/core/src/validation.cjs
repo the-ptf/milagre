@@ -103,7 +103,8 @@ async function validatedWorktrees(states, settings, chatId, trigger) {
   if (!isLinkScopeKey(projectOfKey(chatId))) return worktrees;
   const state = await states.get(projectOfKey(chatId));
   const session = state?.sessions[sessionIdFromKey(chatId)];
-  if (session?.readOnlyReason || state?.releasedAt) throw new Error(session?.readOnlyReason ?? "This Chat is read-only, so it can't run validation.");
+  if (session?.readOnlyReason || state?.releasedAt || state?.adoptionPending)
+    throw new Error(session?.readOnlyReason ?? "This Chat is read-only, so it can't run validation.");
   const chosen = [];
   for (const worktree of worktrees) {
     const { commands: list, afterTask } = await settings().getValidation(worktree.projectPath);

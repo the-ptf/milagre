@@ -477,7 +477,8 @@ function registerChatRetire({
     const patch = sessionPatch(raw);
     if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
     if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
-    await editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
+    const edit = () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
+    await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
     if (patch.snoozed_until && (needsUserAt.get(`${projectPath}#${sessionId}`) ?? 0) > receivedAt) await wakeSnoozedChat(projectPath, sessionId);
   }
   async function reopenDoneChat(projectPath, sessionId) {
@@ -499,7 +500,7 @@ function registerChatRetire({
     );
     return woke;
   }
-  const archiveAndRelease = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
+  const { archiveAndRelease, inReleaseOrder } = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
   async function archiveDoneChat(scope, sessionId, retentionHours) {
     if (!scopeStates.has(scope)) return false;
     const session = (await scopeStates.get(scope)).sessions[sessionId];

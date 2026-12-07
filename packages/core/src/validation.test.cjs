@@ -406,6 +406,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   };
   const ran = [];
   let readOnlyReason;
+  let adoptionPending = false;
   let hold = null;
   let lookups = null;
   const validations = createValidations({
@@ -413,6 +414,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
     states: {
       get: async (scope) => ({
+        adoptionPending,
         sessions: {
           4: {
             readOnlyReason,
@@ -494,6 +496,9 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   commands["/api"] = [];
   await assert.rejects(validations.start(chatId, { trigger: "user" }), /No Project of this Chat has validation commands/);
 
+  adoptionPending = true;
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
+  adoptionPending = false;
   readOnlyReason = "This shared Chat is read-only.";
   await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
   assert.equal((await validations.latest(chatId)).length, 2);

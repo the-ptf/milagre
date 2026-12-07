@@ -41,6 +41,7 @@ function createCanvasChatModes({
   git,
   scheduled = () => [],
   validating = () => false,
+  stopValidation = async () => {},
 }) {
   let queue = Promise.resolve();
   const changing = new Set();
@@ -83,7 +84,10 @@ function createCanvasChatModes({
       { chats: [] },
     );
     await store.flush(group.id);
-    for (const session of Object.values(saved.sessions)) await agents.closeChat(`${scope}#${session.id}`);
+    for (const session of Object.values(saved.sessions)) {
+      await stopValidation(`${scope}#${session.id}`);
+      await agents.closeChat(`${scope}#${session.id}`);
+    }
     await store.update(
       group.id,
       (state) => ({
