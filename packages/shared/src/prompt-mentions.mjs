@@ -166,7 +166,7 @@ export function chatMentionChoices(state) {
   return Object.values(state.sessions).map((session) => ({
     id: session.id,
     title: session.archived || session.routine?.hidden ? "Chat" : chatTitle(session),
-    branch: state.worktrees[session.worktree_id]?.name ?? "",
+    branch: session.worktrees ? session.worktrees.map((member) => member.branch).join(", ") : (state.worktrees?.[session.worktree_id]?.name ?? ""),
     at: session.summary?.lastAt ?? session.summary?.lastId ?? session.id,
     lastAt: session.summary?.lastAt,
     available: !session.archived && !session.routine?.hidden && isListedChat(session, session.summary?.count ?? 1),

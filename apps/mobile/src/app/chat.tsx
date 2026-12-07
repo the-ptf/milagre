@@ -448,11 +448,10 @@ function ChatPane({
   }, [connected, projectPath, session.snapshot?.project.link, params.id]);
   useFocusEffect(readProjectGit);
   const mentionState = session.snapshot?.project.state;
-  const mentionLink = session.snapshot?.project.link;
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
   const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
   useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
-  const mentionChats = useRenderValues(useMemo(() => (mentionState && !mentionLink ? chatMentionChoices(mentionState) : []), [mentionState, mentionLink]));
+  const mentionChats = useRenderValues(useMemo(() => (mentionState ? chatMentionChoices(mentionState) : []), [mentionState]));
   const replyChats: ReplyChat[] = useRenderValues(useMemo(() => mentionChats.map(({ id, title, available }) => ({ id, title, available })), [mentionChats]));
   const computerViews = useComputerViews();
   const mentionHost = connected?.url;

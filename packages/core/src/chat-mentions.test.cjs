@@ -53,17 +53,31 @@ test("context resolves unique references only in the sending Project, with escap
   assert.ok(!text.includes("The user mentioned"));
 });
 
-test("code, unknown references and Named Link scopes add no context or unnecessary reads", async () => {
+test("code and unknown references add no context or unnecessary reads", async () => {
   let reads = 0;
   const read = async () => {
     reads++;
     return state;
   };
   assert.equal(await chatMentionsContext({ chatId: "/p#1", prompt: "`@chat:2`" }, read), "");
-  assert.equal(await chatMentionsContext({ chatId: "milagre-link:00000000-0000-0000-0000-000000000001#1", prompt: "@chat:2" }, read), "");
   assert.equal(await chatMentionsContext({ chatId: "/p#1", prompt: '@"notes @chat:2 plan.txt" @chat:2.txt' }, read), "");
   assert.equal(reads, 0);
   assert.equal(await chatMentionsContext({ chatId: "/p#1", prompt: "@chat:999" }, read), "");
+});
+
+test("a Link Chat resolves the Link's other Chats, named by the Link scope and their member branches", async () => {
+  const link = "milagre-link:00000000-0000-0000-0000-000000000001";
+  const linkState = {
+    sessions: {
+      1: { ...session(1), worktree_id: undefined, worktrees: [] },
+      2: { ...session(2), worktree_id: undefined, worktrees: [{ branch: "milagre/web" }, { branch: "milagre/api" }] },
+    },
+  };
+  const read = async (scope) => (scope === link ? linkState : state);
+  const text = await chatMentionsContext({ chatId: `${link}#1`, prompt: "@chat:2" }, read);
+  assert.match(text, /<chat_mentions>/);
+  assert.ok(text.includes(`chatId: ${JSON.stringify(`${link}#2`)}`));
+  assert.ok(text.includes('Worktree: "milagre/web, milagre/api"'));
 });
 
 test("@Angelo asks the Chat's agent to hand the request to Angelo, but not inside code", async () => {

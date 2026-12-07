@@ -2071,7 +2071,7 @@ function App() {
   }, [routineId, view]);
   const { sidebarUsage, sidebarUsageButton } = useSidebarUsage(usageInSidebar, usage, accountScope, accountScopeIsHome);
   const footerButtons = useFooterButtons(sidebarUsageButton, view === "pull-requests", openPullRequests);
-  const mentionKey = useMemo(() => JSON.stringify(state && !isLinkScopeKey(project?.path ?? "") ? chatMentionChoices(state) : []), [state, project?.path]);
+  const mentionKey = useMemo(() => JSON.stringify(state ? chatMentionChoices(state) : []), [state]);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const mentionContext = useMemo(
     () => ({ chats: mentionChats, project: project?.path ?? "", currentId: selectedSession?.id, onOpen: openLinkedChat }),

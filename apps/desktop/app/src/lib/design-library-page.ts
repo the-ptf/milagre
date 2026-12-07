@@ -1,12 +1,13 @@
 import { onDraftChatRequest } from "./draft-chat-request";
-import { unqualifyKey } from "@milagre/shared/chat-scopes";
+import { isLinkScopeKey, unqualifyKey } from "@milagre/shared/chat-scopes";
 
 const OPEN = "milagre:design-library";
 
 /** The Project whose Design library page is open: its key (qualified for a paired computer's) and its name. */
 export type DesignLibraryTarget = { projectKey: string; name: string };
 
-const nameOf = (projectKey: string) => unqualifyKey(projectKey).split(/[\\/]/).findLast(Boolean) ?? projectKey;
+const nameOf = (projectKey: string) =>
+  isLinkScopeKey(unqualifyKey(projectKey)) ? "Link" : (unqualifyKey(projectKey).split(/[\\/]/).findLast(Boolean) ?? projectKey);
 
 /** Opens the Design library page of the Project `projectKey` names, from wherever the window is. */
 export function openDesignLibrary(projectKey: string, name?: string) {

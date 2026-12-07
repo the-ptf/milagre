@@ -360,7 +360,6 @@ function createLinkedWorktrees({
     async grant(chatId, linkId) {
       if (typeof chatId !== "string" || !chatId.includes("#")) throw new Error("Choose a Chat and a Link.");
       if (!(await registry().snapshot()).links.some((link) => link.id === linkId)) throw new Error("That Link no longer exists.");
-      if (isLinkScopeKey(projectOfKey(chatId))) throw new Error("A shared Link Chat makes no Delegations.");
       await delegations.grant(chatId, linkId);
     },
     stop: (target) => delegations.stop(target),

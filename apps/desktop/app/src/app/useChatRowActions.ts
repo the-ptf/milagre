@@ -128,7 +128,7 @@ function scopeRowActions(latest: RefObject<RowActions>, path: string, gitless: b
   };
 }
 
-function openRowActions(latest: RefObject<RowActions>, here: () => Path, remoteProject: boolean, showGit: boolean, link: boolean): ChatRowActions {
+function openRowActions(latest: RefObject<RowActions>, here: () => Path, remoteProject: boolean, showGit: boolean): ChatRowActions {
   return {
     onRename: (id, title) => latest.current.patchChat(Number(id), { title }, here()),
     onReload: (id) => void latest.current.reloadChat(Number(id), here()),
@@ -151,14 +151,10 @@ function openRowActions(latest: RefObject<RowActions>, here: () => Path, remoteP
       return !!path && undoDelete(chatKey(path, Number(id)));
     },
     onDetach: (id) => void latest.current.detachChat(Number(id), here()),
-    ...(link
-      ? {}
-      : {
-          onDesignLibrary: () => {
-            const path = here();
-            if (path) openDesignLibrary(path);
-          },
-        }),
+    onDesignLibrary: () => {
+      const path = here();
+      if (path) openDesignLibrary(path);
+    },
   };
 }
 
@@ -174,10 +170,9 @@ export function useChatRowActions(ctx: ChatRowContext) {
   latest.current = actions;
   const { projectRef, showGit } = ctx;
   const remoteProject = isRemoteKey(ctx.project?.path);
-  const linkProject = isLinkScopeKey(ctx.project?.path);
   const chatActions = useMemo(
-    () => openRowActions(latest, () => projectRef.current?.path, remoteProject, showGit, linkProject),
-    [latest, projectRef, remoteProject, showGit, linkProject],
+    () => openRowActions(latest, () => projectRef.current?.path, remoteProject, showGit),
+    [latest, projectRef, remoteProject, showGit],
   );
   const scopeChatActions = useMemo(() => (path: string, gitless: boolean) => scopeRowActions(latest, path, gitless), [latest]);
   const scopeArchive = useMemo(

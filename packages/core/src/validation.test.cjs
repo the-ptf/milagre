@@ -84,7 +84,7 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
     git: createGit().read,
     tell: (id, text) => told.push(text),
   });
-  const { runId, done } = await validations.start(chatId, { trigger: "user" });
+  const { runId, done } = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   await waitUntil(() => notes[0]?.context.results[0]?.status === "running");
   assert.equal(await validations.stop(chatId, runId), true);
   const final = await done;
@@ -152,8 +152,8 @@ test("overlapping starts join the same run while settings are loading", async (t
       return { status: "done", exitCode: 0 };
     },
   });
-  const first = validations.start(chatId, { trigger: "user" });
-  const second = validations.start(`${project}#2`, { trigger: "agent" });
+  const first = validations.start(chatId, { trigger: "user" }).then(([run]) => run);
+  const second = validations.start(`${project}#2`, { trigger: "agent" }).then(([run]) => run);
   await contexts.promise;
   settings.resolve({ commands: [{ name: "Check", command: "true", cwd: "" }] });
   const [owner, joined] = await Promise.all([first, second]);
@@ -183,7 +183,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
       return { status: "done", exitCode: 0 };
     },
   });
-  const { done, runId } = await validations.start(chatId, { trigger: "user" });
+  const { done, runId } = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   const result = await done;
   assert.equal(result.status, "interrupted");
   assert.match(result.reason, /command runner unavailable/);
@@ -210,7 +210,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
       },
     };
   });
-  const retry = await validations.start(chatId, { trigger: "user" });
+  const retry = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   await failedWrite.promise;
   const failedLog = await retry.done;
   assert.equal(closed, true);
@@ -378,8 +378,8 @@ test("a Chat that joins a running validation gets the same notes and result as t
       return { status: "done", exitCode: 0 };
     },
   });
-  const owner = await validations.start(first, { trigger: "user" });
-  const joined = await validations.start(second, { trigger: "agent" });
+  const owner = await validations.start(first, { trigger: "user" }).then(([run]) => run);
+  const joined = await validations.start(second, { trigger: "agent" }).then(([run]) => run);
   assert.equal(joined.runId, owner.runId);
   release.resolve();
   assert.equal((await joined.done).status, "passed");
@@ -389,4 +389,68 @@ test("a Chat that joins a running validation gets the same notes and result as t
     assert.equal(own[0].context.runId, owner.runId);
     assert.equal(own[0].context.status, "passed");
   }
+});
+
+test("a Link Chat validates each member Worktree it owns with that member's commands, and skips a member without any", async (t) => {
+  const web = await repository("validation-link-web-");
+  const api = await repository("validation-link-api-");
+  const docs = await repository("validation-link-docs-");
+  t.after(() => Promise.all([web, api, docs].map(({ dir }) => fs.rm(dir, { recursive: true, force: true }))));
+  const link = "milagre-link:12345678-1234-1234-1234-123456789abc";
+  const chatId = `${link}#4`;
+  const { notes, chats } = fakeChats();
+  const commands = {
+    "/web": [{ name: "Web", command: "web", cwd: "" }],
+    "/api": [{ name: "Api", command: "api", cwd: "" }],
+    "/docs": [],
+  };
+  const ran = [];
+  const validations = createValidations({
+    directory: path.join(web.dir, "data"),
+    settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath] }) }),
+    states: {
+      get: async (scope) => ({
+        sessions: {
+          4: {
+            worktrees:
+              scope === link
+                ? [
+                    { projectPath: "/web", worktreePath: web.project },
+                    { projectPath: "/api", worktreePath: api.project },
+                    { projectPath: "/docs", worktreePath: docs.project },
+                  ]
+                : [],
+          },
+        },
+      }),
+      chatMessages: async () => notes.map((note) => ({ context: note.context })),
+    },
+    chats,
+    git: createGit().read,
+    run: async ({ command, cwd }) => {
+      ran.push([command, cwd]);
+      return { status: "done", exitCode: 0 };
+    },
+  });
+  const runs = await validations.start(chatId, { trigger: "agent" });
+  const finals = await Promise.all(runs.map((run) => run.done));
+  assert.deepEqual(ran, [
+    ["web", web.project],
+    ["api", api.project],
+  ]);
+  assert.deepEqual(
+    finals.map((final) => [final.worktreePath, final.status]),
+    [
+      [web.project, "passed"],
+      [api.project, "passed"],
+    ],
+  );
+  assert.deepEqual(
+    (await validations.latest(chatId)).map((context) => context.worktreePath),
+    [web.project, api.project],
+  );
+
+  commands["/web"] = [];
+  commands["/api"] = [];
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /No Project of this Chat has validation commands/);
 });

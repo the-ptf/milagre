@@ -322,7 +322,7 @@ function createRuntime(options) {
     await scopeStates.flush(projectPath);
   }
 
-  const diffs = new DiffRefresher({ states, readDiffStat: (...args) => inBackgroundLane(() => readDiffStat(...args)), update: updateProject });
+  const diffs = new DiffRefresher({ states, scopeStates, readDiffStat: (...args) => inBackgroundLane(() => readDiffStat(...args)), update: updateProject });
 
   const projectsWithGit = new Map();
   const readOnce = new Set();
@@ -469,11 +469,8 @@ function createRuntime(options) {
       );
     }
     void notifyIfWaiting(chatId, event).catch(() => {});
-    if (!isLinkScopeKey(projectOfKey(chatId))) diffs.observe(chatId, event);
-    if (pullRequests.watching && isTurnEnd(event) && !isLinkScopeKey(projectOfKey(chatId))) {
-      const folder = states.chatWorktreePath(projectOfKey(chatId), sessionIdFromKey(chatId));
-      if (folder) pullRequests.poke(folder);
-    }
+    diffs.observe(chatId, event);
+    if (pullRequests.watching && isTurnEnd(event)) diffs.eachWorktree(chatId, pullRequests.poke);
     if (!isLinkScopeKey(projectOfKey(chatId)))
       void track(() => linked.observe(chatId, event), background).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     if (event.type === "turn-failed" && event.login) {

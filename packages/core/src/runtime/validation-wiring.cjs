@@ -9,6 +9,8 @@ const report = (context) => {
   const text = validationAgentNote(context).replace(/<\/?milagre_note>/g, "");
   return context.stale ? `${text}\n${validationStaleText(context.stale)}.` : text;
 };
+const reportAll = (contexts) =>
+  contexts.length === 1 ? report(contexts[0]) : contexts.map((context) => `${context.worktreePath}:\n${report(context)}`).join("\n\n");
 
 /**
  * Settings › Project › Validation, the Chat's validation commands and the agent tools. A run after a task follows the
@@ -37,7 +39,7 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
     return projectSettings().setValidation(projectPath, value);
   });
   commands.handle("validation:run", async (_event, request = {}) => {
-    const { runId } = await validations.start(request.chatId, { trigger: "user" });
+    const [{ runId }] = await validations.start(request.chatId, { trigger: "user" });
     return { runId };
   });
   commands.handle("validation:stop", (_event, request = {}) => validations.stop(request.chatId, request.runId));
@@ -49,28 +51,41 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
    */
   async function afterTurn(chatId, event, changed) {
     await validations.recheckChat(chatId, { force: true });
-    if (event.type !== "turn-completed" || isLinkScopeKey(projectOfKey(chatId))) return;
-    const projectPath = projectOfKey(chatId);
-    const { commands: list, afterTask } = await projectSettings().getValidation(projectPath);
+    if (event.type !== "turn-completed") return;
+    const scope = projectOfKey(chatId);
+    if (isLinkScopeKey(scope)) return afterLinkTurn(chatId, scope, changed);
+    const { commands: list, afterTask } = await projectSettings().getValidation(scope);
     const rules = taskChecks.commands(chatId, list);
     if (!rules.length && (!changed || !afterTask || !list.length)) return;
-    const state = await scopeStates.get(projectPath);
-    const mode = state.sessions[sessionIdFromKey(chatId)]?.permissionMode ?? chats.turns?.get(chatId)?.permissionMode;
-    if (mode === "ask") return void (await validations.notRun(chatId, { trigger: "task", reason: ASK_REASON }));
-    const { done } = await validations.start(chatId, { trigger: "task" });
+    if ((await modeOf(chatId)) === "ask") return void (await validations.notRun(chatId, { trigger: "task", reason: ASK_REASON }));
+    const [{ done }] = await validations.start(chatId, { trigger: "task" });
     if (rules.length) await taskChecks.finished(chatId, await done);
   }
 
+  /** A Link Chat validates after a task when any member Project it owns a Worktree in asks for it. */
+  async function afterLinkTurn(chatId, scope, changed) {
+    if (!changed) return;
+    const members = (await scopeStates.get(scope)).sessions[sessionIdFromKey(chatId)]?.worktrees ?? [];
+    const asked = await Promise.all(members.map(async (member) => projectSettings().getValidation(member.projectPath)));
+    if (!asked.some(({ commands: list, afterTask }) => afterTask && list.length)) return;
+    if ((await modeOf(chatId)) === "ask") return void (await validations.notRun(chatId, { trigger: "task", reason: ASK_REASON }));
+    await Promise.all((await validations.start(chatId, { trigger: "task" })).map((run) => run.done));
+  }
+
+  async function modeOf(chatId) {
+    const state = await scopeStates.get(projectOfKey(chatId));
+    return state.sessions[sessionIdFromKey(chatId)]?.permissionMode ?? chats.turns?.get(chatId)?.permissionMode;
+  }
+
   function tools(chatId) {
-    if (isLinkScopeKey(projectOfKey(chatId) ?? "")) return [];
     return [
       {
         name: "validation_run",
         description:
-          "Run this Project's validation commands (Settings › Project › Validation) in this Chat's Worktree and wait for the results: each command's status, exit code and the end of its output. Milagre runs them and records the result in the Chat; your own runs of the same commands don't count as validation. Fails when the Project has none.",
+          "Run this Project's validation commands (Settings › Project › Validation) in this Chat's Worktree, or each member Project's in a Link Chat's Worktrees, and wait for the results: each command's status, exit code and the end of its output. Milagre runs them and records the result in the Chat; your own runs of the same commands don't count as validation. Fails when the Project has none.",
         input: {},
         readOnly: false,
-        run: async () => report(await (await validations.start(chatId, { trigger: "agent" })).done),
+        run: async () => reportAll(await Promise.all((await validations.start(chatId, { trigger: "agent" })).map((run) => run.done))),
       },
       {
         name: "validation_status",
@@ -80,7 +95,7 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
         run: async () => {
           await validations.recheckChat(chatId, { force: true });
           const latest = await validations.latest(chatId);
-          return latest ? report(latest) : "No validation has run in this Chat.";
+          return latest.length ? reportAll(latest) : "No validation has run in this Chat.";
         },
       },
     ];

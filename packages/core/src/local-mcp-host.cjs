@@ -13,7 +13,14 @@ const { ancestorChats } = require("@milagre/shared/subchat-escalation");
 const { attentionContext } = require("@milagre/shared/attention");
 const { isSecretRequest } = require("./chat-secrets.cjs");
 const { isBugReportRequest } = require("./bug-reports.cjs");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+
+/** Whether `projectPath` names a Project registered at its canonical path, or a Link open on this computer. */
+async function knownScope(projects, scopeStates, projectPath) {
+  if (isLinkScopeKey(projectPath)) return scopeStates.has(projectPath);
+  return (await projects()).some((project) => project.path === projectPath) && realpathSync(projectPath) === projectPath;
+}
 
 function answerSummary(questions, answers) {
   const shown = (question) =>
@@ -112,12 +119,12 @@ function createLocalMcpHost({
   imports,
 }) {
   const validateProject = async (projectPath) => {
-    if (!(await projects()).some((project) => project.path === projectPath) || realpathSync(projectPath) !== projectPath)
+    if (!(await knownScope(projects, scopeStates, projectPath)))
       throw Error("Project is outside scope until opened in Milagre (or registered with project_add); its canonical path is required");
   };
   const project = async (projectPath) => {
     await validateProject(projectPath);
-    return (await readProject(projectPath)).state;
+    return isLinkScopeKey(projectPath) ? scopeStates.get(projectPath) : (await readProject(projectPath)).state;
   };
   const chat = async (projectPath, chatId) => {
     if (projectOfKey(chatId) !== projectPath || !Number.isSafeInteger(sessionIdFromKey(chatId))) throw Error("Chat is outside this Project's scope");
