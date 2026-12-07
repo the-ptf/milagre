@@ -243,6 +243,7 @@ function createCanvasChatModes({
   }
   return {
     assertWritable,
+    changing: (folder) => changing.has(folder),
     async describe(links) {
       return Promise.all(
         links.map(async (link) => {

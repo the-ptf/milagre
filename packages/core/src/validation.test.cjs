@@ -417,7 +417,9 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   let adoptionPending = false;
   let hold = null;
   let lookups = null;
+  let changingPath = null;
   const validations = createValidations({
+    changing: (cwd) => cwd === changingPath,
     directory: path.join(web.dir, "data"),
     settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
     states: {
@@ -499,6 +501,13 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     ran.filter(([command]) => command === "api"),
     [["api", api.project]],
   );
+
+  changingPath = api.project;
+  const refused = validations.start(chatId, { trigger: "user" });
+  assert.equal(validations.busy(chatId), true);
+  await assert.rejects(refused, /changing Chat mode/);
+  assert.equal(validations.busy(chatId), false);
+  changingPath = null;
 
   commands["/web"] = [];
   commands["/api"] = [];

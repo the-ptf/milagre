@@ -16,7 +16,7 @@ const reportAll = (contexts) =>
  * Settings › Project › Validation, the Chat's validation commands and the agent tools. A run after a task follows the
  * Chat's permission mode; the user's Run is its own approval, and the provider gates validation_run like any tool.
  */
-function registerValidation({ commands, chats, scopeStates, projectSettings, git, dataDir, knownFolder, tell }) {
+function registerValidation({ commands, chats, scopeStates, projectSettings, git, dataDir, knownFolder, tell, changing }) {
   let taskChecks = { commands: () => [], finished: async () => {} };
   const validations = createValidations({
     directory: path.join(dataDir, "validations"),
@@ -25,6 +25,7 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
     chats,
     git,
     tell,
+    changing,
     taskCommands: async (chatId, projectCommands) => taskChecks.commands(chatId, projectCommands),
   });
   const warn = (what) => (error) => console.warn(`Milagre couldn't ${what}:`, error.message);

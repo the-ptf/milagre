@@ -130,6 +130,7 @@ function createValidations({
   run = runSetupCommand,
   timeoutMs = COMMAND_TIMEOUT_MS,
   now = Date.now,
+  changing = () => false,
 }) {
   const store = createValidationStore(directory);
   const active = new Map();
@@ -253,7 +254,9 @@ function createValidations({
     const signal = epochs.get(chatId).signal;
     const pending = (async () => {
       const runs = [];
-      for (const worktree of await validatedWorktrees(states, settings, chatId, trigger)) {
+      const worktrees = await validatedWorktrees(states, settings, chatId, trigger);
+      if (worktrees.some((worktree) => changing(worktree.cwd))) throw new Error("This Worktree is changing Chat mode. Try again when it finishes.");
+      for (const worktree of worktrees) {
         const started = await startIn(chatId, worktree, { trigger, signal });
         if (!started) break;
         runs.push(started);
