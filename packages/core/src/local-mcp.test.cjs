@@ -418,6 +418,7 @@ function steeringHost(t, overrides = {}) {
     ],
     // A second Worktree Milagre made, for worktree_remove, with any Chats a test puts on it.
     readProject: async (root) => {
+      await overrides.onLookup?.();
       const base = state(root);
       return {
         state: {
@@ -630,11 +631,15 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   const { createLocalMcpOperations } = require("./local-mcp-operations.cjs");
   const { createLocalMcpStore } = require("./local-mcp-store.cjs");
   const { managementToolGroups } = require("./local-mcp-tools.cjs");
+  let lookup = () => {};
   const { host, projectPath, chatId, calls } = steeringHost(t, {
     run: { approvals: [{ requestId: "p1", kind: "command", tool: "Bash", title: "Run git push?", command: "git push" }] },
+    onLookup: () => lookup(),
   });
   const chats = { projectPaths: [projectPath], capabilities: ["read", "start"] };
-  const registry = createLocalMcpRegistry({ connection: () => ({ revision: 1, label: "Claude Code", grants: { chats } }) });
+  let revision = 1;
+  let gone = false;
+  const registry = createLocalMcpRegistry({ connection: () => ({ revision, label: "Claude Code", grants: gone ? {} : { chats } }) });
   for (const group of managementToolGroups({ host, operations: createLocalMcpOperations({ directory: fixture(t) }) })) registry.registerToolGroup(group);
   const run = (name, args) =>
     registry
@@ -689,6 +694,25 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
     host.respond({ projectPath, chatId, requestId: "p1", decision: "deny" }, undefined, () => "full", revoked),
     /revoked/,
   );
+  assert.equal(effects(), before);
+
+  for (const [label, change] of [
+    ["lowered", () => (chats.permissionMode = "ask")],
+    ["revoked", () => ((gone = true), revision++)],
+  ]) {
+    for (const [name, args] of [
+      ["chat_set_mode", { permissionMode: "full" }],
+      ["chat_respond", { requestId: "p1", decision: "allow" }],
+    ]) {
+      chats.permissionMode = "full";
+      gone = false;
+      lookup = () => {
+        lookup = () => {};
+        change();
+      };
+      await assert.rejects(run(name, args), `${name} ${label} during the Chat lookup`);
+    }
+  }
   assert.equal(effects(), before);
 
   const store = createLocalMcpStore({ directory: fixture(t) });
