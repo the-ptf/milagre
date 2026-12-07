@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { b64url } from "@milagre/shared/relay-crypto";
-import { createRelayTransport } from "./relay-transport";
+import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import { createRouteSupervisor, PROBE_TIMEOUT, type RouteSupervisor } from "./routes";
@@ -116,9 +116,22 @@ export async function learnRoutes(client: Client, host: { token: string; relay?:
   lanRoutes.set(client.url, host.token, lan);
 }
 
+async function resume(found: Entry) {
+  const current = found.supervisor.current();
+  if (current.kind === "lan") await (current.transport as ResumableRelayTransport).resume().catch(() => {});
+  await found.supervisor.check().catch(() => {});
+}
+
+let backgrounded = AppState.currentState === "background";
 AppState.addEventListener("change", (state) => {
-  if (state === "background") for (const found of entries.values()) found.supervisor.suspend();
-  else if (state === "active") lanRoutes.checkAll();
+  if (state === "background") {
+    backgrounded = true;
+    return;
+  }
+  if (state !== "active") return;
+  if (!backgrounded) return lanRoutes.checkAll();
+  backgrounded = false;
+  for (const found of entries.values()) void resume(found);
 });
 Network.addNetworkStateListener(() => lanRoutes.checkAll());
 setInterval(() => {
