@@ -25,7 +25,7 @@ Every change bumps `version` and records `changedOn`; a delete leaves a versione
 
 ## Who gets what
 
-A secret is scoped to Project origins (`originId`, so SSH and HTTPS remotes match on every computer) or `all`. The origin is read from Git on every check, not from the Project list's cache, so a checkout pointed at another remote stops getting the old one's secrets at once. Link Chats and Project-less Chats have no origin and only get `all`.
+A secret is scoped to Project origins (`originId`, so SSH and HTTPS remotes match on every computer) or `all`. The origin is read from Git on every check, not from the Project list's cache, so a checkout pointed at another remote stops getting the old one's secrets at once. A Link Chat has the origins of the member Projects it owns a Worktree in, and gets a secret scoped to any of them. Project-less Chats have no origin and only get `all`.
 
 Unattended turns (hidden Routine and Angelo Chats, Heartbeat turns, babysit and wake turns: `isUnattended` in `runtime/secrets-wiring.cjs`) get only secrets with `unattended: true`. They read untrusted text with network access, so that is the person's choice per secret.
 

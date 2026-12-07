@@ -21,7 +21,14 @@ A Named Link is an ordered set of two or more Projects. Its Chats have one trans
 
 - Opening a folder that holds repositories, or one with a `.code-workspace` file (its listed folders count even outside the folder), offers to add them as Projects in one Named Link, named after the workspace file or the folder. Desktop and phone share the rule and copy in `@milagre/shared/project-list`.
 - The Chat may edit all of its own Worktrees under its permission mode. Canvas-linked Worktrees outside its set keep the read-only and Delegation rules.
-- A Link Chat (Named Link or shared) can set Heartbeats on itself and list, change, run or delete them, but not Routines that start new Chats: those start in one Project, and a Link scope isn't one. Its Routine tools see only its own Heartbeats and take no `projectPath`. A beat stops reaching it once the Link changes Chat mode or returns to separate Chats.
+- A Link Chat (Named Link or shared) works like a Project Chat across its members. Where a feature needs one Project, the Chat names a member:
+  - Heartbeats target the Link Chat itself. Routine tools take `projectPath`, which must be one of the Link's Projects; `routine_create` requires it, because each Run starts a new Chat in that Project, so a Run Chat (hidden or not) always lives in a Project, never in the Link. A beat stops reaching the Chat once the Link changes Chat mode or returns to separate Chats.
+  - Secrets reach it when scoped to a member Project it owns a Worktree in, plus `all` ones ([secrets](secrets.md)).
+  - Validation runs each member Worktree the Chat owns whose Project has validation commands, one note per Worktree.
+  - A new Chat can start from a GitHub issue of any member Project (lists are merged) or a Linear issue.
+  - A Subchat is a new session of the same Link that borrows its parent's member Worktrees instead of making its own. Borrowed Worktrees are never released, archived or counted as the Subchat's own, and Escalations wake the parent as in a Project.
+  - Archiving a Done Link Chat removes its clean member Worktrees, except borrowed ones and ones another live session of the Link still uses. Adopted (shared Chat on canvas) Worktrees are never removed.
+  - It sends and receives Delegations and Negotiations. A Delegation to a Worktree a Link Chat owns must name that Link Chat (`chat` is its ref): the Worktree has one editable Chat, so `chat: "new"` there is refused with the Link Chat's ref.
 - Renaming or changing members affects only Chats started afterwards; a Chat's own set never changes. An unavailable member can still be removed.
 - The daemon owns every member repository and records preparation before any Git change. Partial preparation never starts a provider. A missing member blocks new turns without deleting the transcript or shrinking membership.
 - A Named Link's Chats design with one member's design system, chosen in its settings (the first member by default); see [designs](designs.md).
