@@ -378,7 +378,7 @@ function createSessionImport({
 
   const writeLog = async (entries) => {
     await fs.mkdir(dataDir, { recursive: true });
-    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 100)), { mode: 0o600 });
+    await fs.writeFile(logFile, JSON.stringify(entries), { mode: 0o600 });
   };
   void cleanAbandonedCopies(now);
   let queue = Promise.resolve();
@@ -504,7 +504,10 @@ function createSessionImport({
         failed++;
       }
     }
-    for (const cookie of earlier.filter((cookie) => !sites.has(siteOf(cookie.domain ?? "")))) await target.cookies.set(restorable(cookie)).catch(() => {});
+    const lost = await putBack(
+      target,
+      earlier.filter((cookie) => !sites.has(siteOf(cookie.domain ?? ""))),
+    );
     await target.cookies.flushStore().catch(() => {});
     if (sites.size) {
       const entries = await log();
@@ -515,6 +518,7 @@ function createSessionImport({
         .filter((entry) => entry.sites.length);
       await writeLog([{ from, at: now(), sites: [...new Set([...earlier, ...sites])].sort() }, ...others]);
     }
+    if (lost.size) throw notPutBack(from, lost);
     return { from, sites: sites.size, imported, failed };
   }
 
@@ -568,6 +572,23 @@ function restorable(cookie) {
     sameSite: cookie.sameSite,
   };
 }
+
+/**
+ * Puts back the earlier sign-ins of sites an import took and stored nothing for, and names the sites it couldn't.
+ * @param {Electron.Session} target @param {Electron.Cookie[]} cookies @returns {Promise<Set<string>>}
+ */
+async function putBack(target, cookies) {
+  const lost = new Set();
+  for (const cookie of cookies) await target.cookies.set(restorable(cookie)).catch(() => lost.add(siteOf(cookie.domain ?? "")));
+  return lost;
+}
+
+/** @param {string} from @param {Set<string>} lost */
+const notPutBack = (from, lost) =>
+  importError(
+    "restore-failed",
+    `${from} couldn't replace the sign-in to ${[...lost].sort().join(", ")}, and the earlier one couldn't be put back. Sign in to it again in the Browser panel.`,
+  );
 
 /** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */
 

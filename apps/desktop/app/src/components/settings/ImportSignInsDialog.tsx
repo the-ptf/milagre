@@ -60,12 +60,14 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
   }, [load]);
 
   useEffect(() => {
-    if (pane !== "files-and-folders" || !source?.blocked) return;
-    const { id: blocked, browser } = source;
+    if (pane !== "files-and-folders" || !source) return;
+    const { id: selected, browser, blocked } = source;
     const check = () =>
       void load()?.then((list) => {
+        if (picked.current !== selected) return;
+        if (!blocked) return setError("");
         const opened = list.find((entry) => entry.browser === browser && !entry.blocked);
-        if (!opened || picked.current !== blocked) return;
+        if (!opened) return;
         setSourceId(opened.id);
         setError("");
         setReadable(COPY.readable(browser));
