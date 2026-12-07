@@ -21,6 +21,8 @@ const REMOVED = "it was removed from the Chat's queue before its turn started";
 const ENDINGS = new Set(["done", "cancelled", "failed"]);
 const REMOTE_OFF = "Delegating to another computer is off. Turn it on in Settings > Experimental.";
 const HANDLING = "This turn is handling a Delegation, so it can't make one. Finish the request; your final reply goes back as the Delegation report.";
+const REQUESTER_ONLY =
+  "Only the requesting side can open a Negotiation, and this turn is handling a Delegation. Give your answer in your final reply; it goes back as the Delegation report.";
 
 function reportPrompt(delegation, reply) {
   return [
@@ -152,24 +154,15 @@ class Delegations {
     if (newWorktree) throw new Error("newWorktree is for another computer. On this one, make the Worktree with worktree_create, then delegate to it.");
     const current = this.data.negotiations.find((item) => item.status === "running" && item.chats.includes(fromChat) && item.chats.includes(chat));
     if (current) return this.nextRound(fromChat, current, message);
-    if (negotiation && this.holding(fromChat, ({ item }) => item.kind === "delegation"))
-      throw new Error(
-        "Only the requesting side can open a Negotiation, and this turn is handling a Delegation. Give your answer in your final reply; it goes back as the Delegation report.",
-      );
-    if (this.holding(fromChat, ({ item }) => item.kind === "delegation" && !item.negotiationId)) {
-      throw new Error(
-        negotiation
-          ? "Only the requesting side can open a Negotiation, and this turn is handling a Delegation. Give your answer in your final reply; it goes back as the Delegation report."
-          : HANDLING,
-      );
-    }
+    if (negotiation && this.holding(fromChat, ({ item }) => item.kind === "delegation")) throw new Error(REQUESTER_ONLY);
+    if (this.holding(fromChat, ({ item }) => item.kind === "delegation" && !item.negotiationId)) throw new Error(HANDLING);
     const target = await this.ports.target(fromChat, worktree);
     if (!target)
       throw new Error(
         "That Worktree isn't linked to this Chat. Use linked_overview to see the ones that are, link it with worktree_link, or grant this Chat access to its Project first.",
       );
     const agent = await newChatAgent({ chat, provider, model }, (request) => this.ports.agentModel(target.projectPath, request));
-    const toLabel = chat === "new" ? `${target.projectName} / ${target.branch} / a new Chat` : await this.chatLabel(chat, worktree);
+    const toLabel = chat === "new" && !target.linkChat ? `${target.projectName} / ${target.branch} / a new Chat` : await this.chatLabel(chat, worktree, target);
     const from = await this.ports.chat(fromChat);
     const linkIds = target.link_id ? [target.link_id, ...(target.link_ids ?? []).filter((id) => id !== target.link_id)] : [];
     const raised = chat === "new" ? null : this.raisedMode(fromChat, chat);
@@ -212,9 +205,11 @@ class Delegations {
       : `Delegation sent to ${toLabel} (Chat ${toChat}). Its agent carries it out; the Delegation report appears in this Chat when it finishes, so don't wait for it.`;
   }
 
-  async chatLabel(chat, worktree) {
+  async chatLabel(chat, worktree, { linkChat } = {}) {
+    if (linkChat && chat !== linkChat) throw new Error(`That Worktree belongs to the Link Chat ${linkChat}. Delegate to that Chat.`);
     const info = await this.ports.chat(chat);
-    if (!info || info.worktreePath !== worktree) throw new Error('That Chat isn\'t in the Worktree you named. Pick a Chat ref from linked_overview, or "new".');
+    if (!info || (!linkChat && info.worktreePath !== worktree))
+      throw new Error('That Chat isn\'t in the Worktree you named. Pick a Chat ref from linked_overview, or "new".');
     if (info.archived) throw new Error('That Chat is archived and can\'t receive a Delegation. Pick another one, or "new".');
     if (info.readOnlyReason) throw new Error(`${info.readOnlyReason} Pick a writable Chat, or "new".`);
     return info.label;
@@ -386,7 +381,7 @@ class Delegations {
     if (!target) throw new Error("That Worktree isn't an active Worktree of a Project on this computer.");
     const resolved = await newChatAgent({ chat, ...agent }, (request) => this.ports.agentModel(target.projectPath, request));
     if (chat === "new") return { label: `${target.projectName} / ${target.branch} / a new Chat`, raisedMode: null, target, agent: resolved };
-    const label = await this.chatLabel(chat, worktree);
+    const label = await this.chatLabel(chat, worktree, target);
     const own = this.ports.deliveryMode(chat, null);
     return { label, raisedMode: raisesMode(own, mode) ? own : null, target };
   }

@@ -471,8 +471,8 @@ test("unavailable owned Worktrees keep an interrupted turn resumable after repai
   }
   assert.equal(await next.invoke("chat:resume", [owner, sent.sessionId]), true);
 });
-test("shared Chats retain canvas reads and external readers see the canonical transcript", async (t) => {
-  const { runtime, projects, created, settle } = await fixture(t);
+test("shared Chats retain canvas reads, external readers see the canonical transcript and delegate into it", async (t) => {
+  const { runtime, projects, created, settle } = await fixture(t, { approvals: [] });
   const link = await runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
   await runtime.invoke("link:open", [link.id]);
   const request = { linkId: link.id, sessionId: null, operationId: randomUUID(), body: "Edit", provider: "codex", model: "test", permissionMode: "auto" };
@@ -490,7 +490,7 @@ test("shared Chats retain canvas reads and external readers see the canonical tr
   const current = await runtime.openProject(external.path),
     starter = Object.values(current.state.sessions)[0];
   await runtime.invoke("chat:send", [
-    { projectPath: external.path, sessionId: starter.id, body: "Read shared work", provider: "codex", model: "test", permissionMode: "auto" },
+    { projectPath: external.path, sessionId: starter.id, body: "Read shared work", provider: "codex", model: "test", permissionMode: "full" },
   ]);
   await settle(2);
   assert.equal(created.length, 2, "External provider started");
@@ -498,10 +498,13 @@ test("shared Chats retain canvas reads and external readers see the canonical tr
   const ref = chatKeyForScope({ kind: "link", linkId: link.id }, session.id);
   assert.match(await ordinaryTools.find((tool) => tool.name === "linked_overview").run(), new RegExp(ref));
   assert.match(await ordinaryTools.find((tool) => tool.name === "read_linked_chat").run({ chat: ref }), /Changed both/);
-  await assert.rejects(
-    ordinaryTools.find((tool) => tool.name === "delegate").run({ worktree: member.worktreePath, chat: ref, message: "Edit this" }),
-    /Delegation into a shared Link Chat is not supported/,
-  );
+  const delegate = ordinaryTools.find((tool) => tool.name === "delegate");
+  await assert.rejects(delegate.run({ worktree: member.worktreePath, chat: "new", message: "Edit this" }), new RegExp(`belongs to the Link Chat ${ref}`));
+  assert.match(await delegate.run({ worktree: member.worktreePath, chat: ref, message: "Edit this" }), /^Delegation sent to Food \/ /);
+  await settle(3);
+  const received = (await runtime.invoke("link:snapshot", [link.id])).state.messages.find((message) => message.context?.kind === "delegation");
+  assert.equal(received.session_id, session.id);
+  assert.equal(received.context.from, `${external.path}#${starter.id}`);
 });
 test("editing a Link adds and removes member Projects for new Chats; existing Chats keep their Worktrees", async (t) => {
   const { dir, runtime, projects, edits, settle } = await fixture(t);
@@ -576,7 +579,6 @@ test("a shared Chat manages its Link's Projects through Milagre's tools and dele
 
   const shared = chatKeyForScope({ kind: "link", linkId: link.id }, sent.sessionId);
   assert.match(await tool("delegate").run({ worktree: web.path, chat: "new", message: "Add the menu route" }), /^Delegation sent to web \/ main \/ a new Chat/);
-  await assert.rejects(tool("delegate").run({ worktree: web.path, chat: "new", message: "Agree first", negotiation: true }), /do not host Negotiations/);
   await settle(2);
   const report = await (async () => {
     for (let i = 0; i < 200; i++) {
@@ -594,6 +596,22 @@ test("a shared Chat manages its Link's Projects through Milagre's tools and dele
   );
   assert.equal(received.context.from, shared);
   assert.equal(received.context.fromLabel, "Food / Plan");
+});
+
+test("a Link Chat opens a Negotiation with a member Project's Chat, and the report starts its next move", async (t) => {
+  const { runtime, projects, created, settle } = await fixture(t);
+  const link = await runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
+  await runtime.invoke("link:open", [link.id]);
+  const request = { linkId: link.id, sessionId: null, operationId: randomUUID(), body: "Plan", provider: "codex", model: "test", permissionMode: "auto" };
+  const sent = await runtime.invoke("link:send", [request]);
+  await settle(1);
+  const tool = (name) => created[0].linked.tools.find((item) => item.name === name);
+  const web = projects.find((project) => path.basename(project.path) === "web");
+  assert.match(await tool("delegate").run({ worktree: web.path, chat: "new", message: "Agree on the API", negotiation: true }), /^Negotiation opened with web/);
+  await settle(3);
+  const state = (await runtime.invoke("link:snapshot", [link.id])).state;
+  const report = state.messages.find((message) => message.session_id === sent.sessionId && message.context?.kind === "delegation-report");
+  assert.ok(report, "the other side's report reaches the Link Chat as its next turn");
 });
 
 test("a shared Chat in Ask asks before its delegate or chat_start reaches a member-Project Chat in Full", async (t) => {
