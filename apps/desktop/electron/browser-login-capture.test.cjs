@@ -221,16 +221,9 @@ test("a password dismissed or saved isn't offered again", async (t) => {
 
 test("no agent command reaches Save login or reading another browser: only the list of imported sites is a desktop command", () => {
   const { native, commands } = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../packages/core/src/command-contracts.json"), "utf8"));
-  const windowOnly = [
-    "save-login",
-    "dismiss-login",
-    "never-save-login",
-    "import-sources",
-    "import-sites",
-    "import-sessions",
-    "forget-imported",
-    "open-full-disk-access",
-  ].map((name) => `browser-panel:${name}`);
+  const windowOnly = ["save-login", "dismiss-login", "never-save-login", "import-sources", "import-sessions", "forget-imported", "open-privacy-settings"].map(
+    (name) => `browser-panel:${name}`,
+  );
   assert.deepEqual(
     windowOnly.filter((name) => native.includes(name) || name in commands),
     [],
