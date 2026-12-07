@@ -287,6 +287,16 @@ test("uncertain mutations reconcile without replay after restart", async (t) => 
   assert.equal(calls, 1);
   assert.deepEqual(await journal.run("c", "r", "worktree_create", {}, execute, async () => ({ worktreeId: 7 })), { worktreeId: 7 });
   assert.equal(calls, 1);
+
+  let refuse = true;
+  const start = async () => {
+    if (refuse) throw Object.assign(Error("busy"), { unwritten: true });
+    return { accepted: true };
+  };
+  await assert.rejects(journal.run("c", "s", "chat_start", { prompt: "Go" }, start), /busy/);
+  refuse = false;
+  journal = createLocalMcpOperations({ directory });
+  assert.deepEqual(await journal.run("c", "s", "chat_start", { prompt: "Go" }, start), { accepted: true });
 });
 
 test("simultaneous calls cannot reuse one requestId with different input", async (t) => {
@@ -445,6 +455,9 @@ function steeringHost(t, overrides = {}) {
       send: async (request) => {
         calls.push(["send", request]);
         await overrides.onSend?.(request);
+        try {
+          request.canStart?.();
+        } catch {}
         if (overrides.busy && request.noQueue) throw Object.assign(Error("queue refused"), { queueRefused: true });
         return { sessionId: 1, ...(overrides.busy ? { queued: true } : {}) };
       },
@@ -723,7 +736,7 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("an outside app's turn above Ask can't wait in a busy Chat's queue, and doesn't save Full over a mode changed while it was sent", async (t) => {
+test("an outside app's turn above Ask can't wait in a busy Chat's queue, keeps a mode changed while it was sent, and undoes Full its grant lost", async (t) => {
   const outside = (host, projectPath, chatId, granted, args = {}) =>
     host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full", ...args }, "op", () => {}, undefined, "Claude Code", granted);
   const modesWritten = (calls) => calls.filter(([kind]) => kind === "mode").map(([, , mode]) => mode);
@@ -731,7 +744,7 @@ test("an outside app's turn above Ask can't wait in a busy Chat's queue, and doe
   const busy = steeringHost(t, { busy: true });
   await assert.rejects(
     outside(busy.host, busy.projectPath, busy.chatId, () => "full"),
-    /can't queue a turn above Ask/,
+    (error) => error.unwritten === true && /can't queue a turn above Ask/.test(error.message),
   );
   busy.modes[busy.chatId] = "full";
   await assert.rejects(
@@ -752,7 +765,11 @@ test("an outside app's turn above Ask can't wait in a busy Chat's queue, and doe
   const lowered = steeringHost(t, { onSend: () => (grant = "ask") });
   await outside(lowered.host, lowered.projectPath, lowered.chatId, () => grant);
   assert.equal(lowered.calls.filter(([kind]) => kind === "send").length, 1);
-  assert.deepEqual(modesWritten(lowered.calls), []);
+  assert.deepEqual(modesWritten(lowered.calls), ["ask"]);
+  grant = "full";
+  const loweredAgain = steeringHost(t, { session: { permissionMode: "auto" }, onSend: () => (grant = "ask") });
+  await outside(loweredAgain.host, loweredAgain.projectPath, loweredAgain.chatId, () => grant);
+  assert.deepEqual(modesWritten(loweredAgain.calls), ["auto"]);
 
   const changed = steeringHost(t, { onSend: () => (changed.modes[changed.chatId] = "auto") });
   await outside(changed.host, changed.projectPath, changed.chatId, () => "full");

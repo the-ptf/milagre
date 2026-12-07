@@ -65,4 +65,18 @@ function queueEntry(request, { images, provider, queuedAt }) {
   };
 }
 
-module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry };
+const SEND_ROLLBACK_FIELDS = Object.freeze([
+  "provider",
+  "permissionMode",
+  "titlePending",
+  "handoverDraft",
+  "resumeTurn",
+  "limitResume",
+  "limitTurn",
+  "native_session_id",
+  "native_sessions",
+  "queued",
+  "queueHeld",
+]);
+
+module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, SEND_ROLLBACK_FIELDS };

@@ -79,8 +79,11 @@ function raiseRequest(caller, mode, session, { prompt, asked }) {
   const chatName = name ? `"${name}"` : "another Chat";
   const modeName = mode === "full" ? "Full permission" : "Auto mode";
   if (!caller)
-    throw Error(
-      `Running ${chatName} in ${modeName} needs more than this app may use, and an outside client can't ask for approval. Let this app use ${modeName} in Milagre: Settings › Connectors › MCP servers › Milagre MCP.`,
+    throw Object.assign(
+      Error(
+        `Running ${chatName} in ${modeName} needs more than this app may use, and an outside client can't ask for approval. Let this app use ${modeName} in Milagre: Settings › Connectors › MCP servers › Milagre MCP.`,
+      ),
+      { unwritten: true },
     );
   return {
     ...(asked
@@ -137,28 +140,23 @@ async function sendTurn(chats, request) {
     return await chats.send(request);
   } catch (error) {
     if (!error?.queueRefused) throw error;
-    throw Error(
-      "This Chat is busy, so this message would wait in its queue, and an outside app can't queue a turn above Ask: a queued turn starts later without rechecking the app's grant. Retry when its turn ends.",
-      { cause: error },
+    throw Object.assign(
+      Error(
+        "This Chat is busy, so this message would wait in its queue, and an outside app can't queue a turn above Ask: a queued turn starts later without rechecking the app's grant. Retry when its turn ends.",
+        { cause: error },
+      ),
+      { queueRefused: true, unwritten: true },
     );
   }
 }
 
-function modeWatch(read) {
-  let admitted = read();
-  let sending = true;
-  return {
-    admit() {
-      if (sending) admitted = read();
-    },
-    keeps(asked, caller, granted) {
-      sending = false;
-      if (!asked || !read().every((value, index) => value === admitted[index] || value === asked)) return false;
-      return Boolean(caller) || !raisesMode(asked, granted());
-    },
+function modeWatch(read, savedBefore) {
+  const before = read();
+  return (asked, caller, granted) => {
+    if (!asked || !read().every((value, index) => value === before[index] || value === asked)) return null;
+    return caller || !raisesMode(asked, granted()) ? asked : (savedBefore ?? "ask");
   };
 }
-
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -440,7 +438,7 @@ function createLocalMcpHost({
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
       const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const watch = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode]);
+      const settle = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode], session.permissionMode);
       const senderName = caller ? await callerName(caller) : null;
       const result = await sendTurn(chats, {
         ...latest,
@@ -463,11 +461,11 @@ function createLocalMcpHost({
           if (modeNow() !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
           if (!approved && raisesMode(mode, callerNow()))
             throw Error("The calling Chat's permission mode changed to less than this needs; nothing was sent. Retry to ask the user.");
-          watch.admit();
           return true;
         },
       });
-      if (watch.keeps(asked, caller, granted)) await setPermissionMode(chatId, asked);
+      const settled = settle(asked, caller, granted);
+      if (settled) await setPermissionMode(chatId, settled);
       return {
         chatId: `${projectPath}#${result.sessionId}`,
         accepted: true,

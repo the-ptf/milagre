@@ -1,4 +1,4 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry } = require("./chat-session-state.cjs");
+const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, SEND_ROLLBACK_FIELDS } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -1070,18 +1070,7 @@ class ChatHost {
         projectPath,
         (latest) => {
           const session = { ...latest.sessions[target.sessionId] };
-          for (const field of [
-            "provider",
-            "titlePending",
-            "handoverDraft",
-            "resumeTurn",
-            "limitResume",
-            "limitTurn",
-            "native_session_id",
-            "native_sessions",
-            "queued",
-            "queueHeld",
-          ]) {
+          for (const field of SEND_ROLLBACK_FIELDS) {
             if (["limitResume", "limitTurn"].includes(field) && recoveryToken && !recoveryToken.valid()) continue;
             if (session[field] !== stagedSession[field]) continue;
             if (Object.hasOwn(originalSession, field)) session[field] = originalSession[field];

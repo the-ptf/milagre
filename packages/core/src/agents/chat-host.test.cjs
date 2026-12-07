@@ -482,6 +482,24 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
+test("a send that fails before its turn starts leaves the Chat's saved permission mode as it was", async (t) => {
+  let fail = false;
+  const { host, manager } = harness({
+    hooks: {
+      beforeTask: async () => {
+        if (fail) throw new Error("launch refused");
+      },
+    },
+  });
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
+  await chat.started;
+  await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
+  fail = true;
+  await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "full" })), /launch refused/);
+  assert.equal((await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode, "ask");
+});
+
 test("send receipts wait for persistence and never acknowledge a rolled-back message", async (t) => {
   const { host, manager } = harness();
   t.after(() => manager.closeAll());
