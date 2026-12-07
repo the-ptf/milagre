@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-activity");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { canEditMessage, messagesAfter, messageEditText } = require("@milagre/shared/message-edit");
 const { editOwner, failedEditMessage, rewindChat, rewindPlan, nativeTurn } = require("../agents/message-edit.cjs");
 const { queuedImages } = require("../chat-images.cjs");
@@ -24,6 +25,7 @@ function registerChatEdit({ commands, chats, agents, checkpoints, stopChat, send
 
   async function editAsUser(request, fallback = null) {
     const { projectPath, sessionId, messageId } = request ?? {};
+    if (isLinkScopeKey(projectPath)) throw new Error("Messages in a Link Chat can't be edited yet. Send a new message instead.");
     if (!states.has(projectPath)) throw new Error("Open the project before editing its chats.");
     if (!Number.isSafeInteger(sessionId) || !Number.isSafeInteger(messageId)) throw new Error("Choose a message of an existing Chat to edit.");
     const chatId = chatKey(projectPath, sessionId);

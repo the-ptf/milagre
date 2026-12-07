@@ -150,7 +150,8 @@ import { lazyView } from "./lib/lazy-view";
 import { CommandPalette, DiffView, GitActionsDialog, QuestionCard } from "./components/lazy-views";
 import { MediaLightbox } from "./components/motion/LazyMediaLightbox";
 import { ChatTopBar } from "./components/agents/ChatTopBar";
-import { DesignLibraryView } from "./components/design-library/DesignLibraryView";
+import { DesignLibraryView, useDesignLibraryTarget } from "./components/design-library/DesignLibraryView";
+import { openViewFromLink as leaveLinkFor } from "./app/view-from-link";
 import { PullRequestsView } from "./components/pull-requests/PullRequestsView";
 import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
@@ -2011,6 +2012,7 @@ function App() {
   });
   const openOrchestrator = useEvent(() => showView("orchestrator"));
   const openPullRequests = useEvent(() => showView("pull-requests"));
+  const libraryTarget = useDesignLibraryTarget(useEvent((next: AppView) => (selectedLinkRef.current ? void openViewFromLink(next) : showView(next))));
   const openUsage = useEvent(() => {
     changes.closeDiff();
     setSettingsSection("usage");
@@ -2155,15 +2157,8 @@ function App() {
     );
     return true;
   }
-  async function openViewFromLink(next: AppView) {
-    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
-    const path = loaded ?? (await nextRecentProject());
-    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
-    showView(next);
-    if (path !== loaded) return void switchProject(path, { keepView: true });
-    selectedLinkRef.current = null;
-    setSelectedLink(null);
-  }
+  const openViewFromLink = (next: AppView) =>
+    leaveLinkFor(next, { project: projectRef, link: selectedLinkRef, navigation: projectNavigation, show: showView, switchProject, clear: setSelectedLink });
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
     if (selectedLinkRef.current?.link.id !== link.id) return;
@@ -2526,7 +2521,7 @@ function App() {
                 family={{ sessions: familySessions, work: linkedWork, onOpen: openLinkedChat, onBeside: openBeside, onShowAll: showFamily }}
                 tabs={{ state, worktree: selectedWorktree?.id, rows: chats, panels: panelButtons, onOpen: openChat, onStart: newChatInWorktree }}
               />
-              <DesignLibraryView view={view} onShow={(next) => (selectedLinkRef.current ? void openViewFromLink(next) : showView(next))} />
+              <DesignLibraryView view={view} target={libraryTarget} />
               <PullRequestsView view={view} onOpenChat={openUsageChat} />
               {view === "canvas" && (
                 <CanvasView

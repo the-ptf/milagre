@@ -915,7 +915,9 @@ test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Pr
   const reached = [];
   const call = (chatId, name, args) =>
     runTool(
-      tools.definitions(chatId, { reachProject: async (projectPath) => reached.push(projectPath) }).find((tool) => tool.name === name),
+      tools
+        .definitions(chatId, { reachProject: async (projectPath) => reached.push(projectPath), linkProjects: async () => ["/listed"] })
+        .find((tool) => tool.name === name),
       args,
     );
   const beat = await call("/unlisted#2", "heartbeat_create", { name: "b", prompt: "p", every: "15m" });
@@ -931,6 +933,8 @@ test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Pr
   );
   const homeless = await call(link, "routine_create", { name: "r", prompt: "p", trigger: "schedule", every: "1h" });
   assert.match(homeless.text, /Give projectPath/);
+  const outside = await call(link, "routine_create", { projectPath: "/other", name: "r", prompt: "p", trigger: "schedule", every: "1h" });
+  assert.match(outside.text, /isn't one of this Link's Projects/);
   const made = await call(link, "routine_create", { projectPath: "/listed", name: "r", prompt: "p", trigger: "schedule", every: "1h" });
   assert.equal(made.isError, false, made.text);
   assert.deepEqual(reached, ["/listed"]);

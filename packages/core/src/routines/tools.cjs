@@ -148,6 +148,7 @@ function createRoutineTools({
       reachProject = async () => {
         throw new Error(OUTSIDE_REFUSED);
       },
+      linkProjects = async () => [],
     } = {},
   ) {
     const project = projectOfKey(chatId);
@@ -274,6 +275,7 @@ function createRoutineTools({
           const home = linkChat ? projectPath : project;
           if (!orchestrated && linkChat) {
             if (home === undefined) throw new Error("Give projectPath: the Project each Run starts in, one of this Link's Projects.");
+            if (!(await linkProjects()).includes(home)) throw new Error(`${home} isn't one of this Link's Projects. Give one of them as projectPath.`);
             await reachProject(home);
           }
           const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: home, workspace: mode });

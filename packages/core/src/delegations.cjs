@@ -165,7 +165,7 @@ class Delegations {
     const toLabel = chat === "new" && !target.linkChat ? `${target.projectName} / ${target.branch} / a new Chat` : await this.chatLabel(chat, worktree, target);
     const from = await this.ports.chat(fromChat);
     const linkIds = target.link_id ? [target.link_id, ...(target.link_ids ?? []).filter((id) => id !== target.link_id)] : [];
-    const raised = chat === "new" ? null : this.raisedMode(fromChat, chat);
+    const raised = chat === "new" ? null : await this.raisedMode(fromChat, chat);
     const card = { target: toLabel, message, negotiation };
     const decision = raised ? await this.raiseApproval(fromChat, raised, card) : linkIds.length ? await this.approval(fromChat, linkIds, card) : "allow";
     if (decision === "deny") throw new Error("The user denied this Delegation. Don't send it again unless they ask.");
@@ -380,9 +380,9 @@ class Delegations {
     const target = await this.ports.hostTarget?.(worktree);
     if (!target) throw new Error("That Worktree isn't an active Worktree of a Project on this computer.");
     const resolved = await newChatAgent({ chat, ...agent }, (request) => this.ports.agentModel(target.projectPath, request));
-    if (chat === "new") return { label: `${target.projectName} / ${target.branch} / a new Chat`, raisedMode: null, target, agent: resolved };
+    if (chat === "new" && !target.linkChat) return { label: `${target.projectName} / ${target.branch} / a new Chat`, target, agent: resolved };
     const label = await this.chatLabel(chat, worktree, target);
-    const own = this.ports.deliveryMode(chat, null);
+    const own = await this.ports.deliveryMode(chat, null);
     return { label, raisedMode: raisesMode(own, mode) ? own : null, target };
   }
 
@@ -513,8 +513,8 @@ class Delegations {
     return decision === "allow-for-chat" ? "allow" : decision;
   }
 
-  raisedMode(fromChat, toChat) {
-    const mode = this.ports.deliveryMode(toChat, fromChat);
+  async raisedMode(fromChat, toChat) {
+    const mode = await this.ports.deliveryMode(toChat, fromChat);
     return raisesMode(mode, this.ports.permissionMode(fromChat)) ? mode : null;
   }
 

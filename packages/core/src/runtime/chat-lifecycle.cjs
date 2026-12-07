@@ -474,7 +474,7 @@ function registerChatRetire({
     if (!scopeStates.has(projectPath)) return;
     const receivedAt = needsUserCount();
     const patch = sessionPatch(raw);
-    if (patch.archived) return archiveChat(projectPath, sessionId, patch);
+    if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
     if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
     await editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
     if (patch.snoozed_until && (needsUserAt.get(`${projectPath}#${sessionId}`) ?? 0) > receivedAt) await wakeSnoozedChat(projectPath, sessionId);
@@ -498,16 +498,26 @@ function registerChatRetire({
     );
     return woke;
   }
+  async function archiveAndRelease(scope, sessionId, patch, { done = false } = {}) {
+    const archived = await archiveChat(scope, sessionId, patch);
+    const released = Promise.resolve(archived?.stopped).then(
+      async () => {
+        if (isLinkScopeKey(scope))
+          await linkRuntime()
+            .releaseChat(scopeFromKey(scope).linkId, sessionId, { borrowedOnly: !done })
+            .catch((error) => console.warn("Milagre kept an archived Chat's Link Worktrees:", error.message));
+        return true;
+      },
+      (error) => (console.warn("Milagre kept an archived Chat's Worktrees because it didn't stop:", error.message), false),
+    );
+    return { archived, released };
+  }
   async function archiveDoneChat(scope, sessionId, retentionHours) {
     if (!scopeStates.has(scope)) return false;
     const session = (await scopeStates.get(scope)).sessions[sessionId];
     if (!doneDue(session, retentionHours)) return false;
-    await archiveChat(scope, sessionId, { archived: true, unread: false });
-    if (isLinkScopeKey(scope))
-      await linkRuntime()
-        .releaseChat(scopeFromKey(scope).linkId, sessionId)
-        .catch((error) => console.warn("Milagre kept a Done Chat's Link Worktrees:", error.message));
-    if (isLinkScopeKey(scope) || !states.has(scope)) return true;
+    const { released } = await archiveAndRelease(scope, sessionId, { archived: true, unread: false }, { done: true });
+    if (!(await released) || isLinkScopeKey(scope) || !states.has(scope)) return true;
     const state = await states.get(scope);
     const worktree = state.worktrees[session.worktree_id];
     if (!worktree?.base || worktree.path === scope) return true;

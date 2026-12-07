@@ -90,6 +90,13 @@ async function savedCallerMode(chat, caller) {
   }
 }
 
+function sharedChatMode(session, asked) {
+  if (!session.worktrees?.some((member) => member.adopted)) return null;
+  const saved = session.permissionMode ?? "ask";
+  if (asked && asked !== saved) throw Error("Change this Shared Chat's permission mode with chat_set_mode, then start it without permissionMode.");
+  return saved;
+}
+
 function createLocalMcpHost({
   invoke,
   projects,
@@ -389,7 +396,7 @@ function createLocalMcpHost({
       const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
       const saved = caller ? await savedCallerMode(chat, caller) : "ask";
       const callerNow = () => callerModeWith(caller, saved);
-      const modeNow = () => asked ?? permissionMode(chatId, callerNow());
+      const modeNow = () => sharedChatMode(session, asked) ?? asked ?? permissionMode(chatId, callerNow());
       const mode = modeNow();
       const approved = await checkMode(caller, chatId, mode, session, { prompt, asked: Boolean(asked), fromCaller: callerNow() });
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;

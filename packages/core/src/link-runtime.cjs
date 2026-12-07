@@ -44,10 +44,10 @@ function afterQueued(queues, id, task) {
 
 async function startLinkSubchat({ usable, store, workspaces }, id, parentId) {
   const link = await usable(id);
-  if (link.canvasLinkId) throw new Error("A shared Link Chat can't start a Subchat.");
+  if (link.canvasLinkId) throw new Error("A Shared Chat on the canvas can't start a Subchat: it is the only Chat of its adopted Worktrees.");
   const state = await store.get(id);
   const parent = state.sessions[parentId];
-  if (!parent) throw new Error("That Chat is no longer in its Link.");
+  if (!parent || parent.archived) throw new Error("That Chat is no longer in its Link.");
   const chatId = state.next_id;
   const prepared = await workspaces.prepareLinkChat({ link, chatId, operationId: randomUUID(), borrow: parent.worktrees ?? [] });
   await store.update(
@@ -62,9 +62,9 @@ async function startLinkSubchat({ usable, store, workspaces }, id, parentId) {
   return chatId;
 }
 
-async function releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId) {
+async function releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId, options) {
   if ((await definition(id)).canvasLinkId) return;
-  const result = await workspaces.releaseChatWorktrees(id, sessionId);
+  const result = await workspaces.releaseChatWorktrees(id, sessionId, options);
   if (!result.removed.length && !result.kept.length) return;
   await released(result);
   broadcast(scopeKey({ kind: "link", linkId: id }), await store.get(id));
@@ -290,7 +290,8 @@ function registerLinkRuntime({
     usable,
     open,
     startSubchat: (id, parentId) => afterQueued(queues, id, () => startLinkSubchat({ usable, store, workspaces }, id, parentId)),
-    releaseChat: (id, sessionId) => releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId),
+    releaseChat: (id, sessionId, options) =>
+      afterQueued(queues, id, () => releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId, options)),
     async workspaceSkillRoots(root) {
       for (const id of store.ids()) {
         const state = await store.get(id);

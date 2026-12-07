@@ -391,7 +391,7 @@ test("a Chat that joins a running validation gets the same notes and result as t
   }
 });
 
-test("a Link Chat validates each member Worktree it owns with that member's commands, skips a member without any, and after a task only members that ask for it", async (t) => {
+test("a Link Chat validates each member Worktree it owns with that member's commands, names the member, skips a member without any, after a task only members that ask for it, and nothing once read-only", async (t) => {
   const web = await repository("validation-link-web-");
   const api = await repository("validation-link-api-");
   const docs = await repository("validation-link-docs-");
@@ -405,6 +405,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     "/docs": [],
   };
   const ran = [];
+  let readOnlyReason;
   const validations = createValidations({
     directory: path.join(web.dir, "data"),
     settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
@@ -412,6 +413,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
       get: async (scope) => ({
         sessions: {
           4: {
+            readOnlyReason,
             worktrees:
               scope === link
                 ? [
@@ -439,10 +441,10 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     ["web", web.project],
   ]);
   assert.deepEqual(
-    finals.map((final) => [final.worktreePath, final.status]),
+    finals.map((final) => [final.worktreePath, final.status, final.project]),
     [
-      [web.project, "passed"],
-      [api.project, "passed"],
+      [web.project, "passed", "web"],
+      [api.project, "passed", "api"],
     ],
   );
   assert.deepEqual((await validations.latest(chatId)).map((context) => context.worktreePath).toSorted(), [api.project, web.project]);
@@ -454,4 +456,8 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   commands["/web"] = [];
   commands["/api"] = [];
   await assert.rejects(validations.start(chatId, { trigger: "user" }), /No Project of this Chat has validation commands/);
+
+  readOnlyReason = "This shared Chat is read-only.";
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
+  assert.equal((await validations.latest(chatId)).length, 2);
 });

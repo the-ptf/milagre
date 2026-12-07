@@ -122,6 +122,15 @@ test("a Done Chat's release removes its clean Worktrees, keeps changed ones and 
     saved.sessions[2].worktrees.map((member) => member.worktreePath),
     [other.worktreePath],
   );
+  const prepared = Object.values(saved.preparations).find((prep) => prep.chatId === 1);
+  assert.deepEqual(
+    prepared.members.map((member) => member.worktreePath),
+    [web.worktreePath],
+  );
+  await assert.rejects(fs.lstat(path.join(prepared.workspacePath, api.alias)));
+  const again = await workspaces.addLinkWorktree({ link, chatId: 1, project: "api" });
+  assert.equal(again.created, true);
+  await fs.stat(again.member.worktreePath);
 });
 test("a Subchat borrows its parent's Worktrees, and neither its release nor the Link's removes them twice", async (t) => {
   const { link, store, workspaces } = await fixture(t);
@@ -142,7 +151,7 @@ test("a Subchat borrows its parent's Worktrees, and neither its release nor the 
   assert.equal(removed.length, 2);
   assert.deepEqual(kept, []);
 });
-test("a clean Worktree a live Subchat kept is removed when that Subchat is archived after its parent", async (t) => {
+test("a clean Worktree a live Subchat kept is removed when that Subchat is archived after its parent, by hand or Done", async (t) => {
   const { link, store, workspaces } = await fixture(t);
   await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "change both", operationId: randomUUID() });
   const [api, web] = await addBoth(link, workspaces, 1);
@@ -153,9 +162,10 @@ test("a clean Worktree a live Subchat kept is removed when that Subchat is archi
     });
   await archive(1);
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 1), { removed: [], kept: [] });
+  assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 1, { borrowedOnly: true }), { removed: [], kept: [] });
   await fs.stat(api.worktreePath);
   await archive(2);
-  const { removed } = await workspaces.releaseChatWorktrees(link.id, 2);
+  const { removed } = await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true });
   assert.deepEqual(removed.map((member) => member.worktreePath).sort(), [api.worktreePath, web.worktreePath].sort());
   await assert.rejects(fs.stat(api.worktreePath));
   const saved = await store.get(link.id);

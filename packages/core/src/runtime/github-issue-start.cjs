@@ -4,6 +4,7 @@ const { isLinkScopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
 const { createGithubIssues } = require("../github-issues.cjs");
 
 const shared = new WeakMap();
+const HIDDEN = new Set(["no-github", "issues-off"]);
 
 /** One GitHub issue reader per runtime: `options.githubIssues` in tests, the host's `gh` otherwise. */
 function githubIssuesFor(options) {
@@ -15,7 +16,8 @@ function githubIssuesFor(options) {
 async function listLinkIssues(issues, paths, query, options) {
   const lists = await Promise.all(paths.map((projectPath) => issues.list(projectPath, query, options)));
   const found = lists.filter((list) => !list.error);
-  if (!found.length) return lists[0] ?? { error: "No Project of this Link has a GitHub remote.", code: "no-github" };
+  if (!found.length)
+    return lists.find((list) => !HIDDEN.has(list.code)) ?? lists[0] ?? { error: "No Project of this Link has a GitHub remote.", code: "no-github" };
   const seen = new Set();
   const all = found.flatMap((list) => list.issues).filter((issue) => !seen.has(githubIssueKey(issue)) && seen.add(githubIssueKey(issue)));
   return { repo: found[0].repo, issues: all };

@@ -125,8 +125,8 @@ class DiffRefresher {
   async refreshMembers(members) {
     const byProject = new Map();
     for (const { projectPath, worktreePath } of members) {
-      if (!this.states.has(projectPath)) continue;
-      const id = Object.values((await this.states.get(projectPath)).worktrees).find((worktree) => worktree.path === worktreePath)?.id;
+      const state = await this.states.get(projectPath).catch(() => null);
+      const id = Object.values(state?.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.id;
       if (id !== undefined) byProject.set(projectPath, [...(byProject.get(projectPath) ?? []), id]);
     }
     await Promise.all([...byProject].map(([projectPath, ids]) => this.refresh(projectPath, ids)));

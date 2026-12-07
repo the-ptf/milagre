@@ -71,7 +71,7 @@ async function fixture(t, { reachable = true } = {}) {
       },
     ]);
   const messages = async () => (await runtime.invoke("project:snapshot", [project])).state.messages.filter((m) => m.role === "user");
-  return { send, turns, reads, messages, runtime, project, dir };
+  return { send, turns, reads, messages, runtime, project, dir, githubIssues };
 }
 
 test("a Chat started from a GitHub issue stores the host's fresh copy as a card and gives the agent the thread as data", async (t) => {
@@ -155,6 +155,11 @@ test("a Link Chat lists its member Projects' issues once each and starts from on
   await f.runtime.invoke("link:open", [link.id]);
   const listed = await f.runtime.invoke("github:issues", [{ projectPath: linkKey, query: "login" }]);
   assert.deepEqual(listed, { repo: "acme/web", issues: [issue] });
+  const list = f.githubIssues.list;
+  f.githubIssues.list = async (projectPath) =>
+    projectPath === folders[0] ? { error: "No remote.", code: "no-github" } : { error: "gh timed out.", code: "gh-failed" };
+  assert.equal((await f.runtime.invoke("github:issues", [{ projectPath: linkKey, fresh: true }])).code, "gh-failed");
+  f.githubIssues.list = list;
   const sent = await f.runtime.invoke("link:send", [
     {
       linkId: link.id,

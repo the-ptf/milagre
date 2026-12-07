@@ -130,6 +130,12 @@ function createLocalMcp({
       const { chats: scope } = connection(`agent:${chatId}`).grants;
       return reachProject({ host, scope, caller: chatId, projectPath, grant: (granted) => grantChatProject(chatId, granted) });
     },
+    routineReach(chatId) {
+      return {
+        reachProject: (projectPath) => this.reachProject(chatId, projectPath),
+        linkProjects: async () => agentScope(chatId).projects?.projectPaths ?? [],
+      };
+    },
     async secretsUrl(token) {
       return `${new URL(await listen()).origin}/secrets/${token}`;
     },

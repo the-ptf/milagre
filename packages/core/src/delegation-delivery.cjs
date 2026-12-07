@@ -13,14 +13,15 @@ function createDelegationDelivery({ chats, agents, project, messages, models = a
     return {
       provider: session?.provider ?? (lastUsed ? state.sessions[lastUsed.session_id].provider : (fallback.provider ?? "claude")),
       model: lastUserModel(state, session.id) || lastUsed?.model || fallback.model,
-      permissionMode: callerMode(mode ?? agents.permissionMode(requester)),
+      permissionMode: session?.permissionMode ?? callerMode(mode ?? agents.permissionMode(requester)),
       tldrEnabled: fallback.tldrEnabled,
       replies: fallback.replies,
     };
   }
 
-  function deliveryMode(key, requester) {
-    const modes = [agents.permissionMode(key, null), chats.turnSettings(key)?.permissionMode].filter(Boolean);
+  async function deliveryMode(key, requester) {
+    const saved = (await project(projectOfKey(key)).catch(() => null))?.sessions?.[sessionIdFromKey(key)]?.permissionMode;
+    const modes = [agents.permissionMode(key, null), chats.turnSettings(key)?.permissionMode, saved].filter(Boolean);
     return modes.length ? modes.reduce((most, mode) => (modeRank(mode) > modeRank(most) ? mode : most)) : callerMode(agents.permissionMode(requester));
   }
 

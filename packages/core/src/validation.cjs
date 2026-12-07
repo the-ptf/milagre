@@ -87,7 +87,11 @@ function createValidations({
     if (!scope) throw new Error("Choose a Chat to validate.");
     if (isLinkScopeKey(scope)) {
       const session = (await states.get(scope))?.sessions[sessionIdFromKey(chatId)];
-      const members = (session?.worktrees ?? []).map((member) => ({ projectPath: member.projectPath, cwd: member.worktreePath }));
+      const members = (session?.worktrees ?? []).map((member) => ({
+        projectPath: member.projectPath,
+        cwd: member.worktreePath,
+        project: member.projectName ?? path.basename(member.projectPath),
+      }));
       if (!members.length) throw new Error("This Chat has no Worktree to validate yet. It gets one in a Project the first time it changes it.");
       return members;
     }
@@ -103,6 +107,9 @@ function createValidations({
   async function validatedWorktrees(chatId, trigger) {
     const worktrees = await worktreesOf(chatId);
     if (!isLinkScopeKey(projectOfKey(chatId))) return worktrees;
+    const state = await states.get(projectOfKey(chatId));
+    const session = state?.sessions[sessionIdFromKey(chatId)];
+    if (session?.readOnlyReason || state?.releasedAt) throw new Error(session?.readOnlyReason ?? "This Chat is read-only, so it can't run validation.");
     const chosen = [];
     for (const worktree of worktrees) {
       const { commands: list, afterTask } = await settings().getValidation(worktree.projectPath);
@@ -129,10 +136,20 @@ function createValidations({
   /** Records a run that didn't start, such as an automatic run in Ask mode. */
   async function notRun(chatId, { trigger, reason }) {
     const recorded = [];
-    for (const { projectPath, cwd } of await validatedWorktrees(chatId, trigger)) {
+    for (const { projectPath, cwd, project } of await validatedWorktrees(chatId, trigger)) {
       const commands = await commandsFor(projectPath, chatId);
       const results = commands.map((command) => ({ ...command, status: "not-run" }));
-      const context = { kind: "validation", runId: randomUUID(), status: "not-run", trigger, startedAt: now(), worktreePath: cwd, reason, results };
+      const context = {
+        kind: "validation",
+        runId: randomUUID(),
+        status: "not-run",
+        trigger,
+        startedAt: now(),
+        worktreePath: cwd,
+        ...(project ? { project } : {}),
+        reason,
+        results,
+      };
       await publish(chatId, context);
       recorded.push(context);
     }
@@ -164,7 +181,7 @@ function createValidations({
     }
   }
 
-  async function perform(entry, { chatId, cwd, commands, trigger }) {
+  async function perform(entry, { chatId, cwd, project, commands, trigger }) {
     const { runId, controller } = entry;
     const before = await codeState(git, cwd).catch(() => null);
     const context = {
@@ -174,6 +191,7 @@ function createValidations({
       trigger,
       startedAt: now(),
       worktreePath: cwd,
+      ...(project ? { project } : {}),
       ...(before ? { code: codeSummary(before) } : {}),
       results: commands.map((command) => ({ ...command, status: "queued" })),
     };
@@ -217,14 +235,14 @@ function createValidations({
     return runs;
   }
 
-  async function startIn(chatId, { projectPath, cwd }, { trigger }) {
+  async function startIn(chatId, { projectPath, cwd, project }, { trigger }) {
     if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
     let entry = active.get(cwd);
     if (!entry) {
       entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };
       active.set(cwd, entry);
       entry.done = entry.commands
-        .then((commands) => perform(entry, { chatId, cwd, commands, trigger }))
+        .then((commands) => perform(entry, { chatId, cwd, project, commands, trigger }))
         .finally(() => {
           active.delete(cwd);
           void store.prune(new Set([...active.values()].map((item) => item.runId))).catch(() => {});

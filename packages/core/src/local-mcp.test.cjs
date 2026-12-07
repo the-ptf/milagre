@@ -485,6 +485,20 @@ test("chat_start switches provider, model and effort when given, and keeps the C
   assert.deepEqual((({ provider, model, effort }) => ({ provider, model, effort }))(calls.at(-1)[1]), { provider: "claude", model: "old", effort: "low" });
 });
 
+test("chat_start into a canvas Shared Chat runs in its saved mode and won't change it", async (t) => {
+  const { host, projectPath, chatId, caller, calls } = steeringHost(t, {
+    session: { permissionMode: "ask", worktrees: [{ worktreePath: "/w", adopted: true }] },
+    modes: (root) => ({ [`${root}#2`]: "full", [`${root}#1`]: "full" }),
+  });
+  await assert.rejects(
+    host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full" }, "a", () => {}, caller),
+    /chat_set_mode/,
+  );
+  await host.startChat({ projectPath, chatId, prompt: "Go" }, "b", () => {}, caller);
+  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "ask");
+  assert.equal(calls.filter(([kind]) => kind === "mode").length, 0);
+});
+
 test("a permission mode above the caller's needs the user's approval, and an outside client can't raise it", async (t) => {
   const { host, projectPath, chatId, caller, calls } = steeringHost(t);
   await host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "ask" }, "a", () => {}, caller);

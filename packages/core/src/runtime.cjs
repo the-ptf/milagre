@@ -1243,7 +1243,7 @@ function createRuntime(options) {
       ...require("./artifact-comments.cjs").artifactCommentToolDefinitions(chatId, artifacts),
       ...require("./advisor-tools.cjs").advisorToolDefinitions(chatId, advisors),
       ...require("./link-worktree-tools.cjs").linkWorktreeToolDefinitions(chatId, createLinkWorktree),
-      ...routines.definitions(chatId, (projectPath) => localMcp.reachProject(chatId, projectPath)),
+      ...routines.definitions(chatId, localMcp.routineReach(chatId)),
       ...integrations.tools(context ?? agents.sessions.get(chatId)),
     ],
     createMcpServer: ({ toolsFor }) => ({ url: (chatId) => localMcp.chatUrl(chatId, toolsFor), close: async () => {} }),

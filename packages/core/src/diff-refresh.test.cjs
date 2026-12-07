@@ -44,7 +44,7 @@ test("a burst of agent steps in a chat re-reads its worktree once, in any projec
   assert.deepEqual((await states.get("/b")).worktrees[1].diff, { added: 1, removed: 0 });
 });
 
-test("a Link Chat's turn re-reads the member Worktrees it owns, in their own Projects", async () => {
+test("a Link Chat's turn re-reads the member Worktrees it owns, in their own Projects, loading a Project not read yet", async () => {
   const link = "milagre-link:12345678-1234-1234-1234-123456789abc";
   const { diffs, states, reads } = harness({
     linkWorktrees: async (chatId) =>
@@ -52,12 +52,11 @@ test("a Link Chat's turn re-reads the member Worktrees it owns, in their own Pro
         ? [
             { projectPath: "/a", worktreePath: "/a-idle" },
             { projectPath: "/b", worktreePath: "/b" },
-            { projectPath: "/never", worktreePath: "/never" },
+            { projectPath: "/c", worktreePath: "/c-gone" },
           ]
         : [],
   });
   await states.get("/a");
-  await states.get("/b");
   diffs.observe(`${link}#3`, { type: "turn-completed" });
   await waitUntil(() => reads.length === 2);
   await new Promise((resolve) => setTimeout(resolve, 30));
