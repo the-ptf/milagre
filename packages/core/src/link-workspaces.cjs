@@ -103,11 +103,11 @@ async function dropAliases(prep, gone) {
     await fs.writeFile(manifest, JSON.stringify({ ...written, projects: written.projects.filter((member) => !gone.has(member.worktreePath)) }, null, 2));
 }
 
-async function releaseChat(store, linkId, chatId, release, { borrowedOnly = false } = {}) {
+async function releaseChat(store, linkId, chatId, release, { borrowedOnly = false, running = () => false } = {}) {
   const state = await store.get(linkId);
   const shared = new Set(
     Object.values(state.sessions)
-      .filter((session) => session.id !== chatId && !session.archived)
+      .filter((session) => session.id !== chatId && (!session.archived || running(session.id)))
       .flatMap((session) => (session.worktrees ?? []).map((member) => member.worktreePath)),
   );
   const owners = new Map(

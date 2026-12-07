@@ -20,7 +20,7 @@ function createDelegationDelivery({ chats, agents, project, messages, models = a
   }
 
   async function deliveryMode(key, requester) {
-    const saved = (await project(projectOfKey(key)).catch(() => null))?.sessions?.[sessionIdFromKey(key)]?.permissionMode;
+    const saved = (await project(projectOfKey(key))).sessions?.[sessionIdFromKey(key)]?.permissionMode;
     const modes = [agents.permissionMode(key, null), chats.turnSettings(key)?.permissionMode, saved].filter(Boolean);
     return modes.length ? modes.reduce((most, mode) => (modeRank(mode) > modeRank(most) ? mode : most)) : callerMode(agents.permissionMode(requester));
   }

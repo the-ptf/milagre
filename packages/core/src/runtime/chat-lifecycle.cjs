@@ -502,9 +502,9 @@ function registerChatRetire({
     const archived = await archiveChat(scope, sessionId, patch);
     const released = Promise.resolve(archived?.stopped).then(
       async () => {
-        if (isLinkScopeKey(scope))
+        if (isLinkScopeKey(scope) && (await scopeStates.get(scope)).sessions[sessionId]?.archived)
           await linkRuntime()
-            .releaseChat(scopeFromKey(scope).linkId, sessionId, { borrowedOnly: !done })
+            .releaseChat(scopeFromKey(scope).linkId, sessionId, { borrowedOnly: !done, running: (id) => Boolean(chats.runs[`${scope}#${id}`]) })
             .catch((error) => console.warn("Milagre kept an archived Chat's Link Worktrees:", error.message));
         return true;
       },

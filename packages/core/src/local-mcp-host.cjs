@@ -90,6 +90,12 @@ async function savedCallerMode(chat, caller) {
   }
 }
 
+async function attachedImage(file, index, real) {
+  const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
+  if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
+  return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
+}
+
 function sharedChatMode(session, asked) {
   if (!session.worktrees?.some((member) => member.adopted)) return null;
   const saved = session.permissionMode ?? "ask";
@@ -383,7 +389,7 @@ function createLocalMcpHost({
       caller,
       client,
     ) {
-      const { state, session } = await chat(projectPath, chatId);
+      let { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "send");
       if (session.archived) throw Error("This Chat is archived");
       const latest = chats.turnSettings(chatId) ?? {};
@@ -402,17 +408,11 @@ function createLocalMcpHost({
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
       if ((files.length || images.length) && !root) throw Error("This Chat has no Worktree to attach files from.");
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
-      const pictures = await Promise.all(
-        images.map(async (file, index) => {
-          const real = await attachment(root, file);
-          const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
-          if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
-          return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
-        }),
-      );
+      const pictures = await Promise.all(images.map(async (file, index) => attachedImage(file, index, await attachment(root, file))));
       assertActive();
       const waits = Boolean(chats.runs?.[chatId]) && !providerCapabilities(session.provider ?? chosenProvider).steer;
       const senderName = caller ? await callerName(caller) : null;
+      ({ state, session } = await chat(projectPath, chatId));
       const result = await chats.send({
         ...latest,
         projectPath,
@@ -453,7 +453,7 @@ function createLocalMcpHost({
     async setMode({ projectPath, chatId, permissionMode: mode }, caller) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "change the mode of");
-      if (!runOf(chatId) && permissionMode(chatId, null) === null)
+      if (!runOf(chatId) && permissionMode(chatId, null) === null && !sharedChatMode(session))
         throw Error("This Chat has no running agent. Pass permissionMode to chat_start to start it in that mode.");
       await checkMode(caller, chatId, mode, session);
       await setPermissionMode(chatId, mode);

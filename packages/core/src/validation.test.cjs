@@ -391,7 +391,7 @@ test("a Chat that joins a running validation gets the same notes and result as t
   }
 });
 
-test("a Link Chat validates each member Worktree it owns with that member's commands, names the member, skips a member without any, after a task only members that ask for it, and nothing once read-only", async (t) => {
+test("a Link Chat validates each member Worktree it owns with that member's commands, names the member, skips borrowed members and members without commands, after a task only members that ask for it, no member after the Chat closes, and nothing once read-only", async (t) => {
   const web = await repository("validation-link-web-");
   const api = await repository("validation-link-api-");
   const docs = await repository("validation-link-docs-");
@@ -406,6 +406,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   };
   const ran = [];
   let readOnlyReason;
+  let hold = null;
   const validations = createValidations({
     directory: path.join(web.dir, "data"),
     settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
@@ -420,6 +421,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
                     { projectPath: "/web", worktreePath: web.project },
                     { projectPath: "/api", worktreePath: api.project },
                     { projectPath: "/docs", worktreePath: docs.project },
+                    { projectPath: "/api", worktreePath: "/parent-owned", borrowed: true },
                   ]
                 : [],
           },
@@ -429,6 +431,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     },
     chats,
     git: createGit().read,
+    taskCommands: async (_chat, given) => (hold && !given.length && hold.calls++ ? hold.gate : []),
     run: async ({ command, cwd }) => {
       ran.push([command, cwd]);
       return { status: "done", exitCode: 0 };
@@ -452,6 +455,18 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   ran.length = 0;
   await Promise.all((await validations.start(chatId, { trigger: "task" })).map((run) => run.done));
   assert.deepEqual(ran, [["api", api.project]]);
+
+  ran.length = 0;
+  let open;
+  hold = { calls: 0, gate: new Promise((resolve) => (open = resolve)).then(() => []) };
+  const closing = validations.start(chatId, { trigger: "user" });
+  while (hold.calls < 2) await new Promise((resolve) => setImmediate(resolve));
+  await validations.cancelChat(chatId);
+  open();
+  await Promise.all((await closing).map((run) => run.done));
+  assert.equal(hold.calls, 2);
+  assert.ok(!ran.some(([command]) => command === "api"));
+  hold = null;
 
   commands["/web"] = [];
   commands["/api"] = [];

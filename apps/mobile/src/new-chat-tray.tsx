@@ -3,7 +3,7 @@ import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIc
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
 import { GithubLogo, Icon, LinearLogo } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
-import { hitSlopFor, space } from "./design-tokens";
+import { minTarget, space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
 
 export function LinkIssueButtons({
@@ -28,8 +28,6 @@ export function LinkIssueButtons({
   );
 }
 
-const ISSUE_BUTTON_HEIGHT = 25;
-
 function IssueButton({ source, labelled, disabled, onPress }: { source: "linear" | "github"; labelled: boolean; disabled: boolean; onPress: () => void }) {
   const styles = useStyles();
   const name = source === "github" ? "GitHub" : "Linear";
@@ -37,16 +35,16 @@ function IssueButton({ source, labelled, disabled, onPress }: { source: "linear"
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Start from a ${name} issue`}
-      hitSlop={{ top: hitSlopFor(ISSUE_BUTTON_HEIGHT), bottom: hitSlopFor(ISSUE_BUTTON_HEIGHT) }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 6,
         paddingHorizontal: space.md,
-        paddingVertical: 6,
-        minHeight: ISSUE_BUTTON_HEIGHT,
+        minHeight: minTarget,
+        minWidth: minTarget,
         ...pressStyle({ pressed, disabled }),
       })}
     >
