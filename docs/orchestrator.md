@@ -18,8 +18,13 @@ conversation's last 10 lines, the open tasks, the Projects' hints and the owner 
 (`intent: "chat"`: what's running, a status check), stored as a bot message with no task, a [run](#running-things-in-a-project)
 in a Project, or a task: Project, role,
 title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets
-(what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
-keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
+(what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
+checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
+that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
+one "Done when N checks pass" row; open, the owner removes or adds checks with `orchestrator:task:checks` until the task
+starts, each edit restarting the wait. No MCP tool writes them: agents don't set the bar they are held to. When the
+task starts, `checks.cjs` appends them to the prompt as its last "Done when" section, asking the agent to report each
+rule's exit code and show evidence for each look. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now

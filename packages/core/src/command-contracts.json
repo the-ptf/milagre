@@ -811,6 +811,28 @@
         }
       ]
     },
+    "orchestrator:task:checks": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "checks",
+          "optional": false,
+          "schema": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
     "orchestrator:task:message": {
       "parameters": [
         {

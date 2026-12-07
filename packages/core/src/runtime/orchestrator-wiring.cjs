@@ -255,6 +255,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
   commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
   commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
+  commands.handle("orchestrator:task:checks", (_event, taskId, checks) => orchestrator.setChecks(String(taskId), checks));
   commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());

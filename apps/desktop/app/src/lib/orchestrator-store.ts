@@ -7,6 +7,7 @@ import {
   type OrchestratorSettings,
   type OrchestratorSnapshot,
   type BoardColumn,
+  type OrchestratorCheck,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
@@ -145,6 +146,10 @@ export async function answerTask(taskId: string, answer: string) {
 
 export async function startTaskNow(taskId: string) {
   withTask(await window.milagre.startOrchestratorTask(taskId));
+}
+
+export async function setTaskChecks(taskId: string, checks: OrchestratorCheck[]) {
+  withTask(await window.milagre.setOrchestratorTaskChecks(taskId, checks));
 }
 
 export async function cancelTask(taskId: string) {

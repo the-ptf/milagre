@@ -40,6 +40,7 @@ function task(id: string, patch: Partial<OrchestratorTask> = {}): OrchestratorTa
     request: null,
     question: null,
     startAt: null,
+    checks: [],
     state: "started",
     error: null,
     createdAt: NOW,

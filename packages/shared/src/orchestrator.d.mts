@@ -111,6 +111,8 @@ export interface OrchestratorTask {
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
   startAt: number | null;
+  /** The brief's done conditions, sent to the agent when the task starts. */
+  checks: OrchestratorCheck[];
   state: OrchestratorTaskState;
   error: string | null;
   createdAt: number;
@@ -129,10 +131,25 @@ export interface OrchestratorTaskQuestion {
   options: { label: string; description: string }[];
 }
 
+/** One thing that must hold for a task to be done. A "rule" is a command run in the Worktree; a "look" is a claim shown with evidence. */
+export interface OrchestratorCheck {
+  kind: "rule" | "look";
+  text: string;
+  /** What passing looks like: an exit code, or the evidence to show. */
+  expect: string;
+}
+
+export declare const BRIEF_CHECKS_MAX: number;
+export function normalizeBriefChecks(raw: unknown): OrchestratorCheck[];
+export function checksSummary(checks: OrchestratorCheck[]): { title: string; detail: string };
+export function checksEditable(task: { state: OrchestratorTaskState } | null | undefined): boolean;
+
 export interface OrchestratorBrief {
   title: string | null;
   summary: string;
   assumptions: string[];
+  /** What done means, editable until the task starts. */
+  checks: OrchestratorCheck[];
   prompt: string;
 }
 
