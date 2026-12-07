@@ -167,6 +167,57 @@ function readChatRows(projectPath, chats) {
   );
 }
 
+/**
+ * @param {string} projectPath
+ * @param {number} chatId
+ * @param {{ before?: number, turns?: number, limit?: number }} [options]
+ */
+function readChatPage(projectPath, chatId, { before, turns = 10, limit = 75 } = {}) {
+  return withDatabaseSync(projectPath, (db) => {
+    if (!db || typeof chatId !== "number" || Number.isNaN(chatId)) return { messages: [], hasMore: false, total: 0 };
+    const total = db.prepare("SELECT COUNT(*) AS count FROM messages WHERE session_id = ?").get(chatId).count;
+    const end =
+      typeof before === "number" && !Number.isNaN(before)
+        ? db.prepare("SELECT position, id FROM messages WHERE session_id = ? AND id = ?").get(chatId, before)
+        : null;
+    const beforeEnd = "position < ? OR (position = ? AND id < ?)";
+    const empty = () => ({
+      messages: [],
+      hasMore: end
+        ? Boolean(db.prepare(`SELECT 1 FROM messages WHERE session_id = ? AND (${beforeEnd}) LIMIT 1`).get(chatId, end.position, end.position, end.id))
+        : total > 0,
+      total,
+    });
+    if (!total || !(limit > 0)) return empty();
+    const scan = db
+      .prepare(
+        `SELECT position, id, json_extract(payload, '$.role') AS role FROM messages WHERE session_id = ?${end ? ` AND (${beforeEnd})` : ""} ORDER BY position DESC, id DESC`,
+      )
+      .iterate(...(end ? [chatId, end.position, end.position, end.id] : [chatId]));
+    let start;
+    let seen = 0;
+    let count = 0;
+    for (const row of scan) {
+      if (!(count < limit)) break;
+      count++;
+      start = row;
+      if (row.role === "user" && ++seen >= turns) break;
+    }
+    if (!start) return empty();
+    const hasMore = Boolean(
+      db.prepare(`SELECT 1 FROM messages WHERE session_id = ? AND (${beforeEnd}) LIMIT 1`).get(chatId, start.position, start.position, start.id),
+    );
+    const rows = db
+      .prepare(
+        `SELECT payload FROM messages WHERE session_id = ? AND (position > ? OR (position = ? AND id >= ?))${end ? ` AND (${beforeEnd})` : ""} ORDER BY position, id`,
+      )
+      .all(
+        ...(end ? [chatId, start.position, start.position, start.id, end.position, end.position, end.id] : [chatId, start.position, start.position, start.id]),
+      );
+    return { messages: rows.map((row) => JSON.parse(row.payload)), hasMore, total };
+  });
+}
+
 function readChatBodies(projectPath, chats) {
   if (!chats.size && !chats.length) return [];
   return withDatabaseSync(projectPath, (db) =>
@@ -419,6 +470,7 @@ module.exports = {
   retainedRefs,
   readMessages,
   readChatRows,
+  readChatPage,
   readChatBodies,
   readChatPreviews,
   readChatRowsContaining,

@@ -16,7 +16,11 @@ import {
 
 const message = (id: number, body = `m${id}`) => ({ id, session_id: 1, body, role: "user", context: null }) as ChatMessage;
 const page = (ids: number[], hasMore = false, total = ids.length) => ({ messages: ids.map((id) => message(id)), hasMore, total });
-const ids = (value: { messages: ChatMessage[] } | null) => value?.messages.map((item) => item.id);
+const ids = (value: { messages: ChatMessage[] } | null | undefined) => value?.messages.map((item) => item.id);
+async function advance(timers: { tick(milliseconds?: number): void }, milliseconds: number) {
+  timers.tick(milliseconds);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
 
 test("the Chat's last turns read again replace the window's, keeping what came before", () => {
   const current = page([1, 2, 3, 4], true, 10);
@@ -56,13 +60,85 @@ test("a read of the streaming turns alone never reads the Chat's messages again;
     await refreshChatPage("test://pages|/p#1", client, "/p", 1);
   };
   await render(first);
-  assert.deepEqual(reads, [20], "the first showing reads the window");
+  assert.deepEqual(reads, [6], "the first showing reads the small window");
   await render(runsOnly);
   await render({ ...runsOnly, runs: { runs: {}, seq: 3 } });
-  assert.deepEqual(reads, [20], "runs-only changes read nothing");
+  assert.deepEqual(reads, [6], "runs-only changes read nothing");
   await render(saved);
-  assert.deepEqual(reads, [20, 2], "a new Project state reads the last turns once");
+  assert.deepEqual(reads, [6, 2], "a new Project state reads the last turns once");
   assert.equal(savedChange(saved.project.state), saved.project.state, "a Project state passed as is counts as itself");
+});
+
+test("a failed first page retries twice with backoff before showing its error", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
+  const key = "test://retry|/p#1";
+  let reads = 0;
+  const client = {
+    url: "test://retry",
+    chatMessages: async () => {
+      reads++;
+      throw new Error("Offline");
+    },
+  };
+  const reading = refreshChatPage(key, client, "/p", 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  await advance(t.mock.timers, 499);
+  assert.equal(reads, 1);
+  await advance(t.mock.timers, 1);
+  assert.equal(reads, 2);
+  await advance(t.mock.timers, 1499);
+  assert.equal(reads, 2);
+  await advance(t.mock.timers, 1);
+  await reading;
+  assert.equal(reads, 3);
+  assert.equal(peekChatPage(key)?.error, "Offline");
+});
+
+test("a failed tail refresh retries once and merges the recovered tail", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
+  const key = "test://retry-tail|/p#1";
+  const reads: (number | undefined)[] = [];
+  let failTail = false;
+  const client = {
+    url: "test://retry-tail",
+    chatMessages: async (_path: string, _chatId: number, options?: { turns?: number }) => {
+      const turns = options?.turns;
+      reads.push(turns);
+      if (turns === 6) return page([1, 2]);
+      if (failTail) {
+        failTail = false;
+        throw new Error("Offline");
+      }
+      return page([2, 3], false, 3);
+    },
+  };
+  await refreshChatPage(key, client, "/p", 1);
+  failTail = true;
+  const reading = refreshChatPage(key, client, "/p", 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reads, [6, 2]);
+  await advance(t.mock.timers, 499);
+  assert.deepEqual(reads, [6, 2]);
+  await advance(t.mock.timers, 1);
+  await reading;
+  assert.deepEqual(reads, [6, 2, 2]);
+  assert.deepEqual(ids(peekChatPage(key)!), [1, 2, 3]);
+  assert.equal(peekChatPage(key)?.error, undefined);
+});
+
+test("the Project-opening recovery is not retried as a failed page", async () => {
+  const key = "test://retry-open|/p#1";
+  let reads = 0;
+  const client = {
+    url: "test://retry-open",
+    chatMessages: async () => {
+      reads++;
+      throw new Error("Open the Project before reading its messages.");
+    },
+  };
+  await refreshChatPage(key, client, "/p", 1);
+  assert.equal(reads, 1);
 });
 
 /** A disk that holds pages in memory, for these tests. */
@@ -77,6 +153,72 @@ function memoryDisk(kept: Record<string, ReturnType<typeof page>> = {}) {
   };
   return { disk, kept, writes };
 }
+
+test("six turns paint first, the full window lands next, and only the full window reaches disk", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
+  const key = "test://backfill|/p#1";
+  const { disk, kept } = memoryDisk();
+  setChatPageDisk(disk);
+  t.after(() => setChatPageDisk(null));
+  const server = Array.from({ length: 30 }, (_, index) => index + 1);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const reads: (number | undefined)[] = [];
+  const client = {
+    url: "test://backfill",
+    chatMessages: async (_path: string, _chatId: number, options?: { turns?: number }) => {
+      const turns = options?.turns;
+      reads.push(turns);
+      if (turns === 20) await hold;
+      return page(server.slice(-(turns ?? 20)), true, server.length);
+    },
+  };
+  const reading = refreshChatPage(key, client, "/p", 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ids(peekChatPage(key)!), server.slice(-6));
+  assert.equal(peekChatPage(key)?.loading, true);
+  await advance(t.mock.timers, 300);
+  assert.equal(kept[key], undefined);
+  release();
+  await reading;
+  assert.deepEqual(ids(peekChatPage(key)!), server.slice(-20));
+  assert.equal(peekChatPage(key)?.loading, false);
+  await advance(t.mock.timers, 300);
+  assert.deepEqual(ids(kept[key]), server.slice(-20));
+  assert.deepEqual(reads, [6, 20]);
+});
+
+test("a tail refresh queued behind the first-page backfill adds new messages once", async () => {
+  const key = "test://backfill-tail|/p#1";
+  const stop = subscribeChatPage(key, () => {});
+  const server = Array.from({ length: 30 }, (_, index) => index + 1);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const reads: (number | undefined)[] = [];
+  const client = {
+    url: "test://backfill-tail",
+    chatMessages: async (_path: string, _chatId: number, options?: { turns?: number }) => {
+      const turns = options?.turns;
+      reads.push(turns);
+      if (turns === 20) {
+        await hold;
+        return page(server.slice(10, 30), true, 30);
+      }
+      return page(server.slice(-(turns ?? 20)), server.length > (turns ?? 20), server.length);
+    },
+  };
+  const first = refreshChatPage(key, client, "/p", 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  server.push(31);
+  const queued = refreshChatPage(key, client, "/p", 1);
+  release();
+  await Promise.all([first, queued]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reads, [6, 20, 2]);
+  assert.deepEqual(ids(peekChatPage(key)!), server.slice(10));
+  assert.equal(new Set(peekChatPage(key)!.messages.map((message) => message.id)).size, 21);
+  stop();
+});
 
 test("a Chat opened before paints from its copy on the phone while its computer answers", async () => {
   const { disk } = memoryDisk({ "test://copy|/p#1": page([1, 2]) });
@@ -177,7 +319,8 @@ test("a followed Chat's window stays bounded through successive refreshes, trimm
   stop();
 });
 
-test("a Chat read cut off by the app leaving the foreground shows no error and reads again on return", async () => {
+test("a Chat read cut off by the app leaving the foreground shows no error and reads again on return", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"], now: 0 });
   const key = "test://cut|/p#1";
   let reads = 0;
   let fail: (error: Error) => void = () => {};
@@ -195,7 +338,8 @@ test("a Chat read cut off by the app leaving the foreground shows no error and r
   fail(new Error("Connection lost"));
   await first;
   assert.equal(peekChatPage(key)?.error, undefined, "no error for a read the app's trip away cut off");
-  assert.equal(reads, 1, "nothing is read in the background");
+  await advance(t.mock.timers, 5000);
+  assert.equal(reads, 1, "nothing is retried in the background");
   setChatPagesForeground(true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(reads, 2);
