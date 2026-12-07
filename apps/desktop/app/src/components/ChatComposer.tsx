@@ -16,7 +16,7 @@ import type { QueuedMessage, Subagent } from "../model";
 import { PortTrack } from "./agents/PortTrack";
 import { TaskTrack } from "./agents/TaskTrack";
 import { useMemo, useRef, useState } from "react";
-import type { DragEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { runStatusLabel } from "@milagre/shared/tool-activity";
 import { LoopbackPortsContext } from "../lib/ports";
@@ -26,7 +26,6 @@ import { queuedCompaction } from "./composer/queued-compaction";
 import { FindBar } from "./FindBar";
 import { Notice } from "./Notice";
 import { EMPTY_CHAT_MENTIONS } from "./ChatMentions";
-import { insertImageMentions } from "../lib/file-mentions";
 import { ScrollArea } from "./primitives/ScrollArea";
 import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
@@ -34,6 +33,8 @@ import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
+import { ProviderSetupBar } from "./composer/ProviderSetupBar";
+import { useFileDrop } from "./composer/use-file-drop";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
 import { NewChatHeading } from "./NewChatHeading";
@@ -326,16 +327,7 @@ export function ChatComposer({
   });
 
   const trayPlacement = !isNewChat && review.view === "preview" ? "hidden" : "composer";
-  function handleFileDrop(event: DragEvent<HTMLDivElement>) {
-    const files = Array.from(event.dataTransfer.files);
-    if (!files.length) return;
-    event.preventDefault();
-    void imageDraft.attachFiles(files).then((indices) => {
-      if (!indices.length) return;
-      store.setText(insertImageMentions(store.text(), indices).value);
-    });
-    event.currentTarget.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
-  }
+  const fileDrop = useFileDrop(imageDraft, store);
 
   return (
     <ReplyProviders
@@ -353,13 +345,7 @@ export function ChatComposer({
           ref={root}
           onClickCapture={(event) => openPullRequestOnClick(event, pullRequestLink)}
           className={`relative flex h-full min-h-0 w-full flex-col overflow-visible bg-transparent ${isNewChat ? "isolate justify-center" : ""}`}
-          onDragOver={(event) => {
-            if (Array.from(event.dataTransfer.types).includes("Files")) {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "copy";
-            }
-          }}
-          onDrop={handleFileDrop}
+          {...fileDrop}
         >
           {!isNewChat && (
             <div
@@ -589,6 +575,16 @@ export function ChatComposer({
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
               {notice && <Notice onDismiss={onDismissNotice}>{notice}</Notice>}
+              <ProviderSetupBar
+                provider={selectedModel.provider}
+                cliStatus={cliStatus}
+                onOpenAccounts={onOpenAccounts}
+                onCheckAgain={onModelPickerOpen}
+                onInstall={onUpdateCli}
+                installing={updatingCli === selectedModel.provider}
+                readOnly={readOnlyHistory}
+                asking={Boolean(question)}
+              />
               <PromptMenuFrame
                 placement={trayPlacement}
                 data-composer-tray={projectNewChat || undefined}
@@ -651,7 +647,6 @@ export function ChatComposer({
                     suggestion={!approval && !asking && (!activity || activity.activity === "idle") ? suggestion : undefined}
                     models={models}
                     cliStatus={cliStatus}
-                    onOpenAccounts={readOnlyHistory ? undefined : onOpenAccounts}
                     onModelPickerOpen={onModelPickerOpen}
                     onUpdateCli={onUpdateCli}
                     updatingCli={updatingCli}
