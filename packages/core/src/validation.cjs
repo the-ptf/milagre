@@ -97,7 +97,7 @@ function createValidations({
   /** The Project's commands, then the rule checks of the Angelo task the Chat belongs to. */
   async function commandsFor(projectPath, chatId) {
     const { commands } = await settings().getValidation(projectPath);
-    const all = [...commands, ...(await taskCommands(chatId))];
+    const all = [...commands, ...(await taskCommands(chatId, commands))];
     if (!all.length) throw new Error("This Project has no validation commands. Add them in Settings › Project › Validation.");
     return all;
   }
@@ -183,6 +183,7 @@ function createValidations({
   /** Starts a run, or joins the one already running in that Worktree. `done` resolves with the final record. */
   async function start(chatId, { trigger }) {
     const { projectPath, cwd } = await worktreeOf(chatId);
+    if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
     let entry = active.get(cwd);
     if (!entry) {
       entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };

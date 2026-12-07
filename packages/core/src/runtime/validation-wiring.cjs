@@ -23,7 +23,7 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
     chats,
     git,
     tell,
-    taskCommands: async (chatId) => taskChecks.commands(chatId),
+    taskCommands: async (chatId, projectCommands) => taskChecks.commands(chatId, projectCommands),
   });
   const warn = (what) => (error) => console.warn(`Milagre couldn't ${what}:`, error.message);
   void validations.recover().catch(warn("settle validation runs a stopped host left"));
@@ -51,8 +51,8 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
     await validations.recheckChat(chatId, { force: true });
     if (event.type !== "turn-completed" || isLinkScopeKey(projectOfKey(chatId))) return;
     const projectPath = projectOfKey(chatId);
-    const rules = taskChecks.commands(chatId);
     const { commands: list, afterTask } = await projectSettings().getValidation(projectPath);
+    const rules = taskChecks.commands(chatId, list);
     if (!rules.length && (!changed || !afterTask || !list.length)) return;
     const state = await scopeStates.get(projectPath);
     const mode = state.sessions[sessionIdFromKey(chatId)]?.permissionMode ?? chats.turns?.get(chatId)?.permissionMode;

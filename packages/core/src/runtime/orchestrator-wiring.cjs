@@ -108,21 +108,8 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
-  {
-    projectRegistry,
-    projectName,
-    updateProject,
-    defaultProjectBase,
-    stopChat,
-    archiveChat,
-    respondPermission,
-    answerQuestion,
-    remote,
-    git,
-    routines,
-    validation,
-  },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
+  { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
   const store = createOrchestratorStore({

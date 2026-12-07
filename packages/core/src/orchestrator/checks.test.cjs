@@ -30,9 +30,11 @@ test("the router's checks reach the brief, and the agent gets them as the prompt
   const task = await orchestrator.send("done rows should say which computer");
   await until(() => store.task(task.id)?.state === "waiting");
   assert.deepEqual(briefChecks(store), CHECKS);
+  assert.equal(store.task(task.id).rulesApproved, false, "Angelo's own checks wait for the owner's approval");
   assert.equal(store.task(task.id).prompt, ROUTED.prompt, "the prompt waits unchanged while checks can still change");
   await orchestrator.startNow(task.id);
   const sent = calls.sent[0].body;
+  assert.equal(store.task(task.id).rulesApproved, true, "Start now approves the card as shown");
   assert.ok(sent.startsWith(`${ROUTED.prompt}\n\nDone when every check below holds.`));
   assert.match(sent, /- Rule: `npm test -- --only done-rows` \(exits 0\)\n- Look: A Done row from Santo reads Santo \(a screenshot\)$/);
 });
@@ -47,6 +49,7 @@ test("the owner adds and removes checks one at a time on the latest list, gets t
   await orchestrator.changeChecks(task.id, { remove: CHECKS[0].text });
   await orchestrator.changeChecks(task.id, { add: added });
   assert.deepEqual(store.task(task.id).checks, [CHECKS[1], added], "two edits sent from the same card both land");
+  assert.equal(store.task(task.id).rulesApproved, true, "editing the checks approves them");
   assert.deepEqual(briefChecks(store), [CHECKS[1], added]);
   assert.equal(store.task(task.id).startAt, 8000 + 10_000);
   assert.throws(() => orchestrator.changeChecks(task.id, { add: added }), /already there/);

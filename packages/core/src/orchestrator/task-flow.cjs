@@ -322,7 +322,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       );
       return store.task(task.id);
     },
-    startNow: (taskId) => go(taskId),
+    /** Start now approves the card as shown, so Angelo runs its rule checks itself. */
+    startNow: (taskId) => (store.task(taskId) && store.updateTask(taskId, () => ({ rulesApproved: true })), go(taskId)),
     /** The owner's edit to a waiting task's checks; like a reply, it gives them the full wait again before it starts. */
     changeChecks(taskId, change) {
       const task = changeTaskChecks(store, taskId, change);
