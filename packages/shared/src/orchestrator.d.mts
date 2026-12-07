@@ -113,6 +113,8 @@ export interface OrchestratorTask {
   startAt: number | null;
   /** The brief's done conditions, sent to the agent when the task starts. */
   checks: OrchestratorCheck[];
+  /** Times Angelo sent the agent back because a rule check failed after its turn. */
+  fixRounds: number;
   state: OrchestratorTaskState;
   error: string | null;
   createdAt: number;

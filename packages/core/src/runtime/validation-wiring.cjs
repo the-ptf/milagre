@@ -15,7 +15,16 @@ const report = (context) => {
  * Chat's permission mode; the user's Run is its own approval, and the provider gates validation_run like any tool.
  */
 function registerValidation({ commands, chats, scopeStates, projectSettings, git, dataDir, knownFolder, tell }) {
-  const validations = createValidations({ directory: path.join(dataDir, "validations"), settings: projectSettings, states: scopeStates, chats, git, tell });
+  let taskChecks = { commands: () => [], finished: async () => {} };
+  const validations = createValidations({
+    directory: path.join(dataDir, "validations"),
+    settings: projectSettings,
+    states: scopeStates,
+    chats,
+    git,
+    tell,
+    taskCommands: async (chatId) => taskChecks.commands(chatId),
+  });
   const warn = (what) => (error) => console.warn(`Milagre couldn't ${what}:`, error.message);
   void validations.recover().catch(warn("settle validation runs a stopped host left"));
 
@@ -34,17 +43,22 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
   commands.handle("validation:stop", (_event, request = {}) => validations.stop(request.chatId, request.runId));
   commands.handle("validation:log", (_event, request = {}) => validations.log(request.chatId, request.runId, request.index));
 
-  /** After a turn: marks earlier runs out of date, then validates a completed task that changed files. */
+  /**
+   * After a turn: marks earlier runs out of date, then validates a completed task that changed files. An Angelo task
+   * with rule checks validates after every completed turn, and hears back the result.
+   */
   async function afterTurn(chatId, event, changed) {
     await validations.recheckChat(chatId, { force: true });
-    if (event.type !== "turn-completed" || !changed || isLinkScopeKey(projectOfKey(chatId))) return;
+    if (event.type !== "turn-completed" || isLinkScopeKey(projectOfKey(chatId))) return;
     const projectPath = projectOfKey(chatId);
+    const rules = taskChecks.commands(chatId);
     const { commands: list, afterTask } = await projectSettings().getValidation(projectPath);
-    if (!afterTask || !list.length) return;
+    if (!rules.length && (!changed || !afterTask || !list.length)) return;
     const state = await scopeStates.get(projectPath);
     const mode = state.sessions[sessionIdFromKey(chatId)]?.permissionMode ?? chats.turns?.get(chatId)?.permissionMode;
-    if (mode === "ask") await validations.notRun(chatId, { trigger: "task", reason: ASK_REASON });
-    else await validations.start(chatId, { trigger: "task" });
+    if (mode === "ask") return void (await validations.notRun(chatId, { trigger: "task", reason: ASK_REASON }));
+    const { done } = await validations.start(chatId, { trigger: "task" });
+    if (rules.length) await taskChecks.finished(chatId, await done);
   }
 
   function tools(chatId) {
@@ -77,6 +91,9 @@ function registerValidation({ commands, chats, scopeStates, projectSettings, git
     tools,
     afterTurn: (chatId, event, changed) => afterTurn(chatId, event, changed).catch(warn("validate a finished task")),
     chatOpened: (chatId) => void validations.recheckChat(chatId).catch(warn("check a validation result")),
+    useTaskChecks: (hooks) => {
+      taskChecks = hooks;
+    },
   };
 }
 

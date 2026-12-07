@@ -274,6 +274,7 @@ export function normalizeOrchestratorTask(raw) {
     question: normalizeTaskQuestion(raw.question),
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     checks: normalizeBriefChecks(raw.checks),
+    fixRounds: Number.isInteger(raw.fixRounds) && raw.fixRounds > 0 ? raw.fixRounds : 0,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,
