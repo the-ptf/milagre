@@ -114,7 +114,7 @@ function createSecretsWiring({
 
   /** The origins of the member Projects a Link Chat owns a Worktree in. */
   async function memberOrigins(session) {
-    const paths = [...new Set((session?.worktrees ?? []).map((member) => member.projectPath))];
+    const paths = [...new Set((session?.worktrees ?? []).filter((member) => !member.borrowed).map((member) => member.projectPath))];
     const found = await Promise.all(paths.map((projectPath) => Promise.resolve(origin(projectPath)).catch(() => null)));
     return [...new Set(found.filter(Boolean))].sort();
   }

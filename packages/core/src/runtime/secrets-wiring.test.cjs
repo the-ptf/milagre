@@ -111,10 +111,14 @@ test("secrets_list shows names in reach, never values, and says when an unattend
   assert.equal(chats.routineTurns.size, 0);
 });
 
-test("a Link Chat gets the secrets of the member Projects it owns a Worktree in", async (t) => {
+test("a Link Chat gets the secrets of the member Projects it owns a Worktree in, not of ones it borrows", async (t) => {
   const link = "milagre-link:12345678-1234-1234-1234-123456789abc";
   const { call, listTool } = fixture(t, {
-    sessions: { 1: { worktrees: [{ projectPath: PROJECT, worktreePath: "/work/happiergym-feature" }] }, 2: { worktrees: [] } },
+    sessions: {
+      1: { worktrees: [{ projectPath: PROJECT, worktreePath: "/work/happiergym-feature" }] },
+      2: { worktrees: [] },
+      3: { worktrees: [{ projectPath: PROJECT, worktreePath: "/work/happiergym-feature", borrowed: true }] },
+    },
   });
   await call("secrets:set", { name: "DEPLOY_TOKEN", value: "deploy-value-123456", projects: [ORIGIN] });
   await call("secrets:set", { name: "ELSEWHERE", value: "elsewhere-123456", projects: ["github.com/a/b"] });
@@ -123,6 +127,7 @@ test("a Link Chat gets the secrets of the member Projects it owns a Worktree in"
     ["DEPLOY_TOKEN"],
   );
   assert.equal(await listTool(`${link}#2`).run({}), "No secrets are available to this Chat.");
+  assert.equal(await listTool(`${link}#3`).run({}), "No secrets are available to this Chat.");
 });
 
 test("a replaced value and the Chat's secrets address stay redacted; an archived Chat's address stops working", async (t) => {

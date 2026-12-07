@@ -391,7 +391,7 @@ test("a Chat that joins a running validation gets the same notes and result as t
   }
 });
 
-test("a Link Chat validates each member Worktree it owns with that member's commands, and skips a member without any", async (t) => {
+test("a Link Chat validates each member Worktree it owns with that member's commands, skips a member without any, and after a task only members that ask for it", async (t) => {
   const web = await repository("validation-link-web-");
   const api = await repository("validation-link-api-");
   const docs = await repository("validation-link-docs-");
@@ -407,7 +407,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   const ran = [];
   const validations = createValidations({
     directory: path.join(web.dir, "data"),
-    settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath] }) }),
+    settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
     states: {
       get: async (scope) => ({
         sessions: {
@@ -449,6 +449,10 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     (await validations.latest(chatId)).map((context) => context.worktreePath),
     [web.project, api.project],
   );
+
+  ran.length = 0;
+  await Promise.all((await validations.start(chatId, { trigger: "task" })).map((run) => run.done));
+  assert.deepEqual(ran, [["api", api.project]]);
 
   commands["/web"] = [];
   commands["/api"] = [];

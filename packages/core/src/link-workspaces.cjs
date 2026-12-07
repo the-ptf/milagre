@@ -100,22 +100,25 @@ async function releaseChat(store, linkId, chatId, release) {
       .filter((session) => session.id !== chatId && !session.archived)
       .flatMap((session) => (session.worktrees ?? []).map((member) => member.worktreePath)),
   );
+  const owners = new Map(
+    Object.values(state.sessions).flatMap((session) =>
+      (session.worktrees ?? []).filter((member) => !member.borrowed).map((member) => [member.worktreePath, { session, member }]),
+    ),
+  );
   const outcomes = [];
-  for (const member of state.sessions[chatId]?.worktrees ?? [])
-    if (!member.borrowed && !shared.has(member.worktreePath)) outcomes.push(await releaseMember(member, release));
+  for (const member of state.sessions[chatId]?.worktrees ?? []) {
+    if (shared.has(member.worktreePath)) continue;
+    const owner = member.borrowed ? owners.get(member.worktreePath) : null;
+    if (member.borrowed && !owner?.session.archived) continue;
+    outcomes.push(await releaseMember(owner?.member ?? member, release));
+  }
   const { removed, kept } = releaseOutcomes(outcomes);
   if (!removed.length) return { removed, kept };
   const gone = new Set(removed.map((member) => member.worktreePath));
+  const keep = (session) => ({ ...session, worktrees: (session.worktrees ?? []).filter((member) => !gone.has(member.worktreePath)) });
   await store.update(
     linkId,
-    (latest) => {
-      const session = latest.sessions[chatId];
-      if (!session) return latest;
-      return {
-        ...latest,
-        sessions: { ...latest.sessions, [chatId]: { ...session, worktrees: session.worktrees.filter((member) => !gone.has(member.worktreePath)) } },
-      };
-    },
+    (latest) => ({ ...latest, sessions: Object.fromEntries(Object.entries(latest.sessions).map(([id, session]) => [id, keep(session)])) }),
     { chats: [] },
   );
   await store.flush(linkId);

@@ -24,10 +24,10 @@ A Named Link is an ordered set of two or more Projects. Its Chats have one trans
 - A Link Chat (Named Link or shared) works like a Project Chat across its members. Where a feature needs one Project, the Chat names a member:
   - Heartbeats target the Link Chat itself. Routine tools take `projectPath`, which must be one of the Link's Projects; `routine_create` requires it, because each Run starts a new Chat in that Project, so a Run Chat (hidden or not) always lives in a Project, never in the Link. A beat stops reaching the Chat once the Link changes Chat mode or returns to separate Chats.
   - Secrets reach it when scoped to a member Project it owns a Worktree in, plus `all` ones ([secrets](secrets.md)).
-  - Validation runs each member Worktree the Chat owns whose Project has validation commands, one note per Worktree.
+  - Validation runs each member Worktree the Chat owns whose Project has validation commands, one note per Worktree. After a task it runs only the members whose Project has "Run after each task" on.
   - A new Chat can start from a GitHub issue of any member Project (lists are merged) or a Linear issue.
   - A Subchat is a new session of the same Link that borrows its parent's member Worktrees instead of making its own. Borrowed Worktrees are never released, archived or counted as the Subchat's own, and Escalations wake the parent as in a Project.
-  - Archiving a Done Link Chat removes its clean member Worktrees, except borrowed ones and ones another live session of the Link still uses. Adopted (shared Chat on canvas) Worktrees are never removed.
+  - Archiving a Done Link Chat removes its clean member Worktrees, except ones another live session of the Link still uses. A borrowed Worktree goes when its last borrower is archived after its owner. Adopted (shared Chat on canvas) Worktrees are never removed.
   - It sends and receives Delegations and Negotiations. A Delegation to a Worktree a Link Chat owns must name that Link Chat (`chat` is its ref): the Worktree has one editable Chat, so `chat: "new"` there is refused with the Link Chat's ref.
 - Renaming or changing members affects only Chats started afterwards; a Chat's own set never changes. An unavailable member can still be removed.
 - The daemon owns every member repository and records preparation before any Git change. Partial preparation never starts a provider. A missing member blocks new turns without deleting the transcript or shrinking membership.

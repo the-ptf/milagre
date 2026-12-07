@@ -96,14 +96,20 @@ function createValidations({
     return [{ projectPath: scope, cwd: context.cwd }];
   }
 
-  /** The Worktrees of `chatId` whose Project has validation commands. Throws when none has any. */
-  async function validatedWorktrees(chatId) {
+  /**
+   * The Worktrees of `chatId` to validate. In a Link Chat, the members whose Project has commands and, for a run after a
+   * task, has "Run after each task" on. Throws when none qualifies.
+   */
+  async function validatedWorktrees(chatId, trigger) {
     const worktrees = await worktreesOf(chatId);
-    if (worktrees.length === 1) return worktrees;
-    const withCommands = [];
-    for (const worktree of worktrees) if ((await settings().getValidation(worktree.projectPath)).commands.length) withCommands.push(worktree);
-    if (!withCommands.length) throw new Error("No Project of this Chat has validation commands. Add them in Settings › Project › Validation.");
-    return withCommands;
+    if (!isLinkScopeKey(projectOfKey(chatId))) return worktrees;
+    const chosen = [];
+    for (const worktree of worktrees) {
+      const { commands: list, afterTask } = await settings().getValidation(worktree.projectPath);
+      if (list.length && (trigger !== "task" || afterTask)) chosen.push(worktree);
+    }
+    if (!chosen.length) throw new Error("No Project of this Chat has validation commands. Add them in Settings › Project › Validation.");
+    return chosen;
   }
 
   async function publish(chatId, context) {
@@ -123,7 +129,7 @@ function createValidations({
   /** Records a run that didn't start, such as an automatic run in Ask mode. */
   async function notRun(chatId, { trigger, reason }) {
     const recorded = [];
-    for (const { projectPath, cwd } of await validatedWorktrees(chatId)) {
+    for (const { projectPath, cwd } of await validatedWorktrees(chatId, trigger)) {
       const commands = await commandsFor(projectPath, chatId);
       const results = commands.map((command) => ({ ...command, status: "not-run" }));
       const context = { kind: "validation", runId: randomUUID(), status: "not-run", trigger, startedAt: now(), worktreePath: cwd, reason, results };
@@ -207,7 +213,7 @@ function createValidations({
    */
   async function start(chatId, { trigger }) {
     const runs = [];
-    for (const worktree of await validatedWorktrees(chatId)) runs.push(await startIn(chatId, worktree, { trigger }));
+    for (const worktree of await validatedWorktrees(chatId, trigger)) runs.push(await startIn(chatId, worktree, { trigger }));
     return runs;
   }
 

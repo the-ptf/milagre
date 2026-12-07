@@ -142,6 +142,25 @@ test("a Subchat borrows its parent's Worktrees, and neither its release nor the 
   assert.equal(removed.length, 2);
   assert.deepEqual(kept, []);
 });
+test("a clean Worktree a live Subchat kept is removed when that Subchat is archived after its parent", async (t) => {
+  const { link, store, workspaces } = await fixture(t);
+  await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "change both", operationId: randomUUID() });
+  const [api, web] = await addBoth(link, workspaces, 1);
+  await readyChat(link, store, workspaces, { link, chatId: 2, operationId: randomUUID(), borrow: (await store.get(link.id)).sessions[1].worktrees });
+  const archive = (chatId) =>
+    store.update(link.id, (latest) => ({ ...latest, sessions: { ...latest.sessions, [chatId]: { ...latest.sessions[chatId], archived: true } } }), {
+      chats: [],
+    });
+  await archive(1);
+  assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 1), { removed: [], kept: [] });
+  await fs.stat(api.worktreePath);
+  await archive(2);
+  const { removed } = await workspaces.releaseChatWorktrees(link.id, 2);
+  assert.deepEqual(removed.map((member) => member.worktreePath).sort(), [api.worktreePath, web.worktreePath].sort());
+  await assert.rejects(fs.stat(api.worktreePath));
+  const saved = await store.get(link.id);
+  assert.deepEqual([saved.sessions[1].worktrees, saved.sessions[2].worktrees], [[], []]);
+});
 test("an unknown Project names the Link's Projects", async (t) => {
   const { link, store, workspaces } = await fixture(t);
   await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "", operationId: randomUUID() });
