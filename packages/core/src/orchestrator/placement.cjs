@@ -3,6 +3,7 @@ const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
 const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
+const { withDoneWhen } = require("./checks.cjs");
 
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   const stayHere = (taskId, why) => {
@@ -50,8 +51,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const task = store.task(taskId);
     const started = await remote.invoke(pick.id, "orchestrator:start-here", [
       {
-        prompt: task.prompt,
-        checks: task.checks,
+        ...(pick.doneChecks === true ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
         title: route.title,
         origin,
         role: route.role,
@@ -121,6 +121,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       ...(await ports.capacity()),
       analysisSelection: true,
       executionGrants: true,
+      doneChecks: true,
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }

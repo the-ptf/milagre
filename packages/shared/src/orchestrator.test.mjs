@@ -433,6 +433,7 @@ test("the folded checks row counts its rules and looks, and checks change only b
   assert.deepEqual(normalizeBriefChecks([{ kind: "rule", text: "x".repeat(RULE_MAX + 1) }]), [], "a rule too long to keep whole is dropped, never cut");
   assert.equal(checkProblem({ kind: "rule", text: "x".repeat(RULE_MAX + 1), expect: "" }, []), `A rule can be at most ${RULE_MAX} characters.`);
   assert.equal(checkProblem(look, [look]), "That check is already there.");
+  assert.equal(checkProblem({ ...look, text: "y".repeat(301) }, []), "A look can be at most 300 characters.", "a long look is refused, never cut");
   assert.equal(checkProblem(rule, []), null);
   assert.deepEqual(
     ["waiting", "needs-answer", "needs-project", "routing", "started"].map((state) => checksEditable({ state })),

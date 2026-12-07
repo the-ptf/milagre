@@ -78,3 +78,37 @@ test("the section leaves the prompt as written and keeps a rule's command exact"
   assert.ok(withDoneWhen(pasted, [multi]).startsWith(pasted));
   assert.match(withDoneWhen("Fix it.", [multi]), /- Rule:\n```\nnode -e '\n  process\.exit\(0\)\n'\n```$/);
 });
+
+test("a task sent to another computer keeps its checks: as data when it reads them, in the prompt when it is older", async (t) => {
+  for (const doneChecks of [true, undefined]) {
+    const started = [];
+    const remote = {
+      enabled: () => true,
+      list: () => [{ id: "studio-id", name: "Studio" }],
+      invoke: async (_id, method, args) => {
+        if (method === "orchestrator:capacity")
+          return {
+            cpu: 0.1,
+            memoryFree: 0.8,
+            agents: 0,
+            ...(doneChecks ? { doneChecks } : {}),
+            projects: [{ path: "/Users/s/happiergym", name: "happiergym", origin: "git@github.com:me/happiergym" }],
+          };
+        if (method === "orchestrator:start-here") started.push(args[0]);
+        return { id: "remote-task", state: "routing" };
+      },
+    };
+    const { orchestrator, store } = setup(t, { remote, reply: { ...ROUTED, project: "/p/happiergym" } });
+    const task = await orchestrator.send("done rows should say which computer");
+    await until(() => store.task(task.id)?.state === "waiting");
+    await orchestrator.startNow(task.id);
+    await until(() => started.length === 1);
+    if (doneChecks) {
+      assert.equal(started[0].prompt, ROUTED.prompt);
+      assert.deepEqual(started[0].checks, CHECKS);
+    } else {
+      assert.equal(started[0].checks, undefined);
+      assert.equal(started[0].prompt, withDoneWhen(ROUTED.prompt, CHECKS));
+    }
+  }
+});

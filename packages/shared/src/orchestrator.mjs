@@ -352,6 +352,7 @@ export function checkProblem(check, checks) {
   const value = typeof check?.text === "string" ? check.text.trim() : "";
   if (!value) return "Type a check.";
   if (check.kind === "rule" && value.length > RULE_MAX) return `A rule can be at most ${RULE_MAX} characters.`;
+  if (check.kind !== "rule" && value.length > LOOK_MAX) return `A look can be at most ${LOOK_MAX} characters.`;
   if (checks.length >= BRIEF_CHECKS_MAX) return `A task can have at most ${BRIEF_CHECKS_MAX} checks.`;
   if (checks.some((existing) => existing.text === normalizeCheck(check)?.text)) return "That check is already there.";
   return null;

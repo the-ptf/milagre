@@ -44,8 +44,9 @@ function AddCheck({ onAdd }: { onAdd: (check: OrchestratorCheck) => Promise<bool
   const [text, setText] = useState("");
   const [kind, setKind] = useState<OrchestratorCheck["kind"]>("look");
   const add = async () => {
-    if (!text.trim()) return;
-    if (await onAdd({ kind, text, expect: "" })) setText("");
+    const draft = text;
+    if (!draft.trim()) return;
+    if (await onAdd({ kind, text: draft, expect: "" })) setText((current) => (current === draft ? "" : current));
   };
   return (
     <li className="flex items-center gap-2 px-3 py-2">
