@@ -150,20 +150,26 @@ async function sendTurn(chats, request) {
   }
 }
 
-function modeWatch({ liveMode, chats, chat }, chatId) {
+function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted }) {
   const read = () => [liveMode(chatId, null), chats.turnSettings(chatId)?.permissionMode];
   const before = read();
-  return async (asked, result, keep) => {
-    const savedNow =
-      asked && !result.queued
-        ? await chat().then(
-            ({ session }) => session.permissionMode,
-            () => null,
-          )
-        : asked;
+  const keep = () => Boolean(caller) || !raisesMode(asked, granted());
+  const owned = async (result) => {
+    const saved = result.queued
+      ? asked
+      : await chat(projectOfKey(chatId), chatId).then(
+          ({ session }) => session.permissionMode,
+          () => null,
+        );
     const [live, turn] = read();
-    if (!asked || (live !== before[0] && live !== asked) || (turn !== asked && !(result.queued && turn === before[1])) || savedNow !== asked) return null;
-    return keep ? asked : (result.permissionModeBefore ?? "ask");
+    return (live === before[0] || live === asked) && (turn === asked || (result.queued && turn === before[1])) && saved === asked;
+  };
+  const settle = async (result) => {
+    if (asked && (await owned(result))) await setPermissionMode(chatId, keep() ? asked : (result.permissionModeBefore ?? "ask"));
+  };
+  return async (result) => {
+    await settle(result);
+    if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});
   };
 }
 async function savedCallerMode(chat, caller) {
@@ -447,7 +453,7 @@ function createLocalMcpHost({
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
       const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const settle = modeWatch({ liveMode: permissionMode, chats, chat: () => chat(projectPath, chatId) }, chatId);
+      const settle = modeWatch({ liveMode: permissionMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted });
       const senderName = caller ? await callerName(caller) : null;
       const result = await sendTurn(chats, {
         ...latest,
@@ -473,8 +479,7 @@ function createLocalMcpHost({
           return true;
         },
       });
-      const settled = await settle(asked, result, Boolean(caller) || !raisesMode(asked, granted()));
-      if (settled) await setPermissionMode(chatId, settled);
+      await settle(result);
       return {
         chatId: `${projectPath}#${result.sessionId}`,
         accepted: true,

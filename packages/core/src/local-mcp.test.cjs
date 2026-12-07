@@ -466,12 +466,12 @@ function steeringHost(t, overrides = {}) {
         saved.permissionMode = request.permissionMode;
         const turn = (turns[`${request.projectPath}#${request.sessionId}`] = { permissionMode: request.permissionMode });
         await overrides.afterSend?.({ turn, saved });
-        return { sessionId: 1, permissionModeBefore };
+        return { sessionId: 1, permissionModeBefore, ...(overrides.started ? { started: overrides.started() } : {}) };
       },
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
     stopChat: async (chatId) => calls.push(["stop", chatId]),
-    setPermissionMode: async (chatId, mode) => calls.push(["mode", chatId, mode]),
+    setPermissionMode: async (chatId, mode) => (calls.push(["mode", chatId, mode]), overrides.onMode?.(mode)),
     respondPermission: async (...args) => (calls.push(["respond", ...args]), true),
     answerQuestion: async (...args) => (calls.push(["answer", ...args]), true),
     suggestAnswer: async (...args) => calls.push(["suggest", ...args]),
@@ -743,7 +743,7 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("an outside app's turn above Ask can't wait in a busy Chat's queue, keeps a mode changed while it was sent, and undoes Full its grant lost to the mode its own write replaced", async (t) => {
+test("an outside app's mode above Ask can't queue and reverts to the mode it replaced when its grant drops unless changed", { timeout: 10_000 }, async (t) => {
   const outside = (host, projectPath, chatId, granted, args = {}) =>
     host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full", ...args }, "op", () => {}, undefined, "Claude Code", granted);
   const modesWritten = (calls) => calls.filter(([kind]) => kind === "mode").map(([, , mode]) => mode);
@@ -789,6 +789,18 @@ test("an outside app's turn above Ask can't wait in a busy Chat's queue, keeps a
   const changedWhileLaunching = steeringHost(t, { afterSend: ({ saved }) => (saved.permissionMode = "ask") });
   await outside(changedWhileLaunching.host, changedWhileLaunching.projectPath, changedWhileLaunching.chatId, () => "full");
   assert.deepEqual(modesWritten(changedWhileLaunching.calls), []);
+
+  let launch;
+  let undone;
+  const restored = new Promise((resolve) => (undone = resolve));
+  const deferred = steeringHost(t, { started: () => new Promise((resolve) => (launch = resolve)), onMode: (mode) => mode === "ask" && undone() });
+  grant = "full";
+  await outside(deferred.host, deferred.projectPath, deferred.chatId, () => grant);
+  assert.deepEqual(modesWritten(deferred.calls), ["full"]);
+  grant = "ask";
+  launch(null);
+  await restored;
+  assert.deepEqual(modesWritten(deferred.calls), ["full", "ask"]);
 
   const changed = steeringHost(t, { onSend: () => (changed.modes[changed.chatId] = "auto") });
   await outside(changed.host, changed.projectPath, changed.chatId, () => "full");
