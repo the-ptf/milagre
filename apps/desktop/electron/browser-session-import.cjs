@@ -5,22 +5,32 @@ const path = require("node:path");
 const { execFile } = require("node:child_process");
 const { createDecipheriv, pbkdf2Sync } = require("node:crypto");
 
-const MAX_SITES = 50;
 const CHROME_EPOCH_SECONDS = 11644473600;
 const MAC_EPOCH_SECONDS = 978307200;
 const SAME_SITE = { "-1": "unspecified", 0: "no_restriction", 1: "lax", 2: "strict" };
 /** A cookie's SameSite as Chromium takes it: None only on a secure cookie, which is the only place a browser keeps it. */
 const sameSite = (value, secure) => (value === "no_restriction" && !secure ? "unspecified" : (value ?? "unspecified"));
 const FULL_DISK_ACCESS = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+const FILES_AND_FOLDERS = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
+
+/** An error the import dialog shows as is, with `code` saying which System Settings pane fixes it, if any. */
+const importError = (code, message, settingsUrl) => Object.assign(new Error(message), { code, ...(settingsUrl ? { settingsUrl } : {}) });
+const denied = (error) => ["EPERM", "EACCES"].includes(/** @type {any} */ (error)?.code);
+const accessBlocked = (browser) =>
+  importError(
+    "access-blocked",
+    `macOS blocked Milagre from reading ${browser}'s data. In System Settings, open Privacy & Security, then Files & Folders, and turn on ${browser} under Milagre. Then try again.`,
+    FILES_AND_FOLDERS,
+  );
 
 /** The Chromium browsers whose cookies Milagre can read on a Mac: where their profiles live and their Keychain item. */
 const CHROMIUM_MAC = [
-  { id: "chrome", name: "Google Chrome", dir: "Google/Chrome", keychain: ["Chrome Safe Storage", "Chrome"] },
-  { id: "arc", name: "Arc", dir: "Arc/User Data", keychain: ["Arc Safe Storage", "Arc"] },
-  { id: "brave", name: "Brave", dir: "BraveSoftware/Brave-Browser", keychain: ["Brave Safe Storage", "Brave"] },
-  { id: "edge", name: "Microsoft Edge", dir: "Microsoft Edge", keychain: ["Microsoft Edge Safe Storage", "Microsoft Edge"] },
-  { id: "vivaldi", name: "Vivaldi", dir: "Vivaldi", keychain: ["Vivaldi Safe Storage", "Vivaldi"] },
-  { id: "chromium", name: "Chromium", dir: "Chromium", keychain: ["Chromium Safe Storage", "Chromium"] },
+  { id: "chrome", app: "Google Chrome.app", name: "Google Chrome", dir: "Google/Chrome", keychain: ["Chrome Safe Storage", "Chrome"] },
+  { id: "arc", app: "Arc.app", name: "Arc", dir: "Arc/User Data", keychain: ["Arc Safe Storage", "Arc"] },
+  { id: "brave", app: "Brave Browser.app", name: "Brave", dir: "BraveSoftware/Brave-Browser", keychain: ["Brave Safe Storage", "Brave"] },
+  { id: "edge", app: "Microsoft Edge.app", name: "Microsoft Edge", dir: "Microsoft Edge", keychain: ["Microsoft Edge Safe Storage", "Microsoft Edge"] },
+  { id: "vivaldi", app: "Vivaldi.app", name: "Vivaldi", dir: "Vivaldi", keychain: ["Vivaldi Safe Storage", "Vivaldi"] },
+  { id: "chromium", app: "Chromium.app", name: "Chromium", dir: "Chromium", keychain: ["Chromium Safe Storage", "Chromium"] },
 ];
 
 /** The site a cookie belongs to: its registrable domain by the Public Suffix List (bbc.co.uk, octo.github.io), or the host. */
@@ -97,7 +107,9 @@ async function sqlite(file, query) {
   try {
     await fs.chmod(dir, 0o700);
     const copy = path.join(dir, "cookies.db");
-    await fs.copyFile(file, copy);
+    await fs.copyFile(file, copy).catch((error) => {
+      throw denied(error) ? Object.assign(error, { blocked: true }) : error;
+    });
     for (const suffix of ["-wal", "-shm"]) await fs.copyFile(file + suffix, copy + suffix).catch(() => {});
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
@@ -125,10 +137,106 @@ const exists = (file) =>
     () => false,
   );
 
+async function readSafari(source) {
+  try {
+    return parseBinaryCookies(await fs.readFile(source.file));
+  } catch (error) {
+    if (/** @type {any} */ (error).code === "EPERM" || /** @type {any} */ (error).code === "EACCES")
+      throw importError(
+        "full-disk-access",
+        "Safari keeps its cookies behind Full Disk Access. In System Settings, open Privacy & Security, then Full Disk Access, and turn on Milagre. Then try again.",
+        FULL_DISK_ACCESS,
+      );
+    if (/** @type {any} */ (error).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+/** The Keychain password that unlocks a Chromium browser's cookies; the person may have to allow it first. */
+/** @param {(command: string, args: string[]) => Promise<string>} security */
+async function keychainKey(source, security) {
+  try {
+    return chromiumKey(await security("security", ["find-generic-password", "-w", "-s", source.keychain[0], "-a", source.keychain[1]]));
+  } catch (error) {
+    if (/could not be found/i.test(String(/** @type {any} */ (error)?.message)))
+      throw importError(
+        "keychain-missing",
+        `Couldn't find ${source.browser}'s Safe Storage key in your Keychain. Open ${source.browser} once, then try again.`,
+      );
+    throw importError(
+      "keychain-denied",
+      `Nothing was imported because macOS didn't unlock ${source.browser}'s cookies. Try again, enter your Mac login password and choose Allow.`,
+    );
+  }
+}
+
+/** A browser's cookie database, or why it can't be read: macOS keeping Milagre out, or the browser holding it. */
+async function readDatabase(source, query) {
+  try {
+    return await sqlite(source.file, query);
+  } catch (error) {
+    if (/** @type {any} */ (error)?.blocked) throw accessBlocked(source.browser);
+    throw importError("read-failed", `Couldn't read ${source.browser}'s cookies. Quit ${source.browser} and try again.`);
+  }
+}
+
+async function readChromium(source, security, alive) {
+  const read = await readDatabase(source, "SELECT * FROM cookies");
+  const rows = /** @type {any[]} */ (read.rows)
+    .filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0))
+    .filter((row) => alive(chromiumExpiry(row.expires_utc)));
+  const encrypted = (row) =>
+    !row.value &&
+    Buffer.from(row.encrypted_value ?? [])
+      .subarray(0, 3)
+      .toString() === "v10";
+  const key = rows.some(encrypted) ? await keychainKey(source, security) : null;
+  const valueOf = (row) => {
+    if (row.value) return row.value;
+    try {
+      return key ? decryptChromium(Buffer.from(row.encrypted_value), key, read.version) : null;
+    } catch {
+      return null;
+    }
+  };
+  return rows.map((row) => ({
+    host: row.host_key,
+    name: row.name,
+    path: row.path || "/",
+    value: valueOf(row),
+    secure: Boolean(row.is_secure),
+    httpOnly: Boolean(row.is_httponly),
+    expires: chromiumExpiry(row.expires_utc),
+    sameSite: sameSite(SAME_SITE[/** @type {"-1" | 0 | 1 | 2} */ (row.samesite)], Boolean(row.is_secure)),
+  }));
+}
+
+async function readFirefox(source) {
+  const rows = /** @type {any[]} */ ((await readDatabase(source, "SELECT * FROM moz_cookies")).rows).filter((row) => !row.originAttributes);
+  return rows.map((row) => ({
+    host: row.host,
+    name: row.name,
+    path: row.path || "/",
+    value: row.value,
+    secure: Boolean(row.isSecure),
+    httpOnly: Boolean(row.isHttpOnly),
+    expires: Number(row.expiry) > 1e12 ? Number(row.expiry) / 1000 : Number(row.expiry),
+    sameSite: sameSite({ 0: "no_restriction", 1: "lax", 2: "strict" }[/** @type {0 | 1 | 2} */ (row.sameSite)], Boolean(row.isSecure)),
+  }));
+}
+
+/** Every cookie of a profile that hasn't expired, with its value, or null where it can't be decrypted. */
+async function readCookies(source, security, now) {
+  const alive = (expires) => !expires || expires * 1000 > now();
+  const cookies =
+    source.kind === "safari" ? await readSafari(source) : source.kind === "firefox" ? await readFirefox(source) : await readChromium(source, security, alive);
+  return cookies.filter((cookie) => alive(cookie.expires));
+}
+
 /**
- * Brings sign-ins from a browser on this computer into the Browser panel's own session, for the sites the person picks
- * and never a whole profile: those sessions then work for agents too. The cookies are read and decrypted here, in the
- * desktop app, set straight into the panel's session and never sent anywhere else; they don't sync.
+ * Brings the sign-ins of a browser profile on this computer into the Browser panel's own session, so agents can use
+ * them too. The cookies are read and decrypted here, in the desktop app, set straight into the panel's session and
+ * never sent anywhere else; they don't sync.
  * @param {{
  *   session: () => Electron.Session;
  *   home?: string;
@@ -136,9 +244,18 @@ const exists = (file) =>
  *   run?: (command: string, args: string[]) => Promise<string>;
  *   dataDir: string;
  *   now?: () => number;
+ *   appIcon?: (appPath: string) => Promise<string | null>;
  * }} options
  */
-function createSessionImport({ session, home = os.homedir(), platform = process.platform, run = execText, dataDir, now = Date.now }) {
+function createSessionImport({
+  session,
+  home = os.homedir(),
+  platform = process.platform,
+  run = execText,
+  dataDir,
+  now = Date.now,
+  appIcon = async () => null,
+}) {
   const support = platform === "darwin" ? path.join(home, "Library", "Application Support") : null;
   const logFile = path.join(dataDir, "browser-imported-sites.json");
 
@@ -147,22 +264,37 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const sources = [];
     for (const browser of CHROMIUM_MAC) {
       const root = path.join(support, browser.dir);
-      const state = await fs.readFile(path.join(root, "Local State"), "utf8").then(
-        (text) => JSON.parse(text),
-        () => null,
-      );
-      const profiles = Object.entries(state?.profile?.info_cache ?? {});
-      for (const [dir, info] of profiles) {
+      /** @type {any} */
+      let state = null;
+      try {
+        state = JSON.parse(await fs.readFile(path.join(root, "Local State"), "utf8"));
+      } catch (error) {
+        if (denied(error))
+          sources.push({
+            id: browser.id,
+            app: browser.app,
+            browser: browser.name,
+            profile: "",
+            kind: "chromium",
+            file: path.join(root, "Local State"),
+            keychain: browser.keychain,
+            blocked: true,
+          });
+        continue;
+      }
+      for (const [dir, info] of Object.entries(state?.profile?.info_cache ?? {})) {
         const cookies = [path.join(root, dir, "Network", "Cookies"), path.join(root, dir, "Cookies")];
         const file = (await exists(cookies[0])) ? cookies[0] : (await exists(cookies[1])) ? cookies[1] : null;
         if (file)
           sources.push({
             id: `${browser.id}:${dir}`,
+            app: browser.app,
             browser: browser.name,
             profile: String(/** @type {any} */ (info)?.name ?? dir),
             kind: "chromium",
             file,
             keychain: browser.keychain,
+            current: state?.profile?.last_used === dir,
           });
       }
     }
@@ -181,7 +313,8 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const sources = [];
     for (const dir of dirs) {
       const file = path.join(root, dir, "cookies.sqlite");
-      if (await exists(file)) sources.push({ id: `firefox:${dir}`, browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", file });
+      if (await exists(file))
+        sources.push({ id: `firefox:${dir}`, app: "Firefox.app", browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", file });
     }
     return sources;
   }
@@ -191,6 +324,7 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     return [
       {
         id: "safari:default",
+        app: "Safari.app",
         browser: "Safari",
         profile: "Safari",
         kind: "safari",
@@ -199,34 +333,52 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     ];
   }
 
+  /** Where a browser's app is installed, for its icon. */
+  const appPathOf = async (app) => {
+    for (const dir of ["/Applications", path.join(home, "Applications"), "/System/Applications", "/System/Volumes/Preboot/Cryptexes/App/System/Applications"])
+      if (await exists(path.join(dir, app))) return path.join(dir, app);
+    return null;
+  };
+
+  /** When a profile's cookies last changed, its write-ahead log included: the profile used last is the newest. */
+  const changedAt = async (file) => {
+    if (!file) return 0;
+    const times = await Promise.all(
+      [file, `${file}-wal`].map((name) =>
+        fs.stat(name).then(
+          (stat) => stat.mtimeMs,
+          () => 0,
+        ),
+      ),
+    );
+    return Math.max(...times);
+  };
+
+  /** Every profile, the one used last first: by when its cookies changed, then the profile its browser opens with. */
   async function sources() {
-    return [...safariSource(), ...(await chromiumSources()), ...(await firefoxSources())];
+    const found = [...(await chromiumSources()), ...(await firefoxSources()), ...safariSource()];
+    const times = new Map(await Promise.all(found.map(async (source) => /** @type {const} */ ([source.id, await changedAt(source.file)]))));
+    return found
+      .map((source, index) => ({ source, index }))
+      .sort(
+        (a, b) =>
+          (times.get(b.source.id) ?? 0) - (times.get(a.source.id) ?? 0) ||
+          Number(Boolean(b.source.current)) - Number(Boolean(a.source.current)) ||
+          a.index - b.index,
+      )
+      .map(({ source }) => source);
   }
 
   async function find(id) {
     const source = (await sources()).find((item) => item.id === id);
-    if (!source) throw new Error("That browser profile isn't on this computer anymore.");
+    if (!source) throw importError("missing", "That browser profile isn't on this computer anymore.");
+    if (source.blocked) throw accessBlocked(source.browser);
     return source;
   }
 
-  async function readSafari(source) {
-    try {
-      return parseBinaryCookies(await fs.readFile(source.file));
-    } catch (error) {
-      if (/** @type {any} */ (error).code === "EPERM" || /** @type {any} */ (error).code === "EACCES")
-        throw Object.assign(
-          new Error("Safari keeps its cookies behind Full Disk Access. Turn it on for Milagre in System Settings › Privacy & Security, then try again."),
-          { code: "full-disk-access", settingsUrl: FULL_DISK_ACCESS },
-        );
-      if (/** @type {any} */ (error).code === "ENOENT") return [];
-      throw error;
-    }
-  }
-
-  const alive = (expires) => !expires || expires * 1000 > now();
   const writeLog = async (entries) => {
     await fs.mkdir(dataDir, { recursive: true });
-    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 500)), { mode: 0o600 });
+    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 100)), { mode: 0o600 });
   };
   void cleanAbandonedCopies(now);
   let queue = Promise.resolve();
@@ -240,97 +392,59 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     return run;
   };
 
-  async function readChromium(source, sites, withValues) {
-    const read = await sqlite(source.file, "SELECT * FROM cookies");
-    const rows = /** @type {any[]} */ (read.rows).filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0));
-    const picked = (sites ? rows.filter((row) => sites.has(siteOf(row.host_key))) : rows).filter((row) => alive(chromiumExpiry(row.expires_utc)));
-    /** @type {Buffer | null} */
-    let key = null;
-    if (
-      withValues &&
-      picked.some(
-        (row) =>
-          !row.value &&
-          Buffer.from(row.encrypted_value ?? [])
-            .subarray(0, 3)
-            .toString() === "v10",
-      )
-    )
-      key = chromiumKey(await run("security", ["find-generic-password", "-w", "-s", source.keychain[0], "-a", source.keychain[1]]));
-    const valueOf = (row) => {
-      if (!withValues) return null;
-      if (row.value) return row.value;
-      try {
-        return key ? decryptChromium(Buffer.from(row.encrypted_value), key, read.version) : null;
-      } catch {
-        return null;
-      }
-    };
-    return picked.map((row) => ({
-      host: row.host_key,
-      name: row.name,
-      path: row.path || "/",
-      value: valueOf(row),
-      secure: Boolean(row.is_secure),
-      httpOnly: Boolean(row.is_httponly),
-      expires: chromiumExpiry(row.expires_utc),
-      sameSite: sameSite(SAME_SITE[/** @type {"-1" | 0 | 1 | 2} */ (row.samesite)], Boolean(row.is_secure)),
-    }));
-  }
-
-  async function readFirefox(source) {
-    const rows = /** @type {any[]} */ ((await sqlite(source.file, "SELECT * FROM moz_cookies")).rows).filter((row) => !row.originAttributes);
-    return rows.map((row) => ({
-      host: row.host,
-      name: row.name,
-      path: row.path || "/",
-      value: row.value,
-      secure: Boolean(row.isSecure),
-      httpOnly: Boolean(row.isHttpOnly),
-      expires: Number(row.expiry) > 1e12 ? Number(row.expiry) / 1000 : Number(row.expiry),
-      sameSite: sameSite({ 0: "no_restriction", 1: "lax", 2: "strict" }[/** @type {0 | 1 | 2} */ (row.sameSite)], Boolean(row.isSecure)),
-    }));
-  }
-
-  async function read(source, sites, withValues) {
-    if (source.kind === "safari") return (await readSafari(source)).filter((cookie) => !sites || sites.has(siteOf(cookie.host)));
-    if (source.kind === "firefox") return (await readFirefox(source)).filter((cookie) => !sites || sites.has(siteOf(cookie.host)));
-    return readChromium(source, sites, withValues);
-  }
-
-  const live = (cookie) => alive(cookie.expires);
-
+  /** @returns {Promise<ImportedProfile[]>} */
   async function log() {
-    return fs.readFile(logFile, "utf8").then(
+    const entries = await fs.readFile(logFile, "utf8").then(
       (text) => JSON.parse(text),
       () => [],
     );
+    /** @type {Map<string, ImportedProfile>} */
+    const byProfile = new Map();
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const sites = Array.isArray(entry?.sites) ? entry.sites : typeof entry?.site === "string" ? [entry.site] : [];
+      const known = byProfile.get(entry?.from);
+      if (known) known.sites.push(...sites.filter((site) => !known.sites.includes(site)));
+      else if (typeof entry?.from === "string") byProfile.set(entry.from, { from: entry.from, at: Number(entry.at) || 0, sites: [...sites] });
+    }
+    return [...byProfile.values()];
   }
 
   return {
-    /** The browser profiles on this computer, without anything read from them. */
+    /** The browser profiles on this computer, the one used last first, without anything read from them. */
     async sources() {
-      return (await sources()).map(({ id, browser, profile, kind }) => ({ id, browser, profile, kind }));
-    },
-    /** The sites a profile has sign-ins for, with how many cookies each, never their values. @param {string} id */
-    async sites(id) {
-      const counts = new Map();
-      for (const cookie of await read(await find(id), null, false))
-        if (live(cookie)) counts.set(siteOf(cookie.host), (counts.get(siteOf(cookie.host)) ?? 0) + 1);
-      return [...counts].map(([site, cookies]) => ({ site, cookies })).sort((a, b) => a.site.localeCompare(b.site));
+      const icons = new Map();
+      const iconOf = (app) => {
+        if (!icons.has(app))
+          icons.set(
+            app,
+            appPathOf(app).then((found) => (found ? appIcon(found).catch(() => null) : null)),
+          );
+        return icons.get(app);
+      };
+      return Promise.all(
+        (await sources()).map(async ({ id, app, browser, profile, kind, blocked }, index) => ({
+          id,
+          browser,
+          profile,
+          kind,
+          lastUsed: index === 0,
+          icon: await iconOf(app),
+          ...(blocked ? { blocked: true } : {}),
+        })),
+      );
     },
     /**
-     * Copies the picked sites' cookies into the Browser panel's session.
-     * @param {{ source: string; sites: string[] }} request
+     * Copies every sign-in of a profile into the Browser panel's session.
+     * @param {{ source: string }} request
      */
     import(request) {
-      return exclusive(() => importSites(request));
+      return exclusive(() => importProfile(request));
     },
-    /** The sites brought in so far, newest first: what, from where and when, never a value. */
+    /** The profiles brought in so far, newest first: from where, when and which sites, never a value. */
     imported: log,
-    /** Signs the Browser panel out of one imported site and forgets it. @param {string} site */
-    forget(site) {
-      return exclusive(() => forgetSite(site));
+    /** Signs the Browser panel out of the sites one import brought in and forgets it. @param {string} from */
+    forget(from) {
+      return exclusive(() => forgetProfile(from));
     },
     /**
      * Runs `fn` once no import or Sign out is under way, and keeps the next waiting until it ends, so a Sign out can't
@@ -344,22 +458,20 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     },
   };
 
-  /** @param {{ source: string; sites: string[] }} request */
-  async function importSites({ source: id, sites }) {
-    const picked = [...new Set((Array.isArray(sites) ? sites : []).filter((site) => typeof site === "string" && site))];
-    if (!picked.length) throw new Error("Pick at least one site.");
-    if (picked.length > MAX_SITES) throw new Error(`Pick at most ${MAX_SITES} sites at a time.`);
-    const source = await find(id);
-    const cookies = (await read(source, new Set(picked), true)).filter(live);
+  /** @param {{ source: string }} request */
+  async function importProfile({ source: id }) {
+    const source = await find(String(id));
+    const cookies = await readCookies(source, run, now);
     const target = session();
-    const counts = new Map(picked.map((site) => [site, { site, imported: 0, failed: 0 }]));
+    const sites = new Set();
+    let imported = 0;
+    let failed = 0;
     for (const cookie of cookies) {
-      const host = cookie.host.replace(/^\./, "");
-      const entry = /** @type {{ imported: number; failed: number }} */ (counts.get(siteOf(cookie.host)));
       if (cookie.value === null) {
-        entry.failed++;
+        failed++;
         continue;
       }
+      const host = cookie.host.replace(/^\./, "");
       try {
         await target.cookies.set({
           url: `${cookie.secure ? "https" : "http"}://${host}${cookie.path}`,
@@ -372,40 +484,49 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
           ...(cookie.expires ? { expirationDate: cookie.expires } : {}),
           sameSite: /** @type {any} */ (cookie.sameSite),
         });
-        entry.imported++;
+        imported++;
+        sites.add(siteOf(cookie.host));
       } catch {
-        entry.failed++;
+        failed++;
       }
     }
     await target.cookies.flushStore().catch(() => {});
-    const result = [...counts.values()];
-    const at = now();
-    const added = result.filter((entry) => entry.imported).map((entry) => ({ site: entry.site, from: `${source.browser} · ${source.profile}`, at }));
-    const kept = (await log()).filter((entry) => !added.some((item) => item.site === entry.site));
-    await writeLog([...added, ...kept]);
-    return { sites: result };
+    const from = `${source.browser} · ${source.profile}`;
+    if (sites.size) {
+      const others = (await log()).filter((entry) => entry.from !== from);
+      await writeLog([{ from, at: now(), sites: [...sites].sort() }, ...others]);
+    }
+    return { from, sites: sites.size, imported, failed };
   }
 
-  /** @param {string} site */
-  async function forgetSite(site) {
+  /** @param {string} from */
+  async function forgetProfile(from) {
+    const entries = await log();
+    const sites = new Set(entries.find((entry) => entry.from === from)?.sites ?? []);
     const target = session();
     for (const cookie of await target.cookies.get({})) {
-      if (siteOf(cookie.domain ?? "") !== site) continue;
+      if (!sites.has(siteOf(cookie.domain ?? ""))) continue;
       const host = String(cookie.domain ?? "").replace(/^\./, "");
       await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`, cookie.name);
     }
-    if ((await target.cookies.get({})).some((cookie) => siteOf(cookie.domain ?? "") === site))
-      throw new Error(`Some of ${site}'s sign-in couldn't be removed. Try again.`);
+    if ((await target.cookies.get({})).some((cookie) => sites.has(siteOf(cookie.domain ?? ""))))
+      throw new Error(`Some sign-ins from ${from} couldn't be removed. Try again.`);
     await target.cookies.flushStore().catch(() => {});
-    await writeLog((await log()).filter((entry) => entry.site !== site));
+    const kept = entries
+      .filter((entry) => entry.from !== from)
+      .map((entry) => ({ ...entry, sites: entry.sites.filter((site) => !sites.has(site)) }))
+      .filter((entry) => entry.sites.length);
+    await writeLog(kept);
     return { forgotten: true };
   }
 }
 
+/** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */
+
 /**
  * The window's side of importing sign-ins. Reading a browser and importing go only through the window's own channel,
- * so only the person can start them; an agent's `milagre desktop` command can't. The list of imported sites, which holds
- * no value, is shared so the host can show it on the phone.
+ * so only the person can start them; an agent's `milagre desktop` command can't. The list of imported profiles and their
+ * sites, which holds no value, is shared so the host can show it on the phone.
  * @param {{ window: Pick<Electron.IpcMain, "handle">; shared: Pick<Electron.IpcMain, "handle"> }} ipc
  * @param {ReturnType<typeof createSessionImport>} sessionImport
  * @param {(url: string) => Promise<void>} openExternal
@@ -416,11 +537,13 @@ function handleSessionImport({ window, shared: ipcMain }, sessionImport, openExt
     if (event.sender !== host()) throw new Error("Only the Milagre window can import sign-ins.");
   };
   window.handle("browser-panel:import-sources", (event) => (fromWindow(event), sessionImport.sources()));
-  window.handle("browser-panel:import-sites", (event, source) => (fromWindow(event), sessionImport.sites(String(source))));
   window.handle("browser-panel:import-sessions", (event, request) => (fromWindow(event), sessionImport.import(request ?? {})));
-  window.handle("browser-panel:forget-imported", (event, site) => (fromWindow(event), sessionImport.forget(String(site))));
-  window.handle("browser-panel:open-full-disk-access", (event) => (fromWindow(event), openExternal(FULL_DISK_ACCESS)));
+  window.handle("browser-panel:forget-imported", (event, from) => (fromWindow(event), sessionImport.forget(String(from))));
+  window.handle(
+    "browser-panel:open-privacy-settings",
+    (event, pane) => (fromWindow(event), openExternal(pane === "files-and-folders" ? FILES_AND_FOLDERS : FULL_DISK_ACCESS)),
+  );
   ipcMain.handle("browser-panel:imported-sites", () => sessionImport.imported());
 }
 
-module.exports = { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies, MAX_SITES };
+module.exports = { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies };

@@ -909,14 +909,13 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   /** @param {string} token */
   neverSaveLogin: (token) => windowOnly("browser-panel:never-save-login", token),
   importSources: () => windowOnly("browser-panel:import-sources"),
-  /** @param {string} source */
-  importSites: (source) => windowOnly("browser-panel:import-sites", source),
-  /** @param {{ source: string; sites: string[] }} request */
+  /** @param {{ source: string }} request */
   importSessions: (request) => windowOnly("browser-panel:import-sessions", request),
   importedSites: () => ipcRenderer.invoke("browser-panel:imported-sites"),
-  /** @param {string} site */
-  forgetImported: (site) => windowOnly("browser-panel:forget-imported", site),
-  openFullDiskAccess: () => windowOnly("browser-panel:open-full-disk-access"),
+  /** @param {string} from */
+  forgetImported: (from) => windowOnly("browser-panel:forget-imported", from),
+  /** @param {"full-disk-access" | "files-and-folders"} pane */
+  openPrivacySettings: (pane) => windowOnly("browser-panel:open-privacy-settings", pane),
 });
 
 contextBridge.exposeInMainWorld("milagrePreferences", {

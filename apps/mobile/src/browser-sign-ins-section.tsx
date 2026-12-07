@@ -11,7 +11,7 @@ import {
   SIGNING_OUT,
   importedLine,
   type BrowserSignIns,
-  type ImportedSite,
+  type ImportedProfile,
 } from "@milagre/shared/browser-sign-ins";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -24,7 +24,7 @@ export function BrowserSignInsSection() {
   const host = session.client ? session.hosts.find((saved) => saved.id === session.client?.url) : undefined;
   const macName = host?.name || session.hostName || "your computer";
   const [list, setList] = useState<BrowserSignIns["sessions"] | null>(null);
-  const [imported, setImported] = useState<ImportedSite[]>([]);
+  const [imported, setImported] = useState<ImportedProfile[]>([]);
   const [error, setError] = useState("");
   useFocusEffect(
     useCallback(() => {
@@ -62,7 +62,7 @@ export function BrowserSignInsSection() {
       {imported.length > 0 && (
         <View style={[styles.card, { paddingVertical: 0, gap: 0 }]}>
           {imported.map((item, index) => (
-            <View key={item.site}>
+            <View key={item.from}>
               {index > 0 && <View style={styles.separator} />}
               <ImportedRow item={item} />
             </View>
@@ -74,13 +74,13 @@ export function BrowserSignInsSection() {
   );
 }
 
-function ImportedRow({ item }: { item: ImportedSite }) {
+function ImportedRow({ item }: { item: ImportedProfile }) {
   const { colors } = useTheme();
   const [now] = useState(() => Date.now());
   return (
     <View style={{ minHeight: 52, justifyContent: "center", paddingVertical: space.sm }}>
       <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body }}>
-        {item.site}
+        {item.from}
       </Text>
       <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
         {importedLine(item, now)}

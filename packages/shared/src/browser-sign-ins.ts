@@ -15,50 +15,68 @@ export function signOutHint(computer: string | null): string {
 export const SIGN_INS_FOOTER = "Sign out clears the cookies and site data of a computer's Chats' Browser panel pages, so they sign in to every site again.";
 
 /** One Browser panel session on a Mac, as browser:sign-ins lists it: this Mac's ("local", name null) or a computer's. */
-export type BrowserSignIns = { sessions: { id: string; name: string | null }[]; imported?: ImportedSite[] };
+export type BrowserSignIns = { sessions: { id: string; name: string | null }[]; imported?: ImportedProfile[] };
 
-/** A site whose sign-in was imported from a browser on the computer, newest first. `from` is "Browser · profile", `at` milliseconds. */
-export type ImportedSite = { site: string; from: string; at: number };
+/** A browser profile whose sign-ins were imported, newest first. `from` is "Browser · profile", `at` milliseconds. */
+export type ImportedProfile = { from: string; at: number; sites: string[] };
+
+/** A browser profile on the computer, with its app's icon as a data URL. `blocked` means macOS keeps Milagre from listing that browser's profiles. */
+export type SignInSource = {
+  id: string;
+  browser: string;
+  profile: string;
+  kind: "safari" | "chromium" | "firefox";
+  lastUsed: boolean;
+  icon: string | null;
+  blocked?: boolean;
+};
 
 export const IMPORTED_TITLE = "Imported sign-ins";
 export const SIGN_IN_IMPORT_ROW = "Import sign-ins";
 export const SIGN_IN_IMPORT_INTRO =
-  "Bring your sign-ins for a few sites from a browser on this computer, so agents can use them in the Browser panel. Only the sites you pick come in, and they stay on this computer.";
+  "Bring the sign-ins of a browser profile on this computer into the Browser panel, so your sites open signed in and agents can use them. They stay on this computer.";
 export const SIGN_IN_IMPORT_BUTTON = "Import from a browser…";
 export const SIGN_IN_IMPORT_ON_PHONE = "Import sign-ins from Milagre on your computer.";
 
-export function importedLine(item: ImportedSite, now: number): string {
-  return `${item.from} · ${ago(item.at, now)}`;
+const sitesCount = (count: number) => `${count} ${count === 1 ? "site" : "sites"}`;
+
+export function importedLine(item: ImportedProfile, now: number): string {
+  return `${sitesCount(item.sites.length)} · ${ago(item.at, now)}`;
 }
 
-export function forgetImportedConfirm(site: string): string {
-  return `Sign out of ${site}? The Browser panel forgets its cookies and site data for it.`;
+export function forgetImportedConfirm(item: ImportedProfile): string {
+  return `Sign out of the ${sitesCount(item.sites.length)} imported from ${item.from}? The Browser panel forgets their cookies and site data.`;
+}
+
+/** The label of a profile in the From picker: Safari has one, others name the profile. */
+export function signInSourceLabel(source: SignInSource): string {
+  if (source.kind === "safari" || source.blocked) return source.browser;
+  return `${source.browser} · ${source.profile}`;
 }
 
 export const SIGN_IN_IMPORT_DIALOG = {
-  title: "Import sign-ins",
-  profile: "Browser profile",
-  search: "Search sites",
+  title: "Import sign-ins from your browser",
+  from: "From",
+  lastUsed: "Last used",
+  loading: "Looking for browsers…",
   noSources: "No other browser was found on this computer.",
-  loading: "Reading sites…",
-  noSites: "No sites with a sign-in were found in this profile.",
-  noMatch: "No site matches.",
-  cookies: (count: number) => `${count} ${count === 1 ? "cookie" : "cookies"}`,
-  picked: (count: number) => `${count} picked`,
-  action: (count: number) => `Import ${count} ${count === 1 ? "site" : "sites"}`,
-  tooMany: (max: number) => `Pick at most ${max} sites at a time.`,
+  stays: "Nothing leaves this computer.",
+  keychain: (browser: string) => `macOS may ask for your Mac login password to unlock ${browser}'s cookies. Enter it and choose Allow.`,
+  safari: "Safari keeps its cookies behind Full Disk Access, which macOS may ask you to turn on for Milagre.",
+  readable: (browser: string) => `Milagre can now read ${browser}. Check the profile above, then click Import.`,
+  openSettings: "Open System Settings",
+  action: "Import",
   importing: "Importing…",
-  fullDiskAccess: "Safari keeps its cookies where only apps with Full Disk Access can read them. Allow Milagre there, then try again.",
-  openPrivacy: "Open Privacy & Security",
-  keychain: (browser: string) => `macOS will ask to let Milagre read ${browser}'s Safe Storage. Click Allow.`,
-  result: "Imported sign-ins",
-  imported: (count: number) => `imported ${count}`,
-  failed: (count: number) => `${count} failed`,
-  done: "Done",
   cancel: "Cancel",
+  result: "Imported sign-ins",
+  resultLine: (sites: number, from: string) =>
+    sites
+      ? `Brought in your sign-ins for ${sitesCount(sites)} from ${from}. Pages open signed in now, for you and agents.`
+      : `${from} had no sign-ins to bring in.`,
+  failedLine: (count: number) => `${count} ${count === 1 ? "cookie" : "cookies"} couldn't be read and stayed out.`,
+  done: "Done",
+  panelButton: "Import sign-ins from your browser",
 } as const;
-
-export const MAX_SIGN_IN_IMPORT_SITES = 50;
 
 export const SAVE_LOGIN = {
   title: (site: string, update: boolean) => (update ? `Update password for ${site}?` : `Save login for ${site}?`),

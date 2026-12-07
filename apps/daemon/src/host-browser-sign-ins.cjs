@@ -15,7 +15,10 @@ function createHostBrowserSignIns({ desktop, computers }) {
     async invoke(method, args) {
       if (method === "browser:sign-ins") {
         const imported = await desktop.invoke("browser-panel:imported-sites", []).catch(() => []);
-        return { sessions: sessions(), imported: Array.isArray(imported) ? imported.map(({ site, from, at }) => ({ site, from, at })) : [] };
+        return {
+          sessions: sessions(),
+          imported: Array.isArray(imported) ? imported.map(({ from, at, sites }) => ({ from, at, sites: Array.isArray(sites) ? sites : [] })) : [],
+        };
       }
       if (method === "browser:sign-ins:clear") {
         const [computerId] = args;
