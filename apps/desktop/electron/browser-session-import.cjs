@@ -474,7 +474,9 @@ function createSessionImport({
     const from = `${source.browser} · ${source.profile}`;
     const incoming = new Set(cookies.filter((cookie) => cookie.value !== null).map((cookie) => siteOf(cookie.host)));
     const taken = (await log()).filter((entry) => entry.from !== from).flatMap((entry) => entry.sites);
-    await removeSites(target, new Set(taken.filter((site) => incoming.has(site))));
+    const replaced = new Set(taken.filter((site) => incoming.has(site)));
+    const earlier = replaced.size ? (await target.cookies.get({})).filter((cookie) => replaced.has(siteOf(cookie.domain ?? ""))) : [];
+    await removeSites(target, replaced);
     const sites = new Set();
     let imported = 0;
     let failed = 0;
@@ -502,6 +504,7 @@ function createSessionImport({
         failed++;
       }
     }
+    for (const cookie of earlier.filter((cookie) => !sites.has(siteOf(cookie.domain ?? "")))) await target.cookies.set(restorable(cookie)).catch(() => {});
     await target.cookies.flushStore().catch(() => {});
     if (sites.size) {
       const entries = await log();
@@ -544,6 +547,26 @@ async function removeSites(target, sites, from) {
   if ((await target.cookies.get({})).some((cookie) => sites.has(siteOf(cookie.domain ?? ""))))
     throw new Error(from ? `Some sign-ins from ${from} couldn't be removed. Try again.` : "Some earlier sign-ins couldn't be replaced. Try again.");
   await target.cookies.flushStore().catch(() => {});
+}
+
+/**
+ * A cookie read from the session, as `cookies.set` takes it back: an import that stores nothing for a site it took
+ * puts the site's earlier sign-in back, so that site stays signed in and on its earlier row.
+ * @param {Electron.Cookie} cookie @returns {Electron.CookiesSetDetails}
+ */
+function restorable(cookie) {
+  const host = String(cookie.domain ?? "").replace(/^\./, "");
+  return {
+    url: `${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`,
+    name: cookie.name,
+    value: cookie.value,
+    ...(cookie.hostOnly === false || String(cookie.domain ?? "").startsWith(".") ? { domain: cookie.domain } : {}),
+    path: cookie.path,
+    secure: cookie.secure,
+    httpOnly: cookie.httpOnly,
+    ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {}),
+    sameSite: cookie.sameSite,
+  };
 }
 
 /** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */

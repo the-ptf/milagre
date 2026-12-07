@@ -280,6 +280,31 @@ test("each site belongs to the import that last wrote it, and a repeat import ke
   );
 });
 
+test("an import that can't store a site it took puts that site's earlier sign-in back on its earlier row", async (t) => {
+  const { home, importer, jar } = fixture(t);
+  chromeProfile(home);
+  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
+  db.exec(
+    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
+  );
+  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', '__Host-work', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
+  db.close();
+  const github = () =>
+    jar
+      .filter((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname) === "github.com")
+      .map((cookie) => [cookie.name, cookie.value])
+      .sort();
+
+  await importer.import({ source: "chrome:Default" });
+  const before = github();
+  const beforeRows = await importer.imported();
+  assert.deepEqual(await importer.import({ source: "firefox:xyz.work" }), { from: "Firefox · work", sites: 0, imported: 0, failed: 1 });
+  assert.deepEqual(github(), before, "Chrome's github.com sign-in is back");
+  assert.deepEqual(await importer.imported(), beforeRows, "and github.com stays on Chrome's row");
+});
+
 test("sites imported one by one before are listed under the profile they came from", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-import-old-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
