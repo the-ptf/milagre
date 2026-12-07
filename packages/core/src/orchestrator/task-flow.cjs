@@ -1,5 +1,6 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
+const { providerName } = require("@milagre/shared/providers");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -38,6 +39,13 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
     messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
   }));
   ports.images.drop(taskId);
+}
+
+/** A reply for a task the router didn't word, which says why when its model couldn't read the message; spoken too on a call. */
+function tellTask({ reply, drafting, route, router }, taskId, kind, plain, after = "") {
+  const text = route.reply ?? (route.failed ? `${plain} ${providerName(router?.provider ?? "")} couldn't read it (${route.failed})${after}.` : plain);
+  drafting?.rest(text);
+  reply({ role: "bot", kind: route.brief ? "brief" : kind, taskId, text, brief: route.brief });
 }
 
 /** The message's working line while the router model decides what it asks for. */
@@ -266,6 +274,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       settle(messageId);
       const brief = route.brief;
+      const told = { reply, drafting, route, router: config.router };
       const base = {
         title: route.title,
         role: route.role,
@@ -275,13 +284,11 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
-        drafting?.rest(route.reply ?? "Which Project is this for?");
-        reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
+        tellTask(told, taskId, "needs-project", "Which Project is this for?");
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
-      drafting?.rest(route.reply ?? `On it: ${route.title}.`);
-      reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
+      tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
       if (route.question) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));

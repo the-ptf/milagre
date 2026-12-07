@@ -52,6 +52,14 @@ export const space = {
 } as const;
 
 export const duration = { fast: 120, base: 180, slow: 280 } as const;
+export const composerLedge = {
+  marginHorizontal: space.xl,
+  borderWidth: 1,
+  borderBottomWidth: 0,
+  borderTopLeftRadius: radius.sheet,
+  borderTopRightRadius: radius.sheet,
+  borderCurve: "continuous",
+} as const;
 export const easing = {
   enter: [0.23, 1, 0.32, 1],
   slide: [0.32, 0.72, 0, 1],

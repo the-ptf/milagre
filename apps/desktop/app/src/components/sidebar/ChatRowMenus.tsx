@@ -343,7 +343,7 @@ export function ChatMenu({
                   title={entry.hint}
                   onPointerEnter={(event) => (entry.sub ? openSub(entry.key, event.currentTarget, false) : setSub(null))}
                   onClick={entry.sub ? (event) => openSub(entry.key, event.currentTarget, true) : entry.onSelect}
-                  className={`relative z-10 flex w-full items-center gap-2 rounded-control px-2 text-left outline-none focus-visible:bg-hover-2 disabled:opacity-40 h-8 ${entry.danger ? "text-red-ink" : "text-ink"} ${entry.sub && sub?.key === entry.key ? "bg-hover-2" : ""}`}
+                  className={`relative z-10 flex w-full items-center gap-2 rounded-control px-2 text-left focus-visible:-outline-offset-2 disabled:opacity-40 h-8 ${entry.danger ? "text-red-ink" : "text-ink"} ${entry.sub && sub?.key === entry.key ? "bg-hover-2" : ""}`}
                 >
                   <span className={`flex size-5 shrink-0 items-center justify-center ${entry.danger ? "text-red-ink" : "text-ink-2"}`}>
                     {entry.leading ?? (entry.icon && <HugeIcon icon={entry.icon} size={16} />)}
@@ -381,7 +381,7 @@ export function ChatMenu({
                 role="menuitem"
                 type="button"
                 onClick={choice.onSelect}
-                className="relative z-10 flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink outline-none focus-visible:bg-hover-2"
+                className="relative z-10 flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink focus-visible:-outline-offset-2"
               >
                 <span className="min-w-0 flex-1 truncate text-13">{choice.label}</span>
                 {choice.detail && <span className="shrink-0 text-12 tabular-nums text-ink-3">{choice.detail}</span>}
