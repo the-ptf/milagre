@@ -3,7 +3,7 @@ const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
-const { setTaskChecks, withDoneWhen } = require("./checks.cjs");
+const { changeTaskChecks } = require("./checks.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -112,7 +112,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
-    store.updateTask(taskId, (current) => ({ state: "routing", startAt: null, prompt: withDoneWhen(current.prompt, current.checks ?? []) }));
+    store.updateTask(taskId, () => ({ state: "routing", startAt: null }));
     try {
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
@@ -324,8 +324,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     },
     startNow: (taskId) => go(taskId),
     /** The owner's edit to a waiting task's checks; like a reply, it gives them the full wait again before it starts. */
-    setChecks(taskId, checks) {
-      const task = setTaskChecks(store, taskId, checks);
+    changeChecks(taskId, change) {
+      const task = changeTaskChecks(store, taskId, change);
       if (task.state === "waiting" && task.startAt != null) {
         const startAt = Math.max(task.startAt, now() + settings().startDelaySeconds * 1000);
         store.updateTask(taskId, () => ({ startAt }));

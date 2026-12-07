@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "./icon-data";
-import { BRIEF_CHECKS_MAX, checksSummary, type OrchestratorCheck } from "@milagre/shared/orchestrator";
+import { BRIEF_CHECKS_MAX, checkProblem, checksSummary, type OrchestratorCheck, type OrchestratorChecksChange } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { fonts, useTheme } from "./theme";
-import { Field, IconButton, Segmented, pressStyle } from "./ui";
+import { Field, IconButton, InlineError, Segmented, pressStyle } from "./ui";
 
 const KINDS = [
   { value: "look", title: "Look" },
@@ -49,14 +49,18 @@ function CheckRow({ check, onRemove, first }: { check: OrchestratorCheck; onRemo
   );
 }
 
-function AddCheck({ onAdd, first }: { onAdd: (check: OrchestratorCheck) => void; first: boolean }) {
+function AddCheck({ checks, onAdd, first }: { checks: OrchestratorCheck[]; onAdd: (check: OrchestratorCheck) => void; first: boolean }) {
   const { colors } = useTheme();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<OrchestratorCheck["kind"]>("look");
+  const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
-    const words = text.trim();
-    if (!words) return;
-    onAdd({ kind, text: words, expect: "" });
+    if (!text.trim()) return;
+    const check: OrchestratorCheck = { kind, text, expect: "" };
+    const why = checkProblem(check, checks);
+    setProblem(why);
+    if (why) return;
+    onAdd(check);
     setText("");
   };
   return (
@@ -75,12 +79,21 @@ function AddCheck({ onAdd, first }: { onAdd: (check: OrchestratorCheck) => void;
         leading={<Icon icon={PlusSignIcon} tone="ink3" size={18} />}
       />
       <Segmented label="Kind of check" value={kind} options={KINDS} onChange={(value) => setKind(value === "rule" ? "rule" : "look")} />
+      <InlineError message={problem} />
     </View>
   );
 }
 
 /** The brief's done conditions, folded to one row; open, the owner can remove and add checks until the task starts. */
-export function DoneWhen({ checks, editable, onChange }: { checks: OrchestratorCheck[]; editable: boolean; onChange: (checks: OrchestratorCheck[]) => void }) {
+export function DoneWhen({
+  checks,
+  editable,
+  onChange,
+}: {
+  checks: OrchestratorCheck[];
+  editable: boolean;
+  onChange: (change: OrchestratorChecksChange) => void;
+}) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   if (!checks.length && !editable) return null;
@@ -134,14 +147,11 @@ export function DoneWhen({ checks, editable, onChange }: { checks: OrchestratorC
             }}
           >
             {checks.map((check, index) => (
-              <CheckRow
-                key={check.text}
-                check={check}
-                first={index === 0}
-                onRemove={editable ? () => onChange(checks.filter((_, at) => at !== index)) : null}
-              />
+              <CheckRow key={check.text} check={check} first={index === 0} onRemove={editable ? () => onChange({ remove: check.text }) : null} />
             ))}
-            {editable && checks.length < BRIEF_CHECKS_MAX ? <AddCheck first={!checks.length} onAdd={(check) => onChange([...checks, check])} /> : null}
+            {editable && checks.length < BRIEF_CHECKS_MAX ? (
+              <AddCheck checks={checks} first={!checks.length} onAdd={(check) => onChange({ add: check })} />
+            ) : null}
           </View>
           {editable ? (
             <Text style={{ marginTop: space.sm, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>

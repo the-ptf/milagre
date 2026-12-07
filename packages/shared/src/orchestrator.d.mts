@@ -141,6 +141,10 @@ export interface OrchestratorCheck {
 
 export declare const BRIEF_CHECKS_MAX: number;
 export function normalizeBriefChecks(raw: unknown): OrchestratorCheck[];
+export declare const RULE_MAX: number;
+export function checkProblem(check: OrchestratorCheck, checks: OrchestratorCheck[]): string | null;
+/** One edit to a task's checks, applied on the host to its latest list. */
+export type OrchestratorChecksChange = { add: OrchestratorCheck } | { remove: string };
 export function checksSummary(checks: OrchestratorCheck[]): { title: string; detail: string };
 export function checksEditable(task: { state: OrchestratorTaskState } | null | undefined): boolean;
 

@@ -127,7 +127,7 @@ export function BriefCard({
           </Text>
         </View>
       ) : null}
-      <DoneWhen checks={brief.checks} editable={checksEditable(task)} onChange={(checks) => task && act("orchestrator:task:checks", [task.id, checks])} />
+      <DoneWhen checks={brief.checks} editable={checksEditable(task)} onChange={(change) => task && act("orchestrator:task:checks", [task.id, change])} />
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: full }}

@@ -512,7 +512,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   answerOrchestratorTask: (taskId: string, answer: string) => Promise<OrchestratorTask | null>;
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
-  setOrchestratorTaskChecks: (taskId: string, checks: OrchestratorTask["checks"]) => Promise<OrchestratorTask | null>;
+  changeOrchestratorTaskChecks: (taskId: string, change: { add: OrchestratorTask["checks"][number] } | { remove: string }) => Promise<OrchestratorTask | null>;
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons";
-import { BRIEF_CHECKS_MAX, checksSummary, type OrchestratorCheck } from "@milagre/shared/orchestrator";
-import { setTaskChecks } from "../../lib/orchestrator-store";
+import { BRIEF_CHECKS_MAX, checkProblem, checksSummary, type OrchestratorCheck, type OrchestratorChecksChange } from "@milagre/shared/orchestrator";
+import { changeTaskChecks } from "../../lib/orchestrator-store";
 import { Button } from "../primitives/Button";
 import { Input } from "../primitives/Field";
 import { Icon } from "../primitives/Icon";
@@ -40,14 +40,12 @@ function CheckRow({ check, onRemove }: { check: OrchestratorCheck; onRemove: (()
   );
 }
 
-function AddCheck({ onAdd }: { onAdd: (check: OrchestratorCheck) => void }) {
+function AddCheck({ onAdd }: { onAdd: (check: OrchestratorCheck) => Promise<boolean> }) {
   const [text, setText] = useState("");
   const [kind, setKind] = useState<OrchestratorCheck["kind"]>("look");
-  const add = () => {
-    const words = text.trim();
-    if (!words) return;
-    onAdd({ kind, text: words, expect: "" });
-    setText("");
+  const add = async () => {
+    if (!text.trim()) return;
+    if (await onAdd({ kind, text, expect: "" })) setText("");
   };
   return (
     <li className="flex items-center gap-2 px-3 py-2">
@@ -62,7 +60,7 @@ function AddCheck({ onAdd }: { onAdd: (check: OrchestratorCheck) => void }) {
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            add();
+            void add();
           }
         }}
       />
@@ -77,10 +75,15 @@ export function DoneWhen({ checks, taskId, editable }: { checks: OrchestratorChe
   const [error, setError] = useState<string | null>(null);
   if (!checks.length && !editable) return null;
   const summary = checksSummary(checks);
-  const save = (next: OrchestratorCheck[]) => {
-    if (!taskId) return;
-    setError(null);
-    void setTaskChecks(taskId, next).catch((cause: Error) => setError(cause.message));
+  const save = async (change: OrchestratorChecksChange) => {
+    if (!taskId) return false;
+    const problem = "add" in change ? checkProblem(change.add, checks) : null;
+    setError(problem);
+    if (problem) return false;
+    return changeTaskChecks(taskId, change).then(
+      () => true,
+      (cause: Error) => (setError(cause.message), false),
+    );
   };
   return (
     <div data-done-when className="mt-3">
@@ -100,10 +103,10 @@ export function DoneWhen({ checks, taskId, editable }: { checks: OrchestratorChe
       {open && (
         <>
           <ul className="mt-2 divide-y divide-line overflow-hidden rounded-card border border-line bg-inset">
-            {checks.map((check, index) => (
-              <CheckRow key={check.text} check={check} onRemove={editable ? () => save(checks.filter((_, at) => at !== index)) : null} />
+            {checks.map((check) => (
+              <CheckRow key={check.text} check={check} onRemove={editable ? () => void save({ remove: check.text }) : null} />
             ))}
-            {editable && checks.length < BRIEF_CHECKS_MAX && <AddCheck onAdd={(check) => save([...checks, check])} />}
+            {editable && checks.length < BRIEF_CHECKS_MAX && <AddCheck onAdd={(check) => save({ add: check })} />}
           </ul>
           {editable && <p className="mt-2 text-12 text-ink-3">The agent must show each check passing. You can change them until it starts.</p>}
           <InlineError size={12}>{error}</InlineError>

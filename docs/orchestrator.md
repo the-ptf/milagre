@@ -21,10 +21,13 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
 checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
 that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
-one "Done when N checks pass" row; open, the owner removes or adds checks with `orchestrator:task:checks` until the task
-starts, each edit restarting the wait. No MCP tool writes them: agents don't set the bar they are held to. When the
-task starts, `checks.cjs` appends them to the prompt as its last "Done when" section, asking the agent to report each
-rule's exit code and show evidence for each look. When one missing answer would change the work it asks a single question instead of
+one "Done when N checks pass" row; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
+(`{ add }` or `{ remove }`, applied on the host to the latest list so two quick edits never undo each other) until the
+task starts, each edit restarting the wait. A rule keeps its command exactly: one over 1,000 characters is refused, never
+cut. No MCP tool writes checks: agents don't set the bar they are held to. They stay apart from `task.prompt`; every
+start (after the wait, after the owner picks a Project, on another computer, which gets them with `orchestrator:start-here`)
+renders them with `checks.cjs` as the prompt's last "Done when" section, asking the agent to report each rule's exit code
+and show evidence for each look. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now

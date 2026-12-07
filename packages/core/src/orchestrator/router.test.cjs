@@ -139,7 +139,7 @@ test("what was asked and answered before reaches the router as earlier answers, 
   assert.match(prompt, /developer: line 0\n/);
 });
 
-test("a router without the schema that names a rule's command `command` still gives the brief its checks", async () => {
+test("a router without the schema that gives a check as `command` still gives the brief a rule", async () => {
   const answer = {
     intent: "task",
     reply: "On it.",
@@ -151,7 +151,7 @@ test("a router without the schema that names a rule's command `command` still gi
     summary: "Say how to run the notes script.",
     assumptions: [],
     checks: [
-      { kind: "rule", expect: "exits 0", command: "test -f README.md" },
+      { expect: "exits 0", command: "test -f README.md" },
       { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
     ],
     prompt: "Add a line to README.md.",

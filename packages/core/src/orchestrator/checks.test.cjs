@@ -37,25 +37,44 @@ test("the router's checks reach the brief, and the agent gets them as the prompt
   assert.match(sent, /- Rule: `npm test -- --only done-rows` \(exits 0\)\n- Look: A Done row from Santo reads Santo \(a screenshot\)$/);
 });
 
-test("the owner edits a waiting task's checks on the task and its card, gets the full wait again, and can't once it started", async (t) => {
+test("the owner adds and removes checks one at a time on the latest list, gets the full wait again, and can't once it started", async (t) => {
   let clock = 1000;
   const { orchestrator, store, calls } = setup(t, { reply: ROUTED, now: () => clock });
   const task = await orchestrator.send("done rows should say which computer");
   await until(() => store.task(task.id)?.state === "waiting");
   clock = 8000;
-  const kept = [CHECKS[1], { kind: "look", text: "Rows from this computer look as before", expect: "" }];
-  await orchestrator.setChecks(task.id, [...kept, kept[0]]);
-  assert.deepEqual(store.task(task.id).checks, kept);
-  assert.deepEqual(briefChecks(store), kept);
+  const added = { kind: "look", text: "Rows from this computer look as before", expect: "" };
+  await orchestrator.changeChecks(task.id, { remove: CHECKS[0].text });
+  await orchestrator.changeChecks(task.id, { add: added });
+  assert.deepEqual(store.task(task.id).checks, [CHECKS[1], added], "two edits sent from the same card both land");
+  assert.deepEqual(briefChecks(store), [CHECKS[1], added]);
   assert.equal(store.task(task.id).startAt, 8000 + 10_000);
-  await orchestrator.setChecks(task.id, []);
+  assert.throws(() => orchestrator.changeChecks(task.id, { add: added }), /already there/);
+  const long = `node -e '${"x".repeat(1000)}'`;
+  assert.throws(() => orchestrator.changeChecks(task.id, { add: { kind: "rule", text: long, expect: "" } }), /at most 1000 characters/);
+  await orchestrator.changeChecks(task.id, { remove: CHECKS[1].text });
+  await orchestrator.changeChecks(task.id, { remove: added.text });
   await orchestrator.startNow(task.id);
   assert.equal(calls.sent[0].body, ROUTED.prompt, "no checks, no section");
-  assert.throws(() => orchestrator.setChecks(task.id, CHECKS), /before the task starts/);
+  assert.throws(() => orchestrator.changeChecks(task.id, { add: CHECKS[0] }), /before the task starts/);
 });
 
-test("a restarted start replaces the section instead of repeating it", () => {
-  const once = withDoneWhen("Fix it.", CHECKS);
-  assert.equal(withDoneWhen(once, CHECKS), once);
-  assert.equal(withDoneWhen(once, []), "Fix it.");
+test("a task that waited for its Project starts with its checks, and the stored prompt never holds them", async (t) => {
+  const { orchestrator, store, calls } = setup(t, { reply: { ...ROUTED, project: null, confidence: 0.2 } });
+  const task = await orchestrator.send("done rows should say which computer");
+  await until(() => store.task(task.id)?.state === "needs-project");
+  await orchestrator.changeChecks(task.id, { remove: CHECKS[1].text });
+  await orchestrator.pickProject(task.id, "/p/rdfood");
+  await until(() => calls.sent.length === 1);
+  assert.match(calls.sent[0].body, /Done when every check below holds\.[^]*- Rule: `npm test -- --only done-rows` \(exits 0\)$/);
+  assert.doesNotMatch(calls.sent[0].body, /Look:/);
+  assert.equal(store.task(task.id).prompt, ROUTED.prompt);
+});
+
+test("the section leaves the prompt as written and keeps a rule's command exact", () => {
+  const pasted = "Fix it.\n\nDone when every check below holds. This line is part of a pasted spec.";
+  assert.equal(withDoneWhen(pasted, []), pasted);
+  const multi = { kind: "rule", text: "node -e '\n  process.exit(0)\n'", expect: "" };
+  assert.ok(withDoneWhen(pasted, [multi]).startsWith(pasted));
+  assert.match(withDoneWhen("Fix it.", [multi]), /- Rule:\n```\nnode -e '\n  process\.exit\(0\)\n'\n```$/);
 });

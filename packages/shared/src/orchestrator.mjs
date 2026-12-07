@@ -329,12 +329,32 @@ function normalizeTaskQuestion(raw) {
 
 export const BRIEF_CHECKS_MAX = 6;
 
-/** One thing that must hold for a task to be done: a "rule" is a command run in the Worktree, a "look" a claim the agent shows evidence for. */
+export const RULE_MAX = 1000;
+const LOOK_MAX = 300;
+
+/**
+ * One thing that must hold for a task to be done: a "rule" is a command run in the Worktree, a "look" a claim the agent
+ * shows evidence for. A rule keeps its command exactly; one too long to keep whole is dropped, never shortened.
+ */
 function normalizeCheck(raw) {
   if (!isObject(raw)) return null;
-  const textValue = oneLine(raw.text, 300) ?? oneLine(raw.command, 300) ?? oneLine(raw.claim, 300);
-  if (!textValue) return null;
-  return { kind: oneOf(raw.kind, ["rule", "look"], "look"), text: textValue, expect: oneLine(raw.expect, 200) ?? "" };
+  const source = ["text", "command", "claim"].find((key) => typeof raw[key] === "string" && raw[key].trim());
+  if (!source) return null;
+  const kind = oneOf(raw.kind, ["rule", "look"], source === "command" ? "rule" : "look");
+  const value = raw[source].trim();
+  const expect = oneLine(raw.expect, 200) ?? "";
+  if (kind === "rule") return value.length > RULE_MAX ? null : { kind, text: value, expect };
+  return { kind, text: oneLine(value, LOOK_MAX), expect };
+}
+
+/** Why the owner can't add this check, or null when it can be added. */
+export function checkProblem(check, checks) {
+  const value = typeof check?.text === "string" ? check.text.trim() : "";
+  if (!value) return "Type a check.";
+  if (check.kind === "rule" && value.length > RULE_MAX) return `A rule can be at most ${RULE_MAX} characters.`;
+  if (checks.length >= BRIEF_CHECKS_MAX) return `A task can have at most ${BRIEF_CHECKS_MAX} checks.`;
+  if (checks.some((existing) => existing.text === normalizeCheck(check)?.text)) return "That check is already there.";
+  return null;
 }
 
 /** A task's done conditions: valid checks, each once, at most BRIEF_CHECKS_MAX. */
