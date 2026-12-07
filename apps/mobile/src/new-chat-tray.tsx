@@ -28,17 +28,7 @@ export function LinkIssueButtons({
   );
 }
 
-export function IssueButton({
-  source,
-  labelled,
-  disabled,
-  onPress,
-}: {
-  source: "linear" | "github";
-  labelled: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
+function IssueButton({ source, labelled, disabled, onPress }: { source: "linear" | "github"; labelled: boolean; disabled: boolean; onPress: () => void }) {
   const styles = useStyles();
   const name = source === "github" ? "GitHub" : "Linear";
   return (

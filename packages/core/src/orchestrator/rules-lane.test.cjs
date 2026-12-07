@@ -42,7 +42,7 @@ function setup(dir, { checks, projectCommands = [] }) {
     git: createGit().read,
     taskCommands: async (chatId, commands) => lane.commands(chatId, commands),
   });
-  const turn = async (chatId) => lane.finished(chatId, await (await validations.start(chatId, { trigger: "task" })).done);
+  const turn = async (chatId) => lane.finished(chatId, await (await validations.start(chatId, { trigger: "task" }))[0].done);
   return { lane, turn, sent, blocked, task: () => task };
 }
 
@@ -143,8 +143,8 @@ test("a task with rules waits for another Chat's run in its Worktree instead of 
       return { status: "done", exitCode: 0 };
     },
   });
-  const other = await validations.start(`${dir}#1`, { trigger: "user" });
-  const mine = validations.start(`${dir}#2`, { trigger: "task" });
+  const [other] = await validations.start(`${dir}#1`, { trigger: "user" });
+  const mine = validations.start(`${dir}#2`, { trigger: "task" }).then(([run]) => run);
   setTimeout(() => blocker.resolve(), 50);
   const own = await mine;
   assert.notEqual(own.runId, other.runId);
@@ -182,8 +182,7 @@ test("a rule that is one of the Project's commands runs once, in that command's 
       return { status: "done", exitCode: 0 };
     },
   });
-  await (
-    await validations.start(`${dir}#1`, { trigger: "task" })
-  ).done;
+  const [run] = await validations.start(`${dir}#1`, { trigger: "task" });
+  await run.done;
   assert.deepEqual(ran, [["npm test", path.join("apps", "web")]]);
 });
