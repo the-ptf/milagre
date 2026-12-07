@@ -83,7 +83,9 @@ Without a router model, or when it fails or times out, the message still becomes
 the owner's words as the prompt, no brief and no wait. When the model failed, the reply says why ("Codex couldn't read it
 (it isn't signed in)…"), so a broken router doesn't pass for a quiet one. The router runs on the computer's selected
 account for its provider, or a signed-in one when that is signed out (`routerAccount`): a signed-out Codex retries its 401s
-for about 15 s before failing, which held every message on the working line that long. Agents read the conversation with `orchestrator_conversation` and answer the
+for about 15 s before failing, which held every message on the working line that long. While it falls back, the accounts
+are rechecked at most once a minute, so signing in from the CLI reaches the next message. Like task accounts, the
+fallback is any signed-in account of the provider. Agents read the conversation with `orchestrator_conversation` and answer the
 Angelo's question with `orchestrator_answer`.
 
 The working line under the thread (`workingLine` in `orchestrator-thread.mjs`, the same on desktop and phone) says what

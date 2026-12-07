@@ -57,15 +57,25 @@ function routerAccount(snapshot, provider) {
   const group = snapshot?.providers?.find((entry) => entry.provider === provider);
   if (!group) return "default";
   const chosen = group.accounts.find((account) => account.id === group.selectedId);
-  if (chosen && chosen.state !== "signed-out" && chosen.state !== "error") return group.selectedId;
+  if (chosen?.state !== "signed-out") return group.selectedId;
   return group.accounts.find((account) => account.state === "ready")?.id ?? null;
 }
 
-function routerModels({ accounts, routing, clientVersion }) {
+const ACCOUNT_RECHECK_MS = 60_000;
+
+function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
+  let checked = -Infinity;
+  /** Checks the accounts in the background, at most once a minute, so a sign-in in the CLI reaches the next message. */
+  const recheck = (refresh) => {
+    if (now() - checked < ACCOUNT_RECHECK_MS) return;
+    checked = now();
+    void accounts.list(refresh).catch(() => {});
+  };
   const getCommand = (provider) => async () => {
     const snapshot = accounts.snapshot();
-    if (!snapshot.providers.some((entry) => entry.accounts.some((account) => account.state !== "unknown"))) void accounts.list().catch(() => {});
     const accountId = routerAccount(snapshot, provider);
+    if (accountId !== snapshot.providers.find((entry) => entry.provider === provider)?.selectedId) recheck(true);
+    else if (!snapshot.providers.some((entry) => entry.accounts.some((account) => account.state !== "unknown"))) recheck(false);
     if (accountId === null) throw new Error("no account is signed in");
     const status = await routing.forAccount(provider, accountId);
     if (status?.problem) throw new Error(status.problem);
@@ -339,4 +349,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, routerAccount, signedInAccountUsage, withTaskChat };
+module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };

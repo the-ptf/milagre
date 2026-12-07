@@ -49,6 +49,26 @@ test("the router runs on the selected account unless it is signed out, then on a
   assert.equal(routerAccount(codex("default", signedOut, work), "codex"), "work");
   assert.equal(routerAccount(codex("default", { id: "default", state: "ready" }, work), "codex"), "default");
   assert.equal(routerAccount(codex("default", { id: "default", state: "unknown" }, work), "codex"), "default");
+  assert.equal(routerAccount(codex("default", { id: "default", state: "error" }), "codex"), "default");
   assert.equal(routerAccount(codex("default", signedOut), "codex"), null);
   assert.equal(routerAccount(codex("default", signedOut, work), "claude"), "default");
+});
+
+test("a router whose selected account is signed out rechecks the accounts at most once a minute, so a CLI sign-in reaches it", async () => {
+  const { routerModels } = require("./orchestrator-wiring.cjs");
+  let clock = 0;
+  const lists = [];
+  const accounts = {
+    snapshot: () => ({ providers: [{ provider: "claude", selectedId: "default", accounts: [{ id: "default", state: "signed-out" }] }] }),
+    list: async (refresh) => lists.push(refresh),
+  };
+  const used = [];
+  const routing = { forAccount: async (provider, accountId) => (used.push(accountId), { command: "/cli/claude" }) };
+  const call = routerModels({ accounts, routing, clientVersion: "test", now: () => clock })({ provider: "claude", model: "haiku" });
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  clock = 60_000;
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  assert.deepEqual(lists, [true, true]);
+  assert.deepEqual(used, []);
 });
