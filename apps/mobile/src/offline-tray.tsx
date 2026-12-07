@@ -52,7 +52,7 @@ export function ComposerTray({
           borderTopRightRadius: radius.sheet,
           borderCurve: "continuous" as const,
           paddingHorizontal: space.xs,
-          paddingTop: space.xxs,
+          paddingTop: start ? space.xs : space.xxs,
           paddingBottom: overlap + space.xs,
         }
       : undefined;
