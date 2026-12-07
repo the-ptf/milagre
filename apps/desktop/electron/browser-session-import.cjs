@@ -400,13 +400,17 @@ function createSessionImport({
     );
     /** @type {Map<string, ImportedProfile>} */
     const byProfile = new Map();
+    const owned = new Set();
     for (const entry of Array.isArray(entries) ? entries : []) {
-      const sites = Array.isArray(entry?.sites) ? entry.sites : typeof entry?.site === "string" ? [entry.site] : [];
-      const known = byProfile.get(entry?.from);
-      if (known) known.sites.push(...sites.filter((site) => !known.sites.includes(site)));
-      else if (typeof entry?.from === "string") byProfile.set(entry.from, { from: entry.from, at: Number(entry.at) || 0, sites: [...sites] });
+      if (typeof entry?.from !== "string") continue;
+      const listed = Array.isArray(entry.sites) ? entry.sites : typeof entry.site === "string" ? [entry.site] : [];
+      const sites = listed.filter((site) => typeof site === "string" && !owned.has(site));
+      sites.forEach((site) => owned.add(site));
+      const known = byProfile.get(entry.from);
+      if (known) known.sites.push(...sites);
+      else byProfile.set(entry.from, { from: entry.from, at: Number(entry.at) || 0, sites });
     }
-    return [...byProfile.values()];
+    return [...byProfile.values()].filter((entry) => entry.sites.length);
   }
 
   return {
@@ -440,7 +444,11 @@ function createSessionImport({
     import(request) {
       return exclusive(() => importProfile(request));
     },
-    /** The profiles brought in so far, newest first: from where, when and which sites, never a value. */
+    /**
+     * The profiles brought in so far, newest first: from where, when and which sites, never a value. A site belongs to
+     * the import that last wrote it, and keeps belonging to its profile's row after a later import of that profile
+     * misses it, so Sign out still reaches every cookie the row brought in and none another row owns.
+     */
     imported: log,
     /** Signs the Browser panel out of the sites one import brought in and forgets it. @param {string} from */
     forget(from) {
@@ -493,8 +501,13 @@ function createSessionImport({
     await target.cookies.flushStore().catch(() => {});
     const from = `${source.browser} · ${source.profile}`;
     if (sites.size) {
-      const others = (await log()).filter((entry) => entry.from !== from);
-      await writeLog([{ from, at: now(), sites: [...sites].sort() }, ...others]);
+      const entries = await log();
+      const earlier = entries.find((entry) => entry.from === from)?.sites ?? [];
+      const others = entries
+        .filter((entry) => entry.from !== from)
+        .map((entry) => ({ ...entry, sites: entry.sites.filter((site) => !sites.has(site)) }))
+        .filter((entry) => entry.sites.length);
+      await writeLog([{ from, at: now(), sites: [...new Set([...earlier, ...sites])].sort() }, ...others]);
     }
     return { from, sites: sites.size, imported, failed };
   }

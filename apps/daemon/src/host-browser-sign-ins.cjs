@@ -1,5 +1,15 @@
 const { LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
 
+/**
+ * One imported profile for the phone. `site` is the title a phone from before profile imports shows, since it reads
+ * one row per site; a current phone reads `sites`.
+ * @param {{ from: string; at: number; sites?: unknown }} item
+ */
+function importedRow({ from, at, sites }) {
+  const names = Array.isArray(sites) ? sites.filter((site) => typeof site === "string") : [];
+  return { from, at, sites: names, site: `${names.length} ${names.length === 1 ? "site" : "sites"}` };
+}
+
 const BROWSER_SIGN_IN_METHODS = Object.freeze(["browser:sign-ins", "browser:sign-ins:clear"]);
 
 /**
@@ -17,7 +27,7 @@ function createHostBrowserSignIns({ desktop, computers }) {
         const imported = await desktop.invoke("browser-panel:imported-sites", []).catch(() => []);
         return {
           sessions: sessions(),
-          imported: Array.isArray(imported) ? imported.map(({ from, at, sites }) => ({ from, at, sites: Array.isArray(sites) ? sites : [] })) : [],
+          imported: Array.isArray(imported) ? imported.map(importedRow) : [],
         };
       }
       if (method === "browser:sign-ins:clear") {

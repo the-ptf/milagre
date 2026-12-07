@@ -32,7 +32,7 @@ test("the profiles imported from another browser come along, by source and sites
     queueMicrotask(() => port.respond("desktop", { id: request.id, result: [{ from: "Safari · Safari", at: 1, sites: ["github.com"], value: "never-this" }] })),
   );
   const signIns = createHostBrowserSignIns({ desktop: port, computers: () => [] });
-  assert.deepEqual((await signIns.invoke("browser:sign-ins", [])).imported, [{ from: "Safari · Safari", at: 1, sites: ["github.com"] }]);
+  assert.deepEqual((await signIns.invoke("browser:sign-ins", [])).imported, [{ from: "Safari · Safari", at: 1, sites: ["github.com"], site: "1 site" }]);
 });
 
 test("a sign-out reaches the desktop app's clear for that session only", async (t) => {

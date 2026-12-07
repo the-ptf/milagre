@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BrowserIcon } from "@hugeicons/core-free-icons";
 import { SIGN_IN_IMPORT_DIALOG as COPY, signInSourceLabel, type SignInSource } from "@milagre/shared/browser-sign-ins";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -33,6 +33,10 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const source = sources?.find((entry) => entry.id === sourceId);
   const pane = settingsPane(error);
+  const picked = useRef(sourceId);
+  useEffect(() => {
+    picked.current = sourceId;
+  }, [sourceId]);
 
   const load = useCallback(
     () =>
@@ -57,11 +61,11 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
 
   useEffect(() => {
     if (pane !== "files-and-folders" || !source?.blocked) return;
-    const browser = source.browser;
+    const { id: blocked, browser } = source;
     const check = () =>
       void load()?.then((list) => {
         const opened = list.find((entry) => entry.browser === browser && !entry.blocked);
-        if (!opened) return;
+        if (!opened || picked.current !== blocked) return;
         setSourceId(opened.id);
         setError("");
         setReadable(COPY.readable(browser));
@@ -105,8 +109,7 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
       </Dialog>
     );
 
-  const note =
-    source?.kind === "chromium" ? `${COPY.stays} ${COPY.keychain(source.browser)}` : source?.kind === "safari" ? `${COPY.stays} ${COPY.safari}` : COPY.stays;
+  const unlock = source?.kind === "chromium" ? ` ${COPY.keychain(source.browser)}` : source?.kind === "safari" ? ` ${COPY.safari}` : "";
   return (
     <Dialog
       as="form"
@@ -169,9 +172,13 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
           {!sources ? (
             <p className="text-12 text-ink-3">{COPY.loading}</p>
           ) : (
-            <p data-import-sign-ins-note className="text-12 text-ink-3">
-              {note}
-            </p>
+            <div data-import-sign-ins-note className="grid gap-1 text-12 text-ink-3">
+              <p className="text-ink-2">{COPY.whole}</p>
+              <p>
+                {COPY.stays}
+                {unlock}
+              </p>
+            </div>
           )}
           {readable && <p className="text-12 text-green-ink">{readable}</p>}
           {error && (

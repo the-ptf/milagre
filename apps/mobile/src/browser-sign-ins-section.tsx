@@ -10,6 +10,7 @@ import {
   SIGNED_OUT,
   SIGNING_OUT,
   importedLine,
+  importedProfiles,
   type BrowserSignIns,
   type ImportedProfile,
 } from "@milagre/shared/browser-sign-ins";
@@ -35,7 +36,7 @@ export function BrowserSignInsSection() {
         (value) => {
           if (!live) return;
           setList(value.sessions);
-          setImported(value.imported ?? []);
+          setImported(importedProfiles(value.imported));
         },
         () => live && setList(null),
       );

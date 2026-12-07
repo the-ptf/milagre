@@ -40,6 +40,23 @@ export const SIGN_IN_IMPORT_ON_PHONE = "Import sign-ins from Milagre on your com
 
 const sitesCount = (count: number) => `${count} ${count === 1 ? "site" : "sites"}`;
 
+/**
+ * The imported profiles a host answers with, for a phone that may be paired with an older host: that one lists one
+ * `{ site, from, at }` row per site, which this groups under the profile it came from.
+ */
+export function importedProfiles(raw: unknown): ImportedProfile[] {
+  const byProfile = new Map<string, ImportedProfile>();
+  for (const entry of Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []) {
+    if (typeof entry?.from !== "string") continue;
+    const listed = Array.isArray(entry.sites) ? entry.sites : typeof entry.site === "string" ? [entry.site] : [];
+    const sites = listed.filter((site): site is string => typeof site === "string");
+    const known = byProfile.get(entry.from);
+    if (known) known.sites.push(...sites.filter((site) => !known.sites.includes(site)));
+    else byProfile.set(entry.from, { from: entry.from, at: Number(entry.at) || 0, sites });
+  }
+  return [...byProfile.values()];
+}
+
 export function importedLine(item: ImportedProfile, now: number): string {
   return `${sitesCount(item.sites.length)} · ${ago(item.at, now)}`;
 }
@@ -60,6 +77,7 @@ export const SIGN_IN_IMPORT_DIALOG = {
   lastUsed: "Last used",
   loading: "Looking for browsers…",
   noSources: "No other browser was found on this computer.",
+  whole: "Every site this profile is signed in to comes in, and agents in this computer's Chats can use those sessions.",
   stays: "Nothing leaves this computer.",
   keychain: (browser: string) => `macOS may ask for your Mac login password to unlock ${browser}'s cookies. Enter it and choose Allow.`,
   safari: "Safari keeps its cookies behind Full Disk Access, which macOS may ask you to turn on for Milagre.",

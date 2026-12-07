@@ -234,6 +234,47 @@ test("Firefox needs no Keychain, and an import can be signed out again", async (
   assert.deepEqual(await importer.imported(), [], "signing the whole panel out forgets what was imported");
 });
 
+test("each site belongs to the import that last wrote it, and a repeat import keeps the sites it missed", async (t) => {
+  const { home, importer, jar } = fixture(t);
+  const chrome = chromeProfile(home);
+  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
+  db.exec(
+    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
+  );
+  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', 'work_session', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
+  db.close();
+  const rows = async () => (await importer.imported()).map(({ from, sites }) => [from, sites]);
+
+  await importer.import({ source: "chrome:Default" });
+  await importer.import({ source: "firefox:xyz.work" });
+  assert.deepEqual(await rows(), [
+    ["Firefox · work", ["github.com"]],
+    ["Google Chrome · Work", ["bank.example"]],
+  ]);
+  await importer.forget("Google Chrome · Work");
+  assert.deepEqual(
+    [...new Set(jar.map((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname)))],
+    ["github.com"],
+    "signing Chrome out leaves github.com, which Firefox brought in last, and removes bank.example",
+  );
+  assert.ok(jar.some((cookie) => cookie.name === "work_session"));
+
+  await importer.import({ source: "chrome:Default" });
+  const live = new DatabaseSync(chrome);
+  live.exec("DELETE FROM cookies WHERE host_key = '.bank.example'");
+  live.close();
+  await importer.import({ source: "chrome:Default" });
+  assert.deepEqual((await rows())[0], ["Google Chrome · Work", ["bank.example", "github.com"]], "a site the newer import missed stays on its row");
+  await importer.forget("Google Chrome · Work");
+  assert.equal(
+    jar.some((cookie) => cookie.name === "auth"),
+    false,
+    "Sign out still reaches the cookie the earlier import brought in",
+  );
+});
+
 test("sites imported one by one before are listed under the profile they came from", async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-import-old-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
