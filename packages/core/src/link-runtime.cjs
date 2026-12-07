@@ -1,3 +1,4 @@
+const { randomUUID } = require("node:crypto");
 const { directChatRequest } = require("./direct-run.cjs");
 const { scopeKey, validLinkId } = require("@milagre/shared/chat-scopes");
 const { chatKey } = require("@milagre/shared/agent-runs");
@@ -32,6 +33,33 @@ async function linkSendMessage(request, session, readPullRequestState, issues, m
   if (linearIssue !== undefined && issues) return issues.message(rest, linearIssue);
   if (githubIssue !== undefined && issues?.github && members.length) return { message: await issues.github(rest, githubIssue, members[0].path), issue: null };
   return { message: { ...rest, context: undefined }, issue: null };
+}
+
+function afterQueued(queues, id, task) {
+  const run = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(task);
+  queues.set(id, run);
+  run.finally(() => queues.get(id) === run && queues.delete(id)).catch(() => {});
+  return run;
+}
+
+async function startLinkSubchat({ usable, store, workspaces }, id, parentId) {
+  const link = await usable(id);
+  if (link.canvasLinkId) throw new Error("A shared Link Chat can't start a Subchat.");
+  const state = await store.get(id);
+  const parent = state.sessions[parentId];
+  if (!parent) throw new Error("That Chat is no longer in its Link.");
+  const chatId = state.next_id;
+  const prepared = await workspaces.prepareLinkChat({ link, chatId, operationId: randomUUID(), borrow: parent.worktrees ?? [] });
+  await store.update(
+    id,
+    (latest) => ({
+      ...latest,
+      sessions: { ...latest.sessions, [chatId]: { id: chatId, agent_name: link.name, status: "Created", parent: parentId, ...prepared } },
+    }),
+    { chats: [] },
+  );
+  await store.flush(id);
+  return chatId;
 }
 
 async function releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId) {
@@ -261,6 +289,7 @@ function registerLinkRuntime({
     definition,
     usable,
     open,
+    startSubchat: (id, parentId) => afterQueued(queues, id, () => startLinkSubchat({ usable, store, workspaces }, id, parentId)),
     releaseChat: (id, sessionId) => releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId),
     async workspaceSkillRoots(root) {
       for (const id of store.ids()) {

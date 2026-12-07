@@ -123,6 +123,25 @@ test("a Done Chat's release removes its clean Worktrees, keeps changed ones and 
     [other.worktreePath],
   );
 });
+test("a Subchat borrows its parent's Worktrees, and neither its release nor the Link's removes them twice", async (t) => {
+  const { link, store, workspaces } = await fixture(t);
+  await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "change both", operationId: randomUUID() });
+  const [api] = await addBoth(link, workspaces, 1);
+  const child = await readyChat(link, store, workspaces, {
+    link,
+    chatId: 2,
+    operationId: randomUUID(),
+    borrow: (await store.get(link.id)).sessions[1].worktrees,
+  });
+  assert.equal(await fs.realpath(path.join(child.workspacePath, "api")), api.worktreePath);
+  assert.ok(child.worktrees.every((member) => member.borrowed));
+  assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2), { removed: [], kept: [] });
+  await fs.stat(api.worktreePath);
+  assert.equal([...(await store.ownedWorktrees()).values()].filter((owner) => owner.sessionId === 2).length, 0);
+  const { removed, kept } = await workspaces.releaseLinkWorktrees(link.id);
+  assert.equal(removed.length, 2);
+  assert.deepEqual(kept, []);
+});
 test("an unknown Project names the Link's Projects", async (t) => {
   const { link, store, workspaces } = await fixture(t);
   await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "", operationId: randomUUID() });

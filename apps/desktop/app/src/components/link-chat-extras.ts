@@ -7,8 +7,13 @@ import type { TerminalPlace } from "../lib/terminal-actions";
 import type { ChatMentionScope } from "./ChatMentions";
 import { bridgeForKey } from "../lib/computer-bridge";
 import { showNotice } from "../lib/notice";
+import { requestAgentStart } from "../lib/chat-branch-events";
+import { useLinkedWork } from "../lib/linked-work";
+import type { Command } from "../lib/commands";
+import { UI_COPY } from "@milagre/shared/model-copy";
+import type { AgentsFamily } from "./agents/SubagentTrack";
 
-/** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, and Run validation. */
+/** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, its Subchats, New Subchat and Run validation. */
 export function useLinkChatExtras(state: LinkState, owner: string, sessionId: number | null, chatId: string | null, openChat: (id: number) => void) {
   const open = useRef(openChat);
   open.current = openChat;
@@ -22,17 +27,39 @@ export function useLinkChatExtras(state: LinkState, owner: string, sessionId: nu
     }),
     [mentionKey, owner, sessionId],
   );
-  const runValidation = useMemo(
+  const chatCommands = useMemo<Command[]>(
     () =>
       chatId
-        ? () =>
-            void bridgeForKey(owner)
-              .validation.run({ chatId })
-              .catch((error: unknown) => showNotice(ipcErrorMessage(error)))
-        : undefined,
+        ? [
+            {
+              id: "new-subchat",
+              label: "New Subchat",
+              group: UI_COPY.currentChat,
+              icon: "subchat",
+              keywords: "agent delegate child chat",
+              run: () => requestAgentStart(chatId, "subchat"),
+            },
+            {
+              id: "validation",
+              label: "Run validation",
+              group: UI_COPY.currentChat,
+              icon: "terminal",
+              keywords: "test typecheck lint check build verify",
+              run: () =>
+                void bridgeForKey(owner)
+                  .validation.run({ chatId })
+                  .catch((error: unknown) => showNotice(ipcErrorMessage(error))),
+            },
+          ]
+        : [],
     [owner, chatId],
   );
-  return { mentionContext, runValidation };
+  const work = useLinkedWork();
+  const agentsFamily = useMemo<AgentsFamily>(
+    () => ({ sessions: state.sessions as unknown as AgentsFamily["sessions"], work, onOpenChat: (key) => open.current(sessionIdFromKey(key)) }),
+    [state.sessions, work],
+  );
+  return { mentionContext, chatCommands, agentsFamily };
 }
 
 /** The Terminal places of a Link Chat: one per member Worktree it owns. */

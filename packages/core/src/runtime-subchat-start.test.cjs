@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
 const { createRuntime } = require("./runtime.cjs");
 const { waitUntil } = require("./agents/test-helpers.cjs");
 
@@ -91,4 +92,36 @@ test("a Subchat can run on another provider's recommended model, and refuses an 
   assert.equal(f.turns[1].model, "claude-test");
   await assert.rejects(f.runtime.invoke("subchat:create", [f.parentKey, { body: "   " }]));
   await assert.rejects(f.runtime.invoke("subchat:create", [`${f.project}#999`, { body: "Hello" }]), /Chat|belong/i);
+});
+
+test("a Link Chat's Subchat nests under it in its own workspace, with the person's own first message", async (t) => {
+  const f = await fixture(t);
+  const folders = [];
+  for (const name of ["api", "web"]) {
+    const folder = path.join(path.dirname(f.project), name);
+    await fs.mkdir(folder);
+    execFileSync("git", ["init", "-qb", "main", folder]);
+    execFileSync("git", ["-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "Initial"]);
+    await f.runtime.openProject(folder);
+    folders.push(folder);
+  }
+  const projects = (await f.runtime.invoke("project:registry")).filter((project) => folders.includes(project.path));
+  const link = await f.runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
+  await f.runtime.invoke("link:open", [link.id]);
+  const send = { body: "ship it", prompt: "ship it", images: [], files: [], provider: "codex", model: "codex-test", permissionMode: "full" };
+  const sent = await f.runtime.invoke("link:send", [{ ...send, linkId: link.id, sessionId: null, operationId: randomUUID() }]);
+  await waitUntil(() => f.turns.length === 2);
+  const parentKey = `milagre-link:${link.id}#${sent.sessionId}`;
+  const { chatKey } = await f.runtime.invoke("subchat:create", [parentKey, { body: "QA the API" }]);
+  await waitUntil(() => f.turns.length === 3);
+  const id = Number(chatKey.slice(chatKey.lastIndexOf("#") + 1));
+  const state = (await f.runtime.invoke("link:snapshot", [link.id])).state;
+  assert.equal(chatKey.startsWith(`milagre-link:${link.id}#`), true);
+  assert.equal(state.sessions[id].parent, sent.sessionId);
+  assert.notEqual(state.sessions[id].workspacePath, state.sessions[sent.sessionId].workspacePath);
+  assert.deepEqual(
+    state.messages.filter((message) => message.session_id === id && message.role === "user").map((message) => message.body),
+    ["QA the API"],
+  );
+  assert.equal(f.turns[2].model, "codex-test");
 });

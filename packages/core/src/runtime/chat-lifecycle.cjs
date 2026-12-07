@@ -727,7 +727,7 @@ function registerChatLifecycle({
     reopenDoneChat: (...args) => reopenDoneChat(...args),
     wakeSnoozedChat: (...args) => wakeSnoozedChat(...args),
   });
-  registerSubchatStart({ commands, agents, chats, scopeStates, existingChat, sendAsUser });
+  registerSubchatStart({ commands, agents, chats, scopeStates, existingChat, sendAsUser, linkRuntime });
   const retirement = createChatRetirement({
     agents,
     background,

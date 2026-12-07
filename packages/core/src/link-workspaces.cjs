@@ -67,7 +67,7 @@ function groupMembersByProject(members) {
 }
 
 async function releaseMember(member, { isReady, root, removeWorktree, changedCopied }) {
-  if (member.adopted) return { kind: "kept", member };
+  if (member.adopted || member.borrowed) return { kind: "kept", member };
   const exists = await fs.lstat(member.worktreePath).then(
     () => true,
     () => false,
@@ -101,7 +101,8 @@ async function releaseChat(store, linkId, chatId, release) {
       .flatMap((session) => (session.worktrees ?? []).map((member) => member.worktreePath)),
   );
   const outcomes = [];
-  for (const member of state.sessions[chatId]?.worktrees ?? []) if (!shared.has(member.worktreePath)) outcomes.push(await releaseMember(member, release));
+  for (const member of state.sessions[chatId]?.worktrees ?? [])
+    if (!member.borrowed && !shared.has(member.worktreePath)) outcomes.push(await releaseMember(member, release));
   const { removed, kept } = releaseOutcomes(outcomes);
   if (!removed.length) return { removed, kept };
   const gone = new Set(removed.map((member) => member.worktreePath));
@@ -272,7 +273,7 @@ function createLinkWorkspaces({
       await materialize(link, prep, member);
     }
   }
-  async function prepare({ link, chatId, prompt = "", operationId, issue }) {
+  async function prepare({ link, chatId, prompt = "", operationId, issue, borrow = [] }) {
     if (!validLinkId(operationId) || !Number.isSafeInteger(chatId) || chatId < 1) throw new Error("Invalid Link preparation request");
     const state = await store.get(link.id);
     refuseReleased(link.id, state);
@@ -290,7 +291,7 @@ function createLinkWorkspaces({
       chatId,
       prompt,
       workspacePath: path.join(store.directory(link.id), "workspaces", String(chatId)),
-      members: [],
+      members: borrow.filter(isReady).map((member) => ({ ...member, borrowed: true })),
       ...(issue ? { issue: { key: issue.key, title: issue.title, branchName: issue.branchName } } : {}),
     };
     await finishMembers(link, prep);
@@ -338,8 +339,9 @@ function createLinkWorkspaces({
   async function release(linkId) {
     const state = await store.get(linkId);
     const members = new Map();
-    for (const prep of Object.values(state.preparations)) for (const member of prep.members) members.set(member.worktreePath, member);
-    for (const session of Object.values(state.sessions)) for (const member of session.worktrees ?? []) members.set(member.worktreePath, member);
+    for (const prep of Object.values(state.preparations)) for (const member of prep.members) if (!member.borrowed) members.set(member.worktreePath, member);
+    for (const session of Object.values(state.sessions))
+      for (const member of session.worktrees ?? []) if (!member.borrowed) members.set(member.worktreePath, member);
     released.add(linkId);
     const groups = groupMembersByProject([...members.values()]);
     const outcomes = [];

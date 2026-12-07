@@ -192,13 +192,12 @@ export function LinkWorkspace({
   const session = sessionId == null ? undefined : state.sessions[sessionId];
   const offlineTray = useOfflineTray(owner, sessionId, offline);
   const chatId = session ? chatKeyForScope(scope, session.id) : null;
-  const { mentionContext, runValidation } = useLinkChatExtras(state, owner, sessionId, chatId, selectChat);
+  const { mentionContext, chatCommands, agentsFamily } = useLinkChatExtras(state, owner, sessionId, chatId, selectChat);
   const terminalPlaces = linkTerminalPlaces(session);
   const run = useRunShell(agents.store, chatId ?? undefined);
   const runStatuses = useRunStatuses(agents.store);
   const hiddenProjects = useHiddenProjects();
-  const hiddenComputers = useHiddenComputers();
-  const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, hiddenComputers).join("\n");
+  const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, useHiddenComputers()).join("\n");
   const sidebarRunKeys = runKeys(runStatuses);
   const attentionChats = useMemo(() => (attentionKey ? attentionKey.split("\n") : []), [attentionKey]);
   const { chatOrder } = useSettings();
@@ -736,6 +735,7 @@ export function LinkWorkspace({
                         permissionMode={permissionMode}
                         scopeKind="link"
                         mentionContext={mentionContext}
+                        agentsFamily={agentsFamily}
                         skillScope={isRemoteKey(owner) ? owner : (session?.workspacePath ?? owner)}
                         linearActive={linear.active}
                         onStartFromIssue={(issue) => void send(issueStartMessage(issue, draftStore.get().trim()), false, true, undefined, issue)}
@@ -923,7 +923,7 @@ export function LinkWorkspace({
                 editLink: onEditLink,
                 switchProject: onSwitchProject,
                 openOrchestrator: onOpenOrchestrator,
-                runValidation,
+                chatCommands,
               })}
               searchMessages={lean ? undefined : (query) => messageCommands(state.messages, query, recentTitles, openMessage)}
               searchMessagesAsync={lean ? async (query) => messageCommandsFrom(await bridge.searchChats(owner, query), recentTitles, openMessage) : undefined}
