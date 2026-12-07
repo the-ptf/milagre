@@ -12,7 +12,9 @@ import { openTaskChat, taskChatKey } from "./orchestrator-actions";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
-import { answerQuestion, projectQuestion, sentId, taskClient } from "./orchestrator-waiting-sheet";
+import { answerKey, sentAnswers } from "./orchestrator-answers";
+import { useAnswers } from "./use-orchestrator-board";
+import { answerQuestion, projectQuestion, taskClient } from "./orchestrator-waiting-sheet";
 import { ProjectIcon } from "./project-icon";
 import { Approval } from "./questions";
 import type { Session } from "./session";
@@ -198,7 +200,6 @@ export function QuestionCard({
   home,
   onIndex,
   onCollapse,
-  onSent,
 }: {
   items: readonly BoardItem[];
   index: number;
@@ -210,15 +211,17 @@ export function QuestionCard({
   home: OrchestratorHost;
   onIndex: (index: number) => void;
   onCollapse: () => void;
-  onSent: (key: string) => void;
 }) {
   const { colors } = useTheme();
+  const sending = useAnswers();
   const [more, setMore] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const item = items[index];
   if (!item) return null;
   const { task } = item;
+  const key = answerKey(item);
+  const busy = sending.marks.has(key);
+  const shownError = error || sending.errors.get(key) || "";
   const own = task.state !== "started";
   const title = heading(item);
   const move = (by: number) => {
@@ -228,19 +231,9 @@ export function QuestionCard({
   };
   const act = (run: () => Promise<unknown>) => {
     if (busy) return;
-    setBusy(true);
     setError("");
-    void (async () => {
-      try {
-        if ((await run()) === false) throw new Error("This is no longer waiting.");
-        onSent(sentId(item));
-        setMore(false);
-      } catch (failure) {
-        setError((failure as Error).message || "Couldn't send your answer.");
-      } finally {
-        setBusy(false);
-      }
-    })();
+    setMore(false);
+    void sentAnswers.send(key, run);
   };
   const text = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
   return (
@@ -290,8 +283,8 @@ export function QuestionCard({
           {context(item, messages, projects)}
         </Text>
       ) : null}
-      <Body key={sentId(item)} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
-      {error ? <ErrorNotice message={error} /> : null}
+      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      {shownError ? <ErrorNotice message={shownError} /> : null}
       <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
         <Link label={more ? "Less context" : "More context"} icon={InformationCircleIcon} onPress={() => setMore(!more)} />
         {task.sessionId !== null ? (
