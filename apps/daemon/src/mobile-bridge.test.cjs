@@ -219,6 +219,48 @@ test("mobile bridge forwards commands to the existing owner and reads cached sna
   assert.equal((await client.call("daemon:status")).version, "test");
 });
 
+test("a snapshot can open a Project and return its resolved path in the same response", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  const alias = path.join(path.dirname(project), "project-alias");
+  await fs.symlink(project, alias);
+  const response = await request("/snapshot?projectPath=" + encodeURIComponent(alias), { headers: { "x-milagre-open": "project" } });
+  assert.equal(response.status, 200);
+  const combined = await response.json();
+  assert.deepEqual(combined.opened, { path: project });
+  assert.equal(combined.result.project.path, project);
+  assert.equal((await rpc("project:open", [project])).status, 200);
+  const legacy = await (await request("/snapshot?projectPath=" + encodeURIComponent(project))).json();
+  assert.deepEqual(combined.result, legacy.result);
+});
+
+test("combined snapshot opens preserve unknown Project and confinement errors", async (t) => {
+  const { project, dataDir, token, request, rpc } = await fixture(t);
+  const missing = path.join(project, "missing");
+  const combinedResponse = await request("/snapshot?projectPath=" + encodeURIComponent(missing), { headers: { "x-milagre-open": "project" } });
+  const combined = await combinedResponse.json();
+  const legacyResponse = await rpc("project:open", [missing]);
+  const legacy = await legacyResponse.json();
+  assert.equal(combinedResponse.status, legacyResponse.status);
+  assert.deepEqual(combined.error, legacy.error);
+  assert.equal(combined.opened, null);
+
+  const confined = await startMobileBridge({ dataDir, port: 0, token, allowedRoot: project });
+  t.after(() => confined.close());
+  const outside = path.dirname(project);
+  const headers = { authorization: `Bearer ${token}`, "x-milagre-open": "project" };
+  const deniedResponse = await fetch(confined.url + "/snapshot?projectPath=" + encodeURIComponent(outside), { headers });
+  const denied = await deniedResponse.json();
+  const refusedResponse = await fetch(confined.url + "/rpc", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ v: 1, method: "project:open", args: [outside] }),
+  });
+  const refused = await refusedResponse.json();
+  assert.equal(deniedResponse.status, refusedResponse.status);
+  assert.deepEqual(denied.error, refused.error);
+  assert.equal(denied.opened, null);
+});
+
 test("a phone opens a named Link and sends one shared Chat with two owned Worktrees", async (t) => {
   const demo = demoRuntimeOptions();
   // The Projects the agent changes: each gets the shared Chat's Worktree first, as a real agent's would.
@@ -269,8 +311,12 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
     desktopReader.close();
   }
   const owner = `milagre-link:${link.id}`;
-  assert.equal((await rpc("link:open", [link.id])).status, 200);
   const snapshotRoute = "/snapshot?projectPath=" + encodeURIComponent(owner);
+  const openedResponse = await request(snapshotRoute, { headers: { "x-milagre-open": "link" } });
+  assert.equal(openedResponse.status, 200);
+  const openedLink = await openedResponse.json();
+  assert.deepEqual(openedLink.opened, { path: owner });
+  assert.equal(openedLink.result.link.link.id, link.id);
   const initial = (await (await request(snapshotRoute)).json()).result;
   assert.equal(initial.link.link.id, link.id);
   assert.equal(initial.link.projects.length, 2);
@@ -1883,7 +1929,7 @@ test("a phone reads a Chat the host unloaded: snapshots old and new, the chat li
     page.messages.map((message) => message.id),
     [10, 11],
   );
-  assert.equal(loaded(), true, "reading its page did");
+  assert.equal(loaded(), false, "reading its page came from chats.db without loading it");
 });
 
 test("a phone snapshot's Chats and messages come from one state, even when a Chat goes while the bridge reads", async (t) => {
