@@ -332,7 +332,7 @@ export const BRIEF_CHECKS_MAX = 6;
 /** One thing that must hold for a task to be done: a "rule" is a command run in the Worktree, a "look" a claim the agent shows evidence for. */
 function normalizeCheck(raw) {
   if (!isObject(raw)) return null;
-  const textValue = oneLine(raw.text, 300);
+  const textValue = oneLine(raw.text, 300) ?? oneLine(raw.command, 300) ?? oneLine(raw.claim, 300);
   if (!textValue) return null;
   return { kind: oneOf(raw.kind, ["rule", "look"], "look"), text: textValue, expect: oneLine(raw.expect, 200) ?? "" };
 }
