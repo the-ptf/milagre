@@ -41,6 +41,11 @@ function AngeloMenu({ x, y, onRename, onSettings, onClose }: { x: number; y: num
         if (event.key === "Escape") {
           event.preventDefault();
           onClose();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const rows = [...(menu.current?.querySelectorAll<HTMLElement>("[data-menu-row]:not(:disabled)") ?? [])];
+          const index = rows.indexOf(document.activeElement as HTMLElement);
+          rows[(index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
         } else if (event.key === "Tab" || event.key.startsWith("Arrow")) event.preventDefault();
       }}
       className="fixed z-[70] rounded-card bg-surface p-1.5 shadow-overlay"
