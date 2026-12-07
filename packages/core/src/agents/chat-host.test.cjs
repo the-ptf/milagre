@@ -2514,6 +2514,29 @@ test("a message sent with noQueue is refused instead of waiting in a busy Chat's
   assert.equal((await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId }))).queued, true);
 });
 
+test("a noQueue message is refused when its Chat starts a turn while the message is on its way", async (t) => {
+  const { host, saved, session, chat, chatId } = await runningAgyChat(t);
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => !host.runs[chatId]);
+  let release;
+  let held = false;
+  const gate = new Promise((resolve) => (release = resolve));
+  host.states.executionContext = async () => {
+    if (held) return null;
+    held = true;
+    await gate;
+    return null;
+  };
+  const late = host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true }));
+  await waitUntil(() => held);
+  await host.send(agy(ALPHA, "keep going", { sessionId: chat.sessionId }));
+  await waitUntil(() => session(ALPHA).turns.length === 2 && host.runs[chatId]);
+  release();
+  await assert.rejects(late, (error) => error.queueRefused === true);
+  assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+  assert.equal(session(ALPHA).turns.length, 2);
+});
+
 test("a message for a running turn that can't be steered is queued, then starts its own turn when that one completes", async (t) => {
   const { host, saved, session, chat, chatId, broadcasts } = await runningAgyChat(t);
   const first = await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1", effort: "high" }));

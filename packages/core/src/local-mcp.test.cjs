@@ -790,6 +790,12 @@ test("an outside app's mode above Ask can't queue and reverts to the mode it rep
   await outside(changedWhileLaunching.host, changedWhileLaunching.projectPath, changedWhileLaunching.chatId, () => "full");
   assert.deepEqual(modesWritten(changedWhileLaunching.calls), []);
 
+  let sent = false;
+  grant = "full";
+  const loweredOnLookup = steeringHost(t, { afterSend: () => (sent = true), onLookup: () => sent && (grant = "ask") });
+  await outside(loweredOnLookup.host, loweredOnLookup.projectPath, loweredOnLookup.chatId, () => grant);
+  assert.deepEqual(modesWritten(loweredOnLookup.calls), ["ask"]);
+
   let launch;
   let undone;
   const restored = new Promise((resolve) => (undone = resolve));
