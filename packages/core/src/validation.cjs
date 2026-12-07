@@ -59,15 +59,15 @@ function interrupt(context, reason) {
   return { ...context, results, status: "interrupted", reason };
 }
 
-async function unlessAborted(signal, work) {
+async function unlessAborted(signal, work, fallback) {
   let quit;
-  const aborted = new Promise((resolve) => (quit = resolve));
+  const aborted = new Promise((resolve) => (quit = () => resolve(fallback)));
   signal.addEventListener("abort", quit, { once: true });
   try {
-    if (signal.aborted) return;
+    if (signal.aborted) return fallback;
     const job = work();
     job.catch(() => {});
-    await Promise.race([job, aborted]);
+    return await Promise.race([job, aborted]);
   } finally {
     signal.removeEventListener("abort", quit);
   }
@@ -277,7 +277,7 @@ function createValidations({
     if (!entry) {
       entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };
       active.set(cwd, entry);
-      entry.done = entry.commands
+      entry.done = unlessAborted(entry.controller.signal, () => entry.commands, [])
         .then((commands) => perform(entry, { chatId, cwd, project, commands, trigger }))
         .finally(() => {
           active.delete(cwd);
@@ -286,7 +286,7 @@ function createValidations({
       void entry.done.catch((error) => console.warn("Milagre couldn't finish validation:", error.message));
     }
     entry.chats.add(chatId);
-    await entry.commands;
+    await unlessAborted(signal, () => entry.commands);
     return { runId: entry.runId, chatId: entry.chatId, done: entry.done };
   }
 
@@ -379,6 +379,7 @@ function createValidations({
     notRun,
     stop,
     cancelChat,
+    busy: (chatId) => Boolean(starting.get(chatId)?.size) || [...active.values()].some((entry) => entry.chats.has(chatId)),
     recheck,
     recheckChat,
     log: readLog,

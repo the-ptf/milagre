@@ -213,9 +213,8 @@ function createRuntime(options) {
       },
       (error) => console.warn("Milagre couldn't read your login shell's environment:", error.message),
     );
-  async function discoverWorktrees(projectPath) {
-    return (projectsWithGit.get(projectPath) && (await mainCheckoutWorktrees(projectPath))) || activeWorktrees(projectPath);
-  }
+  const discoverWorktrees = async (projectPath) =>
+    (projectsWithGit.get(projectPath) && (await mainCheckoutWorktrees(projectPath))) || activeWorktrees(projectPath);
 
   async function readStoredState(projectPath, options) {
     await ownProject(projectPath);
@@ -1435,6 +1434,7 @@ function createRuntime(options) {
     withKind,
     git,
     routines: () => routines,
+    validations: () => validation?.validations,
     localMcp: () => localMcp,
   });
   const { localMcp } = createLocalMcpWiring({

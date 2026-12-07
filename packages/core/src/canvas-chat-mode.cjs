@@ -9,7 +9,39 @@ const { sharedChatEligibility } = require("@milagre/shared/chat-links");
 const HISTORY = "This Chat is read-only. Choose a current Chat from the canvas.";
 const SEPARATED = "This shared Chat is read-only. Continue in a new Chat in either Worktree.";
 
-function createCanvasChatModes({ registry, store, states, readProject, ownProject, chats, agents, broadcast, changed, git, scheduled = () => [] }) {
+function assertIdle({ chats, agents, scheduled, validating }, scope, sessions) {
+  const busy = chats.busyChats();
+  for (const session of sessions) {
+    const key = `${scope}#${session.id}`;
+    if (scheduled().some((routine) => !routine.completedAt && routine.target.kind === "chat" && routine.target.chatId === key))
+      throw new Error("End this Chat's Heartbeats (including Babysit PR) before changing Chat mode.");
+    if (
+      busy.has(key) ||
+      agents.backgroundWork(key) ||
+      validating(key) ||
+      processWork(session).length ||
+      session.queued?.length ||
+      session.resumeTurn ||
+      session.limitResume
+    )
+      throw new Error(`${session.title || session.agent_name || "A Chat"} has work pending. Finish or stop it before changing Chat mode.`);
+  }
+}
+
+function createCanvasChatModes({
+  registry,
+  store,
+  states,
+  readProject,
+  ownProject,
+  chats,
+  agents,
+  broadcast,
+  changed,
+  git,
+  scheduled = () => [],
+  validating = () => false,
+}) {
   let queue = Promise.resolve();
   const changing = new Set();
   function assertWritable(scope, state, session, worktree) {
@@ -24,16 +56,8 @@ function createCanvasChatModes({ registry, store, states, readProject, ownProjec
         throw new Error("This Worktree belongs to a shared Chat. Open it from the canvas.");
     }
   }
-  function idle(scope, sessions) {
-    const busy = chats.busyChats();
-    for (const session of sessions) {
-      const key = `${scope}#${session.id}`;
-      if (scheduled().some((routine) => !routine.completedAt && routine.target.kind === "chat" && routine.target.chatId === key))
-        throw new Error("End this Chat's Heartbeats (including Babysit PR) before changing Chat mode.");
-      if (busy.has(key) || agents.backgroundWork(key) || processWork(session).length || session.queued?.length || session.resumeTurn || session.limitResume)
-        throw new Error(`${session.title || session.agent_name || "A Chat"} has work pending. Finish or stop it before changing Chat mode.`);
-    }
-  }
+  const idle = (scope, sessions) => assertIdle({ chats, agents, scheduled, validating }, scope, sessions);
+
   async function groupFor(linkId) {
     for (const group of await registry.listProjectGroups()) {
       if (group.canvasLinkId !== linkId) continue;

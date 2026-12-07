@@ -168,6 +168,7 @@ test("a clean Worktree a live Subchat kept is removed when that Subchat is archi
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true }), { removed: [], kept: [] });
   await archive(2);
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true, running: (id) => id === 1 }), { removed: [], kept: [] });
+  assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true, running: (id) => id === 2 }), { removed: [], kept: [] });
   const { removed } = await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true });
   assert.deepEqual(removed.map((member) => member.worktreePath).sort(), [api.worktreePath, web.worktreePath].sort());
   await assert.rejects(fs.stat(api.worktreePath));

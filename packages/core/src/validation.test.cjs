@@ -407,6 +407,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   const ran = [];
   let readOnlyReason;
   let hold = null;
+  let lookups = null;
   const validations = createValidations({
     directory: path.join(web.dir, "data"),
     settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
@@ -431,7 +432,10 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
     },
     chats,
     git: createGit().read,
-    taskCommands: async (_chat, given) => (hold && !given.length && hold.calls++ ? hold.gate : []),
+    taskCommands: async (_chat, given) => {
+      if (lookups && given.length) return (lookups.calls++, new Promise(() => {}));
+      return hold && !given.length && hold.calls++ ? hold.gate : [];
+    },
     run: async ({ command, cwd }) => {
       ran.push([command, cwd]);
       return { status: "done", exitCode: 0 };
@@ -462,13 +466,24 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   let settled = false;
   const closing = validations.start(chatId, { trigger: "user" }).finally(() => (settled = true));
   while (hold.calls < 2) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(validations.busy(chatId), true);
   await validations.cancelChat(chatId);
+  assert.equal(validations.busy(chatId), false);
   assert.equal(settled, true);
   await Promise.all((await closing).map((run) => run.done));
   assert.equal(hold.calls, 2);
   assert.ok(!ran.some(([command]) => command === "api"));
   hold = null;
   open();
+  await Promise.all((await validations.start(chatId, { trigger: "user" })).map((run) => run.done));
+  lookups = { calls: 0 };
+  ran.length = 0;
+  const looking = validations.start(chatId, { trigger: "user" });
+  while (!lookups.calls) await new Promise((resolve) => setImmediate(resolve));
+  await validations.cancelChat(chatId);
+  const cut = await Promise.all((await looking).map((run) => run.done));
+  assert.deepEqual([cut.map((final) => final.status), ran, validations.busy(chatId)], [["interrupted"], [], false]);
+  lookups = null;
   await Promise.all((await validations.start(chatId, { trigger: "user" })).map((run) => run.done));
   assert.deepEqual(
     ran.filter(([command]) => command === "api"),

@@ -105,7 +105,7 @@ async function dropAliases(prep, gone) {
 
 async function releaseChat(store, linkId, chatId, release, { borrowedOnly = false, running = () => false } = {}) {
   const state = await store.get(linkId);
-  if (!state.sessions[chatId]?.archived) return { removed: [], kept: [] };
+  if (!state.sessions[chatId]?.archived || running(chatId)) return { removed: [], kept: [] };
   const shared = new Set(
     Object.values(state.sessions)
       .filter((session) => session.id !== chatId && (!session.archived || running(session.id)))
@@ -121,6 +121,7 @@ async function releaseChat(store, linkId, chatId, release, { borrowedOnly = fals
     if (shared.has(member.worktreePath) || (borrowedOnly && !member.borrowed)) continue;
     const owner = member.borrowed ? owners.get(member.worktreePath) : null;
     if (member.borrowed && !owner?.session.archived) continue;
+    if (!(await store.get(linkId)).sessions[chatId]?.archived) break;
     outcomes.push(await releaseMember(owner?.member ?? member, release));
   }
   const { removed, kept } = releaseOutcomes(outcomes);
@@ -131,7 +132,9 @@ async function releaseChat(store, linkId, chatId, release, { borrowedOnly = fals
     linkId,
     (latest) => ({
       ...latest,
-      sessions: Object.fromEntries(Object.entries(latest.sessions).map(([id, session]) => [id, { ...session, worktrees: keep(session.worktrees) }])),
+      sessions: Object.fromEntries(
+        Object.entries(latest.sessions).map(([id, session]) => [id, session.archived ? { ...session, worktrees: keep(session.worktrees) } : session]),
+      ),
       preparations: Object.fromEntries(Object.entries(latest.preparations).map(([id, prep]) => [id, { ...prep, members: keep(prep.members) }])),
     }),
     { chats: [] },
