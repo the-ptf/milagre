@@ -16,6 +16,10 @@ const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
+const { withDoneWhen } = require("./checks.cjs");
+
+/** The task as its agent gets it: the stored prompt with its done conditions as the last section. */
+const withChecks = (task) => ({ ...task, prompt: withDoneWhen(task.prompt, task.checks) });
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
@@ -221,7 +225,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       reason: { ...taskBeforeStart.reason, project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason },
       error: null,
     }));
-    const task = store.task(taskId);
+    const task = withChecks(store.task(taskId));
     await ports.send({
       projectPath: route.projectPath,
       sessionId,

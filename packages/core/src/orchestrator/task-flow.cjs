@@ -3,6 +3,7 @@ const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
+const { changeTaskChecks } = require("./checks.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -45,7 +46,7 @@ function requiredTask(routed, task) {
   if (!task.routine && !task.execution) return routed;
   if (routed.intent === "task" && (!task.execution || routed.brief)) return routed;
   const title = routed.intent === "task" || !task.execution ? routed.title || task.title : task.title;
-  const brief = task.execution ? { title, summary: task.prompt.slice(0, 600), assumptions: [], prompt: task.prompt } : null;
+  const brief = task.execution ? { title, summary: task.prompt.slice(0, 600), assumptions: [], checks: [], prompt: task.prompt } : null;
   return { ...routed, intent: "task", title, reply: null, brief, question: routed.intent === "task" ? routed.question : null };
 }
 
@@ -253,7 +254,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         title: route.title,
         role: route.role,
         reason: { ...task.reason, project: route.reason },
-        ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)) } : {}),
+        ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
@@ -321,7 +322,18 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       );
       return store.task(task.id);
     },
-    startNow: (taskId) => go(taskId),
+    /** Start now approves the card as shown, so Angelo runs its rule checks itself. */
+    startNow: (taskId) => (store.task(taskId) && store.updateTask(taskId, () => ({ rulesApproved: true })), go(taskId)),
+    /** The owner's edit to a waiting task's checks; like a reply, it gives them the full wait again before it starts. */
+    changeChecks(taskId, change) {
+      const task = changeTaskChecks(store, taskId, change);
+      if (task.state === "waiting" && task.startAt != null) {
+        const startAt = Math.max(task.startAt, now() + settings().startDelaySeconds * 1000);
+        store.updateTask(taskId, () => ({ startAt }));
+        schedule(taskId, startAt);
+      }
+      return store.task(taskId);
+    },
     cancel(taskId) {
       const task = store.task(taskId);
       if (!task || !["waiting", "needs-answer", "needs-project"].includes(task.state)) return task;

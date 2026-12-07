@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
+import { checksEditable, roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
 import { startLabel } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
@@ -9,6 +9,7 @@ import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SectionLabel } from "../primitives/SectionLabel";
+import { DoneWhen } from "./DoneWhen";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
 /** The thread's bubbles keep the approved conversation's 22px corners, rounder than any card. */
@@ -92,6 +93,7 @@ export function BriefCard({ brief, card, env, className = "" }: { brief: Orchest
           </ul>
         </>
       )}
+      <DoneWhen checks={brief.checks} taskId={task?.id ?? null} editable={checksEditable(task)} />
       <Button variant="quiet" size={24} aria-expanded={full} className="mt-2 -ml-2" onClick={() => setFull((open) => !open)}>
         <Icon icon={File01Icon} size={14} />
         {full ? "Hide the full prompt" : "See the full prompt"}

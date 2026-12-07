@@ -111,6 +111,12 @@ export interface OrchestratorTask {
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
   startAt: number | null;
+  /** The brief's done conditions, sent to the agent when the task starts. */
+  checks: OrchestratorCheck[];
+  /** The owner approved the checks (Start now, or an edit), so Angelo runs the rules on this computer itself. */
+  rulesApproved: boolean;
+  /** Times Angelo sent the agent back because a rule check failed after its turn. */
+  fixRounds: number;
   state: OrchestratorTaskState;
   error: string | null;
   createdAt: number;
@@ -129,10 +135,29 @@ export interface OrchestratorTaskQuestion {
   options: { label: string; description: string }[];
 }
 
+/** One thing that must hold for a task to be done. A "rule" is a command run in the Worktree; a "look" is a claim shown with evidence. */
+export interface OrchestratorCheck {
+  kind: "rule" | "look";
+  text: string;
+  /** What passing looks like: an exit code, or the evidence to show. */
+  expect: string;
+}
+
+export declare const BRIEF_CHECKS_MAX: number;
+export function normalizeBriefChecks(raw: unknown): OrchestratorCheck[];
+export declare const RULE_MAX: number;
+export function checkProblem(check: OrchestratorCheck, checks: OrchestratorCheck[]): string | null;
+/** One edit to a task's checks, applied on the host to its latest list. */
+export type OrchestratorChecksChange = { add: OrchestratorCheck } | { remove: string };
+export function checksSummary(checks: OrchestratorCheck[]): { title: string; detail: string };
+export function checksEditable(task: { state: OrchestratorTaskState } | null | undefined): boolean;
+
 export interface OrchestratorBrief {
   title: string | null;
   summary: string;
   assumptions: string[];
+  /** What done means, editable until the task starts. */
+  checks: OrchestratorCheck[];
   prompt: string;
 }
 

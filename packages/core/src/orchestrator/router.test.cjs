@@ -138,3 +138,33 @@ test("what was asked and answered before reaches the router as earlier answers, 
   assert.match(prompt, /<earlier>\n2026-11-01 developer: which passkey providers do we support\?\n2026-11-01 you: Apple and Google\.\n<\/earlier>/);
   assert.match(prompt, /developer: line 0\n/);
 });
+
+test("a router without the schema that gives a check as `command` still gives the brief a rule", async () => {
+  const answer = {
+    intent: "task",
+    reply: "On it.",
+    project: "/p",
+    role: "build",
+    title: "README run line",
+    reason: "README",
+    confidence: 0.9,
+    summary: "Say how to run the notes script.",
+    assumptions: [],
+    checks: [
+      { expect: "exits 0", command: "test -f README.md" },
+      { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+    ],
+    prompt: "Add a line to README.md.",
+    question: null,
+  };
+  const route = await routeTask({
+    prompt: "add a run line to the README",
+    projects: [{ path: "/p", name: "p" }],
+    roles: [{ id: "build", enabled: true }],
+    call: async () => JSON.stringify(answer),
+  });
+  assert.deepEqual(route.brief.checks, [
+    { kind: "rule", text: "test -f README.md", expect: "exits 0" },
+    { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+  ]);
+});
