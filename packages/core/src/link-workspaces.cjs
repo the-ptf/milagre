@@ -105,6 +105,7 @@ async function dropAliases(prep, gone) {
 
 async function releaseChat(store, linkId, chatId, release, { borrowedOnly = false, running = () => false } = {}) {
   const state = await store.get(linkId);
+  if (!state.sessions[chatId]?.archived) return { removed: [], kept: [] };
   const shared = new Set(
     Object.values(state.sessions)
       .filter((session) => session.id !== chatId && (!session.archived || running(session.id)))

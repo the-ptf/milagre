@@ -459,14 +459,21 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   ran.length = 0;
   let open;
   hold = { calls: 0, gate: new Promise((resolve) => (open = resolve)).then(() => []) };
-  const closing = validations.start(chatId, { trigger: "user" });
+  let settled = false;
+  const closing = validations.start(chatId, { trigger: "user" }).finally(() => (settled = true));
   while (hold.calls < 2) await new Promise((resolve) => setImmediate(resolve));
   await validations.cancelChat(chatId);
-  open();
+  assert.equal(settled, true);
   await Promise.all((await closing).map((run) => run.done));
   assert.equal(hold.calls, 2);
   assert.ok(!ran.some(([command]) => command === "api"));
   hold = null;
+  open();
+  await Promise.all((await validations.start(chatId, { trigger: "user" })).map((run) => run.done));
+  assert.deepEqual(
+    ran.filter(([command]) => command === "api"),
+    [["api", api.project]],
+  );
 
   commands["/web"] = [];
   commands["/api"] = [];

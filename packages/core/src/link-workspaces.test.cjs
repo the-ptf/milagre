@@ -102,6 +102,7 @@ test("a Done Chat's release removes its clean Worktrees, keeps changed ones and 
   const other = (await workspaces.addLinkWorktree({ link, chatId: 2, project: "web" })).member;
   await fs.writeFile(path.join(web.worktreePath, "hello.txt"), "edited");
   execFileSync("git", ["-C", web.worktreePath, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qam", "Unpushed"]);
+  await store.update(link.id, (latest) => ({ ...latest, sessions: { ...latest.sessions, 1: { ...latest.sessions[1], archived: true } } }), { chats: [] });
   const { removed, kept } = await workspaces.releaseChatWorktrees(link.id, 1);
   assert.deepEqual(
     removed.map((member) => member.worktreePath),
@@ -164,6 +165,7 @@ test("a clean Worktree a live Subchat kept is removed when that Subchat is archi
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 1), { removed: [], kept: [] });
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 1, { borrowedOnly: true }), { removed: [], kept: [] });
   await fs.stat(api.worktreePath);
+  assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true }), { removed: [], kept: [] });
   await archive(2);
   assert.deepEqual(await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true, running: (id) => id === 1 }), { removed: [], kept: [] });
   const { removed } = await workspaces.releaseChatWorktrees(link.id, 2, { borrowedOnly: true });

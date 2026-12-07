@@ -96,6 +96,10 @@ async function attachedImage(file, index, real) {
   return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
 }
 
+function loadedSession(scopeStates, projectPath, session) {
+  return scopeStates.loaded(projectPath)?.sessions?.[session.id] ?? session;
+}
+
 function sharedChatMode(session, asked) {
   if (!session.worktrees?.some((member) => member.adopted)) return null;
   const saved = session.permissionMode ?? "ask";
@@ -402,7 +406,7 @@ function createLocalMcpHost({
       const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
       const saved = caller ? await savedCallerMode(chat, caller) : "ask";
       const callerNow = () => callerModeWith(caller, saved);
-      const modeNow = () => sharedChatMode(session, asked) ?? asked ?? permissionMode(chatId, callerNow());
+      const modeNow = (current = session) => sharedChatMode(current, asked) ?? asked ?? permissionMode(chatId, callerNow());
       const mode = modeNow();
       const approved = await checkMode(caller, chatId, mode, session, { prompt, asked: Boolean(asked), fromCaller: callerNow() });
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
@@ -430,7 +434,7 @@ function createLocalMcpHost({
         canStart: () => {
           assertActive();
           assertNotWaiting(state, caller, chatId, "send");
-          if (modeNow() !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
+          if (modeNow(loadedSession(scopeStates, projectPath, session)) !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
           if (!approved && raisesMode(mode, callerNow()))
             throw Error("The calling Chat's permission mode changed to less than this needs; nothing was sent. Retry to ask the user.");
           return true;

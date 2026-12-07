@@ -59,6 +59,20 @@ function interrupt(context, reason) {
   return { ...context, results, status: "interrupted", reason };
 }
 
+async function unlessAborted(signal, work) {
+  let quit;
+  const aborted = new Promise((resolve) => (quit = resolve));
+  signal.addEventListener("abort", quit, { once: true });
+  try {
+    if (signal.aborted) return;
+    const job = work();
+    job.catch(() => {});
+    await Promise.race([job, aborted]);
+  } finally {
+    signal.removeEventListener("abort", quit);
+  }
+}
+
 /** The Worktrees a Chat validates: its own, or each member Worktree a Link Chat owns, with that member's Project. */
 async function worktreesOf(states, chatId) {
   const scope = typeof chatId === "string" ? projectOfKey(chatId) : null;
@@ -119,7 +133,8 @@ function createValidations({
   const store = createValidationStore(directory);
   const active = new Map();
   const lastCheck = new Map();
-  const closed = new Map();
+  const epochs = new Map();
+  const starting = new Map();
   const updateNote = (chatId, match, change) => updateChatNote(chats, chatId, match, change);
 
   async function publish(chatId, context) {
@@ -233,18 +248,31 @@ function createValidations({
    * that Worktree's final record.
    */
   async function start(chatId, { trigger }) {
-    const runs = [];
-    const epoch = closed.get(chatId);
-    for (const worktree of await validatedWorktrees(states, settings, chatId, trigger)) {
-      if (closed.get(chatId) !== epoch) break;
-      runs.push(await startIn(chatId, worktree, { trigger }));
+    if (!epochs.has(chatId)) epochs.set(chatId, new AbortController());
+    const signal = epochs.get(chatId).signal;
+    const pending = (async () => {
+      const runs = [];
+      for (const worktree of await validatedWorktrees(states, settings, chatId, trigger)) {
+        const started = await startIn(chatId, worktree, { trigger, signal });
+        if (!started) break;
+        runs.push(started);
+      }
+      return runs;
+    })();
+    const mine = starting.get(chatId) ?? new Set();
+    starting.set(chatId, mine.add(pending));
+    try {
+      return await pending;
+    } finally {
+      mine.delete(pending);
     }
-    if (closed.get(chatId) !== epoch) await release(chatId, closed.get(chatId).reason);
-    return runs;
   }
 
-  async function startIn(chatId, { projectPath, cwd, project }, { trigger }) {
-    if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
+  async function startIn(chatId, { projectPath, cwd, project }, { trigger, signal }) {
+    await unlessAborted(signal, async () => {
+      if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
+    });
+    if (signal.aborted) return null;
     let entry = active.get(cwd);
     if (!entry) {
       entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };
@@ -277,7 +305,10 @@ function createValidations({
   }
 
   async function cancelChat(chatId, reason = "The Chat was closed") {
-    closed.set(chatId, { reason });
+    epochs.get(chatId)?.abort();
+    epochs.delete(chatId);
+    await Promise.all([...(starting.get(chatId) ?? [])].map((pending) => pending.catch(() => {})));
+    starting.delete(chatId);
     await release(chatId, reason);
     await store.updateFresh((list) => (list.some((item) => item.chatId === chatId) ? list.filter((item) => item.chatId !== chatId) : list));
   }

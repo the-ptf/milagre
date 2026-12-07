@@ -327,7 +327,7 @@ test("starting a Chat with no live agent takes the calling Chat's mode, and Ask 
   const host = createLocalMcpHost({
     projects: async () => [{ path: projectPath }],
     readProject: async () => ({ state: { sessions: { 1: { id: 1 } } } }),
-    scopeStates: { chatMessages: async () => [] },
+    scopeStates: { chatMessages: async () => [], loaded: () => null },
     permissionMode: (chatId, fallback = "ask") => live[chatId] ?? fallback,
     chats: {
       turnSettings: () => ({ model: "fixture" }),
@@ -436,7 +436,7 @@ function steeringHost(t, overrides = {}) {
         },
       };
     },
-    scopeStates: { chatMessages: async () => [] },
+    scopeStates: { chatMessages: async () => [], loaded: (root) => state(root) },
     permissionMode: (chatId, fallback = "ask") => (chatId in modes ? modes[chatId] : fallback),
     chats: {
       runs: overrides.run ? { [`${projectPath}#1`]: { approvals: [], questions: [], ...overrides.run } } : {},
@@ -512,6 +512,17 @@ test("chat_start into a Shared Chat whose saved mode changes while it prepares w
   await host.startChat({ projectPath, chatId, prompt: "Go" }, "a", () => {}, caller);
   const { canStart, permissionMode } = calls.findLast(([kind]) => kind === "send")[1];
   assert.equal(permissionMode, "ask");
+  assert.throws(canStart, /permission mode changed/);
+});
+
+test("chat_start into a Shared Chat won't start the turn when its saved mode drops while the send waits", async (t) => {
+  const session = { permissionMode: "full", worktrees: [{ worktreePath: "/w", adopted: true }] };
+  const { host, projectPath, chatId, caller, calls } = steeringHost(t, { session, modes: (root) => ({ [`${root}#2`]: "full" }) });
+  await host.startChat({ projectPath, chatId, prompt: "Go" }, "a", () => {}, caller);
+  const { canStart, permissionMode } = calls.findLast(([kind]) => kind === "send")[1];
+  assert.equal(permissionMode, "full");
+  assert.equal(canStart(), true);
+  session.permissionMode = "ask";
   assert.throws(canStart, /permission mode changed/);
 });
 
