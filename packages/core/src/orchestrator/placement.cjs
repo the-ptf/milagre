@@ -1,8 +1,9 @@
-const { pickComputer } = require("@milagre/shared/orchestrator");
+const { normalizeBriefChecks, pickComputer } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
 const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
+const { withDoneWhen } = require("./checks.cjs");
 
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   const stayHere = (taskId, why) => {
@@ -50,7 +51,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const task = store.task(taskId);
     const started = await remote.invoke(pick.id, "orchestrator:start-here", [
       {
-        prompt: task.prompt,
+        ...(pick.doneChecks === true ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
         title: route.title,
         origin,
         role: route.role,
@@ -120,6 +121,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       ...(await ports.capacity()),
       analysisSelection: true,
       executionGrants: true,
+      doneChecks: true,
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
@@ -135,6 +137,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     analysis = null,
     execution = false,
     executionGrant = null,
+    checks = [],
   }) {
     const checked = checkedImages(images);
     const projects = await projectList();
@@ -144,6 +147,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     assertExecutionGrant({ executionGrant, permissionMode }, project.path);
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
     const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
+    store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
     void start(taskId, { projectPath: project.path, role, title, reason }).catch((error) =>
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })),
     );

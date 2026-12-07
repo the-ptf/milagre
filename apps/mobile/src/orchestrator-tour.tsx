@@ -184,6 +184,7 @@ function useDemoTask(t: number): OrchestratorTask {
       request: null,
       question: null,
       startAt: null,
+      checks: [],
       state: routing ? "routing" : "started",
       error: null,
       createdAt: 0,

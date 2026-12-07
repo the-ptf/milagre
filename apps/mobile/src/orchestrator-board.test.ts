@@ -24,6 +24,7 @@ const task = (patch: Partial<OrchestratorTask> = {}): OrchestratorTask => ({
   request: null,
   question: null,
   startAt: null,
+  checks: [],
   state: "started",
   error: null,
   createdAt: 1000,
