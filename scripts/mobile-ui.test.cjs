@@ -4032,6 +4032,7 @@ const CHAT_PARTS = new Set([
   "NewChatTray",
   "ChatsTrayLabel",
   "IssueButton",
+  "LinkIssueButtons",
 ]);
 function drawChatParts(node) {
   if (Array.isArray(node)) return node.map(drawChatParts);

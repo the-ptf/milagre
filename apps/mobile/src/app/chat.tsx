@@ -46,7 +46,7 @@ import { useChatEdit } from "../use-chat-edit";
 import { checkpointLine } from "../message-edit-divider";
 import { ChatComposerDock } from "../chat-composer-dock";
 import { useTaskEffort } from "../use-orchestrator";
-import { ChatsTrayLabel, IssueButton, NewChatTray } from "../new-chat-tray";
+import { ChatsTrayLabel, LinkIssueButtons, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -1201,6 +1201,7 @@ function ChatPane({
   async function chooseIssue() {
     await pickIssue((client) => pickLinearIssue(client, "Start from a Linear issue", (issue) => startIssue.current(issue)));
   }
+  const chooseGithubIssue = () => pickIssue((client) => pickGithubIssue(client, project.path, (issue) => startIssue.current(issue)));
   async function pickIssue(open: (client: Client) => Promise<void>) {
     if (targetDisabled || !client) return;
     setError("");
@@ -1800,14 +1801,12 @@ function ChatPane({
         linear={linearActive}
         onIssue={() => void chooseIssue()}
         github={githubIssues}
-        onGithubIssue={() => void pickIssue((client) => pickGithubIssue(client, project.path, (issue) => startIssue.current(issue)))}
+        onGithubIssue={() => void chooseGithubIssue()}
         wide={trayRowWidth >= COMPACT_TRAY_ROW_WIDTH}
         onRowWidth={setTrayRowWidth}
       />
-    ) : !params.id && project.link && linearActive ? (
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <IssueButton source="linear" labelled disabled={targetDisabled} onPress={() => void chooseIssue()} />
-      </View>
+    ) : !params.id && project.link ? (
+      <LinkIssueButtons linear={linearActive} github={githubIssues} disabled={targetDisabled} onLinear={chooseIssue} onGithub={chooseGithubIssue} />
     ) : null;
   const dock = (
     <ChatComposerDock

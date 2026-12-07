@@ -6,6 +6,28 @@ import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
 import { space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
 
+export function LinkIssueButtons({
+  linear,
+  github,
+  disabled,
+  onLinear,
+  onGithub,
+}: {
+  linear: boolean;
+  github: boolean;
+  disabled: boolean;
+  onLinear: () => void;
+  onGithub: () => void;
+}) {
+  if (!linear && !github) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {linear && <IssueButton source="linear" labelled={!github} disabled={disabled} onPress={onLinear} />}
+      {github && <IssueButton source="github" labelled={!linear} disabled={disabled} onPress={onGithub} />}
+    </View>
+  );
+}
+
 export function IssueButton({
   source,
   labelled,

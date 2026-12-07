@@ -417,6 +417,7 @@ function createWorktrees({
   environmentReady,
   knownFolder,
   linkStore,
+  linkMembers,
   ownProject,
   readProject,
   states,
@@ -457,7 +458,7 @@ function createWorktrees({
     git,
     projectSettings,
   });
-  registerGithubIssues({ commands, options, states, environmentReady });
+  registerGithubIssues({ commands, options, states, linkStore, linkMembers, environmentReady });
   const { readLinearIssue } = registerWorktreeCreation({
     options,
     emit,

@@ -49,6 +49,8 @@ const { createShutdown } = require("./runtime/shutdown.cjs");
 const { registerChatLifecycle } = require("./runtime/chat-lifecycle.cjs");
 const { registerProjects } = require("./runtime/projects.cjs");
 const { createWorktrees } = require("./runtime/worktrees.cjs");
+const { githubIssueMessage } = require("./runtime/github-issue-start.cjs");
+const { resumeRecentProjects } = require("./runtime/resume-projects.cjs");
 const { createAdvisorsWiring } = require("./runtime/advisors-wiring.cjs");
 const { createFiles } = require("./runtime/files.cjs");
 const { createAccountsWiring, registerAccountScopes } = require("./runtime/accounts-wiring.cjs");
@@ -64,7 +66,7 @@ const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre
 const { attentionContext, attentionNotice } = require("@milagre/shared/attention");
 const { saveProjectState, readProjectState, compactProjectState, stateFile, isMissingState, missingState } = require("./project-store.cjs");
 const { createRecentProjects, launchProject, plainFolder, rememberProject } = require("./recent-projects.cjs");
-const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit, resolveProject } = require("./project-identity.cjs");
+const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit } = require("./project-identity.cjs");
 const { createProjectRegistry } = require("./project-registry.cjs");
 const { createLinkedWorktrees } = require("./linked-worktrees.cjs");
 const { createRoutines, withRunChatsHidden } = require("./routines/runtime-adapter.cjs");
@@ -401,6 +403,7 @@ function createRuntime(options) {
     environmentReady,
     knownFolder,
     linkStore,
+    linkMembers: async (id) => (await linkWorkspaces.membersAvailable(await linkRuntime.usable(id))).map((member) => member.path),
     ownProject,
     readProject,
     states,
@@ -1310,7 +1313,7 @@ function createRuntime(options) {
     rememberTurnDefaults: (request) => turnDefaults.remember(request),
     broadcast: broadcastProjectState,
     titles: chatTitles,
-    issues: { message: linearIssueMessage, started: markIssueStarted },
+    issues: { message: linearIssueMessage, started: markIssueStarted, github: (...args) => githubIssueMessage(options, ...args) },
     retire: (scope, sessionId) => archiveChat(scope, sessionId).then(({ stopped }) => stopped),
     released: async ({ removed, kept }) => {
       for (const member of removed) await worktreeSetups.forget(member.worktreePath);
@@ -1386,23 +1389,6 @@ function createRuntime(options) {
     return (await chatsHome.exists()) ? openProject(chatsHome.path, { remember: false, register: false }) : null;
   });
 
-  async function resumeRecentProjects() {
-    const resolved = new Set();
-    const homes = (await chatsHome.exists()) ? [chatsHome.path] : [];
-    for (const recentPath of [...(await recentProjects().list()).map((entry) => entry.path), ...homes]) {
-      let projectPath = recentPath;
-      try {
-        projectPath = (await resolveProject(recentPath)).path;
-        if (resolved.has(projectPath)) continue;
-        resolved.add(projectPath);
-        const stored = states.has(projectPath) ? null : await readRawState(projectPath);
-        if (!Object.values(stored?.sessions ?? {}).some((session) => session.resumeTurn || (session.queued?.length && !session.queueHeld))) continue;
-        await readProject(projectPath);
-      } catch (error) {
-        console.warn(`Milagre couldn't resume the chats of ${projectPath}:`, error.message);
-      }
-    }
-  }
   const { validateAccountScope, accountScopeForFolder, assignAccount, ...limits } = registerAccountScopes({
     options,
     dataDir,
@@ -1594,7 +1580,7 @@ function createRuntime(options) {
     sweepDone: () => doneSweep.sweep(),
     sweepSnoozed: () => snoozeSweep.sweep(),
     openProject: (projectPath, options) => accept(() => openProject(projectPath, options)),
-    resumeRecentProjects: () => accept(resumeRecentProjects),
+    resumeRecentProjects: () => accept(() => resumeRecentProjects({ chatsHome, recentProjects, states, readRawState, readProject })),
     environmentReady,
     isClosing: () => closing,
     routines: {

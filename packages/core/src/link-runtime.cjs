@@ -26,10 +26,11 @@ async function linkPullRequestMessage(request, action, session, readPullRequestS
   };
 }
 
-async function linkSendMessage(request, session, readPullRequestState, issues) {
-  const { linearIssue, prAction, ...rest } = request;
+async function linkSendMessage(request, session, readPullRequestState, issues, members = []) {
+  const { linearIssue, prAction, githubIssue, ...rest } = request;
   if (prAction !== undefined) return { message: await linkPullRequestMessage(rest, prAction, session, readPullRequestState), issue: null };
   if (linearIssue !== undefined && issues) return issues.message(rest, linearIssue);
+  if (githubIssue !== undefined && issues?.github && members.length) return { message: await issues.github(rest, githubIssue, members[0].path), issue: null };
   return { message: { ...rest, context: undefined }, issue: null };
 }
 
@@ -202,9 +203,9 @@ function registerLinkRuntime({
           ? await store.findMessage(link.id, "operationId", operationId)
           : state.messages.find((message) => message.operationId === operationId);
         if (earlier) return { sessionId: earlier.session_id };
-        await workspaces.membersAvailable(link);
+        const members = await workspaces.membersAvailable(link);
         request = await directChatRequest(request, () => commands.get("agent:models")({}, scopeKey({ kind: "link", linkId: link.id })));
-        const started = await linkSendMessage(request, state.sessions[request.sessionId ?? (link.canvasLinkId ? 1 : 0)], readPullRequestState, issues);
+        const started = await linkSendMessage(request, state.sessions[request.sessionId ?? (link.canvasLinkId ? 1 : 0)], readPullRequestState, issues, members);
         let sessionId = request.sessionId;
         if (link.canvasLinkId) {
           if (state.releasedAt) throw new Error("This shared Chat is read-only. Continue in a new Chat in either Worktree.");
