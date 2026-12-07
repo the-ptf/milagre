@@ -170,6 +170,7 @@ async function browserChecks() {
     const newChatGeometry = `Object.fromEntries(
       ['[data-new-chat-pickers]', '.promptbar-surface'].map(selector => [selector, document.querySelector(selector).getBoundingClientRect().toJSON()])
     )`;
+    await waitFor('document.querySelector("[data-new-chat-pickers]").parentElement.getAnimations().every(animation => animation.playState === "finished")');
     const beforeTray = await evaluate(newChatGeometry);
     for (const token of ["/", "@"]) {
       await openTray(token);
