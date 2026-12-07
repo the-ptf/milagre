@@ -12,11 +12,11 @@ import { SimulatorTrack } from "./agents/SimulatorTrack";
 import { useEvent } from "../lib/stable";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import { chatHistory } from "@milagre/shared/chat-history";
-import type { Subagent } from "../model";
+import type { QueuedMessage, Subagent } from "../model";
 import { PortTrack } from "./agents/PortTrack";
 import { TaskTrack } from "./agents/TaskTrack";
 import { useMemo, useRef, useState } from "react";
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { runStatusLabel } from "@milagre/shared/tool-activity";
 import { LoopbackPortsContext } from "../lib/ports";
@@ -32,6 +32,7 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
+import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
@@ -64,6 +65,53 @@ import { useRunSteps } from "../lib/agent-runs-store";
 import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-questions";
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
+
+function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
+  if (placement === "hidden") return "hidden";
+  return ledge || queued > 0 ? "relative -mt-3.5" : undefined;
+}
+
+function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
+  if (!queue || isNewChat) return [];
+  return queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item));
+}
+
+function ComposerLedge({ children }: { children: ReactNode }) {
+  return <div className="mx-4 rounded-t-window border border-b-0 border-line bg-inset pt-1 pb-4.5">{children}</div>;
+}
+
+function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {
+  if (!shown) return null;
+  return (
+    <ComposerLedge>
+      {children}
+      {offline}
+    </ComposerLedge>
+  );
+}
+
+function ChatLedge({
+  queue,
+  items,
+  messages,
+  disabled,
+  tray,
+}: {
+  queue: ChatComposerProps["queue"];
+  items: QueuedMessage[];
+  messages: ChatComposerProps["messages"];
+  disabled: boolean;
+  tray: ReactNode;
+}) {
+  if (!items.length && !tray) return null;
+  const preparing = compactionContext(messages.findLast((message) => compactionContext(message)))?.status === "preparing";
+  return (
+    <ComposerLedge>
+      {queue && items.length > 0 && <QueuedMessages {...queue} canSteer={queue.canSteer && !preparing} items={items} disabled={disabled} />}
+      {tray}
+    </ComposerLedge>
+  );
+}
 
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
   const live = useRunSteps(given ? undefined : streamingKey);
@@ -184,6 +232,7 @@ export function ChatComposer({
   const root = useRef<HTMLDivElement>(null);
   const chatId = messages[0]?.session_id ?? "new";
   const isNewChat = messages.length === 0 && !loading && !loadError;
+  const queued = visibleQueue(queue, isNewChat);
   const { topBandRef, dockRef, captureLaunch } = useComposerLayout(isNewChat, root);
   const reviewPill = !isNewChat && !!pullRequestReview && pullRequestReview.count > 0 && pullRequestReview;
   const {
@@ -276,6 +325,7 @@ export function ChatComposer({
     onSend(delivery, background);
   });
 
+  const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
   function handleFileDrop(event: DragEvent<HTMLDivElement>) {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
@@ -539,14 +589,15 @@ export function ChatComposer({
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
               {notice && <Notice onDismiss={onDismissNotice}>{notice}</Notice>}
-              <div
+              <PromptMenuFrame
+                placement={trayPlacement}
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
-                className={
-                  projectNewChat || offlineTray ? `rounded-window border bg-inset p-1.5 pt-1 ${projectNewChat ? "border-line" : "border-line-strong"}` : ""
-                }
               >
-                {projectNewChat && (
+                {approval && (isNewChat || messages.length === 0) && (
+                  <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
+                )}
+                <NewChatLedge shown={projectNewChat} offline={offlineTray}>
                   <NewChatHeader
                     worktrees={worktrees}
                     selectedWorktreeId={selectedWorktreeId}
@@ -564,20 +615,8 @@ export function ChatComposer({
                     currentKey={newChatProjectKey}
                     onComputerChange={changeComputer}
                   />
-                )}
+                </NewChatLedge>
                 {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} />}
-                {offlineTray}
-                {queue && !isNewChat && (
-                  <QueuedMessages
-                    {...queue}
-                    canSteer={queue.canSteer && compactionContext(messages.findLast((message) => compactionContext(message)))?.status !== "preparing"}
-                    items={queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item))}
-                    disabled={sendBlocked}
-                  />
-                )}
-                {approval && (isNewChat || messages.length === 0) && (
-                  <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
-                )}
                 {review.view !== "closed" && !isNewChat && (
                   <UndoPanel
                     readOnly={readOnlyHistory}
@@ -589,7 +628,8 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <div className={`${review.view === "preview" && !isNewChat ? "hidden" : ""}`}>
+                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!projectNewChat && offlineTray} />
+                <div className={composerSlotClass(trayPlacement, projectNewChat || Boolean(offlineTray), queued.length)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}
@@ -630,7 +670,7 @@ export function ChatComposer({
                     placeholder={chatsDraft && isNewChat ? newChatLook("chats").placeholder : undefined}
                   />
                 </div>
-              </div>
+              </PromptMenuFrame>
               <InlineError size={12} className="mt-2 px-1">
                 {newChatError}
               </InlineError>

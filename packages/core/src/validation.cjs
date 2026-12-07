@@ -71,6 +71,7 @@ function createValidations({
   chats,
   git,
   tell = () => {},
+  taskCommands = async () => [],
   run = runSetupCommand,
   timeoutMs = COMMAND_TIMEOUT_MS,
   now = Date.now,
@@ -93,16 +94,19 @@ function createValidations({
     if (!(await updateNote(chatId, matches(context.runId), () => ({ body, context })))) await chats.addNote(chatId, { body, context });
   }
 
-  async function commandsFor(projectPath) {
+  /** The Project's commands, then the rule checks of the Angelo task the Chat belongs to. */
+  async function commandsFor(projectPath, chatId) {
     const { commands } = await settings().getValidation(projectPath);
-    if (!commands.length) throw new Error("This Project has no validation commands. Add them in Settings › Project › Validation.");
-    return commands;
+    const extra = (await taskCommands(chatId, commands)).filter((command) => !commands.includes(command));
+    const all = [...commands, ...extra];
+    if (!all.length) throw new Error("This Project has no validation commands. Add them in Settings › Project › Validation.");
+    return all;
   }
 
   /** Records a run that didn't start, such as an automatic run in Ask mode. */
   async function notRun(chatId, { trigger, reason }) {
     const { projectPath, cwd } = await worktreeOf(chatId);
-    const commands = await commandsFor(projectPath);
+    const commands = await commandsFor(projectPath, chatId);
     const results = commands.map((command) => ({ ...command, status: "not-run" }));
     const context = { kind: "validation", runId: randomUUID(), status: "not-run", trigger, startedAt: now(), worktreePath: cwd, reason, results };
     await publish(chatId, context);
@@ -180,9 +184,10 @@ function createValidations({
   /** Starts a run, or joins the one already running in that Worktree. `done` resolves with the final record. */
   async function start(chatId, { trigger }) {
     const { projectPath, cwd } = await worktreeOf(chatId);
+    if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
     let entry = active.get(cwd);
     if (!entry) {
-      entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath) };
+      entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };
       active.set(cwd, entry);
       entry.done = entry.commands
         .then((commands) => perform(entry, { chatId, cwd, commands, trigger }))

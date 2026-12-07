@@ -1,6 +1,7 @@
 import { ComposerMicrophone } from "./composer/ComposerMicrophone";
 import { PromptMenu, type PromptMenuRow } from "./composer/PromptMenu";
 import { COMMANDS, UNDO_COMMAND } from "./composer/prompt-commands";
+import { useMenuSelection } from "./composer/use-menu-selection";
 import { useContextSettings } from "../lib/context-settings";
 import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
@@ -193,8 +194,6 @@ export function PromptComposer({
   }, [modelOpen]);
   const [query, setQuery] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [active, setActive] = useState(0);
-  const [engaged, setEngaged] = useState(false);
   const inputRef = useRef<PromptEditorHandle>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -324,6 +323,7 @@ export function PromptComposer({
             description: command.desc,
           }))
         : [];
+  const selection = useMenuSelection(rows, `${menu}:${tokenQuery}:${projectPath}`);
   const providerNotice = cliNotice(cliStatus?.[provider]);
   const providerTabs = pickerProviders(cliStatus, selectedModel.provider, provider);
   const modelRows = models.filter((model) => model.provider === provider && modelMatches(model, query));
@@ -332,11 +332,6 @@ export function PromptComposer({
   const canStop = !offlineName && running && Boolean(onStop) && !canSend;
   const quietPrompt = !draft && !content.attached && !imageDraft.loading && !running && !sendBlocked && !offlineName;
   const visibleSuggestion = suggestion && quietPrompt && selectedModel.provider === "claude" && !menu && !modelOpen ? suggestion : undefined;
-
-  useEffect(() => {
-    setActive(0);
-    setEngaged(false);
-  }, [menu, tokenQuery, projectPath, skills]);
 
   useDismiss(
     modelOpen,
@@ -535,13 +530,12 @@ export function PromptComposer({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setEngaged(true);
-        setActive((current) => (current + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+        selection.step(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[active] ?? rows[0];
+        const row = rows[selection.selected];
         if (row) pick(row);
         return;
       }
@@ -570,13 +564,11 @@ export function PromptComposer({
           <PromptMenu
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
-            active={active}
-            engaged={engaged}
+            editor={inputRef}
             mentions={menu === "at"}
-            groups={!tokenQuery}
-            onActive={setActive}
-            onEngaged={setEngaged}
+            selection={selection}
             onPick={pick}
+            onDismiss={() => setDismissed(true)}
             inside={
               <>
                 {menu === "at" && fileSearch.error && (
@@ -586,24 +578,22 @@ export function PromptComposer({
                 )}
                 {rows.length === 0 && (
                   <div className="flex h-8 items-center px-2 text-12 text-ink-3">
-                    {fileSearch.loading && menu === "at" ? "Searching files..." : `No matches for "${tokenQuery}"`}
+                    {menu === "slash" && skillsLoading
+                      ? "Loading skills…"
+                      : fileSearch.loading && menu === "at"
+                        ? "Searching files..."
+                        : `No matches for "${tokenQuery}"`}
                   </div>
                 )}
               </>
             }
             footer={
-              <>
-                {menu === "slash" && skillWarnings.length > 0 && (
-                  <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
-                    {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
-                  </div>
-                )}
-                {menu === "slash" && (
-                  <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">
-                    {skillsLoading ? "Loading skills…" : "Type to search commands & skills"}
-                  </div>
-                )}
-              </>
+              menu === "slash" &&
+              skillWarnings.length > 0 && (
+                <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
+                  {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
+                </div>
+              )
             }
           />
         )}

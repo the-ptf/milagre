@@ -7,6 +7,7 @@ NSNotificationName const MilagreShortcutNotification = @"MilagreShortcutNotifica
 
 static char handlerKey;
 static NSArray<UIKeyCommand *> *shortcuts;
+static NSArray<UIKeyCommand *> *menuShortcuts;
 
 // Swaps a method on `cls` alone: one only inherited is copied onto `cls` first, so superclasses keep theirs.
 static void swizzle(Class cls, SEL original, SEL replacement)
@@ -40,6 +41,31 @@ static BOOL isPlainReturn(UITextView *view, NSSet<UIPress *> *presses)
 @end
 
 @implementation RCTUITextView (MilagreKeys)
+- (BOOL)milagre_offersMenuKeys
+{
+  return self.isFirstResponder && !self.markedTextRange && objc_getAssociatedObject(self, &handlerKey) != nil;
+}
+
+- (NSArray<UIKeyCommand *> *)milagre_inputKeyCommands
+{
+  NSArray<UIKeyCommand *> *own = [self milagre_inputKeyCommands];
+  if (!menuShortcuts.count || ![self milagre_offersMenuKeys]) return own;
+  return own.count ? [own arrayByAddingObjectsFromArray:menuShortcuts] : menuShortcuts;
+}
+
+- (BOOL)milagre_canPerformAction:(SEL)action withSender:(id)sender
+{
+  if (action == @selector(milagre_menuShortcut:)) return menuShortcuts.count && [self milagre_offersMenuKeys];
+  return [self milagre_canPerformAction:action withSender:sender];
+}
+
+- (void)milagre_menuShortcut:(UIKeyCommand *)command
+{
+  if ([self milagre_offersMenuKeys]) {
+    [NSNotificationCenter.defaultCenter postNotificationName:MilagreShortcutNotification object:nil userInfo:@{@"id" : command.propertyList}];
+  }
+}
+
 - (void)milagre_pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
 {
   if (isPlainReturn(self, presses)) {
@@ -112,6 +138,8 @@ BOOL MilagreAttachReturn(UIView *view, MilagreReturnHandler handler)
   dispatch_once(&once, ^{
     swizzle(RCTUITextView.class, @selector(pressesBegan:withEvent:), @selector(milagre_pressesBegan:withEvent:));
     swizzle(RCTUITextView.class, @selector(pressesEnded:withEvent:), @selector(milagre_pressesEnded:withEvent:));
+    swizzle(RCTUITextView.class, @selector(keyCommands), @selector(milagre_inputKeyCommands));
+    swizzle(RCTUITextView.class, @selector(canPerformAction:withSender:), @selector(milagre_canPerformAction:withSender:));
   });
   RCTUITextView *input = findInput(view);
   if (!input) return NO;
@@ -131,5 +159,11 @@ void MilagreSetShortcuts(NSArray<UIKeyCommand *> *commands)
   dispatch_once(&once, ^{
     swizzle(UIWindow.class, @selector(keyCommands), @selector(milagre_keyCommands));
   });
-  shortcuts = [commands copy];
+  NSMutableArray *global = [NSMutableArray array];
+  NSMutableArray *menu = [NSMutableArray array];
+  for (UIKeyCommand *command in commands) {
+    [(command.action == @selector(milagre_menuShortcut:) ? menu : global) addObject:command];
+  }
+  shortcuts = [global copy];
+  menuShortcuts = [menu copy];
 }

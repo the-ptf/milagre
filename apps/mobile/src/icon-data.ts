@@ -43,6 +43,7 @@ export { default as CallDisabled02Icon } from "@hugeicons/core-free-icons/CallDi
 export { default as Cancel01Icon } from "@hugeicons/core-free-icons/Cancel01Icon";
 export { default as CancelCircleIcon } from "@hugeicons/core-free-icons/CancelCircleIcon";
 export { default as ChartColumnIcon } from "@hugeicons/core-free-icons/ChartColumnIcon";
+export { default as CheckListIcon } from "@hugeicons/core-free-icons/CheckListIcon";
 export { default as CheckmarkCircle02Icon } from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
 export { default as ChurchIcon } from "@hugeicons/core-free-icons/ChurchIcon";
 export { default as CircleDotIcon } from "@hugeicons/core-free-icons/CircleDotIcon";

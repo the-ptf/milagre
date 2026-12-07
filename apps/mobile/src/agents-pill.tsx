@@ -109,7 +109,7 @@ type Faces = { provider?: ModelProvider; sessions?: Record<number, AgentSession 
 
 function SummaryContent({ summary, entries, faces }: { summary: AgentsSummary; entries: readonly AgentEntry[]; faces: Faces }) {
   const { colors } = useTheme();
-  const lead = summary.lead === "needs-you" ? colors.orangeInk : summary.lead === "failed" ? colors.redInk : colors.ink;
+  const lead = summary.lead === "needs-you" ? colors.orangeInk : summary.lead === "failed" ? colors.redInk : colors.ink2;
   return (
     <>
       <AgentFaces entries={agentsPillFaces(entries)} provider={faces.provider} sessions={faces.sessions} />

@@ -68,12 +68,16 @@ async function browserChecks() {
     await run("window.emitProgress({ phase: 'download', received: 16_000_000, total: 40_000_000 })");
     await wait("document.body.textContent.includes('40%') && document.body.textContent.includes('Downloading · 16.0 of 40.0 MB')");
     assert.equal(await run("!!document.querySelector('[aria-label=\"Dismiss update\"]')"), false, "An install in progress can't be dismissed");
+    await run("document.querySelector('[aria-label=\"Collapse updates\"]').click()");
+    await wait("getComputedStyle(document.querySelector('[data-face=card]')).visibility === 'hidden'");
+    await run("document.querySelector('[data-face=pill]').click()");
     await shot("downloading");
     await run("window.emitProgress({ phase: 'install' })");
-    await wait("document.body.textContent.includes('Installing…')");
+    await wait("document.body.textContent.includes('Installing with Homebrew…')");
     await run("window.finish()");
     await wait("document.body.textContent.includes('Error: codex: Download failed') && document.body.textContent.includes('Operation timed out')");
-    assert.equal(await run("[...document.querySelectorAll('button')].some(b => b.textContent.includes('Copy command'))"), true);
+    await run("document.querySelector('[data-face=card] summary').click()");
+    assert.equal(await run("!!document.querySelector('details[open] button')"), true);
     await shot("failed");
     await click("Try again");
     await run("window.fail=false;window.finish()");

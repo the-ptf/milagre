@@ -22,6 +22,12 @@ function outOfLimit(limits, title, now) {
   };
 }
 
+function markExhausted(store, taskId, exhausted, now) {
+  const { text, limit } = outOfLimit(exhausted, store.task(taskId).title, now);
+  store.updateTask(taskId, () => ({ limit, error: text }));
+  return text;
+}
+
 function createAccounts({ ports, settings, now }) {
   const limits = new Map();
   const keyOf = (provider, accountId) => JSON.stringify([provider, accountId]);
@@ -112,11 +118,11 @@ function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }
   const firstTurns = new Map();
   const moving = new Map();
 
-  async function move(task, chatKey, sent, provider) {
+  async function move(task, chatKey, sent, limit) {
     await sent;
     const current = () => store.task(task.id)?.sessionId === task.sessionId && moving.has(chatKey);
     if (!current()) return true;
-    const role = task.analysis ? { id: task.role, ...task.analysis } : (roleById(settings().roles, task.role) ?? { provider });
+    const role = task.analysis ? { id: task.role, ...task.analysis } : (roleById(settings().roles, task.role) ?? { provider: limit.provider });
     const route = await accounts.roleWithRoom(role, task.projectPath, task.analysis);
     if (!current()) return true;
     if (route.exhausted) {
@@ -161,7 +167,7 @@ function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }
       accounts.record(provider, event.limit.accountId ?? task.accountId, resetsAt);
       if (!moving.has(chatKey)) store.updateTask(task.id, () => ({ limit: { provider, resetsAt } }));
       if (!sent) return;
-      const routing = move(task, chatKey, sent, provider)
+      const routing = move(task, chatKey, sent, { provider, resetsAt })
         .catch((error) => {
           console.warn("[orchestrator] couldn't move a limited task:", error.message);
           return false;
@@ -174,4 +180,4 @@ function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }
   };
 }
 
-module.exports = { createAccounts, createLimitWatch, outOfLimit };
+module.exports = { createAccounts, createLimitWatch, markExhausted };

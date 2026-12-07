@@ -27,6 +27,16 @@ export type ChatPage = { messages: ChatMessage[]; hasMore: boolean; total: numbe
 export type ChatSearchMatch = { message: { id: number; session_id: number }; score: number; snippet: string; highlight: [number, number]; term: string };
 export type Snapshot = { project: OpenProject; runs: Runs; previewOnly?: false };
 export type ProjectPreview = Omit<Snapshot, "previewOnly"> & { previewOnly: true };
+type SnapshotAnswer = Snapshot | { link: OpenLink; runs: Runs };
+type NumberedAnswer = { epoch: string; version: number } & ({ base: number; patch?: StatePatch } | { snapshot: SnapshotAnswer });
+type SnapshotOpening = { kind: "project" | "link"; replied?: boolean; opened?: { path?: string } | null };
+type SnapshotRequest = (
+  route: string,
+  body?: unknown,
+  deadlineMs?: number,
+  extraHeaders?: Record<string, string>,
+  opening?: SnapshotOpening,
+) => Promise<SnapshotAnswer | NumberedAnswer>;
 export type RegisteredProject = { id: string; path: string; name: string };
 export type RecentProject = {
   path: string;
@@ -95,7 +105,6 @@ const LONG_CALLS = new Set([
   "import:run",
   "link:send",
   "link:open",
-  "agent:update-cli",
   "pr:detail",
   "pr:diff-files",
   "pr:diff-file",
@@ -213,6 +222,91 @@ function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | unde
   };
 }
 
+function rpcDeadline(method: string, timeoutMs: number) {
+  if (method === "agent:update-cli") return Math.max(timeoutMs, 1_200_000);
+  if (method === "link:delete") return Math.max(timeoutMs, LINK_DELETE_MS);
+  if (method === "browser:page-url") return Math.max(timeoutMs, PAGE_URL_MS);
+  if (LONG_CALLS.has(method)) return Math.max(timeoutMs, 330_000);
+  if (DESIGN_SHARE_CALLS.has(method))
+    return Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420_000 : 120_000);
+  if (MCP_CALLS.has(method)) return Math.max(timeoutMs, 45_000);
+  return timeoutMs;
+}
+
+const NUMBERED_SNAPSHOTS = 16;
+const numberedSnapshots = new Map<string, { epoch: string; version: number; value: SnapshotAnswer }>();
+const numberedKey = (host: string, owner: string) => JSON.stringify([host, owner]);
+
+function heldNumbered(key: string) {
+  const held = numberedSnapshots.get(key);
+  if (held) {
+    numberedSnapshots.delete(key);
+    numberedSnapshots.set(key, held);
+  }
+  return held;
+}
+
+function saveNumbered(key: string, value: { epoch: string; version: number; value: SnapshotAnswer }) {
+  numberedSnapshots.delete(key);
+  numberedSnapshots.set(key, value);
+  while (numberedSnapshots.size > NUMBERED_SNAPSHOTS) numberedSnapshots.delete(numberedSnapshots.keys().next().value!);
+}
+
+async function readSnapshot(host: string, owner: string, timeoutMs: number, request: SnapshotRequest, opening?: SnapshotOpening): Promise<SnapshotAnswer> {
+  let key = numberedKey(host, owner);
+  const held = heldNumbered(key);
+  const since = held ? `${held.epoch}:${held.version}` : "none";
+  const answer = await request(
+    `/snapshot?projectPath=${encodeURIComponent(owner)}`,
+    undefined,
+    opening?.kind === "link" ? Math.max(timeoutMs, 330000) : timeoutMs,
+    {
+      "X-Milagre-Snapshot-Since": since,
+      "X-Milagre-Chat-Pages": "1",
+      ...(opening ? { "X-Milagre-Open": opening.kind } : {}),
+    },
+    opening,
+  );
+  const openedPath = opening?.opened?.path;
+  if (openedPath !== undefined && openedPath !== owner) {
+    numberedSnapshots.delete(key);
+    owner = openedPath;
+    key = numberedKey(host, owner);
+  }
+  if (!("epoch" in answer) || typeof answer.version !== "number") {
+    numberedSnapshots.delete(key);
+    return answer as SnapshotAnswer;
+  }
+  let value: SnapshotAnswer;
+  if ("snapshot" in answer) value = answer.snapshot;
+  else if (held && answer.epoch === held.epoch && answer.base === held.version) value = applyStatePatch(held.value, answer.patch);
+  else {
+    numberedSnapshots.delete(key);
+    return readSnapshot(host, owner, timeoutMs, request);
+  }
+  saveNumbered(key, { epoch: answer.epoch, version: answer.version, value });
+  return value;
+}
+
+async function openSnapshot(
+  owner: string,
+  link: boolean,
+  read: (owner: string, opening?: SnapshotOpening) => Promise<SnapshotAnswer>,
+  call: (kind: "project" | "link", target: string) => Promise<{ path?: string }>,
+): Promise<Snapshot> {
+  const kind = link ? "link" : "project";
+  const opening: SnapshotOpening = { kind };
+  try {
+    const answer = await read(owner, opening);
+    if (opening.opened) return phoneSnapshot(answer);
+    if (opening.opened === null) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+  } catch (error) {
+    if (!opening.replied || opening.opened !== undefined) throw error;
+  }
+  const opened = await call(kind, link ? owner.slice("milagre-link:".length) : owner);
+  return phoneSnapshot(await read(link ? owner : (opened.path ?? owner)));
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
@@ -230,30 +324,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     while (cached.size > CACHED_ROUTES) cached.delete(cached.keys().next().value!);
   }
   let retired = false;
-  const numbered = new Map<string, { epoch: string; version: number; value: SnapshotAnswer }>();
-  type SnapshotAnswer = Snapshot | { link: OpenLink; runs: Runs };
-  type NumberedAnswer = { epoch: string; version: number } & ({ base: number; patch?: StatePatch } | { snapshot: SnapshotAnswer });
-  async function readSnapshot(owner: string): Promise<SnapshotAnswer> {
-    const held = numbered.get(owner);
-    const since = held ? `${held.epoch}:${held.version}` : "none";
-    const answer = await request<SnapshotAnswer | NumberedAnswer>(`/snapshot?projectPath=${encodeURIComponent(owner)}`, undefined, timeoutMs, {
-      "X-Milagre-Snapshot-Since": since,
-      "X-Milagre-Chat-Pages": "1",
-    });
-    if (!("epoch" in answer) || typeof answer.version !== "number") {
-      numbered.delete(owner);
-      return answer as SnapshotAnswer;
-    }
-    let value: SnapshotAnswer;
-    if ("snapshot" in answer) value = answer.snapshot;
-    else if (held && answer.epoch === held.epoch && answer.base === held.version) value = applyStatePatch(held.value, answer.patch);
-    else {
-      numbered.delete(owner);
-      return readSnapshot(owner);
-    }
-    numbered.set(owner, { epoch: answer.epoch, version: answer.version, value });
-    return value;
-  }
+  const read = (owner: string, opening?: SnapshotOpening) => readSnapshot(url, owner, timeoutMs, request, opening);
   const auth = { Authorization: `Bearer ${token}`, ...(access ? { "CF-Access-Client-Id": access.id, "CF-Access-Client-Secret": access.secret } : {}) };
   const lanView = runtime?.lan?.({ id: url, token });
   const lanNow = () => lanView?.current() ?? null;
@@ -285,12 +356,12 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     }
   }
 
-  function request<T>(route: string, body?: unknown, deadlineMs = timeoutMs, extraHeaders: Record<string, string> = {}): Promise<T> {
+  function request<T>(route: string, body?: unknown, deadlineMs = timeoutMs, extraHeaders: Record<string, string> = {}, opening?: SnapshotOpening): Promise<T> {
     const started = Date.now();
     return timed(deadlineMs, async (signal) => {
       for (let tries = 0; ; tries++) {
         try {
-          return await attempt<T>(route, body, extraHeaders, signal);
+          return await attempt<T>(route, body, extraHeaders, signal, opening);
         } catch (error) {
           const delay = BUSY_RETRY_DELAYS[Math.min(tries, BUSY_RETRY_DELAYS.length - 1)] ?? 2000;
           if ((error as { status?: number }).status !== 429 || Date.now() - started + delay >= deadlineMs) throw error;
@@ -300,8 +371,9 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     });
   }
 
-  async function attempt<T>(route: string, body: unknown, extraHeaders: Record<string, string>, signal: AbortSignal): Promise<T> {
+  async function attempt<T>(route: string, body: unknown, extraHeaders: Record<string, string>, signal: AbortSignal, opening?: SnapshotOpening): Promise<T> {
     if (retired) throw replaced();
+    if (opening) opening.replied = false;
     const previous = body === undefined ? cached.get(route) : undefined;
     const headers = { "Content-Type": "application/json", ...extraHeaders, ...(previous ? { "If-None-Match": previous.etag } : {}) };
     const sent = body === undefined ? undefined : JSON.stringify(body);
@@ -337,6 +409,10 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       );
     }
     if (value?.v !== 1) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+    if (opening) {
+      opening.replied = true;
+      if ("opened" in value) opening.opened = value.opened;
+    }
     if (response.status === 429) throw Object.assign(new Error("Your computer is busy right now. Try again in a moment."), { status: 429 });
     if (!response.ok || value.error) throw Object.assign(new Error(value.error?.message || `Request failed (${response.status})`), { status: response.status });
     if (body === undefined && response.etag) remember(route, { etag: response.etag, value: value.result });
@@ -431,12 +507,13 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     ensureChatsHome: () => request<{ path: string; name: string; kind?: ProjectKind }>("/rpc", { v: 1, method: "chats:ensure", args: [] }),
     async open(owner: string) {
       const link = isLinkScopeKey(owner);
-      const opened = await request<{ path?: string }>(
-        "/rpc",
-        { v: 1, method: link ? "link:open" : "project:open", args: [link ? owner.slice("milagre-link:".length) : owner] },
-        link ? Math.max(timeoutMs, 330000) : timeoutMs,
+      return openSnapshot(owner, link, read, (kind, target) =>
+        request<{ path?: string }>(
+          "/rpc",
+          { v: 1, method: kind === "link" ? "link:open" : "project:open", args: [target] },
+          kind === "link" ? Math.max(timeoutMs, 330000) : timeoutMs,
+        ),
       );
-      return phoneSnapshot(await readSnapshot(link ? owner : (opened.path ?? owner)));
     },
     upload: (projectPath: string, name: string, base64: string) =>
       uploadAttachment(
@@ -449,21 +526,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       ),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
-      return request<T>(
-        "/rpc",
-        { v: 1, method, args },
-        method === "link:delete"
-          ? Math.max(timeoutMs, LINK_DELETE_MS)
-          : LONG_CALLS.has(method)
-            ? Math.max(timeoutMs, 330000)
-            : DESIGN_SHARE_CALLS.has(method)
-              ? Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420000 : 120000)
-              : MCP_CALLS.has(method)
-                ? Math.max(timeoutMs, 45000)
-                : method === "browser:page-url"
-                  ? Math.max(timeoutMs, PAGE_URL_MS)
-                  : timeoutMs,
-      );
+      return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));
     },
     media,
     mediaFile: (projectPath: string, path: string) => relayImage(projectPath, path).then((source) => source.uri),
@@ -480,7 +543,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     searchAllChats: (query: string, archived: boolean) =>
       request<ChatSearchResult>(`/search-all?q=${encodeURIComponent(query)}${archived ? "&archived=1" : ""}`).catch(unsupportedOn404),
     message: (projectPath: string, id: number) => request<ChatMessage>(`/message?projectPath=${encodeURIComponent(projectPath)}&id=${id}`),
-    snapshot: async (projectPath: string) => phoneSnapshot(await readSnapshot(projectPath)),
+    snapshot: async (projectPath: string) => phoneSnapshot(await read(projectPath)),
     preview: (projectPath: string) => request<ProjectPreview | Snapshot>("/snapshot?projectPath=" + encodeURIComponent(projectPath) + "&view=chats"),
     chatLists: (paths: string[]) =>
       request<Record<string, ProjectPreview | { error: string }>>("/chat-lists?paths=" + encodeURIComponent(JSON.stringify(paths))).catch(unsupportedOn404),

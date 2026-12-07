@@ -11,6 +11,8 @@ import {
   mentionedFiles,
   mentionedProject,
   projectsNamed,
+  menuSelection,
+  stepMenuSelection,
 } from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
 
@@ -148,4 +150,20 @@ test("a Project mention picked from the menu carries its path, so two Projects w
   );
   const parts = promptParts("in @project:/home/app now", { skills: [], files: () => false, projects: (name) => projectsNamed(name, projects).length > 0 });
   assert.equal(shownPrompt(parts, () => undefined).text, "in @app now", "the field reads the folder, not the path");
+});
+
+test("arrow keys move the menu selection and wrap at both ends", () => {
+  const rows = [{ key: "a" }, { key: "b" }, { key: "c" }];
+  assert.equal(stepMenuSelection(rows, null, 1), "b");
+  assert.equal(stepMenuSelection(rows, "c", 1), "a");
+  assert.equal(stepMenuSelection(rows, null, -1), "c");
+  assert.equal(stepMenuSelection(rows, "gone", 1), "b", "a selection whose row left steps from the first row");
+  assert.equal(stepMenuSelection([], "a", 1), null);
+});
+
+test("the menu keeps the row the user chose, wherever new results put it", () => {
+  assert.equal(menuSelection([{ key: "a" }, { key: "b" }], "b"), 1);
+  assert.equal(menuSelection([{ key: "file" }, { key: "a" }, { key: "b" }], "b"), 2, "a file arriving above keeps the chosen row");
+  assert.equal(menuSelection([{ key: "a" }], "b"), 0, "a row that left falls back to the first");
+  assert.equal(menuSelection([], "a"), 0);
 });

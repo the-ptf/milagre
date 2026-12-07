@@ -58,6 +58,7 @@ const ALLOWED: Record<string, string[]> = {
     "answerOrchestratorTask",
     "startOrchestratorTask",
     "cancelOrchestratorTask",
+    "changeOrchestratorTaskChecks",
     "messageOrchestratorTask",
     "readOrchestratorMessageImages",
     "showOrchestratorTaskInSidebar",
@@ -65,6 +66,7 @@ const ALLOWED: Record<string, string[]> = {
     "saveOrchestratorMemory",
     "forgetOrchestratorMemory",
     "openOrchestratorAssistant",
+    "warmOrchestratorCall",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
   // A call with the Orchestrator is this Mac's too: its microphone, speech detection, Whisper and voice.
@@ -141,7 +143,16 @@ const ALLOWED: Record<string, string[]> = {
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
   "components/ComputerAllowPrompt.tsx": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
   // The update pill updates this computer's own app and CLIs.
-  "components/UpdateNotice.tsx": ["onUpdateState", "getUpdateState", "installUpdate", "checkForUpdates", "getProviderUpdates", "updateCli", "onCliProgress"],
+  "components/UpdateNotice.tsx": [
+    "onUpdateState",
+    "getUpdateState",
+    "installUpdate",
+    "checkForUpdates",
+    "getProviderUpdates",
+    "updateCli",
+    "onCliProgress",
+    "onProviderUpdatesChanged",
+  ],
   "components/UpdateReleaseNotes.tsx": ["getUpdateReleaseNotes"],
   // The Dock or taskbar icon is this computer's own.
   "components/settings/AppIconPicker.tsx": ["getAppIcon", "setAppIcon"],

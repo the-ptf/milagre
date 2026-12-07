@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -25,7 +25,7 @@ import { DISABLED_OPACITY, IconButton, PageScroll, PullDown, useStyles } from ".
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
-import { ProviderUpdatePill } from "./provider-update-notice";
+import { ProviderUpdatePill, useUpdatePanelRoom } from "./provider-update-notice";
 import { AgentsPill, SubchatAsk, type AgentsPanelState } from "./agents-pill";
 import { PlanPill, type PlanPanelState } from "./plan-pill";
 import { PullRequestAction, PullRequestMerge, PullRequestReview } from "./status-indicators";
@@ -273,6 +273,7 @@ function ComposerControls(props: ComposerControlsProps) {
 }
 
 type DraftComposerProps = {
+  renderTray: (surface: ReactNode, suggestions?: ReactNode) => ReactNode;
   chatId: string;
   fieldKey: string;
   start: boolean;
@@ -329,110 +330,115 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
-  return (
-    <View
-      ref={field}
-      style={{
-        backgroundColor: start ? colors.surface : "transparent",
-        borderWidth: 1,
-        borderColor: start ? colors.lineStrong : ultracodeOn ? colors.line : "transparent",
-        borderRadius: radius.composer,
-        borderCurve: "continuous",
-        paddingTop: 8,
-        paddingHorizontal: 8,
-        paddingBottom: 6,
-        gap: 4,
-        // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
-        boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
-      }}
-    >
-      {!start && <ComposerGlass radius={radius.composer} />}
-      {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
-      {picking && (
-        <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
-          Preparing attachment...
-        </Text>
-      )}
-      <QuoteChips
-        quotes={quotes}
-        named={mentionedQuotes(draft, quotes.length)}
-        disabled={busy}
-        onRemove={(index) => {
-          composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
-          composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+  const renderSurface = (content: ReactNode, suggestions: ReactNode) =>
+    props.renderTray(
+      <View
+        ref={field}
+        style={{
+          backgroundColor: start ? colors.surface : "transparent",
+          borderWidth: outlined ? 1 : 0,
+          borderColor: start ? colors.lineStrong : colors.line,
+          borderRadius: radius.composer,
+          borderCurve: "continuous",
+          padding: space.md,
+          paddingBottom: space.sm,
+          gap: 4,
+          // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
+          boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
         }}
-      />
-      {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
-      <PromptField
-        // A draft keeps its native text input when its computer or Project changes, preserving
-        // keyboard focus and the caret. Saved Chats still get an input of their own.
-        key={props.fieldKey}
-        chats={props.chats}
-        computers={props.computers}
-        currentId={props.currentId}
-        client={props.client}
-        projectPath={props.projectPath}
-        skillScope={props.skillScope}
-        draft={draft}
-        suggestion={attachments.length ? undefined : props.suggestion}
-        onAcceptSuggestion={(text) => composer.setDrafts((current) => (current[chatId] ? current : { ...current, [chatId]: text }))}
-        chatTitle={props.chatTitle}
-        provider={props.provider}
-        attachmentNames={attachments.map((item) => item.name)}
-        quoteTexts={quotes.map((quote) => quote.text)}
-        quotes={quotes.length}
-        images={attachments.filter((item) => item.image).length}
-        onImagePaste={props.onImagePaste}
-        known={props.known}
-        onMention={props.onMention}
-        commands={props.commands}
-        placeholder={props.placeholder}
-        onSubmit={() => {
-          if (!sendDisabled) send();
-        }}
-        onFocus={() => {
-          focused.current = true;
-          props.onFocus();
-        }}
-        onBlur={() => {
-          focused.current = false;
-          props.onBlur();
-        }}
-        focusRequest={props.focusRequest}
-        onTouchStart={props.onTouchStart}
-        onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
-        renderControls={(mic) => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            {props.controls}
-            {mic}
-            {running && !offline && empty && (
-              <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
-            )}
-            {(offline || !running || !empty) && (
-              <IconButton
-                label={props.sendLabel}
-                icon={ArrowUp01Icon}
-                filled
-                size={36}
-                loading={busy}
-                disabled={sendDisabled}
-                onPress={send}
-                onLongPress={sendStay}
-                longPressLabel="Start in a new worktree, stay here"
-              />
-            )}
-          </View>
+      >
+        {!start && <ComposerGlass radius={radius.composer} />}
+        {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
+        {picking && (
+          <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
+            Preparing attachment...
+          </Text>
         )}
-      />
-    </View>
+        <QuoteChips
+          quotes={quotes}
+          named={mentionedQuotes(draft, quotes.length)}
+          disabled={busy}
+          onRemove={(index) => {
+            composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
+            composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+          }}
+        />
+        {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
+        {content}
+      </View>,
+      suggestions,
+    );
+  return (
+    <PromptField
+      // A draft keeps its native text input when its computer or Project changes, preserving
+      // keyboard focus and the caret. Saved Chats still get an input of their own.
+      key={props.fieldKey}
+      chats={props.chats}
+      computers={props.computers}
+      currentId={props.currentId}
+      client={props.client}
+      projectPath={props.projectPath}
+      skillScope={props.skillScope}
+      draft={draft}
+      suggestion={attachments.length ? undefined : props.suggestion}
+      onAcceptSuggestion={(text) => composer.setDrafts((current) => (current[chatId] ? current : { ...current, [chatId]: text }))}
+      chatTitle={props.chatTitle}
+      provider={props.provider}
+      attachmentNames={attachments.map((item) => item.name)}
+      quoteTexts={quotes.map((quote) => quote.text)}
+      quotes={quotes.length}
+      images={attachments.filter((item) => item.image).length}
+      onImagePaste={props.onImagePaste}
+      known={props.known}
+      onMention={props.onMention}
+      commands={props.commands}
+      placeholder={props.placeholder}
+      onSubmit={() => {
+        if (!sendDisabled) send();
+      }}
+      onFocus={() => {
+        focused.current = true;
+        props.onFocus();
+      }}
+      onBlur={() => {
+        focused.current = false;
+        props.onBlur();
+      }}
+      focusRequest={props.focusRequest}
+      onTouchStart={props.onTouchStart}
+      onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
+      renderSurface={renderSurface}
+      renderControls={(mic) => (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          {props.controls}
+          {mic}
+          {running && !offline && empty && (
+            <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
+          )}
+          {(offline || !running || !empty) && (
+            <IconButton
+              label={props.sendLabel}
+              icon={ArrowUp01Icon}
+              filled
+              size={36}
+              loading={busy}
+              disabled={sendDisabled}
+              onPress={send}
+              onLongPress={sendStay}
+              longPressLabel="Start in a new worktree, stay here"
+            />
+          )}
+        </View>
+      )}
+    />
   );
 }
 
 type ChatComposerDockProps = {
   column: ViewStyle;
   padding: number;
-  onRoom: PlanPanelState["attachRoom"];
   onHeight: (height: number) => void;
   client: Client;
   project: Project;
@@ -465,7 +471,7 @@ type ChatComposerDockProps = {
   start: boolean;
   trayTarget: OfflineTrayTarget;
   tray: ReactNode;
-  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls">;
+  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "renderTray">;
   controls: ComposerControlsProps;
   settle?: SettleActions;
 };
@@ -507,13 +513,49 @@ function QuestionInComposer({
   );
 }
 
-export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }: ChatComposerDockProps) {
+export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatComposerDockProps) {
   const { client, project, chat, chatId, chatsHomeOpen, question, answering } = props;
+  const updateRoom = useUpdatePanelRoom();
+  const { attachRoom: planRoom } = props.chips.planPanel;
+  const { attachRoom: agentsRoom } = props.agentsPanel;
+  const attachRoom = useCallback(
+    (node: ViewInstance | null) => {
+      planRoom(node);
+      agentsRoom(node);
+      updateRoom?.(node);
+    },
+    [planRoom, agentsRoom, updateRoom],
+  );
   const asking = !question || answering;
   const inComposer = question && !answering && asksInComposer(question) ? question : undefined;
+  const queued = chat?.queued?.filter((item) => !compactionContext(item) || chat.queueHeld) ?? [];
+  const ledge = (
+    <>
+      {props.tray}
+      <QueuedMessages
+        items={queued}
+        held={Boolean(chat?.queueHeld)}
+        running={props.running}
+        canSteer={props.canSteer}
+        disabled={props.actionBusy}
+        onSendNow={props.onQueueSend}
+        onRemove={props.onQueueRemove}
+      />
+      <OfflineTray target={props.trayTarget} chip={!props.start} />
+    </>
+  );
+  const { settle, start, trayTarget } = props;
+  const hasQueued = queued.length > 0;
+  const renderTray = (surface: ReactNode, suggestions?: ReactNode) => (
+    <SettleDrag actions={settle} scrollSuggestions={!!suggestions}>
+      <ComposerTray start={start} target={trayTarget} queued={hasQueued} ledge={ledge} suggestions={suggestions}>
+        {surface}
+      </ComposerTray>
+    </SettleDrag>
+  );
   return (
     <View
-      ref={onRoom}
+      ref={attachRoom}
       collapsable={false}
       onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
       style={[column, { paddingHorizontal: 12, paddingTop: 6, paddingBottom: padding, gap: 8 }]}
@@ -532,17 +574,6 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
       {asking && (
         <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
       )}
-      {chat?.queued?.length ? (
-        <QueuedMessages
-          items={chat.queued.filter((item) => !compactionContext(item) || chat.queueHeld)}
-          held={Boolean(chat.queueHeld)}
-          running={props.running}
-          canSteer={props.canSteer}
-          disabled={props.actionBusy}
-          onSendNow={props.onQueueSend}
-          onRemove={props.onQueueRemove}
-        />
-      ) : null}
       {props.waiting && <SubchatWaitingNote note={props.waiting} />}
       {props.approvals}
       {question && !asksInComposer(question) && (
@@ -567,17 +598,17 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
         (asking || inComposer) && (
           <>
             {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
-            <SettleDrag actions={props.settle}>
-              <ComposerTray start={props.start} target={props.trayTarget}>
-                {props.tray}
-                <OfflineTray target={props.trayTarget} chip={!props.start} />
-                {inComposer ? (
-                  <QuestionInComposer {...props} question={inComposer} />
-                ) : (
-                  <DraftComposer {...props.composer} chatId={chatId} start={props.start} controls={<ComposerControls {...props.controls} />} />
-                )}
-              </ComposerTray>
-            </SettleDrag>
+            {inComposer ? (
+              renderTray(<QuestionInComposer {...props} question={inComposer} />)
+            ) : (
+              <DraftComposer
+                {...props.composer}
+                chatId={chatId}
+                start={props.start}
+                controls={<ComposerControls {...props.controls} />}
+                renderTray={renderTray}
+              />
+            )}
           </>
         )
       )}

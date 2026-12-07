@@ -7,10 +7,11 @@ import {
   type OrchestratorSettings,
   type OrchestratorSnapshot,
   type BoardColumn,
+  type OrchestratorChecksChange,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
-import { sentPrompts } from "@milagre/shared/orchestrator-thread";
+import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
 import { getSettings } from "./settings";
@@ -95,6 +96,9 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
   return settings;
 }
 
+/** Hears Angelo's composer: typing warms the router so the message routes without its start-up. */
+export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({ routerOnly: true }).catch(() => {}));
+
 export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string, call?: string) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
@@ -145,6 +149,10 @@ export async function answerTask(taskId: string, answer: string) {
 
 export async function startTaskNow(taskId: string) {
   withTask(await window.milagre.startOrchestratorTask(taskId));
+}
+
+export async function changeTaskChecks(taskId: string, change: OrchestratorChecksChange) {
+  withTask(await window.milagre.changeOrchestratorTaskChecks(taskId, change));
 }
 
 export async function cancelTask(taskId: string) {

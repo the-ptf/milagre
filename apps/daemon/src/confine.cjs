@@ -192,6 +192,7 @@ const PATHS = Object.freeze({
   "orchestrator:task:answer": denied,
   "orchestrator:task:start": denied,
   "orchestrator:task:cancel": denied,
+  "orchestrator:task:checks": denied,
   "orchestrator:message:images": denied,
   "orchestrator:memory:import": denied,
   "orchestrator:memory:save": denied,

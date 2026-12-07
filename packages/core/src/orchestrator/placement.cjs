@@ -1,8 +1,9 @@
-const { pickComputer } = require("@milagre/shared/orchestrator");
+const { normalizeBriefChecks, pickComputer } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
 const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
+const { withDoneWhen } = require("./checks.cjs");
 
 function mirrorTask(store, task, remoteTask, computerReason) {
   const {
@@ -42,24 +43,28 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
     if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
     if (!wanted && !config.useOtherComputers) return null;
+    store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return missed("this Project has no Git remote");
-    const capacityHere = await ports.capacity();
-    const required = (await ports.requiredSecrets?.(origin).catch(() => [])) ?? [];
+    const reachable = remote.list().filter((computer) => (wanted ? computer.name.toLowerCase() === wanted.toLowerCase() : computer.online !== false));
+    const [capacityHere, needed, capacities] = await Promise.all([
+      ports.capacity(),
+      ports.requiredSecrets?.(origin).catch(() => []),
+      Promise.all(reachable.map((computer) => ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null))),
+    ]);
+    const required = needed ?? [];
     const holdsSecrets = (capacity) => {
       if (!required.length) return true;
       const there = ports.secretsReaching?.(capacity?.secrets, origin) ?? [];
       return required.every((name) => there.includes(name));
     };
-    const answers = await Promise.all(
-      remote.list().map(async (computer) => {
-        const capacity = await ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null);
-        const project = capacity?.projects?.find((entry) => entry.origin === origin);
-        return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
-          ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
-          : null;
-      }),
-    );
+    const answers = reachable.map((computer, index) => {
+      const capacity = capacities[index];
+      const project = capacity?.projects?.find((entry) => entry.origin === origin);
+      return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
+        ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
+        : null;
+    });
     const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
     const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
     if (wanted && !named) return missed("it's offline, or doesn't have this Project");
@@ -69,7 +74,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const task = store.task(taskId);
     const started = await remote.invoke(pick.id, "orchestrator:start-here", [
       {
-        prompt: task.prompt,
+        ...(pick.doneChecks === true ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
         title: route.title,
         origin,
         role: route.role,
@@ -127,6 +132,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       ...(await ports.capacity()),
       analysisSelection: true,
       executionGrants: true,
+      doneChecks: true,
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
@@ -142,6 +148,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     analysis = null,
     execution = false,
     executionGrant = null,
+    checks = [],
   }) {
     const checked = checkedImages(images);
     const projects = await projectList();
@@ -151,6 +158,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     assertExecutionGrant({ executionGrant, permissionMode }, project.path);
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
     const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
+    store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
     return start(taskId, { projectPath: project.path, role, title, reason });
   }
 

@@ -18,8 +18,25 @@ conversation's last 10 lines, the open tasks, the Projects' hints and the owner 
 (`intent: "chat"`: what's running, a status check), stored as a bot message with no task, a [run](#running-things-in-a-project)
 in a Project, or a task: Project, role,
 title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets
-(what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
-keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
+(what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
+checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
+that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
+one "Done when N checks pass" row; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
+(`{ add }` or `{ remove }`, applied on the host to the latest list so two quick edits never undo each other) until the
+task starts, each edit restarting the wait. A rule keeps its command exactly and a look its words: a rule over 1,000
+characters or a look over 300 is refused, never cut. No MCP tool writes checks: agents don't set the bar they are held to. They stay apart from `task.prompt`; every
+start (after the wait, after the owner picks a Project, on another computer, which gets them with `orchestrator:start-here`, or already in the prompt when its
+`orchestrator:capacity` doesn't say `doneChecks`)
+renders them with `checks.cjs` as the prompt's last "Done when" section, asking the agent to report each rule's exit code
+and show evidence for each look. Angelo doesn't take the agent's word for the rules it
+may run: `rules-lane.cjs` adds them to the Project's validation commands for that task's Chat, so after every completed
+turn the validation runner runs them in the Worktree and only exit codes count, even when the Project has no commands or
+"Run after each task" is off. A model wrote them, so Angelo runs a rule on the host only once the owner approved it
+(`task.rulesApproved`: they pressed Start now or edited the checks) or when it is one of the Project's own validation
+commands, which then runs once, as that command in its own folder; the rest stay advisory, for the agent to run, and so do every task's rules on a computer it was sent to. A task
+with rules never joins another Chat's run in its Worktree: it waits for it and runs its own. The first failing run sends the agent one fix round through `messageTask` with the failing output and
+a note not to edit the checks, tests or lint to pass; failing again puts the task in Needs you through `blocked`. Looks
+are not judged yet. Ask mode records the run as not run, as for any validation. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
@@ -36,7 +53,8 @@ the rest stay searchable, joining the prompt only when the message shares their 
 whole kept conversation (150 messages) and every note with `orchestrator_recall`.
 
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
-its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
+its turn, done; `task-status.cjs`), asking each online paired computer for its own tasks with `orchestrator:statuses`
+while GitHub answers for the PRs, so "what
 needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as
 `taskIds`: the reply sums them up in a sentence or two, and the thread shows each task under it as a row with its
 Project and where it stands (needs you, running, checks failing, ready to merge), which opens its Chat. A row whose
@@ -62,9 +80,28 @@ with Today and the task list beside it, hidden and shown from the header.
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.
 
-Without a router model, or when it times out, the message still becomes a task the old way: keyword routing, the owner's
-words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
+Without a router model, or when it fails or times out, the message still becomes a task the old way: keyword routing,
+the owner's words as the prompt, no brief and no wait. When the model failed, the reply says why ("Codex couldn't read it
+(it isn't signed in)…"), so a broken router doesn't pass for a quiet one. The router runs on the computer's selected
+account for its provider, or a signed-in one when that is signed out (`routerAccount`): a signed-out Codex retries its 401s
+for about 15 s before failing, which held every message on the working line that long. While it falls back, the accounts
+are rechecked at most once a minute, so signing in from the CLI reaches the next message. Like task accounts, the
+fallback is any signed-in account of the provider. Agents read the conversation with `orchestrator_conversation` and answer the
 Angelo's question with `orchestrator_answer`.
+
+The working line under the thread (`workingLine` in `orchestrator-thread.mjs`, the same on desktop and phone) says what
+is happening until the agent writes: "Reading your message…" while the routing context loads, "Deciding what to do with
+it…" during the router call (the message's `status`), then the task's `step` while it starts (asking other computers for
+room, picking the account, making the Worktree, opening the Chat; `startingStatus`), then the new agent's latest step
+(`agentOpening`) until its first text. Its timer counts from the message. The task cards read the same labels.
+
+Each start logs where its time went once the agent first does something (`start-timings.cjs`): `[orchestrator] task <id>
+started 5.7s after its message (context 0.0s, router 4.1s, …, first event 1.3s)`, or `failed to start` / `went to
+<computer>`. The router call is most of it. Typing to Angelo warms the router (`warmWhileTyping`, at most every 10 s,
+`orchestrator:call:warm` with `routerOnly`), which opens a Codex router's thread ahead of the message (about 2 s); a
+Claude router gains little. It reads no task statuses ahead, unlike a call's warm-up: a task can start needing you while
+you type, so the route reads them when the message is sent. Time spent waiting on the owner (a Project to pick, a
+question, the wait before start) is its own `waiting` phase.
 
 ## The assistant Chat
 
@@ -251,7 +288,8 @@ phone, the Routines view lists the connected computer's, even when Angelo's home
 
 With Use other computers on and Drive other computers on (Settings › Phone & sharing), the host asks each paired computer
 for `orchestrator:capacity` (CPU, free memory, busy Chats, Projects by Git origin) and, when another computer has the same
-Project with more room, starts it there with `orchestrator:start-here`. The local task keeps `remoteComputerId` and
+Project with more room, starts it there with `orchestrator:start-here`. Only computers online now are asked, unless the
+message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
 ## Completion

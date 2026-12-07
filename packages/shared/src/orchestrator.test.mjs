@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BRIEF_CHECKS_MAX,
+  checkProblem,
+  checksEditable,
+  checksSummary,
+  normalizeBriefChecks,
+  RULE_MAX,
   ORCHESTRATOR_DEFAULTS,
   MASCOT_COLORS,
   inkOnMascot,
@@ -356,11 +362,31 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
       id: "b",
       role: "bot",
       kind: "brief",
-      brief: { title: "Dark mode", summary: "Add a theme switch.", assumptions: ["Expo app", " ", 3], prompt: "In rd-bankline…" },
+      brief: {
+        title: "Dark mode",
+        summary: "Add a theme switch.",
+        assumptions: ["Expo app", " ", 3],
+        checks: [
+          { kind: "rule", text: "npm test", expect: "exits 0" },
+          { kind: "odd", text: "Settings shows Dark" },
+          { kind: "rule", text: "npm test" },
+          { text: " " },
+        ],
+        prompt: "In rd-bankline…",
+      },
     },
     { id: "c", role: "bot", kind: "brief", brief: { summary: "No prompt" } },
   ]);
-  assert.deepEqual(briefed.brief, { title: "Dark mode", summary: "Add a theme switch.", assumptions: ["Expo app"], prompt: "In rd-bankline…" });
+  assert.deepEqual(briefed.brief, {
+    title: "Dark mode",
+    summary: "Add a theme switch.",
+    assumptions: ["Expo app"],
+    checks: [
+      { kind: "rule", text: "npm test", expect: "exits 0" },
+      { kind: "look", text: "Settings shows Dark", expect: "" },
+    ],
+    prompt: "In rd-bankline…",
+  });
   assert.equal(half.brief, null);
 });
 
@@ -404,4 +430,27 @@ test("a message and a task keep the Orchestrator Routine that sent them, and dro
   const task = normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage", runId: "run1" } });
   assert.deepEqual(task.routine, { routineId: "r1", name: "Morning triage", runId: "run1" });
   assert.equal(normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage" } }).routine, null);
+});
+
+test("the folded checks row counts its rules and looks, and checks change only before a task starts", () => {
+  const rule = { kind: "rule", text: "npm test", expect: "" };
+  const look = { kind: "look", text: "Settings shows Dark", expect: "" };
+  assert.deepEqual(checksSummary([rule, look, { ...look, text: "Phone too" }]), { title: "Done when 3 checks pass", detail: "1 rule · 2 looks" });
+  assert.deepEqual(checksSummary([rule]), { title: "Done when 1 check passes", detail: "1 rule" });
+  assert.equal(normalizeBriefChecks(Array.from({ length: 9 }, (_, index) => ({ ...look, text: `check ${index}` }))).length, BRIEF_CHECKS_MAX);
+  const script = "node -e '\n  process.exit(0)\n'";
+  assert.deepEqual(
+    normalizeBriefChecks([{ kind: "rule", text: `  ${script} ` }]),
+    [{ kind: "rule", text: script, expect: "" }],
+    "a rule keeps its command exactly",
+  );
+  assert.deepEqual(normalizeBriefChecks([{ kind: "rule", text: "x".repeat(RULE_MAX + 1) }]), [], "a rule too long to keep whole is dropped, never cut");
+  assert.equal(checkProblem({ kind: "rule", text: "x".repeat(RULE_MAX + 1), expect: "" }, []), `A rule can be at most ${RULE_MAX} characters.`);
+  assert.equal(checkProblem(look, [look]), "That check is already there.");
+  assert.equal(checkProblem({ ...look, text: "y".repeat(301) }, []), "A look can be at most 300 characters.", "a long look is refused, never cut");
+  assert.equal(checkProblem(rule, []), null);
+  assert.deepEqual(
+    ["waiting", "needs-answer", "needs-project", "routing", "started"].map((state) => checksEditable({ state })),
+    [true, true, true, false, false],
+  );
 });

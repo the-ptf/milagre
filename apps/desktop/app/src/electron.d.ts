@@ -500,7 +500,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   /** One line of speech as base64 16-bit PCM, mono, at `sampleRate`. */
   speakLine: (text: string, options?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number }) => Promise<{ audio: string; sampleRate: number }>;
   cancelSpeech: () => Promise<void>;
-  warmOrchestratorCall: (options: { voices: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
+  warmOrchestratorCall: (options: { routerOnly?: boolean; voices?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
   openOrchestratorAssistant: () => Promise<{ projectPath: string; sessionId: number }>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;
@@ -512,6 +512,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   answerOrchestratorTask: (taskId: string, answer: string) => Promise<OrchestratorTask | null>;
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
+  changeOrchestratorTaskChecks: (taskId: string, change: { add: OrchestratorTask["checks"][number] } | { remove: string }) => Promise<OrchestratorTask | null>;
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
@@ -906,6 +907,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   stopAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   retryAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   /** Where Antigravity's install stands while `updateCli("antigravity")` runs: download bytes, then extract, validate, done. */
+  onProviderUpdatesChanged: (callback: () => void) => () => void;
   onCliProgress: (callback: (progress: CliProgress) => void) => () => void;
   interruptAgent: (chatId: string) => Promise<void>;
   /** An agent event, with its project's new state when the event changed it, and its number once it's folded into the main process's runs (see getRuns). */

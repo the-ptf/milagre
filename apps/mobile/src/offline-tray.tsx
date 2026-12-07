@@ -7,10 +7,10 @@ import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { IconButton } from "./primitives/icon-button";
 import { tap } from "./primitives/tap";
-import { lineHeight, radius, space, type } from "./design-tokens";
+import { composerLedge, lineHeight, radius, space, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
 
-const startTrayRadius = radius.composer + space.xs;
+const ledgeOverlap = space.xl;
 
 export type OfflineTrayTarget = { computerId: string; owner: string; sessionId: number | null; computerName: string; offline: boolean };
 
@@ -24,25 +24,44 @@ function useTray(target: OfflineTrayTarget) {
   return { snapshot, items, shown: target.offline || items.length > 0 || Boolean(snapshot.error) };
 }
 
-export function ComposerTray({ start, target, children }: { start: boolean; target: OfflineTrayTarget; children: ReactNode }) {
+export function ComposerTray({
+  start,
+  target,
+  queued,
+  ledge,
+  suggestions,
+  children,
+}: {
+  start: boolean;
+  target: OfflineTrayTarget;
+  queued: boolean;
+  ledge: ReactNode;
+  suggestions?: ReactNode;
+  children: ReactNode;
+}) {
   const { colors } = useTheme();
-  const { shown } = useTray(target);
-  if (!start && !shown) return <View>{children}</View>;
+  const shown = useTray(target).shown || queued;
+  const overlap = start || suggestions ? ledgeOverlap : 0;
+  const ledgeStyle =
+    start || shown
+      ? {
+          ...composerLedge,
+          backgroundColor: colors.inset,
+          borderColor: colors.line,
+          paddingHorizontal: space.xs,
+          paddingTop: space.xxs,
+          paddingBottom: overlap + space.xs,
+        }
+      : { paddingBottom: overlap };
   return (
-    <View
-      style={{
-        backgroundColor: colors.inset,
-        borderWidth: 1,
-        borderColor: "transparent",
-        borderRadius: startTrayRadius,
-        borderCurve: "continuous",
-        padding: space.xs,
-        paddingTop: space.xxs,
-        gap: 2,
-        boxShadow: colors.shadowRaised,
-      }}
-    >
-      {children}
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+        <View style={{ width: "100%" }}>
+          <View style={ledgeStyle}>{ledge}</View>
+        </View>
+        {suggestions && <View style={{ width: "100%", marginStart: "-100%" }}>{suggestions}</View>}
+      </View>
+      <View style={{ marginTop: -overlap }}>{children}</View>
     </View>
   );
 }
@@ -74,7 +93,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
         <Row key={item.id} item={item} onAct={act} />
       ))}
       {target.offline && chip && (
-        <View style={{ flexDirection: "row", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm }}>
           <View
             accessible
             accessibilityLabel={`${target.computerName} is offline`}
@@ -85,7 +104,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
               height: 28,
               maxWidth: "100%",
               paddingHorizontal: space.md,
-              borderRadius: radius.chip,
+              borderRadius: radius.control,
               borderCurve: "continuous",
               backgroundColor: colors.field,
             }}

@@ -18,7 +18,7 @@ const {
 } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, patchSession } = require("@milagre/shared/project-edits");
 const { catchUpStart, handoffKind, isHandoff, lastTurnProvider } = require("@milagre/shared/handoff");
-const { framedBrief, renderTranscript } = require("./handover.cjs");
+const { framedBrief, renderTranscript, turnPrompt, withLead } = require("./handover.cjs");
 const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-activity");
 const { summarizeStep } = require("@milagre/shared/tool-activity");
@@ -57,8 +57,6 @@ const resumePrompt = (questions = []) =>
 
 const LIMIT_PROMPT =
   "Your last turn stopped because the account hit its plan's usage limit, and Milagre switched this chat to another account. Continue where you left off; if the last request has no answer yet, answer it now. Check what is already done before repeating any of it.";
-
-const withLead = (lead, prompt) => [lead, prompt].filter((part) => part?.trim()).join("\n\n");
 
 function applySwitch(session, from, to) {
   const parked = { ...session.native_sessions };
@@ -1127,7 +1125,7 @@ class ChatHost {
       model: runModel,
       ...turnOptions(request),
       ...(guard ? { guard } : {}),
-      prompt: brief !== undefined ? withLead(framedBrief(brief), request.prompt || body) : request.prompt || body || "Describe the attached images.",
+      prompt: turnPrompt(brief, request.prompt || body, !newTask),
     };
     let seq;
     let added = [];

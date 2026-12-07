@@ -19,9 +19,16 @@ test("a sent prompt starts a hidden task Chat in the routed Project on the least
     { provider: "claude", accountId: "team", usedPercent: 61 },
     { provider: "claude", accountId: "personal", usedPercent: 22 },
   ];
+  const steps = [];
+  for (const name of ["createWorktree", "emptyChat"]) {
+    const port = ports[name];
+    ports[name] = (...args) => (steps.push(store.read().tasks[0].step), port(...args));
+  }
   const task = await orchestrator.send("the rest timer in my gym app skips when locked", { permissionMode: "full" });
   await settled(orchestrator, task.id);
   const saved = store.task(task.id);
+  assert.deepEqual(steps, ["worktree", "chat"], "the card says what starting is doing at each step");
+  assert.equal(saved.step, null);
   assert.equal(saved.state, "started");
   assert.equal(saved.outcome, "pull-request");
   assert.match(calls.sent[0].prompt, /open a pull request/);
@@ -351,11 +358,14 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   assert.equal(asked.includes("orchestrator:start-here"), false);
 });
 
-test("a task goes to the paired computer with the most room when its Project is there too", async (t) => {
+test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
   const invoked = [];
   const remote = {
     enabled: () => true,
-    list: () => [{ id: "studio-id", name: "Studio" }],
+    list: () => [
+      { id: "studio-id", name: "Studio", online: true },
+      { id: "away-id", name: "Away", online: false },
+    ],
     invoke: async (id, method, args) => {
       invoked.push([id, method, args]);
       if (method === "orchestrator:read")
@@ -396,6 +406,11 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
+  assert.equal(
+    invoked.some(([id]) => id === "away-id"),
+    false,
+    "an offline computer isn't woken to ask for room",
+  );
   assert.equal(invoked.find(([, method]) => method === "orchestrator:start-here")[2][0].outcome, "pull-request");
   await orchestrator.move(task.id, "needs");
   assert.deepEqual(invoked.at(-1), ["studio-id", "orchestrator:task:move", ["remote-task", "needs"]]);
@@ -688,6 +703,18 @@ test("without a router model a task still starts at once and the conversation sa
   );
 });
 
+test("a router model that can't answer still starts the task at once, and the reply says why it has no brief", async (t) => {
+  const failing = async () => {
+    throw new Error("no account is signed in");
+  };
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => failing } });
+  const task = await orchestrator.send("rdfood: the order list paginates twice");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "started");
+  const reply = messagesOf(store).find((message) => message.role === "bot");
+  assert.match(reply.text, /^On it: .+\. Claude couldn't read it \(no account is signed in\), so I matched the Project by keywords\.$/);
+});
+
 test("a model that names the intent under another key still gets a question answered as chat", async () => {
   const { routeTask } = require("./router.cjs");
   const roles = normalizeOrchestratorSettings(null).roles;
@@ -856,6 +883,24 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     [{ lines: ["Two need you."], voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en" } }],
     "the host starts the reply's voice",
   );
+});
+
+test("typing to Angelo starts the router's model but reads no task statuses ahead", async (t) => {
+  const statusReads = [];
+  const prepared = [];
+  const call = async () => JSON.stringify({ intent: "chat", reply: "Hi." });
+  call.prepare = (system) => prepared.push(system);
+  const { orchestrator, store } = setup(t, {
+    extraPorts: { routerCall: () => call, taskStatus: (task) => (statusReads.push(task.id), "working") },
+  });
+  store.update((current) => ({ ...current, tasks: [{ id: "t1", prompt: "x", title: "x", state: "started", projectPath: "/p/milagre", sessionId: 1 }] }));
+  orchestrator.warmCall({ routerOnly: true });
+  assert.equal(prepared.length, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(statusReads, []);
+  const task = await orchestrator.send("what needs me?");
+  await settled(orchestrator, task.id);
+  assert.deepEqual(statusReads, ["t1"], "the route reads statuses when the message is sent");
 });
 
 test("on a call the host starts the voice on the reply's first clause, then says only the rest", async (t) => {

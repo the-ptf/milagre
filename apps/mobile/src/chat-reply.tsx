@@ -14,7 +14,7 @@ import type { ChatMessage, ChatStep, LinkedContext, LimitResume } from "@milagre
 import { linkedContext, linkedHeading } from "@milagre/shared/linked-message";
 import { reportMarker } from "@milagre/shared/subchat-states";
 import { SubchatMarker } from "./subchat-marker";
-import { activitySummary, loaderActivity, replyActivity, unspokenThought } from "@milagre/shared/reply-parts";
+import { activitySummary, loaderActivity, replyActivity, shownAnswer, unspokenThought } from "@milagre/shared/reply-parts";
 import { FileChip } from "./file-chip";
 import { onlyImageMentions, quoteSegments, sentPromptParts } from "@milagre/shared/prompt-parts";
 import { isMentionOfFile, mentionedFile, mentionedFiles } from "@milagre/shared/prompt-mentions";
@@ -406,6 +406,9 @@ type ChatReplyProps = {
   limitResumeAvailable?: boolean;
 };
 
+/** A finished reply in folded display; Full display keeps every text where it was said. */
+const settledReply = (run: AgentRun | undefined, display: string) => !run && display !== "full";
+
 export const ChatReply = memo(function ChatReply({
   chats = NO_MENTION_CHATS,
   message,
@@ -435,7 +438,8 @@ export const ChatReply = memo(function ChatReply({
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
   const text = run?.text ?? message?.body ?? "";
   const allSteps = run?.steps ?? message?.steps ?? [];
-  const reply = replyActivity(text, allSteps);
+  const [toolCallDisplay] = useToolCallDisplay();
+  const reply = replyActivity(text, allSteps, { settled: settledReply(run, toolCallDisplay) });
   const heartbeats = reply.heartbeats;
   const waitingIds = waitingStepIds(run?.approvals);
   const { feedback, commentReply, pageComments } = userCards(message, text);
@@ -597,8 +601,8 @@ export const ChatReply = memo(function ChatReply({
       ))}
       {reply.desktop.length > 0 && <ComputerUseCard steps={reply.desktop} chatId={chatId} />}
       <ArtifactCards steps={reply.artifacts} chatId={chatId} chosen={designChoice} />
-      {!!reply.answer.trim() && selectableReplyText({ text: reply.answer, streaming: !!run, media: savedMedia, basePath, onShowActions })}
-      <MessageToolbar visible={actionsVisible} text={reply.answer} message={message} run={run} onFork={onFork} />
+      {!!reply.answer.trim() && selectableReplyText({ text: shownAnswer(reply), streaming: !!run, media: savedMedia, basePath, onShowActions })}
+      <MessageToolbar visible={actionsVisible} text={shownAnswer(reply)} message={message} run={run} onFork={onFork} />
       {heartbeats.map((step) => (
         <HeartbeatCard key={step.id} step={step} />
       ))}

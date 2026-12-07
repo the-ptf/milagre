@@ -142,6 +142,20 @@ function backgroundAgentBridge(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
+ */
+function cliUpdateBridge(invoke, listen) {
+  return {
+    getProviderUpdates: () => invoke("agent:provider-updates"),
+    updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
+    onProviderUpdatesChanged: (callback) => listen("provider-updates:changed", () => callback()),
+    onCliProgress: (callback) => listen("agent:cli-progress", callback),
+  };
+}
+
+/**
+ * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
  * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "onAccountsChanged" | "connectors" | "secrets">}
  */
 function accountsBridge(invoke, listen) {
@@ -178,7 +192,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -209,6 +223,7 @@ function hostSettingsBridge(invoke, listen) {
     answerOrchestratorTask: (taskId, answer) => invoke("orchestrator:task:answer", taskId, answer),
     startOrchestratorTask: (taskId) => invoke("orchestrator:task:start", taskId),
     cancelOrchestratorTask: (taskId) => invoke("orchestrator:task:cancel", taskId),
+    changeOrchestratorTaskChecks: (taskId, change) => invoke("orchestrator:task:checks", taskId, change),
     messageOrchestratorTask: (taskId, text) => invoke("orchestrator:task:message", taskId, text),
     readOrchestratorMessageImages: (messageId) => invoke("orchestrator:message:images", messageId),
     importOrchestratorMemory: () => invoke("orchestrator:memory:import"),
@@ -640,10 +655,8 @@ function makeBridge(invoke, listen, send) {
     assignProjectAccount: (scopeKey, provider, accountId) => invoke("accounts:assign", scopeKey, provider, accountId),
     getModels: (scopeKey) => invoke("agent:models", scopeKey),
     getCliStatus: (scopeKey) => invoke("agent:cli-status", scopeKey),
-    getProviderUpdates: () => invoke("agent:provider-updates"),
-    updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
+    ...cliUpdateBridge(invoke, listen),
     ...backgroundAgentBridge(invoke),
-    onCliProgress: (callback) => listen("agent:cli-progress", callback),
     interruptAgent: (chatId) => invoke("agent:interrupt", chatId),
     respondToPermission: (chatId, requestId, decision) => invoke("agent:respond-permission", { chatId, requestId, decision }),
     answerQuestion: (chatId, requestId, answers, summary, images, suggestionId) =>
@@ -896,14 +909,13 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   /** @param {string} token */
   neverSaveLogin: (token) => windowOnly("browser-panel:never-save-login", token),
   importSources: () => windowOnly("browser-panel:import-sources"),
-  /** @param {string} source */
-  importSites: (source) => windowOnly("browser-panel:import-sites", source),
-  /** @param {{ source: string; sites: string[] }} request */
+  /** @param {{ source: string }} request */
   importSessions: (request) => windowOnly("browser-panel:import-sessions", request),
   importedSites: () => ipcRenderer.invoke("browser-panel:imported-sites"),
-  /** @param {string} site */
-  forgetImported: (site) => windowOnly("browser-panel:forget-imported", site),
-  openFullDiskAccess: () => windowOnly("browser-panel:open-full-disk-access"),
+  /** @param {string} from */
+  forgetImported: (from) => windowOnly("browser-panel:forget-imported", from),
+  /** @param {"full-disk-access" | "files-and-folders"} pane */
+  openPrivacySettings: (pane) => windowOnly("browser-panel:open-privacy-settings", pane),
 });
 
 contextBridge.exposeInMainWorld("milagrePreferences", {

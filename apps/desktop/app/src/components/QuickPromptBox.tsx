@@ -4,6 +4,7 @@ import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { shortcutCommand } from "../lib/keybindings";
 import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
+import { PromptMenuFrame } from "./composer/PromptMenu";
 import { AngeloPromptField } from "./orchestrator/AngeloPromptField";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
@@ -145,8 +146,8 @@ export function QuickPromptBox<Result>({
   shape?: "box" | "pill";
   /** On a pill, the button that stands in for send while the field is empty: talk instead of type, in this colour. */
   voice?: { label: string; color: string; onTalk?: () => void };
-  /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent. */
-  angelo?: { history: readonly string[] };
+  /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent; `onType` hears each change. */
+  angelo?: { history: readonly string[]; onType?: (text: string) => void };
   /** Keeps the unsent text across unmounts under this key. */
   draftKey?: string;
   ref?: Ref<HTMLDivElement>;
@@ -254,6 +255,7 @@ export function QuickPromptBox<Result>({
       value={text}
       onChange={(next) => {
         setText(next);
+        angelo.onType?.(next);
         requestAnimationFrame(look);
       }}
       onKeyDown={handleKey}
@@ -287,10 +289,11 @@ export function QuickPromptBox<Result>({
       className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${fieldClass}`}
     />
   );
+  const Frame = angelo ? PromptMenuFrame : "div";
   if (shape === "pill")
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
-        <div
+        <Frame
           className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
           onDrop={attached.onDrop}
@@ -313,7 +316,7 @@ export function QuickPromptBox<Result>({
               onSend={(withMod) => void send(withMod)}
             />
           </div>
-        </div>
+        </Frame>
         <InlineError size={12} className="px-1">
           {error || attached.error || null}
         </InlineError>
@@ -322,7 +325,7 @@ export function QuickPromptBox<Result>({
 
   return (
     <div ref={ref} data-quick-prompt-box={size} className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
-      <div
+      <Frame
         className="relative flex flex-col gap-2 rounded-window border border-line bg-surface p-3 shadow-raised"
         onDragOver={attached.onDragOver}
         onDrop={attached.onDrop}
@@ -348,7 +351,7 @@ export function QuickPromptBox<Result>({
             <Icon icon={ArrowUp02Icon} size={16} />
           </button>
         </div>
-      </div>
+      </Frame>
       <InlineError size={12} className="px-1">
         {error || attached.error || null}
       </InlineError>

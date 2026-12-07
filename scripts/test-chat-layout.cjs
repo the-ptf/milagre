@@ -16,7 +16,7 @@ import { MessageScroller } from "/src/components/agents/message-scroller";
 import { Markdown, StreamingMarkdown } from "/src/components/markdown/Markdown";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
-window.milagre = Object.freeze({ listEditors: async () => [], retrySave: () => new Promise(resolve => { window.finishSave = resolve; }) });
+window.milagre = Object.freeze({ listEditors: async () => [], searchProjectFiles: async () => ["notes.txt"], retrySave: () => new Promise(resolve => { window.finishSave = resolve; }) });
 const noop = () => {};
 function Fixture() {
   const [saveScopes, setSaveScopes] = useState([]);
@@ -156,8 +156,53 @@ async function browserChecks() {
         .capturePage()
         .then((image) => require("node:fs").writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, "new-chat-focus.png"), image.toPNG()));
     console.log("PASS: New Chat keyboard focus follows setup, prompt and action controls in both directions");
+    const openTray = async (token) => {
+      await evaluate(`(() => { const editor = document.querySelector('[data-prompt-editor]'); editor.focus(); editor.value = ${JSON.stringify(token)}; })()`);
+      await waitFor('document.querySelector("[data-prompt-menu] [role=option]")?.ariaSelected === "true"');
+      await waitFor('document.querySelector("[data-prompt-menu]").getAnimations().every(animation => animation.playState === "finished")');
+    };
+    const trayGeometry = (surfaceSelector) =>
+      evaluate(`(() => {
+        const panel = document.querySelector('[data-prompt-menu]').getBoundingClientRect();
+        const surface = document.querySelector(${JSON.stringify(surfaceSelector)}).getBoundingClientRect();
+        return { inset: panel.left - surface.left, overlap: panel.bottom - surface.top, top: panel.top };
+      })()`);
+    const newChatGeometry = `Object.fromEntries(
+      ['[data-new-chat-pickers]', '.promptbar-surface'].map(selector => [selector, document.querySelector(selector).getBoundingClientRect().toJSON()])
+    )`;
+    await waitFor('document.querySelector("[data-new-chat-pickers]").parentElement.getAnimations().every(animation => animation.playState === "finished")');
+    const beforeTray = await evaluate(newChatGeometry);
+    for (const token of ["/", "@"]) {
+      await openTray(token);
+      const centeredTray = await trayGeometry(".promptbar-surface");
+      assert.equal(centeredTray.inset, 20);
+      assert.equal(centeredTray.overlap, 0, "Suggestions end at the top of the composer");
+      assert.ok(
+        await evaluate(`(() => {
+        const row = document.querySelector('[data-new-chat-pickers]').getBoundingClientRect();
+        return !!document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2)?.closest('[data-prompt-menu]');
+      })()`),
+        "Suggestions receive pointer input in front of New Chat setup",
+      );
+      assert.deepEqual(await evaluate(newChatGeometry), beforeTray, "Suggestions keep both the setup controls and composer in place");
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+      await waitFor('!document.querySelector("[data-prompt-menu]")');
+      assert.deepEqual(await evaluate(newChatGeometry), beforeTray, "Dismissing suggestions keeps the composer in place");
+    }
     await evaluate('window.setMessageCount(50); window.setDraft("")');
     await waitFor('document.querySelectorAll("[data-slot=preview-rail-item]").length > 0');
+    const dockedTop = await evaluate('document.querySelector(".promptbar-surface").getBoundingClientRect().top');
+    await openTray("@");
+    const dockedTray = await trayGeometry(".promptbar-surface");
+    assert.equal(dockedTray.inset, 20);
+    assert.equal(dockedTray.overlap, 14);
+    assert.equal(
+      await evaluate('document.querySelector(".promptbar-surface").getBoundingClientRect().top'),
+      dockedTop,
+      "An open tray keeps the Chat composer anchored",
+    );
+    await evaluate('window.setDraft("")');
     assert.ok(
       await evaluate(`(() => {
         const links = [...document.querySelectorAll('.markdown a')];

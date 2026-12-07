@@ -1,6 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { inflateRawSync } = require("node:zlib");
 const { b64url, boxKeyPair, phoneHello, phoneFinish } = require("@milagre/shared/relay-crypto");
+const { createFrameWriter } = require("@milagre/shared/peer-frames");
 const { createPhoneChannels, frame, OPEN, DATA, CLOSE } = require("./phone-channels.cjs");
 const { random, TOKEN, sleep, until, fakePeerDaemon } = require("./relay-test-kit.cjs");
 const { createTransportDiagnostics } = require("./relay-host.cjs");
@@ -9,6 +11,7 @@ const connOf = (bytes) => new DataView(bytes.buffer, bytes.byteOffset).getBigUin
 const answerOk = async () => new Response('{"v":1,"result":"ok"}', { status: 200 });
 const nonZero = (counts) => Object.entries(counts).filter(([, n]) => n);
 const timeouts = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+const decoder = new TextDecoder();
 
 /** A bridge live socket that only records what the channel does with it. */
 function liveSockets() {
@@ -82,14 +85,14 @@ function harness({ allowComputer, openPeer, add, fetch, diagnostics, helloMs = 6
     /** Frames of `type` sent for `conn`, from index `from` on. */
     framesFor: (type, conn, from = 0) => sent.slice(from).filter((bytes) => bytes[0] === type && connOf(bytes) === conn),
     /** A device whose hello says `kind` ("phone" or "desktop"); `known` stores it first as the matching kind. */
-    device({ kind = "phone", known = false, name = "dev" } = {}) {
+    device({ kind = "phone", known = false, name = "dev", caps } = {}) {
       const key = boxKeyPair(random);
       if (known) store.set(b64url(key.publicKey), kind === "desktop" ? "computer" : "phone");
       const device = {
         key,
         channel: null,
         hello(conn) {
-          const { message, ephemeral } = phoneHello({ phone: key, host: host.box.publicKey, token: TOKEN, random, name, kind });
+          const { message, ephemeral } = phoneHello({ phone: key, host: host.box.publicKey, token: TOKEN, random, name, kind, caps });
           const from = sent.length;
           h.data(conn, message);
           device.finish = () => {
@@ -106,6 +109,36 @@ function harness({ allowComputer, openPeer, add, fetch, diagnostics, helloMs = 6
     },
   };
   return h;
+}
+
+function responseParts(phone, frames) {
+  const parts = [];
+  for (const frame of frames) {
+    const plain = phone.channel.openRaw(frame.subarray(9));
+    if (plain[0] === 0x01) {
+      const headerLength = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(1);
+      parts.push({ ...JSON.parse(decoder.decode(plain.subarray(5, 5 + headerLength))), bytes: plain.subarray(5 + headerLength) });
+    } else {
+      const message = JSON.parse(decoder.decode(plain));
+      parts.push(...(message.t === "batch" ? message.items : [message]));
+    }
+  }
+  return parts;
+}
+
+async function exchange({ caps, body, contentType }) {
+  const h = harness({ fetch: async () => new Response(body, { status: 200, headers: { "content-type": contentType } }) });
+  const conn = 77n;
+  const phone = h.device({ known: true, caps });
+  h.open(conn);
+  phone.hello(conn);
+  phone.finish();
+  const from = h.sent.length;
+  phone.send(conn, { t: "req", id: 1, method: "GET", path: "/rpc", headers: {}, chunk: "", more: false });
+  await until(() => h.framesFor(DATA, conn, from).length > 0, "the response");
+  const parts = responseParts(phone, h.framesFor(DATA, conn, from));
+  h.close(conn);
+  return parts;
 }
 
 test("a duplicate OPEN for a connection still in its hello frees the old hello timer", () => {
@@ -323,4 +356,113 @@ test("requests through the channel carry this process's sealed marker, and a pho
   phone.send(conn, { t: "req", id: 1, method: "POST", path: "/rpc", headers: { [SEALED_HEADER]: "forged" }, chunk: "", more: false });
   await until(() => forwarded.length === 1, "the forwarded request");
   assert.equal(forwarded[0][SEALED_HEADER], SEALED_VALUE);
+});
+
+test("deflate and bin capabilities send a large JSON reply as raw deflated binary", async () => {
+  const body = Buffer.from(JSON.stringify({ v: 1, result: "x".repeat(4096) }));
+  const parts = await exchange({ caps: ["batch", "deflate", "bin", "zframe"], body, contentType: "application/json" });
+  assert.ok(parts.length > 0);
+  for (const part of parts) {
+    assert.equal(part.t, "res");
+    assert.equal(part.chunk, undefined);
+    assert.ok(part.bytes instanceof Uint8Array);
+    assert.equal(part.z, 1);
+  }
+  assert.deepEqual(inflateRawSync(Buffer.concat(parts.map((part) => part.bytes))), body);
+});
+
+test("an image reply uses binary parts without deflate", async () => {
+  const body = Buffer.alloc(2048, 7);
+  const parts = await exchange({ caps: ["batch", "deflate", "bin"], body, contentType: "image/png" });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].chunk, undefined);
+  assert.equal(parts[0].z, undefined);
+  assert.deepEqual(Buffer.from(parts[0].bytes), body);
+});
+
+test("batch without the new capabilities keeps base64 JSON parts unchanged", async () => {
+  const body = Buffer.from(JSON.stringify({ v: 1, result: "x".repeat(4096) }));
+  const parts = await exchange({ caps: ["batch"], body, contentType: "application/json" });
+  assert.equal(parts.length, 1);
+  assert.equal(typeof parts[0].chunk, "string");
+  assert.equal(parts[0].bytes, undefined);
+  assert.equal(parts[0].z, undefined);
+  assert.deepEqual(Buffer.from(parts[0].chunk, "base64"), body);
+});
+
+test("a small JSON reply is binary but not deflated", async () => {
+  const body = Buffer.from(JSON.stringify({ v: 1, result: "small" }));
+  const parts = await exchange({ caps: ["batch", "deflate", "bin"], body, contentType: "application/json" });
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].chunk, undefined);
+  assert.equal(parts[0].z, undefined);
+  assert.deepEqual(Buffer.from(parts[0].bytes), body);
+});
+
+test("deflate without bin keeps base64 JSON parts and marks every part", async () => {
+  const body = Buffer.from(JSON.stringify({ v: 1, result: "x".repeat(4096) }));
+  const parts = await exchange({ caps: ["batch", "deflate"], body, contentType: "application/json" });
+  assert.equal(parts.length, 1);
+  assert.equal(typeof parts[0].chunk, "string");
+  assert.equal(parts[0].z, 1);
+  assert.deepEqual(inflateRawSync(Buffer.from(parts[0].chunk, "base64")), body);
+});
+
+test("computer zframe payloads deflate at 1 KiB and stay ordered, while legacy bytes are unchanged", async () => {
+  for (const caps of [["batch"], ["batch", "zframe"]]) {
+    const daemon = fakePeerDaemon();
+    const h = harness({ openPeer: daemon.openPeer });
+    const conn = 88n;
+    const desktop = h.device({ kind: "desktop", known: true, caps });
+    h.open(conn);
+    desktop.hello(conn);
+    desktop.finish();
+    const writer = createFrameWriter("evt");
+    const jsons = [
+      JSON.stringify({ v: 1, event: { channel: "big", payload: "x".repeat(4096), seq: 1 } }),
+      JSON.stringify({ v: 1, event: { channel: "small", payload: "a", seq: 2 } }),
+      JSON.stringify({ v: 1, event: { channel: "big", payload: "y".repeat(2048), seq: 3 } }),
+      JSON.stringify({ v: 1, event: { channel: "small", payload: "b", seq: 4 } }),
+    ];
+    const expected = jsons.map((json) => writer.write(json)[0]);
+    const from = h.sent.length;
+    for (const [index, json] of jsons.entries()) {
+      daemon.connections[0].carrier.send(null, json);
+      await until(() => h.framesFor(DATA, conn, from).length === index + 1, `computer frame ${index + 1}`);
+    }
+    const frames = h.framesFor(DATA, conn, from);
+    const plains = frames.map((bytes) => desktop.channel.openRaw(bytes.subarray(9)));
+    for (const [index, plain] of plains.entries()) {
+      if (caps.includes("zframe") && expected[index].length >= 1024) {
+        assert.equal(plain[0], 0x02);
+        assert.deepEqual(inflateRawSync(plain.subarray(1)), expected[index]);
+      } else {
+        assert.notEqual(plain[0], 0x02);
+        assert.deepEqual(Buffer.from(plain), expected[index]);
+      }
+    }
+    h.close(conn);
+  }
+});
+
+test("computer bytes waiting for deflate count toward the peer budget", async () => {
+  const daemon = fakePeerDaemon();
+  const h = harness({ openPeer: daemon.openPeer });
+  const conn = 89n;
+  const first = JSON.stringify({ v: 1, event: { channel: "big", payload: "x".repeat(520 * 1024), seq: 1 } });
+  const firstText = createFrameWriter("evt").write(first)[0];
+  h.session.peerBudget = firstText.length + 500;
+  const desktop = h.device({ kind: "desktop", known: true, caps: ["batch", "zframe"] });
+  h.open(conn);
+  desktop.hello(conn);
+  desktop.finish();
+  const record = h.session.conns.get(conn);
+  const from = h.sent.length;
+  assert.equal(daemon.connections[0].carrier.send(null, first), true);
+  assert.equal(record.sendingBytes, firstText.length);
+  const second = JSON.stringify({ v: 1, event: { channel: "small", payload: "y".repeat(1000), seq: 2 } });
+  assert.equal(daemon.connections[0].carrier.send(null, second), false);
+  assert.equal(h.session.conns.has(conn), false);
+  await record.sending;
+  assert.equal(h.framesFor(DATA, conn, from).length, 0);
 });

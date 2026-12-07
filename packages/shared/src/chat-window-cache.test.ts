@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ChatWindowCache, prependChatPage } from "./chat-window-cache.ts";
+import { ChatWindowCache, mergeChatPage, prependChatPage } from "./chat-window-cache.ts";
 
 const page = (count: number, body = "x") => ({
   messages: Array.from({ length: count }, (_, id) => ({ id, role: id % 2 ? "assistant" : "user", body })),
@@ -89,6 +89,40 @@ test("a delayed earlier page cannot create an unfillable gap after leave and reo
   );
   assert.equal(next.hasMore, true);
   assert.equal(prependChatPage(undefined, before, obsolete), undefined, "an evicted Chat is not resurrected by an old request");
+});
+
+test("a full window and an earlier page merge in either arrival order without gaps or duplicates", () => {
+  const all = page(30);
+  const small = { ...all, messages: all.messages.slice(24), hasMore: true };
+  const full = { ...all, messages: all.messages.slice(10), hasMore: true };
+  const earlier = { ...all, messages: all.messages.slice(4, 24), hasMore: true };
+  const expected = all.messages.slice(4).map((message) => message.id);
+
+  const earlierFirst = prependChatPage(small, 24, earlier)!;
+  assert.deepEqual(
+    mergeChatPage(earlierFirst, full).messages.map((message) => message.id),
+    expected,
+  );
+
+  const fullFirst = prependChatPage(full, 24, earlier)!;
+  assert.deepEqual(
+    fullFirst.messages.map((message) => message.id),
+    expected,
+  );
+  assert.equal(new Set(fullFirst.messages.map((message) => message.id)).size, expected.length);
+  assert.equal(prependChatPage(full, 24, { ...all, messages: all.messages.slice(0, 6) }), full, "a non-adjacent page is still discarded");
+});
+
+test("a full window replaces its overlap and preserves only older history", () => {
+  const all = page(20);
+  const current = { ...all, messages: all.messages.slice(2), hasMore: true };
+  const next = { ...all, messages: all.messages.slice(8), total: 21, hasMore: true };
+  assert.deepEqual(
+    mergeChatPage(current, next).messages.map((message) => message.id),
+    all.messages.slice(2).map((message) => message.id),
+  );
+  assert.equal(mergeChatPage(current, next).total, 21);
+  assert.equal(mergeChatPage({ ...current, messages: all.messages.slice(8) }, next), next, "no older history returns the incoming page itself");
 });
 
 test("subscription handoff protects expanded history from trimming and cache pressure", async () => {

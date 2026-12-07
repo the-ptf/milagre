@@ -12,6 +12,7 @@ const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
@@ -48,10 +49,37 @@ const MEMORY_SCHEMA = {
   additionalProperties: false,
 };
 
-function routerModels({ agentCli, clientVersion }) {
+/**
+ * The account the router runs on: the computer's selected one, else a signed-in one when that is signed out, since a
+ * signed-out Codex retries its 401s for about 15 s before failing. Null when none of the provider's accounts is signed in.
+ */
+function routerAccount(snapshot, provider) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === provider);
+  if (!group) return "default";
+  const chosen = group.accounts.find((account) => account.id === group.selectedId);
+  if (chosen?.state !== "signed-out") return group.selectedId;
+  return group.accounts.find((account) => account.state === "ready")?.id ?? null;
+}
+
+const ACCOUNT_RECHECK_MS = 60_000;
+
+function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
+  let checked = -Infinity;
+  /** Checks the accounts in the background, at most once a minute, so a sign-in in the CLI reaches the next message. */
+  const recheck = (refresh) => {
+    if (now() - checked < ACCOUNT_RECHECK_MS) return;
+    checked = now();
+    void accounts.list(refresh).catch(() => {});
+  };
   const getCommand = (provider) => async () => {
-    const status = await agentCli(provider);
-    return status?.problem ? null : status;
+    const snapshot = accounts.snapshot();
+    const accountId = routerAccount(snapshot, provider);
+    if (accountId !== snapshot.providers.find((entry) => entry.provider === provider)?.selectedId) recheck(true);
+    else if (!snapshot.providers.some((entry) => entry.accounts.some((account) => account.state !== "unknown"))) recheck(false);
+    if (accountId === null) throw new Error("no account is signed in");
+    const status = await routing.forAccount(provider, accountId);
+    if (status?.problem) throw new Error(status.problem);
+    return status;
   };
   const make = (router, outputSchema) => {
     if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model, thinking: { type: "disabled" } });
@@ -112,7 +140,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -125,7 +153,7 @@ function registerOrchestrator(
   });
   memorySync = createMemorySync({ store, remote, schedule: (run, ms) => setTimeout(run, ms).unref() });
   setTimeout(() => void memorySync.pushNow().catch(() => {}), 15_000).unref();
-  const routerCall = routerModels({ agentCli, clientVersion: version });
+  const routerCall = routerModels({ accounts, routing, clientVersion: version });
   const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())]);
   const voice = createVoice({ dataDir, onChange: (state) => emit("voice:model", state) });
   commands.handle("voice:status", () => voice.status());
@@ -265,6 +293,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
   commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
   commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
+  commands.handle("orchestrator:task:checks", (_event, taskId, change) => orchestrator.changeChecks(String(taskId), change));
   commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
@@ -320,7 +349,15 @@ function registerOrchestrator(
     tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
+  validation?.useTaskChecks(
+    createRulesLane({
+      store,
+      taskFor: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
+      messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
+      block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
+    }),
+  );
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, signedInAccountUsage, withTaskChat };
+module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };

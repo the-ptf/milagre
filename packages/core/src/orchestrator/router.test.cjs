@@ -138,3 +138,55 @@ test("what was asked and answered before reaches the router as earlier answers, 
   assert.match(prompt, /<earlier>\n2026-11-01 developer: which passkey providers do we support\?\n2026-11-01 you: Apple and Google\.\n<\/earlier>/);
   assert.match(prompt, /developer: line 0\n/);
 });
+
+test("a router without the schema that gives a check as `command` still gives the brief a rule", async () => {
+  const answer = {
+    intent: "task",
+    reply: "On it.",
+    project: "/p",
+    role: "build",
+    title: "README run line",
+    reason: "README",
+    confidence: 0.9,
+    summary: "Say how to run the notes script.",
+    assumptions: [],
+    checks: [
+      { expect: "exits 0", command: "test -f README.md" },
+      { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+    ],
+    prompt: "Add a line to README.md.",
+    question: null,
+  };
+  const route = await routeTask({
+    prompt: "add a run line to the README",
+    projects: [{ path: "/p", name: "p" }],
+    roles: [{ id: "build", enabled: true }],
+    call: async () => JSON.stringify(answer),
+  });
+  assert.deepEqual(route.brief.checks, [
+    { kind: "rule", text: "test -f README.md", expect: "exits 0" },
+    { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+  ]);
+});
+
+test("a router model that fails or never answers falls back to keywords and says why, short", async () => {
+  const projects = [{ path: "/a", name: "milagre-ade", hints: "agents" }];
+  const route = (call, timeoutMs) => routeTask({ prompt: "fix the agents list", projects, roles: [{ id: "build", enabled: true }], call, timeoutMs });
+  const unauthorized = await route(async () => {
+    throw new Error("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses");
+  });
+  assert.equal(unauthorized.by, "keywords");
+  assert.equal(unauthorized.projectPath, "/a");
+  assert.equal(unauthorized.failed, "it isn't signed in");
+  assert.equal(
+    (
+      await route(async () => {
+        throw new Error("no account is signed in");
+      })
+    ).failed,
+    "no account is signed in",
+  );
+  assert.equal((await route(async () => "not json")).failed, "its answer wasn't readable");
+  assert.equal((await route(() => new Promise(() => {}), 5)).failed, "it took too long");
+  assert.equal((await route(async () => JSON.stringify({ intent: "chat", reply: "Hi." }))).failed, undefined);
+});

@@ -2,6 +2,7 @@ const path = require("node:path");
 const { z } = require("zod");
 const { clock, triggerText } = require("@milagre/shared/routines");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { everyToCron } = require("./cron.cjs");
 
@@ -118,20 +119,19 @@ function createRoutineTools({
   function definitions(
     chatId,
     {
-      babysitOnly = false,
       reachProject = async () => {
         throw new Error(OUTSIDE_REFUSED);
       },
     } = {},
   ) {
     const project = projectOfKey(chatId);
+    const linkChat = isLinkScopeKey(project);
     const inProjectOf = (projectPath) => (routine) =>
       routine.target?.kind === "orchestrator" ||
       (routine.target?.kind === "chat"
         ? projectOfKey(routine.target.chatId) === projectPath
         : routine.target?.kind === "new-chat" && routine.target.projectPath === projectPath);
-    const inProject = babysitOnly ? (routine) => routine.trigger.kind === "pull-request" && routine.target?.chatId === chatId : inProjectOf(project);
-    if (babysitOnly && !store.list().some((routine) => !routine.completedAt && inProject(routine))) return [];
+    const inProject = linkChat ? (routine) => routine.target?.kind === "chat" && routine.target.chatId === chatId : inProjectOf(project);
     const reached = async (projectPath) => {
       if (projectPath === undefined || projectPath === project) return inProject;
       await reachProject(projectPath);
@@ -139,19 +139,21 @@ function createRoutineTools({
     };
     const notFound = (id, projectPath) => {
       if (projectPath !== undefined) return `Routine not found in ${projectPath}: ${id}`;
-      return babysitOnly ? `Routine not found: ${id}` : `Routine not found: ${id}. For one in another Project, give its projectPath.`;
+      return linkChat ? `Routine not found: ${id}` : `Routine not found: ${id}. For one in another Project, give its projectPath.`;
     };
     const own = async (id, projectPath) => {
       const routine = store.get(id);
       if (!routine || !(await reached(projectPath))(routine)) throw new Error(notFound(id, projectPath));
       return routine;
     };
-    const elsewhere = babysitOnly ? {} : { projectPath: projectPathField };
+    const elsewhere = linkChat ? {} : { projectPath: projectPathField };
+    const reach = linkChat ? "of this Chat" : "in this Chat's Project, or in another Project with projectPath";
     const tools = [
       {
         name: ROUTINE_LIST,
-        description:
-          "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
+        description: linkChat
+          ? "List the Heartbeats of this Chat: id, name, trigger, next run and whether it is enabled."
+          : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
         input: { ...elsewhere },
         readOnly: true,
         run: async ({ projectPath }) => {
@@ -169,6 +171,7 @@ function createRoutineTools({
               ].join(" · "),
             );
           if (lines.length) return lines.join("\n");
+          if (linkChat) return "No Heartbeats in this Chat.";
           return projectPath === undefined || projectPath === project ? "No Routines in this Project." : `No Routines in ${path.basename(projectPath)}.`;
         },
       },
@@ -282,8 +285,7 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_UPDATE,
-        description:
-          "Change a Routine in this Chat's Project, or in another Project with projectPath: its name, prompt, schedule (cron or every), timezone, end (maxRuns or expiresIn), a Linear trigger's linearEvent, team, label or state, the fallback model a failed Run retries on, or pause it with enabled false. A Linear trigger keeps the filters you don't give; label-added needs a label and state needs a state.",
+        description: `Change a Routine ${reach}: its name, prompt, schedule (cron or every), timezone, end (maxRuns or expiresIn), a Linear trigger's linearEvent, team, label or state, the fallback model a failed Run retries on, or pause it with enabled false. A Linear trigger keeps the filters you don't give; label-added needs a label and state needs a state.`,
         input: {
           id: z.string().min(1).max(64),
           ...elsewhere,
@@ -320,7 +322,7 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_DELETE,
-        description: `Delete a Routine in this Chat's Project${babysitOnly ? "" : ", or in another Project with projectPath"}, such as a Heartbeat whose work is done. This may need the user's approval.`,
+        description: `Delete a Routine ${reach}, such as a Heartbeat whose work is done. This may need the user's approval.`,
         input: { id: z.string().min(1).max(64), ...elsewhere },
         readOnly: false,
         run: async ({ id, projectPath }) => {
@@ -331,8 +333,7 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_RUN_NOW,
-        description:
-          "Run a Routine now, outside its schedule, and report how the Run went: one in this Chat's Project, or in another Project with projectPath.",
+        description: `Run a Routine now, outside its schedule, and report how the Run went: one ${reach}.`,
         input: { id: z.string().min(1).max(64), ...elsewhere },
         readOnly: false,
         run: async ({ id, projectPath }) => {
@@ -343,7 +344,7 @@ function createRoutineTools({
         },
       },
     ];
-    return babysitOnly ? tools.filter((tool) => tool.name === ROUTINE_DELETE) : tools;
+    return linkChat ? tools.filter((tool) => tool.name !== ROUTINE_CREATE) : tools;
   }
   return { definitions };
 }

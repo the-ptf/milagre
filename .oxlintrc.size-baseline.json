@@ -60,7 +60,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 396,
+            "max": 382,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -251,12 +251,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 566,
+            "max": 558,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 141]
+        "complexity": ["error", 134]
       }
     },
     {
@@ -339,18 +339,10 @@
     {
       "files": ["apps/desktop/app/src/components/PromptComposer.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 804,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {
-            "max": 692,
+            "max": 682,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -514,7 +506,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 357,
+            "max": 355,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,7 +538,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2316,
+            "max": 2314,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -554,7 +546,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2077,
+            "max": 2070,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -630,7 +622,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 298,
+            "max": 267,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -701,7 +693,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 337,
+            "max": 325,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -734,12 +726,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 470,
+            "max": 460,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 56]
+        "complexity": ["error", 53]
       }
     },
     {
@@ -762,7 +754,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 293,
+            "max": 258,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -874,7 +866,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1609,
+            "max": 1608,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1172,7 +1164,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1091,
+            "max": 1088,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1180,7 +1172,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 400,
+            "max": 397,
             "skipBlankLines": true,
             "skipComments": true
           }

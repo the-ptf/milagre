@@ -6,6 +6,7 @@ const { fixtureCheck, runCheck, screenshotOf, tempProfile, waitForIn } = require
 const fixture = `
 import React, { Activity, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserPanel } from "/src/components/agents/BrowserPanel";
 import { WorkspaceTabStrip } from "/src/components/agents/WorkspaceTabStrip";
 import { useDesignsStage, useOfferDesigns } from "/src/components/agents/designs-stage";
 import { useTabMenu } from "/src/components/agents/ChatTopBar";
@@ -54,7 +55,7 @@ function Harness() {
   const menu = useTabMenu({ changes: { open: false, toggle: () => {} } }, "/p", active);
   const rows = Object.values(sessions).map((chat) => ({ id: String(chat.id), label: chat.title, mark: chat.mark, ...(chat.parent ? { parent: String(chat.parent) } : {}) }));
   return (
-    <main style={{ position: "relative", height: 300 }}>
+    <main style={{ position: "relative", height: 300, marginLeft: 240 }}>
       <WorkspaceTabStrip
         workspace="/p#wt:1"
         projectPath="/p"
@@ -69,6 +70,7 @@ function Harness() {
         onNewChat={() => { window.newChats += 1; setActive(null); }}
       />
       <StageProbe />
+      {active !== null && <BrowserPanel chatKey={"/p#" + active} ports={[]} />}
       <Activity mode={designsShown ? "visible" : "hidden"}>
         <DesignsProbe opened={designs} />
       </Activity>
@@ -118,6 +120,13 @@ async function browserChecks() {
     await window.loadURL(process.argv[2]);
     await waitFor(`!!document.querySelector("[data-workspace-tabs]")`);
     await expectTabs(["chat:3*"], "the open Chat gets a tab");
+    assert.equal(
+      await evaluate(
+        `document.querySelector("[data-workspace-tab]").getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left`,
+      ),
+      0,
+      "the first tab starts on the content column's left edge",
+    );
     assert.deepEqual(
       await evaluate(
         `[...document.querySelectorAll("[data-workspace-tabs] button")].filter((button) => !button.closest(".no-drag")).map((button) => button.getAttribute("aria-label"))`,
@@ -229,19 +238,20 @@ async function browserChecks() {
     await pointer(`[data-workspace-tab="${agentTab}"]`, "pointerdown");
     await pointer("window", "pointerup", 0);
     await waitFor(`document.querySelector("[data-stage]").dataset.stage === "browser:/p#3"`);
-    await evaluate(`window.openPage(3, "https://example.com/mine", false)`);
-    await waitFor(`document.querySelectorAll('[data-workspace-tab^="browser:3:"]').length === 2`);
-    assert.match((await tabs()).find((tab) => tab.endsWith("*")) ?? "", /^browser:3:/, "a page the user opens comes forward");
-    await evaluate(
-      `document.querySelector('[data-workspace-tab="${agentTab}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
-    );
-    await waitFor(`!document.querySelector('[data-workspace-tab="${agentTab}"]')`);
-    await screenshot("page-tabs");
-
+    const userTab = `browser:3:${await evaluate(`window.openPage(3, "https://example.com/mine", false)`)}`;
+    await expectTabs(["chat:3", agentTab, `${userTab}*`], "a page the user opens comes forward");
     const closeButton = (id) =>
       evaluate(
         `document.querySelector('[data-workspace-tab="${id}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
       );
+    await closeButton(agentTab);
+    await expectTabs(["chat:3", `${userTab}*`], "closing a background Browser page leaves the selected page in front");
+    await screenshot("page-tabs");
+    await waitFor(`!!document.querySelector('[data-slot="browser-dock"]')`);
+    await closeButton(userTab);
+    await expectTabs(["chat:3*"], "closing the selected Browser page returns to the Chat on its left without opening another page");
+    await waitFor(`!document.querySelector('[data-slot="browser-dock"]')`);
+
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
     await pointer("window", "pointerup", 0);
     await evaluate(`window.addChat(5)`);
@@ -271,12 +281,12 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector("[data-stage]").dataset.stage`), "new:null", "the New tab fills the workspace");
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll("[data-new-tab-launch]")].map((row) => row.dataset.newTabLaunch)`),
-      ["chat", "diff", "canvas"],
+      ["chat", "browser", "diff", "canvas"],
       "the New tab lists a New Chat, then the strip's entries and the Chat's designs",
     );
     assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "chat", "the first row takes the keyboard");
     await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))`);
-    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "diff", "the arrow keys move between rows");
+    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "browser", "the arrow keys move between rows");
     await screenshot("new-tab");
     await evaluate(`window.patch(3, { title: "Chat three" })`);
     await delay(100);

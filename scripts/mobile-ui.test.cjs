@@ -181,7 +181,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The sidebar's pure rows (navigation-rows.ts) name their imports with extensions for Node's own tests.
       if (file === "navigation-rows.ts" && /^\.\/.+\.ts$/.test(id)) id = id.slice(0, -3);
       if (/^\.\.?\/offline-tray$/.test(id) && !(id in modules))
-        return { ComposerTray: ({ children }) => children, OfflineTray: "OfflineTray", WaitingLabel: () => null };
+        return { ComposerTray: ({ ledge, children }) => [ledge, children], OfflineTray: "OfflineTray", WaitingLabel: () => null };
       if (/^\.\.?\/outbox$/.test(id) && !(id in modules))
         return {
           hasQueuedChat: () => false,
@@ -281,6 +281,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/prompt-parts" ||
           id === "@milagre/shared/appearance" ||
           id === "@milagre/shared/prompt-mentions" ||
+          id === "@milagre/shared/skill-catalog" ||
           id === "@milagre/shared/themes" ||
           id === "@milagre/shared/file-kinds" ||
           id === "@milagre/shared/streaming-blocks" ||
@@ -530,7 +531,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "new-chat-project" && !(id in modules)) return require("../apps/mobile/src/new-chat-project.ts");
       if (base === "project-icon" && !(id in modules)) return { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" };
       // The update chip and its card (provider-update-notice.tsx) read the computer's CLI updates; none in these screens.
-      if (base === "provider-update-notice" && !(id in modules)) return { ProviderUpdatePill: () => null, ProviderUpdatesProvider: ({ children }) => children };
+      if (base === "provider-update-notice" && !(id in modules))
+        return {
+          ProviderUpdatePill: () => null,
+          ProviderUpdatesProvider: ({ children }) => children,
+          ProviderUpdatePane: ({ children }) => children,
+          useUpdatePanelRoom: () => undefined,
+        };
       // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
       if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
@@ -622,6 +629,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return {
           useReturnKey: () => ({ attach() {} }),
           useOnScreenReturn: () => ({}),
+          useMenuKeys() {},
           useHardwareShortcuts() {},
           chatShortcutIndex: () => null,
           SHORTCUTS: [],
@@ -796,9 +804,12 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "model-sheet-route" && !(id in modules))
         return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
-      if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
-      // The @ menu has its own module; no test here opens it.
-      if (base === "prompt-mention-menu" && !(id in modules)) return { MentionMenu: () => null };
+      if (base === "milagre-mention-rows" && !(id in modules)) return { useMilagreMentionItems: () => [] };
+      // The @ menu's rows have their own module; a test that opens it passes it in.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { useMentionItems: () => [], MentionStatus: () => null };
+      // The / and @ menus draw by name; a test reads the rows from its items.
+      if (base === "prompt-suggestions" && !(id in modules)) return { SuggestionList: "SuggestionList" };
+      if (base === "composer-suggestions" && !(id in modules)) return load("composer-suggestions.ts", modules, "", cache);
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -817,6 +828,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
     // The host's Error, so `failure instanceof Error` holds for errors a test's fake client throws.
     Error,
     Date,
+    performance: modules.performance ?? performance,
     URL,
     TextDecoder,
     // React Native provides it globally; downloads cancel through it.
@@ -2357,6 +2369,10 @@ test("mobile inbox position track jumps across long lists and keeps count and ac
   }
 });
 
+/** The rows of the composer's open `/` or `@` menu (SuggestionList in prompt-suggestions.tsx), or none while it is closed. */
+const suggestionRows = (tree) => find(tree, (node) => node.type === "SuggestionList")?.props.items ?? [];
+const suggestionRow = (tree, title) => suggestionRows(tree).find((row) => row.title === title);
+
 test("mobile slash suggestions filter skills and insert at the caret while preserving surrounding text", () => {
   const react = hookHost();
   let draft = "Please /tl afterwards";
@@ -2387,12 +2403,25 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
       colors: { ink: "ink", accentInk: "accent" },
     },
   });
-  function render() {
+  const { ComposerTray } = load("offline-tray.tsx", {
+    react,
+    "@milagre/shared/outbox": require("@milagre/shared/outbox"),
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+  });
+  function render(start = true) {
     react.begin();
     return PromptField({
       client: {},
       projectPath: "/project",
       draft,
+      renderSurface: (content, suggestions) =>
+        ComposerTray({ start, target: {}, ledge: jsx("Selector", {}), suggestions, children: jsx("ComposerSurface", { children: content }) }),
       onChangeText: (value) => {
         draft = value;
       },
@@ -2403,33 +2432,45 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
-  const suggestion = find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr");
-  assert.equal(find(render(), (node) => node.type === "ListRow").props.title, "/tldr", "name prefixes come before description matches");
-  assert.ok(suggestion, "a partial slash skill must open a suggestion");
+  const suggestion = suggestionRow(render(), "/tldr");
+  const overlay = find(render(), (node) => node.props?.children?.type === "SuggestionList");
+  const row = find(render(), (node) => node.props?.style?.flexDirection === "row" && find(node, (child) => child.type === "Selector"));
+  assert.equal(row.props.style.alignItems, "flex-end", "the selector and suggestions stay anchored to the composer");
+  const [selectorColumn, menuColumn] = row.props.children;
+  assert.ok(find(selectorColumn, (node) => node.type === "Selector"));
+  assert.ok(find(menuColumn, (node) => node.type === "SuggestionList"));
+  assert.equal(menuColumn.props.style.marginStart, "-100%", "the menu covers the selector");
+  for (const view of [menuColumn, overlay]) assert.notEqual(view.props.style.position, "absolute", "the scroll view stays inside the tray's touch bounds");
+  const { composerLedge } = require("../apps/mobile/src/design-tokens.ts");
+  assert.equal(overlay.props.style.marginHorizontal, composerLedge.marginHorizontal, "suggestions align with the computer selector");
+  const linked = render(false);
+  const issueRow = find(linked, (node) => node.props?.children?.type === "Selector");
+  const composer = find(linked, (node) => node.props?.children?.type === "ComposerSurface");
+  assert.ok(composer.props.style.marginTop < 0);
+  assert.equal(issueRow.props.style?.paddingBottom, -composer.props.style.marginTop, "the composer clears the linked project's issue row");
+  const surface = find(render(), (node) => node.type === "ComposerSurface");
+  assert.ok(find(surface, (node) => node.type === "Field"));
   assert.equal(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
+    find(surface, (node) => node.type === "SuggestionList"),
     undefined,
+    "Suggestions do not resize the composer surface",
   );
-  suggestion.props.onPress();
+  assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
+  assert.ok(suggestion, "a partial slash skill must open a suggestion");
+  assert.equal(suggestionRow(render(), "/docs"), undefined);
+  suggestion.onPress();
   assert.equal(draft, "Please /tldr afterwards");
   assert.deepEqual({ ...field().props.selection }, { start: 13, end: 13 });
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-    "choosing a skill closes suggestions",
-  );
+  assert.deepEqual(suggestionRows(render()), [], "choosing a skill closes suggestions");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
   for (const punctuation of [".", ",", ":"]) {
     draft = `Please /tl${punctuation} afterwards`;
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: 10, end: 10 } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr").props.onPress();
+    suggestionRow(render(), "/tldr").onPress();
     assert.equal(draft, `Please /tldr${punctuation} afterwards`, "completion preserves sentence punctuation");
-    assert.equal(
-      find(render(), (node) => node.type === "ListRow"),
-      undefined,
-    );
+    assert.deepEqual(suggestionRows(render()), []);
   }
   for (const [partial, name] of [
     ["plugin:", "plugin:review-code"],
@@ -2439,22 +2480,16 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: draft.length, end: draft.length } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === `/${name}`).props.onPress();
+    suggestionRow(render(), `/${name}`).onPress();
     assert.equal(draft, `/${name} `, "qualified prefixes do not leave duplicate punctuation");
   }
   draft = "/";
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 1, end: 1 } },
   });
-  assert.ok(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    "a bare slash opens the full catalog",
-  );
+  assert.ok(suggestionRow(render(), "/docs"), "a bare slash opens the full catalog");
   field().props.onBlur();
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-  );
+  assert.deepEqual(suggestionRows(render()), []);
 });
 
 for (const reactCompiler of [false, true])
@@ -2551,7 +2586,7 @@ test("mobile skill input preserves edits and clears its description when the car
       render(),
       (node) =>
         (node.type === "Text" && node.props.children === "Rewrite for a skimming reader.") ||
-        (node.type === "ListRow" && node.props.subtitle === "Rewrite for a skimming reader."),
+        (node.type === "SuggestionList" && node.props.items.some((row) => row.subtitle === "Rewrite for a skimming reader.")),
     );
   assert.equal("value" in field().props, false, "native attributed children must not be combined with value");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
@@ -3974,10 +4009,11 @@ test("disconnect cancels a connection that is still loading recent Projects", as
 
 // A stubbed PromptField (a plain "PromptField" element) still shows the control row it would render under the field,
 // as the real one does with its `renderControls(mic)`; the mic itself is the field's own and is left out.
-const childrenOf = (node) =>
-  [node.props?.children, typeof node.type === "string" && typeof node.props?.renderControls === "function" ? node.props.renderControls(null) : null].flat(
-    Infinity,
-  );
+const childrenOf = (node) => {
+  const controls = typeof node.type === "string" ? node.props?.renderControls?.(null) : null;
+  const surface = node.type === "PromptField" ? node.props.renderSurface?.(controls) : null;
+  return [node.props?.children, surface ?? controls].flat(Infinity);
+};
 function find(node, predicate) {
   if (!node || typeof node !== "object") return;
   if (predicate(node)) return node;
@@ -4024,6 +4060,7 @@ function familyPullDown(title) {
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
   "ChatComposerDock",
+  "ComposerTray",
   "DockChips",
   "DraftComposer",
   "AttachmentStrip",
@@ -4036,6 +4073,10 @@ function drawChatParts(node) {
   if (Array.isArray(node)) return node.map(drawChatParts);
   if (!node || typeof node !== "object" || !node.props) return node;
   const props = { ...node.props };
+  if (node.type === "PromptField" && props.renderSurface) {
+    const renderSurface = props.renderSurface;
+    props.renderSurface = (controls) => drawChatParts(renderSurface([jsx("PromptEditor", {}), controls], null));
+  }
   if (typeof props.renderControls === "function") {
     const renderControls = props.renderControls;
     props.renderControls = (mic) => drawChatParts(renderControls(mic));
@@ -4923,7 +4964,8 @@ test("the phone's Chat list survives a restart, scoped to the saved pairing", as
       return files.has(this.name);
     }
     create() {}
-    write(text) {
+    async write(text) {
+      await Promise.resolve();
       files.set(this.name, text);
     }
     async text() {
@@ -5646,13 +5688,17 @@ test("One list shows Chats from every computer in one list, each row naming its 
   });
   const nav = navigationHost(Promise.resolve(), {
     chatList: "list",
+    session: { snapshot: null },
     computers: [
       {
         hostId: "mac",
         name: "MacBook",
         state: "online",
-        projects: [{ path: "/web" }],
-        copies: { "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }) },
+        projects: [{ path: "/web" }, { path: "/hidden", hidden: true }],
+        copies: {
+          "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }),
+          "/hidden": copy("/hidden", { 1: chat(1, "Hidden Chat") }),
+        },
       },
       {
         hostId: "studio",
@@ -5664,6 +5710,7 @@ test("One list shows Chats from every computer in one list, each row naming its 
       },
     ],
   });
+  assert.ok(!nav.rows().props.data.some((item) => item.kind === "project"), "One list also applies before any Project opens");
   const data = nav.rows().props.data.filter((item) => item.kind === "chat");
   same(
     data.map((item) => [item.hostId, item.path, item.chat.id, item.title]),
@@ -6567,9 +6614,11 @@ test("a drawer search asks each computer once for every Project on it, archived 
   assert.match(nav.row("message").props.accessibilityLabel, /^Pages deploy with wrangler, in Pages deploy, Archived, elsewhere$/);
 });
 
-test("the chooser keeps empty Projects available with the flat Chat list preference", () => {
+test("One list can find an empty Project on launch without switching to Project groups", () => {
   const nav = navigationHost(deferred().promise, { chatList: "list", session: { snapshot: null } });
-  assert.ok(nav.row("project"));
+  assert.ok(!nav.rows().props.data.some((row) => row.kind === "project"));
+  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("last");
+  assert.ok(nav.rows().props.data.some((row) => row.kind === "projectHit" && row.path === "/last"));
 });
 
 test("a sidebar Project can be removed from the list after confirming", async () => {
@@ -9606,7 +9655,7 @@ test("tool disclosure reveals late output, while its chat action opens Activity 
   );
 });
 
-function updatesHost() {
+function updatesHost(storage = new Map()) {
   const react = hookHost();
   const listeners = new Set();
   const state = { status: "idle", error: "" };
@@ -9624,9 +9673,12 @@ function updatesHost() {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { View: "View", Text: "Text", Image: "Image", useColorScheme: () => "dark", AppState: appState },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
-    "expo-router": {},
+    "expo-secure-store": {
+      getItem: (key) => storage.get(key) ?? null,
+      setItemAsync: async (key, value) => storage.set(key, value),
+    },
     "expo-updates": {},
-    "./update-controller": {},
+    "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
   });
@@ -9789,10 +9841,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   assert.equal(host.reloads(), 1);
   host.set("restarting");
   assert.ok(find(host.render().content, (node) => node.type === "SpinnerRing"));
-  assert.equal(
-    find(host.render().content, (node) => node.type === "PillButton"),
-    undefined,
-  );
+  assert.ok(find(host.render().content, (node) => node.type === "PillButton" && node.props.title === "Restarting…" && node.props.disabled));
   host.set("ready", "Could not apply the update. Try again.");
   const failed = host.render();
   assert.ok(find(failed.content, (node) => node.props?.accessibilityRole === "alert"));
@@ -9802,45 +9851,39 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   host.cleanup();
 });
 
-test("the global shell waits for navigation, pushes once, and preserves each current page", () => {
+test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
+  const disk = new Map();
+  const { undatedRollbackId } = load("update-controller.ts", {});
+  const first = updatesHost(disk);
+  first.set("ready", "", undatedRollbackId);
+  assert.equal(first.render().presented, false);
+  assert.ok(first.render().badge);
+  first.set("ready", "", "v1");
+  first.render().dismiss();
+  first.cleanup();
+  const reopened = updatesHost(disk);
+  reopened.set("ready", "", "v1");
+  assert.equal(reopened.render().presented, false);
+  assert.ok(reopened.render().badge);
+  reopened.foreground();
+  assert.equal(reopened.render().presented, false);
+  reopened.set("ready", "", "v2");
+  assert.equal(reopened.render().presented, true);
+  reopened.cleanup();
+});
+
+test("the global update modal survives navigation and dismisses to the current page", () => {
   const react = hookHost();
-  let created = 0,
-    navigation;
-  const routes = [],
-    resets = [];
-  let latestTree;
-  let navigationListener;
-  const navigationRef = {
-    getRootState: () => ({ key: "generated-root", routes: [{ name: "__root", state: navigation }] }),
-    addListener: (_, listener) => {
-      navigationListener = listener;
-      return () => {
-        navigationListener = undefined;
-      };
-    },
-    dispatch: (action) => {
-      assert.equal(action.target, "root");
-      const result = stack.getStateForAction(navigation, action, { routeNames: navigation.routeNames, routeParamList: {}, routeGetIdList: {} });
-      assert.equal(typeof result, "object", "Router accepts the reset as a complete navigation state");
-      resets.push(action.payload);
-      navigation = result.state;
-    },
-  };
-  const stack = expoRouters().StackRouter({ initialRouteName: "index" });
-  const state = { status: "ready", error: "" };
+  const state = { status: "ready", error: "", updateId: "v1" };
+  let created = 0;
   const shell = load(
     "update-sheet.tsx",
     {
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
-      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-      "react-native": { AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-router": {
-        router: { push: (route) => routes.push(route) },
-        useRootNavigationState: () => navigation,
-        useNavigationContainerRef: () => navigationRef,
-      },
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
-      "@hugeicons/core-free-icons": { Cancel01Icon: "close" },
+      "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
@@ -9853,105 +9896,22 @@ test("the global shell waits for navigation, pushes once, and preserves each cur
     },
     "\nconst __DEV__ = false;",
   ).UpdateShell;
-  for (const page of ["Computers", "Chat", "Settings"]) {
+  const render = (page) => {
     react.begin();
-    const navigator = jsx("Stack", { page });
-    const tree = (latestTree = shell({ children: navigator }));
-    assert.equal(tree.props.children, navigator);
-    assert.equal(tree.props.value.state, state);
+    const child = jsx("Stack", { page });
+    const tree = shell({ children: child });
     react.flush();
-    if (!navigation) {
-      assert.deepEqual(routes, []);
-      navigation = stackState(["index", "update-sheet", "projects"], [{ key: "computers", name: "index" }]);
-      navigationListener();
-    }
-  }
-  assert.equal(created, 1, "navigation keeps one update controller");
-  assert.deepEqual(routes, ["/update-sheet"], "pending updates push one sheet above the current route");
-  const updateRoute = { key: "pending-update", name: "update-sheet" };
-  const destination = { key: "connected-projects", name: "projects", params: { host: "saved" } };
-  navigation = { ...navigation, index: 2, routes: [...navigation.routes, updateRoute, destination] };
-  navigationListener();
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  assert.equal(resets.length, 1);
-  assert.equal(navigation.index, 2);
-  assert.equal(navigation.routes[1].key, destination.key, "late navigation retains the destination");
-  assert.deepEqual(navigation.routes[1].params, destination.params, "and its params");
-  assert.equal(navigation.routes[2].name, "update-sheet");
-  assert.ok(navigation.routes[2].key, "Router keys the moved prompt");
-  assert.equal(navigation.routes.filter((route) => route.name === "update-sheet").length, 1, "late navigation retains one prompt");
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  navigationListener();
-  assert.equal(resets.length, 1, "the focused sheet does not reset navigation again");
-  navigation = { ...navigation, index: 0, routes: [navigation.routes[0]] };
-  navigationListener();
-  assert.equal(routes.length, 2, "a notification reset restores the pending prompt");
-  latestTree.props.value.dismiss();
-  navigationListener();
-  assert.equal(routes.length, 2, "explicit dismissal stops navigation from reopening the prompt");
-  react.cleanup();
-  assert.equal(navigationListener, undefined);
-});
-
-test("Close, swipe and Android back defer; notification reset and route replacement do not", async () => {
-  const react = hookHost();
-  let dismissals = 0,
-    backs = 0,
-    event,
-    removed;
-  const dismiss = () => {
-    dismissals++;
+    assert.equal(tree.props.children[0], child);
+    return find(tree, (node) => node.type === "Modal");
   };
-  const navigation = {
-    addListener: (name, listener) => {
-      event = name;
-      removed = listener;
-      return () => {
-        removed = undefined;
-      };
-    },
-  };
-  const state = { status: "ready", error: "" };
-  const route = load("app/update-sheet.tsx", {
-    react: { ...react, useEffect: react.effect },
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "expo-router": {
-      router: {
-        back: () => {
-          backs++;
-        },
-      },
-      useNavigation: () => navigation,
-    },
-    "../update-sheet": { UpdateSheet: "UpdateSheet", useAppUpdates: () => ({ state, check() {}, install() {}, dismiss }) },
-  }).default;
-  react.begin();
-  const tree = route();
-  react.flush();
-  assert.equal(event, "removed");
-  for (const type of ["RESET", "POP_TO"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 0, "programmatic navigation keeps the prompt pending");
-  for (const type of ["GO_BACK", "POP"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 2);
-  tree.props.onDismiss();
-  assert.equal(backs, 1);
-  assert.equal(dismissals, 3, "Close defers before removing its route");
-  state.status = "restarting";
-  react.begin();
-  route();
-  react.flush();
-  assert.equal(dismissals, 3);
+  assert.ok(render("Computers"));
+  const modal = render("Projects");
+  assert.ok(modal);
+  modal.props.onRequestClose();
+  assert.equal(render("Projects"), undefined);
+  assert.equal(render("Chat"), undefined);
+  assert.equal(created, 1);
   react.cleanup();
-  assert.equal(dismissals, 3, "replacing a native sheet route does not defer the prompt");
-  // Router 58 reports the removal after the screen's effect cleanup, so the listener outlives it by a microtask.
-  removed({ data: { action: { type: "POP" } } });
-  assert.equal(dismissals, 4, "a swipe reported after unmount still defers");
-  await Promise.resolve();
-  assert.equal(removed, undefined);
 });
 
 test("a live turn's step whose output the phone left out does not expand, while saved and clipped steps do", () => {
@@ -9990,7 +9950,7 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, closed in the background and on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
   const listeners = [],
     made = [];
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
@@ -10012,8 +9972,12 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
         const transport = {
           options,
           closed: 0,
+          resumed: 0,
           close() {
             transport.closed++;
+          },
+          async resume() {
+            transport.resumed++;
           },
         };
         made.push(transport);
@@ -10037,20 +10001,23 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
   const a2 = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "c".repeat(64) });
   assert.notEqual(a2, a);
   assert.equal(a.closed, 1);
-  // The background closes every open transport; they stay in place to reopen on the next request.
+  // The background keeps every transport open; coming back checks each one.
   for (const listener of listeners) listener("inactive");
-  assert.deepEqual([a2.closed, b.closed], [0, 0]);
   for (const listener of listeners) listener("background");
-  assert.deepEqual([a2.closed, b.closed], [1, 1]);
+  assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of listeners) listener("active");
+  assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
-  assert.equal(b.closed, 2);
+  assert.equal(b.closed, 1);
   const b2 = await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) });
   assert.notEqual(b2, b);
   relayRuntime.forget("nobody");
   for (const listener of listeners) listener("background");
-  assert.equal(b.closed, 2, "a forgotten transport is not closed again");
+  for (const listener of listeners) listener("active");
+  assert.equal(b.closed, 1, "a forgotten transport is not closed again");
+  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
@@ -16719,14 +16686,14 @@ test("a new Chat presents setup, prompt and action controls in focus order", () 
   find(screen.render(), (node) => {
     const label = node.props?.label ?? node.props?.accessibilityLabel;
     if (["Choose isolation", "Choose branch", "Start from a Linear issue", "Attach photos or files", "Send message"].includes(label)) order.push(label);
-    if (["PromptField", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
+    if (["PromptEditor", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
     return false;
   });
   assert.deepEqual(order, [
     "Choose isolation",
     "Choose branch",
     "Start from a Linear issue",
-    "PromptField",
+    "PromptEditor",
     "Attach photos or files",
     "AgentControls",
     "Send message",
@@ -20067,6 +20034,7 @@ test("the phone's update chip installs the advertised release on the connected c
     },
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./progress-sweep": { ProgressSweep: "ProgressSweep" },
+    "./plan-pill": {},
     "./status-pill": { StatusPill: "StatusPill" },
     "./ui": { IconButton: "IconButton", InlineError: "InlineError", PillButton: "PillButton", ProgressBar: "ProgressBar", announce() {}, useAnnounce() {} },
     "./design-tokens": { lineHeight: {}, radius: {}, space: {}, type: {} },
@@ -20662,12 +20630,50 @@ test("an iPad's on-screen return key sends; a hardware keyboard's shortcut bar a
   assert.equal(Object.keys(returnOn(true, { isVisible: true, height: 400 })(undefined)).length, 0, "nothing to send, nothing changes");
 });
 
+test("an iPad on-screen Return only performs the composer action offered at the time of the press", () => {
+  const react = hookHost({ effects: true });
+  let now = 10;
+  const { useOnScreenReturn } = load("hardware-keys.ts", {
+    react,
+    performance: { now: () => now },
+    "react-native": { Platform: { OS: "ios", isPad: true } },
+    "expo-modules-core": { requireOptionalNativeModule: () => null },
+    "react-native-keyboard-controller": { useKeyboardState: () => true },
+    "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
+  });
+  const actions = [];
+  const render = (action) => {
+    react.begin();
+    return useOnScreenReturn(() => actions.push(action), action).onSubmitEditing;
+  };
+  const pick = render("pick first");
+  pick({ timeStamp: 11 });
+  now = 20;
+  const send = render("send");
+  send({ timeStamp: 19 });
+  send({ timeStamp: 20 });
+  now = 30;
+  render("send")({ timeStamp: 21 });
+  now = 40;
+  const reopened = render("pick first");
+  reopened({ timeStamp: 12 });
+  now = 50;
+  const replacement = render("pick second");
+  replacement({ timeStamp: 41 });
+  replacement({ timeStamp: 51 });
+  react.unmount();
+  replacement({ timeStamp: 52 });
+  assert.deepEqual(actions, ["pick first", "send", "pick second"]);
+});
+
 test("hardware Return retries early native attachment, rebinds on focus and cleans up pending attempts", async () => {
   const react = hookHost({ effects: true });
   const frames = new Map();
   const attached = [],
     detached = [];
-  let nextFrame = 0,
+  const actions = new Map();
+  let attachedBinding,
+    nextFrame = 0,
     listener,
     sends = 0,
     accepts = false;
@@ -20680,7 +20686,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
         },
       };
     },
-    attachReturnAsync: async (tag) => {
+    setKeyAction: (id, action) => actions.set(id, action),
+    attachReturnAsync: async (tag, binding) => {
+      await Promise.resolve();
+      attachedBinding = binding;
       attached.push(tag);
       return accepts;
     },
@@ -20711,9 +20720,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
     onReturn = () => {
       sends++;
     },
+    actionKey = "send",
   ) => {
     react.begin();
-    return useReturnKey(ref, onReturn);
+    return useReturnKey(ref, onReturn, actionKey);
   };
   const tick = async () => {
     const pending = [...frames.values()];
@@ -20728,9 +20738,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   accepts = true;
   await tick();
   assert.deepEqual(attached, [10, 10]);
-  listener({ target: 99 });
+  const capture = (target) => ({ target, action: actions.get(attachedBinding) });
+  listener(capture(99));
   assert.equal(sends, 0);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 1);
   binding.attach();
   await settle();
@@ -20738,25 +20749,45 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => {
     sends += 10;
   });
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11, "the handler reads the current draft's callback");
   ref.current = { tag: 20 };
   binding.attach();
   await settle();
   assert.deepEqual(detached, [10]);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11);
-  listener({ target: 20 });
+  listener(capture(20));
   assert.equal(sends, 21);
+  binding = render(() => assert.fail("retired suggestion picked"), "pick:review.md");
+  const pendingPick = capture(20);
+  binding = render(() => sends++);
+  const pendingSend = capture(20);
+  listener(pendingPick);
+  assert.equal(sends, 21, "removing the last result cannot turn a delayed pick into a send");
+  listener(pendingSend);
+  assert.equal(sends, 22, "an intentional Return can still send");
+  assert.equal(attached.length, 4, "changing the action never waits for another native view attachment");
+  let picks = 0;
+  binding = render(() => picks++, "pick:another.md");
+  listener(pendingSend);
+  listener(pendingPick);
+  assert.equal(picks, 0, "events from an earlier action cannot pick a replacement row");
+  binding = render(() => picks++, "pick:review.md");
+  listener(pendingPick);
+  assert.equal(picks, 0, "reopening a row does not revive its old Return");
+  listener(capture(20));
+  assert.equal(picks, 1);
   accepts = false;
   binding.attach();
   await settle();
   assert.equal(frames.size, 1);
+  const attempts = attached.length;
   react.unmount();
   assert.equal(frames.size, 0);
   assert.equal(listener, null);
   await tick();
-  assert.equal(attached.length, 5, "unmount cannot attach a retired field on a later frame");
+  assert.equal(attached.length, attempts, "unmount cannot attach a retired field on a later frame");
 });
 
 test("the pinned sidebar stays mounted, hidden, when the window narrows, so a Chat it is opening still arrives", () => {
@@ -20840,6 +20871,39 @@ test("mobile simulator relayed frames stay in two cache files and never enter in
   assert.equal(h.files.size, 0);
 });
 
+test("the mobile file menu offers only results for its current computer, root and query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useFileSearch } = load(
+    "prompt-field.tsx",
+    {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text", View: "View" },
+      "react-native-reanimated": reanimatedStub,
+      "@milagre/shared/prompt-skills": require("@milagre/shared/prompt-skills"),
+      "./use-rpc": {},
+      "./ui": {},
+    },
+    "\nexport { useFileSearch };",
+  );
+  const render = (client, query, root = "/work") => {
+    react.begin();
+    return useFileSearch(client, root, query);
+  };
+  const client = { call: async () => ["alpha.txt"] };
+  render(client, "a");
+  t.mock.timers.tick(120);
+  await Promise.resolve();
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  for (const menu of [render(client, "ab"), render(client, "a", "/other"), render({ ...client }, "a")]) {
+    assert.equal(menu.loading, true);
+    assert.equal(menu.items.length, 0);
+  }
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  react.unmount();
+});
+
 test("phone Chat mentions work without a Worktree and never search or attach files", async () => {
   const react = hookHost();
   react.useEffect = react.effect;
@@ -20864,7 +20928,7 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Text: "Text" },
-      "./ui": { ListRow: "ListRow", PageScroll: "PageScroll", useStyles: () => ({ muted: {} }) },
+      "./ui": { ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
     }),
   });
   const chats = [
@@ -20890,19 +20954,11 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     let field = find(render(), (node) => node.type === "Field");
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
-    const menu = () => {
-      const host = find(render(), (node) => node.type?.name === "MentionMenu");
-      const rows = find(host.type(host.props), (node) => node.type?.name === "MentionRows");
-      return rows.type(rows.props);
-    };
-    const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");
+    const row = suggestionRow(render(), "Plan review");
     assert.ok(row);
-    assert.equal(row.props.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
-    assert.equal(
-      find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan self"),
-      undefined,
-    );
-    row.props.onPress();
+    assert.equal(row.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
+    assert.equal(suggestionRow(render(), "Plan self"), undefined);
+    row.onPress();
     assert.equal(draft, "@chat:12 ");
     field = find(render(), (node) => node.type === "Field");
     assert.equal(textOf(field), "@Plan review ", "the field shows the Chat's title, not its id");
@@ -23493,13 +23549,14 @@ test("Project Git settings on phone save as you type, validate names and preserv
   assert.equal(field("Branch name").props.value, "");
 });
 
-test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+function hardwareKeyboard() {
   const react = hookHost({ effects: true });
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   let listener,
-    offered = [],
-    sent = 0;
+    offered = [];
+  const actions = new Map();
   const native = {
+    setKeyAction: (id, action) => actions.set(id, action),
     addListener: (_name, callback) => {
       listener = callback;
       return {
@@ -23512,7 +23569,7 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
       offered = keys;
     },
   };
-  const { useHardwareShortcuts, useCommentSendKey } = load("hardware-keys.ts", {
+  const keys = load("hardware-keys.ts", {
     react,
     "react-native": { Platform: { OS: "ios" }, TextInput: { State: { currentlyFocusedInput: () => null } } },
     "expo-modules-core": { requireOptionalNativeModule: () => native },
@@ -23520,6 +23577,67 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
     "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
     "./undo-history": { undoHistory: { subscribe() {}, toast: () => null } },
   });
+  const capture = (id) => {
+    const event = { id, action: actions.get(id) };
+    return () => listener(event);
+  };
+  return { react, keys, offered: () => offered, capture, press: (id) => capture(id)(), listening: () => Boolean(listener) };
+}
+
+test("a pending iPad Tab applies only to the composer query that registered it", () => {
+  const { react, keys, offered, capture, press } = hardwareKeyboard();
+  const { useComposerSuggestions } = load("composer-suggestions.ts", {
+    react,
+    "./hardware-keys": keys,
+    "./prompt-mention-menu": { useMentionItems: () => [] },
+  });
+  const picked = [];
+  const render = (query, name = query, destination = "/first") => {
+    react.begin();
+    useComposerSuggestions({
+      destination,
+      skillToken: { start: 0, query },
+      skills: [{ name, description: "" }],
+      chooseSkill: (name) => picked.push(name),
+    });
+    keys.useHardwareShortcuts([], () => assert.fail("menu shortcut reached Chat commands"));
+    return offered().find((shortcut) => shortcut.input === "\t").id;
+  };
+  const firstTab = render("review");
+  const queuedFirst = capture(firstTab);
+  render("lint");
+  queuedFirst();
+  assert.deepEqual(picked, [], "a queued Tab cannot pick a row in the new query");
+  press(firstTab);
+  assert.deepEqual(picked, ["lint"], "a fresh press of the already installed Tab command picks the new query's row");
+  const reopenedTab = render("review");
+  queuedFirst();
+  press(reopenedTab);
+  assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
+  const delayedPick = capture(reopenedTab);
+  const replacementTab = render("review", "review-notes");
+  delayedPick();
+  assert.deepEqual(picked, ["lint", "review"], "an earlier Tab cannot pick a replacement within the same query");
+  press(replacementTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes"], "a fresh Tab picks the replacement immediately");
+  const previousProject = capture(replacementTab);
+  const nextProjectTab = render("review", "review-notes", "/second");
+  previousProject();
+  assert.equal(picked.length, 3, "a queued Tab cannot edit the new Project's draft even when the same skill is selected");
+  press(nextProjectTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes", "review-notes"]);
+  react.unmount();
+});
+
+test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+  const {
+    react,
+    keys: { useHardwareShortcuts, useCommentSendKey },
+    offered,
+    press,
+    listening,
+  } = hardwareKeyboard();
+  let sent = 0;
   const render = (active, value) => {
     react.begin();
     useCommentSendKey(active, () => {
@@ -23529,22 +23647,22 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
   };
   render(true, 1);
   assert.deepEqual(
-    Array.from(offered, (key) => Array.from(key.modifiers)),
+    Array.from(offered(), (key) => Array.from(key.modifiers)),
     [["command"], ["control"]],
   );
-  listener({ id: "comment.send" });
+  press("comment.send");
   assert.equal(sent, 1);
   render(true, 2);
-  listener({ id: "comment.send.control" });
+  press("comment.send.control");
   assert.equal(sent, 2, "sends the latest edited draft");
   render(false, 3);
-  assert.equal(offered.length, 0, "blur restores the ordinary keyboard shortcuts");
-  listener({ id: "comment.send" });
+  assert.equal(offered().length, 0, "blur restores the ordinary keyboard shortcuts");
+  press("comment.send");
   assert.equal(sent, 2, "a late native event cannot send after blur");
   render(true, 4);
   react.unmount();
-  assert.equal(offered.length, 0);
-  assert.equal(listener, null);
+  assert.equal(offered().length, 0);
+  assert.equal(listening(), false);
 });
 
 test("the shared comment bubble stays by its pin when an iPad sheet already fits above the keyboard", () => {
