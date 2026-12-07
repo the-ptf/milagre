@@ -86,10 +86,13 @@ async function dpapiKey(source, run) {
 }
 
 /** Google Chrome's profiles on Windows, under `%LOCALAPPDATA%\Google\Chrome\User Data`, each with the DPAPI-wrapped key. */
-async function chromeWindowsSources(home) {
-  const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+async function chromeWindowsSources(localAppData) {
+  const root = path.join(localAppData, "Google", "Chrome", "User Data");
   /** @type {any} */
-  const state = await fs.readFile(path.join(root, "Local State"), "utf8").then(JSON.parse, () => null);
+  const state = await fs
+    .readFile(path.join(root, "Local State"), "utf8")
+    .then(JSON.parse)
+    .catch(() => null);
   const sources = [];
   for (const [dir, info] of Object.entries(state?.profile?.info_cache ?? {})) {
     const cookies = [path.join(root, dir, "Network", "Cookies"), path.join(root, dir, "Cookies")];
@@ -302,6 +305,7 @@ async function readCookies(source, security, now) {
  *   dataDir: string;
  *   now?: () => number;
  *   appIcon?: (appPath: string) => Promise<string | null>;
+ *   localAppData?: string;
  * }} options
  */
 function createSessionImport({
@@ -312,12 +316,13 @@ function createSessionImport({
   dataDir,
   now = Date.now,
   appIcon = async () => null,
+  localAppData = process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"),
 }) {
   const support = platform === "darwin" ? path.join(home, "Library", "Application Support") : null;
   const logFile = path.join(dataDir, "browser-imported-sites.json");
 
   async function chromiumSources() {
-    if (platform === "win32") return chromeWindowsSources(home);
+    if (platform === "win32") return chromeWindowsSources(localAppData);
     if (!support) return [];
     const sources = [];
     for (const browser of CHROMIUM_MAC) {

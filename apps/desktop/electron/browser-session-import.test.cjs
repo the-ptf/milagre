@@ -160,7 +160,8 @@ function fixture(t, { platform = "darwin" } = {}) {
     if (keychain.fail) throw new Error(`Command failed: ${command}\n${keychain.fail}`);
     return command === "powershell" ? WIN_KEY.toString("base64") : KEYCHAIN_PASSWORD;
   };
-  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir });
+  const localAppData = path.join(home, "AppData", "Local");
+  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir, localAppData });
   return { home, importer, jar, commands, keychain };
 }
 
@@ -233,6 +234,17 @@ test("on Windows, v10 cookies decrypt with the DPAPI-unwrapped key and v20 ones 
     [["user_session", "gh-win-value"]],
   );
   assert.equal(commands.filter(([command]) => command === "powershell").length, 1);
+});
+
+test("on Windows, a damaged Chrome Local State still lists the other browsers", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "Local State"), "{ truncated");
+  assert.deepEqual(
+    (await importer.sources()).filter((source) => source.kind === "chromium"),
+    [],
+  );
 });
 
 test("on Windows, a key DPAPI won't unwrap is said plainly and imports nothing", async (t) => {
