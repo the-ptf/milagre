@@ -297,6 +297,20 @@ test("canvas Chat modes adopt exact Worktrees, preserve old histories, and relea
   await next.invoke("canvas:link-remove", [link.id]);
 });
 
+test("canvas sharing refuses a Chat whose Validation is running, and shares once it is stopped", async (t) => {
+  const f = await fixture(t);
+  const { sides, link } = await existingLink(f);
+  const side = sides[0];
+  const chatId = `${side.project.path}#${side.session.id}`;
+  await f.runtime.invoke("project-validation:save", [side.project.path, { afterTask: false, commands: [{ name: "Slow", command: "sleep 30" }] }]);
+  const { runId } = await f.runtime.invoke("validation:run", [{ chatId }]);
+  await assert.rejects(f.runtime.invoke("canvas:chat-mode", [link.id, "shared"]), /work pending/);
+  await f.runtime.invoke("validation:stop", [{ chatId, runId }]);
+  const shared = await f.runtime.invoke("canvas:chat-mode", [link.id, "shared"]);
+  assert.ok(shared.find((item) => item.id === link.id).sharedChat);
+  await assert.rejects(f.runtime.invoke("validation:run", [{ chatId }]), /read-only/);
+});
+
 test("canvas sharing refuses a running Chat before changing ownership", async (t) => {
   let finish;
   const held = new Promise((resolve) => {

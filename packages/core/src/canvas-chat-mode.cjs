@@ -196,8 +196,10 @@ function createCanvasChatModes({
       await states.flush(member.projectPath);
       const state = await states.get(member.projectPath);
       const worktree = Object.values(state.worktrees).find((item) => item.path === member.worktreePath);
-      for (const session of Object.values(state.sessions).filter((item) => item.worktree_id === worktree.id))
+      for (const session of Object.values(state.sessions).filter((item) => item.worktree_id === worktree.id)) {
+        await stopValidation(`${member.projectPath}#${session.id}`);
         await agents.closeChat(`${member.projectPath}#${session.id}`);
+      }
       await readProject(member.projectPath);
     }
     await registry.setLinkChat(link.id, { linkId: group.id, sessionId: 1 });
