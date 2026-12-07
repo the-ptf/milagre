@@ -416,11 +416,12 @@ function steeringHost(t, overrides = {}) {
   const otherPath = fs.realpathSync(fixture(t));
   const calls = [];
   const turns = {};
+  const saved = {};
   const modes = { [`${projectPath}#2`]: "ask", ...overrides.modes?.(projectPath) };
   let links = overrides.links?.(projectPath, otherPath) ?? [];
   const state = (root) => ({
     worktrees: { 1: { id: 1, path: root, name: "main" } },
-    sessions: { 1: { id: 1, worktree_id: 1, title: "Target", ...overrides.session }, 2: { id: 2, worktree_id: 1 } },
+    sessions: { 1: { id: 1, worktree_id: 1, title: "Target", ...overrides.session, ...saved }, 2: { id: 2, worktree_id: 1 } },
   });
   const host = createLocalMcpHost({
     projects: async () => [
@@ -461,9 +462,11 @@ function steeringHost(t, overrides = {}) {
         } catch {}
         if (overrides.busy && request.noQueue) throw Object.assign(Error("queue refused"), { queueRefused: true });
         if (overrides.busy) return { sessionId: 1, queued: true };
+        const permissionModeBefore = saved.permissionMode ?? overrides.session?.permissionMode ?? "ask";
+        saved.permissionMode = request.permissionMode;
         const turn = (turns[`${request.projectPath}#${request.sessionId}`] = { permissionMode: request.permissionMode });
-        await overrides.afterSend?.(turn);
-        return { sessionId: 1, permissionModeBefore: overrides.session?.permissionMode ?? "ask" };
+        await overrides.afterSend?.({ turn, saved });
+        return { sessionId: 1, permissionModeBefore };
       },
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
@@ -780,9 +783,12 @@ test("an outside app's turn above Ask can't wait in a busy Chat's queue, keeps a
   await outside(loweredFirst.host, loweredFirst.projectPath, loweredFirst.chatId, () => grant);
   assert.deepEqual(modesWritten(loweredFirst.calls), ["ask"]);
 
-  const changedBack = steeringHost(t, { turn: { permissionMode: "ask" }, afterSend: (turn) => (turn.permissionMode = "ask") });
+  const changedBack = steeringHost(t, { turn: { permissionMode: "ask" }, afterSend: ({ turn }) => (turn.permissionMode = "ask") });
   await outside(changedBack.host, changedBack.projectPath, changedBack.chatId, () => "full");
   assert.deepEqual(modesWritten(changedBack.calls), []);
+  const changedWhileLaunching = steeringHost(t, { afterSend: ({ saved }) => (saved.permissionMode = "ask") });
+  await outside(changedWhileLaunching.host, changedWhileLaunching.projectPath, changedWhileLaunching.chatId, () => "full");
+  assert.deepEqual(modesWritten(changedWhileLaunching.calls), []);
 
   const changed = steeringHost(t, { onSend: () => (changed.modes[changed.chatId] = "auto") });
   await outside(changed.host, changed.projectPath, changed.chatId, () => "full");
