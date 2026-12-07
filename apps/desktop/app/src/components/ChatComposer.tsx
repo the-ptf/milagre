@@ -66,7 +66,7 @@ import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-ques
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
 
-function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
+function composerSlotClass(placement: "composer" | "hidden", ledge: boolean, queued: number) {
   if (placement === "hidden") return "hidden";
   return ledge || queued > 0 ? "relative -mt-3.5" : undefined;
 }
@@ -325,7 +325,7 @@ export function ChatComposer({
     onSend(delivery, background);
   });
 
-  const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
+  const trayPlacement = !isNewChat && review.view === "preview" ? "hidden" : "composer";
   function handleFileDrop(event: DragEvent<HTMLDivElement>) {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;

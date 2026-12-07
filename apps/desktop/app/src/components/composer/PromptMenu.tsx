@@ -4,18 +4,23 @@ import type { PromptEditorHandle } from "../PromptEditor";
 import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
 
-const TraySlot = createContext<HTMLDivElement | null | undefined>(undefined);
+const TraySlot = createContext<HTMLDivElement | "composer" | null | undefined>(undefined);
 
+/**
+ * Where the `/` and `@` menus of the prompts inside go: `docked` above the whole frame, `composer` over whatever sits
+ * on top of the prompt (the new-Chat Worktree and issue pickers, queued messages) without moving it, `hidden` nowhere.
+ */
 export function PromptMenuFrame({
   placement = "docked",
   children,
   ...surface
-}: HTMLAttributes<HTMLDivElement> & { placement?: "docked" | "centered" | "hidden" }) {
+}: HTMLAttributes<HTMLDivElement> & { placement?: "docked" | "composer" | "hidden" }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const tray = placement === "hidden" ? null : placement === "composer" ? "composer" : slot;
   return (
-    <TraySlot.Provider value={placement === "hidden" ? null : slot}>
+    <TraySlot.Provider value={tray}>
       <div className="prompt-menu-frame relative">
-        <div ref={setSlot} data-tray-slot={placement} />
+        {placement === "docked" && <div ref={setSlot} data-tray-slot />}
         <div {...surface}>{children}</div>
       </div>
     </TraySlot.Provider>
@@ -94,6 +99,7 @@ export function PromptMenu({
     <div
       data-picker-panel
       data-prompt-menu={mentions ? "at" : "slash"}
+      data-prompt-tray={slot ? (slot === "composer" ? "composer" : "docked") : undefined}
       className={
         slot
           ? "rounded-t-window bg-surface px-1.5 pt-1.5 pb-5 shadow-raised"
@@ -148,5 +154,5 @@ export function PromptMenu({
       {footer}
     </div>
   );
-  return slot ? createPortal(panel, slot) : panel;
+  return slot && slot !== "composer" ? createPortal(panel, slot) : panel;
 }
