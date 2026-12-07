@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { killTree } = require("./process-tree.cjs");
-const { bundledAgents } = require("../bundled-skills.cjs");
+const { bundledAgents, CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
 const {
   sessionInstructions,
   SUBAGENT_DESIGN_INSTRUCTIONS,
@@ -19,7 +19,9 @@ const {
   isTerminal,
   mapClaudeMessage,
   missingCliMessage,
+  sessionClosedError,
 } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const { claudeLoggedOut } = require("./status.cjs");
 const { claudeRewindPoint, REWIND_REJECTED } = require("./claude-rewind.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, claudeResult, isUngatedMilagreTool } = require("./permissions.cjs");
@@ -121,8 +123,6 @@ function linkedOptions(tools, sdk) {
     ],
   };
 }
-
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
 class ClaudeSession {
   constructor({
@@ -231,16 +231,31 @@ class ClaudeSession {
     }
   }
 
-  async beginTurn({ prompt, images = [], model, permissionMode, effort, ultracode = false, fastMode = false, replies, canStart, rewind }) {
+  async beginTurn({
+    prompt,
+    images = [],
+    model,
+    permissionMode,
+    effort,
+    ultracode = false,
+    fastMode = false,
+    compactWindow = null,
+    replies,
+    canStart,
+    rewind,
+  }) {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, suggestionTurnId: null, localCommandError: null });
     this.permissions.setMode(permissionMode);
-    try {
-      if (!this.query) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind);
+    const fresh = !this.query;
+    const expired = fresh ? this.watchFirstMessage(turnId) : null;
+    const setup = (async () => {
+      if (fresh) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
       if (!this.closed) {
         if (model !== this.model) {
           await this.query.setModel(model);
           this.model = model;
+          void this.readCompactWindow(this.query);
         }
         // The user may have switched modes while Claude Code was starting.
         const mode = this.nativeMode(this.permissions.mode);
@@ -259,7 +274,11 @@ class ClaudeSession {
         }
         await this.applyReplyStyle(replies);
       }
+    })();
+    try {
+      await (expired ? Promise.race([setup, expired]) : setup);
     } catch (error) {
+      if (error.startTimedOut) return { turnId: null, steered: false };
       this.finishTurn({ type: "turn-failed", message: error.message, ...(error.rewindFailed ? { rewindFailed: true } : {}) });
       return { turnId: null, steered: false };
     }
@@ -281,6 +300,26 @@ class ClaudeSession {
     this.inbox.push(message);
     this.emit({ type: "turn-started", turnId });
     return { turnId, steered: false, promptId: message.uuid };
+  }
+
+  // A new Claude Code process reads the prompt once it has started and loaded the conversation; its first message says so.
+  // One budget covers starting it, the control requests before the prompt and that first message. The returned promise
+  // rejects only when the budget runs out.
+  watchFirstMessage(turnId) {
+    const heard = Promise.withResolvers();
+    this.firstMessage = heard;
+    const never = () => new Promise(() => {});
+    return watchStart(heard.promise, { emit: (event) => this.emit(event), name: "Claude Code", resuming: Boolean(this.resumeId), ...this.startLimits }).then(
+      never,
+      (error) => {
+        if (!error.startTimedOut) return never();
+        if (this.turnActive && this.state.turnId === turnId) {
+          this.finishTurn(failedWith(error.message));
+          void this.close();
+        }
+        throw error;
+      },
+    );
   }
 
   // Claude Code's mode for Milagre's. A wake's turn runs in the strictest one that still reads: `permissions` keeps the
@@ -334,7 +373,7 @@ class ClaudeSession {
     this.emit({ type: "turn-started", turnId, ...(this.lastTurnId ? { continues: this.lastTurnId } : {}) });
   }
 
-  async start(model, mode, effort, ultracode = false, fastMode = false, rewind = null) {
+  async start(model, mode, effort, ultracode = false, fastMode = false, rewind = null, compactWindow = null) {
     const at = await this.rewindPoint(rewind);
     const sdk = await this.loadSdk();
     if (this.closed) return;
@@ -386,13 +425,14 @@ class ClaudeSession {
         model,
         permissionMode: mode,
         ...(effort ? { effort } : {}),
-        settings: { fastMode, ...(ultracode ? { ultracode: true } : {}) },
+        settings: { fastMode, ...(ultracode ? { ultracode: true } : {}), ...(compactWindow ? { autoCompactWindow: compactWindow } : {}) },
         allowDangerouslySkipPermissions: true,
         includePartialMessages: true,
         forwardSubagentText: true,
         promptSuggestions: this.promptSuggestions,
         pathToClaudeCodeExecutable: this.command,
         settingSources: ["user", "project", "local"],
+        plugins: [CLAUDE_PLUGIN],
         systemPrompt: {
           type: "preset",
           preset: "claude_code",
@@ -420,9 +460,24 @@ class ClaudeSession {
       },
     });
     this.forkSession = false;
+    this.state.compactWindow = compactWindow ?? undefined;
     void this.readMessages(this.query);
+    void this.readCompactWindow(this.query);
     for (const name of this.mcpOff) await this.query.toggleMcpServer?.(name, false)?.catch(() => {});
     await this.query.setMaxThinkingTokens?.(null, "summarized").catch(() => {});
+  }
+
+  // Claude Code resolves the window it compacts at once, when it starts: Milagre's setting, the user's own
+  // /autocompact, or a default it may lower below the model's context window. The context meter measures against it.
+  readCompactWindow(query) {
+    return Promise.resolve()
+      .then(() => query.getContextUsage({ detail: "summary" }))
+      .then(
+        (usage) => {
+          if (query === this.query && usage?.rawMaxTokens > 0) this.state.compactWindow = usage.rawMaxTokens;
+        },
+        () => {},
+      );
   }
 
   resumeOptions(at, rewind) {
@@ -464,6 +519,8 @@ class ClaudeSession {
   // Claude Code waits on this promise until the user answers in Milagre, the turn stops, or the SDK
   askPermission(toolName, input, options = {}) {
     if (!this.turnActive || this.cancelRequested || this.closed) return Promise.resolve(claudeResult("cancelled", input));
+    if (toolName === "Skill" && typeof input?.skill === "string" && input.skill.startsWith("milagre:"))
+      return Promise.resolve({ behavior: "allow", updatedInput: input });
     if (this.escalation) return Promise.resolve({ behavior: "deny", message: ONLY_READS });
     const request = claudeRequest(toolName, input, options);
     // The hook refused it already; this covers a Claude Code that skipped the hook.
@@ -555,6 +612,8 @@ class ClaudeSession {
   async readMessages(query) {
     try {
       for await (const message of query) {
+        this.firstMessage?.resolve();
+        this.firstMessage = null;
         if (message.type === "prompt_suggestion") {
           if (this.promptSuggestions && !this.closed && !this.turnActive && !this.cancelRequested && !this.implicitTurn)
             for (const event of mapClaudeMessage(message, this.state)) this.emit(event);
@@ -628,6 +687,8 @@ class ClaudeSession {
 
   finishTurn(event) {
     if (!this.turnActive) return;
+    this.firstMessage?.reject(new Error("The turn ended."));
+    this.firstMessage = null;
     this.state.suggestionTurnId = event?.type === "turn-completed" && !this.steeredTurn ? this.state.turnId : null;
     this.turnActive = false;
     this.escalation = null;

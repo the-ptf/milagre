@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, ComputerIcon, LaptopIcon, SmartPhone01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowRight01Icon, ComputerIcon, LaptopIcon, SmartPhone01Icon } from "../../icon-data";
 import { presenceTone } from "@milagre/shared/chat-scopes";
 import { useSession } from "../../session";
 import { savedHosts } from "../../hosts-native";

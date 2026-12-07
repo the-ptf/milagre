@@ -263,6 +263,7 @@ function createUsageReader(deps = {}) {
     // The runtime reads Kiro's credits from kiro-cli (kiro-usage.cjs); without that reader the sidebar leaves Kiro out.
     readKiro = () => providerResult("kiro", now, "unavailable", [], "Kiro credits aren't read here."),
     readGrok = () => providerResult("grok", now, "unavailable", [], "Grok usage limits aren't read here."),
+    readOpenCode = () => providerResult("opencode", now, "unavailable", [], "OpenCode Go usage isn't read here."),
     readPi = () => providerResult("pi", now, "unavailable", [], "Pi has no usage limits: local models are free, and hosted ones bill to their own provider."),
     now = Date.now,
     store = createUsageStore(),
@@ -285,7 +286,7 @@ function createUsageReader(deps = {}) {
   const pending = new Map();
   const latest = new Map();
   const checked = new Map();
-  const readers = { claude: readClaude, codex: readCodex, antigravity: readAntigravity, kiro: readKiro, grok: readGrok, pi: readPi };
+  const readers = { claude: readClaude, codex: readCodex, antigravity: readAntigravity, kiro: readKiro, grok: readGrok, opencode: readOpenCode, pi: readPi };
   let environment;
   const waitReady = () =>
     (environment ??= Promise.resolve()
@@ -318,6 +319,7 @@ function createUsageReader(deps = {}) {
           providerUsage("antigravity"),
           providerUsage("kiro"),
           providerUsage("grok"),
+          providerUsage("opencode"),
           providerUsage("pi"),
         ]),
       )

@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyHiddenProjects, boundedHidden, createHiddenProjectsStore } from "./hidden-projects-store.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { applyHiddenProjects, createHiddenProjectsStore } from "./hidden-projects-store.ts";
+import { memoryStorage as storage } from "./test-storage.ts";
 
 test("applyHiddenProjects ignores the computer's hidden flag and applies the phone's hidden set", () => {
   const result = applyHiddenProjects(new Set(["/code/b", "milagre-link:checkout"]), [
@@ -49,10 +39,13 @@ test("hidden projects survive a relaunch, per computer, without affecting other 
   assert.deepEqual(await launch.apply("https://other", [{ path: "/code/a", name: "a", hidden: true }]), [{ path: "/code/a", name: "a" }]);
 });
 
-test("the saved set keeps the most recently hidden paths under the size limit", () => {
-  const many = Array.from({ length: 200 }, (_, index) => `/Users/someone/Code/project-number-${index}`);
-  const kept = boundedHidden("relay://mac", many);
-  assert.ok(kept.length > 0 && kept.length < many.length);
-  assert.equal(kept.at(-1), many.at(-1));
-  assert.ok(new TextEncoder().encode(JSON.stringify({ h: "relay://mac", p: kept })).length <= 1900);
+test("a long list of hidden Projects survives a cold launch and an edit before the first read", async () => {
+  const disk = storage();
+  const host = "relay://mac";
+  const paths = Array.from({ length: 200 }, (_, index) => `/Users/someone/Code/project-number-${index}`);
+  const store = createHiddenProjectsStore(disk);
+  await Promise.all(paths.map((path) => store.setHidden(host, path, true)));
+  const reopened = createHiddenProjectsStore(disk);
+  await reopened.setHidden(host, paths[0]!, false);
+  assert.deepEqual([...(await createHiddenProjectsStore(disk).load(host))], paths.slice(1));
 });

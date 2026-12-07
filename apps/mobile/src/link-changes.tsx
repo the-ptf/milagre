@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, RefreshControl, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, ArrowRight01Icon, GitBranchIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, GitBranchIcon } from "./icon-data";
 import type { WorktreeBinding } from "@milagre/shared/model";
 import { LINK_PENDING_WORKTREE_TEXT } from "@milagre/shared/worktree-link";
 import type { DiffTarget } from "./app/diff";

@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { router } from "expo-router";
-import { ArrowUpRight01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowUpRight01Icon, Cancel01Icon } from "../icon-data";
 import { currentBrief } from "../handoff-brief-store";
 import { Markdown } from "../markdown";
 import { CircleButton, PageScroll, SheetHeader, useStyles } from "../ui";

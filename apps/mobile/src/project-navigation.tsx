@@ -5,10 +5,10 @@ import { rowChat } from "./workspace-tabs-kinds";
 import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
-import { useSnoozeMinutes } from "./snooze-setting";
+import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, type TextInputInstance } from "react-native";
-import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatMarkTone, chatPullRequests } from "@milagre/shared/chats";
 import { unreadRunRoutines } from "@milagre/shared/routines";
@@ -79,7 +79,13 @@ function filterMenu(show: Show, rowShow: ReturnType<typeof useChatRowShow>) {
   ];
 }
 
-const LIST_KEYBOARD = { keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag" } as const;
+const LIST_OPTIONS = {
+  keyboardShouldPersistTaps: "handled",
+  keyboardDismissMode: "on-drag",
+  initialNumToRender: 12,
+  maxToRenderPerBatch: 8,
+  windowSize: 5,
+} as const;
 
 type NavigationProps = {
   onNavigate: Destination;
@@ -148,6 +154,16 @@ function PageButtons({
   );
 }
 
+function withPreviewHandoff(session: ReturnType<typeof useSession>) {
+  return {
+    ...session,
+    openCachedChat(path: string, chatId: number, host?: Parameters<typeof session.openCachedChat>[2]) {
+      const copy = allComputers.viewOf(host?.id ?? session.client?.url ?? "")?.copies.get(path);
+      return session.openCachedChat(path, chatId, host, copy?.previewOnly ? copy : undefined);
+    },
+  };
+}
+
 const NavigationBody = memo(function NavigationBody({
   onNavigate,
   onClose,
@@ -167,13 +183,12 @@ const NavigationBody = memo(function NavigationBody({
   const routinesAvailable = useRoutinesAvailable(session.client);
   const insets = useSafeAreaInsets();
   const attention = useAttention();
-  const { reloadProjects, cachedProject } = session;
+  const { cachedProject } = session;
   const currentPath = snapshot?.project.path;
   const currentHostId = session.client?.url;
   const wide = useSplitLayout().widthClass === "wide";
   const beside = useBesideChat();
-  const [savedChatList] = useChatList();
-  const chatList = currentPath ? savedChatList : "grouped";
+  const [chatList] = useChatList();
   const [query, setQuery] = useState("");
   const searchQuery = useDeferredValue(query);
   const needle = searchQuery.trim().toLowerCase();
@@ -188,6 +203,7 @@ const NavigationBody = memo(function NavigationBody({
   const [doneOpen, setDoneOpen] = useState(false);
   const [snoozedOpen, setSnoozedOpen] = useState(false);
   const [snoozeMinutes] = useSnoozeMinutes();
+  const [snoozePresets] = useSnoozePresets();
   const [chatsFolded, setChatsFolded] = useState(false);
   const [subchatOpen, setSubchatOpen] = useState<ReadonlySet<string>>(() => new Set());
   const subchatFolds = useMemo(() => ({ has: (key: string) => !subchatOpen.has(key) }), [subchatOpen]);
@@ -223,14 +239,10 @@ const NavigationBody = memo(function NavigationBody({
       alive.current = false;
     };
   }, []);
-  useEffect(() => {
-    if (visible) void reloadProjects().catch((e) => setError(e.message));
-  }, [reloadProjects, visible]);
 
-  const currentClient = session.client;
   const clientOf = useCallback(
-    (hostId: string): Client | null => (hostId === currentClient?.url ? currentClient : allComputers.clientFor(hostId)),
-    [currentClient],
+    (hostId: string): Client | null => (hostId === session.client?.url ? session.client : allComputers.clientFor(hostId)),
+    [session.client],
   );
   const copyOf = useCallback(
     (hostId: string, projectPath: string): ProjectCopy | undefined =>
@@ -402,7 +414,7 @@ const NavigationBody = memo(function NavigationBody({
     busy,
     setBusy,
     setError,
-    session,
+    session: withPreviewHandoff(session),
     currentHostId,
     currentPath,
     activeChatId,
@@ -461,6 +473,7 @@ const NavigationBody = memo(function NavigationBody({
       worktreeForLinks,
       doneHours,
       snoozeMinutes,
+      snoozePresets,
       background,
       actions,
       toggleSearchArchived,
@@ -469,6 +482,7 @@ const NavigationBody = memo(function NavigationBody({
       toggleSearchArchived,
       doneHours,
       snoozeMinutes,
+      snoozePresets,
       background,
       currentHostId,
       currentPath,
@@ -555,13 +569,14 @@ const NavigationBody = memo(function NavigationBody({
         <ProjectSearch onOpen={addProject} />
       </View>
     );
-  const emptyText = needle
-    ? "No Chats match your search."
-    : builds.length
-      ? "Add a project from your computer to start a Chat."
-      : session.hosts.length
-        ? "Every computer is hidden. Show one in Settings."
-        : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
+  const emptyText =
+    needle || builds.some((build) => build.projects.length)
+      ? "No matching Chats."
+      : builds.length
+        ? "Add a project from your computer to start a Chat."
+        : session.hosts.length
+          ? "Every computer is hidden. Show one in Settings."
+          : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
       <View
@@ -633,9 +648,9 @@ const NavigationBody = memo(function NavigationBody({
       <FlatList
         data={displayedRows}
         CellRendererComponent={HeaderOverCell}
-        ListHeaderComponent={needle ? undefined : <OrchestratorRow onOpen={() => onNavigate("/orchestrator", true)} />}
+        ListHeaderComponent={needle ? undefined : <OrchestratorRow onNavigate={onNavigate} />}
         keyExtractor={(row) => row.key}
-        {...LIST_KEYBOARD}
+        {...LIST_OPTIONS}
         onScrollBeginDrag={hideRevealed}
         onScroll={controls.onScroll}
         scrollEventThrottle={16}

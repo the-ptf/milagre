@@ -64,14 +64,16 @@ test("capabilities come from the reported models", () => {
     antigravity: {},
     kiro: {},
     grok: {},
+    opencode: {},
     pi: {},
   });
-  assert.deepEqual(capabilitiesFrom({ codex: null, claude: null, antigravity: null, kiro: null, grok: null, pi: null }), {
+  assert.deepEqual(capabilitiesFrom({ codex: null, claude: null, antigravity: null, kiro: null, grok: null, opencode: null, pi: null }), {
     codex: {},
     claude: {},
     antigravity: {},
     kiro: {},
     grok: {},
+    opencode: {},
     pi: {},
   });
   assert.equal(capabilitiesFrom(null), null);
@@ -125,7 +127,7 @@ test("Pi's models keep their provider heading and local mark, and a Pi Chat keep
   const gone = resolveModel(merged, "ollama:llama3", "pi");
   assert.equal(gone.id, "pi:ollama/llama3");
   assert.equal(gone.local, true);
-  const withoutPi = mergeModels({ codex: null, claude: null, antigravity: null, kiro: null, grok: null, pi: null }, catalog);
+  const withoutPi = mergeModels({ codex: null, claude: null, antigravity: null, kiro: null, grok: null, opencode: null, pi: null }, catalog);
   assert.notEqual(resolveModel(withoutPi, "pi:ollama/qwen3:8b", "pi").provider, "pi", "a computer without Pi starts on another provider");
   assert.equal(providerForId("ollama:qwen3:8b"), "pi");
   assert.equal(providerForId("pi:openrouter/z-ai/glm-4.6"), "pi");

@@ -1,8 +1,6 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, screenshotOf, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -99,13 +97,7 @@ async function browserChecks() {
   };
   const mouse = (type, x, y, down = true) =>
     window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1, modifiers: type === "mouseMove" && down ? ["leftButtonDown"] : [] });
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const waitFor = waitForIn(evaluate);
   const rowSelector = (scope, id) => `[data-chat-scope="${scope}"] [data-chat-id="${id}"]`;
   const box = (selector) =>
     evaluate(
@@ -141,13 +133,7 @@ async function browserChecks() {
   }
   const menuItem = (label) =>
     `[...document.querySelectorAll("[data-chat-menu] [data-menu-row]")].find((node) => node.textContent.trim() === ${JSON.stringify(label)})`;
-  const screenshot = async (name) => {
-    const dir = process.env.MILAGRE_SCREENSHOT_DIR;
-    if (!dir) return;
-    fs.mkdirSync(dir, { recursive: true });
-    await delay(300);
-    fs.writeFileSync(path.join(dir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { delayMs: 300 });
   const reset = () => evaluate(`localStorage.removeItem("milagre.sidebarClosedScopes")`).catch(() => {});
   try {
     await window.loadURL(process.argv[2]);
@@ -287,47 +273,12 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "sidebar-links-fixture",
-        resolveId(id) {
-          if (id === "/__sidebar_links_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__sidebar_links_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__sidebar_links__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__sidebar_links_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "sidebar-links-fixture",
+    module: "/__sidebar_links_fixture.tsx",
+    route: "/__sidebar_links__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__sidebar_links__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

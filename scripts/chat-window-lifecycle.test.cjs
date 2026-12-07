@@ -44,6 +44,7 @@ function fixture(platform, { failFirst = false, stallFirst = false } = {}) {
     body: `message ${index + 1}`,
   }));
   let notifyMessages;
+  const failures = failFirst ? (platform === "mobile" ? 3 : 1) : 0;
   let held,
     abort,
     hold = false,
@@ -51,7 +52,7 @@ function fixture(platform, { failFirst = false, stallFirst = false } = {}) {
     reconnects = 0;
   const read = async (_scope, _id, options) => {
     requests++;
-    if (requests === 1 && failFirst) throw new Error("Read interrupted");
+    if (requests <= failures) throw new Error("Read interrupted");
     if (requests === 1 && stallFirst)
       return new Promise((resolve, reject) => {
         held = () => resolve({ messages: [], hasMore: false, total: 0 });
@@ -73,6 +74,8 @@ function fixture(platform, { failFirst = false, stallFirst = false } = {}) {
   const exports = {};
   vm.runInNewContext(compiled, {
     exports,
+    setTimeout: (...args) => setTimeout(...args),
+    clearTimeout: (...args) => clearTimeout(...args),
     require(id) {
       if (id === "react") return react;
       if (id === "./offline-cache.ts") return { rememberChat() {} };
@@ -167,12 +170,22 @@ test("desktop: closing Find cancels further page requests without leaving the Ch
   }
 });
 
+async function readsFailed(t, platform) {
+  await settle();
+  if (platform !== "mobile") return;
+  for (const delay of [500, 1500]) {
+    t.mock.timers.tick(delay);
+    await settle();
+  }
+}
+
 for (const platform of ["desktop", "mobile"]) {
-  test(`${platform}: reopening retries a failed first page instead of keeping an empty cached Chat`, async () => {
+  test(`${platform}: reopening retries a failed first page instead of keeping an empty cached Chat`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = fixture(platform, { failFirst: true });
     try {
       f.render();
-      await settle();
+      await readsFailed(t, platform);
       assert.match(f.render().error, /Read interrupted/);
       f.unmount();
       f.render();
@@ -248,11 +261,12 @@ test("desktop: reconnect discards an earlier page requested before the connectio
   }
 });
 
-test("mobile: a reconnect reads a page again whose first read failed, even when the snapshot is unchanged", async () => {
+test("mobile: a reconnect reads a page again whose first read failed, even when the snapshot is unchanged", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture("mobile", { failFirst: true });
   try {
     f.render();
-    await settle();
+    await readsFailed(t, "mobile");
     assert.match(f.render().error, /Read interrupted/);
     f.reconnect();
     f.render();

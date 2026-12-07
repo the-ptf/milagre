@@ -23,16 +23,11 @@ const WINDOWS_INSTALLERS = {
 };
 const INSTALLER_ENV = { CODEX_NON_INTERACTIVE: "1" };
 const BREW_ENV = { HOMEBREW_NO_ENV_HINTS: "1", NONINTERACTIVE: "1" };
-const LOG_LINES = 8;
-
-const outputTail = (result) =>
-  `${result.stdout}\n${result.stderr}`
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter(Boolean)
-    .slice(-LOG_LINES)
-    .join("\n")
-    .slice(-2000);
+const LOG_LIMIT = 64 * 1024;
+const updateLog = (previous, result) => {
+  const output = [previous, result.stdout?.trim(), result.stderr?.trim()].filter(Boolean).join("\n");
+  return output.length <= LOG_LIMIT ? output : `[Earlier output omitted]\n${output.slice(-LOG_LIMIT)}`;
+};
 const brewFailure = (result) =>
   result.stderr
     .split(/\r?\n/)
@@ -183,13 +178,22 @@ async function upgradeRelease(name, deps) {
       const file = await resolve(program);
       failure = file
         ? await new Promise((done) =>
-            execCommand(file, args, { encoding: "utf8", timeout: 120000, windowsHide: true }, (error) => done(error?.message), execFileImpl),
+            execCommand(
+              file,
+              args,
+              { encoding: "utf8", timeout: UPDATE_TIMEOUT_MS, windowsHide: true },
+              (error, stdout, stderr) => {
+                log = updateLog(log, { stdout, stderr });
+                done(lastLine(stderr || "") || error?.message);
+              },
+              execFileImpl,
+            ),
           )
         : `${program} is not installed on PATH.`;
     } else {
       const result = await runCommand([shellQuote(program), ...args].join(" "), execImpl, firstDirs);
       failure = result.error ? lastLine(result.stderr) || result.error : failure;
-      log = result.error ? outputTail(result) : log;
+      log = updateLog(log, result);
       if (name === "claude") linkVersion();
     }
     status = await inspect(name);
@@ -227,7 +231,7 @@ async function upgradeWithHomebrew(name, channel, deps, satisfied) {
   stop();
   const status = await inspect(name);
   if (satisfied(status)) return { ok: true, version: status.version };
-  const log = outputTail(result);
+  const log = updateLog("", result);
   return {
     ok: false,
     version: status.version,
@@ -249,6 +253,12 @@ async function runCliUpdate(name, deps = {}) {
     return {
       ok: false,
       error: "Grok Build is installed and updated outside Milagre: `curl -fsSL https://x.ai/cli/install.sh | bash` installs it, `grok update` updates it.",
+    };
+  if (name === "opencode")
+    return {
+      ok: false,
+      error:
+        "OpenCode is installed and updated outside Milagre: `curl -fsSL https://opencode.ai/v2/install | bash` installs it, `opencode upgrade` updates it.",
     };
   if (name === "kiro")
     return { ok: false, error: "Kiro CLI is installed and updated outside Milagre: `brew install --cask kiro-cli` installs it, `kiro-cli update` updates it." };

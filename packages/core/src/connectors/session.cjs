@@ -1,24 +1,23 @@
 const os = require("node:os");
-const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
-const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
-const { ToolListChangedNotificationSchema } = require("@modelcontextprotocol/sdk/types.js");
 
 const CALL_TIMEOUT_MS = 120_000;
 const IDLE_MS = 10 * 60_000;
 
 const httpTransport =
   ({ url, headers, authProvider, fetchImpl }) =>
-  () =>
-    new StreamableHTTPClientTransport(new URL(url), {
+  () => {
+    const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    return new StreamableHTTPClientTransport(new URL(url), {
       authProvider,
       ...(headers && Object.keys(headers).length ? { requestInit: { headers } } : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     });
+  };
 
 /** One process for every Chat that uses the connector, started on first use in the home folder with the host's environment. */
 function commandTransport({ command, args, env, cwd = os.homedir() }) {
   return () => {
+    const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
     const transport = new StdioClientTransport({ command, args, env: { ...process.env, ...env }, cwd, stderr: "pipe" });
     let output = "";
     transport.stderr?.on("data", (chunk) => (output = (output + chunk).slice(-2000)));
@@ -44,6 +43,8 @@ function createConnectorSession({ transport, version, toolsChanged = () => {}, i
   function connect() {
     if (client) return Promise.resolve(client);
     connecting ??= (async () => {
+      const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+      const { ToolListChangedNotificationSchema } = require("@modelcontextprotocol/sdk/types.js");
       const next = new Client({ name: "Milagre", version }, { capabilities: {} });
       next.setNotificationHandler(ToolListChangedNotificationSchema, () => {
         tools = null;

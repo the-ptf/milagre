@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import * as SecureStore from "expo-secure-store";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
-import { ComputerIcon, LaptopIcon, Search01Icon, SmartPhone01Icon, Tablet01Icon } from "@hugeicons/core-free-icons";
+import { ComputerIcon, LaptopIcon, Search01Icon, SmartPhone01Icon, Tablet01Icon } from "./icon-data";
 import {
   ROW_SIZES,
   layoutMachineRows,

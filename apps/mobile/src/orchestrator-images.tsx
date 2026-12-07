@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Image, View } from "react-native";
-import { Add01Icon, Attachment01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Attachment01Icon, Cancel01Icon } from "./icon-data";
 import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
 import { discardPastedImage, pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";

@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon } from "./icon-data";
 import type { ContextUsage } from "@milagre/shared/model";
 import { contextSummary } from "@milagre/shared/usage";
 import { pressStyle } from "./primitives/press-style";

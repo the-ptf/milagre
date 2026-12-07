@@ -11,15 +11,15 @@ export interface ProviderUpdate {
   version: string;
   channel?: ProviderUpdateChannel;
   command?: string | null;
+  queueState?: "available" | "queued" | "updating" | "failed";
+  error?: string;
+  log?: string;
   progress?: ProviderUpdateProgress;
 }
 
-export type ProviderUpdateStatus = "available" | "updating" | "done" | "failed";
+export type ProviderUpdateStatus = "available" | "queued" | "updating" | "done" | "failed";
 export interface ProviderUpdateItem extends ProviderUpdate {
   status: ProviderUpdateStatus;
-  error?: string;
-  /** The last lines the failed command printed. */
-  log?: string;
 }
 
 const CHANNEL_LABELS: Partial<Record<ProviderUpdateChannel, string>> = {
@@ -38,9 +38,24 @@ export function downloadPercent(progress: ProviderUpdateProgress | undefined): n
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 /** "Downloading · 14.2 of 38.4 MB", or "Installing…" once the download is done or has no known size. */
-export function progressLine(progress: ProviderUpdateProgress | undefined) {
-  if (progress?.phase === "download" && progress.total > 0) return `Downloading · ${megabytes(progress.received)} of ${megabytes(progress.total)} MB`;
-  return "Installing…";
+export function progressLine(progress: ProviderUpdateProgress | undefined, channel?: ProviderUpdateChannel) {
+  const via = channelLabel(channel);
+  if (progress?.phase === "download") {
+    const size = progress.total > 0 ? ` of ${megabytes(progress.total)} MB` : " MB";
+    return `Downloading · ${megabytes(progress.received)}${size}${via ? ` · ${via}` : ""}`;
+  }
+  if (progress?.phase === "extract") return "Extracting…";
+  if (progress?.phase === "validate") return "Verifying…";
+  if (progress?.phase === "done") return "Finishing…";
+  return via ? `Installing with ${via}…` : "Installing…";
+}
+
+export function updateListTitle(items: ProviderUpdateItem[], extra = 0) {
+  const pending = items.filter((item) => item.status !== "done").length + extra;
+  const started = items.filter((item) => item.status !== "available");
+  if (started.some((item) => item.status === "updating"))
+    return `Updating ${started.filter((item) => item.status === "done" || item.status === "failed").length + 1} of ${started.length}`;
+  return pending ? `${pending} update${pending === 1 ? "" : "s"}` : "Everything is up to date";
 }
 
 /** One line under the card title: the version you have and how it was installed. */
@@ -50,7 +65,7 @@ export function installedLine(item: ProviderUpdate, computer?: string) {
 }
 
 export type UpdatePill =
-  | { kind: "updating"; provider: ModelProvider; label: string; percent: number | null }
+  | { kind: "updating"; provider: ModelProvider; label: string; percent: number | null; queued: number }
   | { kind: "failed"; provider: ModelProvider; label: string }
   | { kind: "done"; label: string }
   | { kind: "available"; providers: ModelProvider[]; label: string };
@@ -62,7 +77,13 @@ export function updatePill(items: ProviderUpdateItem[], extra = 0): UpdatePill |
   if (updating) {
     const percent = downloadPercent(updating.progress);
     const name = providerName(updating.provider);
-    return { kind: "updating", provider: updating.provider, percent, label: percent === null ? `Installing ${name}…` : `Updating ${name}` };
+    return {
+      kind: "updating",
+      provider: updating.provider,
+      percent,
+      queued: items.filter((item) => item.status === "queued").length,
+      label: percent === null ? `Updating ${name}…` : name,
+    };
   }
   const failed = items.find((item) => item.status === "failed");
   if (failed) return { kind: "failed", provider: failed.provider, label: `${providerName(failed.provider)} update failed` };
@@ -73,6 +94,8 @@ export function updatePill(items: ProviderUpdateItem[], extra = 0): UpdatePill |
       kind: "done",
       label: items.length === 1 && first ? `${providerName(first.provider)} ${first.version} installed` : `${items.length} updates installed`,
     };
+  const queued = pending.filter((item) => item.status === "queued");
+  if (queued.length) return { kind: "available", providers: queued.map((item) => item.provider), label: `${queued.length} queued` };
   const [only] = pending;
   if (only && pending.length === 1 && !extra) return { kind: "available", providers: [only.provider], label: `${providerName(only.provider)} ${only.version}` };
   const count = pending.length + extra;

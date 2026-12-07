@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { draftSelection, editShownPrompt, shownPrompt, shownSelection, isMentionOfFile, mentionedFile, mentionedFiles } from "./prompt-mentions.mjs";
+import {
+  draftSelection,
+  editShownPrompt,
+  shownPrompt,
+  shownSelection,
+  isMentionOfFile,
+  matchingMentionProjects,
+  mentionedFile,
+  mentionedFiles,
+  mentionedProject,
+  projectsNamed,
+  menuSelection,
+  stepMenuSelection,
+} from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
 
 const titles: Record<number, string> = { 42: "Fix login", 7: "Ship\nit" };
@@ -91,4 +104,66 @@ test("same-name files: the root match wins, an ambiguous suffix names nothing", 
   assert.equal(mentionedFile("a/index.ts", twins, "/repo"), "/repo/a/index.ts");
   assert.equal(mentionedFile("index.ts", ["/repo/a/index.ts", "/repo/b/index.ts"], "/repo"), undefined);
   assert.equal(mentionedFiles("@index.ts", ["/repo/a/index.ts", "/repo/b/index.ts"], "/repo").size, 0);
+});
+
+test("Angelo's @ menu lists three Projects until you type, then those that hold the query, starting ones first", () => {
+  const projects = ["rdfood", "milagre-ade", "lanuq-app", "happiergym", "lanuq-painel"].map((name) => ({ path: `/p/${name}`, name }));
+  assert.deepEqual(
+    matchingMentionProjects(projects, "").map((project) => project.name),
+    ["happiergym", "lanuq-app", "lanuq-painel"],
+  );
+  assert.deepEqual(
+    matchingMentionProjects(projects, "an").map((project) => project.name),
+    ["lanuq-app", "lanuq-painel"],
+  );
+  assert.deepEqual(
+    matchingMentionProjects(projects, "a").map((project) => project.name),
+    ["happiergym", "lanuq-app", "lanuq-painel", "milagre-ade"],
+  );
+});
+
+test("a prompt names a Project only when one known Project is mentioned", () => {
+  const projects = [
+    { path: "/p/milagre-ade", name: "milagre-ade" },
+    { path: "/p/happiergym", name: "happiergym" },
+  ];
+  assert.equal(mentionedProject("fix it in @project:Milagre-Ade please", projects)?.path, "/p/milagre-ade");
+  assert.equal(mentionedProject("@project:milagre-ade and @project:milagre-ade again", projects)?.path, "/p/milagre-ade");
+  assert.equal(mentionedProject("@project:milagre-ade or @project:happiergym", projects), null);
+  assert.equal(mentionedProject("@project:unknown", projects), null);
+  assert.equal(mentionedProject("milagre-ade without a mention", projects), null);
+});
+
+test("a Project mention picked from the menu carries its path, so two Projects with one name stay apart; a typed shared name names none", () => {
+  const projects = [
+    { path: "/work/app", name: "app" },
+    { path: "/home/app", name: "app" },
+    { path: "/p/milagre-ade", name: "milagre-ade" },
+  ];
+  assert.equal(mentionedProject('fix it in @project:"/home/app"', projects)?.path, "/home/app");
+  assert.equal(mentionedProject("fix it in @project:/work/app", projects)?.path, "/work/app");
+  assert.equal(mentionedProject("fix it in @project:app", projects), null, "a name two Projects share is too ambiguous to route on");
+  assert.equal(mentionedProject("@project:app and @project:milagre-ade", projects), null);
+  assert.deepEqual(
+    projectsNamed("app", projects).map((project) => project.path),
+    ["/work/app", "/home/app"],
+  );
+  const parts = promptParts("in @project:/home/app now", { skills: [], files: () => false, projects: (name) => projectsNamed(name, projects).length > 0 });
+  assert.equal(shownPrompt(parts, () => undefined).text, "in @app now", "the field reads the folder, not the path");
+});
+
+test("arrow keys move the menu selection and wrap at both ends", () => {
+  const rows = [{ key: "a" }, { key: "b" }, { key: "c" }];
+  assert.equal(stepMenuSelection(rows, null, 1), "b");
+  assert.equal(stepMenuSelection(rows, "c", 1), "a");
+  assert.equal(stepMenuSelection(rows, null, -1), "c");
+  assert.equal(stepMenuSelection(rows, "gone", 1), "b", "a selection whose row left steps from the first row");
+  assert.equal(stepMenuSelection([], "a", 1), null);
+});
+
+test("the menu keeps the row the user chose, wherever new results put it", () => {
+  assert.equal(menuSelection([{ key: "a" }, { key: "b" }], "b"), 1);
+  assert.equal(menuSelection([{ key: "file" }, { key: "a" }, { key: "b" }], "b"), 2, "a file arriving above keeps the chosen row");
+  assert.equal(menuSelection([{ key: "a" }], "b"), 0, "a row that left falls back to the first");
+  assert.equal(menuSelection([], "a"), 0);
 });

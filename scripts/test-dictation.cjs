@@ -6,6 +6,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useEffect, useState } from 'react';
@@ -81,7 +82,7 @@ async function checks() {
   app.commandLine.appendSwitch("use-fake-device-for-media-stream");
   app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
   app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-dictation-")));
+  tempProfile(app, "milagre-dictation-");
   await app.whenReady();
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(true));
   const window = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });

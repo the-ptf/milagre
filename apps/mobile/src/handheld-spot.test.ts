@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHandheldSpotStore, DEFAULT_HANDHELD_SPOT, handheldSpotPoint, landHandheldSpot, parseHandheldSpot } from "./handheld-spot.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 
 test("the floating button settles against the nearer side edge, wherever it is let go", () => {
   assert.deepEqual(landHandheldSpot(40, 0, 50, 400, 800), { side: "left", y: 0 });

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import { usePanelWidth } from "./panel-width";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth, widthClass } from "./split-width";

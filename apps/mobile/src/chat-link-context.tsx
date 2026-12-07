@@ -1,6 +1,9 @@
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { ReachableHostContext, type ReachableHost } from "./reachable-host";
 import { MessageAskContext, type QuoteFrom } from "./message-actions";
+import { TerminalRunContext } from "./terminal-run";
+import { ChatStepSubagents } from "./subagent-step-row";
+import type { AgentSession } from "@milagre/shared/model";
 
 export { chatLinks } from "./reply-links";
 
@@ -21,10 +24,10 @@ const NO_STEPS: readonly StepFiles[] = [];
 export const ChatFilesContext = createContext<{ readonly current: readonly StepFiles[] }>({ current: NO_STEPS });
 
 /**
- * The containing Chat supplies its computer's reachable address, its internal link destinations, Quote for selected text
- * and the steps whose files its replies may name relative to a subfolder. `links` and `ask` reach the contexts through
- * wrappers made once, which call the latest functions: a Chat that hands over a new function on each render must not
- * re-render every reply's markdown (a streamed batch renders the Chat).
+ * The containing Chat supplies its computer's reachable address, its internal link destinations, Quote for selected text,
+ * the steps whose files its replies may name relative to a subfolder, the subagents its tool calls started, and Run in Terminal.
+ * `links`, `ask` and `terminal` reach the contexts through wrappers made once, which call the latest functions: a Chat that
+ * hands over a new function on each render must not re-render every reply's markdown (a streamed batch renders the Chat).
  */
 export function ChatLinkProvider({
   reachable,
@@ -32,6 +35,8 @@ export function ChatLinkProvider({
   ask,
   steps,
   liveSteps,
+  chat,
+  terminal,
   children,
 }: {
   reachable: ReachableHost;
@@ -40,18 +45,22 @@ export function ChatLinkProvider({
   steps?: readonly StepFiles[];
   /** The streaming turn's steps, after `steps`: kept by the live reply itself, so its batches never render the Chat. */
   liveSteps?: { readonly current: readonly StepFiles[] | undefined };
+  chat?: Pick<AgentSession, "id" | "subagents" | "provider"> | null;
+  terminal?: (command: string) => void;
   children: ReactNode;
 }) {
   const latest = useRef(steps ?? NO_STEPS);
   const live = useRef(liveSteps);
   const linksRef = useRef(links);
   const askRef = useRef(ask);
+  const terminalRef = useRef(terminal);
   // Before any effect or tap handler of the children can run, as the steps ref.
   useLayoutEffect(() => {
     latest.current = steps ?? NO_STEPS;
     live.current = liveSteps;
     linksRef.current = links;
     askRef.current = ask;
+    terminalRef.current = terminal;
   });
   // Read when a file is tapped, never while rendering: the saved steps, then the streaming turn's.
   const files = useMemo(
@@ -69,15 +78,23 @@ export function ChatLinkProvider({
   // Only whether Quote is offered at all changes the value.
   const hasAsk = Boolean(ask);
   const stableAsk = useMemo(() => (hasAsk ? (passage: string, from: QuoteFrom) => askRef.current?.(passage, from) : null), [hasAsk]);
+  const hasTerminal = Boolean(terminal);
+  const stableTerminal = useMemo(() => (hasTerminal ? (command: string) => terminalRef.current?.(command) : null), [hasTerminal]);
   return (
-    <ChatLinkContext value={stableOpen}>
-      <ChatLinkActionsContext value={stableActions}>
-        <ReachableHostContext value={reachable}>
-          <MessageAskContext value={stableAsk}>
-            <ChatFilesContext value={files}>{children}</ChatFilesContext>
-          </MessageAskContext>
-        </ReachableHostContext>
-      </ChatLinkActionsContext>
-    </ChatLinkContext>
+    <TerminalRunContext value={stableTerminal}>
+      <ChatLinkContext value={stableOpen}>
+        <ChatLinkActionsContext value={stableActions}>
+          <ReachableHostContext value={reachable}>
+            <MessageAskContext value={stableAsk}>
+              <ChatFilesContext value={files}>
+                <ChatStepSubagents id={chat?.id} agents={chat?.subagents} provider={chat?.provider}>
+                  {children}
+                </ChatStepSubagents>
+              </ChatFilesContext>
+            </MessageAskContext>
+          </ReachableHostContext>
+        </ChatLinkActionsContext>
+      </ChatLinkContext>
+    </TerminalRunContext>
   );
 }

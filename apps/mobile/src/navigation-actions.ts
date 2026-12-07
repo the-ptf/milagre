@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import { appVersionLine } from "./app-version";
 import * as Clipboard from "expo-clipboard";
 import type { Href } from "expo-router";
-import { LaptopIcon } from "@hugeicons/core-free-icons";
+import { LaptopIcon } from "./icon-data.ts";
 import { chatTitle } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";
@@ -536,7 +536,8 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
   const { busy, setError, currentHostId, currentPath, onNavigate, clientOf, alive, views, rowShow, setShow } = ctx;
   const { enter } = open;
   const { startAddProject } = project;
-  function startNewChat(prefill?: string) {
+  async function startNewChat(prefill?: string) {
+    await savedChatDefaults.loadLastProject();
     const target = pickNewChatProject(
       newChatProjects(views),
       savedChatDefaults.readLastProject(),
@@ -550,6 +551,7 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
     void enter(target.hostId, target.path, undefined, undefined, prefill);
   }
   async function startWithoutProject() {
+    await savedChatDefaults.loadLastComputer();
     const choice = noProjectChoice(views, savedChatDefaults.readLastComputer(), currentHostId);
     const copy = choice?.copies.find((item) => item.hostId === choice.computerId);
     const client = copy && !copy.offline ? clientOf(copy.hostId) : null;
@@ -567,6 +569,7 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
     }
   }
   async function startTriage() {
+    await savedChatDefaults.loadLastProject();
     const target = pickNewChatProject(
       newChatProjects(views),
       savedChatDefaults.readLastProject(),

@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { File01Icon, Tick02Icon } from "./icon-data";
 import type { AgentModels } from "@milagre/shared/model";
-import type { OrchestratorBrief, OrchestratorTask } from "@milagre/shared/orchestrator";
+import { checksEditable, type OrchestratorBrief, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { modelName, projectName } from "./orchestrator-board";
+import { DoneWhen } from "./orchestrator-done-when";
 import type { Projects } from "./orchestrator-cards";
 import { bubbleRadius, useTicker } from "./orchestrator-thread";
 import { replyAccessibility } from "./orchestrator-reply";
@@ -126,6 +127,7 @@ export function BriefCard({
           </Text>
         </View>
       ) : null}
+      <DoneWhen checks={brief.checks} editable={checksEditable(task)} onChange={(change) => task && act("orchestrator:task:checks", [task.id, change])} />
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: full }}

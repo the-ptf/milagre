@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { Bug01Icon, PencilEdit02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { Bug01Icon, PencilEdit02Icon, ViewIcon } from "./icon-data";
 import type { QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { reportSegments } from "@milagre/shared/bug-report";
 import { Icon } from "./icons";

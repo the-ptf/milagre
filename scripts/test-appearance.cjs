@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
@@ -95,22 +95,16 @@ const hexToRgb = (hex) => `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-appearance-")));
+  tempProfile(app, "milagre-appearance-");
   await app.whenReady();
   const { DIFF_PAIRS } = await import("@milagre/shared/appearance");
   const window = new BrowserWindow({ width: 1600, height: 900, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error("Timed out: " + source);
-  };
+  const waitFor = waitForIn(evaluate);
   const set = (patch) => evaluate(`window.__update(${JSON.stringify(patch)})`);
   const style = (selector, property) =>
     evaluate(
@@ -382,53 +376,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-appearance"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "appearance-fixture",
-        resolveId(id) {
-          if (id === "/__appearance.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__appearance.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__appearance") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__appearance.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "appearance-fixture",
+    module: "/__appearance.tsx",
+    route: "/__appearance",
+    fixture,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"), cacheDir: path.resolve(__dirname, "../node_modules/.vite-appearance") },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__appearance`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

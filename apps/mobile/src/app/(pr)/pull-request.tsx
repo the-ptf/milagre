@@ -48,6 +48,7 @@ export default function PullRequestSheet() {
         number={number}
         chatKey={route.chat}
         onClose={close}
+        onPullDown={close}
         choices={choices}
         project={project}
         onPick={(key) => {

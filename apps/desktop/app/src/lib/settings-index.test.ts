@@ -53,6 +53,7 @@ const pageSources = [
     "browser-sign-ins.ts",
     "canvas.ts",
     "chat-display.ts",
+    "context-settings.mjs",
     "device-notes.mjs",
     "linear.ts",
     "main-sync.ts",
@@ -112,7 +113,7 @@ const NOT_INDEXED: Record<string, string> = {
   Worktrees: "Project page group; the Worktrees section is found by its own name",
   "Remove Project": "Project page group",
   "Remove from Projects list": "Project page row",
-  // The row is on the Project page and the Plan usage row on General; the aria label of both is covered by "Show in sidebar".
+  // The row is on the Project page and the Plan usage row on Appearance; the aria label of both is covered by "Show in sidebar".
   "Show usage in sidebar": "aria label of the Plan usage checkbox, whose row is indexed as Show in sidebar",
   // A Select or checkbox whose visible row label differs from its aria label: the row label is the indexed title.
   "Show usage as": "aria label; the row is Show",

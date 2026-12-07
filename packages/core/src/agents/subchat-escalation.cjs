@@ -13,13 +13,12 @@ const {
 } = require("@milagre/shared/subchat-escalation");
 const { isSecretRequest } = require("../chat-secrets.cjs");
 const { ESCALATION_LEVEL, canEscalate, owesTurn } = require("../escalation-guard.cjs");
-const { SubchatSuggestions } = require("./subchat-suggestions.cjs");
+const { SubchatSuggestions, keyOf } = require("./subchat-suggestions.cjs");
 const { wakeBody, wakePrompt } = require("./subchat-wake.cjs");
 
 const TICK_MS = 5000;
 const SLEPT_MS = 30_000;
 
-const keyOf = (chatId, requestId) => `${chatId}\n${requestId}`;
 const listed = (session) => Boolean(session) && !session.archived;
 
 class SubchatEscalation {

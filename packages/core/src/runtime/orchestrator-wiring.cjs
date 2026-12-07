@@ -12,6 +12,7 @@ const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
@@ -74,6 +75,16 @@ function routerModels({ agentCli, clientVersion }) {
 }
 
 /** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
+function signedInAccountUsage(snapshot) {
+  return (snapshot?.providers ?? [])
+    .filter((entry) => entry.account?.state === "ready")
+    .map((entry) => ({
+      provider: entry.provider,
+      accountId: entry.account.id,
+      usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
+    }));
+}
+
 function withTaskChat(state, sessionId, orchestrator) {
   const session = state.sessions[sessionId];
   if (!session) return state;
@@ -97,7 +108,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -151,14 +162,7 @@ function registerOrchestrator(
       pullRequests: async (urls) => (await pullRequests?.byUrls(urls)) ?? [],
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
-      accountUsage: async () => {
-        const snapshot = await commands.get("usage:accounts:cached")({});
-        return (snapshot?.providers ?? []).map((entry) => ({
-          provider: entry.provider,
-          accountId: entry.account?.id,
-          usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
-        }));
-      },
+      accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
       createWorktree: async (projectPath, title) =>
         (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
       projectWorktree: async (projectPath) => Object.values((await states.get(projectPath)).worktrees).find((worktree) => worktree.path === projectPath)?.id,
@@ -241,7 +245,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());
   commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
-  commands.handle("orchestrator:send", (_event, prompt, options) => orchestrator.send(prompt, options ?? {}));
+  commands.handle("orchestrator:send", (event, prompt, options) => orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant));
   commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
   commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
   commands.handle("orchestrator:task:undo", (_event, taskId) => orchestrator.undo(String(taskId)));
@@ -252,6 +256,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
   commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
   commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
+  commands.handle("orchestrator:task:checks", (_event, taskId, change) => orchestrator.changeChecks(String(taskId), change));
   commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
@@ -306,7 +311,15 @@ function registerOrchestrator(
     tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
+  validation?.useTaskChecks(
+    createRulesLane({
+      store,
+      taskFor: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
+      messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
+      block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
+    }),
+  );
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, withTaskChat };
+module.exports = { registerOrchestrator, signedInAccountUsage, withTaskChat };

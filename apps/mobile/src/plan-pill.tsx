@@ -8,6 +8,7 @@ import {
   Pressable,
   StyleSheet,
   View,
+  Text,
   useWindowDimensions,
   type TextInstance,
   type ViewInstance,
@@ -16,14 +17,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowShrink02Icon, ListTodoIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowShrink02Icon, ListTodoIcon } from "./icon-data";
 import { taskCounts } from "@milagre/shared/chat-plan";
 import type { ChatPlan } from "@milagre/shared/model";
 import { planPillLabel } from "./plan-label";
-import { morphRect, planPanelFrame } from "./plan-panel-frame";
+import { morphRect, pillAnchor, planPanelFrame } from "./plan-panel-frame";
 import { PlanPhaseGraph, PlanTree } from "./plan-view";
 import { useMotionScale, useReducedMotion } from "./motion";
 import { STATUS_PILL, StatusPill, StatusPillFace } from "./status-pill";
+import { lineHeight, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { IconButton, PageScroll, SectionLabel } from "./ui";
 
@@ -67,21 +69,24 @@ export function usePillPanel(available: boolean, chatId: string) {
     overlay.current = node;
   }, []);
   const measure = useCallback((then?: () => void) => {
-    chip.current?.measureInWindow((x, y, width, height) => {
-      if (!width || !height) return;
-      const place = (span: Span | null, ox: number, oy: number) => {
-        setPill({ x, y, width, height });
-        setRoom(span);
-        setOrigin({ x: ox, y: oy });
-        setKeyboard(Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0);
-        then?.();
-      };
-      const inOverlay = (span: Span | null) => {
-        if (overlay.current) overlay.current.measureInWindow((ox, oy) => place(span, ox, oy));
-        else place(span, 0, 0);
-      };
-      if (column.current) column.current.measureInWindow((cx, _cy, cwidth) => inOverlay(cwidth ? { x: cx, width: cwidth } : null));
-      else inOverlay(null);
+    const place = (box: Box | null, span: Span | null, ox: number, oy: number) => {
+      setPill(box);
+      setRoom(span);
+      setOrigin({ x: ox, y: oy });
+      setKeyboard(Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0);
+      then?.();
+    };
+    const inOverlay = (box: Box | null, span: Span | null) => {
+      if (overlay.current) overlay.current.measureInWindow((ox, oy) => place(box, span, ox, oy));
+      else place(box, span, 0, 0);
+    };
+    const inColumn = (box: Box | null) => {
+      if (column.current) column.current.measureInWindow((cx, _cy, cwidth) => inOverlay(box, cwidth ? { x: cx, width: cwidth } : null));
+      else inOverlay(box, null);
+    };
+    if (!chip.current) return inColumn(null);
+    chip.current.measureInWindow((x, y, width, height) => {
+      if (width && height) inColumn({ x, y, width, height });
     });
   }, []);
   const show = useCallback(
@@ -183,6 +188,9 @@ export function PillPanel({
   title,
   count,
   face,
+  accessory,
+  anchoredWidth,
+  subtitle,
   children,
 }: {
   panel: PillPanelState;
@@ -191,6 +199,10 @@ export function PillPanel({
   title: string;
   count?: number;
   face: ReactNode;
+  /** A control in the header, before Collapse. */
+  accessory?: ReactNode;
+  anchoredWidth?: number;
+  subtitle?: string;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
@@ -206,8 +218,8 @@ export function PillPanel({
   const panelFace = useSharedValue(0);
   const heading = useRef<TextInstance>(null);
   const { phase, close, settle, attachOverlay, keyboard, room, origin } = panel;
-  const pill = panel.pill ?? { x: window.width - 80, y: window.height - insets.bottom - 96, width: 48, height: STATUS_PILL.height };
-  const { from, to } = planPanelFrame({ window, insets, pill, room: room ?? undefined, content: header + body, keyboard, origin });
+  const pill = panel.pill ?? pillAnchor({ window, insets, room: room ?? undefined, height: STATUS_PILL.height });
+  const { from, to } = planPanelFrame({ window, insets, pill, room: room ?? undefined, content: header + body, maxWidth: anchoredWidth, keyboard, origin });
   const surfaceStyle = useAnimatedStyle(() => {
     const rect = morphRect(from, to, progress.get());
     return { left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: rect.radius, transform: [{ translateY: drag.get() }] };
@@ -272,7 +284,7 @@ export function PillPanel({
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
       style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]}
     >
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }, backdropStyle]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: anchoredWidth ? "transparent" : colors.backdrop }, backdropStyle]}>
         <Pressable
           testID={`${testId}-backdrop`}
           accessibilityRole="button"
@@ -314,10 +326,24 @@ export function PillPanel({
               onLayout={({ nativeEvent }) => setHeader(Math.ceil(nativeEvent.layout.height))}
               style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 16, paddingRight: 6, paddingTop: 6 }}
             >
-              <SectionLabel flush trailing={count} ref={heading}>
-                {title}
-              </SectionLabel>
-              <IconButton label={`Collapse ${noun}`} icon={ArrowShrink02Icon} tone="ink3" size={36} onPress={close} />
+              {subtitle ? (
+                <View style={{ flex: 1, gap: 2, paddingVertical: 6 }}>
+                  <Text
+                    ref={heading}
+                    accessibilityRole="header"
+                    style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body, fontWeight: "600" }}
+                  >
+                    {title}
+                  </Text>
+                  <Text style={{ color: colors.ink3, fontSize: type.footnote }}>{subtitle}</Text>
+                </View>
+              ) : (
+                <SectionLabel flush trailing={count} ref={heading}>
+                  {title}
+                </SectionLabel>
+              )}
+              {accessory}
+              <IconButton label={`Collapse ${noun}`} icon={anchoredWidth ? ArrowDown01Icon : ArrowShrink02Icon} tone="ink3" size={36} onPress={close} />
             </View>
           </GestureDetector>
           <PageScroll

@@ -4,6 +4,7 @@ import { chatOf, foldTabbedChats, strongestMark, tabId, tabWorktree, workspaceKe
 /** On a phone a Chat's Browser and Terminal tabs stand for all its pages and Terminals: their sheets list them. */
 export const PHONE_PAGES = "pages";
 export const PHONE_TERMINALS = "terminals";
+export const TAB_SWITCH = "tab";
 
 /** A Link's Chats share one tab set: phone snapshots give each Link Chat a Worktree of its own, so tabs key the Link instead. */
 export const LINK_TABS = "link";

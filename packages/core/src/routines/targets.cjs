@@ -17,10 +17,10 @@ function routineTargets({ projects, openState }) {
     }
     throw new Error(UNLISTED);
   }
-  async function atStart(target, { babysit = false } = {}) {
+  async function atStart(target) {
     if (target?.kind === "orchestrator") return;
     const folder = target?.kind === "new-chat" ? target.projectPath : target?.kind === "chat" ? projectOfKey(String(target.chatId ?? "")) : null;
-    if (babysit && isLinkScopeKey(folder)) return linkChat(target.chatId);
+    if (target?.kind === "chat" && isLinkScopeKey(folder)) return linkChat(target.chatId);
     if (typeof folder !== "string" || !path.isAbsolute(folder)) throw new Error(UNLISTED);
     if ((await fs.realpath(folder).catch(() => null)) !== folder) throw new Error(`The Project folder ${folder} moved or is no longer a folder.`);
     if (!(await projects()).some((project) => project.path === folder)) throw new Error(UNLISTED);
@@ -41,14 +41,13 @@ function routineTargets({ projects, openState }) {
     if (state.adoptionPending || state.releasedAt) throw new Error("This Link is changing Chat mode or has returned to separate Chats.");
     return session;
   }
-  async function checkTarget(target, { babysit = false } = {}) {
+  async function checkTarget(target) {
     if (target?.kind === "orchestrator") return { kind: "orchestrator" };
     if (target?.kind === "new-chat") return { ...target, projectPath: await listedProject(target.projectPath) };
     if (target?.kind !== "chat") return target;
     if (typeof target.chatId !== "string" || !target.chatId.includes("#")) throw new Error("Choose a Chat.");
     const scope = projectOfKey(target.chatId);
     if (isLinkScopeKey(scope)) {
-      if (!babysit) throw new Error(UNLISTED);
       await linkChat(target.chatId);
       return target;
     }

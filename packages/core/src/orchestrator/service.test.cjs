@@ -10,12 +10,19 @@ const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator"
 const { setup, until, settled, PROJECTS } = require("./service-test-helpers.cjs");
 
 test("a sent prompt starts a hidden task Chat in the routed Project on the least used account", async (t) => {
-  const { orchestrator, store, calls } = setup(t, {
+  const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
   });
+  const steps = [];
+  for (const name of ["createWorktree", "emptyChat"]) {
+    const port = ports[name];
+    ports[name] = (...args) => (steps.push(store.read().tasks[0].step), port(...args));
+  }
   const task = await orchestrator.send("the rest timer in my gym app skips when locked", { permissionMode: "full" });
   await settled(orchestrator, task.id);
   const saved = store.task(task.id);
+  assert.deepEqual(steps, ["worktree", "chat"], "the card says what starting is doing at each step");
+  assert.equal(saved.step, null);
   assert.equal(saved.state, "started");
   assert.equal(saved.outcome, "pull-request");
   assert.match(calls.sent[0].prompt, /open a pull request/);
@@ -314,6 +321,87 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.deepEqual(invoked.at(-1), ["studio-id", "orchestrator:task:move", ["remote-task", "needs"]]);
   await orchestrator.undo(task.id);
   assert.deepEqual(invoked.at(-1), ["studio-id", "orchestrator:task:undo", ["remote-task"]]);
+});
+
+test("@project: and @computer: decide where a task runs, and its Chat reads them as plain names", async (t) => {
+  const invoked = [];
+  const remote = {
+    enabled: () => true,
+    thisMac: () => "victor",
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (id, method, args) => {
+      invoked.push([method, args]);
+      if (method === "orchestrator:capacity")
+        return {
+          cpu: 0.95,
+          memoryFree: 0.05,
+          agents: 9,
+          projects: [{ path: "/Users/s/happiergym", name: "happiergym", origin: "git@github.com:me/happiergym" }],
+        };
+      if (method === "orchestrator:read") return { tasks: [] };
+      return { id: "remote-task", state: "routing" };
+    },
+  };
+  const { orchestrator, store } = setup(t, {
+    remote,
+    reply: { project: "/p/rdfood", role: "build", title: "Fix the rest timer", reason: "Guessed", confidence: 0.9 },
+  });
+  const task = await orchestrator.send("/tldr the rest timer notes in @project:happiergym on @computer:Studio");
+  await until(() => invoked.some(([method]) => method === "orchestrator:start-here"));
+  const saved = store.task(task.id);
+  assert.equal(saved.computer, "Studio", "the named computer wins over the one with the most room");
+  assert.equal(saved.reason.project, "You named it");
+  const [, [sent]] = invoked.find(([method]) => method === "orchestrator:start-here");
+  assert.equal(sent.origin, "git@github.com:me/happiergym");
+  assert.equal(sent.prompt, "/tldr the rest timer notes in happiergym on Studio");
+});
+
+test("a named computer that can't take the task leaves it here and says why; a brief keeps the skill it opened with", async (t) => {
+  const { orchestrator, store } = setup(t, {
+    remote: { enabled: () => true, thisMac: () => "victor", list: () => [], invoke: async () => null },
+    reply: {
+      project: "/p/happiergym",
+      role: "build",
+      title: "Fix the rest timer",
+      reason: "Gym app",
+      confidence: 0.9,
+      summary: "Fix the rest timer",
+      prompt: "Fix the rest timer in happiergym so it never skips a set.",
+    },
+  });
+  const task = await orchestrator.send("/tldr fix the rest timer on @computer:Studio");
+  await until(() => store.task(task.id).state !== "routing");
+  assert.equal(store.task(task.id).prompt, "/tldr Fix the rest timer in happiergym so it never skips a set.");
+  await orchestrator.startNow(task.id);
+  await until(() => Boolean(store.task(task.id).reason.computer));
+  assert.match(store.task(task.id).reason.computer, /^Studio couldn't take it/);
+});
+
+test("a lookup that names another computer becomes a reply-only task placed there, not a look at this computer's copy", async (t) => {
+  const invoked = [];
+  const remote = {
+    enabled: () => true,
+    thisMac: () => "victor",
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (id, method, args) => {
+      invoked.push([method, args]);
+      if (method === "orchestrator:capacity")
+        return {
+          cpu: 0.9,
+          memoryFree: 0.1,
+          agents: 5,
+          projects: [{ path: "/Users/s/happiergym", name: "happiergym", origin: "git@github.com:me/happiergym" }],
+        };
+      if (method === "orchestrator:read") return { tasks: [] };
+      return { id: "remote-task", state: "routing" };
+    },
+  };
+  const { orchestrator, store } = setup(t, { remote, reply: { intent: "assist", reply: "Checking." } });
+  const task = await orchestrator.send("what does the rest timer default to in @project:happiergym on @computer:Studio?");
+  await until(() => invoked.some(([method]) => method === "orchestrator:start-here"));
+  const [, [sent]] = invoked.find(([method]) => method === "orchestrator:start-here");
+  assert.equal(sent.outcome, "reply");
+  assert.equal(store.task(task.id).computer, "Studio");
 });
 
 test("with a single Project it starts there instead of asking", async (t) => {

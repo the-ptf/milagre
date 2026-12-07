@@ -3,9 +3,9 @@ import type { DiffFileEntry, DiffFileResult, DiffFilesResult, MilagreBridge } fr
 import type { ChangesMode, PrRange } from "../../lib/pull-request-view";
 import { useGitRefresh } from "./useGitRefresh";
 import { parsePatch, type DiffHunk } from "@milagre/shared/diff-parse";
+import { LARGE_DIFF_LINES } from "@milagre/shared/diff-layout";
 
 const MAX_IN_FLIGHT = 4;
-const LARGE_DIFF_LINES = 3000;
 
 export type PatchState = { status: "loading" } | { status: "error"; message: string } | ({ status: "ready" } & DiffFileResult);
 

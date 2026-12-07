@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BrowserIcon, Cancel01Icon, FileDiffIcon, LayersIcon, PaintBoardIcon, SmartphoneIcon } from "@hugeicons/core-free-icons";
+import { BrowserIcon, Cancel01Icon, FileDiffIcon, LayersIcon, PaintBoardIcon, SmartphoneIcon } from "./icon-data";
 import { PR_TONE } from "@milagre/shared/pr-blockers";
 import { chrome } from "./design-tokens";
 import { PanelPageTab } from "./panel-page";

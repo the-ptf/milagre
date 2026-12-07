@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
+const { checkProcess, evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { StrictMode, useState } from "react";
@@ -30,10 +31,10 @@ createRoot(document.getElementById("root")).render(<StrictMode><Fixture /></Stri
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
   const fs = require("node:fs");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-step-sweep-")));
+  tempProfile(app, "milagre-step-sweep-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 800, height: 400, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   async function waitFor(source) {
     const end = Date.now() + 6000;
     while (Date.now() < end) {
@@ -165,7 +166,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
@@ -193,19 +193,10 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__step_sweep__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__step_sweep__`);
   } finally {
     await server.close();
   }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

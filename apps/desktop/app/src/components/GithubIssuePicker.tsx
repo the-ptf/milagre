@@ -98,12 +98,7 @@ export function GithubIssuePicker({
       isEmpty={list !== null && rows.length === 0}
       className={className}
       style={style}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onClose();
-        }
-      }}
+      onClose={onClose}
     >
       {list === null && <IssueSkeleton />}
       {rows.map((issue) => (

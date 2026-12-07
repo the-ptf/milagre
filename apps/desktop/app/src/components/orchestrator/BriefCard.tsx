@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
-import { startLabel } from "@milagre/shared/orchestrator-thread";
+import { checksEditable, roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
+import { startingStatus, startLabel } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
 import { cancelTask, startTaskNow } from "../../lib/orchestrator-store";
@@ -9,6 +9,7 @@ import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SectionLabel } from "../primitives/SectionLabel";
+import { DoneWhen } from "./DoneWhen";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
 /** The thread's bubbles keep the approved conversation's 22px corners, rounder than any card. */
@@ -41,7 +42,7 @@ function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }
         <InlineError size={12}>{error}</InlineError>
       </div>
     );
-  if (task.state === "routing" && card.kind === "deciding") return <p className="mt-3 text-12 text-ink-3">Starting…</p>;
+  if (task.state === "routing" && card.kind === "deciding") return <p className="mt-3 text-12 text-ink-3">{startingStatus(task) ?? "Starting…"}</p>;
   if (task.state === "started") return <p className="mt-3 text-12 text-ink-3">Started</p>;
   return null;
 }
@@ -92,6 +93,7 @@ export function BriefCard({ brief, card, env, className = "" }: { brief: Orchest
           </ul>
         </>
       )}
+      <DoneWhen checks={brief.checks} taskId={task?.id ?? null} editable={checksEditable(task)} />
       <Button variant="quiet" size={24} aria-expanded={full} className="mt-2 -ml-2" onClick={() => setFull((open) => !open)}>
         <Icon icon={File01Icon} size={14} />
         {full ? "Hide the full prompt" : "See the full prompt"}

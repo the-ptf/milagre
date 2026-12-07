@@ -12,6 +12,7 @@ import { InlineError } from "../primitives/InlineError";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { SpinnerRing } from "../primitives/SpinnerRing";
+import { SETTINGS_CARD } from "../settings/SettingsGroup";
 import { Mascot } from "./Mascot";
 import { SplitPicker } from "./SplitPicker";
 
@@ -86,7 +87,7 @@ function Summary({ memory, settings, error, color }: { memory: OrchestratorMemor
           return (
             <section key={group}>
               <SectionLabel className="px-1 pb-1.5">{GROUP_TITLES[group]}</SectionLabel>
-              <div className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+              <div className={SETTINGS_CARD}>
                 {notes.map((note) => (
                   <label key={note.id} className="flex min-h-10 cursor-pointer items-center gap-2.5 px-3.5 py-1.5 transition-colors hover:bg-hover">
                     <Checkbox

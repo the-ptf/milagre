@@ -29,9 +29,7 @@ export default function ArtifactScreen() {
       />
     );
   if (kind === "html")
-    return (
-      <ArtifactSheet key={`${hostId}:${chatId}:${id}`} hostId={hostId} chatId={chatId} id={id} kind={kind} tab={tab} comment={comment} requestId={requestId} />
-    );
+    return <ArtifactSheet key={`${hostId}:${chatId}:${id}`} hostId={hostId} chatId={chatId} id={id} tab={tab} comment={comment} requestId={requestId} />;
   return (
     <DesignsSheet
       key={`${hostId}:${chatId}:${id}`}

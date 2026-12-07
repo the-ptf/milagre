@@ -9,6 +9,7 @@ import { undoHistory } from "../../lib/undo-history";
 import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
+import { usePanelWidth } from "../agents/panel-width";
 import { CORNER_PITCH } from "../agents/PanelToggles";
 import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
@@ -61,6 +62,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
   const [view, setView] = useState<View>("chat");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
+  const sidePanel = usePanelWidth("orchestratorSide");
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
   const [replyFocus, setReplyFocus] = useState(0);
@@ -123,6 +125,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
         boardShown={!settings.boardHidden}
         onView={setView}
         side={board || routines || pane ? null : side}
+        sideWidth={side && !board && !routines && !pane ? sidePanel.width : null}
         onSide={toggleSide}
         corner={pane ? corner : null}
         onAssistant={() =>
@@ -181,6 +184,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
           </div>
           {side && !pane && (
             <OrchestratorSidePanel
+              panel={sidePanel}
               cards={cards}
               env={env}
               onOpen={onOpenTask}
@@ -225,6 +229,7 @@ function OrchestratorHeader({
   boardShown,
   onView,
   side,
+  sideWidth,
   onSide,
   corner,
   onAssistant,
@@ -235,6 +240,7 @@ function OrchestratorHeader({
   boardShown: boolean;
   onView: (view: View) => void;
   side: boolean | null;
+  sideWidth: number | null;
   onSide: () => void;
   corner: number | null;
   onAssistant: () => void;
@@ -245,7 +251,7 @@ function OrchestratorHeader({
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
       className="flex h-[var(--window-chrome-height)] shrink-0 items-center gap-2"
     >
       <h1 className="text-13 font-semibold text-ink">{name}</h1>
@@ -253,39 +259,42 @@ function OrchestratorHeader({
         {projects} {projects === 1 ? "Project" : "Projects"}
       </span>
       <span className="flex-1" />
-      <Segmented<View>
-        label="View"
-        className="no-drag z-[60]"
-        value={!boardShown && view === "board" ? "chat" : view}
-        options={[
-          { value: "chat", label: "Chat", icon: BubbleChatIcon },
-          ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
-          { value: "routines", label: "Routines", icon: TimeScheduleIcon },
-        ]}
-        onChange={onView}
-      />
-      {corner === null ? (
-        assistant
-      ) : (
-        <div
-          data-orchestrator-corner
-          className="no-drag fixed top-[var(--window-chrome-top)] z-[60]"
-          style={{ right: 12 + chrome.rightInset + corner * CORNER_PITCH }}
-        >
-          {assistant}
-        </div>
-      )}
-      {side !== null && (
-        <IconButton
-          size={32}
-          label={side ? "Hide the side panel" : "Show the side panel"}
-          icon={side ? PanelRightCloseIcon : PanelRightOpenIcon}
-          side="bottom"
-          aria-pressed={side}
+      <div data-orchestrator-header-controls className="flex shrink-0 items-center gap-2" style={sideWidth === null ? undefined : { width: sideWidth }}>
+        <Segmented<View>
+          label="View"
           className="no-drag z-[60]"
-          onClick={onSide}
+          value={!boardShown && view === "board" ? "chat" : view}
+          options={[
+            { value: "chat", label: "Chat", icon: BubbleChatIcon },
+            ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
+            { value: "routines", label: "Routines", icon: TimeScheduleIcon },
+          ]}
+          onChange={onView}
         />
-      )}
+        {sideWidth !== null && <span className="flex-1" />}
+        {corner === null ? (
+          assistant
+        ) : (
+          <div
+            data-orchestrator-corner
+            className="no-drag fixed top-[var(--window-chrome-top)] z-[60]"
+            style={{ right: 12 + chrome.rightInset + corner * CORNER_PITCH }}
+          >
+            {assistant}
+          </div>
+        )}
+        {side !== null && (
+          <IconButton
+            size={32}
+            label={side ? "Hide the side panel" : "Show the side panel"}
+            icon={side ? PanelRightCloseIcon : PanelRightOpenIcon}
+            side="bottom"
+            aria-pressed={side}
+            className="no-drag z-[60]"
+            onClick={onSide}
+          />
+        )}
+      </div>
     </div>
   );
 }

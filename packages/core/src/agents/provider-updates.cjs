@@ -54,4 +54,64 @@ function createProviderUpdates({
   };
 }
 
-module.exports = { createProviderUpdates, releaseVersion };
+function createCliUpdateQueue({ install, progress, changed }) {
+  const pending = new Map();
+  const failures = new Map();
+  let offers = new Map();
+  let tail = Promise.resolve();
+  function add(provider, version) {
+    const key = `${provider}:${version ?? ""}`;
+    const existing = pending.get(key);
+    if (existing) return existing.result;
+    failures.delete(provider);
+    const offer = offers.get(provider);
+    const update = version ? { installedVersion: "unknown", ...offer, provider, version } : offer;
+    const entry = { provider, update, progress: undefined, result: null };
+    const report = (value) => {
+      entry.progress = value;
+      progress(provider, value);
+      changed();
+    };
+    entry.result = tail.then(async () => {
+      try {
+        report({ phase: "install" });
+        const result = await install(provider, version, report);
+        if (!result.ok) failures.set(provider, { version, error: result.error, log: result.log });
+        return result;
+      } catch (reason) {
+        const error = reason instanceof Error ? reason.message : String(reason);
+        failures.set(provider, { version, error });
+        return { ok: false, error };
+      } finally {
+        pending.delete(key);
+        changed();
+      }
+    });
+    pending.set(key, entry);
+    tail = entry.result.then(
+      () => {},
+      () => {},
+    );
+    changed();
+    return entry.result;
+  }
+  function snapshot(updates) {
+    offers = new Map(updates.map((update) => [update.provider, update]));
+    const rows = new Map();
+    for (const entry of pending.values()) {
+      entry.update ??= offers.get(entry.provider);
+      if (!entry.update || rows.has(entry.provider)) continue;
+      rows.set(entry.provider, { ...entry.update, queueState: entry.progress ? "updating" : "queued", progress: entry.progress });
+    }
+    for (const update of updates) {
+      if (rows.has(update.provider)) continue;
+      const failure = failures.get(update.provider);
+      const state = failure?.version === update.version ? { queueState: "failed", error: failure.error, log: failure.log } : { queueState: "available" };
+      rows.set(update.provider, { ...update, ...state });
+    }
+    return [...rows.values()];
+  }
+  return { add, snapshot };
+}
+
+module.exports = { createProviderUpdates, createCliUpdateQueue, releaseVersion };

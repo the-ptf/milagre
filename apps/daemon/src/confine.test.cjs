@@ -88,7 +88,7 @@ test("a confined phone cannot list or issue local MCP connection grants", async 
   }
 });
 
-test("a confined inbox excludes Chats and requests from other Projects in HTTP and RPC", async (t) => {
+test("a confined inbox excludes Chats and requests from other Projects in HTTP", async (t) => {
   const f = await fixture(t);
   for (const projectPath of [f.demo, f.outside]) {
     const opened = await f.owner.call("project:open", [projectPath]);
@@ -103,12 +103,11 @@ test("a confined inbox excludes Chats and requests from other Projects in HTTP a
   }
   assert.equal(inbox.items.length, 2);
   const http = (await (await f.request("/inbox")).json()).result;
-  const rpc = (await f.rpc("chat:inbox")).body.result;
-  for (const snapshot of [http, rpc]) {
-    assert.equal(snapshot.items.length, 1);
-    assert.equal(snapshot.agents.length, 1);
-    assert.equal(snapshot.items[0].projectPath, f.demo);
-    assert.equal(JSON.stringify(snapshot).includes(f.outside), false);
+  {
+    assert.equal(http.items.length, 1);
+    assert.equal(http.agents.length, 1);
+    assert.equal(http.items[0].projectPath, f.demo);
+    assert.equal(JSON.stringify(http).includes(f.outside), false);
   }
   const found = (await (await f.request("/search-all?q=question")).json()).result;
   assert.deepEqual([...new Set(found.matches.map((match) => match.projectPath))], [f.demo]);
@@ -340,9 +339,6 @@ test("inside the folder the phone browses, reads changes, sends and sees images;
     assert.ok(i < 199, "the demo agent answered");
     await delay(20);
   }
-  // The turns of other projects are not listed either.
-  const runs = (await f.rpc("chat:runs")).body.result;
-  assert.ok(Object.keys(runs.runs).every((key) => key.startsWith(`${f.demo}#`)));
   // A worktree the phone creates lands inside the folder and is usable.
   const created = await f.rpc("worktree:create", [{ projectPath: f.demo, baseBranch: "main", prompt: "Try a worktree" }]);
   assert.equal(created.status, 200, JSON.stringify(created.body));
@@ -386,7 +382,15 @@ test("a confined phone gets no worktree root outside its folder", async (t) => {
 
 test("the demo daemon reports only the demo agent, whichever provider the phone picks", async (t) => {
   const f = await fixture(t);
-  assert.deepEqual((await f.rpc("agent:models")).body.result, { codex: [DEMO_MODEL], claude: null, antigravity: null, kiro: null, grok: null, pi: null });
+  assert.deepEqual((await f.rpc("agent:models")).body.result, {
+    codex: [DEMO_MODEL],
+    claude: null,
+    antigravity: null,
+    kiro: null,
+    grok: null,
+    opencode: null,
+    pi: null,
+  });
   const status = (await f.rpc("agent:cli-status")).body.result;
   assert.deepEqual(status.codex, { state: "ready" });
   assert.equal(status.claude.state, "missing");
@@ -797,9 +801,9 @@ test("phones can't connect or disconnect Linear", () => {
   assert.equal(METHODS.has("linear:disconnect"), false);
 });
 
-test("advisor controls are allowlisted and confined to the owning Project", async (t) => {
+test("advisor and subagent stops and starts are allowlisted and confined to the owning Project", async (t) => {
   const f = await fixture(t);
-  for (const method of ["advisor:stop", "advisor:retry"]) {
+  for (const method of ["advisor:stop", "advisor:retry", "subagent:stop", "advisor:create", "subchat:create"]) {
     assert.ok(METHODS.has(method));
     assert.ok(PATHS[method]);
     const reply = await f.rpc(method, [`${f.outside}#1`, "advisor:foreign"]);
@@ -958,7 +962,7 @@ test("provider update cards read and install through the phone bridge; confined 
   assert.notEqual(refused.status, 200);
   assert.equal(installed.length, 0);
   const normal = await fixture(t, { allowedRoot: false, runtime });
-  assert.deepEqual((await normal.rpc("agent:provider-updates")).body.result, updates);
+  assert.deepEqual((await normal.rpc("agent:provider-updates")).body.result, [{ ...updates[0], queueState: "available" }]);
   assert.equal((await normal.rpc("agent:update-cli", ["codex", "0.163.0"])).body.result.ok, true);
   assert.deepEqual(installed, [["codex", "0.163.0"]]);
   assert.notEqual((await normal.rpc("agent:update-cli", ["codex", "$(bad)"])).status, 200);

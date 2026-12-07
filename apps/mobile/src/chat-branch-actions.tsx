@@ -1,4 +1,3 @@
-import type { Dispatch, SetStateAction } from "react";
 import { composerQuote, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { AgentSession, BtwRequest } from "@milagre/shared/model";
 import type { Client } from "./client";
@@ -34,12 +33,12 @@ export function messageForkAction({
 export function BtwDock({
   btw,
   chatId,
-  setQuotes,
+  addQuotes,
   focus,
 }: {
   btw: ReturnType<typeof useBtw>;
   chatId: string;
-  setQuotes: Dispatch<SetStateAction<Record<string, ComposerQuote[]>>>;
+  addQuotes: (chatId: string, quotes: readonly ComposerQuote[]) => void;
   focus: () => void;
 }) {
   return btw.state ? (
@@ -49,7 +48,7 @@ export function BtwDock({
       onStop={btw.stop}
       onBringBack={(text) => {
         const quote = composerQuote(text, "Side question");
-        if (quote) setQuotes((held) => ({ ...held, [chatId]: [...(held[chatId] || []), quote] }));
+        if (quote) addQuotes(chatId, [quote]);
         focus();
       }}
     />

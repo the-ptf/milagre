@@ -14,7 +14,7 @@ import {
   SecurityCheckIcon,
   StopCircleIcon,
   UnavailableIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data.ts";
 import { clock, runDuration, runTitle } from "@milagre/shared/routines";
 import { autopilotPlan, durationText, flattenSteps, flowRunText, needsAnswer, stepSubtitle, type FlowRunRow } from "@milagre/shared/routine-flows";
 import type { FlowApproval, FlowStep, FlowStepKind, FlowStepRun, Routine, RoutineRun, RoutineTrigger } from "@milagre/shared/model";

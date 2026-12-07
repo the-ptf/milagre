@@ -24,6 +24,7 @@ async function read(_scope, _id, options) {
 window.read = read;
 const client = {url:'ws://handoff', chatMessages:read};
 function check(value, message) { if (!value) throw new Error(message); }
+async function until(test, message, ms = 5000) { const end = Date.now() + ms; while (!test()) { if (Date.now() > end) throw new Error(message); await act(async () => new Promise(resolve => setTimeout(resolve, 25))); } }
 window.run = async () => {
   for (const platform of ['desktop','mobile']) {
     let current;
@@ -95,19 +96,22 @@ window.run = async () => {
   }
   // The phone's refreshed snapshot already drives the production paging hook after reconnect.
   {
-    let current, revision=0, reads=0;
+    let current, revision=0, reads=0, online=false;
     const client={url:'ws://reconnect-mobile',chatMessages:async()=>{
-      if(++reads===1) throw new Error('Daemon connection closed');
+      reads++;
+      if(!online) throw new Error('Daemon connection closed');
       return {messages:[{id:1,role:'user',body:'Recovered short Chat'}],total:1,hasMore:false};
     }};
     function Reader() { current=useChatPage(client,'/phone-reconnect',1,revision); return React.createElement('div',null,current.messages.length); }
     const host=document.createElement('div'); document.body.append(host);
     const root=createRoot(host);
     await act(async()=>root.render(React.createElement(Reader)));
-    check(current.error,'initial phone read should fail');
+    await until(()=>current.error,'initial phone read should fail once its retries run out');
+    check(reads===3,'a failed phone read retries twice before it shows the error');
+    online=true;
     revision++;
     await act(async()=>root.render(React.createElement(Reader)));
-    check(current.messages.length===1 && !current.error,'refreshed phone snapshot must restore the short Chat');
+    await until(()=>current.messages.length===1 && !current.error,'refreshed phone snapshot must restore the short Chat');
     await act(async()=>root.unmount()); host.remove();
   }
   return 'PASS: desktop/mobile subscription handoff, StrictMode, inactive trim, failed/stalled short Chat reconnect, and late response isolation';

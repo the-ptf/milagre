@@ -85,7 +85,7 @@ const COMMANDS = {
       "milagre command run tasks_read --chat '/project#1'",
       'milagre chat patch --input \'["/project",1,{"title":"Review"}]\'',
     ],
-    note: "Product RPC names map to words: designs:enabled:read becomes milagre designs enabled read. Inputs use the existing positional JSON contract. Scoped commands use their published object schema and preserve agent permissions.",
+    note: "Product RPC names map to words: routines:enabled:read becomes milagre routines enabled read. Inputs use the existing positional JSON contract. Scoped commands use their published object schema and preserve agent permissions.",
   },
   request: {
     description: "Call a daemon method and print its result as JSON.",

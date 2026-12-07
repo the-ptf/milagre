@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("@typescript/typescript6");
+const { appendQuoteMentions } = require("../packages/shared/src/prompt-parts.mjs");
 
 const deferred = () => {
   let resolve, reject;
@@ -138,15 +139,6 @@ const uiHooks = {
     ].map((name) => [name, name]),
   ),
 };
-const designsOn = {
-  enabled: true,
-  saving: false,
-  stale: false,
-  error: "",
-  refresh: async () => {},
-  save: async () => {},
-  connectionChanged() {},
-};
 /** The split layout on a phone (split-context.tsx): the Chats list is a page or slides over, never pinned. */
 const phoneSplit = { widthClass: "compact", available: true, dockable: false, pinned: false, hidden: false, toggle() {} };
 /** A Chat with no listening ports (useChatPorts in ports.tsx). */
@@ -185,10 +177,11 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
   vm.runInNewContext(compiled, {
     exports,
     require: (id) => {
+      if (/^\.\.?\/(?:\.\.\/)*icon-data(?:\.ts)?$/.test(id)) id = "@hugeicons/core-free-icons";
       // The sidebar's pure rows (navigation-rows.ts) name their imports with extensions for Node's own tests.
       if (file === "navigation-rows.ts" && /^\.\/.+\.ts$/.test(id)) id = id.slice(0, -3);
       if (/^\.\.?\/offline-tray$/.test(id) && !(id in modules))
-        return { ComposerTray: ({ children }) => children, OfflineTray: "OfflineTray", WaitingLabel: () => null };
+        return { ComposerTray: ({ ledge, children }) => [ledge, children], OfflineTray: "OfflineTray", WaitingLabel: () => null };
       if (/^\.\.?\/outbox$/.test(id) && !(id in modules))
         return {
           hasQueuedChat: () => false,
@@ -279,9 +272,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/motion$/.test(id) && !(id in modules))
         return { useReducedMotion: () => false, useMotionScale: () => 1, scaledTiming: (config) => config, springTo: (target) => target };
       if (/^\.\/use-skill-names$/.test(id) && !(id in modules)) return { useSkillNames: () => [] };
-      // The chips draw as named elements, like the other components these tests do not render.
-      if (/^\.\/prompt-chip$/.test(id) && !(id in modules))
-        return { SkillChip: "SkillChip", FileMentionChip: "FileMentionChip", ChatMentionChip: "ChatMentionChip" };
+      if ((relative === "prompt-chip" || relative === "answer-card") && !(id in modules)) return load(`${relative}.tsx`, modules, "", cache);
       if (/^\.\.?\/quote-chips$/.test(id) && !(id in modules)) return { QuoteChips: "QuoteChips", SentQuote: "SentQuote" };
       if (/^\.\.?\/(draft-clear|file-mentions|prompt-label)$/.test(id) && !(id in modules)) return load(`${id.replace(/^\.\.?\//, "")}.ts`, modules, "", cache);
       if (
@@ -290,6 +281,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/prompt-parts" ||
           id === "@milagre/shared/appearance" ||
           id === "@milagre/shared/prompt-mentions" ||
+          id === "@milagre/shared/skill-catalog" ||
           id === "@milagre/shared/themes" ||
           id === "@milagre/shared/file-kinds" ||
           id === "@milagre/shared/streaming-blocks" ||
@@ -297,7 +289,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/project-origin" ||
           id === "@milagre/shared/bug-report" ||
           id === "@milagre/shared/chats-home" ||
-          id === "@milagre/shared/question-composer") &&
+          id === "@milagre/shared/question-composer" ||
+          id === "@milagre/shared/approval-copy") &&
         !(id in modules)
       )
         return require(id);
@@ -329,10 +322,26 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       const base = id.replace(/^\.\.?\//, "");
       if (CHAT_BRANCH_PARTS.has(base) && !(id in modules)) return loadChatBranchPart(base, modules, load, cache);
       // The phone's own pins (chat-pins-store.ts): none saved unless a test gives its own store.
-      if (base === "hosts-native" && id in modules && !modules[id].savedChatPins)
+      if (["render-values", "navigation-chat-menu"].includes(base) && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
+      if (base === "hosts-native" && id in modules)
         return {
+          useChatDefaultsVersion: () => modules[id].savedChatDefaults?.version?.() ?? 0,
+          useChatTarget(host, path, enabled) {
+            modules.react?.useEffect(() => {
+              if (enabled && host && path) void modules[id].savedChatDefaults?.loadTarget?.(host, path);
+            }, [host, path, enabled]);
+            return modules[id].savedChatDefaults?.readTarget?.(host, path) ?? { isolation: "local" };
+          },
           savedChatPins: { subscribe: () => () => {}, version: () => 0, pins: () => ({}), load: async () => {}, set: async () => {} },
           ...modules[id],
+          savedChatDefaults: {
+            loadTarget: async () => {},
+            loadModel: async () => {},
+            loadLastProject: async () => {},
+            loadLastComputer: async () => {},
+            loadOriginComputers: async () => {},
+            ...modules[id].savedChatDefaults,
+          },
         };
       if (id === "@milagre/shared/chat-pins" && !(id in modules)) return require("../packages/shared/src/chat-pins.ts");
       if (base === "theme" || base === "ui") {
@@ -522,7 +531,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "new-chat-project" && !(id in modules)) return require("../apps/mobile/src/new-chat-project.ts");
       if (base === "project-icon" && !(id in modules)) return { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" };
       // The update chip and its card (provider-update-notice.tsx) read the computer's CLI updates; none in these screens.
-      if (base === "provider-update-notice" && !(id in modules)) return { ProviderUpdatePill: () => null, ProviderUpdatesProvider: ({ children }) => children };
+      if (base === "provider-update-notice" && !(id in modules))
+        return {
+          ProviderUpdatePill: () => null,
+          ProviderUpdatesProvider: ({ children }) => children,
+          ProviderUpdatePane: ({ children }) => children,
+          useUpdatePanelRoom: () => undefined,
+        };
       // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
       if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
@@ -561,14 +576,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/subchats" && !(id in modules)) return require("../packages/shared/src/subchats.ts");
       if (base === "subchat-rows" && !(id in modules))
         return load("subchat-rows.ts", { "@milagre/shared/subchats": require("../packages/shared/src/subchats.ts") }, "", cache);
-      // The Subchats pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
+      // The Agents pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
       // Subchat. A Delegation report's marker (subchat-marker.tsx) is one too; the states it reads (subchat-states.ts) are pure.
-      if (base === "subchat-pill" && !(id in modules))
+      if (base === "agents-pill" && !(id in modules))
         return {
-          SubchatPill: "SubchatPill",
+          AgentsPill: "AgentsPill",
           SubchatAsk: "SubchatAsk",
-          SubchatPanel: "SubchatPanel",
-          useSubchatPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
+          AgentsPanel: "AgentsPanel",
+          useAgentsPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
         };
       if (base === "subchat-marker" && !(id in modules)) return { SubchatMarker: "SubchatMarker" };
       // A Subchat's escalation notes: which message is which is pure (subchat-notes.ts, subchat-escalation.ts); the cards, the capsule over
@@ -593,11 +608,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // A phone's width: simulators and designs open full screen, never in the panel docked beside the Chat (panel-tabs.tsx).
       if (base === "panel-tabs" && !(id in modules)) return { PanelTabsContext: ({ children }) => children, usePanelTabs: () => null };
       if (base === "side-panels" && !(id in modules)) return { useChatPanelTabs: () => null, useRightPanelScreen: () => ({ screen: null, shown: false }) };
-      // The Artifact's page menu and its Share entries load with the sheet's own fakes; the pages each Chat last viewed
-      // (artifact-pages.ts) and a link's status copy (page-share-status.ts) are pure, one copy for every sheet.
+      // The Artifact's page menu and its Share entries load with the sheet's own fakes.
       if (["artifact-page-menu", "use-share-available", "design-share-actions"].includes(base) && !(id in modules))
         return load(base === "artifact-page-menu" ? `${base}.tsx` : `${base}.ts`, modules, "", cache);
-      if (["artifact-pages", "page-share-status"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // The Project library's reads and Add to Project library load with the sheet's own fakes; the iPad tab picks its sheet
       // (artifact-panel.tsx) from the same fakes, and a library page draws as a named element unless a test supplies it.
       if (["design-library", "artifact-panel", "artifact-page-actions"].includes(base) && !(id in modules))
@@ -616,6 +629,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return {
           useReturnKey: () => ({ attach() {} }),
           useOnScreenReturn: () => ({}),
+          useMenuKeys() {},
           useHardwareShortcuts() {},
           chatShortcutIndex: () => null,
           SHORTCUTS: [],
@@ -745,6 +759,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      // The Artifact page's comment overlay runs as written, over the faked comment sheet.
+      if (base === "page-comment-overlay" && !(id in modules)) return load("page-comment-overlay.tsx", modules, "", cache);
       if (base === "comment-sheet" && !(id in modules))
         return {
           CommentSheet: function CommentSheet() {
@@ -770,8 +786,30 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
       // The signed-out provider notice above the composer reads the session's CLI status; its copy is tested in providers.test.mjs.
       if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
+      // Run in Terminal: which fences run is plain logic, and the queue between a reply and the Terminal loads for real.
+      if (id === "@milagre/shared/terminal-command" && !(id in modules)) return require("../packages/shared/src/terminal-command.ts");
+      if (base === "terminal-run" && !(id in modules))
+        return load(
+          "terminal-run.ts",
+          {
+            react: modules.react,
+            "expo-router": modules["expo-router"] ?? { router: {} },
+            "./terminal": modules["./terminal"] ?? modules["../terminal"] ?? { terminalPlaces: () => undefined },
+            "./beside-session": modules["./beside-session"] ?? modules["../beside-session"] ?? { touchPane() {} },
+          },
+          "",
+          cache,
+        );
+      if (base === "terminal-profiles" && !(id in modules)) return load("terminal-profiles.ts", modules, "", cache);
+      if (base === "model-sheet-route" && !(id in modules))
+        return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
-      if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
+      if (base === "milagre-mention-rows" && !(id in modules)) return { useMilagreMentionItems: () => [] };
+      // The @ menu's rows have their own module; a test that opens it passes it in.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { useMentionItems: () => [], MentionStatus: () => null };
+      // The / and @ menus draw by name; a test reads the rows from its items.
+      if (base === "prompt-suggestions" && !(id in modules)) return { SuggestionList: "SuggestionList" };
+      if (base === "composer-suggestions" && !(id in modules)) return load("composer-suggestions.ts", modules, "", cache);
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -790,6 +828,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
     // The host's Error, so `failure instanceof Error` holds for errors a test's fake client throws.
     Error,
     Date,
+    performance: modules.performance ?? performance,
     URL,
     TextDecoder,
     // React Native provides it globally; downloads cancel through it.
@@ -1299,7 +1338,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
   assert.equal(route.params.id, "7");
 });
 
-test("the phone selects the computer's shell for new Terminals and keeps selection on save failure", async (t) => {
+test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1330,7 +1369,16 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
       throw new Error(`Unexpected method: ${method}`);
     },
   };
+  const runs = load("terminal-run.ts", {
+    react: { ...react, createContext: () => ({}), useEffect: (fn, deps) => react.effect(fn, deps) },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./terminal": { terminalPlaces: () => undefined },
+    "./beside-session": { touchPane: (pane) => panes.push(pane) },
+  });
+  const pushed = [],
+    panes = [];
   const { TerminalSheet } = load("terminal.tsx", {
+    "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
@@ -1410,6 +1458,25 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
   find(render(), (node) => node.type === "PullDown").props.onSelect("automatic");
   await settle();
   assert.equal(find(render(), (node) => node.type === "PullDown").props.nativeTrigger.title, "Automatic");
+  const runner = (hostId, docked = true, secondary = false) =>
+    runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked, dock() {}, hostId, secondary });
+  const opened = () => calls.filter((call) => call.method === "terminal:open").map((call) => call.args[0].command);
+  runner("other computer")("rm -rf build");
+  await settle();
+  assert.deepEqual(opened(), [undefined], "a Chat with the same id on another computer doesn't run here");
+  runner("computer")("npm test");
+  await settle();
+  assert.deepEqual(opened(), [undefined, "npm test"]);
+  runner("computer", false)("git status");
+  await settle();
+  const { run, ...route } = pushed.at(-1).params;
+  assert.deepEqual({ ...route }, { hostId: "computer", chatId: "/p#1" }, "the Terminal sheet's route carries no command");
+  assert.deepEqual(opened(), [undefined, "npm test"], "a Run for a sheet waits in no queue, so a Terminal opened later never runs it");
+  assert.equal(runs.takeSheetRun("made-up"), undefined, "a link can't make up a Run");
+  assert.deepEqual({ ...runs.takeSheetRun(run) }, { hostId: "computer", chatId: "/p#1", command: "git status" });
+  assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
+  runner("computer", false, true)("ls");
+  assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {
@@ -2302,6 +2369,10 @@ test("mobile inbox position track jumps across long lists and keeps count and ac
   }
 });
 
+/** The rows of the composer's open `/` or `@` menu (SuggestionList in prompt-suggestions.tsx), or none while it is closed. */
+const suggestionRows = (tree) => find(tree, (node) => node.type === "SuggestionList")?.props.items ?? [];
+const suggestionRow = (tree, title) => suggestionRows(tree).find((row) => row.title === title);
+
 test("mobile slash suggestions filter skills and insert at the caret while preserving surrounding text", () => {
   const react = hookHost();
   let draft = "Please /tl afterwards";
@@ -2348,33 +2419,23 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
-  const suggestion = find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr");
-  assert.equal(find(render(), (node) => node.type === "ListRow").props.title, "/tldr", "name prefixes come before description matches");
+  const suggestion = suggestionRow(render(), "/tldr");
+  assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
   assert.ok(suggestion, "a partial slash skill must open a suggestion");
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    undefined,
-  );
-  suggestion.props.onPress();
+  assert.equal(suggestionRow(render(), "/docs"), undefined);
+  suggestion.onPress();
   assert.equal(draft, "Please /tldr afterwards");
   assert.deepEqual({ ...field().props.selection }, { start: 13, end: 13 });
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-    "choosing a skill closes suggestions",
-  );
+  assert.deepEqual(suggestionRows(render()), [], "choosing a skill closes suggestions");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
   for (const punctuation of [".", ",", ":"]) {
     draft = `Please /tl${punctuation} afterwards`;
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: 10, end: 10 } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr").props.onPress();
+    suggestionRow(render(), "/tldr").onPress();
     assert.equal(draft, `Please /tldr${punctuation} afterwards`, "completion preserves sentence punctuation");
-    assert.equal(
-      find(render(), (node) => node.type === "ListRow"),
-      undefined,
-    );
+    assert.deepEqual(suggestionRows(render()), []);
   }
   for (const [partial, name] of [
     ["plugin:", "plugin:review-code"],
@@ -2384,22 +2445,16 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: draft.length, end: draft.length } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === `/${name}`).props.onPress();
+    suggestionRow(render(), `/${name}`).onPress();
     assert.equal(draft, `/${name} `, "qualified prefixes do not leave duplicate punctuation");
   }
   draft = "/";
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 1, end: 1 } },
   });
-  assert.ok(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    "a bare slash opens the full catalog",
-  );
+  assert.ok(suggestionRow(render(), "/docs"), "a bare slash opens the full catalog");
   field().props.onBlur();
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-  );
+  assert.deepEqual(suggestionRows(render()), []);
 });
 
 for (const reactCompiler of [false, true])
@@ -2496,7 +2551,7 @@ test("mobile skill input preserves edits and clears its description when the car
       render(),
       (node) =>
         (node.type === "Text" && node.props.children === "Rewrite for a skimming reader.") ||
-        (node.type === "ListRow" && node.props.subtitle === "Rewrite for a skimming reader."),
+        (node.type === "SuggestionList" && node.props.items.some((row) => row.subtitle === "Rewrite for a skimming reader.")),
     );
   assert.equal("value" in field().props, false, "native attributed children must not be combined with value");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
@@ -3371,6 +3426,7 @@ function sessionHost(
     chatDefaults,
     clientFactory,
     navigationStore,
+    computerChatDisk,
     permission = "ask",
     refreshLinks = async () => {},
   } = {},
@@ -3391,10 +3447,11 @@ function sessionHost(
     },
     savedNavigation: navigationStore ?? { read: async () => null, save: async () => {}, forgetProject: async () => {} },
     savedProjectOrder: savedProjectOrder ?? { apply: async (_host, projects) => projects, save: async () => {} },
-    savedHiddenProjects: savedHiddenProjects ?? { hidden: () => new Set(), apply: async (_host, projects) => projects, setHidden: async () => {} },
+    savedHiddenProjects: savedHiddenProjects ?? { hidden: () => new Set(), load: async () => new Set(), setHidden: async () => {} },
     readPermission: async () => permission,
     savedChatDefaults:
-      chatDefaults ?? require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItem: () => null, setItemAsync: async () => {} }),
+      chatDefaults ??
+      require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItemAsync: async () => null, setItemAsync: async () => {} }),
     savePermission: async () => {},
   };
   const composer = load("composer.tsx", {
@@ -3430,10 +3487,17 @@ function sessionHost(
       "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
       "@milagre/shared/chat-summary": require("@milagre/shared/chat-summary"),
       "@milagre/shared/model": {},
-      "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {} },
+      "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {}, recallChatPage: () => {}, warmChatPages: async () => {} },
+      "./computer-chat-disk": {
+        compactProject: (copy) => copy,
+        usePhoneChatCache() {},
+        computerChatDisk: computerChatDisk ?? { readList: async () => null, readProject: async () => null, writeProject() {} },
+      },
+      "./hidden-projects-store.ts": require("../apps/mobile/src/hidden-projects-store.ts"),
+      "./session-runs-store.ts": require("../apps/mobile/src/session-runs-store.ts"),
+      "./all-computers-store.ts": require("../apps/mobile/src/all-computers-store.ts"),
       "./pr-status": { pullRequestsChanged: () => {} },
       "./use-links": { refreshLinks },
-      "./use-designs": { useDesigns: () => designsOn },
     },
     "\nexport { useSessionState, PendingChatsProvider };",
   );
@@ -3863,13 +3927,13 @@ test("the session fetches on live signals and polls only while the live socket i
     ["", "A"],
   );
   assert.equal(sockets[0].closed, true, "selecting a Project closes the computer-wide socket");
-  await snapshots(2, "opening fetches, then the sync fetches once");
+  await snapshots(1, "the opening snapshot is enough until the socket signals or fallback polling runs");
   t.mock.timers.tick(4000);
-  await snapshots(3, "it polls while the socket is not open (an older bridge)");
+  await snapshots(2, "it polls while the socket is not open (an older bridge)");
   sockets[1].options.onStatus(true);
-  await snapshots(4, "it catches up once the socket opens");
+  await snapshots(2, "the first socket open does not repeat the snapshot");
   t.mock.timers.tick(30000);
-  await snapshots(4, "no polling while live");
+  await snapshots(2, "no polling while live");
   const before = render().snapshot;
   sockets[1].options.onSignal("runs");
   await settle();
@@ -3880,19 +3944,19 @@ test("the session fetches on live signals and polls only while the live socket i
   assert.equal(runsNow().runs["A#1"].text, "streaming", "its runs show from the runs store");
   assert.equal(live.snapshot.project.path, "A");
   sockets[1].options.onSignal("project");
-  await snapshots(5);
+  await snapshots(3);
   assert.deepEqual(runsNow().runs, {}, "a whole read after it is newer: its runs show");
   sockets[1].options.onStatus(false);
-  await snapshots(6, "losing the socket fetches at once");
+  await snapshots(4, "losing the socket fetches at once");
   t.mock.timers.tick(4000);
-  await snapshots(7, "and polls again");
+  await snapshots(5, "and polls again");
   setApp("background");
   assert.equal(sockets[1].closed, true, "the socket closes in the background");
   t.mock.timers.tick(30000);
-  await snapshots(7, "and nothing polls");
+  await snapshots(5, "and nothing polls");
   setApp("active");
   assert.equal(sockets.length, 3, "it opens again in the foreground");
-  await snapshots(8);
+  await snapshots(6);
   render.unmount();
   assert.equal(sockets[2].closed, true);
 });
@@ -3960,6 +4024,7 @@ function familyPullDown(title) {
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
   "ChatComposerDock",
+  "ComposerTray",
   "DockChips",
   "DraftComposer",
   "AttachmentStrip",
@@ -4004,7 +4069,7 @@ function chatHost({
   contextPreferences = { showContextSize: true, compactButtonDisplay: "threshold" },
   contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false },
   now = new Date(2026, 9, 17, 10, 30).getTime(),
-  chatDefaults = require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItem: () => null, setItemAsync: async () => {} }),
+  chatDefaults = require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItemAsync: async () => null, setItemAsync: async () => {} }),
   // "secondary" renders the pane as the Chat beside the routed one, with these params as its own.
   pane: asPane,
   platform = "ios",
@@ -4047,7 +4112,6 @@ function chatHost({
   };
   const params = { worktreeId: "1" };
   const session = {
-    designs: designsOn,
     client: {
       upload: async (_project, name) => ({ path: `/p/uploads/${name}` }),
       url: "mac",
@@ -4084,6 +4148,11 @@ function chatHost({
     // Called detached, as React's setter is.
     setQuotes: (fn) => {
       session.quotes = fn(session.quotes);
+    },
+    addQuotes: (chatId, added) => {
+      const held = session.quotes[chatId] || [];
+      session.setQuotes((current) => ({ ...current, [chatId]: [...held, ...added] }));
+      session.setDrafts((current) => ({ ...current, [chatId]: appendQuoteMentions(current[chatId] || "", held.length, added.length) }));
     },
     preferences: {},
     compactRequests: {},
@@ -4308,7 +4377,6 @@ function chatHost({
       PullRequestMerge: "PullRequestMerge",
       PullRequestReview: "PullRequestReview",
       HeaderPullRequestChip: "HeaderPullRequestChip",
-      SubagentChip: "SubagentChip",
       BackgroundRing: "BackgroundRing",
     },
     "../use-chat-pull-requests": {
@@ -4404,6 +4472,7 @@ function subagentsHost({
       async call(method, args) {
         calls.push({ method, args: Array.from(args) });
         await call(method, args);
+        if (method === "agent:respond-permission") return true;
         const edits = require("@milagre/shared/project-edits");
         const next =
           method === "chat:archive-finished-subagents"
@@ -4424,6 +4493,9 @@ function subagentsHost({
     "@milagre/shared/project-edits": require("@milagre/shared/project-edits"),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-tree": require("@milagre/shared/subagent-tree"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "../subagent-face": { SubagentFace: "SubagentFace" },
+    "../questions": { Approval: "Approval" },
     "../session": { useSession: () => session },
     "../subagent-glance": {
       SubagentRow: "SubagentRow",
@@ -4520,6 +4592,33 @@ test("a flat mobile subagent list draws no tree", () => {
   assert.equal(findAll(host.render(), (node) => node.type === "View" && node.props.style?.paddingLeft > 0).length, 0);
 });
 
+test("mobile answers an advisor's request from the Subagents sheet", async () => {
+  const approval = { requestId: "advisor:exec/1", title: "Run the auth suite", tool: "Bash", kind: "command", command: "npm test", allowForChat: true };
+  const agent = { id: "advisor:exec", source: "milagre-advisor", status: "waiting", title: "Run the tests", transcript: [], approvals: [approval] };
+  const chat = chatHost();
+  chat.params.id = "7";
+  chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [agent] };
+  const composer = find(chat.render(), (node) => node.type?.name === "ChatComposerDock");
+  assert.ok(composer);
+  assert.equal(composer.props.approvals, undefined);
+
+  const sheet = subagentsHost({ agents: [agent] });
+  const strip = find(sheet.render(), (node) => node.type?.name === "ApprovalStrip");
+  const card = find(strip.type(strip.props), (node) => node.type === "Approval");
+  assert.deepEqual(card.props.approval, approval);
+  card.props.respond("allow-for-chat");
+  await settle();
+  assert.equal(sheet.calls.length, 1);
+  const [
+    {
+      method,
+      args: [request],
+    },
+  ] = sheet.calls;
+  assert.equal(method, "agent:respond-permission");
+  assert.deepEqual({ ...request }, { chatId: "/project#7", requestId: "advisor:exec/1", decision: "allow-for-chat" });
+});
+
 test("mobile blocks duplicate archive taps and reports a failed request without hiding entries", async () => {
   const pending = deferred();
   const host = subagentsHost({ call: () => pending.promise });
@@ -4544,10 +4643,7 @@ test("archived-only subagents hide the mobile Chat menu action and pill", () => 
   chat.params.id = "7";
   chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [{ id: "done", status: "completed", archived: true }] };
   assert.equal(chatMenuEntry(chat.render(), "Subagents"), undefined);
-  assert.equal(
-    find(chat.render(), (node) => node.type === "SubagentChip"),
-    undefined,
-  );
+  assert.deepEqual(find(chat.render(), (node) => node.type === "AgentsPill")?.props.agents ?? [], []);
 });
 
 test("/btw with an unsent quote never adds a message to the main Chat", async () => {
@@ -4801,7 +4897,7 @@ test("cancelling a computer switch preserves the active Chat selection", async (
   let delay = false;
   const render = sessionHost({
     url: "mac",
-    call: async (method, args) => (method === "daemon:status" && delay ? status.promise : method === "project:recent" ? [] : { path: args?.[0] }),
+    call: async (method, args) => (method === "project:recent" ? (delay ? status.promise : []) : { path: args?.[0] }),
     snapshot: async (path) => snapshot(path),
   });
   await render().connect({ address: "mac", token: "token" });
@@ -4810,9 +4906,103 @@ test("cancelling a computer switch preserves the active Chat selection", async (
   delay = true;
   const connecting = before.connect({ address: "studio", token: "token" });
   render().cancelNavigation();
-  status.resolve({});
+  status.resolve([]);
   assert.equal(await connecting, false);
   assert.equal(before.isSelected(), true);
+});
+
+test("the phone's Chat list survives a restart, scoped to the saved pairing", async () => {
+  const files = new Map();
+  class Directory {
+    exists = true;
+  }
+  class File {
+    constructor(_directory, name) {
+      this.name = name;
+    }
+    get exists() {
+      return files.has(this.name);
+    }
+    create() {}
+    async write(text) {
+      await Promise.resolve();
+      files.set(this.name, text);
+    }
+    async text() {
+      return files.get(this.name);
+    }
+    async move(file) {
+      files.set(file.name, files.get(this.name));
+      files.delete(this.name);
+    }
+  }
+  const loadDisk = () =>
+    load("computer-chat-disk.ts", {
+      "expo-file-system": { Directory, File, Paths: { document: "/document" } },
+      "expo-crypto": {
+        CryptoDigestAlgorithm: { SHA256: "sha256" },
+        digestStringAsync: async (algorithm, value) => require("node:crypto").createHash(algorithm).update(value).digest("hex"),
+      },
+      "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
+      "./chat-pages": require("../apps/mobile/src/chat-pages.ts"),
+      "react-native": { AppState: {} },
+      react: {},
+    }).computerChatDisk;
+  const host = { id: "mac", token: "a".repeat(64) };
+  const project = snapshot("/p");
+  project.project.state.messages = [{ id: 1, body: "transcript" }];
+  loadDisk().writeList(host, { projects: [{ path: "/p" }], copies: [["/p", project]] });
+  await settle();
+  const restarted = loadDisk();
+  const kept = await restarted.readList(host);
+  assert.equal(kept.projects[0].path, "/p");
+  assert.equal(kept.copies[0][1].previewOnly, true);
+  assert.equal(kept.copies[0][1].project.state.messages.length, 0);
+  assert.equal(await restarted.readList({ ...host, id: "studio" }), null);
+  assert.equal(await restarted.readList({ ...host, token: "b".repeat(64) }), null);
+});
+
+test("a cold launch adopts its cached Chat while reopening the Project and listing scopes in parallel", async () => {
+  const opening = deferred();
+  const listing = deferred();
+  const requests = [];
+  const saved = snapshot("/p");
+  saved.project.state.sessions[1] = { id: 1, name: "cached" };
+  const client = {
+    url: "a",
+    call: async (method) => {
+      requests.push(method);
+    },
+    open: () => {
+      requests.push("open");
+      return opening.promise;
+    },
+    recentScopes: () => {
+      requests.push("recent");
+      return listing.promise;
+    },
+  };
+  const render = sessionHost(client, {
+    computerChatDisk: {
+      readList: async () => null,
+      readProject: async (host) => (host.id === "a" ? saved : null),
+      writeProject() {},
+    },
+  });
+  const routed = [];
+  const target = { hostId: "a", projectPath: "/p", chatId: 1 };
+  await render().restoreHost({ id: "a", address: "a", name: "Mac", token: "token" }, target, (chat) => routed.push(chat));
+  assert.deepEqual(routed, [target]);
+  assert.equal(render().snapshot.project.state.sessions[1].name, "cached");
+  assert.ok(render().error);
+  assert.deepEqual(requests, ["open", "recent"]);
+  const fresh = snapshot("/p");
+  fresh.project.state.sessions[1] = { id: 1, name: "fresh" };
+  opening.resolve(fresh);
+  listing.resolve([{ path: "/p" }]);
+  await settle();
+  assert.equal(render().snapshot.project.state.sessions[1].name, "fresh");
+  assert.equal(render().error, "");
 });
 
 test("a draft's computer switch keeps its old client and Project until the destination is ready", async () => {
@@ -4872,58 +5062,18 @@ test("failed or cancelled draft computer switches never commit a destination", a
     });
 });
 
-function resumeHost({ target = { hostId: "mac", projectPath: "/last", chatId: 3 }, state = snapshot("/last"), failure } = {}) {
-  const react = hookHost();
-  react.useEffect = react.effect;
-  const routes = [],
-    opened = [];
-  const session = {
-    client: { url: "mac" },
-    lastLocation: target,
-    open: async (path) => {
-      opened.push(path);
-      if (failure) throw new Error(failure);
-      return state;
-    },
-  };
+test("the Projects screen shows the Chat list while its computer reconnects", () => {
   const { default: Screen } = load("app/projects.tsx", {
-    react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Text: "Text", View: "View" },
-    "expo-router": {
-      Redirect: "Redirect",
-      Stack: { Screen: "Screen" },
-      router: { replace: (route) => routes.push(route) },
-      useLocalSearchParams: () => ({ resume: "1" }),
-    },
-    "../session": { useSession: () => session },
+    "react-native": { View: "View" },
+    "expo-router": { Stack: { Screen: "Screen" }, router: {} },
+    "../session": { useSession: () => ({ client: { url: "mac" } }) },
     "../project-navigation": { ProjectNavigation: "ProjectNavigation" },
-    "../ui": { ErrorNotice: "ErrorNotice", styles: {} },
-    "../icons": { SpinnerRing: "SpinnerRing" },
-    "../loading-logo": { LoadingLogo: "LoadingLogo" },
+    "../split-context": { useSplit: () => ({ pinned: false }) },
+    "../navigation-commands": { requestNavigation() {} },
+    "../ui": { styles: {} },
   });
-  return {
-    routes,
-    opened,
-    render() {
-      react.begin();
-      const tree = Screen();
-      react.flush();
-      return tree;
-    },
-    unmount: react.cleanup,
-  };
-}
-
-test("launch restoration shows the splash animation while the saved Chat opens", () => {
-  const app = resumeHost();
-  const tree = app.render();
-  assert.ok(find(tree, (node) => node.type === "LoadingLogo"));
-  assert.equal(
-    find(tree, (node) => node.type === "SpinnerRing"),
-    undefined,
-  );
-  assert.ok(find(tree, (node) => node.props.accessibilityRole === "progressbar" && node.props.accessibilityLabel === "Reopening your Chat…"));
+  assert.ok(find(Screen(), (node) => node.type === "ProjectNavigation"));
 });
 
 // The computer's Links as useLinks hands them out; none (an older Mac) unless a test gives some.
@@ -5498,13 +5648,17 @@ test("One list shows Chats from every computer in one list, each row naming its 
   });
   const nav = navigationHost(Promise.resolve(), {
     chatList: "list",
+    session: { snapshot: null },
     computers: [
       {
         hostId: "mac",
         name: "MacBook",
         state: "online",
-        projects: [{ path: "/web" }],
-        copies: { "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }) },
+        projects: [{ path: "/web" }, { path: "/hidden", hidden: true }],
+        copies: {
+          "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }),
+          "/hidden": copy("/hidden", { 1: chat(1, "Hidden Chat") }),
+        },
       },
       {
         hostId: "studio",
@@ -5516,6 +5670,7 @@ test("One list shows Chats from every computer in one list, each row naming its 
       },
     ],
   });
+  assert.ok(!nav.rows().props.data.some((item) => item.kind === "project"), "One list also applies before any Project opens");
   const data = nav.rows().props.data.filter((item) => item.kind === "chat");
   same(
     data.map((item) => [item.hostId, item.path, item.chat.id, item.title]),
@@ -6419,9 +6574,11 @@ test("a drawer search asks each computer once for every Project on it, archived 
   assert.match(nav.row("message").props.accessibilityLabel, /^Pages deploy with wrangler, in Pages deploy, Archived, elsewhere$/);
 });
 
-test("the chooser keeps empty Projects available with the flat Chat list preference", () => {
+test("One list can find an empty Project on launch without switching to Project groups", () => {
   const nav = navigationHost(deferred().promise, { chatList: "list", session: { snapshot: null } });
-  assert.ok(nav.row("project"));
+  assert.ok(!nav.rows().props.data.some((row) => row.kind === "project"));
+  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("last");
+  assert.ok(nav.rows().props.data.some((row) => row.kind === "projectHit" && row.path === "/last"));
 });
 
 test("a sidebar Project can be removed from the list after confirming", async () => {
@@ -6732,32 +6889,6 @@ test("a Chat beside of another Project waits for it in its own pane, and never o
   assert.match(find(failed, (node) => node.type === "ErrorNotice").props.message, /Connection lost/);
   find(failed, (node) => node.type === "GlassIconButton" && node.props.label === "Close Chat").props.onPress();
   assert.equal(host.router.closed, 1, "Close ends the pair while it waits");
-});
-
-test("launch restoration opens the saved computer/Project/Chat target directly", async () => {
-  const state = snapshot("/last");
-  state.project.state.sessions[3] = { id: 3 };
-  const app = resumeHost({ state });
-  app.render();
-  await settle();
-  assert.deepEqual(app.opened, ["/last"]);
-  assert.equal(app.routes.length, 1);
-  assert.equal(app.routes[0].pathname, "/chat");
-  assert.equal(app.routes[0].params.id, "3");
-  assert.equal(app.routes[0].params.hostId, "mac");
-  assert.equal(app.routes[0].params.projectPath, "/last");
-});
-
-test("missing, archived and unreachable last Chats leave the project list usable", async () => {
-  const archived = snapshot("/last");
-  archived.project.state.sessions[3] = { id: 3, archived: true };
-  for (const input of [{}, { state: archived }, { failure: "offline" }, { target: { hostId: "other", projectPath: "/last", chatId: 3 } }]) {
-    const app = resumeHost(input);
-    app.render();
-    await settle();
-    assert.equal(app.routes.length, 0);
-    assert.ok(find(app.render(), (node) => node.type === "ProjectNavigation"));
-  }
 });
 
 function pullDownHost(react = { forwardRef: (fn) => fn }) {
@@ -7883,7 +8014,7 @@ test("a failed first send restores the sent text alongside the next draft and re
   assert.equal(find(screen.render(), (node) => node.type === "ErrorNotice").props.message, "Connection lost");
 });
 
-test("quoted passages ride over the phone composer, go out as blockquotes before the text, and come back as quotes when the send fails", async () => {
+test("quoted passages go in the phone draft as numbered tokens, go out as blockquotes where their tokens sit, and come back when the send fails", async () => {
   const screen = chatHost({ effects: true });
   const quote = (passage, from) => find(screen.render(), (node) => node.type === "ChatLinkProvider").props.ask(passage, from);
   const chips = () => find(screen.render(), (node) => node.type === "QuoteChips").props;
@@ -7900,11 +8031,13 @@ test("quoted passages ride over the phone composer, go out as blockquotes before
     ],
     "an empty selection adds nothing; the rest stack in order",
   );
-  chips().onRemove(chips().quotes[2].id);
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n[Quote #3] ");
+  chips().onRemove(3);
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n", "removing a quote takes its token too");
   screen.send();
   await settle();
   const sent = screen.calls.find((call) => call.method === "chat:send").args[0];
-  assert.equal(sent.body, "> first passage\n\n> my own\n> words\n\nfirst message");
+  assert.equal(sent.body, "first message\n\n> first passage\n\n> my own\n> words");
   assert.equal(transcriptMessages(screen)[0]?.body, sent.body, "the pending bubble shows what went");
   assert.equal(chips().quotes.length, 0, "the quotes leave with the message");
   assert.equal(screen.field().value, "");
@@ -7914,7 +8047,7 @@ test("quoted passages ride over the phone composer, go out as blockquotes before
     Array.from(chips().quotes, ({ text }) => text),
     ["first passage", "my own\nwords"],
   );
-  assert.equal(screen.field().value, "first message");
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n");
 });
 
 test("the phone sends a quote alone, with nothing typed", async () => {
@@ -8701,48 +8834,6 @@ test("switching the requested diff hides old content and ignores its late respon
   cleanup?.();
 });
 
-test("late Chat rename cannot pop another screen after its form loses focus", async () => {
-  const saving = deferred(),
-    react = hookHost();
-  let cleanup,
-    backs = 0;
-  const session = {
-    client: { call: () => saving.promise },
-    snapshot: { project: { path: "/A", state: { sessions: { 1: { id: 1, title: "Chat" } } } }, runs: { runs: {} } },
-    isSelected: () => true,
-    refresh: async () => {},
-  };
-  const { default: Form } = load("app/chat-details.tsx", {
-    "../archive-progress": archiveProgress,
-    "../chat-actions": { runChatAction: async () => {} },
-    react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Text: "Text" },
-    "expo-router": {
-      Redirect: "Redirect",
-      router: { back: () => backs++ },
-      useLocalSearchParams: () => ({ id: "1" }),
-      useFocusEffect: (fn) => {
-        cleanup = fn();
-      },
-    },
-    "../session": { useSession: () => session, useComposer: () => session, usePendingChats: () => session },
-    "../use-links": { useLinks: () => linksState() },
-    "../chat-links": chatLinks(),
-    "../attachment-picker": { pickAttachments: async () => [] },
-    "../attachments": require("../apps/mobile/src/attachments.ts"),
-    "../status-indicators": { ChatStatus: "ChatStatus", AgentStatus: "AgentStatus", WorktreeStatus: "WorktreeStatus" },
-    "../ui": { ...Object.fromEntries(["PillButton", "ErrorNotice", "Field", "PageScroll"].map((name) => [name, name])), styles: {} },
-  });
-  react.begin();
-  const tree = Form();
-  find(tree, (n) => n.type === "PillButton" && n.props.title === "Save name").props.onPress();
-  cleanup?.();
-  saving.resolve({});
-  await settle();
-  assert.equal(backs, 0);
-});
-
 test("selection guards expire when Project or connection changes", async () => {
   const render = sessionHost({ call: async (method, args) => (method === "project:recent" ? [] : { path: args?.[0] }), snapshot: async (p) => snapshot(p) });
   await render().connect({ address: "address", token: "token" });
@@ -8986,16 +9077,20 @@ test("cached Chat revalidation drops a Chat removed on its computer", async () =
   assert.equal(render().openCachedChat("/a", 7), null);
 });
 
-test("summary-only, missing and other-computer Chats do not qualify for cached navigation", async () => {
-  const client = { url: "one", call: async () => [], snapshot: async (path) => snapshot(path) };
+test("a Chat list preview qualifies for cached navigation only on its own computer and for an existing Chat", async () => {
+  const updating = deferred();
+  const client = { url: "one", call: async () => [], snapshot: async (path) => (path === "/summary" ? updating.promise : snapshot(path)) };
   const render = sessionHost(client, { clientFactory: (host) => (host.address === "one" ? client : { ...client, url: "two" }) });
   await render().connect({ address: "one", token: "token" });
   await render().open("/a");
   render().seedPreview(client, "/summary", { project: { path: "/summary", state: { sessions: { 7: { id: 7 } } } }, previewOnly: true });
-  assert.equal(render().openCachedChat("/summary", 7), null);
   assert.equal(render().openCachedChat("/a", 7), null);
-  assert.equal(render().openCachedChat("/a", 7, { address: "two", token: "token", name: "Two" }), null);
-  assert.equal(render().snapshot.project.path, "/a");
+  assert.equal(render().openCachedChat("/summary", 7, { address: "two", token: "token", name: "Two" }), null);
+  assert.equal(render().openCachedChat("/summary", 7), client);
+  assert.equal(render().snapshot.project.path, "/summary");
+  updating.resolve(snapshot("/summary"));
+  await settle();
+  assert.match(render().error, /no longer available/);
 });
 
 test("notification navigation reconnects and opens the target Chat only after loading current state", async () => {
@@ -9336,6 +9431,7 @@ function activityItemHost({ expandReasoning = false, effects = false, active = t
     "./activity-item": shared,
     "./chat-display-setting": { useExpandReasoning: () => [expandReasoning, () => {}] },
     "./markdown": { Markdown: ({ text }) => jsx("Text", { children: text }) },
+    "./subagent-step-row": { useStepSubagent: () => undefined, SubagentStepRow: "SubagentStepRow" },
   }).ToolRow;
   function visit(node, key) {
     if (Array.isArray(node)) return node.map((child, index) => visit(child, `${key}.${child?.props?.id || index}`));
@@ -9519,7 +9615,7 @@ test("tool disclosure reveals late output, while its chat action opens Activity 
   );
 });
 
-function updatesHost() {
+function updatesHost(storage = new Map()) {
   const react = hookHost();
   const listeners = new Set();
   const state = { status: "idle", error: "" };
@@ -9537,9 +9633,12 @@ function updatesHost() {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { View: "View", Text: "Text", Image: "Image", useColorScheme: () => "dark", AppState: appState },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
-    "expo-router": {},
+    "expo-secure-store": {
+      getItem: (key) => storage.get(key) ?? null,
+      setItemAsync: async (key, value) => storage.set(key, value),
+    },
     "expo-updates": {},
-    "./update-controller": {},
+    "./update-controller": load("update-controller.ts", {}),
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
     "./ui": { PillButton: "PillButton", CircleButton: "CircleButton" },
   });
@@ -9623,6 +9722,34 @@ test("closing the update keeps a Settings dot and only a newer update prompts ag
   host.cleanup();
 });
 
+test("a check started from Settings finds and downloads an update without opening the sheet over the row", async () => {
+  const host = updatesHost();
+  let next = "found";
+  const { createUpdateController } = load("update-controller.ts", {});
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    reload: async () => {},
+  });
+  const seen = [];
+  controller.subscribe(() => {
+    const { status, error, updateId } = controller.get();
+    seen.push(status);
+    host.set(status, error, updateId);
+    assert.equal(host.render().presented, false, `${status} stays in the Settings row`);
+  });
+  host.render().hold();
+  await controller.check(true);
+  assert.deepEqual(seen, ["checking", "downloading", "ready"]);
+  assert.ok(host.render().badge, "the gear still says an update waits");
+  // The hold covers that one check: an update found later by the app's own checks prompts as before.
+  next = "later";
+  await controller.check(true);
+  assert.equal(host.render().presented, true);
+  host.cleanup();
+});
+
 test("an update downloaded in the background waits until foreground entry to present", () => {
   const host = updatesHost();
   host.render();
@@ -9674,10 +9801,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   assert.equal(host.reloads(), 1);
   host.set("restarting");
   assert.ok(find(host.render().content, (node) => node.type === "SpinnerRing"));
-  assert.equal(
-    find(host.render().content, (node) => node.type === "PillButton"),
-    undefined,
-  );
+  assert.ok(find(host.render().content, (node) => node.type === "PillButton" && node.props.title === "Restarting…" && node.props.disabled));
   host.set("ready", "Could not apply the update. Try again.");
   const failed = host.render();
   assert.ok(find(failed.content, (node) => node.props?.accessibilityRole === "alert"));
@@ -9687,45 +9811,39 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   host.cleanup();
 });
 
-test("the global shell waits for navigation, pushes once, and preserves each current page", () => {
+test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
+  const disk = new Map();
+  const { undatedRollbackId } = load("update-controller.ts", {});
+  const first = updatesHost(disk);
+  first.set("ready", "", undatedRollbackId);
+  assert.equal(first.render().presented, false);
+  assert.ok(first.render().badge);
+  first.set("ready", "", "v1");
+  first.render().dismiss();
+  first.cleanup();
+  const reopened = updatesHost(disk);
+  reopened.set("ready", "", "v1");
+  assert.equal(reopened.render().presented, false);
+  assert.ok(reopened.render().badge);
+  reopened.foreground();
+  assert.equal(reopened.render().presented, false);
+  reopened.set("ready", "", "v2");
+  assert.equal(reopened.render().presented, true);
+  reopened.cleanup();
+});
+
+test("the global update modal survives navigation and dismisses to the current page", () => {
   const react = hookHost();
-  let created = 0,
-    navigation;
-  const routes = [],
-    resets = [];
-  let latestTree;
-  let navigationListener;
-  const navigationRef = {
-    getRootState: () => ({ key: "generated-root", routes: [{ name: "__root", state: navigation }] }),
-    addListener: (_, listener) => {
-      navigationListener = listener;
-      return () => {
-        navigationListener = undefined;
-      };
-    },
-    dispatch: (action) => {
-      assert.equal(action.target, "root");
-      const result = stack.getStateForAction(navigation, action, { routeNames: navigation.routeNames, routeParamList: {}, routeGetIdList: {} });
-      assert.equal(typeof result, "object", "Router accepts the reset as a complete navigation state");
-      resets.push(action.payload);
-      navigation = result.state;
-    },
-  };
-  const stack = expoRouters().StackRouter({ initialRouteName: "index" });
-  const state = { status: "ready", error: "" };
+  const state = { status: "ready", error: "", updateId: "v1" };
+  let created = 0;
   const shell = load(
     "update-sheet.tsx",
     {
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
-      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-      "react-native": { AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-router": {
-        router: { push: (route) => routes.push(route) },
-        useRootNavigationState: () => navigation,
-        useNavigationContainerRef: () => navigationRef,
-      },
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
-      "@hugeicons/core-free-icons": { Cancel01Icon: "close" },
+      "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
@@ -9738,105 +9856,22 @@ test("the global shell waits for navigation, pushes once, and preserves each cur
     },
     "\nconst __DEV__ = false;",
   ).UpdateShell;
-  for (const page of ["Computers", "Chat", "Settings"]) {
+  const render = (page) => {
     react.begin();
-    const navigator = jsx("Stack", { page });
-    const tree = (latestTree = shell({ children: navigator }));
-    assert.equal(tree.props.children, navigator);
-    assert.equal(tree.props.value.state, state);
+    const child = jsx("Stack", { page });
+    const tree = shell({ children: child });
     react.flush();
-    if (!navigation) {
-      assert.deepEqual(routes, []);
-      navigation = stackState(["index", "update-sheet", "projects"], [{ key: "computers", name: "index" }]);
-      navigationListener();
-    }
-  }
-  assert.equal(created, 1, "navigation keeps one update controller");
-  assert.deepEqual(routes, ["/update-sheet"], "pending updates push one sheet above the current route");
-  const updateRoute = { key: "pending-update", name: "update-sheet" };
-  const destination = { key: "connected-projects", name: "projects", params: { host: "saved" } };
-  navigation = { ...navigation, index: 2, routes: [...navigation.routes, updateRoute, destination] };
-  navigationListener();
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  assert.equal(resets.length, 1);
-  assert.equal(navigation.index, 2);
-  assert.equal(navigation.routes[1].key, destination.key, "late navigation retains the destination");
-  assert.deepEqual(navigation.routes[1].params, destination.params, "and its params");
-  assert.equal(navigation.routes[2].name, "update-sheet");
-  assert.ok(navigation.routes[2].key, "Router keys the moved prompt");
-  assert.equal(navigation.routes.filter((route) => route.name === "update-sheet").length, 1, "late navigation retains one prompt");
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  navigationListener();
-  assert.equal(resets.length, 1, "the focused sheet does not reset navigation again");
-  navigation = { ...navigation, index: 0, routes: [navigation.routes[0]] };
-  navigationListener();
-  assert.equal(routes.length, 2, "a notification reset restores the pending prompt");
-  latestTree.props.value.dismiss();
-  navigationListener();
-  assert.equal(routes.length, 2, "explicit dismissal stops navigation from reopening the prompt");
-  react.cleanup();
-  assert.equal(navigationListener, undefined);
-});
-
-test("Close, swipe and Android back defer; notification reset and route replacement do not", async () => {
-  const react = hookHost();
-  let dismissals = 0,
-    backs = 0,
-    event,
-    removed;
-  const dismiss = () => {
-    dismissals++;
+    assert.equal(tree.props.children[0], child);
+    return find(tree, (node) => node.type === "Modal");
   };
-  const navigation = {
-    addListener: (name, listener) => {
-      event = name;
-      removed = listener;
-      return () => {
-        removed = undefined;
-      };
-    },
-  };
-  const state = { status: "ready", error: "" };
-  const route = load("app/update-sheet.tsx", {
-    react: { ...react, useEffect: react.effect },
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "expo-router": {
-      router: {
-        back: () => {
-          backs++;
-        },
-      },
-      useNavigation: () => navigation,
-    },
-    "../update-sheet": { UpdateSheet: "UpdateSheet", useAppUpdates: () => ({ state, check() {}, install() {}, dismiss }) },
-  }).default;
-  react.begin();
-  const tree = route();
-  react.flush();
-  assert.equal(event, "removed");
-  for (const type of ["RESET", "POP_TO"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 0, "programmatic navigation keeps the prompt pending");
-  for (const type of ["GO_BACK", "POP"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 2);
-  tree.props.onDismiss();
-  assert.equal(backs, 1);
-  assert.equal(dismissals, 3, "Close defers before removing its route");
-  state.status = "restarting";
-  react.begin();
-  route();
-  react.flush();
-  assert.equal(dismissals, 3);
+  assert.ok(render("Computers"));
+  const modal = render("Projects");
+  assert.ok(modal);
+  modal.props.onRequestClose();
+  assert.equal(render("Projects"), undefined);
+  assert.equal(render("Chat"), undefined);
+  assert.equal(created, 1);
   react.cleanup();
-  assert.equal(dismissals, 3, "replacing a native sheet route does not defer the prompt");
-  // Router 58 reports the removal after the screen's effect cleanup, so the listener outlives it by a microtask.
-  removed({ data: { action: { type: "POP" } } });
-  assert.equal(dismissals, 4, "a swipe reported after unmount still defers");
-  await Promise.resolve();
-  assert.equal(removed, undefined);
 });
 
 test("a live turn's step whose output the phone left out does not expand, while saved and clipped steps do", () => {
@@ -9875,7 +9910,7 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, closed in the background and on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
   const listeners = [],
     made = [];
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
@@ -9897,8 +9932,12 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
         const transport = {
           options,
           closed: 0,
+          resumed: 0,
           close() {
             transport.closed++;
+          },
+          async resume() {
+            transport.resumed++;
           },
         };
         made.push(transport);
@@ -9922,20 +9961,23 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
   const a2 = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "c".repeat(64) });
   assert.notEqual(a2, a);
   assert.equal(a.closed, 1);
-  // The background closes every open transport; they stay in place to reopen on the next request.
+  // The background keeps every transport open; coming back checks each one.
   for (const listener of listeners) listener("inactive");
-  assert.deepEqual([a2.closed, b.closed], [0, 0]);
   for (const listener of listeners) listener("background");
-  assert.deepEqual([a2.closed, b.closed], [1, 1]);
+  assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of listeners) listener("active");
+  assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
-  assert.equal(b.closed, 2);
+  assert.equal(b.closed, 1);
   const b2 = await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) });
   assert.notEqual(b2, b);
   relayRuntime.forget("nobody");
   for (const listener of listeners) listener("background");
-  assert.equal(b.closed, 2, "a forgotten transport is not closed again");
+  for (const listener of listeners) listener("active");
+  assert.equal(b.closed, 1, "a forgotten transport is not closed again");
+  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
@@ -9951,9 +9993,9 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     lastLocation: { hostId: "mac", projectPath: "/p", chatId: 1 },
     client: null,
     loadHosts: async () => [host],
-    connect: async (value) => {
+    restoreHost: async (value, location, ready) => {
       opened.push(value.id);
-      return true;
+      ready(location);
     },
     claimAutoOpen: () => {
       if (claimed) return false;
@@ -9963,7 +10005,7 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     navigationVersion: () => 0,
   };
   const { default: Screen } = load("app/index.tsx", {
-    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }) },
+    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }), updatePending: () => false },
     "../onboarding-intro": { OnboardingIntro: "OnboardingIntro" },
     "../onboarding-intro-seen": { useFirstLaunchIntro: () => ({ show: false, done() {} }) },
     "../pair-walkthrough": { PairWalkthrough: "PairWalkthrough" },
@@ -10014,8 +10056,10 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
   react.flush();
   await settle();
   assert.deepEqual(opened, ["mac"]);
-  assert.equal(routes[0].pathname, "/projects");
-  assert.equal(routes[0].params.resume, "1");
+  assert.equal(routes[0].pathname, "/chat");
+  assert.equal(routes[0].params.hostId, "mac");
+  assert.equal(routes[0].params.projectPath, "/p");
+  assert.equal(routes[0].params.id, "1");
   react.cleanup();
 });
 
@@ -12992,7 +13036,7 @@ function viewerChrome(react, keyboard = { isVisible: false, height: 0 }) {
   });
 }
 
-function artifactHost(client, pushes = [], router = { back() {} }, feature = designsOn, openTab = null) {
+function artifactHost(client, pushes = [], router = { back() {} }, openTab = null) {
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
     files = new Map(),
@@ -13075,7 +13119,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
         "@milagre/shared/attachment-download": require("../packages/shared/src/attachment-download.mjs"),
         "@milagre/shared/artifact-assets": require("../packages/shared/src/artifact-assets.mjs"),
       }),
-      "./session": { useSession: () => ({ client, snapshot, designs: feature }) },
+      "./session": { useSession: () => ({ client, snapshot }) },
       "./use-design-catalog": load("use-design-catalog.ts", {
         react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
         "./design-catalog": require("../apps/mobile/src/design-catalog.ts"),
@@ -13089,6 +13133,13 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     "\nexports.TestArtifactWebView = ArtifactWebView;\nexports.ArtifactCard = ArtifactCard;",
   );
   const injected = [];
+  // The comment overlay (page-comment-overlay.tsx) holds no state, so it renders in place to show the sheet or hint it opens.
+  const withOverlay = (node) => {
+    if (Array.isArray(node)) return node.map(withOverlay);
+    if (!node || typeof node !== "object") return node;
+    if (node.type?.name === "PageCommentOverlay") return withOverlay(node.type(node.props));
+    return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withOverlay(node.props.children) } };
+  };
   const host = {
     snapshot,
     files,
@@ -13101,7 +13152,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withOverlay(source[name](props));
       react.flush();
       return tree;
     },
@@ -13135,7 +13186,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
 }
 
 /** DesignsSheet with its native pieces faked; `open` walks it to a loaded design on a canvas page that said ready. */
-function designsHost(client, router = { back() {} }, feature = designsOn, pushes = []) {
+function designsHost(client, router = { back() {} }, pushes = []) {
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   let reconnects = 0;
   const react = hookHost({ effects: true }),
@@ -13198,7 +13249,7 @@ function designsHost(client, router = { back() {} }, feature = designsOn, pushes
       "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
       "./html-reply": { HtmlReply: "HtmlReply" },
       "./design-outbox": require("../apps/mobile/src/design-outbox.ts"),
-      "./session": { useSession: () => ({ client, snapshot, designs: feature, reconnects }) },
+      "./session": { useSession: () => ({ client, snapshot, reconnects }) },
       "./use-design-catalog": { markDesignDeleted() {} },
       "./icons": { Icon: "Icon", SpinnerRing: "SpinnerRing" },
       "./ui": { PillButton: "PillButton", PullDown: "PullDown", CircleButton: "CircleButton", tap() {} },
@@ -13670,7 +13721,6 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
-    "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
     "./issue-card": { IssueCard: "IssueCard" },
@@ -13681,20 +13731,24 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "@milagre/shared/pr-action": require("@milagre/shared/pr-action"),
     "@milagre/shared/linear-issue": require("@milagre/shared/linear-issue"),
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
-    "./theme": { hex: () => "#000" },
+    "./theme": { hex: () => "#000", useTheme: () => ({ colors: fakePalette, textPx: 15 }) },
     "./viewer-store": { showImages() {} },
     "./ui": { colors: {}, styles: { card: {}, row: {}, muted: {} } },
   });
-  // Answers to the agent's questions show as a card, not as the summary text.
-  const answered = [{ header: "Color", question: "Which color?", answers: ["Red"] }];
+  const answered = [{ header: "Computer", question: "Which computer?", answers: ['Use @computer:"Build Mac".'] }];
   const answerTree = ChatReply({
-    message: { id: 1, session_id: 1, body: "Red", context: null, role: "user", answered },
+    message: { id: 1, session_id: 1, body: 'Computer: Use @computer:"Build Mac".', context: null, role: "user", answered },
     onActivity() {},
     media: (path) => path,
   });
   const findType = (node, type) =>
     Array.isArray(node) ? node.some((child) => findType(child, type)) : !!node?.props && (node.type === type || findType(node.props.children, type));
-  assert.ok(findType(answerTree, "AnswerCard"));
+  const answerCard = find(answerTree, (node) => node.type?.name === "AnswerCard");
+  assert.ok(answerCard);
+  const answer = answerCard.type(answerCard.props);
+  const computerChip = find(answer, (node) => node.type?.name === "ComputerMentionChip");
+  assert.equal(computerChip?.props.name, "Build Mac");
+  assert.ok(find(answer, (node) => node.type === "Text" && node.props.accessibilityLabel === "Use computer Build Mac."));
   // So does a PR-blocker pill's action, instead of its body text.
   const prTree = ChatReply({
     message: {
@@ -13931,6 +13985,7 @@ test("mobile activity sheet opens the selected call without paging and keeps app
   const steps = ["a", "b", "c"].map((id) => ({ id, kind: "shell", title: `Ran ${id}`, status: "running" }));
   const run = { text: "", steps, approvals: [{ requestId: "approval-b", stepId: "b" }], questions: [] };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14037,6 +14092,7 @@ test("mobile tool output retries after reconnect and clears the failed-read cont
     },
   };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14603,6 +14659,10 @@ function subagentGlance() {
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14755,6 +14815,10 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14775,6 +14839,38 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
   const short = { ...glanceAgent, transcriptLength: undefined };
   react.begin();
   assert.equal(WholeSubagentDetail({ agent: short, read }).props.agent, short, "a whole transcript isn't read again");
+});
+
+test("mobile subagent detail reads an archived subagent's transcript on demand", async () => {
+  const react = hookHost({ effects: true });
+  const { WholeSubagentDetail } = load("subagent-glance.tsx", {
+    "./display-clock": { useDisplayNow: () => 0 },
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
+    "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
+    "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
+    "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
+    "./theme": { fonts: { mono: "mono" } },
+    "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
+  });
+  const archived = { ...glanceAgent, id: "archived", archived: true, detailsOnDemand: true, transcript: [] };
+  const readArchived = async () => ({ ...glanceAgent, id: "archived" });
+  const open = () => {
+    react.begin();
+    const agent = WholeSubagentDetail({ agent: archived, read: readArchived }).props.agent;
+    react.flush();
+    return agent;
+  };
+  assert.equal(open().transcript.length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(open().transcript.length, 4, "an archived subagent opened from its tool call reads its transcript");
+  assert.equal(open().archived, true);
 });
 
 test("mobile main sync switch re-reads the Mac's default on focus and shows a refused save", async () => {
@@ -14953,8 +15049,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   const react = hookHost();
   const focused = [];
   const calls = [];
-  const asked = [];
-  let answer = true;
   // What the Mac answers: its desktop app's update (app-update:state), null with no desktop app open, or an older Mac's 403.
   let state = { status: "downloaded", version: "0.233.0", progress: 100, current: "0.232.0" };
   let older = false;
@@ -14978,7 +15072,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { router: { push() {} }, useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": require("@milagre/shared/app-update"),
-    "./confirm-store": { confirm: async (...question) => (asked.push(question), answer) },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": ui,
     "./theme": themeHooks,
@@ -15016,17 +15109,13 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   };
   assert.equal(rows(), null, "nothing shows before the Mac answers");
   await focus();
-  assert.deepEqual(texts(), ["Milagre on Santo", "0.232.0", "Update available: v0.233.0", "Milagre 0.233.0 is ready to install."]);
-  // Installing asks first: it restarts Milagre on the Mac. Cancel starts nothing.
-  answer = false;
-  await button("Install & restart").props.onPress();
-  await settle();
-  assert.deepEqual(asked, [["Restart Milagre on Santo to install v0.233.0?", "Running Chats are saved and resume after the restart.", "Install & restart"]]);
-  assert.equal(
-    calls.some(([method]) => method === "app-update:install"),
-    false,
-  );
-  answer = true;
+  assert.deepEqual(texts(), [
+    "Milagre on Santo",
+    "0.232.0",
+    "Update available: v0.233.0",
+    "Milagre 0.233.0 is ready to install. Running Chats are saved and resume after the restart.",
+  ]);
+  // Install & restart restarts Milagre on the Mac on the first tap: the row already said what a restart does.
   button("Install & restart").props.onPress();
   await settle();
   assert.deepEqual(calls.at(-1), ["app-update:install"]);
@@ -15084,7 +15173,6 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": appUpdate,
-    "./confirm-store": { confirm: async () => true },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": { Button: "Button", ErrorNotice: "ErrorNotice", useStyles: () => fakeStyles },
     "./theme": themeHooks,
@@ -15277,7 +15365,14 @@ function loadSettings(state) {
     },
     "../project-icon": { ProjectIcon: "ProjectIcon" },
     "../push": { usePush: () => ({ state: { enabled: true } }) },
-    "../update-sheet": { useAppUpdates: () => ({ state: { status: "up-to-date" }, check: async () => {} }) },
+    "../update-sheet": {
+      useAppUpdates: () => ({
+        state: { status: state.updateStatus ?? "up-to-date", error: state.updateError ?? "" },
+        checkHere: async () => void (state.updateCalls ??= []).push("check"),
+        install: async () => void (state.updateCalls ??= []).push("install"),
+      }),
+      updatePending: (update) => ["ready", "downloading", "error"].includes(update.status),
+    },
     "../icons": { Icon: "Icon" },
     "../milagre-mark": { MilagreMark: "MilagreMark" },
     // Group and Row are drawn by settings-list; the test reads their props.
@@ -15300,7 +15395,11 @@ function settingsGroups(tree) {
   const visit = (node) => {
     if (!node || typeof node !== "object") return;
     if (typeof node.type === "function" && node.type.name === "Group") {
-      const rows = [node.props.children].flat(Infinity).filter((row) => row && typeof row === "object");
+      // A row drawn by its own component (App update) is rendered here, the way React would.
+      const rows = [node.props.children]
+        .flat(Infinity)
+        .filter((row) => row && typeof row === "object")
+        .map((row) => (typeof row.type === "function" && row.type.name.endsWith("Row") ? row.type(row.props) : row));
       groups.push({ title: node.props.title, rows: rows.map((row) => [row.props.title, row.props.value ?? ""]), elements: rows });
       return;
     }
@@ -15401,6 +15500,35 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
   groups[5].elements[3].props.onPress();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(state.urls, ["https://milagre.cloud/privacy", "https://milagre.cloud/support"]);
+  // App update checks in place, without a sheet; a waiting update moves to the top with a dot and installs on the tap.
+  groups[5].elements[4].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check"]);
+  state.updateStatus = "ready";
+  const waiting = settingsGroups(SettingsView({ onOpen() {} }));
+  assert.deepEqual(
+    waiting.map(({ title, rows }) => [title, rows.at(-1)]),
+    [
+      [undefined, ["App update", "Install & restart"]],
+      ["On this iPhone", ["Archived Chats", ""]],
+      ["Agents on Studio", ["Secrets", ""]],
+      ["Code on Studio", ["Worktrees", ""]],
+      ["Studio", ["This computer", ""]],
+      ["Projects", ["milagre", ""]],
+      [undefined, ["Support", ""]],
+    ],
+  );
+  assert.deepEqual({ ...waiting[0].elements[0].props.badge }, { label: "Update available", color: "green" });
+  waiting[0].elements[0].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install"]);
+  // A restart that failed stays ready: the row says why, and the next tap tries again.
+  state.updateError = "Could not apply the update. Try again.";
+  const failed = settingsGroups(SettingsView({ onOpen() {} }))[0].elements[0];
+  assert.equal(failed.props.subtitle, "Could not apply the update. Try again.");
+  assert.equal(failed.props.value, "Install & restart");
+  failed.props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install", "install"]);
+  state.updateStatus = undefined;
+  state.updateError = undefined;
   // The tiles: the green dot and counts follow the computers' answers; Routines counts what is on once the Mac has them.
   state.reachability = { a: "online", b: "online", c: "offline" };
   assert.equal(tile(SettingsView({ onOpen() {} }), "Computers").props.value, "2 online · 1 offline");
@@ -16012,6 +16140,7 @@ test("mobile Babysit PRs page shows the four groups and saves each change to the
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/babysit": babysit,
+    "@milagre/shared/babysit-autosave": load("../../../packages/shared/src/babysit-autosave.ts", { react, "./babysit.mjs": babysit }),
     "./babysit-settings": store,
     "./icons": { Icon: "Icon" },
     "./session": { useSession: () => ({ client }) },
@@ -17057,7 +17186,7 @@ test("mobile markdown routes mermaid fences to the diagram, with the code as its
 
 test("new Chat restores worktree choices on reopen, falls back from a removed branch and never starts a Linear issue", async () => {
   const data = new Map();
-  const storage = { getItem: (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
+  const storage = { getItemAsync: async (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
   const create = () => require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore(storage);
   const first = chatHost({ effects: true, chatDefaults: create(), call: async () => ["main", "release"] });
   const menu = (screen, label) => find(screen.render(), (node) => node.type === "PullDown" && node.props.label === label);
@@ -17084,7 +17213,7 @@ test("new Chat restores worktree choices on reopen, falls back from a removed br
 
 test("Composer restores model and permission defaults after relaunch without a provider switch", async () => {
   const data = new Map();
-  const storage = { getItem: (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
+  const storage = { getItemAsync: async (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
   const create = () => require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore(storage);
   const first = sessionHost({ call: async () => {} }, { chatDefaults: create() });
   first
@@ -17099,200 +17228,6 @@ test("Composer restores model and permission defaults after relaunch without a p
   assert.equal(defaults.model, "claude-opus-5-5");
   assert.equal(defaults.permissionMode, "full");
   assert.equal(defaults.pickedOn, undefined);
-});
-
-test("the phone Designs setting keeps the last confirmed value through refresh and reconnects", async () => {
-  const { createDesignsSetting } = require("../apps/mobile/src/designs-setting.ts");
-  let read = deferred();
-  const calls = [];
-  const setting = createDesignsSetting({
-    call(method, args) {
-      calls.push([method, args]);
-      return read.promise;
-    },
-  });
-  // An older Mac can still report Designs off.
-  const first = setting.refresh();
-  assert.equal(setting.getSnapshot().enabled, null);
-  read.resolve({ enabled: false });
-  await first;
-  assert.equal(setting.getSnapshot().stale, false);
-  assert.equal(setting.getSnapshot().enabled, false);
-  read = deferred();
-  const retry = setting.refresh();
-  read.resolve({ enabled: true });
-  await retry;
-  assert.equal(setting.getSnapshot().enabled, true);
-  read = deferred();
-  const checking = setting.refresh();
-  assert.equal(setting.getSnapshot().enabled, true, "refresh does not unmount an open design");
-  assert.equal(setting.getSnapshot().stale, true);
-  read.reject(new Error("Offline"));
-  await checking;
-  assert.equal(setting.getSnapshot().enabled, true);
-  assert.equal(setting.getSnapshot().error, "Offline");
-  read = deferred();
-  const stale = setting.refresh();
-  setting.unavailable("Reconnect");
-  read.resolve({ enabled: false });
-  await stale;
-  assert.equal(setting.getSnapshot().enabled, true, "a read from before disconnection cannot overwrite the last confirmation");
-  assert.equal(setting.getSnapshot().stale, true);
-  assert.equal(setting.getSnapshot().error, "Reconnect");
-  read = deferred();
-  const reconnected = setting.refresh();
-  read.resolve({ enabled: false });
-  await reconnected;
-  assert.equal(setting.getSnapshot().enabled, false, "confirmed remote OFF applies while the last value was ON");
-  assert.equal(setting.getSnapshot().stale, false);
-  assert.ok(
-    calls.every(([method]) => method === "designs:enabled:read"),
-    "the phone only reads the setting",
-  );
-  setting.dispose();
-  const unsupported = createDesignsSetting({ call: async () => null });
-  await unsupported.refresh();
-  assert.match(unsupported.getSnapshot().error, /Update Milagre/);
-  assert.equal(unsupported.getSnapshot().enabled, null, "a new or unsupported host has no previous confirmation");
-  unsupported.dispose();
-});
-
-test("the phone receives Designs changes without an open Project and clears only that host's pending feedback", async () => {
-  const react = hookHost({ effects: true });
-  const outbox = require("../apps/mobile/src/design-outbox.ts");
-  let enabled = true,
-    events,
-    closed = 0;
-  const client = {
-    url: "design-host",
-    call: async () => ({ enabled }),
-    live(projectPath, options) {
-      assert.equal(projectPath, "");
-      events = options;
-      return {
-        close() {
-          closed++;
-        },
-      };
-    },
-  };
-  const { useDesigns } = load("use-designs.ts", {
-    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
-    "react-native": {
-      AppState: {
-        currentState: "active",
-        addEventListener: () => ({ remove() {} }),
-      },
-    },
-    "./designs-setting": require("../apps/mobile/src/designs-setting.ts"),
-    "./design-outbox": outbox,
-  });
-  const render = () => {
-    react.begin();
-    return useDesigns(client);
-  };
-  render();
-  await settle();
-  assert.equal(render().enabled, true);
-  const pending = { text: "Request", onSent() {} };
-  outbox.postDesignMessage("design-host|/p#7", pending);
-  outbox.postDesignMessage("other-host|/p#7", pending);
-  const artifactPending = { ...pending, kind: "artifacts" };
-  outbox.postDesignMessage("design-host|/p#8", artifactPending);
-  enabled = false;
-  events.onSignal("designs");
-  assert.equal(render().enabled, true, "the current design stays mounted until the host confirms OFF");
-  assert.equal(render().stale, true);
-  await settle();
-  assert.equal(render().enabled, false);
-  assert.equal(outbox.peekDesignMessage("design-host|/p#7"), null);
-  assert.equal(outbox.peekDesignMessage("other-host|/p#7"), pending);
-  assert.equal(outbox.peekDesignMessage("design-host|/p#8"), artifactPending, "turning Designs off keeps Artifact feedback");
-  outbox.designMessageSent("design-host|/p#8", artifactPending);
-  events.onStatus(true);
-  await settle();
-  events.onStatus(false);
-  assert.equal(render().enabled, false);
-  assert.equal(render().stale, true);
-  assert.match(render().error, /Reconnect/);
-  react.cleanup();
-  outbox.clearDesignMessages("other-host");
-  assert.equal(closed, 1);
-});
-
-test("a confined phone uses its allowed scope, then reuses the Project socket without resetting its confirmed Designs value", async () => {
-  const react = hookHost({ effects: true });
-  let enabled = true,
-    events,
-    closed = 0,
-    reads = 0;
-  const scopes = [];
-  const client = {
-    url: "confined-design-host",
-    call: async () => {
-      reads++;
-      return { enabled };
-    },
-    live(scope, options) {
-      assert.equal(scope, "/allowed", "a confined phone must not try the rejected global scope");
-      scopes.push(scope);
-      events = options;
-      return { close: () => closed++ };
-    },
-  };
-  const { useDesigns } = load("use-designs.ts", {
-    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
-    "react-native": {
-      AppState: {
-        currentState: "active",
-        addEventListener: () => ({ remove() {} }),
-      },
-    },
-    "./designs-setting": require("../apps/mobile/src/designs-setting.ts"),
-    "./design-outbox": require("../apps/mobile/src/design-outbox.ts"),
-  });
-  let activeClient = client,
-    projectPath;
-  const render = () => {
-    react.begin();
-    return useDesigns(activeClient, projectPath, "/allowed");
-  };
-  render();
-  await settle();
-  events.onStatus(true);
-  await settle();
-  assert.equal(render().enabled, true);
-  projectPath = "/allowed";
-  assert.equal(render().enabled, true);
-  render().connectionChanged(true);
-  await settle();
-  assert.deepEqual(scopes, ["/allowed"], "opening the Project reuses its Session socket");
-  assert.equal(closed, 1);
-  const afterOpen = reads;
-  render().connectionChanged(true);
-  await settle();
-  assert.equal(reads, afterOpen, "repeated connected status does not refetch the setting");
-  enabled = false;
-  await render().refresh(); // Session forwards its Project socket's designs signal here.
-  assert.equal(render().enabled, false);
-  render().connectionChanged(false);
-  assert.equal(render().enabled, false);
-  assert.equal(render().stale, true);
-  enabled = true;
-  render().connectionChanged(true);
-  await settle();
-  assert.equal(render().enabled, true);
-  const firstAnswer = deferred();
-  activeClient = {
-    ...client,
-    url: "another-host",
-    call: () => firstAnswer.promise,
-  };
-  assert.equal(render().enabled, null, "another host never inherits a previous host's confirmation");
-  firstAnswer.resolve({ enabled: false });
-  await settle();
-  assert.equal(render().enabled, false);
-  react.cleanup();
 });
 
 test("legacy design feedback remains plain readable transcript text, including when mixed with structured feedback", async () => {
@@ -17326,82 +17261,6 @@ test("legacy design feedback remains plain readable transcript text, including w
   assert.ok(find(mixed, (node) => node.type === "Text" && node.props.children === plain.props.children));
   assert.ok(find(mixed, (node) => node.type === "Text" && node.props.children === "Enlarge the heading."));
   h.cleanup();
-});
-
-test("turning Designs off closes an open phone review and preserves plain feedback without design widgets or fetching", async () => {
-  const { createExampleDesign, designHtml } = require("../packages/shared/src/design.mjs");
-  const document = createExampleDesign();
-  const artifact = {
-    id: "sample",
-    format: "design",
-    title: "Sample",
-    version: 1,
-    latest: 1,
-    versions: 1,
-    width: 390,
-    height: 844,
-    document,
-    html: designHtml(document),
-  };
-  const calls = [];
-  const client = {
-    url: "off-host",
-    call: async (method) => {
-      calls.push(method);
-      return method === "artifact:list"
-        ? [artifact]
-        : method === "artifact:comments"
-          ? []
-          : method === "artifact:sharing-status"
-            ? { available: false }
-            : artifact;
-    },
-  };
-  const feature = { ...designsOn };
-  let backs = 0;
-  const h = designsHost(client, { back: () => backs++ }, feature);
-  const props = { hostId: client.url, chatId: "/p#7", id: "sample" };
-  let tree = await h.open(props);
-  assert.ok(find(tree, (node) => node.type === "PullDown"));
-  feature.enabled = false;
-  calls.length = 0;
-  tree = h.render("DesignsSheet", props);
-  assert.equal(backs, 1);
-  assert.equal(
-    find(tree, (node) => node.type === "PullDown" || node.type?.name === "DesignsCanvas"),
-    undefined,
-  );
-  assert.deepEqual(calls, []);
-  h.cleanup();
-  const cards = artifactHost(client, [], undefined, feature);
-  assert.equal(
-    cards.render("ArtifactCards", {
-      chatId: "/p#7",
-      steps: [{ id: "s", artifact }],
-    }),
-    null,
-  );
-  cards.cleanup();
-  const feedback = artifactHost(client, [], undefined, feature);
-  const plain = feedback.render("DesignFeedbackCard", {
-    chatId: "/p#7",
-    feedback: {
-      choice: artifact,
-      comments: [
-        {
-          design: artifact,
-          id: "123abc",
-          x: 0.2,
-          text: "Make the heading larger.",
-        },
-      ],
-    },
-  });
-  assert.equal(plain.type, "Text");
-  assert.equal(plain.props.children, "Chose Sample (version 1).\n\nSample (version 1): Make the heading larger.");
-  assert.doesNotMatch(plain.props.children, /design_read|design_apply|artifact_show|123abc/);
-  feedback.cleanup();
-  assert.deepEqual(calls, [], "off does not fetch saved designs or feedback");
 });
 
 test("phone cards preserve unmarked structured designs while excluding unverified refs, with one shared catalog per Chat", async () => {
@@ -17494,14 +17353,13 @@ test("the phone refuses a retired HTML design response even while Designs is ena
 
 test("mobile page sharing opens the Chat's Share sheet over the designs, regardless of the selected design or version", async () => {
   const design = { id: "one", version: 1, latest: 2, versions: 2, title: "One", format: "design", document: {}, html: "<main>One</main>" };
-  const feature = { ...designsOn };
   const client = {
     url: "mac",
     call: async (method) =>
       method === "artifact:sharing-status" ? { available: true } : method === "artifact:list" ? [design, { ...design, id: "two" }] : design,
   };
   const pushes = [];
-  const h = designsHost(client, { back() {} }, feature, pushes);
+  const h = designsHost(client, { back() {} }, pushes);
   const props = { hostId: "mac", chatId: "/p#7", id: "one", version: "1" };
   let tree = await h.open(props);
   find(tree, (node) => node.type === "PullDown").props.onSelect("share");
@@ -17530,12 +17388,6 @@ test("mobile page sharing opens the Chat's Share sheet over the designs, regardl
   assert.ok(
     menuItems(tree).find((item) => item.id === "share"),
     "another Chat's sheet changes nothing here",
-  );
-  feature.enabled = false;
-  tree = h.render("DesignsSheet", props);
-  assert.equal(
-    menuItems(tree).find((item) => item.id === "share"),
-    undefined,
   );
   h.cleanup();
 });
@@ -18133,89 +17985,6 @@ test("phone and iPad artifact/design canvases clear resolved pins while retainin
   }
 });
 
-test("HTML artifact opens the current single page with Designs off, without versions or Choose", async () => {
-  const page = { id: "current", format: "html", title: "How it works", version: 1, latest: 1, html: "<h1>Current explanation</h1>" };
-  const calls = [];
-  const client = {
-    url: "artifact-host",
-    call: async (method, args) => {
-      calls.push([method, args]);
-      if (method === "artifact:list") return [page];
-      if (method === "artifact:sharing-status") return { available: true };
-      if (method === "artifact:comments") return [];
-      return page;
-    },
-  };
-  const feature = { ...designsOn, enabled: false };
-  let backs = 0;
-  const pushes = [];
-  const h = artifactHost(client, pushes, { back: () => backs++ }, feature);
-  const props = { hostId: client.url, chatId: "/p#7", id: "historical-id", version: "3" };
-  let tree = await h.open(props);
-  assert.equal(backs, 0);
-  assert.ok(find(tree, (n) => n.props?.html === page.html));
-  assert.ok(find(tree, (n) => n.props?.label === "Close artifact"));
-  assert.equal(find(tree, (n) => n.type?.name === "ArtifactPageTitle").props.title, "How it works", "the header names the page");
-  assert.equal(
-    find(tree, (n) => n.type === "CircleButton" && n.props.filled),
-    undefined,
-    "nothing to send yet",
-  );
-  assert.equal(
-    find(
-      tree,
-      (n) =>
-        n.props?.title === "Choose" ||
-        n.props?.title === "Comment" ||
-        n.props?.children === "Experimental" ||
-        /version|Previous design|Next design/.test(n.props?.label ?? ""),
-    ),
-    undefined,
-  );
-  assert.deepEqual(
-    h.commands().find((command) => command.t === "mode"),
-    { t: "mode", input: "touch", comment: false },
-  );
-  page.html = "<h1>Updated in the same page</h1>";
-  h.appState("active");
-  h.render("ArtifactSheet", props);
-  await settle();
-  tree = h.render("ArtifactSheet", props);
-  assert.ok(find(tree, (n) => n.props?.html === page.html));
-  // Share is in ⋯: the whole Artifact (the workspace), or this page alone.
-  const menu = find(tree, (n) => n.type === "PullDown");
-  assert.deepEqual(JSON.parse(JSON.stringify(menu.props.sections.flatMap((section) => section.items).map((item) => item.id))), [
-    "resolved",
-    "share",
-    "share-page",
-  ]);
-  menu.props.onSelect("share");
-  assert.deepEqual(JSON.parse(JSON.stringify(pushes.at(-1))), {
-    pathname: "/design-share-sheet",
-    params: { hostId: client.url, chatId: "/p#7", kind: "workspace" },
-  });
-  menu.props.onSelect("share-page");
-  assert.deepEqual(JSON.parse(JSON.stringify(pushes.at(-1))), {
-    pathname: "/design-share-sheet",
-    params: { hostId: client.url, chatId: "/p#7", kind: "artifacts" },
-  });
-  assert.ok(calls.some(([method, args]) => method === "artifact:sharing-status" && args[0]?.kind === "workspace" && args[0]?.chatId === "/p#7"));
-  assert.equal(
-    calls.some(([method]) => method === "artifact:list"),
-    false,
-    "with Designs off the page menu never asks for designs",
-  );
-  h.share.shareAvailabilityChanged(client.url, "/p#7", false);
-  assert.equal(
-    find(h.render("ArtifactSheet", props), (n) => n.type === "PullDown")
-      .props.sections.flatMap((section) => section.items)
-      .some((item) => item.id === "share"),
-    false,
-    "the Share sheet says sharing went away",
-  );
-  h.cleanup();
-});
-
 test("on the Artifact page, highlighted text opens a comment that goes to the Chat at once, with the text and what is near it", async () => {
   const outbox = require("../apps/mobile/src/design-outbox.ts");
   const page = { id: "explainer", format: "html", title: "Routes", version: 4, latest: 4, html: "<main><h2>Why requests queue</h2></main>" };
@@ -18249,6 +18018,10 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
     undefined,
     "no Send button waits in the header",
   );
+  // Comment mode hints at both ways to start, as on Designs.
+  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(find(tree, (node) => node.type?.name === "CommentHint")?.props.label, "Drag across text to highlight, tap to pin");
   // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
   h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);
@@ -18281,45 +18054,6 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
   assert.equal(outbox.peekDesignMessage("mac|/p#9"), null);
   assert.equal(backs, 0, "the page stays open");
   h.cleanup();
-});
-
-test("HTML cards stay visible with Designs off and open without historical version selection", async () => {
-  const pushes = [];
-  const client = {
-    url: "html-card-host",
-    call: async (method) => (method === "artifact:list" ? [{ id: "current", format: "html", version: 1 }] : { id: "current", format: "html", version: 1 }),
-  };
-  const h = artifactHost(client, pushes, undefined, { ...designsOn, enabled: false });
-  const step = { id: "old-step", artifact: { id: "old", title: "Explanation", version: 9 } };
-  h.render("ArtifactCards", { steps: [step], chatId: "/p#7" });
-  await settle();
-  const tree = h.render("ArtifactCards", { steps: [step], chatId: "/p#7" });
-  assert.ok(find(tree, (n) => n.props.kind === "html"));
-  const card = h.render("ArtifactCard", { step, chatId: "/p#7", kind: "html" });
-  assert.equal(card.props.accessibilityLabel, "Artifact Explanation. Open full screen");
-  card.props.onPress();
-  assert.equal(pushes[0].params.kind, "html");
-  assert.equal(pushes[0].params.version, undefined);
-  h.cleanup();
-});
-
-test("Artifact feedback sends from the Chat while Designs is off", async () => {
-  const outbox = require("../apps/mobile/src/design-outbox.ts");
-  let recorded = 0;
-  const message = { kind: "artifacts", text: "Make the explanation shorter.", onSent: () => recorded++ };
-  outbox.postDesignMessage("mac|/p#7", message);
-  const h = chatHost({ effects: true, call: async () => ({}) });
-  h.params.id = "7";
-  h.session.designs = { ...designsOn, enabled: false };
-  h.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, provider: "codex" };
-  h.render();
-  await settle();
-  assert.ok(
-    h.calls.some((call) => call.method === "chat:send"),
-    "Artifact feedback reaches the agent while Designs is off",
-  );
-  assert.equal(recorded, 1);
-  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null);
 });
 
 test("two feedback batches handed over before the Chat sends both reach the agent in order, each recorded once", async () => {
@@ -18362,36 +18096,6 @@ test("mobile catalog verifies historical HTML aliases without guessing disabled 
   );
   await readDesignCatalog(client, "/p#7", "old-html:1|structured:1", ["old-html", "structured"]);
   assert.deepEqual(reads, ["old-html", "structured"], "each revision resolves unknown ids once");
-});
-
-test("unmarked design cards reload their catalog after Designs is turned on", async () => {
-  const feature = { ...designsOn, enabled: false };
-  const client = {
-    url: "toggle-catalog",
-    call: async (method) => {
-      if (method === "artifact:list") return feature.enabled ? [{ id: "structured", format: "design", version: 1 }] : [];
-      throw Error("Designs is off");
-    },
-  };
-  const h = artifactHost(client, [], undefined, feature);
-  const props = { steps: [{ id: "step", artifact: { id: "structured", title: "Screen", version: 1 } }], chatId: "/p#7" };
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props), null);
-  feature.enabled = true;
-  h.render("ArtifactCards", props);
-  await settle();
-  const tree = h.render("ArtifactCards", props);
-  assert.equal(tree.props.step.artifact.id, "structured");
-  feature.enabled = false;
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props), null);
-  feature.enabled = true;
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props).props.step.artifact.id, "structured", "seen revisions are invalidated on a second enable");
-  h.cleanup();
 });
 
 function canvasHost({ effects = false } = {}) {
@@ -18841,7 +18545,7 @@ test("the header leaves Routines out when the Mac can't offer them (an older Mac
   assert.ok(find(nav.render(), (node) => node.props?.label === "Settings"));
 });
 
-test("the floating controls hold the Filters menu and New Chat, which opens in the open Project", () => {
+test("the floating controls hold the Filters menu and New Chat, which opens in the open Project", async () => {
   const nav = navigationHost(deferred().promise);
   const controls = find(nav.render(), (node) => node.type === "ChatListControls");
   same(
@@ -18859,10 +18563,11 @@ test("the floating controls hold the Filters menu and New Chat, which opens in t
   );
   assert.equal(controls.props.filters.active, false);
   controls.props.onNewChat();
+  await settle();
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/last", hostId: "mac" } }]));
 });
 
-test("a search that finds nothing offers a new Chat with the search as its draft", () => {
+test("a search that finds nothing offers a new Chat with the search as its draft", async () => {
   const nav = navigationHost(deferred().promise);
   find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("dark canvas");
   same(
@@ -18873,6 +18578,7 @@ test("a search that finds nothing offers a new Chat with the search as its draft
   assert.equal(empty.props.title, "No Chat matches “dark canvas”");
   assert.equal(empty.props.action.title, "Start a new Chat with your search");
   empty.props.action.onPress();
+  await settle();
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/last", hostId: "mac", prefill: "dark canvas" } }]));
 });
 
@@ -20288,6 +19994,7 @@ test("the phone's update chip installs the advertised release on the connected c
     },
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./progress-sweep": { ProgressSweep: "ProgressSweep" },
+    "./plan-pill": {},
     "./status-pill": { StatusPill: "StatusPill" },
     "./ui": { IconButton: "IconButton", InlineError: "InlineError", PillButton: "PillButton", ProgressBar: "ProgressBar", announce() {}, useAnnounce() {} },
     "./design-tokens": { lineHeight: {}, radius: {}, space: {}, type: {} },
@@ -20371,12 +20078,20 @@ test("provider logos preserve their shapes and use white or black in Simplified 
       name === "default" ? "Svg" : name,
     ]),
   );
+  // The marks are shared with desktop (provider-logo-marks.tsx); draw them in place, as React would.
+  const draw = (type, props, key) => (typeof type === "function" ? type(props) : jsx(type, props, key));
+  const marks = load("../../../packages/shared/src/provider-logo-marks.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "./provider-logos.ts": shapes,
+  });
   const { ProviderLogo } = load("icons.tsx", {
     react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react/jsx-runtime": { jsx: draw, jsxs: draw },
     "react-native": {},
     "react-native-svg": { ...svg, __esModule: true },
     "@milagre/shared/provider-logos": shapes,
+    "@milagre/shared/provider-logo-marks": marks,
     "@hugeicons/react-native": {},
     // Ink is white in dark mode and black in light; onInk is its opposite.
     "./theme": {
@@ -20875,12 +20590,50 @@ test("an iPad's on-screen return key sends; a hardware keyboard's shortcut bar a
   assert.equal(Object.keys(returnOn(true, { isVisible: true, height: 400 })(undefined)).length, 0, "nothing to send, nothing changes");
 });
 
+test("an iPad on-screen Return only performs the composer action offered at the time of the press", () => {
+  const react = hookHost({ effects: true });
+  let now = 10;
+  const { useOnScreenReturn } = load("hardware-keys.ts", {
+    react,
+    performance: { now: () => now },
+    "react-native": { Platform: { OS: "ios", isPad: true } },
+    "expo-modules-core": { requireOptionalNativeModule: () => null },
+    "react-native-keyboard-controller": { useKeyboardState: () => true },
+    "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
+  });
+  const actions = [];
+  const render = (action) => {
+    react.begin();
+    return useOnScreenReturn(() => actions.push(action), action).onSubmitEditing;
+  };
+  const pick = render("pick first");
+  pick({ timeStamp: 11 });
+  now = 20;
+  const send = render("send");
+  send({ timeStamp: 19 });
+  send({ timeStamp: 20 });
+  now = 30;
+  render("send")({ timeStamp: 21 });
+  now = 40;
+  const reopened = render("pick first");
+  reopened({ timeStamp: 12 });
+  now = 50;
+  const replacement = render("pick second");
+  replacement({ timeStamp: 41 });
+  replacement({ timeStamp: 51 });
+  react.unmount();
+  replacement({ timeStamp: 52 });
+  assert.deepEqual(actions, ["pick first", "send", "pick second"]);
+});
+
 test("hardware Return retries early native attachment, rebinds on focus and cleans up pending attempts", async () => {
   const react = hookHost({ effects: true });
   const frames = new Map();
   const attached = [],
     detached = [];
-  let nextFrame = 0,
+  const actions = new Map();
+  let attachedBinding,
+    nextFrame = 0,
     listener,
     sends = 0,
     accepts = false;
@@ -20893,7 +20646,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
         },
       };
     },
-    attachReturnAsync: async (tag) => {
+    setKeyAction: (id, action) => actions.set(id, action),
+    attachReturnAsync: async (tag, binding) => {
+      await Promise.resolve();
+      attachedBinding = binding;
       attached.push(tag);
       return accepts;
     },
@@ -20924,9 +20680,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
     onReturn = () => {
       sends++;
     },
+    actionKey = "send",
   ) => {
     react.begin();
-    return useReturnKey(ref, onReturn);
+    return useReturnKey(ref, onReturn, actionKey);
   };
   const tick = async () => {
     const pending = [...frames.values()];
@@ -20941,9 +20698,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   accepts = true;
   await tick();
   assert.deepEqual(attached, [10, 10]);
-  listener({ target: 99 });
+  const capture = (target) => ({ target, action: actions.get(attachedBinding) });
+  listener(capture(99));
   assert.equal(sends, 0);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 1);
   binding.attach();
   await settle();
@@ -20951,25 +20709,45 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => {
     sends += 10;
   });
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11, "the handler reads the current draft's callback");
   ref.current = { tag: 20 };
   binding.attach();
   await settle();
   assert.deepEqual(detached, [10]);
-  listener({ target: 10 });
+  listener(capture(10));
   assert.equal(sends, 11);
-  listener({ target: 20 });
+  listener(capture(20));
   assert.equal(sends, 21);
+  binding = render(() => assert.fail("retired suggestion picked"), "pick:review.md");
+  const pendingPick = capture(20);
+  binding = render(() => sends++);
+  const pendingSend = capture(20);
+  listener(pendingPick);
+  assert.equal(sends, 21, "removing the last result cannot turn a delayed pick into a send");
+  listener(pendingSend);
+  assert.equal(sends, 22, "an intentional Return can still send");
+  assert.equal(attached.length, 4, "changing the action never waits for another native view attachment");
+  let picks = 0;
+  binding = render(() => picks++, "pick:another.md");
+  listener(pendingSend);
+  listener(pendingPick);
+  assert.equal(picks, 0, "events from an earlier action cannot pick a replacement row");
+  binding = render(() => picks++, "pick:review.md");
+  listener(pendingPick);
+  assert.equal(picks, 0, "reopening a row does not revive its old Return");
+  listener(capture(20));
+  assert.equal(picks, 1);
   accepts = false;
   binding.attach();
   await settle();
   assert.equal(frames.size, 1);
+  const attempts = attached.length;
   react.unmount();
   assert.equal(frames.size, 0);
   assert.equal(listener, null);
   await tick();
-  assert.equal(attached.length, 5, "unmount cannot attach a retired field on a later frame");
+  assert.equal(attached.length, attempts, "unmount cannot attach a retired field on a later frame");
 });
 
 test("the pinned sidebar stays mounted, hidden, when the window narrows, so a Chat it is opening still arrives", () => {
@@ -21053,6 +20831,39 @@ test("mobile simulator relayed frames stay in two cache files and never enter in
   assert.equal(h.files.size, 0);
 });
 
+test("the mobile file menu offers only results for its current computer, root and query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useFileSearch } = load(
+    "prompt-field.tsx",
+    {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text", View: "View" },
+      "react-native-reanimated": reanimatedStub,
+      "@milagre/shared/prompt-skills": require("@milagre/shared/prompt-skills"),
+      "./use-rpc": {},
+      "./ui": {},
+    },
+    "\nexport { useFileSearch };",
+  );
+  const render = (client, query, root = "/work") => {
+    react.begin();
+    return useFileSearch(client, root, query);
+  };
+  const client = { call: async () => ["alpha.txt"] };
+  render(client, "a");
+  t.mock.timers.tick(120);
+  await Promise.resolve();
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  for (const menu of [render(client, "ab"), render(client, "a", "/other"), render({ ...client }, "a")]) {
+    assert.equal(menu.loading, true);
+    assert.equal(menu.items.length, 0);
+  }
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  react.unmount();
+});
+
 test("phone Chat mentions work without a Worktree and never search or attach files", async () => {
   const react = hookHost();
   react.useEffect = react.effect;
@@ -21073,6 +20884,12 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     "./use-rpc": { useRpc: () => ({ data: null }) },
     "./use-image-paste": { useImagePaste: () => ({ onFocus() {} }) },
     "./ui": { Field: "Field", ListRow: "ListRow", PageScroll: "PageScroll" },
+    "./prompt-mention-menu": load("prompt-mention-menu.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text" },
+      "./ui": { ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
+    }),
   });
   const chats = [
     { id: 12, title: "Plan review", branch: "feature", at: 12, available: true },
@@ -21097,18 +20914,11 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     let field = find(render(), (node) => node.type === "Field");
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
-    const menu = () => {
-      const rows = find(render(), (node) => node.type?.name === "MentionRows");
-      return rows.type(rows.props);
-    };
-    const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");
+    const row = suggestionRow(render(), "Plan review");
     assert.ok(row);
-    assert.equal(row.props.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
-    assert.equal(
-      find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan self"),
-      undefined,
-    );
-    row.props.onPress();
+    assert.equal(row.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
+    assert.equal(suggestionRow(render(), "Plan self"), undefined);
+    row.onPress();
     assert.equal(draft, "@chat:12 ");
     field = find(render(), (node) => node.type === "Field");
     assert.equal(textOf(field), "@Plan review ", "the field shows the Chat's title, not its id");
@@ -22588,7 +22398,7 @@ test("artifact feedback carries the comment and tab through phone and dock navig
       const pushes = [],
         tabs = [];
       const client = { url: `feedback-${docked}`, call: async (method) => (method === "artifact:list" ? [page] : []) };
-      const h = artifactHost(client, pushes, undefined, designsOn, docked ? (tab) => tabs.push(tab) : null);
+      const h = artifactHost(client, pushes, undefined, docked ? (tab) => tabs.push(tab) : null);
       const props = { chatId: "/p#7", feedback: { choice: null, comments: [comment] } };
       h.render("DesignFeedbackCard", props);
       await settle();
@@ -22745,7 +22555,7 @@ test("the Artifact's page menu switches between Canvas and the HTML page in plac
   assert.deepEqual(JSON.parse(JSON.stringify(onPage)), [{ hostId: client.url, chatId: "/p#7", id: "login" }], "the iPad's tab shows the canvas instead");
   h.cleanup();
 
-  const d = designsHost(client, { back() {} }, designsOn, pushes);
+  const d = designsHost(client, { back() {} }, pushes);
   const canvasProps = { hostId: client.url, chatId: "/p#7", id: "signup", version: "1" };
   tree = await d.open(canvasProps);
   await settle();
@@ -23699,13 +23509,14 @@ test("Project Git settings on phone save as you type, validate names and preserv
   assert.equal(field("Branch name").props.value, "");
 });
 
-test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+function hardwareKeyboard() {
   const react = hookHost({ effects: true });
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   let listener,
-    offered = [],
-    sent = 0;
+    offered = [];
+  const actions = new Map();
   const native = {
+    setKeyAction: (id, action) => actions.set(id, action),
     addListener: (_name, callback) => {
       listener = callback;
       return {
@@ -23718,7 +23529,7 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
       offered = keys;
     },
   };
-  const { useHardwareShortcuts, useCommentSendKey } = load("hardware-keys.ts", {
+  const keys = load("hardware-keys.ts", {
     react,
     "react-native": { Platform: { OS: "ios" }, TextInput: { State: { currentlyFocusedInput: () => null } } },
     "expo-modules-core": { requireOptionalNativeModule: () => native },
@@ -23726,6 +23537,67 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
     "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
     "./undo-history": { undoHistory: { subscribe() {}, toast: () => null } },
   });
+  const capture = (id) => {
+    const event = { id, action: actions.get(id) };
+    return () => listener(event);
+  };
+  return { react, keys, offered: () => offered, capture, press: (id) => capture(id)(), listening: () => Boolean(listener) };
+}
+
+test("a pending iPad Tab applies only to the composer query that registered it", () => {
+  const { react, keys, offered, capture, press } = hardwareKeyboard();
+  const { useComposerSuggestions } = load("composer-suggestions.ts", {
+    react,
+    "./hardware-keys": keys,
+    "./prompt-mention-menu": { useMentionItems: () => [] },
+  });
+  const picked = [];
+  const render = (query, name = query, destination = "/first") => {
+    react.begin();
+    useComposerSuggestions({
+      destination,
+      skillToken: { start: 0, query },
+      skills: [{ name, description: "" }],
+      chooseSkill: (name) => picked.push(name),
+    });
+    keys.useHardwareShortcuts([], () => assert.fail("menu shortcut reached Chat commands"));
+    return offered().find((shortcut) => shortcut.input === "\t").id;
+  };
+  const firstTab = render("review");
+  const queuedFirst = capture(firstTab);
+  render("lint");
+  queuedFirst();
+  assert.deepEqual(picked, [], "a queued Tab cannot pick a row in the new query");
+  press(firstTab);
+  assert.deepEqual(picked, ["lint"], "a fresh press of the already installed Tab command picks the new query's row");
+  const reopenedTab = render("review");
+  queuedFirst();
+  press(reopenedTab);
+  assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
+  const delayedPick = capture(reopenedTab);
+  const replacementTab = render("review", "review-notes");
+  delayedPick();
+  assert.deepEqual(picked, ["lint", "review"], "an earlier Tab cannot pick a replacement within the same query");
+  press(replacementTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes"], "a fresh Tab picks the replacement immediately");
+  const previousProject = capture(replacementTab);
+  const nextProjectTab = render("review", "review-notes", "/second");
+  previousProject();
+  assert.equal(picked.length, 3, "a queued Tab cannot edit the new Project's draft even when the same skill is selected");
+  press(nextProjectTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes", "review-notes"]);
+  react.unmount();
+});
+
+test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+  const {
+    react,
+    keys: { useHardwareShortcuts, useCommentSendKey },
+    offered,
+    press,
+    listening,
+  } = hardwareKeyboard();
+  let sent = 0;
   const render = (active, value) => {
     react.begin();
     useCommentSendKey(active, () => {
@@ -23735,22 +23607,22 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
   };
   render(true, 1);
   assert.deepEqual(
-    Array.from(offered, (key) => Array.from(key.modifiers)),
+    Array.from(offered(), (key) => Array.from(key.modifiers)),
     [["command"], ["control"]],
   );
-  listener({ id: "comment.send" });
+  press("comment.send");
   assert.equal(sent, 1);
   render(true, 2);
-  listener({ id: "comment.send.control" });
+  press("comment.send.control");
   assert.equal(sent, 2, "sends the latest edited draft");
   render(false, 3);
-  assert.equal(offered.length, 0, "blur restores the ordinary keyboard shortcuts");
-  listener({ id: "comment.send" });
+  assert.equal(offered().length, 0, "blur restores the ordinary keyboard shortcuts");
+  press("comment.send");
   assert.equal(sent, 2, "a late native event cannot send after blur");
   render(true, 4);
   react.unmount();
-  assert.equal(offered.length, 0);
-  assert.equal(listener, null);
+  assert.equal(offered().length, 0);
+  assert.equal(listening(), false);
 });
 
 test("the shared comment bubble stays by its pin when an iPad sheet already fits above the keyboard", () => {
@@ -24157,7 +24029,7 @@ test("the phone's Artifact menu lists the Project library's pages, and Add to Pr
     },
   };
   const pushes = [];
-  const h = designsHost(client, { back() {} }, designsOn, pushes);
+  const h = designsHost(client, { back() {} }, pushes);
   t.after(() => {
     h.cleanup();
     delete globalThis.promptAnswer;
@@ -24237,7 +24109,7 @@ test("a Project library page opens on the phone's canvas with who saved each ver
     "@hugeicons/core-free-icons": {},
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });
@@ -24307,7 +24179,7 @@ test("Open Design library in the phone's Artifact menu opens the Project's whole
       return design;
     },
   };
-  const h = designsHost(client, { back() {} }, designsOn, []);
+  const h = designsHost(client, { back() {} }, []);
   t.after(() => {
     h.cleanup();
     delete globalThis.openedDesignLibrary;
@@ -24573,7 +24445,7 @@ test("a library page opened from the Design library page starts on all its desig
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
     "./all-computers": { allComputers: { clientFor: () => null } },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });
@@ -24622,7 +24494,7 @@ test("a library design opened from the Design library page reads and removes it 
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
     "./all-computers": { allComputers: { clientFor: () => null } },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });

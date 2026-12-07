@@ -3,7 +3,7 @@ const { readMcpExtras } = require("../mcp/extras.cjs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { cliName } = require("@milagre/shared/providers");
-const { AcpRpc } = require("./acp-rpc.cjs");
+const { AcpRpc, acpInitializeParams } = require("./acp-rpc.cjs");
 const { toAcpServer } = require("../mcp/definitions.cjs");
 const {
   acpDiffText,
@@ -19,11 +19,22 @@ const {
   stopReasonEvent,
   unreportedCompaction,
 } = require("./acp-events.cjs");
-const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, usageLimit } = require("./events.cjs");
+const {
+  sessionInstructions,
+  RESUME_FAILED_MESSAGE,
+  crashMessage,
+  failedWith,
+  loginMessage,
+  missingCliMessage,
+  sessionClosedError,
+  usageLimit,
+} = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const {
   PendingPermissions,
   WorkspaceAccess,
   capText,
+  compact,
   insideWorkspace,
   isAcpPlanToolPermission,
   isUngatedMilagreTool,
@@ -46,13 +57,7 @@ const SESSION_TIMEOUT_MS = 120_000;
 const CONFIG_TIMEOUT_MS = 15_000;
 const STATE_UPDATES = new Set(["usage_update", "current_mode_update", "config_option_update", "available_commands_update"]);
 
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
-
 const str = (value) => (typeof value === "string" ? value.trim() : "");
-
-function compact(object) {
-  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-}
 
 const toolName = (call) => /^(?:Running|Run)\s+([\w.:-]+)\??$/.exec(str(call.title))?.[1] ?? (str(call.title) || "a tool");
 
@@ -124,6 +129,7 @@ class AcpSession {
     tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
+    executionAdvisor = false,
     sideChat = false,
     linked = null,
     mcpExtras = null,
@@ -145,6 +151,7 @@ class AcpSession {
       tldrEnabled,
       sharedLink,
       analysisOnly,
+      executionAdvisor,
       sideChat,
       linked,
       mcpExtras,
@@ -244,7 +251,12 @@ class AcpSession {
     });
     if (permissionMode) this.permissions.setMode(permissionMode);
     try {
-      this.starting ??= this.start();
+      this.starting ??= watchStart(this.start(), {
+        emit: (event) => this.emit(event),
+        name: this.config.name,
+        resuming: Boolean(this.state.sessionId),
+        ...this.startLimits,
+      });
       await this.starting;
       if (this.cancelRequested || this.closed) {
         await this.finishTurn([{ type: "turn-cancelled" }]);
@@ -311,6 +323,7 @@ class AcpSession {
   }
 
   failure(error) {
+    if (error.startTimedOut) return failedWith(error.message);
     if (this.config.isLoginError(error)) return failedWith(loginMessage(this.provider), { login: true });
     if (this.config.isSubscriptionError?.(error)) return failedWith(this.config.subscriptionMessage);
     if (this.config.isUsageLimit?.(error)) return failedWith(withoutRequestId(error.message), { limit: usageLimit(this.provider) });
@@ -345,15 +358,9 @@ class AcpSession {
     rpc.on("request", ({ id, method, params }) => this.handleServerRequest(id, method, params));
     rpc.on("exit", (exit) => this.handleExit(exit));
     rpc.start();
-    const init = await rpc.request(
-      "initialize",
-      {
-        protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
-        clientInfo: { name: "milagre", title: "Milagre", version: this.clientVersion },
-      },
-      { timeoutMs: INITIALIZE_TIMEOUT_MS },
-    );
+    const init = await rpc.request("initialize", acpInitializeParams(this.clientVersion, { session: { compaction: {} } }), {
+      timeoutMs: INITIALIZE_TIMEOUT_MS,
+    });
     this.agentCapabilities = init?.agentCapabilities ?? {};
     const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;

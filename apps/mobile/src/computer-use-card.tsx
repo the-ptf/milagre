@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, Text, View, type ViewInstance } from "react-native";
 import { router } from "expo-router";
-import { Cancel01Icon, CircleIcon, ComputerIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CircleIcon, ComputerIcon, Tick02Icon } from "./icon-data";
 import { desktopStepApps, desktopStepLabel, desktopStepsActive, frameFitsSteps } from "@milagre/shared/desktop-steps";
 import { observeComputerUseScreen, type ComputerUseFrame } from "@milagre/shared/computer-use";
 import type { ChatStep } from "@milagre/shared/model";

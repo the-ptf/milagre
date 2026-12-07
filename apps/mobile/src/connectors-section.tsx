@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { GridViewIcon, Key01Icon } from "@hugeicons/core-free-icons";
+import { GridViewIcon, Key01Icon } from "./icon-data";
 import {
   CONNECTORS_HINT,
   CONNECTORS_TITLE,

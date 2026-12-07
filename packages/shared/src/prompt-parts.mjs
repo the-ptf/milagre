@@ -22,10 +22,112 @@ export function quoteSource(from, provider) {
   return from === "user" ? "Your message" : `${providerName(provider)} reply`;
 }
 
+export function formatQuoteMention(index) {
+  return `[Quote #${index}]`;
+}
+
+export function quoteLabel(index) {
+  return `Quote #${index}`;
+}
+
+/** The draft with `[Quote #N]` tokens for `count` quotes added after the `existing` ones, each on a new line ready for its comment. */
+export function appendQuoteMentions(draft, existing, count) {
+  if (count < 1) return draft;
+  const tokens = Array.from({ length: count }, (_, index) => formatQuoteMention(existing + index + 1)).join(" ");
+  const kept = draft.trimEnd();
+  return `${
+    kept
+      ? `${kept}
+`
+      : ""
+  }${tokens} `;
+}
+
+/**
+ * The message a composer sends: each `[Quote #N]` in prose becomes `quotes[N - 1]` as its own blockquote paragraph at
+ * that spot, so the text after it reads as the comment on it. A quote no token names stays out: its chip was deleted, and
+ * the composer keeps the passage only so an undo that brings the token back brings it back too.
+ */
 export function quotedMessage(quotes, text) {
-  const blocks = quotes.map((quote) => quoteMarkdown(typeof quote === "string" ? quote : quote.text)).filter(Boolean);
-  if (!blocks.length) return text;
-  return text.trim() ? `${blocks.join("\n\n")}\n\n${text}` : blocks.join("\n\n");
+  const blocks = quotes.map((quote) => quoteMarkdown(typeof quote === "string" ? quote : quote.text));
+  const tokens = quoteTokens(text, blocks.length);
+  const pieces = [];
+  let end = 0;
+  for (const token of tokens) {
+    pieces.push({ text: text.slice(end, token.start) });
+    if (blocks[token.index - 1]) pieces.push({ block: blocks[token.index - 1] });
+    end = token.end;
+  }
+  pieces.push({ text: text.slice(end) });
+  if (!pieces.some((piece) => piece.block)) return text;
+  let message = "";
+  let afterBlock = false;
+  for (const piece of pieces) {
+    if (piece.block) {
+      message = message.trimEnd();
+      message += `${message ? "\n\n" : ""}${piece.block}\n\n`;
+      afterBlock = true;
+      continue;
+    }
+    const typed = afterBlock ? piece.text.replace(/^\s+/, "") : piece.text;
+    if (typed) afterBlock = false;
+    message += typed;
+  }
+  return afterBlock ? message.trimEnd() : message;
+}
+
+const QUOTE_LINE = /^ {0,3}> ?(.*)$/;
+const FENCE = /^ {0,3}(```|~~~)/;
+const edgeBlankLines = (text) => text.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "");
+
+/**
+ * A message read as its blockquote paragraphs and the text between them, the inverse of `quotedMessage`. A paragraph is
+ * a quote when every line of it starts with `>` and it has text; one inside a code fence never is. A message without
+ * quotes comes back as one text segment, whole.
+ */
+export function quoteSegments(body) {
+  const lines = body.replace(/\r\n?/g, "\n").split("\n");
+  const segments = [];
+  let text = [];
+  let fenced = false;
+  const flush = () => {
+    const joined = edgeBlankLines(text.join("\n"));
+    if (joined.trim()) segments.push({ kind: "text", text: joined });
+    text = [];
+  };
+  for (let index = 0; index < lines.length;) {
+    let end = index + 1;
+    if (lines[index].trim()) while (end < lines.length && lines[end].trim()) end++;
+    const paragraph = lines.slice(index, end);
+    const quoted = fenced ? [] : paragraph.map((line) => QUOTE_LINE.exec(line));
+    if (quoted.length && quoted.every(Boolean) && quoted.some((match) => match[1].trim())) {
+      flush();
+      segments.push({
+        kind: "quote",
+        text: passageText(quoted.map((match) => match[1]).join("\n")),
+      });
+    } else {
+      for (const line of paragraph) if (FENCE.test(line)) fenced = !fenced;
+      text.push(...paragraph);
+    }
+    index = end;
+  }
+  if (!segments.length) return [{ kind: "text", text: body }];
+  flush();
+  return segments;
+}
+
+/** A sent message back as a composer draft: its quotes as `[Quote #N]` tokens in `text`, their passages in `quotes`. */
+export function quotedDraft(body) {
+  const quotes = [];
+  let text = "";
+  let previous = null;
+  for (const segment of quoteSegments(body)) {
+    const piece = segment.kind === "quote" ? formatQuoteMention(quotes.push(segment.text)) : segment.text;
+    text += previous === null ? piece : previous === "quote" && segment.kind === "text" ? ` ${piece}` : `\n${piece}`;
+    previous = segment.kind;
+  }
+  return { quotes, text };
 }
 
 export function quoteKeys(quotes) {
@@ -63,11 +165,12 @@ export function splitQuotes(body) {
 
 const TRAILING_PUNCTUATION = /[.,!?;:)\]}]+$/;
 const IMAGE_TOKEN = /\[Image #([1-9]\d*)\]/g;
+const QUOTE_TOKEN = /\[Quote #([1-9]\d*)\]/g;
 const PARADISE_FILE_NAME = /^paradise[.,!?;:)\]}]*$/i;
 
 /** `@path`, or `@"path"` for paths with whitespace, quotes or reserved names. */
 export function formatFileMention(path) {
-  return /[\s"]/.test(path) || /^chat:[1-9]\d*[.,!?;:)\]}]*$/.test(path) || path.startsWith("computer:") || PARADISE_FILE_NAME.test(path)
+  return /[\s"]/.test(path) || /^chat:[1-9]\d*[.,!?;:)\]}]*$/.test(path) || /^(computer|project):/.test(path) || PARADISE_FILE_NAME.test(path)
     ? `@"${path}"`
     : `@${path}`;
 }
@@ -119,17 +222,15 @@ export function chatMentionTokens(prompt) {
   return tokens;
 }
 
-/** A reference to a computer by its name: `@computer:Santo`, or `@computer:"Victor's MacBook"` when it has a space. */
-export function formatComputerMention(name) {
+function formatNamedMention(prefix, name) {
   const clean = String(name).replace(/["\n]/g, "").trim();
-  return /\s/.test(clean) ? `@computer:"${clean}"` : `@computer:${clean}`;
+  return /\s/.test(clean) ? `@${prefix}:"${clean}"` : `@${prefix}:${clean}`;
 }
 
-/** Computer references in prose, complete tokens only (never code). Names keep the case they were written in. */
-export function computerMentionTokens(prompt) {
+function namedMentionTokens(prompt, prefix) {
   const tokens = [];
   const prose = prosePrompt(prompt);
-  for (const match of prose.matchAll(/(^|\s)@computer:(?:"([^"\n]+)"|([^\s"]+))/g)) {
+  for (const match of prose.matchAll(new RegExp(`(^|\\s)@${prefix}:(?:"([^"\\n]+)"|([^\\s"]+))`, "g"))) {
     const start = match.index + match[1].length;
     if (match[2] !== undefined) {
       const name = match[2].trim();
@@ -137,10 +238,25 @@ export function computerMentionTokens(prompt) {
       continue;
     }
     const name = match[3].replace(TRAILING_PUNCTUATION, "");
-    if (name) tokens.push({ name, start, end: start + "@computer:".length + name.length });
+    if (name) tokens.push({ name, start, end: start + prefix.length + 2 + name.length });
   }
   return tokens;
 }
+
+/** A reference to a computer by its name: `@computer:Santo`, or `@computer:"Victor's MacBook"` when it has a space. */
+export const formatComputerMention = (name) => formatNamedMention("computer", name);
+
+/** Computer references in prose, complete tokens only (never code). Names keep the case they were written in. */
+export const computerMentionTokens = (prompt) => namedMentionTokens(prompt, "computer");
+
+/** A reference to a Project for Angelo, by its path so two Projects with one name stay apart; quoted when it has a space. */
+export const formatProjectMention = (path) => formatNamedMention("project", path);
+
+/** What a Project mention reads as: the folder of a path, or a typed name as written. */
+export const projectMentionLabel = (name) => name.split("/").findLast(Boolean) ?? name;
+
+/** Project references in prose, complete tokens only (never code). */
+export const projectMentionTokens = (prompt) => namedMentionTokens(prompt, "project");
 
 export function formatImageMention(index) {
   return `[Image #${index}]`;
@@ -192,7 +308,11 @@ function fileTokens(prompt, files) {
       if (files(match[2])) tokens.push({ path: match[2], start, end: match.index + match[0].length });
       continue;
     }
-    if (/^(chat:[1-9]\d*|angelo|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) || match[3].startsWith("computer:") || PARADISE_FILE_NAME.test(match[3]))
+    if (
+      /^(chat:[1-9]\d*|angelo|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) ||
+      /^(computer|project):/.test(match[3]) ||
+      PARADISE_FILE_NAME.test(match[3])
+    )
       continue;
     let path = match[3];
     if (!files(path)) path = path.replace(TRAILING_PUNCTUATION, "");
@@ -207,20 +327,37 @@ function hasImage(images, index) {
   return false;
 }
 
-function imageTokens(prompt, images) {
-  if (!images) return [];
+function numberedTokens(prompt, pattern, attached) {
+  if (!attached) return [];
   const prose = prosePrompt(prompt);
   const tokens = [];
-  for (const match of prose.matchAll(IMAGE_TOKEN)) {
+  for (const match of prose.matchAll(pattern)) {
     const index = Number(match[1]);
-    if (!Number.isSafeInteger(index) || !hasImage(images, index)) continue;
-    tokens.push({ index, start: match.index, end: match.index + match[0].length });
+    if (!Number.isSafeInteger(index) || !hasImage(attached, index)) continue;
+    tokens.push({
+      index,
+      start: match.index,
+      end: match.index + match[0].length,
+    });
   }
   return tokens;
 }
 
-/** Split a prompt into text, skill, chat, computer, file and image parts. The parts' text joins back into the prompt. */
-export function promptParts(prompt, { skills, files, images = 0, chats = () => false, computers = () => false }) {
+function imageTokens(prompt, images) {
+  return numberedTokens(prompt, IMAGE_TOKEN, images);
+}
+
+function quoteTokens(prompt, quotes) {
+  return numberedTokens(prompt, QUOTE_TOKEN, quotes);
+}
+
+/** Render saved computer and Project mentions even when the viewer cannot resolve their names. */
+export function sentPromptParts(prompt, opts) {
+  return promptParts(prompt, { ...opts, computers: () => true, projects: () => true });
+}
+
+/** Split a prompt into text, skill, chat, computer, Project, file, image and quote parts. The parts' text joins back into the prompt. */
+export function promptParts(prompt, { skills, files, images = 0, quotes = 0, chats = () => false, computers = () => false, projects = () => false }) {
   const marks = [];
   let offset = 0;
   for (const part of promptSkillParts(prompt, skills)) {
@@ -233,6 +370,9 @@ export function promptParts(prompt, { skills, files, images = 0, chats = () => f
   for (const token of computerMentionTokens(prompt)) {
     if (computers(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "computer", ...token });
   }
+  for (const token of projectMentionTokens(prompt)) {
+    if (projects(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "project", ...token });
+  }
   for (const token of fileTokens(prompt, files)) {
     if (marks.some((mark) => token.start < mark.end && token.end > mark.start)) continue;
     marks.push({ kind: "file", ...token });
@@ -240,6 +380,10 @@ export function promptParts(prompt, { skills, files, images = 0, chats = () => f
   for (const token of imageTokens(prompt, images)) {
     if (marks.some((mark) => token.start < mark.end && token.end > mark.start)) continue;
     marks.push({ kind: "image", ...token });
+  }
+  for (const token of quoteTokens(prompt, quotes)) {
+    if (marks.some((mark) => token.start < mark.end && token.end > mark.start)) continue;
+    marks.push({ kind: "quote", ...token });
   }
   marks.sort((a, b) => a.start - b.start);
   const parts = [];
@@ -254,9 +398,9 @@ export function promptParts(prompt, { skills, files, images = 0, chats = () => f
           ? { kind: "file", text, path: mark.path }
           : mark.kind === "chat"
             ? { kind: "chat", text, id: mark.id, start: mark.start }
-            : mark.kind === "computer"
-              ? { kind: "computer", text, name: mark.name }
-              : { kind: "image", text, index: mark.index },
+            : mark.kind === "computer" || mark.kind === "project"
+              ? { kind: mark.kind, text, name: mark.name }
+              : { kind: mark.kind, text, index: mark.index },
     );
     end = mark.end;
   }

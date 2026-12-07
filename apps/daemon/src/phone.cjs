@@ -2,7 +2,6 @@ const { preparePrivateDirectory } = require("@milagre/core/private-files");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomBytes } = require("node:crypto");
-const QRCode = require("qrcode");
 const { startMobileBridge } = require("./mobile-bridge.cjs");
 const { readCloudflare } = require("./mobile-cloudflare.cjs");
 const { pairingLink, relayPairingLink, computerName } = require("./mobile-pairing.cjs");
@@ -412,7 +411,7 @@ function createPhone({
     };
     current.computerLink = relayPairingLink({ ...parts, relay: relayUrl });
     if (current.remote !== "cloudflare") current.link = current.computerLink;
-    current.qrSvg = await QRCode.toString(current.link, {
+    current.qrSvg = await require("qrcode").toString(current.link, {
       type: "svg",
       margin: 2,
       errorCorrectionLevel: "M",
@@ -424,7 +423,7 @@ function createPhone({
         id: "private",
         label: "LAN or Tailscale only",
         link,
-        qrSvg: await QRCode.toString(link, {
+        qrSvg: await require("qrcode").toString(link, {
           type: "svg",
           margin: 2,
           errorCorrectionLevel: "M",

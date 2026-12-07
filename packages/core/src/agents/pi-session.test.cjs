@@ -237,3 +237,16 @@ test("only Milagre's own tool-call dialogs count as permission requests", () => 
   assert.equal(toolCallRequest({ method: "select", title: "Allow dangerous command?" }), null);
   assert.equal(toolCallRequest({ method: "select", title: '{"type":"other"}' }), null);
 });
+
+test("a start that times out while Milagre's tools load never spawns Pi", async (t) => {
+  let release;
+  const linked = { tools: [], url: () => new Promise((resolve) => (release = () => resolve("http://127.0.0.1:1/mcp"))), toolsAvailable() {} };
+  const { session, events, spawned } = pi(t, { linked });
+  session.startLimits = { slowMs: 20, limitMs: 100 };
+  await session.startTurn({ prompt: "hi", model: "ollama:qwen3:8b", permissionMode: "ask" });
+  await waitUntil(() => ended(events));
+  assert.match(events.at(-1).message, /^Pi didn't start within /);
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(spawned.length, 0);
+});

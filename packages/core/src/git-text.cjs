@@ -5,6 +5,7 @@ const { advisorCodexConfig } = require("./agents/advisor-policy.cjs");
 const { antigravityModel: acpModel } = require("./agents/antigravity-text.cjs");
 const { kiroAcp } = require("./agents/kiro-acp.cjs");
 const { grokAcp } = require("./agents/grok-acp.cjs");
+const { openCodeTextModel } = require("./agents/opencode-text.cjs");
 const { piTextModel } = require("./agents/pi-text.cjs");
 const { KIRO_TEXT_MODEL, kiroModelId } = require("@milagre/shared/kiro-models");
 const { GROK_TEXT_MODEL, grokModelId } = require("@milagre/shared/grok-models");
@@ -332,6 +333,9 @@ const kiroModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: k
 /** One Grok 4.6 turn at low effort on Grok Build (`grok agent stdio` over ACP), the same way. */
 const grokModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: grokAcp, model: grokModelId(GROK_TEXT_MODEL), effort: "low", ...options });
 
+/** One answer from OpenCode's local server, with no tools: a Go Flash model with Go signed in, else Zen's free Big Pickle. */
+const openCodeModel = (options) => openCodeTextModel({ outputSchema: OUTPUT_SCHEMA, ...options });
+
 /** A Codex app-server with its ephemeral thread started, ready for one turn; `listen` sets who hears its events. */
 async function openCodex({ getCommand, createRpc, clientVersion, model, system, signal }) {
   const resolved = await getCommand();
@@ -477,6 +481,7 @@ module.exports = {
   antigravityModel,
   kiroModel,
   grokModel,
+  openCodeModel,
   piModel,
   generateGitText,
   parseGitText,

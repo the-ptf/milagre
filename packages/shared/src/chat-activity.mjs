@@ -43,6 +43,13 @@ export const outlivesTurn = (agent) => Boolean(agent?.background) || agent?.sour
 
 const activeAdvisors = (session) => (session?.subagents ?? []).filter((agent) => agent.source === "milagre-advisor" && subagentActive(agent));
 
+/** What the Chat's editing advisors wait on the person to approve, oldest advisor first, each naming its advisor. */
+export function advisorApprovals(session) {
+  return oldestFirst(activeAdvisors(session).filter((agent) => agent.approvals?.length)).flatMap((agent) =>
+    agent.approvals.map(({ stepId: _step, ...request }) => ({ ...request, advisor: { id: agent.id, title: agent.title, provider: agent.provider } })),
+  );
+}
+
 /** Oldest first. */
 export function backgroundWork(session) {
   return oldestFirst([...processWork(session), ...activeAdvisors(session)]);
@@ -68,9 +75,10 @@ export function backgroundItems(session, ports = []) {
 /** @returns {{ activity: string; background: number; since?: number }} */
 export function chatActivity(session, run, lastOutcome = session?.summary?.lastOutcome) {
   const work = backgroundWork(session);
+  const asks = advisorApprovals(session).length > 0;
   const activity = activityOf({
-    running: Boolean(run),
-    waiting: Boolean(run?.approvals?.length || run?.questions?.length),
+    running: Boolean(run) || asks,
+    waiting: Boolean(run?.approvals?.length || run?.questions?.length) || asks,
     failed: lastOutcome === "failed",
     background: work.length,
   });

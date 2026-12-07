@@ -1,12 +1,12 @@
 import { Pressable, Text, View } from "react-native";
 import { backgroundLabel } from "@milagre/shared/chat-activity";
-import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon, ShieldAlertIcon, Alert02Icon, Link04Icon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon, ShieldAlertIcon, Alert02Icon, Link04Icon } from "./icon-data";
 
-import type { PullRequest, Subagent } from "@milagre/shared/model";
+import type { PullRequest } from "@milagre/shared/model";
 import { PR_TONE, BLOCKERS, pullRequestBlockers, pullRequestPresentation } from "@milagre/shared/pr-blockers";
 import { PR_ICONS } from "./pr-look";
 import { chatMarkPresentation } from "@milagre/shared/chats";
-import { agentCounts, MARK_LABEL, type ChatMark } from "./indicators";
+import { MARK_LABEL, type ChatMark } from "./indicators";
 import { Icon, SpinnerRing } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -121,20 +121,5 @@ export function HeaderPullRequestChip({ pr, onPress }: { pr: PullRequest; onPres
         #{pr.number}
       </Text>
     </Pressable>
-  );
-}
-
-export function SubagentChip({ agents, onPress }: { agents: Subagent[]; onPress: () => void }) {
-  const count = agentCounts(agents);
-  if (!count.total) return null;
-  return (
-    <StatusPill
-      label="Subagents"
-      count={count.total}
-      leading={count.running > 0 ? <SpinnerRing size={12} /> : undefined}
-      tone={count.failed ? "red" : "ink2"}
-      accessibilityLabel={`Subagents, ${count.total}${count.running ? `, ${count.running} running` : ""}`}
-      onPress={onPress}
-    />
   );
 }

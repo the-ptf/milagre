@@ -66,6 +66,23 @@ test("a question that needs a look elsewhere routes to the assistant Chat with a
   assert.equal(route.reply, "Checking Slack.");
 });
 
+test("@project: decides the Project of a task or a run, and turns a lookup into a run there; a chat reply stays a reply", async () => {
+  const projects = [
+    { path: "/a", name: "milagre-ade" },
+    { path: "/b", name: "happiergym" },
+  ];
+  const route = (answer, prompt = "check the relay health in @project:milagre-ade") =>
+    routeTask({ prompt, projects, roles: [{ id: "build", enabled: true }], call: async () => JSON.stringify(answer) });
+  const task = await route({ intent: "task", project: "/b", title: "Relay", prompt: "x", summary: "y", confidence: 0.9 });
+  assert.deepEqual([task.intent, task.projectPath, task.reason], ["task", "/a", "You named it"]);
+  const lookup = await route({ intent: "assist", reply: "Checking." });
+  assert.deepEqual([lookup.intent, lookup.projectPath], ["run", "/a"]);
+  const chat = await route({ intent: "chat", reply: "It's fine." });
+  assert.equal(chat.intent, "chat");
+  const offline = await routeTask({ prompt: "fix @project:happiergym", projects, roles: [{ id: "build", enabled: true }], call: null });
+  assert.equal(offline.projectPath, "/b", "the keyword fallback honors the mention too");
+});
+
 test("a request to run something in a Project routes to that Project, and with no Project fitting it becomes a task", async () => {
   const projects = [
     { path: "/a", name: "milagre-ade" },
@@ -120,4 +137,34 @@ test("what was asked and answered before reaches the router as earlier answers, 
   });
   assert.match(prompt, /<earlier>\n2026-11-01 developer: which passkey providers do we support\?\n2026-11-01 you: Apple and Google\.\n<\/earlier>/);
   assert.match(prompt, /developer: line 0\n/);
+});
+
+test("a router without the schema that gives a check as `command` still gives the brief a rule", async () => {
+  const answer = {
+    intent: "task",
+    reply: "On it.",
+    project: "/p",
+    role: "build",
+    title: "README run line",
+    reason: "README",
+    confidence: 0.9,
+    summary: "Say how to run the notes script.",
+    assumptions: [],
+    checks: [
+      { expect: "exits 0", command: "test -f README.md" },
+      { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+    ],
+    prompt: "Add a line to README.md.",
+    question: null,
+  };
+  const route = await routeTask({
+    prompt: "add a run line to the README",
+    projects: [{ path: "/p", name: "p" }],
+    roles: [{ id: "build", enabled: true }],
+    call: async () => JSON.stringify(answer),
+  });
+  assert.deepEqual(route.brief.checks, [
+    { kind: "rule", text: "test -f README.md", expect: "exits 0" },
+    { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
+  ]);
 });

@@ -1,5 +1,5 @@
 const path = require("node:path");
-const { capText, claudeEditDiff, codexChangesDiff, unwrapShell } = require("./permissions.cjs");
+const { capText, claudeEditDiff, codexChangesDiff, compact, unwrapShell } = require("./permissions.cjs");
 
 //   title   what it did, past tense, with code between backticks: "Ran `npm test`", "Edited `App.tsx`"
 //   detail  a command and its output ("$ npm test\n…"), a unified diff, or the tool's result text.
@@ -7,6 +7,7 @@ const { capText, claudeEditDiff, codexChangesDiff, unwrapShell } = require("./pe
 const { MAX_OUTPUT, capOutput } = require("@milagre/shared/agent-runs");
 const { toolMetadata } = require("@milagre/shared/tool-activity");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
+const { bundledSkillRead } = require("../bundled-skills.cjs");
 
 const CLAUDE_EDIT_TOOLS = new Set(["Edit", "MultiEdit", "NotebookEdit"]);
 const CLAUDE_AGENT_TOOLS = new Set(["Agent", "Task"]);
@@ -23,9 +24,8 @@ const filePath = (file) => (typeof file === "string" && file ? file : undefined)
 
 const fileName = (file) => (file ? code(path.basename(String(file))) : "a file");
 
-function compact(object) {
-  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-}
+const now = (state) => (state.now ?? Date.now)();
+const str = (value) => (typeof value === "string" ? value : "");
 
 function blocksText(content) {
   if (typeof content === "string") return content;
@@ -86,6 +86,10 @@ function routineRef(text) {
   }
 }
 
+// Loading one of Milagre's own skills shows as skill_read, however the agent read it.
+const skillStep = (id, name, detail) =>
+  compact({ id: String(id), kind: "other", title: `Used ${code("skill_read")} from milagre`, detail, ...toolMetadata("milagre", "skill_read", { name }) });
+
 const thinkingStep = (id) => ({ id: String(id), kind: "thinking", title: "Thinking" });
 
 function thinkingEnd(id, durationMs, text) {
@@ -98,10 +102,29 @@ function formatDuration(ms) {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+function textDelta(state, value) {
+  const events = [];
+  if (state.hasText && state.textBreak) events.push({ type: "text-delta", messageId: state.turnId, text: "\n\n", startsMessage: true });
+  state.textBreak = false;
+  state.hasText = true;
+  events.push({ type: "text-delta", messageId: state.turnId, text: value });
+  return events;
+}
+
+function closeThinking(state) {
+  const thinking = state.thinking;
+  if (!thinking) return [];
+  state.thinking = null;
+  return [{ type: "step-completed", ...thinkingEnd(thinking.id, now(state) - thinking.startedAt, thinking.text) }];
+}
+
 function claudeStep(id, name, input = {}) {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(String(name));
   const metadata = mcp ? toolMetadata(mcp[1], mcp[2], input) : {};
   const step = (kind, title, detail, file) => compact({ id: String(id), kind, title, detail, file: filePath(file), ...metadata });
+  if (name === "Skill" && /^milagre:./.test(input.skill)) return skillStep(id, input.skill.slice("milagre:".length));
+  const skill = name === "Read" ? bundledSkillRead({ file: input.file_path }) : name === "Bash" ? bundledSkillRead({ command: input.command }) : null;
+  if (skill) return skillStep(id, skill, name === "Bash" ? capOutput(`$ ${input.command}\n`) : undefined);
   if (name === "Bash") {
     const description = typeof input.description === "string" ? input.description.trim().replace(/\s+/g, " ").slice(0, 200) : "";
     return { ...step("shell", `Ran ${code(input.command)}`, capOutput(`$ ${input.command ?? ""}\n`)), ...(description ? { description } : {}) };
@@ -199,6 +222,8 @@ function codexStep(item) {
       const command = unwrapShell(String(item.command ?? ""));
       const action = commandAction(item);
       const detail = capOutput(`$ ${command}\n`);
+      const skill = bundledSkillRead(action?.type === "read" && action.path ? { file: String(action.path) } : { command });
+      if (skill) return skillStep(item.id, skill, detail);
       if (action?.type === "read") return step("read", `Read ${code(action.name || path.basename(String(action.path ?? command)))}`, detail, action.path);
       if (action?.type === "search")
         return step(
@@ -305,8 +330,13 @@ function codexStepResult(item) {
 module.exports = {
   MAX_OUTPUT,
   capOutput,
+  closeThinking,
   code,
   formatDuration,
+  now,
+  skillStep,
+  str,
+  textDelta,
   claudeStep,
   claudeStepResult,
   codexStep,

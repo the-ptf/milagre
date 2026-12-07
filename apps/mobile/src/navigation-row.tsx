@@ -1,3 +1,4 @@
+import { sameRenderValues } from "./render-values";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { SettledCount } from "./settle-flight";
 import { ChatSwipeRow } from "./chat-swipe-row";
@@ -17,7 +18,7 @@ import {
   PencilEdit02Icon,
   SearchRemoveIcon,
   Settings01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { type SettingsRoute } from "./settings-index";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";
@@ -91,6 +92,7 @@ export type RowView = {
   worktreeForLinks: (projectPath: string, worktreePath?: string) => { project_id: string; worktree_path: string } | undefined;
   doneHours: Record<string, number>;
   snoozeMinutes: number;
+  snoozePresets: import("@milagre/shared/snooze").SnoozePreset[];
   background: string;
   actions: RowActions;
   /** Search's "Include archived" filter. */
@@ -107,15 +109,14 @@ export function HeaderOverCell({ item, style, children, ...rest }: { item: Row; 
 }
 
 export function createNavigationRowCache<Item extends { key: string }, View, Copy>() {
-  const rows = new Map<string, { encoded: string; props: { item: Item; view: View; copy: Copy | undefined } }>();
+  const rows = new Map<string, { item: Item; view: View; copy: Copy | undefined }>();
   return {
     pick(item: Item, view: View, copy: Copy | undefined) {
       const previous = rows.get(item.key);
-      const encoded = JSON.stringify(item);
-      const held = previous?.encoded === encoded ? previous.props.item : item;
-      if (previous && held === previous.props.item && view === previous.props.view && copy === previous.props.copy) return previous.props;
+      const held = previous && sameRenderValues(previous.item, item) ? previous.item : item;
+      if (previous && held === previous.item && view === previous.view && copy === previous.copy) return previous;
       const props = { item: held, view, copy };
-      rows.set(item.key, { encoded, props });
+      rows.set(item.key, props);
       return props;
     },
     prune(keys: ReadonlySet<string>) {

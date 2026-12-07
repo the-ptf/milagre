@@ -1,11 +1,13 @@
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "./icon-data";
 import { needsYouLine, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";
 import { Mascot } from "./mascot";
 import { promptText } from "./text-prompt";
+import { showActions } from "./primitives/show-actions";
+import type { Destination } from "./navigation-build";
 import { useTheme } from "./theme";
 import { ListRow, pressStyle } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
@@ -88,7 +90,7 @@ function WaitingMascot({ name, color, needs }: { name: string; color: string; ne
 }
 
 /** The pinned Orchestrator row atop the Chats list, shown while the home computer has it on, whatever Chat is open. */
-export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
+export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
   const home = useOrchestratorClient();
   const { snapshot, store } = useOrchestrator(home.client);
   const enabled = !!snapshot?.settings.enabled;
@@ -102,11 +104,21 @@ export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
         title={snapshot.settings.name}
         subtitle={subtitle}
         subtitleLines={needs ? 2 : 1}
-        onPress={onOpen}
+        onPress={() => onNavigate("/orchestrator", true)}
         onLongPress={() =>
-          void promptText("Rename", { value: snapshot.settings.name }).then((name) => {
-            const next = name?.replace(/\s+/g, " ").trim();
-            if (next && next !== snapshot.settings.name) void store?.saveSettings({ name: next }).catch(() => {});
+          showActions({
+            title: snapshot.settings.name,
+            actions: [
+              { id: "rename", title: "Rename" },
+              { id: "settings", title: "Settings" },
+            ],
+            onSelect: (id) => {
+              if (id === "settings") return onNavigate("/orchestrator-settings", "sheet");
+              void promptText("Rename", { value: snapshot.settings.name }).then((name) => {
+                const next = name?.replace(/\s+/g, " ").trim();
+                if (next && next !== snapshot.settings.name) void store?.saveSettings({ name: next }).catch(() => {});
+              });
+            },
           })
         }
         leading={<WaitingMascot name={snapshot.settings.name} color={snapshot.settings.mascotColor} needs={counts.needs} />}

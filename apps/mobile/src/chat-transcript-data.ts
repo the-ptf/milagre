@@ -1,3 +1,4 @@
+import { useRenderValues } from "./render-values";
 import { useCallback, useMemo, useState } from "react";
 import type { ChatMessage, PullRequest, WorktreeBinding } from "@milagre/shared/model";
 import { chatPullRequests, ownsWorktree, pullRequestRefs, withPreview, worktreeFree } from "@milagre/shared/chats";
@@ -114,7 +115,7 @@ export function useChatPrs({
   const placeOf = (entry: (typeof rowPrs)[number]) => linkPrs.find((place) => place.pr === entry);
   const prAction = actionFor(rowPrs, (entry) => placeOf(entry)?.projectId);
   const prCwd = pr ? (prPath ?? placeOf(pr)?.cwd) : undefined;
-  const prChoicesJson = JSON.stringify(
+  const prChoices = useRenderValues<PrChoice[]>(
     rowPrs.map((entry) => {
       const place = prPath ? undefined : placeOf(entry);
       const { number, title, state } = entry;
@@ -128,7 +129,6 @@ export function useChatPrs({
       };
     }),
   );
-  const prChoices = useMemo(() => JSON.parse(prChoicesJson) as PrChoice[], [prChoicesJson]);
   const prDetail = usePrDetail(session.client, prCwd, pr?.number ?? Number.NaN, pr?.state === "OPEN");
   const prOpenThreads = pr && prDetail.pr?.state === "OPEN" && prDetail.pr.number === pr.number ? openThreads(prDetail.pr).length : 0;
   return { prPath, prAction, rowPrs, pr, placeOf, prCwd, prChoices, prOpenThreads };

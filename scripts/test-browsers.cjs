@@ -8,6 +8,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 const { pagePinsScript } = require("@milagre/shared/page-picker");
+const { checkProcess, evaluateIn, screenshotOf } = require("./electron-check.cjs");
 
 const CHROME = process.env.MILAGRE_TEST_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 // Throwaway profiles: keep Chrome off the login keychain, or macOS asks for "Chrome Safe Storage" on every run.
@@ -126,7 +127,7 @@ async function browserChecks(url) {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error(details.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const waitFor = async (source, label = source) => {
     for (let i = 0; i < 300; i++) {
       if (await evaluate(source)) return;
@@ -142,12 +143,7 @@ async function browserChecks(url) {
     throw Error("Timed out: " + label);
   };
   const click = (selector) => evaluate("document.querySelector(" + JSON.stringify(selector) + ").click()");
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    await delay(250);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window);
   const toggle = "[data-panel-toggle=browser]";
   const page = (expression) =>
     evaluate(
@@ -294,13 +290,7 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env, MILAGRE_BACKGROUND: "1" };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__browsers__"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__browsers__`, { env: { MILAGRE_BACKGROUND: "1" } });
   } finally {
     await server.close();
   }

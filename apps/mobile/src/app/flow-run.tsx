@@ -15,7 +15,7 @@ import {
   RefreshIcon,
   StopCircleIcon,
   TestTube01Icon,
-} from "@hugeicons/core-free-icons";
+} from "../icon-data";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { autopilotPlan, currentStep, findStep, flowRunText, runRows, stepTitle, type FlowRunRow } from "@milagre/shared/routine-flows";
 import { canRunNow, clock, dayLabel, runDuration } from "@milagre/shared/routines";

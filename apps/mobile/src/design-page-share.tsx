@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform, Share, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "./icon-data";
 import { createDesignPageSharing, type ShareScope } from "./design-page-sharing";
 import type { Client } from "./client";
-import type { DesignPageShare } from "@milagre/shared/artifact";
+import { sharePublicNotice, shareScopeLabel, shareSheetTitle, shareStateLabel, shareStatusLine, type DesignPageShare } from "@milagre/shared/artifact";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { CircleButton, EmptyState, ErrorNotice, PageScroll, PillButton, SheetHeader, useStyles } from "./ui";
 import { inkFor, useTheme } from "./theme";
 import { Toast } from "./primitives/toast";
-import { sharePublicNotice, shareScopeLabel, shareSheetTitle, shareStateLabel, shareStatusLine } from "./page-share-status";
 
 const TICK_MS = 30_000;
 const when = (share: DesignPageShare) =>

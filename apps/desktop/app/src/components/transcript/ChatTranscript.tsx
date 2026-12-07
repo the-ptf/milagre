@@ -1,7 +1,8 @@
 import { ArtifactsProvider } from "../agents/ArtifactCard";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
 import { chatHistory } from "@milagre/shared/chat-history";
-import type { ImageAttachment, Subagent } from "../../model";
+import { providerName } from "@milagre/shared/providers";
+import type { ImageAttachment, ModelProvider, Subagent } from "../../model";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -10,10 +11,12 @@ import { showSlot, trimSlots, type TranscriptSlot } from "../../lib/transcript-s
 import type { ChatStep } from "../../model";
 import { ChatMentionsContext, EMPTY_CHAT_MENTIONS, type ChatMentionScope } from "../ChatMentions";
 import { StepApprovalProvider, type StepApproval } from "../agents/step-approval";
+import { TerminalRunContext } from "../../lib/terminal-actions";
 import { ChatFiles } from "../editor-links";
 import { RunIndicator } from "../ThinkingIndicator";
 import { MessageScroller, TRANSCRIPT_END_EVENT, TRANSCRIPT_SHOWN_EVENT } from "../agents/message-scroller";
 import { StepDetailsScope } from "../agents/step-details";
+import { StepSubagents } from "../agents/SubagentStepRow";
 import { MessageTranscript } from "./MessageTranscript";
 import type { ChatComposerProps } from "../composer/chat-composer-props";
 
@@ -99,9 +102,9 @@ export function ReplyProviders({
   steps,
   userMessages,
   onSend,
-  agent,
   followAgent,
   subagents,
+  provider,
   children,
 }: {
   mentionContext?: ChatMentionScope;
@@ -109,16 +112,28 @@ export function ReplyProviders({
   steps: ChatStep[];
   userMessages: { id: number | string; body: string }[];
   onSend?: (text: string, images?: ImageAttachment[]) => Promise<boolean>;
-  agent?: string;
   followAgent?: boolean;
   subagents?: readonly Subagent[];
+  /** The Chat's provider: the agent a followed reply names, and what its own subagents run on. */
+  provider?: ModelProvider;
   children: ReactNode;
 }) {
+  const stepSubagents = useMemo(() => (subagents?.length ? { chatKey: chatId, agents: subagents, provider } : null), [chatId, subagents, provider]);
   return (
-    <ArtifactsProvider chatId={chatId} steps={steps} userMessages={userMessages} onSend={onSend} agent={agent} followAgent={followAgent} subagents={subagents}>
+    <ArtifactsProvider
+      chatId={chatId}
+      steps={steps}
+      userMessages={userMessages}
+      onSend={onSend}
+      agent={provider && providerName(provider)}
+      followAgent={followAgent}
+      subagents={subagents}
+    >
       <GenerativeUIProvider onSend={onSend}>
         <ChatMentionsContext value={mentionContext}>
-          <ChatFiles steps={steps}>{children}</ChatFiles>
+          <StepSubagents value={stepSubagents}>
+            <ChatFiles steps={steps}>{children}</ChatFiles>
+          </StepSubagents>
         </ChatMentionsContext>
       </GenerativeUIProvider>
     </ArtifactsProvider>
@@ -130,15 +145,21 @@ const MESSAGE_PLACEHOLDER_HEIGHT = 160;
 export function TranscriptContexts({
   mentions,
   stepApproval,
+  terminalChat = null,
+  readOnly = false,
   children,
 }: {
   mentions: ChatMentionScope;
   stepApproval: StepApproval | null;
+  terminalChat?: string | null;
+  readOnly?: boolean;
   children: ReactNode;
 }) {
   return (
     <ChatMentionsContext value={mentions}>
-      <StepApprovalProvider value={stepApproval}>{children}</StepApprovalProvider>
+      <TerminalRunContext value={readOnly ? null : terminalChat}>
+        <StepApprovalProvider value={stepApproval}>{children}</StepApprovalProvider>
+      </TerminalRunContext>
     </ChatMentionsContext>
   );
 }

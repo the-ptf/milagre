@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from "rea
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import { ArrowUp02Icon, Cancel01Icon, MoreHorizontalIcon, Tick02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { ArrowUp02Icon, Cancel01Icon, MoreHorizontalIcon, Tick02Icon, Undo02Icon } from "./icon-data";
 import { activityAgo } from "@milagre/shared/chat-row";
 import type { ArtifactComment } from "@milagre/shared/artifact";
 import { threadReplies } from "./comment-threads";

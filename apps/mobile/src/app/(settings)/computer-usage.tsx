@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { CLEANUP_BUTTON } from "@milagre/shared/storage";
-import { HardDriveIcon, RamMemoryIcon } from "@hugeicons/core-free-icons";
+import { HardDriveIcon, RamMemoryIcon } from "../../icon-data";
 import { BREAKDOWN_TITLE, MEASURING_TOOLTIP, UNREADABLE, partOpacity, resourceGauges, type ResourceGauge } from "@milagre/shared/computer-resources";
 import { useSession } from "../../session";
 import { useComputerStatus } from "../../use-computer-status";

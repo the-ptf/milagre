@@ -1,10 +1,12 @@
 import { ComposerMicrophone } from "./composer/ComposerMicrophone";
+import { PromptMenu, type PromptMenuRow } from "./composer/PromptMenu";
 import { COMMANDS, UNDO_COMMAND } from "./composer/prompt-commands";
+import { useMenuSelection } from "./composer/use-menu-selection";
 import { useContextSettings } from "../lib/context-settings";
 import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { followUpDelivery, type MessageDelivery } from "@milagre/shared/queued-messages";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -19,7 +21,6 @@ import { useSettings } from "../lib/settings";
 import { shortcutCommand } from "../lib/keybindings";
 import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
-import { QuotedField } from "./QuoteChips";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
 import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
@@ -27,8 +28,6 @@ import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { useSkills } from "./useSkills";
-import { ScrollArea } from "./primitives/ScrollArea";
-import { MentionRowIcon } from "./PromptChip";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { useKnownFiles } from "./useKnownFiles";
 import { ContextCapsule, isLocalModel, shownContextUsage } from "./composer/ContextCapsule";
@@ -46,7 +45,7 @@ function Icon({ icon, size = 15 }: { icon: IconData; size?: number }) {
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} color="currentColor" />;
 }
 
-type MenuRow = { key: string; name: string; desc: string; group?: string; source?: string; path?: string; chatId?: number; computer?: string };
+type MenuRow = PromptMenuRow;
 
 interface PromptComposerProps {
   offlineName?: string | null;
@@ -58,7 +57,6 @@ interface PromptComposerProps {
   draft: string;
   onDraftChange: (draft: string) => void;
   quotes?: readonly ComposerQuote[];
-  onRemoveQuote?: (id: string) => void;
   history?: string[];
   onSend: (delivery?: MessageDelivery, background?: boolean) => void;
   onStop?: () => void;
@@ -97,8 +95,15 @@ interface PromptComposerProps {
 const NO_HISTORY: string[] = [];
 const NO_QUOTES: readonly ComposerQuote[] = [];
 
-function promptContent(draft: string, quotes: readonly ComposerQuote[], imageDraft: ImageDraft) {
-  return { typed: draft.trim().length > 0, attached: quotes.length > 0 || imageDraft.images.length > 0 || imageDraft.files.length > 0 };
+function promptContent(draft: string, imageDraft: ImageDraft) {
+  return { typed: draft.trim().length > 0, attached: imageDraft.images.length > 0 || imageDraft.files.length > 0 };
+}
+
+type PlaceholderState = Pick<PromptComposerProps, "offlineName" | "reconnectingName" | "placeholder"> & { running: boolean; queuesFollowUp: boolean };
+function promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder }: PlaceholderState) {
+  if (offlineName) return offlinePlaceholder(offlineName);
+  const typed = running ? (queuesFollowUp ? "Queue a message for the next turn…" : "Steer the agent…") : (placeholder ?? PROMPT_PLACEHOLDER);
+  return typed + (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "");
 }
 
 const POPOVER_GAP = 12;
@@ -126,7 +131,6 @@ export function PromptComposer({
   draft,
   onDraftChange,
   quotes = NO_QUOTES,
-  onRemoveQuote,
   history = NO_HISTORY,
   onSend,
   onStop,
@@ -190,8 +194,6 @@ export function PromptComposer({
   }, [modelOpen]);
   const [query, setQuery] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [active, setActive] = useState(0);
-  const [engaged, setEngaged] = useState(false);
   const inputRef = useRef<PromptEditorHandle>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -207,8 +209,6 @@ export function PromptComposer({
     below: false,
     alignRight: true,
   });
-  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [rowBox, setRowBox] = useState<{ top: number; height: number } | null>(null);
 
   const browsing = useRef<{ index: number; stash: string } | null>(null);
   useEffect(() => {
@@ -258,11 +258,12 @@ export function PromptComposer({
         skills: skillKey ? skillKey.split("\n") : [],
         files: (path) => known.has(path),
         images: imageCount,
+        quotes: quotes.length,
         chats: (id) => mentions.chats.some((chat) => chat.id === id && chat.available),
         computers: (name) => mentionComputers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `knownVersion` counts its growth.
-    [draft, skillKey, known, knownVersion, imageCount, mentions.chats, mentionComputers],
+    [draft, skillKey, known, knownVersion, imageCount, quotes.length, mentions.chats, mentionComputers],
   );
   const typedFound = typing !== null && fileSearch.files.includes(typing) ? typing : null;
   useEffect(() => {
@@ -322,25 +323,15 @@ export function PromptComposer({
             description: command.desc,
           }))
         : [];
+  const selection = useMenuSelection(rows, `${menu}:${tokenQuery}:${projectPath}`);
   const providerNotice = cliNotice(cliStatus?.[provider]);
   const providerTabs = pickerProviders(cliStatus, selectedModel.provider, provider);
   const modelRows = models.filter((model) => model.provider === provider && modelMatches(model, query));
-  const content = promptContent(draft, quotes, imageDraft);
+  const content = promptContent(draft, imageDraft);
   const canSend = sendReady ?? (content.typed || content.attached);
   const canStop = !offlineName && running && Boolean(onStop) && !canSend;
   const quietPrompt = !draft && !content.attached && !imageDraft.loading && !running && !sendBlocked && !offlineName;
   const visibleSuggestion = suggestion && quietPrompt && selectedModel.provider === "claude" && !menu && !modelOpen ? suggestion : undefined;
-
-  useEffect(() => {
-    setActive(0);
-    setEngaged(false);
-  }, [menu, tokenQuery, projectPath, skills]);
-
-  useLayoutEffect(() => {
-    const target = rowRefs.current[active];
-    if (target && engaged) target.scrollIntoView({ block: "nearest" });
-    if (target) setRowBox({ top: target.offsetTop, height: target.offsetHeight });
-  }, [active, engaged, menu, tokenQuery, rows.length]);
 
   useDismiss(
     modelOpen,
@@ -539,13 +530,12 @@ export function PromptComposer({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setEngaged(true);
-        setActive((current) => (current + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+        selection.step(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[active] ?? rows[0];
+        const row = rows[selection.selected];
         if (row) pick(row);
         return;
       }
@@ -556,14 +546,6 @@ export function PromptComposer({
         event.preventDefault();
         onDraftChange(visibleSuggestion);
         inputRef.current?.setSelection(visibleSuggestion.length);
-        return;
-      }
-    }
-    if (event.key === "Backspace" && onRemoveQuote && quotes.length && !event.metaKey && !event.altKey && !event.ctrlKey) {
-      const selection = inputRef.current?.getSelection();
-      if (selection?.start === 0 && selection.end === 0) {
-        event.preventDefault();
-        onRemoveQuote(quotes.at(-1)!.id);
         return;
       }
     }
@@ -579,79 +561,41 @@ export function PromptComposer({
     <div ref={rootRef} data-promptbar className="@container w-full" onKeyDown={handleEscape}>
       <div ref={popoverRootRef} className="relative">
         {menu && (
-          <div
-            data-picker-panel
-            onMouseLeave={() => setEngaged(false)}
-            className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-card bg-surface p-1.5 shadow-raised"
-            style={{
-              animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) backwards",
-              transformOrigin: "bottom center",
-            }}
-          >
-            <ScrollArea className="relative max-h-64" aria-label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 rounded-inline bg-hover-2"
-                style={{
-                  top: rowBox?.top ?? 0,
-                  height: rowBox?.height ?? 0,
-                  opacity: rowBox && engaged ? 1 : 0,
-                  transition: "top 220ms cubic-bezier(0.23,1,0.32,1), height 220ms cubic-bezier(0.23,1,0.32,1), opacity 150ms ease",
-                }}
-              />
-              {rows.map((row, index) => {
-                const showGroup = !tokenQuery && row.group && row.group !== rows[index - 1]?.group;
-                return (
-                  <Fragment key={row.key}>
-                    {showGroup && (
-                      <div data-skill-group={row.group} className="px-2 pt-2 pb-1 text-10 font-semibold uppercase tracking-wide text-ink-3">
-                        {row.group}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      ref={(element) => {
-                        rowRefs.current[index] = element;
-                      }}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => {
-                        setActive(index);
-                        setEngaged(true);
-                      }}
-                      onClick={() => pick(row)}
-                      title={row.path ?? row.desc}
-                      className="relative z-10 flex h-8 w-full items-center gap-2 rounded-inline px-2 text-left focus-visible:-outline-offset-2"
-                    >
-                      {menu === "at" && <MentionRowIcon row={row} />}
-                      <span className="max-w-[45%] shrink-0 truncate text-13 font-medium text-ink">{row.name}</span>
-                      <span className="min-w-0 flex-1 truncate text-12 text-ink-3">{row.desc}</span>
-                      {row.source && <span className="shrink-0 text-11 text-ink-3">{row.source}</span>}
-                    </button>
-                  </Fragment>
-                );
-              })}
-              {menu === "at" && fileSearch.error && (
-                <div role="status" className="px-2 text-12 text-red-ink">
-                  {fileSearch.error}
-                </div>
-              )}
-              {rows.length === 0 && (
-                <div className="flex h-8 items-center px-2 text-12 text-ink-3">
-                  {fileSearch.loading && menu === "at" ? "Searching files..." : `No matches for "${tokenQuery}"`}
-                </div>
-              )}
-            </ScrollArea>
-            {menu === "slash" && skillWarnings.length > 0 && (
-              <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
-                {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
-              </div>
-            )}
-            {menu === "slash" && (
-              <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">
-                {skillsLoading ? "Loading skills…" : "Type to search commands & skills"}
-              </div>
-            )}
-          </div>
+          <PromptMenu
+            label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
+            rows={rows}
+            editor={inputRef}
+            mentions={menu === "at"}
+            selection={selection}
+            onPick={pick}
+            inside={
+              <>
+                {menu === "at" && fileSearch.error && (
+                  <div role="status" className="px-2 text-12 text-red-ink">
+                    {fileSearch.error}
+                  </div>
+                )}
+                {rows.length === 0 && (
+                  <div className="flex h-8 items-center px-2 text-12 text-ink-3">
+                    {menu === "slash" && skillsLoading
+                      ? "Loading skills…"
+                      : fileSearch.loading && menu === "at"
+                        ? "Searching files..."
+                        : `No matches for "${tokenQuery}"`}
+                  </div>
+                )}
+              </>
+            }
+            footer={
+              <>
+                {menu === "slash" && skillWarnings.length > 0 && (
+                  <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
+                    {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
+                  </div>
+                )}
+              </>
+            }
+          />
         )}
 
         {modelOpen && (
@@ -772,50 +716,38 @@ export function PromptComposer({
           ) : null}
 
           <div className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] items-end gap-x-1 gap-y-1.5">
-            <QuotedField
-              quotes={onRemoveQuote ? quotes : NO_QUOTES}
-              onRemove={(id) => {
-                onRemoveQuote?.(id);
-                inputRef.current?.focus();
-              }}
-            >
-              {(spacer) => (
-                <PromptEditor
-                  ref={inputRef}
-                  resetKey={imageDraft.scope}
-                  value={draft}
-                  parts={parts}
-                  skillDescriptions={skillDescriptions}
-                  onOpenImage={(index) => setPreviewId(imageDraft.images[index - 1]?.id ?? null)}
-                  onPaste={(event) => {
-                    const selection = inputRef.current?.getSelection() ?? {
-                      start: caret,
-                      end: caret,
-                    };
-                    const promise = imageDraft.onPaste(event);
-                    if (event.defaultPrevented) insertImages(promise, selection);
-                  }}
-                  provisional={provisional}
-                  onSelect={setCaret}
-                  onChange={(value, position) => {
-                    setCaret(position);
-                    onDraftChange(dropUnmentionedImages(draftLatest.current, value));
-                    setDismissed(false);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  disabled={false}
-                  maxHeight={100}
-                  suggestion={visibleSuggestion}
-                  placeholder={
-                    offlineName
-                      ? offlinePlaceholder(offlineName)
-                      : (running ? (queuesFollowUp ? "Queue a message for the next turn…" : "Steer the agent…") : (placeholder ?? PROMPT_PLACEHOLDER)) +
-                        (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "")
-                  }
-                  className={`min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5 ${spacer}`}
-                />
-              )}
-            </QuotedField>
+            <div className="relative col-span-full row-start-1 min-w-0">
+              <PromptEditor
+                ref={inputRef}
+                resetKey={imageDraft.scope}
+                value={draft}
+                parts={parts}
+                quotes={quotes}
+                skillDescriptions={skillDescriptions}
+                onOpenImage={(index) => setPreviewId(imageDraft.images[index - 1]?.id ?? null)}
+                onPaste={(event) => {
+                  const selection = inputRef.current?.getSelection() ?? {
+                    start: caret,
+                    end: caret,
+                  };
+                  const promise = imageDraft.onPaste(event);
+                  if (event.defaultPrevented) insertImages(promise, selection);
+                }}
+                provisional={provisional}
+                onSelect={setCaret}
+                onChange={(value, position) => {
+                  setCaret(position);
+                  onDraftChange(dropUnmentionedImages(draftLatest.current, value));
+                  setDismissed(false);
+                }}
+                onKeyDown={handleKeyDown}
+                disabled={false}
+                maxHeight={100}
+                suggestion={visibleSuggestion}
+                placeholder={promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder })}
+                className="min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5"
+              />
+            </div>
             <Tooltip label="Attach files" asChild>
               <button
                 type="button"

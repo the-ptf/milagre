@@ -10,6 +10,8 @@ import { prepareImageUploads, prepareLocalFileUploads } from "../lib/attachment-
 import { PersistenceNotices, type UnsavedScope } from "./PersistenceNotice";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import { useChanges } from "./changes/useChanges";
+import { OrchestratorSidebarRow } from "./orchestrator/OrchestratorSidebarRow";
+import { linkCommands } from "../lib/link-commands";
 import { useLocalChanges, usePullRequest } from "./changes/usePullRequest";
 import { useLinkPullRequests } from "./changes/useLinkPullRequests";
 import { usePrReviewActions } from "./changes/usePrReviewActions";
@@ -50,6 +52,7 @@ import { runKeys, scopeChats } from "../lib/sidebar-scopes";
 import { ChatComposer } from "./ChatComposer";
 import { useComposerPreferences } from "../lib/use-composer-preferences";
 import { effortFor, type ChatMessage, type CoordinatorState, type ImageAttachment, type ModelOption, type ModelProvider } from "../model";
+import type { PermissionDecision } from "@milagre/shared/model";
 import { createDraftStore, draftKey } from "../lib/draft-store";
 import { createScopeDrafts, memberWorktreeForAction } from "../lib/link-scope";
 import { usePastedImages } from "./usePastedImages";
@@ -58,8 +61,7 @@ import { useRunShell, useRunStatuses } from "../lib/agent-runs-store";
 import { attachmentPrompt } from "../lib/media";
 import { sentDecision } from "../lib/agent-runs";
 import { PermissionCard } from "./agents/PermissionCard";
-import { cardQuestion, composerQuestionFor, questionAnswerer, questionCardProps } from "../app/ChatApproval";
-import { useStepApprovalScope } from "./agents/step-approval";
+import { cardQuestion, composerQuestionFor, questionAnswerer, questionCardProps, useChatApproval } from "../app/ChatApproval";
 import { EditorLinks } from "./editor-links";
 import { openInEditor } from "../lib/editors";
 import { appShortcutsBlocked, isModalOpen } from "../lib/modal";
@@ -126,6 +128,7 @@ export function LinkWorkspace({
   archivingChats,
   onArchiving,
   scopeChatActions,
+  onOpenOrchestrator,
 }: {
   opened: OpenLink;
   state: LinkState;
@@ -156,7 +159,7 @@ export function LinkWorkspace({
   linkedWork: LinkedWork;
   onCanvasChat: (path: string, id: number) => void;
   usage?: ReactNode;
-  /** Plan usage as one footer button beside Filters (Settings › General › Plan usage › Button). */
+  /** Plan usage as one footer button beside Filters (Settings › Appearance › Plan usage › Button). */
   usageButton?: ReactNode;
   onNewChatInScope?: (scopeKey: string) => void;
   /** New chat (⌘N, the sidebar's +, the command palette) starts on this Mac's Project; only the Link's own + starts a Link Chat. */
@@ -168,6 +171,8 @@ export function LinkWorkspace({
   /** A Chat's archive started; its row comes back if `work` fails. */
   onArchiving?: (key: string, work: Promise<unknown>) => void;
   scopeChatActions?: ComponentProps<typeof SidebarNav>["scopeChatActions"];
+  /** Angelo, from its sidebar row and the palette: App leaves the Link for Angelo's page. */
+  onOpenOrchestrator: () => void;
 }) {
   const scope = { kind: "link" as const, linkId: opened.link.id },
     owner = scopeKey(scope);
@@ -564,13 +569,13 @@ export function LinkWorkspace({
   }
   const recents = scopeChats(owner, state, chatOrder, runMarks, { pins }).filter((row) => !archivingChats?.has(chatKeyForScope(scope, Number(row.id))));
   const recentTitles = new Map(recents.map((row) => [Number(row.id), row.label]));
-  const approval = run?.approvals[0],
-    question = approval ? undefined : run?.questions[0],
-    card = cardQuestion(question);
+  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(run, answerApproval);
+  const question = pendingApproval ? undefined : run?.questions[0];
+  const card = cardQuestion(question);
   const answerQuestion = questionAnswerer(agents, chatId, question, setError);
-  const stepApproval = useStepApprovalScope(approval, (run?.approvals.length ?? 1) - 1, approval ? sentDecision(run, approval.requestId) : null, (decision) => {
-    if (approval && chatId) void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)));
-  });
+  function answerApproval(decision: PermissionDecision) {
+    if (pendingApproval && chatId) void agents.respond(chatId, pendingApproval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)));
+  }
   async function refreshChanges() {
     if (prShown) prLocal.refresh();
     await Promise.all([uncommittedLists.refresh(), committedLists.refresh(), ...(chosen ? [changes.refresh()] : []), ...(prShown ? [prReview.refresh()] : [])]);
@@ -620,6 +625,7 @@ export function LinkWorkspace({
             <div className="flex min-h-0 shrink-0 pt-[var(--window-chrome-height)] pb-3 pl-3">
               <SidebarNav
                 scopeChatActions={scopeChatActions}
+                orchestrator={<OrchestratorSidebarRow active={false} onShow={onOpenOrchestrator} />}
                 fill
                 attentionPaths={attentionPaths}
                 workspaceName={opened.link.name}
@@ -758,7 +764,7 @@ export function LinkWorkspace({
                         onSendDesignMessage={(text, images) => send(text, true, false, undefined, undefined, images)}
                         onSendPageComments={(text, images) => send(text, true, false, undefined, undefined, images)}
                         onStop={chatId && run ? () => void agents.interrupt(chatId) : undefined}
-                        isSending={Boolean(run && !approval && !question) || (pendingHere && !run)}
+                        isSending={Boolean(run && !pendingApproval && !question) || (pendingHere && !run)}
                         readOnlyHistory={!!session?.readOnlyReason}
                         sendBlocked={preparing || block.blocked}
                         composerNote={block.note}
@@ -844,14 +850,12 @@ export function LinkWorkspace({
                         onFindClose={() => setFindOpen(false)}
                         stepApproval={chatId ? stepApproval.value : null}
                         approval={
-                          approval && chatId && !stepApproval.inline ? (
+                          approvalCard && chatId ? (
                             <PermissionCard
-                              request={approval}
-                              waiting={(run?.approvals.length ?? 1) - 1}
-                              answering={sentDecision(run, approval.requestId)}
-                              onAnswer={(decision) =>
-                                void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)))
-                              }
+                              request={approvalCard}
+                              waiting={approvalsWaiting}
+                              answering={sentDecision(run, approvalCard.requestId)}
+                              onAnswer={answerApproval}
                             />
                           ) : card && chatId ? (
                             <QuestionCard {...questionCardProps(run, card, answerQuestion)} />
@@ -915,29 +919,18 @@ export function LinkWorkspace({
           <LinkCornerButtons canvasOpen={canvasOpen} onCanvas={setCanvasOpen} chat={session} changes={changes} toggle={toggleChanges} />
           {commandsOpen && (
             <CommandPalette
-              commands={[
-                {
-                  id: "new",
-                  label: "New Chat",
-                  group: "Actions",
-                  icon: "chat",
-                  run: () => {
-                    onPickChat?.();
-                    if (onNewChat) onNewChat();
-                    else pick(null);
-                  },
+              commands={linkCommands(opened, recents, {
+                newChat: () => {
+                  onPickChat?.();
+                  if (onNewChat) onNewChat();
+                  else pick(null);
                 },
-                { id: "link", label: "Link Projects…", group: "Actions", icon: "link", run: onLinkProject },
-                { id: "edit-link", label: "Edit Link…", group: "Actions", icon: "link", run: () => onEditLink(opened.link.id) },
-                ...recents.map((row) => ({ id: row.id, label: row.label, group: "Chats", icon: "chat" as const, run: () => pick(Number(row.id)) })),
-                ...opened.projects.map((project) => ({
-                  id: project.id,
-                  label: project.name,
-                  group: "Projects",
-                  icon: "folder" as const,
-                  run: () => onSwitchProject(project.path),
-                })),
-              ]}
+                pick,
+                linkProjects: onLinkProject,
+                editLink: onEditLink,
+                switchProject: onSwitchProject,
+                openOrchestrator: onOpenOrchestrator,
+              })}
               searchMessages={lean ? undefined : (query) => messageCommands(state.messages, query, recentTitles, openMessage)}
               searchMessagesAsync={lean ? async (query) => messageCommandsFrom(await bridge.searchChats(owner, query), recentTitles, openMessage) : undefined}
               messageSearch={messageSearchSource(bridge, owner, openMessage, (hit) => onCanvasChat(hit.projectPath, hit.chat.id))}

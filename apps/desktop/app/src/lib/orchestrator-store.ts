@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import {
   ORCHESTRATOR_DEFAULTS,
   isMemoryImporting,
@@ -7,9 +7,11 @@ import {
   type OrchestratorSettings,
   type OrchestratorSnapshot,
   type BoardColumn,
+  type OrchestratorChecksChange,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
+import { sentPrompts } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
 import { getSettings } from "./settings";
@@ -59,6 +61,12 @@ function subscribe(notify: () => void) {
 export function useOrchestrator(): OrchestratorSnapshot & { loaded: boolean } {
   const current = useSyncExternalStore(subscribe, () => snapshot);
   return { ...current, loaded };
+}
+
+/** What you typed to Angelo, for ↑ in its composer. */
+export function useSentPrompts(): string[] {
+  const messages = useSyncExternalStore(subscribe, () => snapshot.messages);
+  return useMemo(() => sentPrompts(messages), [messages]);
 }
 
 /** The mascot's shape, an id from MASCOT_AVATARS, without re-rendering on every other change to the Orchestrator. */
@@ -138,6 +146,10 @@ export async function answerTask(taskId: string, answer: string) {
 
 export async function startTaskNow(taskId: string) {
   withTask(await window.milagre.startOrchestratorTask(taskId));
+}
+
+export async function changeTaskChecks(taskId: string, change: OrchestratorChecksChange) {
+  withTask(await window.milagre.changeOrchestratorTaskChecks(taskId, change));
 }
 
 export async function cancelTask(taskId: string) {

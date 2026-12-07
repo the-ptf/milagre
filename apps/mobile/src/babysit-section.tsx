@@ -1,10 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type TextInputInstance } from "react-native";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useFocusEffect } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, File01Icon, Message01Icon, Tick02Icon, Upload01Icon, UserCheck01Icon, Wrench01Icon } from "@hugeicons/core-free-icons";
-import { BABYSIT_DEFAULTS, BABYSIT_LEVELS, DAYS_OPTIONS, FAILURE_OPTIONS, INTERVAL_OPTIONS, type BabysitStep, type BabysitWake } from "@milagre/shared/babysit";
-import { babysitHost, babysitSettingsStore, createDebouncedSave, type BabysitChange, type BabysitState, type SaveState } from "./babysit-settings";
+import { Add01Icon, ArrowRight01Icon, File01Icon, Message01Icon, Tick02Icon, Upload01Icon, UserCheck01Icon, Wrench01Icon } from "./icon-data";
+import {
+  BABYSIT_DEFAULTS,
+  BABYSIT_LEVELS,
+  BABYSIT_STEP_NAMES,
+  BABYSIT_WAKE_OPTIONS,
+  DAYS_OPTIONS,
+  FAILURE_OPTIONS,
+  INTERVAL_OPTIONS,
+  toggleBabysitWake,
+  type BabysitStep,
+  type BabysitWake,
+} from "@milagre/shared/babysit";
+import { useBabysitAutosave, type SaveState } from "@milagre/shared/babysit-autosave";
+import { babysitHost, babysitSettingsStore, type BabysitChange, type BabysitState } from "./babysit-settings";
 import { Icon, type IconData } from "./icons";
 import { useSession } from "./session";
 import { Group, Row } from "./settings-list";
@@ -13,19 +25,12 @@ import { Chip, DISABLED_OPACITY, ErrorNotice, Field, InlineError, pressStyle, Se
 
 type Save = (change: BabysitChange) => Promise<void>;
 
-const WAKE: { kind: BabysitWake; label: string }[] = [
-  { kind: "comments", label: "Review comments" },
-  { kind: "checks", label: "Failed checks" },
-  { kind: "conflicts", label: "Merge conflicts" },
-  { kind: "behind", label: "Branch behind base" },
-];
-
-const STEPS: Record<BabysitStep, { icon: IconData; name: string }> = {
-  report: { icon: File01Icon, name: "Report" },
-  fix: { icon: Wrench01Icon, name: "Fix" },
-  push: { icon: Upload01Icon, name: "Push" },
-  reply: { icon: Message01Icon, name: "Reply" },
-  rerequest: { icon: UserCheck01Icon, name: "Re-request review" },
+const STEP_ICONS: Record<BabysitStep, IconData> = {
+  report: File01Icon,
+  fix: Wrench01Icon,
+  push: Upload01Icon,
+  reply: Message01Icon,
+  rerequest: UserCheck01Icon,
 };
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -34,48 +39,6 @@ const INTERVALS = options(INTERVAL_OPTIONS, (value) => `${value} min`);
 const dimmed = (on: boolean) => (on ? null : { opacity: DISABLED_OPACITY.control });
 const DAYS = options(DAYS_OPTIONS, (value) => plural(value, "day", "days"));
 const FAILURES = options(FAILURE_OPTIONS, (value) => plural(value, "time", "times"));
-
-function useAutosave(saved: string, key: "instructions" | "ownRuleText", save: Save, input: RefObject<TextInputInstance | null>) {
-  const [value, setValue] = useState(saved);
-  const [state, setState] = useState<SaveState>(saved ? "saved" : "idle");
-  const focused = useRef(false);
-  const dirty = useRef(false);
-  const saver = useMemo(() => createDebouncedSave(save, 500, setState), [save]);
-  useEffect(() => {
-    if (state === "saved") dirty.current = false;
-  }, [state]);
-  useEffect(() => {
-    if (focused.current || dirty.current) return;
-    setValue(saved);
-    setState((current) => (current === "saving" ? current : saved ? "saved" : "idle"));
-  }, [saved]);
-  useEffect(() => () => void saver.flush(), [saver]);
-  return {
-    value,
-    state,
-    reset: () => {
-      saver.cancel();
-      dirty.current = false;
-      focused.current = false;
-      setValue(BABYSIT_DEFAULTS[key]);
-      setState("idle");
-      input.current?.blur();
-    },
-    onChangeText: (next: string) => {
-      setValue(next);
-      setState("idle");
-      dirty.current = true;
-      saver.edit({ [key]: next });
-    },
-    onFocus: () => {
-      focused.current = true;
-    },
-    onBlur: () => {
-      focused.current = false;
-      void saver.flush();
-    },
-  };
-}
 
 export function BabysitSection() {
   const styles = useStyles();
@@ -93,19 +56,15 @@ export function BabysitSection() {
   const save = useCallback<Save>((change) => (host ? store.save(host, change) : Promise.resolve()), [store, host]);
   const ownRuleInput = useRef<TextInputInstance>(null);
   const instructionsInput = useRef<TextInputInstance>(null);
-  const ownRule = useAutosave(state.settings?.ownRuleText ?? "", "ownRuleText", save, ownRuleInput);
-  const instructions = useAutosave(state.settings?.instructions ?? "", "instructions", save, instructionsInput);
+  const ownRule = useBabysitAutosave(state.settings?.ownRuleText ?? "", "ownRuleText", save, ownRuleInput);
+  const instructions = useBabysitAutosave(state.settings?.instructions ?? "", "instructions", save, instructionsInput);
   const settings = state.settings;
   if (!client) return <Text style={styles.muted}>Connect to a computer to change Babysit PRs.</Text>;
   if (state.unsupported) return <Text style={styles.muted}>Update Milagre on your computer to use Babysit PRs.</Text>;
   const error = state.error ? <ErrorNotice message={state.error} /> : null;
   if (!settings) return error;
   const change = (patch: BabysitChange) => void save(patch).catch(() => {});
-  const toggleWake = (kind: BabysitWake) =>
-    change((current) => {
-      const on = current.wake.includes(kind) ? current.wake.filter((item) => item !== kind) : [...current.wake, kind];
-      return { wake: WAKE.map((item) => item.kind).filter((item) => on.includes(item)) };
-    });
+  const toggleWake = (kind: BabysitWake) => change((current) => ({ wake: toggleBabysitWake(current.wake, kind) }));
   const caption = (text: string) => <Text style={styles.caption}>{text}</Text>;
   const saveMark = (mark: SaveState) =>
     mark === "error" ? (
@@ -149,7 +108,7 @@ export function BabysitSection() {
         <View style={{ gap: space.lg, paddingVertical: space.lg }}>
           <Text style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body }}>Wake the agent for</Text>
           <View accessibilityLabel="Wake the agent for" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {WAKE.map(({ kind, label }) => {
+            {BABYSIT_WAKE_OPTIONS.map(({ kind, label }) => {
               const on = settings.wake.includes(kind);
               return (
                 <Chip
@@ -208,7 +167,7 @@ export function BabysitSection() {
                   </View>
                   <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{entry.description}</Text>
                   <View
-                    accessibilityLabel={entry.steps.map((step) => STEPS[step].name).join(", then ")}
+                    accessibilityLabel={entry.steps.map((step) => BABYSIT_STEP_NAMES[step]).join(", then ")}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -223,7 +182,7 @@ export function BabysitSection() {
                     {entry.steps.map((step, index) => (
                       <View key={step} style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
                         {index > 0 ? <Icon icon={ArrowRight01Icon} tone="ink3" size={12} /> : null}
-                        <Icon icon={STEPS[step].icon} tone="ink2" size={12} />
+                        <Icon icon={STEP_ICONS[step]} tone="ink2" size={12} />
                       </View>
                     ))}
                   </View>
@@ -286,7 +245,7 @@ export function BabysitSection() {
                 autoCorrect
                 maxLength={300}
                 value={ownRule.value}
-                onChangeText={ownRule.onChangeText}
+                onChangeText={ownRule.onChange}
                 onFocus={ownRule.onFocus}
                 onBlur={ownRule.onBlur}
               />
@@ -306,7 +265,7 @@ export function BabysitSection() {
             multiline
             maxLength={4000}
             value={instructions.value}
-            onChangeText={instructions.onChangeText}
+            onChangeText={instructions.onChange}
             onFocus={instructions.onFocus}
             onBlur={instructions.onBlur}
             style={{ minHeight: 120, textAlignVertical: "top" }}

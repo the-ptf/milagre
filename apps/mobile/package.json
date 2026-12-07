@@ -51,6 +51,7 @@
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-updates": "~58.0.23",
+    "fflate": "^0.8.3",
     "markdown-it": "^15.0.3",
     "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",

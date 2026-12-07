@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence } from "motion/react";
 import {
@@ -11,6 +11,7 @@ import {
   Globe02Icon,
   Link01Icon,
   LinkSquare02Icon,
+  Login03Icon,
   PlusSignIcon,
   Refresh01Icon,
   Unlink04Icon,
@@ -32,6 +33,7 @@ import {
   addressToUrl,
   chatBrowser,
   closeBrowserTab,
+  dismissTargets,
   navigateBrowserTab,
   openBrowserTab,
   registerBrowserHost,
@@ -40,6 +42,7 @@ import {
   showBrowserPanel,
   useAllChatBrowsers,
   useChatBrowser,
+  useDismissedTargets,
   type BrowserTab,
 } from "../../lib/browser-panel";
 import { browserWebview, focusBrowserPage, listenToBrowserPages, showBrowserPage, syncBrowserPages } from "../../lib/browser-webviews";
@@ -47,6 +50,8 @@ import { portUrl } from "../../lib/ports";
 import { CommentControls, PageCommenting, useSentPageComments, type SendPageComments } from "./BrowserComments";
 import { listenToLoginOffers, removePasswordWarning, useLoginOffer } from "../../lib/browser-login-offers";
 import { PasswordWarningCard } from "./PasswordWarningCard";
+import { ImportSignInsDialog } from "../settings/ImportSignInsDialog";
+import { SIGN_IN_IMPORT_DIALOG } from "@milagre/shared/browser-sign-ins";
 import { SaveLoginCard, SaveLoginKey } from "./SaveLoginCard";
 import { shortcutLabel, useKeybindings } from "../../lib/keybindings";
 import { isRemoteKey } from "../../lib/computer-bridge";
@@ -93,7 +98,8 @@ export function BrowserPanel({
   const tabsOn = useWorkspaceTabsOn();
   const stage = useStage();
   const staged = tabsOn && stage?.tab.kind === "browser" && stage.chatKey === chatKey ? stage : null;
-  const stagedPage = staged?.tab.kind === "browser" ? staged.tab.pageId : null;
+  const stagedId = staged?.tab.kind === "browser" ? staged.tab.pageId : null;
+  const stagedPage = chat.tabs.find((tab) => tab.id === stagedId)?.id;
   const shown = tabsOn ? !!stagedPage : chat.open;
   useEffect(() => {
     if (!tabsOn) return;
@@ -103,10 +109,11 @@ export function BrowserPanel({
     } else if (chat.open) setBrowserOpen(chatKey, false);
   }, [tabsOn, stagedPage, chatKey, chat.active, chat.open]);
   const listed = useChatBrowserTargets(viewerChatId, chat.open);
+  const dismissed = useDismissedTargets(chatKey);
   const ownPages = new Set(chat.tabs.map((tab) => samePage(tab.url)));
   const streamed: ChatBrowserTargets = {
     ...listed,
-    targets: listed.targets.filter((target) => !ownPages.has(samePage(target.url))),
+    targets: listed.targets.filter((target) => !dismissed.has(target.id) && !ownPages.has(samePage(target.url))),
   };
   const own = chat.tabs.find((tab) => tab.id === chat.active) ?? null;
   const first = streamed.targets.find((target) => /^https?:\/\//i.test(target.url));
@@ -137,8 +144,15 @@ export function BrowserPanel({
     },
   });
   const closeTab = (tabId: string) => {
+    const closing = chat.tabs.find((tab) => tab.id === tabId);
+    const sameAsClosing = (target: BrowserTarget) => !!closing && samePage(target.url) === samePage(closing.url);
+    dismissTargets(
+      chatKey,
+      listed.targets.filter(sameAsClosing).map((target) => target.id),
+    );
     closeBrowserTab(chatKey, tabId);
-    if (!chatBrowser(chatKey).tabs.length && hasStreamed) showBrowserPanel(chatKey);
+    const left = listed.targets.some((target) => !dismissed.has(target.id) && !sameAsClosing(target));
+    if (!chatBrowser(chatKey).tabs.length && left) showBrowserPanel(chatKey);
   };
   const selectTab = (tabId: string) => selectBrowserTab(chatKey, tabId);
   const attached = async (browserId: string) => {
@@ -193,6 +207,7 @@ export function BrowserPanel({
               onSelect={selectTab}
               onCloseTab={closeTab}
               onView={viewTarget}
+              onDismiss={(targetId) => dismissTargets(chatKey, [targetId])}
               onClose={close}
               expanded={expanded}
               onToggleExpanded={() => setExpanded((value) => !value)}
@@ -218,6 +233,7 @@ function BrowserTabs({
   onSelect,
   onCloseTab,
   onView,
+  onDismiss,
   onClose,
   expanded,
   onToggleExpanded,
@@ -232,6 +248,7 @@ function BrowserTabs({
   onSelect: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onView: (targetId: string) => void;
+  onDismiss: (targetId: string) => void;
   onClose: () => void;
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -299,6 +316,7 @@ function BrowserTabs({
             selected={target.id === viewing}
             detaching={streamed.attaching !== null}
             onView={() => onView(target.id)}
+            onDismiss={() => onDismiss(target.id)}
             onDetach={() => void streamed.detach(targetBrowserId(target.id))}
           />
         ))}
@@ -329,6 +347,7 @@ function DiscoveredTab({
   selected,
   detaching,
   onView,
+  onDismiss,
   onDetach,
 }: {
   target: BrowserTarget;
@@ -336,6 +355,7 @@ function DiscoveredTab({
   selected: boolean;
   detaching: boolean;
   onView: () => void;
+  onDismiss: () => void;
   onDetach: () => void;
 }) {
   const url = page?.url || target.url;
@@ -370,7 +390,26 @@ function DiscoveredTab({
           </button>
         </Tooltip>
       )}
+      <IconButton
+        label={`Close ${name}`}
+        icon={Cancel01Icon}
+        size={20}
+        onClick={onDismiss}
+        className={selected ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}
+      />
     </div>
+  );
+}
+
+/** Import sign-ins from a browser on this computer: only a Chat on this computer shares the panel session they land in. */
+function ImportSignIns({ chatKey, onImported, children }: { chatKey: string; onImported?: () => void; children: (open: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (isRemoteKey(chatKey) || !window.milagreBrowserPanel?.importSources) return null;
+  return (
+    <>
+      {children(() => setOpen(true))}
+      {open && <ImportSignInsDialog onClose={() => setOpen(false)} onImported={() => onImported?.()} />}
+    </>
   );
 }
 
@@ -465,6 +504,13 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
       <SaveLoginCard chatKey={chatKey} tabId={tab.id} anchor={anchor} />
       <PasswordWarningCard tabId={tab.id} anchor={anchor} />
       <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />
+      <ImportSignIns chatKey={chatKey} onImported={() => page()?.reload()}>
+        {(open) => (
+          <Tooltip label={SIGN_IN_IMPORT_DIALOG.panelButton} side="bottom" align="end">
+            <IconButton label={SIGN_IN_IMPORT_DIALOG.panelButton} icon={Login03Icon} data-browser-import-sign-ins onClick={open} />
+          </Tooltip>
+        )}
+      </ImportSignIns>
       <Tooltip label="Open in your default browser" side="bottom" align="end">
         <IconButton label="Open in your default browser" icon={LinkSquare02Icon} disabled={blank} onClick={() => window.open(tab.url, "_blank")} />
       </Tooltip>
@@ -550,6 +596,14 @@ function StartPage({
         <p className="max-w-[280px] text-center text-12 text-ink-3">Enter an address above, like localhost:3000. Servers this Chat starts show here too.</p>
       )}
       {streamed.others.length > 0 && <OtherBrowsers chatKey={chatKey} streamed={streamed} onAttach={onAttach} />}
+      <ImportSignIns chatKey={chatKey}>
+        {(open) => (
+          <Button variant="secondary" size={28} data-browser-start-import onClick={open}>
+            <Icon icon={Login03Icon} size={14} />
+            {SIGN_IN_IMPORT_DIALOG.panelButton}
+          </Button>
+        )}
+      </ImportSignIns>
       {streamed.error && (
         <p role="alert" className="max-w-[300px] text-center text-12 text-red-ink">
           {streamed.error}

@@ -1,10 +1,15 @@
 import { Pressable, Text, View } from "react-native";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import type { QueuedMessage } from "@milagre/shared/model";
 import { queueStatus } from "@milagre/shared/queued-messages";
-import { hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
+import { hitSlopFor, lineHeight, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { IconButton, pressStyle, tap, useStyles } from "./ui";
+import { PageScroll } from "./primitives/page-scroll";
+
+const ROW = 44;
+const SHOWN_ROWS = 3;
+const PEEK = 22;
 
 export function QueuedMessages({
   items,
@@ -26,48 +31,43 @@ export function QueuedMessages({
   const { colors } = useTheme();
   const styles = useStyles();
   if (!items.length) return null;
+  const rows = items.map((item) => (
+    <View key={item.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: ROW, paddingLeft: space.md }}>
+      <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+        {item.body.trim() || "Attachments"}
+        {attachmentNote(item) ? <Text style={{ color: colors.ink3 }}> · {attachmentNote(item)}</Text> : null}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={running && !canSteer ? "Stop and send" : "Send now"}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={hitSlopFor(32)}
+        onPress={() => {
+          tap();
+          onSendNow(item.id);
+        }}
+        style={({ pressed }) => [{ paddingHorizontal: space.md, paddingVertical: space.sm }, pressStyle({ pressed, disabled })]}
+      >
+        <Text style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>
+          {running && !canSteer ? "Stop and send" : "Send now"}
+        </Text>
+      </Pressable>
+      <IconButton label="Remove from queue" icon={Cancel01Icon} size={32} disabled={disabled} onPress={() => onRemove(item.id)} />
+    </View>
+  ));
   return (
-    <View
-      accessibilityLabel="Queued messages"
-      style={{
-        backgroundColor: colors.surface,
-        borderRadius: radius.sheet,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: colors.lineStrong,
-        paddingHorizontal: space.xl,
-        paddingTop: space.lg,
-        paddingBottom: space.xs,
-      }}
-    >
-      <Text style={styles.caption}>
+    <View accessibilityLabel="Queued messages" style={{ paddingTop: space.md }}>
+      <Text style={[styles.caption, { paddingHorizontal: space.md, paddingBottom: space.xs }]}>
         <Text style={{ color: colors.ink2, fontWeight: "600" }}>Queued</Text> · {queueStatus({ count: items.length, held, running })}
       </Text>
-      {items.map((item) => (
-        <View key={item.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 44 }}>
-          <Text numberOfLines={2} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-            {item.body.trim() || "Attachments"}
-            {attachmentNote(item) ? <Text style={{ color: colors.ink3 }}> · {attachmentNote(item)}</Text> : null}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={running && !canSteer ? "Stop and send" : "Send now"}
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            hitSlop={hitSlopFor(32)}
-            onPress={() => {
-              tap();
-              onSendNow(item.id);
-            }}
-            style={({ pressed }) => [{ paddingHorizontal: space.md, paddingVertical: space.sm }, pressStyle({ pressed, disabled })]}
-          >
-            <Text style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>
-              {running && !canSteer ? "Stop and send" : "Send now"}
-            </Text>
-          </Pressable>
-          <IconButton label="Remove from queue" icon={Cancel01Icon} size={32} disabled={disabled} onPress={() => onRemove(item.id)} />
-        </View>
-      ))}
+      {items.length > SHOWN_ROWS ? (
+        <PageScroll fadeEdges nestedScrollEnabled style={{ height: ROW * SHOWN_ROWS + PEEK }} contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: 0 }}>
+          {rows}
+        </PageScroll>
+      ) : (
+        rows
+      )}
     </View>
   );
 }

@@ -1,10 +1,8 @@
 // Browser check: Settings > About lets the user pick the Beta release channel and hands the choice to the main process.
 // With a Chat open, the update pill floats centred above the composer, on the chip row's line.
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, screenshotOf, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
@@ -20,7 +18,7 @@ const draftStore = createDraftStore();
 let listener;
 window.__installs = 0;
 window.__checks = 0;
-window.__state = { status: "downloading", version: "1.2.3", progress: 42 };
+window.__state = { status: "downloading", version: "1.2.3-beta.1", progress: 42 };
 window.__update = (state) => { window.__state = state; listener(state); };
 window.milagre = {
   getAppVersion: async () => "1.2.2", getReleaseChannel: async () => "stable",
@@ -75,7 +73,9 @@ function Fixture() {
 function App() {
   const [sidebar, setSidebar] = useState(false);
   window.__showSidebar = () => { setSidebar(true); window.__sidebar(true); window.__chat(true); };
-  return <UpdateShell>{!sidebar && <button data-update-settings aria-label="Settings" className="fixed right-4 top-4" onClick={() => window.__chat(false)}>Settings<UpdateSettingsBadge /></button>}<Fixture /></UpdateShell>;
+  const [generation, remount] = useState(0);
+  window.__reopen = () => remount(n => n + 1);
+  return <UpdateShell key={generation}>{!sidebar && <button data-update-settings aria-label="Settings" className="fixed right-4 top-4" onClick={() => window.__chat(false)}>Settings<UpdateSettingsBadge /></button>}<Fixture /></UpdateShell>;
 }
 createRoot(document.getElementById("root")).render(<App />);
 `;
@@ -89,21 +89,9 @@ async function browserChecks() {
     show: false,
     webPreferences: { backgroundThrottling: false, partition: "update-flow-check" },
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
-  const screenshot = async (name) => {
-    const dir = process.env.MILAGRE_SCREENSHOT_DIR;
-    if (!dir) return;
-    fs.mkdirSync(dir, { recursive: true });
-    await delay(200);
-    fs.writeFileSync(path.join(dir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
-  };
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
+  const screenshot = screenshotOf(window, { delayMs: 200 });
   const button = (label) => `[...document.querySelectorAll('button')].find(n => n.textContent.trim() === ${JSON.stringify(label)})`;
   try {
     await window.loadURL(process.argv[2]);
@@ -113,6 +101,22 @@ async function browserChecks() {
     await evaluate(`${button("Downloading update · 42%")}.click()`);
     await waitFor("!!document.querySelector('[role=progressbar]')");
     await screenshot("update-downloading");
+    await evaluate(`for (const method of ['getItem', 'setItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function(key, ...args) {
+        if (window.__storageBlocked && key === 'milagre.dismissed-update.v1') throw new Error('Storage unavailable');
+        return original.call(this, key, ...args);
+      };
+    }
+    window.__storageBlocked = true`);
+    await evaluate(`document.querySelector('[aria-label="Dismiss update"]').click()`);
+    await waitFor("!document.querySelector('[data-update-notice]')");
+    await evaluate("window.__update({ ...window.__state, status: 'downloaded', progress: 100 })");
+    await waitFor("document.body.innerText.includes('Milagre 1.2.3-beta.1 is ready to install')");
+    assert.equal(await evaluate("!!document.querySelector('[data-update-notice]')"), false);
+    await evaluate("window.__reopen()");
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('1.2.3-beta.1')");
+    await evaluate("window.__storageBlocked = false");
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
     await waitFor("!!document.querySelector('[aria-label=\"Update available\"]')");
     assert.match(await evaluate("document.body.innerText"), /stop running agents/);
@@ -138,19 +142,18 @@ async function browserChecks() {
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     // Repeated download events must not undo dismissal.
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
-    await delay(100);
+    await evaluate("window.__reopen()");
+    await waitFor(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`);
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await screenshot("update-dismissed");
-    // Settings installation also goes through the agent-stop warning.
+    // A dismissed update waits in Settings › About, which says what a restart does and installs on the first click.
+    assert.match(await evaluate("document.body.innerText"), /Milagre 1\.2\.3 is ready to install\. Running Chats are saved and resume after the restart\./);
+    await screenshot("update-settings-ready");
     await evaluate(`${button("Install & restart")}.click()`);
-    await waitFor("!!document.querySelector('[role=dialog]')");
-    assert.equal(await evaluate("window.__installs"), 0);
-    await evaluate("document.querySelector('[role=dialog] button[data-install]').click()");
-    await waitFor("document.body.innerText.includes('Restarting Milagre')");
-    assert.equal(await evaluate("window.__installs"), 1);
+    await waitFor("window.__installs === 1 && document.body.innerText.includes('Restarting Milagre')");
     await screenshot("update-installing");
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100, error: 'Could not restart Milagre. Try again.' })");
-    await waitFor("!!document.querySelector('[role=alert]')");
+    await waitFor("document.body.innerText.includes('Could not restart Milagre. Try again. Milagre 1.2.3 is still ready to install.')");
     await screenshot("update-install-error");
     await evaluate("window.__update({ status: 'error', version: '1.2.4', progress: 12, error: 'Could not download the update. Try again.' })");
     await waitFor("document.body.innerText.includes('Could not download')");
@@ -185,10 +188,10 @@ async function browserChecks() {
     await waitFor("!document.querySelector('[role=dialog]')");
     // An open Chat holds the pill centred above its composer, bottom-aligned with the chip row, outside the row's flow.
     await evaluate("window.__chat(true)");
-    await waitFor("[...document.querySelectorAll('button')].some(n => n.textContent.includes('Subagents'))");
+    await waitFor(`!!document.querySelector('button[aria-label^="Agents,"]')`);
     const placement = await evaluate(`(() => {
       const pill = ${button("Update available")}.closest('[data-face=pill]').getBoundingClientRect();
-      const chip = [...document.querySelectorAll('button')].find(n => n.textContent.includes('Subagents')).getBoundingClientRect();
+      const chip = document.querySelector('button[aria-label^="Agents,"]').getBoundingClientRect();
       const column = document.querySelector('[data-prompt-editor]').closest('[data-composer-wrap]').getBoundingClientRect();
       return { pillCenter: (pill.left + pill.right) / 2, columnCenter: (column.left + column.right) / 2, pillBottom: pill.bottom, chipBottom: chip.bottom, fixed: getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position };
     })()`);
@@ -215,14 +218,13 @@ async function browserChecks() {
     // Leaving the Chat returns the pill to the window's bottom left.
     await evaluate("window.__chat(false)");
     await waitFor(`getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position === 'fixed'`);
-    // A Chat hidden behind Settings gives the pill up, so Install & restart opens a card that is on screen.
+    // A Chat hidden behind Settings gives the pill up, so the pill and its card sit at the bottom left, on screen.
     await evaluate("window.__chat('hidden')");
-    await waitFor(`!!${button("Install & restart")}`);
     await waitFor(`getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position === 'fixed'`);
-    await evaluate(`${button("Install & restart")}.click()`);
+    await evaluate(`${button("Update available")}.click()`);
     await waitFor("document.querySelector('[role=dialog]')?.getClientRects().length > 0");
     await screenshot("update-settings-hidden-chat");
-    // showUpdateNotice moves focus on the next animation frame; Escape must reach the card.
+    // The pill moves focus into the card on the next animation frame; Escape must reach the card.
     await waitFor("document.querySelector('[role=dialog]')?.contains(document.activeElement)");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor("!document.querySelector('[role=dialog]')");
@@ -261,7 +263,7 @@ async function browserChecks() {
     assert.ok(await evaluate(badgeInsideSettings), "Update dot remains on the collapsed sidebar Settings gear");
     await screenshot("update-sidebar-collapsed");
     console.log("PASS: update pill above the chat composer morphs into the card in place, falling back to the bottom left without a visible Chat");
-    console.log("PASS: update progress, ready card, dismissal, settings warning, installation, retries and keyboard access");
+    console.log("PASS: update progress, ready card, dismissal, one-click install from Settings, retries and keyboard access");
     console.log("PASS: Auto update switch in About saves, follows other devices, and changes the ready card's line");
     app.exit(0);
   } catch (error) {
@@ -271,47 +273,12 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "update-flow-fixture",
-        resolveId(id) {
-          if (id === "/__update_flow_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__update_flow_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__update_flow__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__update_flow_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "update-flow-fixture",
+    module: "/__update_flow_fixture.tsx",
+    route: "/__update_flow__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__update_flow__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

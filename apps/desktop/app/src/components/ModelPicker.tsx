@@ -40,7 +40,7 @@ function metaLabel(model: ModelOption) {
   return model.credits ? formatCredits(model.credits) : contextLabel(model);
 }
 
-const PERMISSION_ICONS = { shield: Shield01Icon, "security-check": SecurityCheckIcon, "shield-alert": ShieldAlertIcon } as const;
+export const PERMISSION_ICONS = { shield: Shield01Icon, "security-check": SecurityCheckIcon, "shield-alert": ShieldAlertIcon } as const;
 
 export function ModelPicker({
   scope,

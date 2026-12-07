@@ -1,10 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
+const { deflateRawSync } = require("node:zlib");
 const { setTimeout: delay } = require("node:timers/promises");
 const { boxKeyPair, b64url, hostAccept } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter } = require("@milagre/shared/peer-frames");
 const { connectPeer, PeerError } = require("./peer-client.cjs");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
 const random = (n) => new Uint8Array(randomBytes(n));
 const TOKEN = "a".repeat(64);
@@ -12,26 +14,21 @@ const encoder = new TextEncoder();
 const STATUS = { version: "9.8.7", methods: ["project:recent"], capabilities: ["desktop-v1", "desktop-peer-v1"] };
 const echo = (frame) => ({ v: 1, id: frame.id, result: frame.method === "daemon:status" ? STATUS : { echo: frame.args } });
 
-async function until(check, label) {
-  for (let i = 0; i < 400; i++) {
-    if (check()) return;
-    await delay(5);
-  }
-  throw new Error(`Timed out waiting for ${label}`);
-}
+const until = (check, label) => pollUntil(check, { tries: 400, delayMs: 5, message: `Timed out waiting for ${label}` });
 
 /**
  * A Mac at the other end of an in-memory socket: it reads the hello with the real hostAccept, then answers each daemon
  * frame as `answer(frame)` says ("close" closes the socket as a Mac from before PR 1 does). `hello`: "accept", "pending"
  * (accept later with mac.accept()), "full" (the relay's 4429), or a refusal body.
  */
-function fakeMac({ hello = "accept", answer = echo } = {}) {
+function fakeMac({ hello = "accept", answer = echo, zframe = false } = {}) {
   const host = boxKeyPair(random);
   const mac = { hostKey: b64url(host.publicKey), sockets: [], hellos: [], accept: () => {} };
   mac.createSocket = (url) => {
     const reader = createFrameReader("rpc");
     const writer = createFrameWriter("evt");
     let channel = null;
+    let compress = false;
     const target = new EventTarget();
     const socket = {
       url,
@@ -53,8 +50,18 @@ function fakeMac({ hello = "accept", answer = echo } = {}) {
       close() {
         socket.closeWith(1000);
       },
+      compressed: 0,
+      legacy: 0,
+      seal(text) {
+        let plain = encoder.encode(text);
+        if (compress && plain.length >= 1024) {
+          plain = Buffer.concat([Uint8Array.of(0x02), deflateRawSync(plain, { level: 6 })]);
+          socket.compressed++;
+        } else socket.legacy++;
+        return channel.sealEncoded(plain);
+      },
       push(event) {
-        for (const text of writer.write(JSON.stringify({ v: 1, event }))) socket.deliver(channel.sealEncoded(text));
+        for (const text of writer.write(JSON.stringify({ v: 1, event }))) socket.deliver(socket.seal(text));
       },
       sent: 0,
       send(bytes) {
@@ -72,10 +79,11 @@ function fakeMac({ hello = "accept", answer = echo } = {}) {
             reply[reply.length - 1] ^= 0xff;
             return socket.deliver(reply);
           }
-          mac.hellos.push({ kind: accepted.kind, name: accepted.name });
+          mac.hellos.push({ kind: accepted.kind, name: accepted.name, caps: accepted.caps });
           mac.accept = () => {
             socket.deliver(accepted.reply);
             channel = accepted.channel;
+            compress = zframe && accepted.caps.includes("zframe");
           };
           if (hello === "pending") socket.deliver(new Uint8Array([0x05, ...encoder.encode('{"t":"pending"}')]));
           else mac.accept();
@@ -91,7 +99,7 @@ function fakeMac({ hello = "accept", answer = echo } = {}) {
           return queueMicrotask(() => socket.emit("message", { data: JSON.stringify({ t: "gone", code: 1000, reason: "closed-by-host" }) }));
         // A promise answers later, as a slow call does.
         void Promise.resolve(reply).then((value) => {
-          if (value && !socket.closed) for (const text of writer.write(JSON.stringify(value))) socket.deliver(channel.sealEncoded(text));
+          if (value && !socket.closed) for (const text of writer.write(JSON.stringify(value))) socket.deliver(socket.seal(text));
         });
       },
     };
@@ -119,7 +127,7 @@ test("the hello says desktop and its name, daemon calls go out as rpc and come b
   const client = await dial(mac);
   t.after(() => client.close());
   assert.equal(mac.sockets[0].url, `wss://relay.test/v1/phone?id=${"h".repeat(22)}`);
-  assert.deepEqual(mac.hellos, [{ kind: "desktop", name: "desk" }]);
+  assert.deepEqual(mac.hellos, [{ kind: "desktop", name: "desk", caps: ["batch", "zframe"] }]);
   assert.deepEqual(client.status, STATUS);
   assert.deepEqual(await client.call("project:recent", [1]), { echo: [1] });
   // Past 768 KiB both ways: parts out, parts back, through the 512 KiB pieces.
@@ -130,6 +138,22 @@ test("the hello says desktop and its name, daemon calls go out as rpc and come b
   mac.sockets[0].push({ channel: "project:state", payload: { path: "/p" }, seq: 3 });
   await until(() => events.length === 1, "the event");
   assert.deepEqual(events, [{ channel: "project:state", payload: { path: "/p" }, seq: 3 }]);
+});
+
+test("a zframe Mac's compressed replies and events decode alongside legacy frames", async (t) => {
+  const mac = fakeMac({ zframe: true });
+  const client = await dial(mac);
+  t.after(() => client.close());
+  assert.deepEqual(await client.call("project:recent", ["small"]), { echo: ["small"] });
+  const big = "ação🙂".repeat(1000);
+  assert.deepEqual(await client.call("echo", [big]), { echo: [big] });
+  const events = [];
+  client.on("event", (event) => events.push(event));
+  mac.sockets[0].push({ channel: "project:state", payload: { text: "x".repeat(2048) }, seq: 4 });
+  await until(() => events.length === 1, "the compressed event");
+  assert.deepEqual(events, [{ channel: "project:state", payload: { text: "x".repeat(2048) }, seq: 4 }]);
+  assert.equal(mac.sockets[0].compressed, 2);
+  assert.ok(mac.sockets[0].legacy >= 2);
 });
 
 test("a Mac holding a first pairing says so, and the desktop waits until it is allowed", async (t) => {

@@ -248,6 +248,7 @@ function fakeSdk(script) {
       },
       setMaxThinkingTokens: async (...args) => {
         calls.thinking.push(args);
+        await calls.hold;
       },
       toggleMcpServer: async (name, enabled) => {
         (calls.toggles ??= []).push([name, enabled]);
@@ -255,6 +256,11 @@ function fakeSdk(script) {
       },
       stopTask: async (taskId) => {
         (calls.stoppedTasks ??= []).push(taskId);
+      },
+      getContextUsage: async (opts) => {
+        (calls.contextReads ??= []).push(opts);
+        if (!calls.compactWindow) throw new Error("Unknown control request: get_context_usage");
+        return { rawMaxTokens: calls.compactWindow };
       },
       getTaskOutput: async (taskId) => {
         if (taskId !== "b1") throw new Error("get_task_output: no shell or Monitor task with that task_id in this session");
@@ -361,6 +367,36 @@ test("turns on Claude Code's task tools, which headless runs hide", async (t) =>
   assert.equal(calls.options.env.PATH, process.env.PATH);
 });
 
+test("shows a Claude Code that is slow to load the conversation, then gives up on it", async (t) => {
+  const script = async function* ({ released }) {
+    await released;
+    yield init;
+  };
+  const { session, events } = claude(t, { script, resumeId: "session-1" });
+  session.startLimits = { slowMs: 20, limitMs: 200 };
+  await session.startTurn(TURN);
+  await ended(events);
+  const waiting = events.find((event) => event.type === "step-started");
+  assert.equal(waiting.step.title, "Waiting for Claude Code to load this conversation");
+  assert.equal(events.at(-1).type, "turn-failed");
+  assert.match(events.at(-1).message, /^Claude Code didn't load this conversation within /);
+  await waitUntil(() => events.some((event) => event.type === "step-completed" && event.id === waiting.step.id));
+  assert.equal(session.closed, true);
+});
+
+test("gives up on a Claude Code that stops answering before it reads the prompt", async (t) => {
+  const { session, events, calls } = claude(t);
+  calls.hold = new Promise(() => {});
+  session.startLimits = { slowMs: 20, limitMs: 200 };
+  const started = await session.startTurn(TURN);
+  assert.equal(started.turnId, null);
+  assert.equal(events.find((event) => event.type === "step-started").step.title, "Waiting for Claude Code to start");
+  assert.equal(events.at(-1).type, "turn-failed");
+  assert.match(events.at(-1).message, /^Claude Code didn't start within /);
+  assert.equal(calls.prompts.length, 0);
+  assert.equal(session.closed, true);
+});
+
 test("starts with Milagre's options and streams a reply", async (t) => {
   const { session, events, calls } = claude(t);
   await session.startTurn(TURN);
@@ -416,6 +452,38 @@ test("fast mode starts on and can be turned off in the same Claude session", asy
   await ended(events, 2);
   assert.equal(calls.queries, 1);
   assert.deepEqual(calls.flags, [{ fastMode: false }]);
+});
+
+test("the compaction window starts Claude Code, and the context meter measures against the window Claude Code reports", async (t) => {
+  const usage = async function* () {
+    yield init;
+    yield { type: "assistant", parent_tool_use_id: null, message: { content: [], usage: { input_tokens: 200_000, output_tokens: 0 } } };
+    yield { ...success, modelUsage: { "claude-opus-5-5": { contextWindow: 1_000_000 } } };
+  };
+  const meter = (events) => events.findLast((event) => event.type === "context-usage");
+
+  const chosen = claude(t, { script: usage });
+  await chosen.session.startTurn({ ...TURN, compactWindow: 600_000 });
+  await ended(chosen.events);
+  assert.deepEqual(chosen.calls.options.settings, { fastMode: false, autoCompactWindow: 600_000 });
+  assert.deepEqual(
+    meter(chosen.events),
+    { type: "context-usage", used: 200_000, size: 600_000 },
+    "a Claude Code that can't report its window uses the setting",
+  );
+
+  const lowered = claude(t, { script: usage });
+  lowered.calls.compactWindow = 400_000;
+  await lowered.session.startTurn(TURN);
+  await ended(lowered.events);
+  assert.deepEqual(lowered.calls.options.settings, { fastMode: false }, "without a setting Claude Code keeps its own default");
+  assert.deepEqual(lowered.calls.contextReads, [{ detail: "summary" }]);
+  assert.deepEqual(meter(lowered.events), { type: "context-usage", used: 200_000, size: 400_000 });
+
+  const full = claude(t, { script: usage });
+  await full.session.startTurn(TURN);
+  await ended(full.events);
+  assert.deepEqual(meter(full.events), { type: "context-usage", used: 200_000, size: 1_000_000 });
 });
 
 test("Concise replies apply Claude Code's Concise output style before the first message, and Milagre's own prompt is unchanged", async (t) => {

@@ -42,7 +42,15 @@ test("the review demo seeds a project, runs only the demo agent, and confines th
   assert.equal(demo.runtimeOptions.createSession.name, demoSession.name);
   assert.match((await demo.runtimeOptions.agentCli("claude")).command, /^\/nonexistent\//);
   assert.match((await demo.runtimeOptions.agentCli("codex")).command, /^\/nonexistent\//);
-  assert.deepEqual(await demo.client.call("agent:models"), { codex: [DEMO_MODEL], claude: null, antigravity: null, kiro: null, grok: null, pi: null });
+  assert.deepEqual(await demo.client.call("agent:models"), {
+    codex: [DEMO_MODEL],
+    claude: null,
+    antigravity: null,
+    kiro: null,
+    grok: null,
+    opencode: null,
+    pi: null,
+  });
   assert.equal((await demo.client.call("agent:cli-status")).claude.state, "missing");
   assert.deepEqual(await demo.client.call("usage:read"), { providers: [] });
 
@@ -103,7 +111,7 @@ test("the review demo seeds a project, runs only the demo agent, and confines th
   );
   const chatId = `${project}#${chat.id}`;
   for (let i = 0; ; i++) {
-    const runs = (await rpc("chat:runs")).body.result.runs;
+    const { runs } = await demo.client.call("chat:runs");
     const state = await demo.client.call("project:snapshot", [project]);
     if (!runs[chatId] && state.state.messages.at(-1).body.includes("scripted agent")) break;
     assert.ok(i < 200, "the demo agent answered");

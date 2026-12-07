@@ -6,6 +6,7 @@ import { MarkdownStreamingContext } from "../genui/GenerativeUI";
 import { MediaLightbox } from "../motion/LazyMediaLightbox";
 import { CodeBlock } from "./CodeBlock";
 import { IconButton } from "../primitives/Button";
+import { useCopied } from "../../lib/use-copied";
 
 let pele: Promise<typeof import("pele")> | null = null;
 const loadPele = () => (pele ??= import("pele"));
@@ -43,10 +44,8 @@ export function MermaidBlock({ code }: { code: string }) {
   const [source, setSource] = useState(false);
   const [type, setType] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const copiedTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+  const { copied, copy } = useCopied(code);
 
   useEffect(() => {
     const element = box.current;
@@ -73,16 +72,6 @@ export function MermaidBlock({ code }: { code: string }) {
 
   if (streaming) return <CodeBlock code={code} fence="mermaid" />;
 
-  const copy = () => {
-    navigator.clipboard.writeText(code).then(
-      () => {
-        setCopied(true);
-        window.clearTimeout(copiedTimer.current);
-        copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
-  };
   const expand = async () => {
     const element = box.current;
     if (!element) return;

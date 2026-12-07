@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { ArrowDown01Icon, ArrowRight01Icon, ArrowShrink02Icon, ListTodoIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { currentPhase, taskCounts } from "@milagre/shared/chat-plan";
+import { currentPhase, PHASE_LABELS, taskCounts } from "@milagre/shared/chat-plan";
 import type { ChatPlan, ChatTask } from "../../model";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -8,7 +8,7 @@ import { Icon } from "../primitives/Icon";
 import { IconButton } from "../primitives/Button";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { PillMorph } from "../motion/PillMorph";
-import { PHASE_LABELS, PhaseGraph } from "./PhaseGraph";
+import { PhaseGraph } from "./PhaseGraph";
 
 const statusLabels: Record<ChatTask["status"], string> = { pending: "Pending", in_progress: "In progress", completed: "Completed" };
 

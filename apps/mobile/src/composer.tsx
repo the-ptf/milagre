@@ -1,9 +1,9 @@
 import { startingProvider } from "@milagre/shared/providers";
 import type { AgentCliStatus, PermissionMode } from "@milagre/shared/model";
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ComposerQuote } from "@milagre/shared/prompt-parts";
+import { appendQuoteMentions, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { Attachment } from "./attachments";
-import { readPermission, savedChatDefaults, savePermission } from "./hosts-native";
+import { readPermission, savedChatDefaults, savePermission, useChatDefaultsVersion } from "./hosts-native";
 import { createLinkOperations } from "./link-operations";
 import { defaultPreferences, type TurnPreferences } from "./turn-options";
 
@@ -25,7 +25,12 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
       if (saved) setPermission(saved);
     });
   }, []);
-  const [modelDefaults, setModelDefaults] = useState(() => savedChatDefaults.readModel());
+  const defaultsVersion = useChatDefaultsVersion();
+  useEffect(() => {
+    void savedChatDefaults.loadModel();
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the version tracks synchronous reads of the hydrated store
+  const modelDefaults = useMemo(savedChatDefaults.readModel, [defaultsVersion]);
   // A saved default on an agent this computer doesn't have (Pi, picked on another computer) starts new Chats elsewhere.
   const defaults = useMemo(() => {
     const saved = { ...defaultPreferences, ...modelDefaults, permissionMode: permission };
@@ -33,8 +38,6 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
     return provider === saved.provider ? saved : { ...saved, provider, model: "", fastMode: false, ultracode: false };
   }, [modelDefaults, permission, cliStatus]);
   const setDefaultModel = useCallback((choice: TurnPreferences) => {
-    const { provider, model, effort, fastMode, ultracode } = choice;
-    setModelDefaults({ provider, model, effort, fastMode, ultracode });
     void savedChatDefaults.saveModel(choice);
   }, []);
   const setDefaultPermission = useCallback((mode: PermissionMode) => {
@@ -47,11 +50,19 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
     latest.current = held;
   }, [held]);
   const readDrafts = useCallback(() => latest.current, []);
+  const addQuotes = useCallback((chatId: string, added: readonly ComposerQuote[]) => {
+    if (!added.length) return;
+    const held = latest.current.quotes[chatId] || [];
+    const draft = latest.current.drafts[chatId] || "";
+    setQuotes((current) => ({ ...current, [chatId]: [...held, ...added] }));
+    setDrafts((current) => ({ ...current, [chatId]: appendQuoteMentions(draft, held.length, added.length) }));
+  }, []);
   const value = useMemo(
     () => ({
       setDrafts,
       setAttachments,
       setQuotes,
+      addQuotes,
       readDrafts,
       preferences,
       setPreferences,
@@ -62,7 +73,7 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
       compactRequests,
       requestCompact,
     }),
-    [readDrafts, preferences, defaults, setDefaultPermission, setDefaultModel, linkOperations, compactRequests, requestCompact],
+    [readDrafts, addQuotes, preferences, defaults, setDefaultPermission, setDefaultModel, linkOperations, compactRequests, requestCompact],
   );
   return (
     <ComposerContext.Provider value={value}>
@@ -85,6 +96,8 @@ type Composer = {
   setDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   setAttachments: React.Dispatch<React.SetStateAction<Record<string, Attachment[]>>>;
   setQuotes: React.Dispatch<React.SetStateAction<Record<string, ComposerQuote[]>>>;
+  /** Quotes a passage into a Chat's draft: a `[Quote #N]` token on a new line, ready for the comment on it. */
+  addQuotes: (chatId: string, quotes: readonly ComposerQuote[]) => void;
   /** The drafts as they stand now, for a send or a pick: reading them this way doesn't re-render on each keystroke. */
   readDrafts: () => ComposerDrafts;
   preferences: Record<string, TurnPreferences>;

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  agentOpening,
   cheerLabel,
+  lastStarted,
+  startingStatus,
+  workingLine,
   leadStatus,
   newlyDone,
   sectionOpen,
@@ -12,6 +16,8 @@ import {
   stepStatus,
   threadRows,
   threadTimeLabel,
+  leadingSkill,
+  sentPrompts,
 } from "./orchestrator-thread.mjs";
 
 const NOW = new Date(2026, 10, 28, 12, 0).getTime();
@@ -169,5 +175,78 @@ test("a task started on a call gets its own row, so it shows while the call's ro
   assert.deepEqual(
     rows[0].messages.map((message) => message.id),
     ["u1", "b1", "u2", "b2", "u3", "b3", "f1"],
+  );
+});
+
+test("↑ in Angelo's composer walks back through typed messages only, each once", () => {
+  const message = (text, extra = {}) => ({ role: "user", kind: "text", text, ...extra });
+  const messages = [
+    message("fix the timer"),
+    { role: "bot", kind: "text", text: "On it" },
+    message("ship it"),
+    message("said on a call", { call: "c1" }),
+    message("from a Routine", { routine: { routineId: "r", name: "Nightly" } }),
+    message("milagre-ade", { kind: "answer" }),
+    message("fix the timer"),
+    message("  "),
+  ];
+  assert.deepEqual(sentPrompts(messages), ["ship it", "fix the timer"]);
+  assert.deepEqual(sentPrompts(messages, 1), ["fix the timer"]);
+});
+
+test("the skill a message opens with, without its slash", () => {
+  assert.equal(leadingSkill("/verify-milagre the composer"), "verify-milagre");
+  assert.equal(leadingSkill("  /tldr"), "tldr");
+  assert.equal(leadingSkill("review /tldr later"), null);
+  assert.equal(leadingSkill("/path/to/file"), null);
+  assert.equal(leadingSkill(null), null);
+});
+
+test("the working line follows a message, then the task's start steps, then its agent until it writes", () => {
+  const routing = { state: "routing", step: null, computer: null, createdAt: 5 };
+  assert.deepEqual(workingLine({ at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…" });
+  assert.deepEqual(workingLine({ at: 3, status: "Deciding what to do with it…", call: null }, routing), {
+    since: 3,
+    status: "Deciding what to do with it…",
+  });
+  assert.equal(workingLine({ at: 3, status: null, call: "c1" }, routing), null);
+  assert.deepEqual(workingLine(null, routing), { since: 5, status: "Starting the task…" });
+  assert.deepEqual(workingLine(null, { ...routing, step: "worktree" }), { since: 5, status: "Making the Worktree…" });
+  assert.deepEqual(workingLine(null, { ...routing, step: "account", computer: "Studio" }), { since: 5, status: "Starting on Studio…" });
+  const started = { state: "started", provider: "codex", createdAt: 5 };
+  assert.deepEqual(workingLine(null, null, { task: started, status: agentOpening(started, { text: "", steps: [] }) }), { since: 5, status: "Starting Codex…" });
+  assert.equal(workingLine(null, null, { task: started, status: agentOpening(started, { text: "On it.", steps: [] }) }), null);
+  assert.equal(workingLine(null, null, null), null);
+});
+
+test("a started agent's opening is its latest step until it writes, and nothing once it stops", () => {
+  const task = { state: "started", provider: "claude" };
+  assert.equal(agentOpening(task, { text: "", steps: [{ kind: "thinking", title: "Thinking" }] }), "Thinking…");
+  assert.equal(agentOpening(task, { text: " ", steps: [{ kind: "read", title: "Read `a.ts`" }] }), "Reading a.ts…");
+  assert.equal(agentOpening(task, undefined), "Starting Claude…", "its run hasn't reached this app yet");
+  assert.equal(agentOpening(task, undefined, { summary: { lastOutcome: "completed" } }), null);
+  const busy = Array.from({ length: 4 }, () => ({ kind: "read", title: "Read `a.ts`" }));
+  assert.equal(agentOpening(task, { text: "", steps: busy }), null, "past its first steps the task card shows it working");
+  assert.equal(agentOpening(task, { model: "haiku" }), null, "a phone's run summary can't say what it is doing");
+  assert.equal(agentOpening({ ...task, state: "routing" }, { text: "", steps: [] }), null);
+});
+
+test("start steps only show while a task is being placed", () => {
+  assert.equal(startingStatus({ state: "routing", step: "chat", computer: null }), "Opening the Chat…");
+  assert.equal(startingStatus({ state: "routing", step: null, computer: null }), null);
+  assert.equal(startingStatus({ state: "started", step: "chat", computer: null }), null);
+  assert.equal(
+    lastStarted([
+      { role: "user", kind: "text", taskId: "t1" },
+      { role: "event", kind: "started", taskId: "t1" },
+    ]),
+    "t1",
+  );
+  assert.equal(
+    lastStarted([
+      { role: "event", kind: "started", taskId: "t1" },
+      { role: "user", kind: "text", taskId: null },
+    ]),
+    null,
   );
 });

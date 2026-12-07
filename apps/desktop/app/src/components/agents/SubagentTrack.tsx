@@ -1,36 +1,35 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import { Dialog } from "../primitives/Dialog";
 import { useDisplayNow } from "../../lib/display-clock";
-import { formatElapsed } from "@milagre/shared/display-clock";
+import { StopIcon, AlertCircleIcon, Archive02Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowShrink02Icon } from "@hugeicons/core-free-icons";
+import { subagentActivityLabel } from "@milagre/shared/agent-activity";
+import { lastSaid, planCounts, subagentOutcome, subagentSteps, toolSummary } from "@milagre/shared/subagent-glance";
+import { qaFleetFirst, qaPersona, qaPersonaMood } from "@milagre/shared/qa-personas";
+import { subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+import { subagentState } from "@milagre/shared/subagent-identity";
 import {
-  AlertCircleIcon,
-  Archive02Icon,
-  ArrowDown01Icon,
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  ArrowShrink02Icon,
-  CommandLineIcon,
-  File01Icon,
-  Image01Icon,
-  PencilEdit01Icon,
-  ScrollIcon,
-  Search01Icon,
-  StopIcon,
-  Tick02Icon,
-  WrenchIcon,
-} from "@hugeicons/core-free-icons";
-import { advisorAction, subagentRoleLabel, subagentActivityLabel } from "@milagre/shared/agent-activity";
-import { lastSaid, planCounts, plainTitle, subagentOutcome, subagentSteps, toolChips, toolSummary, type SubagentStep } from "@milagre/shared/subagent-glance";
-import { qaFleetFirst, qaPersona, qaPersonaMood, type QaPersona } from "@milagre/shared/qa-personas";
-import { subagentCounts, subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+  agentByline,
+  agentEntries,
+  agentRowAction,
+  agentsPillFaces,
+  agentsPillLabel,
+  agentsSpoken,
+  agentsSummary,
+  subagentKind,
+  type AgentKind,
+  type AgentsSummary,
+} from "@milagre/shared/agents-pill";
+import { answerArguments, inlineQuestion, isRecommended, latestReports, SUBCHAT_KINDS, type SubchatState } from "@milagre/shared/subchat-states";
+import { AgentFaces, SubagentFace, SubchatFace } from "./SubagentFace";
+import { useOpenSubagent } from "./SubagentStepRow";
+import { SubagentApprovals } from "./SubagentApprovals";
 import { PersonaAvatar } from "./PersonaAvatar";
-import type { AgentTask, ModelProvider, Subagent, ToolCategory } from "../../model";
+import type { AgentSession, ChatMessage, LinkedWork, ModelProvider, Subagent } from "../../model";
+import { KIND_INK, subchatList } from "../../lib/subchat-track";
+import { useRuns } from "../../lib/agent-runs-store";
+import { useRoutines } from "../../lib/routines";
 import { subagentActive, subagentFinished } from "../../lib/subagents";
-import { useSubagentDetails } from "../../lib/subagent-transcripts";
-import { Markdown } from "../markdown/Markdown";
-import { ProviderLogo } from "../ProviderLogo";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { ScrollArea } from "../primitives/ScrollArea";
 import Tooltip from "../primitives/Tooltip";
@@ -40,418 +39,48 @@ import { SectionLabel } from "../primitives/SectionLabel";
 import { EmptyState } from "../primitives/EmptyState";
 import { InlineError } from "../primitives/InlineError";
 import { PillMorph } from "../motion/PillMorph";
+import { AdvisorControls, elapsed, HOVER_ONLY, NativeStop, QaTag, SubagentDetail } from "./SubagentDetail";
+import { RowStop, useAgentStops } from "./useAgentStops";
+import { AgentStart, AgentStartButton, useAgentStartMode } from "./AgentStart";
 
-const labels: Record<Subagent["status"], string> = {
-  initializing: "Starting",
-  running: "Running",
-  waiting: "Waiting",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  unknown: "Status unavailable",
-};
-const chipIcons: Record<ToolCategory, typeof CommandLineIcon> = {
-  commands: CommandLineIcon,
-  images: Image01Icon,
-  reads: File01Icon,
-  searches: Search01Icon,
-  edits: PencilEdit01Icon,
-  other: WrenchIcon,
-};
-const PHASES = new Set(["Responding", "Thinking", "Finished"]);
+const LEAD_INK: Partial<Record<AgentKind, string>> = { "needs-you": "text-orange-ink", failed: "text-red-ink" };
 
-const entries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
-
-function elapsed(agent: Subagent, now: number) {
-  return formatElapsed((agent.endedAt ?? now) - agent.startedAt);
-}
-
-function AdvisorControls({ agent, onStop, onRetry }: { agent: Subagent; onStop?: (id: string) => void; onRetry?: (id: string) => void }) {
-  const action = advisorAction(agent);
-  if (!action || !(action === "stop" ? onStop : onRetry)) return null;
+function SummaryText({ summary }: { summary: AgentsSummary }) {
   return (
-    <Button
-      variant="secondary"
-      size={24}
-      data-advisor-stop={action === "stop" || undefined}
-      data-advisor-retry={action === "retry" || undefined}
-      aria-label={`${action === "stop" ? "Stop" : "Retry"} ${agent.title}`}
-      onClick={() => (action === "stop" ? onStop : onRetry)?.(agent.id)}
-    >
-      {action === "stop" ? "Stop" : "Retry"}
-    </Button>
-  );
-}
-
-/** A row shows this only on hover or focus, like its Archive button; touch screens always show it. */
-const HOVER_ONLY = "flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100";
-
-function NativeStop({ agent, chatKey, hoverOnly = false }: { agent: Subagent; chatKey?: string | null; hoverOnly?: boolean }) {
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  if (agent.source === "milagre-advisor" || !subagentActive(agent) || !chatKey) return null;
-  const stop = async (session = false) => {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await bridgeForKey(chatKey).stopSubagent(chatKey, agent.id, session);
-      setConfirm(result.requiresSessionStop);
-    } catch (failure) {
-      setError(ipcErrorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <span className={hoverOnly && !busy ? HOVER_ONLY : "flex"}>
-        <IconButton
-          label={`Stop ${agent.title}`}
-          icon={StopIcon}
-          size={24}
-          variant="danger-ghost"
-          disabled={busy}
-          data-subagent-stop
-          onClick={() => void stop()}
-        />
-      </span>
-      {error && <InlineError>{error}</InlineError>}
-      {confirm && (
-        <Dialog
-          title="Stop this Chat's work?"
-          description="This provider cannot stop this subagent on its own. Stopping it will also stop the Chat and its other running work."
-          onClose={() => setConfirm(false)}
-          actions={
-            <>
-              <Button variant="secondary" onClick={() => setConfirm(false)}>
-                Cancel
-              </Button>
-              <Button variant="danger" disabled={busy} onClick={() => void stop(true)}>
-                Stop all work
-              </Button>
-            </>
-          }
-        />
-      )}
-    </>
-  );
-}
-
-function QaTag({ persona }: { persona: QaPersona }) {
-  return (
-    <span className="shrink-0 rounded-inline px-1 py-px text-10 font-semibold" style={{ background: persona.tint, color: persona.ink }}>
-      QA
+    <span className="tabular-nums">
+      {summary.parts.flatMap((part, index) => {
+        const text = (
+          <span key={part.kind} className={LEAD_INK[part.kind]}>
+            {part.text}
+          </span>
+        );
+        return index ? [" · ", text] : [text];
+      })}
     </span>
   );
 }
-
-function PersonaCard({ persona }: { persona: QaPersona }) {
-  return (
-    <section data-qa-persona-card className="flex flex-col gap-2 rounded-card p-3" style={{ background: persona.tint, color: persona.ink }}>
-      <span className="flex items-center gap-3">
-        <PersonaAvatar persona={persona} size={40} />
-        <span className="flex min-w-0 flex-col">
-          <span className="text-15 font-semibold">{persona.title}</span>
-          <span className="text-12">{persona.tagline}</span>
-        </span>
-      </span>
-      {persona.chips && (
-        <span className="flex flex-wrap gap-1.5">
-          {persona.chips.map((chip) => (
-            <span key={chip} className="rounded-chip bg-paper/60 px-2 py-0.5 text-11">
-              {chip}
-            </span>
-          ))}
-        </span>
-      )}
-    </section>
-  );
-}
-
-function StatusIcon({ agent, provider }: { agent: Subagent; provider: ModelProvider }) {
-  if (subagentActive(agent)) return <SpinnerRing size={12} />;
-  if (agent.status === "failed") return <Icon icon={AlertCircleIcon} size={14} className="text-red" />;
-  return <ProviderLogo provider={agent.provider ?? provider} size={14} />;
-}
-
-function StepNumber({ value, current }: { value: number; current?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={`mt-0.5 min-w-4 shrink-0 rounded-inline px-1 text-center text-11 tabular-nums ${current ? "bg-hover-2 text-ink-2" : "bg-hover text-ink-3"}`}
-    >
-      {value}
-    </span>
-  );
-}
-
-function ToolChips({ counts }: { counts?: SubagentStep["tools"] }) {
-  const chips = toolChips(counts);
-  if (!chips.length) return null;
-  return (
-    <span className="flex flex-wrap gap-1">
-      {chips.map((chip) => (
-        <span key={chip.category} className="flex items-center gap-1 rounded-inline bg-hover px-1 py-0.5 text-10 text-ink-3">
-          <Icon icon={chipIcons[chip.category]} size={12} />
-          {chip.label}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function NowLines({ said, tool }: { said?: string; tool?: string }) {
-  return (
-    <>
-      {said && (
-        <p className="line-clamp-2 text-13 text-ink-2" title={said}>
-          {said}
-        </p>
-      )}
-      {tool && <p className="truncate text-11 text-ink-3">{tool}</p>}
-    </>
-  );
-}
-
-function PlanList({ tasks, said, tool }: { tasks: AgentTask[]; said?: string; tool?: string }) {
-  const counts = planCounts(tasks)!;
-  return (
-    <section data-subagent-plan className="-mx-1.5 flex flex-col gap-0.5">
-      <SectionLabel as="h3" className="flex justify-between px-1.5 pb-1">
-        <span>Plan</span>
-        <span className="tabular-nums">
-          {counts.done} of {counts.total} done
-        </span>
-      </SectionLabel>
-      <ul className="flex flex-col gap-0.5">
-        {tasks.map((task, index) => {
-          const current = task.status === "in_progress";
-          return (
-            <li
-              key={task.id}
-              data-status={task.status}
-              className={`flex flex-col gap-1.5 rounded-control p-1.5 text-13 ${current ? "bg-hover ring-1 ring-line-strong" : ""}`}
-            >
-              <span className="flex items-start gap-2">
-                <StepNumber value={index + 1} current={current} />
-                <span className={`min-w-0 flex-1 break-words ${task.status === "completed" ? "text-ink-3" : current ? "font-medium text-ink" : "text-ink-2"}`}>
-                  {current && task.activeForm ? task.activeForm : task.content}
-                </span>
-                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-ink-3">
-                  {current ? (
-                    <SpinnerRing size={12} />
-                  ) : task.status === "completed" ? (
-                    <Icon icon={Tick02Icon} size={14} />
-                  ) : (
-                    <span aria-hidden className="size-3 rounded-full border-[1.5px] border-line-strong" />
-                  )}
-                </span>
-              </span>
-              {current && (said || tool) && (
-                <span className="flex flex-col gap-0.5 pl-6">
-                  <NowLines said={said} tool={tool} />
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function StepList({ steps, title }: { steps: SubagentStep[]; title: string }) {
-  if (!steps.length) return null;
-  return (
-    <section data-subagent-steps className="-mx-1.5 flex flex-col gap-0.5">
-      <SectionLabel as="h3" className="px-1.5 pb-1">
-        {title}
-      </SectionLabel>
-      <ol className="flex flex-col gap-0.5">
-        {steps.map((step, index) => (
-          <li key={step.id} className="flex items-start gap-2 p-1.5 text-13">
-            <StepNumber value={index + 1} />
-            <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="line-clamp-2 break-words text-ink-3" title={step.text || undefined}>
-                {step.said || "Getting started"}
-              </span>
-              <ToolChips counts={step.tools} />
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-function Clamped({ children, lines, label }: { children: ReactNode; lines: 2 | 6; label: string }) {
-  const [open, setOpen] = useState(false);
-  const [clipped, setClipped] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element || open) return;
-    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [open, children]);
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <div ref={box} className={`min-w-0 self-stretch break-words ${open ? "" : lines === 2 ? "line-clamp-2" : "line-clamp-6"}`}>
-        {children}
-      </div>
-      {(clipped || open) && (
-        <button
-          type="button"
-          aria-label={`${open ? "Show less of" : "Show all of"} ${label}`}
-          onClick={() => setOpen(!open)}
-          className="relative text-11 text-ink-3 transition-colors duration-fast before:absolute before:-inset-x-1 before:-inset-y-1.5 hover:text-ink"
-        >
-          {open ? "Show less" : "Show all"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-export const SubagentDetail = memo(function SubagentDetail({
-  chatKey,
-  agent: sent,
-  onStop,
-  onRetry,
-}: {
-  chatKey?: string | null;
-  agent: Subagent;
-  onStop?: (id: string) => void;
-  onRetry?: (id: string) => void;
-}) {
-  const { agent, transcript, status } = useSubagentDetails(chatKey, sent);
-  const running = subagentActive(agent);
-  const now = useDisplayNow(1000, running);
-  const [log, setLog] = useState(false);
-  const steps = subagentSteps(transcript);
-  const current = steps.at(-1);
-  const said = agent.progress?.said ?? current?.said;
-  const latest = agent.latestActivity && !PHASES.has(agent.latestActivity) ? agent.latestActivity : current?.lastTool;
-  const tool = running && latest ? plainTitle(latest) : undefined;
-  const result =
-    transcript.findLast((entry) => entry.kind === "message" && (entry.id === "result" || entry.id === "summary"))?.text ??
-    (agent.latestActivity && !PHASES.has(agent.latestActivity) ? agent.latestActivity : undefined);
-  const plan = agent.tasks?.length ? agent.tasks : undefined;
-  const totals = toolSummary(agent.progress?.tools);
-  const persona = qaPersona(agent);
-  return (
-    <div className="flex flex-col gap-4 p-3" data-slot="subagent-transcript">
-      {persona && <PersonaCard persona={persona} />}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-12 text-ink-3">
-        <span className="text-ink-2">{subagentActivityLabel(agent)}</span>
-        <span className="tabular-nums">{elapsed(agent, now)}</span>
-        {subagentRoleLabel(agent) && <span>{subagentRoleLabel(agent)}</span>}
-        {agent.model && <span>{agent.model}</span>}
-        <span className="flex-1" />
-        <AdvisorControls agent={agent} onStop={onStop} onRetry={onRetry} />
-        <NativeStop agent={agent} chatKey={chatKey} />
-      </div>
-      {plan ? (
-        <PlanList tasks={plan} said={said} tool={running ? [tool, totals && `${totals} so far`].filter(Boolean).join(" · ") : undefined} />
-      ) : (
-        <>
-          {running && current && (
-            <section data-subagent-now className="flex flex-col gap-1.5 rounded-card bg-hover p-3 ring-1 ring-line-strong">
-              <SectionLabel as="h3" className="flex items-center gap-1.5">
-                <SpinnerRing size={12} />
-                Now · step {steps.length}
-              </SectionLabel>
-              <p className="line-clamp-2 text-15 font-medium break-words text-ink" title={current.text || undefined}>
-                {current.said || subagentActivityLabel(agent)}
-              </p>
-              {tool && <p className="truncate text-12 text-ink-3">{tool}</p>}
-            </section>
-          )}
-          <StepList steps={running ? steps.slice(0, -1) : steps} title={running ? "Earlier" : "Steps"} />
-        </>
-      )}
-      {!running && result && (
-        <section data-subagent-result className="flex flex-col gap-1">
-          <SectionLabel as="h3">Result</SectionLabel>
-          <Clamped lines={6} label="the result">
-            <div className="text-13">
-              <Markdown text={result} />
-            </div>
-          </Clamped>
-        </section>
-      )}
-      {agent.prompt && (
-        <section className="flex flex-col gap-1">
-          <SectionLabel as="h3">Task</SectionLabel>
-          <Clamped lines={2} label="the task">
-            <p className="text-13 whitespace-pre-wrap text-ink-2">{agent.prompt}</p>
-          </Clamped>
-        </section>
-      )}
-      {status === "loading" && (
-        <p data-subagent-loading role="status" className="flex items-center gap-2 py-6 text-13 text-ink-3">
-          <SpinnerRing size={12} />
-          Loading activity…
-        </p>
-      )}
-      {status === "failed" && (
-        <InlineError data-subagent-failed className="py-6">
-          Couldn't load this subagent's activity. Open it again to retry.
-        </InlineError>
-      )}
-      {status === "ready" && !transcript.length && !plan && <EmptyState size="compact" title="No child output received yet" />}
-      {transcript.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <button
-            type="button"
-            data-subagent-log-toggle
-            aria-expanded={log}
-            onClick={() => setLog(!log)}
-            className="relative flex items-center gap-1.5 self-start text-11 text-ink-3 transition-colors duration-fast before:absolute before:-inset-x-1 before:-inset-y-1.5 hover:text-ink"
-          >
-            <Icon icon={ScrollIcon} size={12} />
-            {log ? "Hide full log" : `Full log (${entries(agent.transcriptLength ?? transcript.length)})`}
-          </button>
-          {log &&
-            transcript.map((entry) => (
-              <div key={entry.id} data-subagent-log-entry className="min-w-0 break-words text-13">
-                {entry.kind === "tool" ? (
-                  <pre className="overflow-x-auto whitespace-pre-wrap rounded-control border border-line p-3 font-mono text-12">{entry.text}</pre>
-                ) : (
-                  <Markdown text={entry.text} />
-                )}
-              </div>
-            ))}
-        </section>
-      )}
-    </div>
-  );
-});
 
 function SubagentRow({ agent, provider }: { agent: Subagent; provider: ModelProvider }) {
   const running = subagentActive(agent);
   const counts = planCounts(agent.tasks);
   const said = agent.progress?.said ?? lastSaid(subagentSteps(agent.transcript));
-  const line = running ? (said ?? subagentActivityLabel(agent)) : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
-  const meta = [
-    counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "",
-    toolSummary(agent.progress?.tools),
-    subagentRoleLabel(agent),
-  ]
+  const needs = subagentState(agent) === "needs";
+  const line = needs
+    ? "Waiting for your approval"
+    : running
+      ? (said ?? subagentActivityLabel(agent))
+      : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
+  const meta = [counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "", toolSummary(agent.progress?.tools)]
     .filter(Boolean)
     .join(" · ");
   const persona = qaPersona(agent);
   return (
-    <span className="flex min-w-0 flex-1 items-start gap-2">
+    <span className="flex min-w-0 flex-1 items-start gap-3">
       {persona ? (
         <PersonaAvatar persona={persona} size={28} mood={qaPersonaMood(agent)} />
       ) : (
-        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-ink-3">
-          <StatusIcon agent={agent} provider={provider} />
+        <span className="mt-0.5 flex">
+          <SubagentFace agent={agent} provider={provider} />
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -467,8 +96,13 @@ function SubagentRow({ agent, provider }: { agent: Subagent; provider: ModelProv
             </>
           )}
         </span>
+        {!persona && (
+          <span data-subagent-byline className="truncate text-12 text-ink-3">
+            {agentByline({ type: "subagent", key: agent.id, kind: subagentKind(agent), agent }, provider)}
+          </span>
+        )}
         {line && (
-          <span className={`line-clamp-2 break-words ${running ? "text-ink-2" : "text-ink-3"}`} title={line}>
+          <span className={`line-clamp-2 break-words ${needs ? "text-orange-ink" : running ? "text-ink-2" : "text-ink-3"}`} title={line}>
             {line}
           </span>
         )}
@@ -528,6 +162,261 @@ function BranchToggle({ row, onToggle }: { row: SubagentTreeRow; onToggle: (id: 
   );
 }
 
+const GONE = "This is no longer waiting on you. Open the Subchat to see where it is.";
+
+function SubchatBody({ state, chat }: { state: SubchatState; chat?: AgentSession }) {
+  const needs = state.kind === "needs-you";
+  const live = needs || state.kind === "working" || state.kind === "holding";
+  return (
+    <span className="flex min-w-0 flex-1 items-start gap-3">
+      <span className="mt-0.5 flex">
+        <SubchatFace kind={state.kind} provider={chat?.provider} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span data-subchat-title className={`min-w-0 truncate font-medium ${live ? "text-ink" : "text-ink-2"}`}>
+          {state.title}
+        </span>
+        <span data-subchat-byline className="truncate text-12 text-ink-3">
+          {agentByline({ type: "subchat", key: state.key, kind: state.kind, subchat: state }, undefined, chat)}
+        </span>
+        {state.detail && (
+          <span
+            className={`line-clamp-2 break-words ${needs ? "text-orange-ink" : state.kind === "failed" ? "text-red-ink" : live ? "text-ink-2" : "text-ink-3"}`}
+          >
+            {state.via ? `In ${state.via} · ${state.detail}` : state.detail}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** A Subchat that waits on the user, at the top of the open pill, answered there: Allow or Deny, or one of a single question's options. */
+function SubchatAskRow({
+  state,
+  chat,
+  onOpen,
+  stop,
+}: {
+  state: SubchatState;
+  chat?: AgentSession;
+  onOpen: () => void;
+  stop?: { busy: boolean; run: () => void };
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const request = state.request;
+  const inline = inlineQuestion(request);
+  const send = async (call: () => Promise<boolean>) => {
+    setBusy(true);
+    setError("");
+    try {
+      if (!(await call())) setError(GONE);
+    } catch (failure) {
+      setError(ipcErrorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const bridge = bridgeForKey(state.key);
+  return (
+    <li data-subchat-ask={state.key} className="group flex flex-col gap-2 rounded-card bg-orange-tint p-2">
+      <span className="flex items-start gap-1">
+        <button type="button" data-subagent-open onClick={onOpen} title={`Open ${state.title}`} className="flex min-w-0 flex-1 text-left text-13">
+          <SubchatBody state={state} chat={chat} />
+        </button>
+        {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
+      </span>
+      {request && (
+        <span className="flex flex-wrap gap-1.5 pl-10">
+          {request.kind === "approval" ? (
+            <>
+              <Button size={24} disabled={busy} onClick={() => void send(() => bridge.respondToPermission(state.key, request.request.requestId, "allow"))}>
+                Allow
+              </Button>
+              <Button
+                size={24}
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void send(() => bridge.respondToPermission(state.key, request.request.requestId, "deny"))}
+              >
+                Deny
+              </Button>
+            </>
+          ) : (
+            <>
+              {inline?.options.map((label) => (
+                <Button
+                  key={label}
+                  size={24}
+                  variant={isRecommended(label) ? "primary" : "secondary"}
+                  disabled={busy}
+                  onClick={() => {
+                    const answer = answerArguments(state.key, request, inline.question, label);
+                    void send(() => bridge.answerQuestion(answer.chatId, answer.requestId, answer.answers, answer.summary));
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+              <Button size={24} variant="secondary" onClick={onOpen}>
+                Reply…
+              </Button>
+            </>
+          )}
+        </span>
+      )}
+      {error && <InlineError className="pl-10">{error}</InlineError>}
+    </li>
+  );
+}
+
+function SubchatRow({
+  state,
+  chat,
+  onOpen,
+  stop,
+}: {
+  state: SubchatState;
+  chat?: AgentSession;
+  onOpen: () => void;
+  stop?: { busy: boolean; run: () => void };
+}) {
+  return (
+    <li
+      data-subchat-row={state.kind}
+      className="group relative flex items-start gap-1 rounded-control px-1 transition-colors duration-fast hover:bg-hover focus-within:bg-hover"
+    >
+      <button
+        type="button"
+        data-subagent-open
+        onClick={onOpen}
+        title={`${state.title} (${state.label})`}
+        className="flex min-w-0 flex-1 py-2 pl-1 text-left text-13"
+      >
+        <SubchatBody state={state} chat={chat} />
+      </button>
+      <span className="flex shrink-0 items-center gap-1.5 pt-1.5 pr-1 text-11 tabular-nums">
+        {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
+        <span className={KIND_INK[state.kind]}>{state.label}</span>
+        {state.elapsed && <span className="text-ink-3">{state.elapsed}</span>}
+      </span>
+    </li>
+  );
+}
+
+function TrackFooter({
+  archived,
+  archivedCount,
+  onArchived,
+  onArchiveFinished,
+  live,
+  stopping,
+  onStopAll,
+}: {
+  archived: boolean;
+  archivedCount: number;
+  onArchived: (archived: boolean) => void;
+  onArchiveFinished?: () => void;
+  live: number;
+  stopping: boolean;
+  onStopAll: () => void;
+}) {
+  return (
+    <footer className="mt-1 flex shrink-0 items-center gap-1 border-t border-line pt-1">
+      {archived ? (
+        <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => onArchived(false)}>
+          <Icon icon={ArrowLeft01Icon} size={12} />
+          Back to agents
+        </Button>
+      ) : (
+        <>
+          <Button variant="quiet" size={24} data-subagent-archive-finished disabled={!onArchiveFinished} onClick={onArchiveFinished}>
+            <Icon icon={Archive02Icon} size={12} />
+            Archive finished
+          </Button>
+          {archivedCount > 0 && (
+            <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => onArchived(true)}>
+              Archived ({archivedCount})
+            </Button>
+          )}
+          {live > 0 && (
+            <Button variant="quiet" size={24} data-agents-stop-all disabled={stopping} onClick={onStopAll} className="ml-auto text-red-ink">
+              <Icon icon={StopIcon} size={12} />
+              Stop all {live}
+            </Button>
+          )}
+        </>
+      )}
+    </footer>
+  );
+}
+
+export interface AgentsFamily {
+  sessions: Record<string, AgentSession> | undefined;
+  work: Pick<LinkedWork, "delegations">;
+  onOpenChat: (key: string) => void;
+}
+
+const NO_SUBCHATS: SubchatState[] = [];
+
+function useSubchats(chatKey: string | null | undefined, family: AgentsFamily | undefined, messages: readonly ChatMessage[] | undefined, live: boolean) {
+  const runs = useRuns();
+  const { routines } = useRoutines();
+  const now = useDisplayNow(1000, live);
+  const reports = useMemo(() => latestReports(messages ?? []), [messages]);
+  const sessions = family?.sessions;
+  const work = family?.work;
+  return useMemo(
+    () => (chatKey && sessions && work ? subchatList(chatKey, { sessions, runs, work, routines, reports, now }) : NO_SUBCHATS),
+    [chatKey, sessions, runs, work, routines, reports, now],
+  );
+}
+
+const rank = (kind: AgentKind) => SUBCHAT_KINDS.indexOf(kind);
+
+type TreeRows = { agent: Subagent; tree?: SubagentTreeRow }[];
+
+/** The open list below Needs you: Subchats and subagent trees in one order, loudest state first, each tree kept whole under its top row. */
+function rankedRows(subchats: readonly SubchatState[], others: Subagent[], tree: ReturnType<typeof subagentTree>) {
+  const groups = tree.nested
+    ? tree.rows.reduce<TreeRows[]>((all, item) => {
+        if (item.depth === 0 || !all.length) all.push([]);
+        all.at(-1)!.push({ agent: item.agent, tree: item });
+        return all;
+      }, [])
+    : others.map((agent): TreeRows => [{ agent }]);
+  return [
+    ...subchats.filter((state) => state.kind !== "needs-you").map((state) => ({ type: "subchat" as const, state, kind: state.kind })),
+    ...groups.map((rows) => ({ type: "subagents" as const, rows, kind: subagentKind(rows[0]!.agent) })),
+  ]
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item.kind) - rank(b.item.kind) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+function trackKeys(event: KeyboardEvent<HTMLDivElement>, treeRows: ReadonlyMap<string, SubagentTreeRow>, toggle: (id: string, fold?: boolean) => void) {
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const id = (document.activeElement as HTMLElement | null)?.dataset.subagentId;
+    const item = id ? treeRows.get(id) : undefined;
+    if (!item) return;
+    event.preventDefault();
+    if (item.children && item.folded === (event.key === "ArrowRight")) toggle(item.agent.id, event.key === "ArrowLeft");
+    else if (event.key === "ArrowLeft" && item.parent)
+      event.currentTarget.querySelector<HTMLButtonElement>(`[data-subagent-id="${CSS.escape(item.parent)}"]`)?.focus();
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-subagent-open]")];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next =
+    index < 0 ? (event.key === "ArrowDown" ? 0 : buttons.length - 1) : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+  buttons[next]?.scrollIntoView({ block: "nearest" });
+}
+
 export function SubagentTrack({
   chatKey,
   agents,
@@ -536,10 +425,14 @@ export function SubagentTrack({
   onArchive,
   onStop,
   onRetry,
+  family,
+  messages,
 }: {
   chatKey?: string | null;
   agents: Subagent[];
   provider?: ModelProvider;
+  family?: AgentsFamily;
+  messages?: readonly ChatMessage[];
   onArchiveFinished?: () => void;
   onArchive?: (id: string, archived: boolean) => void;
   onStop?: (id: string) => void;
@@ -549,11 +442,43 @@ export function SubagentTrack({
   const [selected, setSelected] = useState<string | null>(null);
   const [archived, setArchived] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const start = useAgentStartMode(
+    chatKey,
+    useCallback(() => {
+      setSelected(null);
+      setArchived(false);
+      setOpened(true);
+    }, []),
+  );
+  useOpenSubagent(
+    chatKey,
+    useCallback(
+      (id: string) => {
+        setArchived(!!agents.find((agent) => agent.id === id)?.archived);
+        setSelected(id);
+        setOpened(true);
+      },
+      [agents],
+    ),
+  );
   const visible = agents.filter((agent) => !agent.archived);
   const archivedCount = agents.length - visible.length;
   const rows = agents.filter((agent) => Boolean(agent.archived) === archived);
   const child = rows.find((agent) => agent.id === selected);
-  const { running, failed, done } = subagentCounts(visible);
+  const subchats = useSubchats(chatKey, family, messages, opened);
+  const entries = agentEntries(subchats, agents);
+  const summary = agentsSummary(entries);
+  const stops = useAgentStops(chatKey);
+  const subchatStop = (key: string) => {
+    const entry = entries.find((each) => each.type === "subchat" && each.key === key);
+    return entry && agentRowAction(entry) === "stop" ? { busy: stops.busy, run: () => void stops.stop([entry]) } : undefined;
+  };
+  const label = agentsPillLabel(summary) || "Agents";
+  const chatOf = (key: string) => family?.sessions?.[key.slice(key.lastIndexOf("#") + 1)];
+  const openChat = (key: string, close: () => void) => {
+    close();
+    family?.onOpenChat(key);
+  };
   const now = useDisplayNow(1000, opened && rows.some(subagentActive));
   const { fleet, others } = qaFleetFirst(rows);
   const tree = subagentTree(others, folded);
@@ -566,6 +491,7 @@ export function SubagentTrack({
       else next.delete(id);
       return next;
     });
+  const ranked = rankedRows(archived ? [] : subchats, others, tree);
   const row = (agent: Subagent, item?: SubagentTreeRow) => (
     <li
       key={agent.id}
@@ -579,7 +505,7 @@ export function SubagentTrack({
         data-subagent-open
         data-subagent-id={agent.id}
         onClick={() => setSelected(agent.id)}
-        title={`${agent.title} (${labels[agent.status]})`}
+        title={`${agent.title} (${subagentActivityLabel(agent)})`}
         className="flex min-w-0 flex-1 py-2 pl-1 text-left text-13"
         style={item?.depth ? { paddingLeft: 4 + item.depth * INDENT } : undefined}
       >
@@ -609,64 +535,37 @@ export function SubagentTrack({
   );
   return (
     <PillMorph
-      shown={agents.length > 0 && (visible.length > 0 || opened)}
+      shown={entries.length > 0 || (agents.length > 0 && opened) || start.mode !== null}
       slot="subagent-track"
       panelSlot="subagent-popover"
-      title="Subagents"
-      tooltip="Subagents"
+      title="Agents"
+      tooltip="Subchats and subagents"
       opened={opened}
       onOpenChange={(next) => {
         if (next) {
           setSelected(null);
           setArchived(false);
-        }
+        } else start.set(null);
         setOpened(next);
       }}
       width={child ? 440 : 420}
       height={child ? 600 : 460}
       pill={{
-        leading: running ? <SpinnerRing size={12} /> : undefined,
-        label: "Subagents",
-        count: visible.length,
+        leading: <AgentFaces entries={agentsPillFaces(entries)} provider={provider} sessions={family?.sessions} />,
+        label,
+        tone: summary.lead === "needs-you" ? "orange" : summary.lead === "failed" ? "red" : "ink",
         className: "gap-2",
-        "aria-label": `Subagents, ${visible.length}${running ? `, ${running} running` : ""}`,
+        "aria-label": summary.parts.length ? agentsSpoken(summary) : "Agents",
       }}
     >
       {(close) => (
-        <div
-          className="flex min-h-0 flex-col p-1"
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-              const id = (document.activeElement as HTMLElement | null)?.dataset.subagentId;
-              const item = id ? treeRows.get(id) : undefined;
-              if (!item) return;
-              event.preventDefault();
-              if (item.children && item.folded === (event.key === "ArrowRight")) toggle(item.agent.id, event.key === "ArrowLeft");
-              else if (event.key === "ArrowLeft" && item.parent)
-                event.currentTarget.querySelector<HTMLButtonElement>(`[data-subagent-id="${CSS.escape(item.parent)}"]`)?.focus();
-              return;
-            }
-            if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
-            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-subagent-open]")];
-            if (!buttons.length) return;
-            event.preventDefault();
-            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            const next =
-              index < 0
-                ? event.key === "ArrowDown"
-                  ? 0
-                  : buttons.length - 1
-                : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
-            buttons[next]?.focus();
-            buttons[next]?.scrollIntoView({ block: "nearest" });
-          }}
-        >
+        <div className="flex min-h-0 flex-col p-1" onKeyDown={(event) => trackKeys(event, treeRows, toggle)}>
           {child ? (
             <>
               <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1.5">
-                <IconButton label="Back to subagents" icon={ArrowLeft01Icon} size={24} onClick={() => setSelected(null)} />
+                <IconButton label="Back to agents" icon={ArrowLeft01Icon} size={24} onClick={() => setSelected(null)} />
                 <h2 className="min-w-0 flex-1 truncate text-13 font-medium">{qaPersona(child)?.name ?? child.title}</h2>
-                <IconButton label="Collapse subagents" icon={ArrowShrink02Icon} size={24} onClick={close} />
+                <IconButton label="Collapse agents" icon={ArrowShrink02Icon} size={24} onClick={close} />
               </header>
               <ScrollArea>
                 <SubagentDetail chatKey={chatKey} agent={child} onStop={onStop} onRetry={onRetry} />
@@ -676,23 +575,35 @@ export function SubagentTrack({
             <>
               <div className="flex shrink-0 items-center gap-2 px-2 pt-1 pb-1">
                 <SectionLabel as="h3" className="flex flex-1 items-center justify-between">
-                  <span>{archived ? "Archived" : "Subagents"}</span>
-                  {!archived && (
-                    <span className="tabular-nums">
-                      {running > 0 && `${running} running`}
-                      {failed > 0 && (
-                        <>
-                          {running > 0 && " · "}
-                          <span className="text-red-ink">{failed} failed</span>
-                        </>
-                      )}
-                      {done > 0 && `${running || failed ? " · " : ""}${done} done`}
-                    </span>
-                  )}
+                  <span>{archived ? "Archived" : "Agents"}</span>
+                  {!archived && <SummaryText summary={summary} />}
                 </SectionLabel>
-                <IconButton label="Collapse subagents" icon={ArrowShrink02Icon} size={24} onClick={close} className="-my-1" />
+                {!archived && chatKey && <AgentStartButton mode={start.mode} onToggle={start.toggle} />}
+                <IconButton label="Collapse agents" icon={ArrowShrink02Icon} size={24} onClick={close} className="-my-1" />
               </div>
+              {!archived && chatKey && start.mode && (
+                <AgentStart
+                  chatKey={chatKey}
+                  chatProvider={provider}
+                  mode={start.mode}
+                  onMode={(mode) => (mode || entries.length ? start.set(mode) : close())}
+                  onStarted={() => start.set(null)}
+                />
+              )}
               <ScrollArea as="ul" className="flex flex-col gap-0.5">
+                {!archived &&
+                  subchats
+                    .filter((state) => state.kind === "needs-you")
+                    .map((state) => (
+                      <SubchatAskRow
+                        key={state.key}
+                        state={state}
+                        chat={chatOf(state.key)}
+                        onOpen={() => openChat(state.key, close)}
+                        stop={subchatStop(state.key)}
+                      />
+                    ))}
+                {!archived && <SubagentApprovals chatKey={chatKey} agents={visible} provider={provider} />}
                 {fleet.length > 0 && (
                   <li data-qa-fleet className="flex items-center gap-2 px-2 pt-1 pb-0.5 text-12">
                     <span className="flex pl-1.5">
@@ -708,35 +619,33 @@ export function SubagentTrack({
                 )}
                 {fleet.map((agent) => row(agent))}
                 {fleet.length > 0 && others.length > 0 && <li aria-hidden className="mx-2 my-1 border-t border-line" />}
-                {tree.nested ? tree.rows.map((item) => row(item.agent, item)) : others.map((agent) => row(agent))}
-              </ScrollArea>
-              {!rows.length && <EmptyState size="compact" title={archived ? "No archived subagents" : "No subagents to show"} />}
-              <footer className="mt-1 flex shrink-0 items-center gap-1 border-t border-line pt-1">
-                {archived ? (
-                  <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => setArchived(false)}>
-                    <Icon icon={ArrowLeft01Icon} size={12} />
-                    Back to subagents
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="quiet"
-                      size={24}
-                      data-subagent-archive-finished
-                      disabled={!onArchiveFinished || !visible.some(subagentFinished)}
-                      onClick={onArchiveFinished}
-                    >
-                      <Icon icon={Archive02Icon} size={12} />
-                      Archive finished
-                    </Button>
-                    {archivedCount > 0 && (
-                      <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => setArchived(true)}>
-                        Archived ({archivedCount})
-                      </Button>
-                    )}
-                  </>
+                {ranked.map((item) =>
+                  item.type === "subchat" ? (
+                    <SubchatRow
+                      key={item.state.key}
+                      state={item.state}
+                      chat={chatOf(item.state.key)}
+                      onOpen={() => openChat(item.state.key, close)}
+                      stop={subchatStop(item.state.key)}
+                    />
+                  ) : (
+                    item.rows.map(({ agent, tree: at }) => row(agent, at))
+                  ),
                 )}
-              </footer>
+              </ScrollArea>
+              {!rows.length && !(subchats.length && !archived) && !start.mode && (
+                <EmptyState size="compact" title={archived ? "No archived subagents" : "No agents to show"} />
+              )}
+              {stops.notices}
+              <TrackFooter
+                archived={archived}
+                archivedCount={archivedCount}
+                onArchived={setArchived}
+                onArchiveFinished={visible.some(subagentFinished) ? onArchiveFinished : undefined}
+                live={summary.live}
+                stopping={stops.busy || !chatKey}
+                onStopAll={() => void stops.stop(entries)}
+              />
             </>
           )}
         </div>

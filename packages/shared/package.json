@@ -24,11 +24,14 @@
     "src/question-composer.ts",
     "src/project-list.ts",
     "src/provider-logos.ts",
+    "src/babysit-autosave.ts",
+    "src/provider-logo-marks.tsx",
     "src/reply-parts.ts",
     "src/desktop-steps.ts",
     "src/streaming-markdown.ts",
     "src/streaming-blocks.ts",
     "src/markdown-fence.ts",
+    "src/terminal-command.ts",
     "src/ordered-list.ts",
     "src/github-markdown.ts",
     "src/pr-blockers.ts",
@@ -71,6 +74,7 @@
     "src/message-search.mjs",
     "src/message-search.d.mts",
     "src/agent-activity.ts",
+    "src/subagent-identity.ts",
     "src/qa-personas.ts",
     "src/advisor-result.ts",
     "src/themes/*.ts",
@@ -134,10 +138,6 @@
     "./compaction": {
       "types": "./src/compaction.d.mts",
       "default": "./src/compaction.mjs"
-    },
-    "./tokens": {
-      "types": "./src/tokens.d.mts",
-      "default": "./src/tokens.mjs"
     },
     "./untrusted-text": {
       "types": "./src/untrusted-text.d.mts",
@@ -328,6 +328,10 @@
       "types": "./src/grok-models.d.mts",
       "default": "./src/grok-models.mjs"
     },
+    "./opencode-models": {
+      "types": "./src/opencode-models.d.mts",
+      "default": "./src/opencode-models.mjs"
+    },
     "./pi-models": {
       "types": "./src/pi-models.d.mts",
       "default": "./src/pi-models.mjs"
@@ -406,6 +410,8 @@
     "./question-composer": "./src/question-composer.ts",
     "./project-list": "./src/project-list.ts",
     "./provider-logos": "./src/provider-logos.ts",
+    "./babysit-autosave": "./src/babysit-autosave.ts",
+    "./provider-logo-marks": "./src/provider-logo-marks.tsx",
     "./reconcile": {
       "types": "./src/reconcile.d.mts",
       "default": "./src/reconcile.mjs"
@@ -415,6 +421,7 @@
     "./streaming-markdown": "./src/streaming-markdown.ts",
     "./streaming-blocks": "./src/streaming-blocks.ts",
     "./markdown-fence": "./src/markdown-fence.ts",
+    "./terminal-command": "./src/terminal-command.ts",
     "./ordered-list": "./src/ordered-list.ts",
     "./github-markdown": "./src/github-markdown.ts",
     "./github-image": {
@@ -510,6 +517,7 @@
       "default": "./src/file-syntax.mjs"
     },
     "./agent-activity": "./src/agent-activity.ts",
+    "./subagent-identity": "./src/subagent-identity.ts",
     "./qa-personas": "./src/qa-personas.ts",
     "./subagent-tree": "./src/subagent-tree.ts",
     "./advisor-result": "./src/advisor-result.ts",
@@ -524,6 +532,7 @@
       "types": "./src/subchat-escalation.d.mts",
       "default": "./src/subchat-escalation.mjs"
     },
+    "./agents-pill": "./src/agents-pill.ts",
     "./subchat-states": "./src/subchat-states.ts",
     "./chats-home": {
       "types": "./src/chats-home.d.mts",

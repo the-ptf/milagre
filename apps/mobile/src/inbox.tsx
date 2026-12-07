@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, Text, View, Keyboard, type ScrollViewInstance } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import { projectOfKey, secretAnswerFlag, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { prepareAnswerImages } from "./attachments";
 import { providerName } from "@milagre/shared/providers";

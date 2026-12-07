@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { ArrowRight01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import { Delete02Icon } from "@hugeicons/core-free-icons";
 import { MEMORY_GROUPS, type OrchestratorMemory } from "@milagre/shared/orchestrator";
 import { GROUP_TITLES, useOrchestratorNames } from "../../lib/orchestrator-names";
 import { forgetMemory, importMemory, saveMemoryNotes, saveOrchestratorSettings, useOrchestrator } from "../../lib/orchestrator-store";
 import { Button, IconButton } from "../primitives/Button";
 import { Checkbox, SettingCheckbox } from "../primitives/Checkbox";
-import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsNavRow } from "./settings-parts";
 
 function memorySummary(memory: OrchestratorMemory) {
   if (!memory.importedAt && !memory.notes.length) return "Nothing read yet";
@@ -18,23 +18,7 @@ function memorySummary(memory: OrchestratorMemory) {
 
 export function OrchestratorMemoryRow({ onOpen }: { onOpen: () => void }) {
   const { memory } = useOrchestrator();
-  return (
-    <button
-      type="button"
-      data-settings-row
-      data-orchestrator-memory-row
-      onClick={onOpen}
-      className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
-    >
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Memory</span>
-        <span className="text-12 text-ink-3">{memorySummary(memory)}</span>
-      </span>
-      <span className="flex shrink-0 text-ink-3">
-        <Icon icon={ArrowRight01Icon} size={16} />
-      </span>
-    </button>
-  );
+  return <SettingsNavRow data-settings-row data-orchestrator-memory-row title="Memory" description={memorySummary(memory)} iconSize={16} onOpen={onOpen} />;
 }
 
 export function OrchestratorMemorySettings() {

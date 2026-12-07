@@ -1,12 +1,12 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, screenshotOf, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { Activity, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserPanel } from "/src/components/agents/BrowserPanel";
 import { WorkspaceTabStrip } from "/src/components/agents/WorkspaceTabStrip";
 import { useDesignsStage, useOfferDesigns } from "/src/components/agents/designs-stage";
 import { useTabMenu } from "/src/components/agents/ChatTopBar";
@@ -55,7 +55,7 @@ function Harness() {
   const menu = useTabMenu({ changes: { open: false, toggle: () => {} } }, "/p", active);
   const rows = Object.values(sessions).map((chat) => ({ id: String(chat.id), label: chat.title, mark: chat.mark, ...(chat.parent ? { parent: String(chat.parent) } : {}) }));
   return (
-    <main style={{ position: "relative", height: 300 }}>
+    <main style={{ position: "relative", height: 300, marginLeft: 240 }}>
       <WorkspaceTabStrip
         workspace="/p#wt:1"
         projectPath="/p"
@@ -70,6 +70,7 @@ function Harness() {
         onNewChat={() => { window.newChats += 1; setActive(null); }}
       />
       <StageProbe />
+      {active !== null && <BrowserPanel chatKey={"/p#" + active} ports={[]} />}
       <Activity mode={designsShown ? "visible" : "hidden"}>
         <DesignsProbe opened={designs} />
       </Activity>
@@ -81,7 +82,7 @@ createRoot(document.getElementById("root")).render(<Harness />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-workspace-tabs-")));
+  tempProfile(app, "milagre-workspace-tabs-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1280, height: 400, show: false, webPreferences: { backgroundThrottling: false } });
   const evaluate = async (source) => {
@@ -95,20 +96,8 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(300);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const waitFor = waitForIn(evaluate);
+  const screenshot = screenshotOf(window, { delayMs: 300, invalidate: true });
   const tabs = () =>
     evaluate(`[...document.querySelectorAll("[data-workspace-tab]")].map((tab) => tab.dataset.workspaceTab + (tab.dataset.active ? "*" : ""))`);
   const expectTabs = async (expected, message) => {
@@ -131,6 +120,13 @@ async function browserChecks() {
     await window.loadURL(process.argv[2]);
     await waitFor(`!!document.querySelector("[data-workspace-tabs]")`);
     await expectTabs(["chat:3*"], "the open Chat gets a tab");
+    assert.equal(
+      await evaluate(
+        `document.querySelector("[data-workspace-tab]").getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left`,
+      ),
+      0,
+      "the first tab starts on the content column's left edge",
+    );
     assert.deepEqual(
       await evaluate(
         `[...document.querySelectorAll("[data-workspace-tabs] button")].filter((button) => !button.closest(".no-drag")).map((button) => button.getAttribute("aria-label"))`,
@@ -242,19 +238,20 @@ async function browserChecks() {
     await pointer(`[data-workspace-tab="${agentTab}"]`, "pointerdown");
     await pointer("window", "pointerup", 0);
     await waitFor(`document.querySelector("[data-stage]").dataset.stage === "browser:/p#3"`);
-    await evaluate(`window.openPage(3, "https://example.com/mine", false)`);
-    await waitFor(`document.querySelectorAll('[data-workspace-tab^="browser:3:"]').length === 2`);
-    assert.match((await tabs()).find((tab) => tab.endsWith("*")) ?? "", /^browser:3:/, "a page the user opens comes forward");
-    await evaluate(
-      `document.querySelector('[data-workspace-tab="${agentTab}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
-    );
-    await waitFor(`!document.querySelector('[data-workspace-tab="${agentTab}"]')`);
-    await screenshot("page-tabs");
-
+    const userTab = `browser:3:${await evaluate(`window.openPage(3, "https://example.com/mine", false)`)}`;
+    await expectTabs(["chat:3", agentTab, `${userTab}*`], "a page the user opens comes forward");
     const closeButton = (id) =>
       evaluate(
         `document.querySelector('[data-workspace-tab="${id}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
       );
+    await closeButton(agentTab);
+    await expectTabs(["chat:3", `${userTab}*`], "closing a background Browser page leaves the selected page in front");
+    await screenshot("page-tabs");
+    await waitFor(`!!document.querySelector('[data-slot="browser-dock"]')`);
+    await closeButton(userTab);
+    await expectTabs(["chat:3*"], "closing the selected Browser page returns to the Chat on its left without opening another page");
+    await waitFor(`!document.querySelector('[data-slot="browser-dock"]')`);
+
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
     await pointer("window", "pointerup", 0);
     await evaluate(`window.addChat(5)`);
@@ -284,12 +281,12 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector("[data-stage]").dataset.stage`), "new:null", "the New tab fills the workspace");
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll("[data-new-tab-launch]")].map((row) => row.dataset.newTabLaunch)`),
-      ["chat", "diff", "canvas"],
+      ["chat", "browser", "diff", "canvas"],
       "the New tab lists a New Chat, then the strip's entries and the Chat's designs",
     );
     assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "chat", "the first row takes the keyboard");
     await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))`);
-    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "diff", "the arrow keys move between rows");
+    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "browser", "the arrow keys move between rows");
     await screenshot("new-tab");
     await evaluate(`window.patch(3, { title: "Chat three" })`);
     await delay(100);
@@ -340,53 +337,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-workspace-tabs"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "workspace-tabs-fixture",
-        resolveId(id) {
-          if (id === "/__workspace-tabs.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__workspace-tabs.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__workspace-tabs") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__workspace-tabs.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "workspace-tabs-fixture",
+    module: "/__workspace-tabs.tsx",
+    route: "/__workspace-tabs",
+    fixture,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"), cacheDir: path.resolve(__dirname, "../node_modules/.vite-workspace-tabs") },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__workspace-tabs`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

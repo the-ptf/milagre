@@ -3,13 +3,16 @@ export function mentionedFile(path: string, files: readonly string[], root: stri
 export function isMentionOfFile(files: readonly string[], root: string): (path: string) => boolean;
 export function mentionedFiles(prompt: string, files: readonly string[], root: string): Set<string>;
 export function mentionedImages(prompt: string, count: number): Set<number>;
+export function mentionedQuotes(prompt: string, count: number): Set<number>;
 export function shiftImageMentions(prompt: string, removedIndex: number): string;
+export function shiftQuoteMentions(prompt: string, removedIndex: number): string;
 export function remapImageMentions(prompt: string, indices: readonly number[]): string;
 export function editImageMentions(
   previous: string,
   next: string,
   images: number,
   selection?: { start: number; end: number },
+  quotes?: number,
 ): { value: string; caret: number | null };
 
 export type MentionChat = { id: number; title: string; branch: string; at: number; lastAt?: number; available: boolean };
@@ -18,6 +21,11 @@ export function matchingMentionChats(chats: readonly MentionChat[], query: strin
 
 export type MentionComputer = { id: string; name: string; online: boolean; self?: boolean };
 export function matchingMentionComputers(computers: readonly MentionComputer[], query: string): MentionComputer[];
+
+export type MentionProject = { path: string; name: string };
+export function matchingMentionProjects<T extends MentionProject>(projects: readonly T[], query: string): T[];
+export function projectsNamed<T extends MentionProject>(name: string, projects: readonly T[]): T[];
+export function mentionedProject<T extends MentionProject>(prompt: string | null | undefined, projects: readonly T[]): T | null;
 
 export type ShownSpan = { start: number; end: number; shownStart: number; shownEnd: number };
 export type ShownPrompt = { text: string; spans: ShownSpan[] };
@@ -32,3 +40,5 @@ export function editShownPrompt(
   next: string,
   selection?: { start: number; end: number },
 ): { value: string; caret: number | null };
+export function menuSelection(rows: readonly { key: string }[], selectedKey: string | null): number;
+export function stepMenuSelection(rows: readonly { key: string }[], selectedKey: string | null, step: 1 | -1): string | null;

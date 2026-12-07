@@ -3,24 +3,25 @@ import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { AUTO_UPDATE_WAITING } from "@milagre/shared/auto-update";
 import { useProviderUpdates, type ProviderUpdateTransport } from "@milagre/shared/use-provider-updates";
-import { updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";
+import { updateListTitle, updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";
 import type { UpdateState } from "../electron";
 import { useMotionScale } from "../lib/ease";
+import { preferenceStorage } from "../lib/preference-storage";
 import { useDismiss } from "../lib/use-dismiss";
 import { HIDDEN_FACE, MORPH_SURFACE, morphFace, useSize } from "./motion/morph";
 import { UpdateReleaseNotes } from "./UpdateReleaseNotes";
 import { ProviderUpdateBody, ProviderUpdateRow, UpdateLogos, UpdateMark, updateTitle } from "./ProviderUpdateCard";
-import { Cancel01Icon, Download04Icon, GiftIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Cancel01Icon, Download04Icon, GiftIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { Button, IconButton } from "./primitives/Button";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
 import { ProgressBar } from "./primitives/ProgressBar";
+import { ScrollArea } from "./primitives/ScrollArea";
 import { SpinnerRing } from "./primitives/SpinnerRing";
 
 const Updates = createContext<UpdateState | null>(null);
 const SlotRegistry = createContext<((slot: HTMLElement) => () => void) | null>(null);
 export const useAppUpdates = () => useContext(Updates);
-export const showUpdateNotice = () => window.dispatchEvent(new Event("milagre:show-update"));
 /** Fired after a provider CLI update installs, so the model picker reads the CLIs again. */
 export const PROVIDERS_UPDATED = "milagre:providers-updated";
 const DONE_LINGER_MS = 4000;
@@ -28,9 +29,11 @@ const DONE_CLOSE_MS = 1600;
 
 type Providers = ReturnType<typeof useProviderUpdates>;
 
+/** A Milagre update is on its way or waiting: the gear and Settings › About carry a dot until it installs. */
+export const updatePending = (state: UpdateState | null) => !!state?.version && ["downloaded", "downloading", "error"].includes(state.status);
+
 export function UpdateSettingsBadge() {
-  const state = useAppUpdates();
-  if (!state?.version || !["downloaded", "downloading", "error"].includes(state.status)) return null;
+  if (!updatePending(useAppUpdates())) return null;
   return <span role="status" aria-label="Update available" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />;
 }
 
@@ -83,7 +86,14 @@ export function UpdateShell({ children }: { children: ReactNode }) {
         if (result.ok) window.dispatchEvent(new Event(PROVIDERS_UPDATED));
         return result;
       },
-      watch: (listener) => window.milagre.onCliProgress?.((progress) => listener(progress)) ?? (() => {}),
+      watch: (listener) => {
+        const offProgress = window.milagre.onCliProgress?.(listener);
+        const offChanged = window.milagre.onProviderUpdatesChanged?.(() => listener());
+        return () => {
+          offProgress?.();
+          offChanged?.();
+        };
+      },
     }),
     [],
   );
@@ -230,7 +240,7 @@ function UpdatesList({
   busy: boolean;
   onAct: () => void;
 }) {
-  const updating = items.some((item) => item.status === "updating");
+  const updating = items.some((item) => item.status === "updating" || item.status === "queued");
   const left = items.filter((item) => item.status === "available" || item.status === "failed");
   const cliFirst = updating || items.some((item) => item.status === "available");
   const ready = app && state?.status === "downloaded";
@@ -239,13 +249,13 @@ function UpdatesList({
       <ul className="-mx-2 mt-3 flex flex-col gap-0.5">
         {app && state && <AppUpdateRow state={state} cliLeft={cliFirst} busy={busy} onAct={onAct} />}
         {items.map((item) => (
-          <ProviderUpdateRow key={item.provider} item={item} locked={updating} onInstall={() => void providers.install(item.provider)} />
+          <ProviderUpdateRow key={item.provider} item={item} onInstall={() => void providers.install(item.provider)} />
         ))}
       </ul>
       {ready && cliFirst && <p className="mt-2.5 text-12 text-ink-3">Milagre restarts last, after the CLIs finish. Restarting stops running agents.</p>}
       {left.length > 0 ? (
-        <Button className="mt-4 w-full" disabled={updating} onClick={() => void providers.installAll()}>
-          {left.length === items.length ? "Update all" : `Update ${left.length} more`}
+        <Button className="mt-4 w-full" variant={updating ? "secondary" : "primary"} onClick={() => void providers.installAll()}>
+          {updating ? `Queue ${left.length} more` : left.length === items.length ? "Update all" : `Update ${left.length} more`}
         </Button>
       ) : (
         ready &&
@@ -269,6 +279,7 @@ function CliPill({ items, app, appState, size }: { items: ProviderUpdateItem[]; 
         <SpinnerRing size={size - 2} />
         <span>{pill.label}</span>
         {pill.percent !== null && <span className="tabular-nums text-ink-3">{pill.percent}%</span>}
+        {pill.queued > 0 && <span className="text-ink-3">· {pill.queued} queued</span>}
       </>
     );
   if (pill.kind === "failed")
@@ -300,14 +311,59 @@ function CliPill({ items, app, appState, size }: { items: ProviderUpdateItem[]; 
   );
 }
 
-function noticeTitle(app: UpdateState | null, single: ProviderUpdateItem | undefined, pending: number) {
+const dismissedUpdateKey = "milagre.dismissed-update.v1";
+
+function readUpdatePresentation() {
+  let version = "";
+  try {
+    version = preferenceStorage.getItem(dismissedUpdateKey) ?? "";
+  } catch {}
+  return { version, open: false, app: false, dismissed: !!version };
+}
+
+function noticeTitle(app: UpdateState | null, single: ProviderUpdateItem | undefined, items: ProviderUpdateItem[], appShown: boolean) {
   if (app) return appTitle(app);
-  if (single) return updateTitle(single);
-  return pending ? `${pending} update${pending === 1 ? "" : "s"}` : "Everything is up to date";
+  return single ? updateTitle(single) : updateListTitle(items, appShown ? 1 : 0);
+}
+
+function ProviderUpdateFooter({ busy, dismiss }: { busy: boolean; dismiss?: () => void }) {
+  if (busy) return <p className="mt-3 text-12 text-ink-3">Updates keep going if you close this. Running Chats stay on their version.</p>;
+  return (
+    dismiss && (
+      <Button variant="ghost" size={24} className="mt-2" aria-label="Dismiss update" onClick={dismiss}>
+        Dismiss update
+      </Button>
+    )
+  );
+}
+
+function NoticeHeader({
+  single,
+  title,
+  mode,
+  acting,
+  dismiss,
+  collapse,
+}: {
+  single?: ProviderUpdateItem;
+  title: string;
+  mode: string;
+  acting: boolean;
+  dismiss: () => void;
+  collapse: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      {single ? <UpdateMark item={single} /> : <Icon icon={mode === "app" ? GiftIcon : Download04Icon} size={18} className="text-ink-2" />}
+      <h2 className="flex-1 text-15 font-semibold">{title}</h2>
+      {!acting && mode !== "app" && <IconButton label="Collapse updates" icon={ArrowDown01Icon} onClick={collapse} />}
+      {!acting && mode === "app" && <IconButton label="Dismiss update" icon={Cancel01Icon} className="-mr-1" onClick={dismiss} />}
+    </div>
+  );
 }
 
 function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; providers: Providers; slot: HTMLElement | null }) {
-  const [presentation, setPresentation] = useState({ version: "", open: false, app: false, dismissed: false });
+  const [presentation, setPresentation] = useState(readUpdatePresentation);
   const [notesVersion, setNotesVersion] = useState<string | null>(null);
   const notesTrigger = useRef<HTMLButtonElement>(null);
   const [requestError, setRequestError] = useState("");
@@ -321,31 +377,37 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   const status = state?.status;
   const ready = status === "downloaded";
   const installing = status === "installing";
+  const acting = installing || pending;
   const version = state?.version ?? "";
   if ((ready || (status === "error" && version)) && presentation.version !== version) {
     setPresentation({ version, open: true, app: true, dismissed: false });
     setRequestError("");
   }
   const items = providers.items;
-  const cliBusy = items.some((item) => item.status === "updating");
+  const cliBusy = items.some((item) => item.status === "updating" || item.status === "queued");
   const open = presentation.open || installing;
   const appShown =
     !!state &&
     status !== "idle" &&
     status !== "unavailable" &&
-    (installing || !presentation.dismissed) &&
+    (installing || !presentation.dismissed || version !== presentation.version) &&
     (ready || installing || status === "downloading" || status === "error" || (open && presentation.app));
   const single = !appShown && items.length === 1 ? items[0] : undefined;
   const mode = items.length === 0 ? "app" : single ? "cli" : "list";
   const allDone = items.length > 0 && items.every((item) => item.status === "done");
   const close = (returnFocus = false) => {
-    if (installing || pending) return;
+    if (acting) return;
     refocus.current = returnFocus;
     setPresentation((previous) => ({ ...previous, open: false, app: false }));
   };
   const dismiss = () => {
-    if (installing || pending || cliBusy) return;
-    setPresentation((previous) => ({ ...previous, open: false, app: false, dismissed: previous.dismissed || appShown }));
+    if (acting || cliBusy) return;
+    if (appShown) {
+      try {
+        preferenceStorage.setItem(dismissedUpdateKey, version);
+      } catch {}
+      setPresentation({ version, open: false, app: false, dismissed: true });
+    } else close();
     providers.dismiss();
     document.querySelector<HTMLButtonElement>("[data-update-settings]")?.focus();
   };
@@ -354,26 +416,18 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
     () => close(),
     (target) => !!root.current?.contains(target),
   );
-  useEffect(() => {
-    const show = () => {
-      setPresentation((previous) => ({ ...previous, open: true, app: true, dismissed: false }));
-      requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>("[role=dialog] button")?.focus());
-    };
-    window.addEventListener("milagre:show-update", show);
-    return () => window.removeEventListener("milagre:show-update", show);
-  }, []);
   const { clearDone } = providers;
-  const closeAfterDone = open && mode === "cli";
+  const closeAfterDone = open && !appShown;
   useEffect(() => {
-    if (!allDone || appShown || (open && !closeAfterDone)) return;
+    if (!allDone || appShown) return;
     const timer = closeAfterDone
       ? setTimeout(() => setPresentation((previous) => ({ ...previous, open: false, app: false })), DONE_CLOSE_MS)
       : setTimeout(clearDone, DONE_LINGER_MS);
     return () => clearTimeout(timer);
-  }, [allDone, appShown, open, closeAfterDone, clearDone]);
+  }, [allDone, appShown, closeAfterDone, clearDone]);
   useEffect(() => {
-    if (!open && items.some((item) => item.status === "done") && !allDone) clearDone();
-  }, [open, items, allDone, clearDone]);
+    if (!open && !cliBusy && items.some((item) => item.status === "done") && !allDone) clearDone();
+  }, [open, items, allDone, cliBusy, clearDone]);
   const notesShown = useRef(false);
   useLayoutEffect(() => {
     if (notesVersion) notesShown.current = true;
@@ -389,9 +443,9 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   }, [open]);
   if (!appShown && !items.length) return null;
   const error = requestError || state?.error;
-  const busy = pending || installing || status === "downloading" || status === "checking";
+  const busy = acting || status === "downloading" || status === "checking";
   async function act() {
-    if (pending || installing) return;
+    if (acting) return;
     setPending(true);
     setRequestError("");
     try {
@@ -403,8 +457,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
       setPending(false);
     }
   }
-  const pendingCount = items.filter((item) => item.status !== "done").length + (appShown ? 1 : 0);
-  const title = noticeTitle(mode === "app" ? state : null, single, pendingCount);
+  const title = noticeTitle(mode === "app" ? state : null, single, items, appShown);
   const percent = Math.round(Math.max(0, Math.min(100, state?.progress || 0)));
   const appPill = installing || (status === "downloading" && !cliBusy) || mode === "app";
   const anchor = slot ? { left: "50%", x: "-50%" } : { left: 0 };
@@ -417,7 +470,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
       data-update-notice=""
       className={`no-drag text-ink ${slot ? "pointer-events-auto" : "fixed bottom-4 left-4 z-50"}`}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open && !installing && !pending) {
+        if (event.key === "Escape" && open && !acting) {
           event.stopPropagation();
           close(true);
         }
@@ -431,31 +484,32 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
       >
         <motion.section
           ref={measureCard}
+          data-app-only={mode === "app"}
           data-face="card"
           role={open ? "dialog" : undefined}
           aria-label={open ? title : undefined}
-          aria-describedby={open ? "update-description" : undefined}
+          aria-describedby={open && mode !== "list" ? "update-description" : undefined}
           {...face(open)}
-          className={`absolute bottom-0 w-[360px] max-w-[calc(100vw-2rem)] p-5 ${open ? "visible" : HIDDEN_FACE}`}
+          className={`absolute bottom-0 w-[400px] data-[app-only=true]:w-[360px] max-w-[calc(100vw-2rem)] flex max-h-[70vh] flex-col p-5 ${open ? "visible" : HIDDEN_FACE}`}
         >
-          <div className="flex items-center gap-3">
-            {single ? <UpdateMark item={single} /> : <Icon icon={mode === "app" ? GiftIcon : Download04Icon} size={18} className="text-ink-2" />}
-            <h2 className="flex-1 text-15 font-semibold">{title}</h2>
-            {!installing && !pending && !cliBusy && <IconButton label="Dismiss update" icon={Cancel01Icon} className="-mr-1" onClick={dismiss} />}
-          </div>
-          {mode === "app" && state && (
-            <AppUpdateBody
-              state={state}
-              error={error}
-              busy={busy}
-              pending={pending}
-              onAct={() => void act()}
-              onNotes={() => setNotesVersion(version)}
-              notesTrigger={notesTrigger}
-            />
-          )}
-          {single && <ProviderUpdateBody item={single} onInstall={() => void providers.install(single.provider)} />}
-          {mode === "list" && <UpdatesList state={state} app={appShown} items={items} providers={providers} busy={busy} onAct={() => void act()} />}
+          <NoticeHeader {...{ single, title, mode, acting, dismiss }} collapse={() => close(true)} />
+          <ScrollArea>
+            {mode === "app" && state && (
+              <AppUpdateBody
+                state={state}
+                error={error}
+                busy={busy}
+                pending={pending}
+                onAct={() => void act()}
+                onNotes={() => setNotesVersion(version)}
+                notesTrigger={notesTrigger}
+              />
+            )}
+            {mode === "list" && <p className="mt-1 text-12 text-ink-3">Agent CLIs on your computer</p>}
+            {single && <ProviderUpdateBody item={single} onInstall={() => void providers.install(single.provider)} />}
+            {mode === "list" && <UpdatesList state={state} app={appShown} items={items} providers={providers} busy={busy} onAct={() => void act()} />}
+            {mode !== "app" && <ProviderUpdateFooter busy={cliBusy} dismiss={acting || allDone ? undefined : dismiss} />}
+          </ScrollArea>
         </motion.section>
         <motion.button
           ref={measurePill}

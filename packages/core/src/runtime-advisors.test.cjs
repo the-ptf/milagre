@@ -38,8 +38,12 @@ async function fixture(t, provider = "claude") {
     environmentReady: Promise.resolve(),
     titleModels: {},
     agentCli: async () => ({ command: "fixture" }),
-    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" } }),
-    agentModels: async () => ({ claude: [{ id: "cm", efforts: [] }], codex: [{ id: "xm", efforts: [] }] }),
+    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" }, opencode: { state: "ready" } }),
+    agentModels: async () => ({
+      claude: [{ id: "cm", efforts: [] }],
+      codex: [{ id: "xm", efforts: [] }],
+      opencode: [{ id: "opencode:opencode-go/glm-5.3", efforts: [], recommended: true }],
+    }),
     createSession(provider, options) {
       const session = {
         provider,
@@ -100,6 +104,31 @@ test("main Chat tools launch the other provider with isolated reads and return l
   assert.equal(advisor.archived, undefined);
   await assert.rejects(f.runtime.invoke("advisor:stop", [`${f.project}#999`, advisor.id]), /Chat|belong/i);
 });
+test("a Claude Chat can ask an OpenCode advisor, which reads only through Milagre and reports back", async (t) => {
+  const f = await fixture(t);
+  const providers = JSON.parse((await runTool(f.tool("advisor_providers"), {})).text);
+  assert.equal(providers.opencode.available, true);
+  const reply = await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess", provider: "opencode" });
+  assert.equal(reply.isError, false);
+  await waitUntil(() => f.sessions.length === 2 && f.sessions[1].turns.length === 1);
+  assert.equal(f.sessions[1].provider, "opencode");
+  assert.equal(f.sessions[1].options.analysisOnly, true);
+  assert.equal(f.sessions[1].turns[0].model, "opencode:opencode-go/glm-5.3");
+  f.sessions[1].finish("OpenCode's review");
+  await waitUntil(() => f.sessions[0].turns.length === 2);
+  assert.match(f.sessions[0].turns[1].prompt, /OpenCode's review/);
+});
+
+test("the person asks an advisor from the Agents pill, titled by the first line of what they typed", async (t) => {
+  const f = await fixture(t);
+  const advisor = await f.runtime.invoke("advisor:create", [f.chatId, { prompt: "Check the stop semantics\nfor every provider" }]);
+  assert.equal(advisor.title, "Check the stop semantics");
+  await waitUntil(() => f.sessions.length === 2 && f.sessions[1].turns.length === 1);
+  assert.equal(f.sessions[1].provider, "codex");
+  assert.equal(f.sessions[1].options.analysisOnly, true);
+  await assert.rejects(f.runtime.invoke("advisor:create", [f.chatId, { prompt: "" }]));
+  await assert.rejects(f.runtime.invoke("advisor:create", [`${f.project}#999`, { prompt: "Assess" }]), /Chat|belong/i);
+});
 test("parent Stop cancels owned advisors and late completion cannot resume the parent", async (t) => {
   const f = await fixture(t);
   await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess" });
@@ -111,7 +140,7 @@ test("parent Stop cancels owned advisors and late completion cannot resume the p
   const current = await f.runtime.openProject(f.project);
   assert.equal(current.state.sessions[f.id].subagents[0].status, "cancelled");
 });
-test("execution advisors keep the parent provider and stop when Full permissions are revoked", async (t) => {
+test("execution advisors follow the Chat's mode and their approvals are answered from the parent Chat", async (t) => {
   const f = await fixture(t);
   const reply = await runTool(f.tool("create_advisor"), { title: "Run the app", prompt: "Run checks", mode: "execution" });
   assert.equal(reply.isError, false, reply.text);
@@ -122,14 +151,25 @@ test("execution advisors keep the parent provider and stop when Full permissions
   assert.equal(execution.options.executionAdvisor, true);
   assert.equal(execution.turns[0].permissionMode, "full");
   assert.ok(execution.options.linked.tools.some((tool) => tool.name === "browser_attach"));
-  await f.runtime.invoke("agent:set-permission-mode", [{ chatId: f.chatId, mode: "auto" }]);
-  assert.equal(execution.turnActive, false, "revoking Full stops the live execution before returning");
-  // Cancellation is published asynchronously so slow admission/storage cannot delay stopping the process.
-  await waitUntil(() => f.runtime.snapshot().projects[0].state.sessions[f.id].subagents[0]?.status === "cancelled");
-  const current = await f.runtime.openProject(f.project);
-  assert.equal(current.state.sessions[f.id].provider, "claude");
-  assert.equal(current.state.sessions[f.id].subagents[0].status, "cancelled");
-  assert.equal((await runTool(f.tool("create_advisor"), { title: "Run", prompt: "Run", mode: "execution" })).isError, true);
+  const modes = [];
+  execution.setPermissionMode = async (mode) => modes.push(mode);
+  const answers = [];
+  execution.respondToPermission = (requestId, decision) => {
+    answers.push([requestId, decision]);
+    execution.options.emit({ type: "permission-resolved", requestId });
+    return true;
+  };
+  await f.runtime.invoke("agent:set-permission-mode", [{ chatId: f.chatId, mode: "ask" }]);
+  assert.deepEqual(modes, ["ask"]);
+  f.sessions[0].finish("Waiting");
+  await waitUntil(() => !f.runtime.snapshot().runs.runs[f.chatId]);
+  execution.options.emit({ type: "permission-request", requestId: "edit", toolName: "Edit", input: { file_path: "a.txt" } });
+  const advisor = () => f.runtime.snapshot().projects[0].state.sessions[f.id].subagents[0];
+  await waitUntil(() => advisor()?.approvals?.length === 1);
+  assert.equal(advisor().status, "waiting");
+  await f.runtime.invoke("agent:respond-permission", [{ chatId: f.chatId, requestId: advisor().approvals[0].requestId, decision: "allow" }]);
+  assert.deepEqual(answers, [["edit", "allow"]]);
+  await waitUntil(() => advisor().approvals?.length === 0 && advisor().status === "running");
 });
 test("execution screenshots are saved before delivery and survive deleting the original", async (t) => {
   const f = await fixture(t);

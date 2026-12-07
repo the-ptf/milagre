@@ -47,6 +47,7 @@ import { useProjectImages } from "../lib/project-images";
 import { computerNoun } from "../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON } from "./settings/settings-parts";
 import { AboutSettings } from "./settings/AboutSettings";
+import { updatePending, useAppUpdates } from "./UpdateNotice";
 import { PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
 import { ComputerSettings } from "./settings/ComputerSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
@@ -142,6 +143,7 @@ export function SettingsNav({
 }) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const { thisMac, computers } = useComputers();
+  const updateWaiting = updatePending(useAppUpdates());
   useEffect(() => {
     window.milagre.listRecentProjects().then(
       (list) => setRecent(list ?? []),
@@ -271,7 +273,14 @@ export function SettingsNav({
             <div data-settings-footer className="mx-4 mt-3 mb-1 border-t border-line" />
             <GlideGroup>
               {SECTIONS.filter((item) => item.group === "footer").map((item) => (
-                <NavRow key={item.key} icon={item.icon} label={item.label} active={section === item.key} onClick={() => onSelect(item.key)} />
+                <NavRow
+                  key={item.key}
+                  icon={item.icon}
+                  label={item.label}
+                  badge={item.key === "about" && updateWaiting ? "Update available" : undefined}
+                  active={section === item.key}
+                  onClick={() => onSelect(item.key)}
+                />
               ))}
             </GlideGroup>
           </ScrollArea>
@@ -286,9 +295,14 @@ function NavHeading({ children }: { children: ReactNode }) {
 }
 
 /** A Settings nav row: denser than the sidebar's, so every group fits in the modal without scrolling. */
-function NavRow({ icon, label, active, onClick }: { icon: ReactNode; label: string; active: boolean; onClick: () => void }) {
+function NavRow({ icon, label, badge, active, onClick }: { icon: ReactNode; label: string; badge?: string; active: boolean; onClick: () => void }) {
+  const opensHere = useRef(active);
+  const reveal = useCallback((row: HTMLButtonElement | null) => {
+    if (row && opensHere.current) row.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <button
+      ref={reveal}
       data-row
       type="button"
       aria-current={active ? "page" : undefined}
@@ -301,6 +315,7 @@ function NavRow({ icon, label, active, onClick }: { icon: ReactNode; label: stri
       <span data-settings-nav-label className="min-w-0 flex-1 truncate text-13 font-medium">
         {label}
       </span>
+      {badge && <span role="status" aria-label={badge} className="mr-1 size-1.5 shrink-0 rounded-full bg-accent" />}
     </button>
   );
 }

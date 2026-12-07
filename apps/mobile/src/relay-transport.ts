@@ -1,6 +1,7 @@
 import { fromB64url, phoneFinish, phoneHello, type Channel, type KeyPair } from "@milagre/shared/relay-crypto";
 import { createAssembler, splitBody, type RelayMessage, type RelayRequest } from "@milagre/shared/relay-rpc";
 import { connectDeviceRoutes, PROBE_TIMEOUT } from "@milagre/shared/route-supervisor";
+import { inflateSync } from "fflate";
 
 type RelayEvents = {
   open: unknown;
@@ -30,6 +31,7 @@ export type RelayTransport = {
   ready(): Promise<void>;
   close(): void;
 };
+export type ResumableRelayTransport = RelayTransport & { resume(): Promise<void> };
 export type RelayTransportOptions = {
   relay: string;
   direct?: string[];
@@ -72,7 +74,11 @@ const BACKOFF = [1000, 2000, 5000, 10000, 30000];
 const PING = 20_000;
 const SILENCE = 45_000;
 const HANDSHAKE = 15_000;
+const REQUEST_TIMEOUT = 30_000;
+const RESUME_PING = 150;
 const BATCH_CAP = "batch";
+const DEFLATE_CAP = "deflate";
+const BIN_CAP = "bin";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const defaultTimers: RelayTimers = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
@@ -88,9 +94,19 @@ function toBytes(data: unknown): Uint8Array | null {
   return null;
 }
 
+function decodeMessage(channel: Channel, bytes: Uint8Array): RelayMessage {
+  const plain = channel.openRaw(bytes);
+  if (plain[0] !== 0x01) return JSON.parse(decoder.decode(plain)) as RelayMessage;
+  const headerLength = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(1);
+  const header = JSON.parse(decoder.decode(plain.subarray(5, 5 + headerLength))) as RelayMessage;
+  return { ...header, bytes: plain.subarray(5 + headerLength) } as RelayMessage;
+}
+
 type Pending = {
   resolve: (response: RelayResponse) => void;
   reject: (error: Error) => void;
+  frames: number;
+  timeout: unknown;
 };
 type LiveState = {
   path: string;
@@ -112,46 +128,293 @@ type Conn = {
   assembler: ReturnType<typeof createAssembler>;
   ping: unknown;
   silence: unknown;
+  frames: number;
+  checking: boolean;
+  pong: (() => void) | null;
+  ended: (() => void) | null;
   end: (error: RelayTransportError, refused?: boolean) => void;
   over: boolean;
 };
+type DialEnd = (error: RelayTransportError) => void;
+type Dial = { promise: Promise<Conn>; cancel: () => void };
+type TrackEnd = (end: DialEnd, active: boolean) => void;
 
-export function createRelayTransport(options: RelayTransportOptions): RelayTransport {
-  const { relay, hostId, token, identity, create = nativeSocket, random = platformRandom, timers = defaultTimers, jitter = Math.random } = options;
+async function probeEndpoint(endpoint: string, hostId: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
+  try {
+    const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: controller.signal, redirect: "error" });
+    if (!response.ok) return false;
+    const hello = await response.json();
+    return hello.v === 1 && hello.hostId === hostId;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function requestOn(
+  c: Conn,
+  method: "GET" | "POST",
+  path: string,
+  headers: Record<string, string>,
+  bytes: Uint8Array,
+  timers: RelayTimers,
+  send: (c: Conn, message: RelayMessage) => void,
+): Promise<RelayResponse> {
+  return new Promise<RelayResponse>((resolve, reject) => {
+    if (c.over) return reject(fail("lost"));
+    const id = c.nextId++;
+    const pending: Pending = { resolve, reject, frames: c.frames, timeout: undefined };
+    pending.timeout = timers.setTimeout(() => {
+      if (c.frames === pending.frames) c.end(fail("lost"));
+      else pending.timeout = undefined;
+    }, REQUEST_TIMEOUT);
+    c.pending.set(id, pending);
+    const chunks = splitBody(bytes);
+    chunks.forEach((chunk, index) => {
+      const part: RelayRequest = { t: "req", id, method, path, headers, chunk, more: index < chunks.length - 1 };
+      send(c, part);
+    });
+  });
+}
+
+type OpenHooks = {
+  options: RelayTransportOptions;
+  timers: RelayTimers;
+  closing(): boolean;
+  refuse(error: RelayTransportError): void;
+  teardown(c: Conn, error: RelayTransportError): void;
+  heard(c: Conn): void;
+  dispatch(c: Conn, message: RelayMessage): void;
+};
+
+function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promise<Conn> {
+  const { options, timers } = hooks;
+  return new Promise<Conn>((resolve, reject) => {
+    let socket: RelaySocket;
+    let hello: ReturnType<typeof phoneHello>;
+    const host = fromB64url(options.key);
+    try {
+      socket = (options.create ?? nativeSocket)(`${endpoint.replace(/\/+$/, "")}/v1/phone?id=${encodeURIComponent(options.hostId)}`);
+      socket.binaryType = "arraybuffer";
+      hello = phoneHello({
+        phone: options.identity,
+        host,
+        token: options.token,
+        random: options.random ?? platformRandom,
+        name: options.name ?? undefined,
+        caps: [BATCH_CAP, DEFLATE_CAP, BIN_CAP],
+      });
+    } catch {
+      return reject(fail("lost"));
+    }
+    let c: Conn | null = null;
+    let over = false;
+    let handshake: unknown;
+    const end = (error: RelayTransportError, refusal = false) => {
+      if (over) return;
+      over = true;
+      timers.clearTimeout(handshake);
+      track(end, false);
+      try {
+        socket.close();
+      } catch {}
+      if (refusal) hooks.refuse(error);
+      if (c) {
+        c.over = true;
+        if (!hooks.closing() && !c.checking) {
+          try {
+            options.onLost?.();
+          } catch {}
+        }
+        hooks.teardown(c, error);
+        c.pong = null;
+        const ended = c.ended;
+        c.ended = null;
+        ended?.();
+      } else reject(error);
+    };
+    track(end, true);
+    handshake = timers.setTimeout(() => end(fail("lost")), HANDSHAKE);
+    socket.addEventListener("open", () => {
+      if (!over) {
+        try {
+          socket.send(hello.message);
+        } catch {
+          end(fail("lost"));
+        }
+      }
+    });
+    socket.addEventListener("error", () => {});
+    socket.addEventListener("close", (event) => end(fail(event?.code === CLOSE_HOST_OFFLINE ? "host-offline" : "lost")));
+    socket.addEventListener("message", (event) => {
+      if (over) return;
+      const bytes = toBytes(event.data);
+      if (!bytes || !bytes.length) return end(fail("lost"));
+      if (c) {
+        c.frames++;
+        hooks.heard(c);
+        try {
+          hooks.dispatch(c, decodeMessage(c.channel, bytes));
+        } catch {
+          end(fail("lost"));
+        }
+        return;
+      }
+      timers.clearTimeout(handshake);
+      if (bytes[0] === REFUSED) {
+        let refusal: { code?: unknown; reason?: unknown } | null = null;
+        try {
+          refusal = JSON.parse(decoder.decode(bytes.subarray(1)));
+        } catch {}
+        const code = refusal?.code === "bad-token" && refusal.reason === "reset" ? "host-reset" : refusal?.code;
+        const final = code === "bad-token" || code === "host-reset" || code === "unknown-phone";
+        return end(final ? fail(code) : fail("lost"), final);
+      }
+      if (bytes[0] !== ACCEPT) return end(fail("lost"));
+      let channel: Channel;
+      try {
+        channel = phoneFinish({ ephemeral: hello.ephemeral, phone: options.identity, host, reply: bytes });
+      } catch {
+        return end(fail("bad-host"), true);
+      }
+      const next: Conn = {
+        socket,
+        channel,
+        nextId: 1,
+        pending: new Map(),
+        lives: new Map(),
+        assembler: createAssembler(),
+        ping: undefined,
+        silence: undefined,
+        frames: 0,
+        checking: false,
+        pong: null,
+        ended: null,
+        end,
+        over: false,
+      };
+      c = next;
+      hooks.heard(next);
+      const tick = () => {
+        if (next.over) return;
+        try {
+          next.socket.send(next.channel.seal({ t: "ping" }));
+        } catch {
+          return next.end(fail("lost"));
+        }
+        next.ping = timers.setTimeout(tick, PING);
+      };
+      next.ping = timers.setTimeout(tick, PING);
+      resolve(next);
+    });
+  });
+}
+
+function checkResume(current: Conn, timers: RelayTimers, dial: () => Dial, adopt: (c: Conn) => void, reportLost: () => void): Promise<Conn> {
+  return new Promise<Conn>((resolve, reject) => {
+    let settled = false;
+    let timer: unknown;
+    let replacement: Dial | null = null;
+    const detach = () => {
+      timers.clearTimeout(timer);
+      current.pong = null;
+      current.ended = null;
+    };
+    const replacementFailed = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      detach();
+      current.end(error instanceof RelayTransportError ? error : fail("lost"));
+      current.checking = false;
+      reportLost();
+      reject(error);
+    };
+    const replacementReady = (next: Conn) => {
+      if (settled) return void next.end(fail("lost"));
+      if (next.over) return replacementFailed(fail("lost"));
+      settled = true;
+      detach();
+      adopt(next);
+      current.end(fail("lost"));
+      current.checking = false;
+      resolve(next);
+    };
+    const startReplacement = () => {
+      if (settled || replacement) return;
+      timers.clearTimeout(timer);
+      replacement = dial();
+      replacement.promise.then(replacementReady, replacementFailed);
+    };
+    current.checking = true;
+    current.pong = () => {
+      if (settled || current.over) return;
+      settled = true;
+      detach();
+      current.checking = false;
+      replacement?.cancel();
+      resolve(current);
+    };
+    current.ended = startReplacement;
+    timer = timers.setTimeout(startReplacement, RESUME_PING);
+    try {
+      current.socket.send(current.channel.seal({ t: "ping" }));
+    } catch {
+      current.end(fail("lost"));
+    }
+  });
+}
+
+export function createRelayTransport(options: RelayTransportOptions): ResumableRelayTransport {
+  const { relay, hostId, timers = defaultTimers, jitter = Math.random } = options;
   const lives = new Set<LiveState>();
+  const cancellations = new Set<() => void>();
   let conn: Conn | null = null;
   let connecting: Promise<Conn> | null = null;
-  let abortConnect: ((error: RelayTransportError) => void) | null = null;
+  let resuming: Promise<Conn> | null = null;
   let refused: RelayTransportError | null = null;
   let closing = false;
   let generation = 0;
+  let lastDirect: string | undefined;
 
-  async function probe(endpoint: string): Promise<boolean> {
-    if (options.probe) return options.probe(endpoint, hostId);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
-    try {
-      const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: controller.signal, redirect: "error" });
-      if (!response.ok) return false;
-      const hello = await response.json();
-      return hello.v === 1 && hello.hostId === hostId;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function open(): Promise<Conn> {
-    if (!options.direct?.length) return openAt(relay);
+  async function open(stopped: () => boolean, track: TrackEnd): Promise<Conn> {
+    if (!options.direct?.length) return openAt(relay, track);
     const mine = generation;
+    const cancelled = () => stopped() || mine !== generation;
     const result = await connectDeviceRoutes({
       primary: relay,
-      direct: options.direct,
-      probe,
-      connect: openAt,
-      stopped: () => mine !== generation,
+      direct: lastDirect && options.direct.includes(lastDirect) ? [lastDirect, ...options.direct] : options.direct,
+      probe: (endpoint) => (options.probe ?? probeEndpoint)(endpoint, hostId),
+      connect: (endpoint) => openAt(endpoint, track),
+      stopped: cancelled,
       final: () => refused !== null,
     });
+    if (mine === generation && !cancelled()) lastDirect = options.direct.includes(result.endpoint) ? result.endpoint : undefined;
     return result.connection;
+  }
+
+  function dial(): Dial {
+    const ends = new Set<DialEnd>();
+    let cancelled = false;
+    const cancel = () => {
+      if (cancelled) return;
+      cancelled = true;
+      for (const end of ends) end(fail("lost"));
+    };
+    const track: TrackEnd = (end, active) => {
+      if (!active) return void ends.delete(end);
+      ends.add(end);
+      if (cancelled) end(fail("lost"));
+    };
+    const promise = open(() => cancelled, track).then((c) => {
+      if (!cancelled) return c;
+      c.end(fail("lost"));
+      throw new Error("Connection cancelled");
+    });
+    cancellations.add(cancel);
+    const clear = () => cancellations.delete(cancel);
+    promise.then(clear, clear);
+    return { promise, cancel };
   }
 
   function teardown(c: Conn, error: RelayTransportError) {
@@ -161,7 +424,10 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
     const pending = [...c.pending.values()];
     c.pending.clear();
     for (const live of Array.from(c.lives.values())) down(live, c, true);
-    for (const request of pending) request.reject(error);
+    for (const request of pending) {
+      timers.clearTimeout(request.timeout);
+      request.reject(error);
+    }
   }
 
   function send(c: Conn, message: RelayMessage) {
@@ -187,9 +453,11 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
           const done = c.assembler.add(message);
           if (!done.done) return;
           c.pending.delete(message.id);
-          request.resolve({ status: done.status, headers: done.headers, body: done.body });
+          timers.clearTimeout(request.timeout);
+          request.resolve({ status: done.status, headers: done.headers, body: done.z ? inflateSync(done.body) : done.body });
         } catch (error) {
           c.pending.delete(message.id);
+          timers.clearTimeout(request.timeout);
           request.reject(error as Error);
         }
         return;
@@ -209,6 +477,9 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
       case "ping":
         send(c, { t: "pong" });
         return;
+      case "pong":
+        c.pong?.();
+        return;
       case "batch": {
         const items: unknown = message.items;
         if (Array.isArray(items)) for (const item of items) dispatch(c, item as RelayMessage);
@@ -219,115 +490,30 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
     }
   }
 
-  function openAt(endpoint: string): Promise<Conn> {
-    return new Promise<Conn>((resolve, reject) => {
-      let socket: RelaySocket;
-      let hello: ReturnType<typeof phoneHello>;
-      const host = fromB64url(options.key);
-      try {
-        socket = create(`${endpoint.replace(/\/+$/, "")}/v1/phone?id=${encodeURIComponent(hostId)}`);
-        socket.binaryType = "arraybuffer";
-        hello = phoneHello({ phone: identity, host, token, random, name: options.name ?? undefined, caps: [BATCH_CAP] });
-      } catch {
-        return reject(fail("lost"));
-      }
-      let c: Conn | null = null;
-      let over = false;
-      let handshake: unknown;
-      const end = (error: RelayTransportError, refusal = false) => {
-        if (over) return;
-        over = true;
-        timers.clearTimeout(handshake);
-        abortConnect = abortConnect === end ? null : abortConnect;
-        try {
-          socket.close();
-        } catch {}
-        if (refusal) refused = error;
-        if (c) {
-          c.over = true;
-          if (!closing) {
-            try {
-              options.onLost?.();
-            } catch {}
-          }
-          teardown(c, error);
-        } else reject(error);
-      };
-      abortConnect = end;
-      handshake = timers.setTimeout(() => end(fail("lost")), HANDSHAKE);
-      socket.addEventListener("open", () => {
-        if (!over) {
-          try {
-            socket.send(hello.message);
-          } catch {
-            end(fail("lost"));
-          }
-        }
-      });
-      socket.addEventListener("error", () => {});
-      socket.addEventListener("close", (event) => end(fail(event?.code === CLOSE_HOST_OFFLINE ? "host-offline" : "lost")));
-      socket.addEventListener("message", (event) => {
-        if (over) return;
-        const bytes = toBytes(event.data);
-        if (!bytes || !bytes.length) return end(fail("lost"));
-        if (c) {
-          heard(c);
-          try {
-            dispatch(c, c.channel.open(bytes) as RelayMessage);
-          } catch {
-            end(fail("lost"));
-          }
-          return;
-        }
-        timers.clearTimeout(handshake);
-        if (bytes[0] === REFUSED) {
-          let refusal: { code?: unknown; reason?: unknown } | null = null;
-          try {
-            refusal = JSON.parse(decoder.decode(bytes.subarray(1)));
-          } catch {}
-          const code = refusal?.code === "bad-token" && refusal.reason === "reset" ? "host-reset" : refusal?.code;
-          const final = code === "bad-token" || code === "host-reset" || code === "unknown-phone";
-          return end(final ? fail(code) : fail("lost"), final);
-        }
-        if (bytes[0] !== ACCEPT) return end(fail("lost"));
-        let channel: Channel;
-        try {
-          channel = phoneFinish({ ephemeral: hello.ephemeral, phone: identity, host, reply: bytes });
-        } catch {
-          return end(fail("bad-host"), true);
-        }
-        const next: Conn = {
-          socket,
-          channel,
-          nextId: 1,
-          pending: new Map(),
-          lives: new Map(),
-          assembler: createAssembler(),
-          ping: undefined,
-          silence: undefined,
-          end,
-          over: false,
-        };
-        c = next;
-        conn = next;
-        abortConnect = abortConnect === end ? null : abortConnect;
-        heard(next);
-        const tick = () => {
-          if (next.over) return;
-          send(next, { t: "ping" });
-          next.ping = timers.setTimeout(tick, PING);
-        };
-        next.ping = timers.setTimeout(tick, PING);
-        resolve(next);
-      });
+  function openAt(endpoint: string, track: TrackEnd): Promise<Conn> {
+    return openRelayAt(endpoint, track, {
+      options,
+      timers,
+      teardown,
+      heard,
+      dispatch,
+      closing: () => closing,
+      refuse: (error) => {
+        refused = error;
+      },
     });
   }
 
   function connect(): Promise<Conn> {
+    if (resuming) return resuming;
     if (refused) return Promise.reject(refused);
     if (conn) return Promise.resolve(conn);
     if (!connecting) {
-      const attempt = open();
+      const dialing = dial();
+      const attempt = dialing.promise.then((c) => {
+        conn = c;
+        return c;
+      });
       connecting = attempt;
       const clear = () => {
         if (connecting === attempt) connecting = null;
@@ -335,6 +521,34 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
       attempt.then(clear, clear);
     }
     return connecting;
+  }
+
+  function resumeConnection(): Promise<Conn> {
+    if (resuming) return resuming;
+    const current = conn;
+    const mine = generation;
+    const attempt = current
+      ? checkResume(
+          current,
+          timers,
+          dial,
+          (next) => {
+            conn = next;
+          },
+          () => {
+            if (mine !== generation || closing) return;
+            try {
+              options.onLost?.();
+            } catch {}
+          },
+        )
+      : connect();
+    resuming = attempt;
+    const clear = () => {
+      if (resuming === attempt) resuming = null;
+    };
+    attempt.then(clear, clear);
+    return attempt;
   }
 
   function subscribe(live: LiveState) {
@@ -375,24 +589,13 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
 
   function request(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: Uint8Array | string): Promise<RelayResponse> {
     const bytes = body === undefined ? new Uint8Array() : typeof body === "string" ? encoder.encode(body) : body;
-    return connect().then(
-      (c) =>
-        new Promise<RelayResponse>((resolve, reject) => {
-          if (c.over) return reject(fail("lost"));
-          const id = c.nextId++;
-          c.pending.set(id, { resolve, reject });
-          const chunks = splitBody(bytes);
-          chunks.forEach((chunk, index) => {
-            const part: RelayRequest = { t: "req", id, method, path, headers, chunk, more: index < chunks.length - 1 };
-            send(c, part);
-          });
-        }),
-    );
+    return connect().then((c) => requestOn(c, method, path, headers, bytes, timers, send));
   }
 
   return {
     request,
     ready: () => connect().then(() => undefined),
+    resume: () => resumeConnection().then(() => undefined),
     live(path, onData, onStatus) {
       const live: LiveState = { path, onData, onStatus, up: false, closed: false, failures: 0, retry: undefined, conn: null, id: 0 };
       lives.add(live);
@@ -425,7 +628,8 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
         const current = conn;
         conn = null;
         connecting = null;
-        abortConnect?.(fail("lost"));
+        resuming = null;
+        for (const cancel of cancellations) cancel();
         current?.end(fail("lost"));
       } finally {
         closing = false;

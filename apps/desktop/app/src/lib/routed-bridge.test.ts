@@ -58,6 +58,7 @@ const ALLOWED: Record<string, string[]> = {
     "answerOrchestratorTask",
     "startOrchestratorTask",
     "cancelOrchestratorTask",
+    "changeOrchestratorTaskChecks",
     "messageOrchestratorTask",
     "readOrchestratorMessageImages",
     "showOrchestratorTaskInSidebar",
@@ -103,7 +104,7 @@ const ALLOWED: Record<string, string[]> = {
   ],
   "lib/inbox.ts": ["getInbox", "onProjectState", "onComputerEvent", "onLinkState"],
   "components/Settings.tsx": ["listRecentProjects"],
-  "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates"],
+  "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
   "components/settings/DevicesSettings.tsx": [
     "onPhoneStatus",
@@ -135,12 +136,22 @@ const ALLOWED: Record<string, string[]> = {
   "components/markdown/LinkMenu.tsx": ["revealFile"],
   // This Mac's own Projects and Links in the new-chat Project picker and computer chip; other computers' come through their bridges.
   "lib/project-copies.ts": ["listRecentProjects", "listNamedLinks"],
+  "lib/project-list.ts": ["listRecentProjects"],
   // Canvas Links are this Mac's own, like the canvas.
   "components/sidebar/SidebarLinks.tsx": ["onLinksChanged"],
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
   "components/ComputerAllowPrompt.tsx": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
   // The update pill updates this computer's own app and CLIs.
-  "components/UpdateNotice.tsx": ["onUpdateState", "getUpdateState", "installUpdate", "checkForUpdates", "getProviderUpdates", "updateCli", "onCliProgress"],
+  "components/UpdateNotice.tsx": [
+    "onUpdateState",
+    "getUpdateState",
+    "installUpdate",
+    "checkForUpdates",
+    "getProviderUpdates",
+    "updateCli",
+    "onCliProgress",
+    "onProviderUpdatesChanged",
+  ],
   "components/UpdateReleaseNotes.tsx": ["getUpdateReleaseNotes"],
   // The Dock or taskbar icon is this computer's own.
   "components/settings/AppIconPicker.tsx": ["getAppIcon", "setAppIcon"],
@@ -197,7 +208,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/agents/ViewedImages.tsx": ["showImageMenu"],
   "components/agents/UsageLimitCard.tsx": ["onAccountsChanged"],
   // Previews register bytes in this renderer's local Electron protocol, even for remote Chats.
-  "components/agents/ArtifactCanvas.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
+  "components/agents/ArtifactFrame.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
   "components/agents/HtmlReply.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
   "components/motion/MediaLightbox.tsx": ["showImageMenu"],
   "lib/state-events.ts": ["onRuntimeSnapshot", "onProjectState", "onLinkState", "onAgentEvent", "onComputerEvent"],

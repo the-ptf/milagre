@@ -1,6 +1,5 @@
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import type { ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { accountType, providerName } from "@milagre/shared/providers";
 import { BubbleChatIcon, Briefcase01Icon, UserIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
@@ -16,6 +15,7 @@ import { ProjectAvatarStack } from "./ProjectAvatarStack";
 import { ProviderLogo } from "./ProviderLogo";
 import { bridgeForKey } from "../lib/computer-bridge";
 import { SignInCode } from "./AccountsSettings";
+import { SETTINGS_CARD } from "./settings/SettingsGroup";
 
 function ChatsHomeMark() {
   return (
@@ -222,10 +222,6 @@ function Footnote({ onManageAccounts }: { onManageAccounts?: () => void }) {
   );
 }
 
-function Card({ children }: { children: ReactNode }) {
-  return <div className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">{children}</div>;
-}
-
 export function ProjectAccountsSettings({ projectPath, onManageAccounts }: { projectPath?: string; onManageAccounts?: () => void }) {
   const [scopeReload, setScopeReload] = useState(0);
   const [scopesLoaded, setScopesLoaded] = useState(false);
@@ -257,7 +253,7 @@ export function ProjectAccountsSettings({ projectPath, onManageAccounts }: { pro
     <div data-project-accounts-settings className="mt-3">
       <p className="text-13 text-ink-3">Choose which saved accounts a Project or Link uses on this computer.</p>
       <section className="mt-6">
-        <Card>
+        <div className={SETTINGS_CARD}>
           <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
             <div className="grid min-w-0 gap-0.5">
               <span className="text-13 font-medium text-ink">Project or Link</span>
@@ -294,7 +290,7 @@ export function ProjectAccountsSettings({ projectPath, onManageAccounts }: { pro
           ) : (
             <ProjectAccountRows key={scope} scope={scope} empty="Open a Project to choose its accounts." />
           )}
-        </Card>
+        </div>
         <Footnote onManageAccounts={onManageAccounts} />
       </section>
     </div>
@@ -305,9 +301,9 @@ export function ProjectAccountsGroup({ projectPath, onManageAccounts }: { projec
   return (
     <section className="mt-6" data-project-accounts-group>
       <SectionLabel className="mb-2 px-1">Accounts</SectionLabel>
-      <Card>
+      <div className={SETTINGS_CARD}>
         <ProjectAccountRows key={projectPath} scope={projectPath} />
-      </Card>
+      </div>
       <Footnote onManageAccounts={onManageAccounts} />
     </section>
   );

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateWithSource, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 const { thisComputer } = require("@milagre/shared/host-computer");
 const { openRenderer } = require("./renderer-ready.cjs");
 
@@ -44,7 +44,7 @@ async function browserChecks() {
   const { app, BrowserWindow, ipcMain } = require("electron");
   const { startDaemon } = require("../apps/daemon/src/server.cjs");
   const { connect } = require("../apps/daemon/src/client.cjs");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-allow-ui-")));
+  tempProfile(app, "milagre-allow-ui-");
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "milagre-allow-host-")));
   await app.whenReady();
   const relays = [];
@@ -79,20 +79,8 @@ async function browserChecks() {
   window.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error(event.message);
   });
-  const evaluate = async (source) => {
-    try {
-      return await window.webContents.executeJavaScript(source);
-    } catch (error) {
-      throw new Error(`${source}: ${error.message}`, { cause: error });
-    }
-  };
-  async function waitFor(source) {
-    for (let n = 0; n < 200; n++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateWithSource(window);
+  const waitFor = waitForIn(evaluate);
   const prompt = `document.querySelector('dialog[data-computer-allow]')`;
   const asking = (name) => `!!${prompt}?.open && ${prompt}.textContent.includes(${JSON.stringify(`${name} wants to drive ${thisComputer}'s chats`)})`;
   async function press(text) {
@@ -196,48 +184,7 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "allow-fixture",
-        resolveId(id) {
-          if (id === "/__allow_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__allow_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__allow__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__allow_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
-  });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__allow__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
+  await fixtureCheck({ entry: __filename, name: "allow-fixture", module: "/__allow_fixture.tsx", route: "/__allow__", fixture });
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

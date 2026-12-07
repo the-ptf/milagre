@@ -731,20 +731,19 @@ test("turning TLDR writing off in Settings drops the rules", () => {
 
 // A budget, so the prompt every Chat sends can't grow back without anyone noticing. Raise it on purpose, not by accident.
 test("a default Chat's system prompt stays under its size budget", () => {
-  // Absolute skill paths vary with the checkout name; budget the instruction text independently of that path.
-  const { BUNDLED_SKILLS_DIRECTORY } = require("../bundled-skills.cjs");
-  const instructions = MILAGRE_INSTRUCTIONS.replaceAll(BUNDLED_SKILLS_DIRECTORY, "/milagre/bundled-skills");
-  assert.ok(instructions.length <= 11_000, `the default system prompt is ${instructions.length} characters`);
+  assert.ok(MILAGRE_INSTRUCTIONS.length <= 11_000, `the default system prompt is ${MILAGRE_INSTRUCTIONS.length} characters`);
 });
 
-test("the instructions say Milagre's tools may be missing, and name the skills to read before attaching", () => {
+test("the instructions say Milagre's tools may be missing, and name skills to load, never their files", () => {
   assert.match(MILAGRE_INSTRUCTIONS, /work only when they are in your tool list/);
-  for (const skill of ["simulator", "browser"]) {
-    // A checkout's path may have spaces (C:\Users\Me\My Projects): the path runs from the read to SKILL.md.
-    const file = new RegExp(`Before the first attach, read (.+?${skill}.SKILL\\.md)`).exec(MILAGRE_INSTRUCTIONS)?.[1];
-    assert.ok(file, `the instructions name the ${skill} skill's file`);
-    assert.match(require("node:fs").readFileSync(file, "utf8"), new RegExp(`^name: ${skill}$`, "m"));
-  }
+  assert.match(MILAGRE_INSTRUCTIONS, /Skill tool as milagre:<name> when it lists them, otherwise with milagre skill_read/);
+  assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /SKILL\.md|bundled-skills/);
+  const { bundledSkillNames } = require("../bundled-skills.cjs");
+  const named = [...MILAGRE_INSTRUCTIONS.matchAll(/Milagre's ([\w-]+) skill/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(named)].sort(), ["artifacts", "browser", "design", "genui", "qa-fleet", "simulator"]);
+  for (const name of named) assert.ok(bundledSkillNames().includes(name), `${name} is a bundled skill`);
+  assert.match(MILAGRE_INSTRUCTIONS, /Before the first attach, read Milagre's simulator skill\./);
+  assert.match(MILAGRE_INSTRUCTIONS, /Before the first attach, read Milagre's browser skill\./);
 });
 
 test("the task instructions keep one list and name every phase", () => {
@@ -893,10 +892,8 @@ test("Codex: turn/plan/updated maps the plan to tasks and respects thread and tu
   assert.deepEqual(mapCodexNotification("turn/plan/updated", { ...params, plan: [] }, codexState()), [{ type: "tasks-updated", tasks: [] }]);
 });
 
-test("the design instructions point the agent at the bundled design skill, which exists", () => {
-  const file = /read the bundled design skill at (.+?SKILL\.md)/.exec(MILAGRE_INSTRUCTIONS)?.[1];
-  assert.ok(file, "the instructions name the skill's file");
-  assert.match(require("node:fs").readFileSync(file, "utf8"), /^name: design$/m);
+test("the design instructions point the agent at Milagre's design skill", () => {
+  assert.match(MILAGRE_INSTRUCTIONS, /Before your first design in a Chat, read Milagre's design skill: it has both formats and the process/);
 });
 
 test("the design instructions name icon layers and the rendered image to check", () => {
@@ -916,10 +913,8 @@ test("design instructions teach editable documents and version-safe revisions", 
   assert.match(MILAGRE_INSTRUCTIONS, /one live artifact page/);
 });
 
-test("the instructions point the agent at the bundled genui skill, which exists", () => {
-  const file = /read the bundled genui skill at (.+?SKILL\.md)/.exec(MILAGRE_INSTRUCTIONS)?.[1];
-  assert.ok(file, "the instructions name the skill's file");
-  assert.match(require("node:fs").readFileSync(file, "utf8"), /^name: genui$/m);
+test("the instructions point the agent at Milagre's genui skill", () => {
+  assert.match(MILAGRE_INSTRUCTIONS, /Before your first block in a Chat, read Milagre's genui skill: it has the syntax/);
   assert.match(MILAGRE_INSTRUCTIONS, /fenced block whose info string is `openui`/);
 });
 

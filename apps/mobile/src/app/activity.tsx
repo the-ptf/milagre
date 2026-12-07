@@ -1,16 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { usePageClose, usePageParams } from "../panel-page";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../icon-data";
 import { activitySummary, replyActivity } from "@milagre/shared/reply-parts";
 import type { ChatStep } from "@milagre/shared/model";
 import { waitingStepIds } from "@milagre/shared/tool-activity";
 import { ToolRow } from "../tool-row";
+import { ChatStepSubagents } from "../subagent-step-row";
 import { Markdown } from "../markdown";
 import { useSession } from "../session";
 import { CircleButton, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { useChatPage } from "../chat-pages";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
+
+/** The Chat's subagents, so the tool calls that started them show as those subagents here too. */
+function ActivitySubagents({ id, children }: { id: string; children: ReactNode }) {
+  const chat = useSession().snapshot?.project?.state.sessions[Number(id)];
+  return (
+    <ChatStepSubagents id={chat?.id} agents={chat?.subagents} provider={chat?.provider}>
+      {children}
+    </ChatStepSubagents>
+  );
+}
 
 export default function ActivitySheet() {
   const styles = useStyles();
@@ -60,46 +71,48 @@ export default function ActivitySheet() {
   const summary = activitySummary(steps, { credits: run ? undefined : saved?.credits });
   const selected = stepId ? steps.find((step) => step.id === stepId) : undefined;
   return (
-    <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: 40, flexGrow: 1 }}>
-      <SheetHeader
-        title={selected ? "Tool call" : "Activity"}
-        subtitle={!selected && summary.text ? (run ? "Running" : summary.text) : undefined}
-        leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />}
-      />
-      <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
-        {outputPending && (
-          // A live region, as pr-overview's caption: "status" is no accessibilityRole, and Android rejects the view with it.
-          <Text accessibilityLiveRegion="polite" style={styles.muted}>
-            {readError ? "Could not load tool output." : "Loading output…"}
-          </Text>
-        )}
-        {readError && <PillButton title="Try again" secondary onPress={() => setRetry((value) => value + 1)} />}
-        {!steps.length && <Text style={styles.muted}>No activity yet.</Text>}
-        {selected ? (
-          <ToolRow key={selected.id} step={selected} live={!!run} waiting={waiting.includes(selected.id)} expanded />
-        ) : (
-          <>
-            {setup.map((step) => (
-              <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
-            ))}
-            {activity.map((entry, index) =>
-              entry.type === "step" ? (
-                <ToolRow key={entry.step.id} step={entry.step} live={!!run} waiting={waiting.includes(entry.step.id)} />
-              ) : (
-                <View key={`text-${index}`} style={{ paddingVertical: 6 }}>
-                  <Markdown text={entry.text} />
-                </View>
-              ),
-            )}
-            {images.map((step) => (
-              <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
-            ))}
-            {desktop.map((step) => (
-              <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
-            ))}
-          </>
-        )}
-      </View>
-    </PageScroll>
+    <ActivitySubagents id={id}>
+      <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: 40, flexGrow: 1 }}>
+        <SheetHeader
+          title={selected ? "Tool call" : "Activity"}
+          subtitle={!selected && summary.text ? (run ? "Running" : summary.text) : undefined}
+          leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />}
+        />
+        <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+          {outputPending && (
+            // A live region, as pr-overview's caption: "status" is no accessibilityRole, and Android rejects the view with it.
+            <Text accessibilityLiveRegion="polite" style={styles.muted}>
+              {readError ? "Could not load tool output." : "Loading output…"}
+            </Text>
+          )}
+          {readError && <PillButton title="Try again" secondary onPress={() => setRetry((value) => value + 1)} />}
+          {!steps.length && <Text style={styles.muted}>No activity yet.</Text>}
+          {selected ? (
+            <ToolRow key={selected.id} step={selected} live={!!run} waiting={waiting.includes(selected.id)} expanded />
+          ) : (
+            <>
+              {setup.map((step) => (
+                <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
+              ))}
+              {activity.map((entry, index) =>
+                entry.type === "step" ? (
+                  <ToolRow key={entry.step.id} step={entry.step} live={!!run} waiting={waiting.includes(entry.step.id)} />
+                ) : (
+                  <View key={`text-${index}`} style={{ paddingVertical: 6 }}>
+                    <Markdown text={entry.text} />
+                  </View>
+                ),
+              )}
+              {images.map((step) => (
+                <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
+              ))}
+              {desktop.map((step) => (
+                <ToolRow key={step.id} step={step} live={!!run} waiting={waiting.includes(step.id)} />
+              ))}
+            </>
+          )}
+        </View>
+      </PageScroll>
+    </ActivitySubagents>
   );
 }

@@ -14,7 +14,7 @@ import { Icon } from "../primitives/Icon";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { Segmented } from "../primitives/Segmented";
 import { requestDraftChat } from "../../lib/draft-chat-request";
-import { CommandFields, Secret, UrlExtras, field, footerButton, headersOf, label, type Pair } from "./ConnectorFields";
+import { ClientId, CommandFields, Secret, UrlExtras, field, footerButton, headersOf, label, type Pair } from "./ConnectorFields";
 import { ConnectorTile } from "./ConnectorTile";
 import { EMPTY_EMAIL, EmailFields, emailInput, type EmailDraft } from "./EmailFields";
 
@@ -77,17 +77,7 @@ function PresetFields({ preset, values, set }: { preset: ConnectorPreset; values
           </a>
         )}
         {preset.appRedirect !== false && <RedirectUrl />}
-        <label className={label}>
-          Client ID
-          <input
-            aria-label="Client ID"
-            autoComplete="off"
-            spellCheck={false}
-            className={field}
-            value={values.clientId ?? ""}
-            onChange={(event) => set("clientId")(event.target.value)}
-          />
-        </label>
+        <ClientId value={values.clientId ?? ""} onChange={set("clientId")} />
         <Secret name="Client Secret" value={values.clientSecret ?? ""} onChange={set("clientSecret")} />
       </section>
     );

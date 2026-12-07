@@ -86,69 +86,48 @@ test("invalid provider/model/effort and caller overrides never launch", async (t
   await assert.rejects(f.manager.create("chat", input), /unavailable/i);
   assert.equal(f.launched.length, 0);
 });
-test("execution is opt-in and requires Full permissions for every turn", async (t) => {
+test("execution is opt-in and follows the Chat's permission mode on every turn", async (t) => {
   const f = await fixture(t);
-  for (const mode of [undefined, "ask", "auto"]) {
-    f.context.settings = { permissionMode: mode };
-    await assert.rejects(f.manager.create("chat", { ...input, mode: "execution" }), /Full permissions/);
-  }
+  f.context.settings = { permissionMode: undefined };
+  await assert.rejects(f.manager.create("chat", { ...input, mode: "execution" }), /Ask, Auto or Full/);
   assert.equal(f.launched.length, 0);
-  f.context.settings.permissionMode = "full";
+  f.context.settings.permissionMode = "ask";
   const row = await f.manager.create("chat", { ...input, mode: "execution" });
   await running(f);
   assert.equal(row.mode, "execution");
-  assert.equal(f.launched[0].turns[0].permissionMode, "full");
+  assert.equal(f.launched[0].turns[0].permissionMode, "ask");
   await finish(f);
   assert.equal(f.completions[0].result.mode, "execution");
-  f.context.settings.permissionMode = "auto";
-  await assert.rejects(f.manager.followup("chat", row.id, "Run more"), /Full permissions/);
-  await f.manager.stop("chat", row.id);
-  await assert.rejects(f.manager.retry("chat", row.id), /Full permissions/);
-});
-
-test("revoking execution access stops execution sessions while analysis continues", async (t) => {
-  const f = await fixture(t);
-  f.context.settings = { permissionMode: "full" };
-  const execution = await f.manager.create("chat", { ...input, mode: "execution" });
-  await running(f);
-  const analysis = await f.manager.create("chat", input);
+  f.context.settings.permissionMode = "full";
+  await f.manager.followup("chat", row.id, "Run more");
   await running(f, 2);
-  await f.manager.stopExecution("chat");
-  await waitUntil(() => f.published.some(({ row }) => row.id === execution.id && row.status === "cancelled"));
-  assert.equal((await f.manager.read("chat", execution.id)).status, "cancelled");
-  assert.equal((await f.manager.read("chat", analysis.id)).status, "running");
-  assert.equal(f.launched[0].closed, 1);
-  assert.equal(f.launched[1].closed, 0);
-  await assert.rejects(f.manager.create("chat", { ...input, mode: "execution" }), /Full permissions/);
-  f.manager.resumeExecution("chat");
-  const resumed = await f.manager.create("chat", { ...input, mode: "execution" });
-  assert.equal(resumed.mode, "execution");
+  assert.equal(f.launched[1].turns[0].permissionMode, "full");
 });
-for (const method of ["stopExecution", "stopChat"]) {
-  test(`${method} stops native execution even while analysis admission holds the queue`, async (t) => {
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    let calls = 0;
-    const f = await fixture(t, {
-      providersFor: async () => {
-        if (++calls === 2) await gate;
-        return { codex: { available: true, models: [{ id: "xm" }] }, claude: { available: true, models: [{ id: "cm" }] } };
-      },
-    });
-    f.context.settings = { permissionMode: "full" };
-    await f.manager.create("chat", { ...input, mode: "execution" });
-    await running(f);
-    const analysis = f.manager.create("chat", input).catch((error) => error);
-    await waitUntil(() => calls === 2);
-    const stopping = f.manager[method]("chat");
-    await waitUntil(() => f.launched[0].closed === 1);
-    release();
-    await analysis;
-    await stopping;
+test("analysis stays on read-only providers; execution runs on any provider", async (t) => {
+  const f = await fixture(t);
+  f.catalog.pi = { available: true, accountId: "pa", models: [{ id: "pm", recommended: true }] };
+  await assert.rejects(f.manager.create("chat", { ...input, provider: "pi" }), /read-only analysis/);
+  f.context.settings = { permissionMode: "auto" };
+  const row = await f.manager.create("chat", { ...input, provider: "pi", mode: "execution" });
+  await running(f);
+  assert.equal(row.provider, "pi");
+  assert.equal(f.launched[0].options.record.provider, "pi");
+});
+test("a mode change reaches live execution advisors only", async (t) => {
+  const f = await fixture(t);
+  f.context.settings = { permissionMode: "ask" };
+  await f.manager.create("chat", { ...input, mode: "execution" });
+  await running(f);
+  await f.manager.create("chat", input);
+  await running(f, 2);
+  const modes = [[], []];
+  f.launched.forEach((fake, index) => {
+    fake.setPermissionMode = async (mode) => modes[index].push(mode);
   });
-}
+  await f.manager.setMode("chat", "full");
+  await f.manager.setMode("other", "auto");
+  assert.deepEqual(modes, [["full"], []]);
+});
 test("Stop and terminal cleanup share one native close", async (t) => {
   const f = await fixture(t);
   f.context.settings = { permissionMode: "full" };
@@ -197,37 +176,72 @@ test("failed image capture preserves the terminal execution report", async (t) =
 });
 test("reconciliation releases the advisor queue before a delivered result starts its parent", async (t) => {
   let manager;
-  const f = await fixture(t, { completed: async () => manager.stopExecution("chat") });
+  const f = await fixture(t, { completed: async () => manager.stopChat("chat") });
   manager = f.manager;
   await f.store.update("chat", () => [
     { id: "advisor:recovered", chatId: "chat", status: "completed", queuedPrompts: [], transcript: [], completions: [{ id: "result", delivery: "pending" }] },
   ]);
   await Promise.race([f.manager.reconcile("chat"), new Promise((_, reject) => setTimeout(() => reject(new Error("Reconciliation deadlocked")), 1000))]);
 });
-test("only one execution advisor runs at once and unexpected human requests are settled", async (t) => {
+test("only one execution advisor runs at once and its approvals wait for the person in the parent Chat", async (t) => {
   const f = await fixture(t);
-  f.context.settings = { permissionMode: "full" };
-  await f.manager.create("chat", { ...input, mode: "execution" });
+  f.context.settings = { permissionMode: "ask" };
+  const row = await f.manager.create("chat", { ...input, mode: "execution" });
   await running(f);
   await assert.rejects(f.manager.create("chat", { ...input, mode: "execution" }), /already active/);
   const answers = [];
-  f.launched[0].respondToPermission = (...args) => answers.push(args);
+  f.launched[0].respondToPermission = (...args) => {
+    answers.push(args);
+    f.launched[0].options.emit({ type: "permission-resolved", requestId: args[0] });
+    return true;
+  };
   f.launched[0].answerQuestion = (...args) => answers.push(args);
-  f.launched[0].options.emit({ type: "permission-request", requestId: "permission" });
   f.launched[0].options.emit({ type: "question-request", requestId: "question" });
-  await waitUntil(() => answers.length === 2);
-  assert.deepEqual(answers, [
-    ["permission", "deny"],
-    ["question", null],
-  ]);
+  f.launched[0].options.emit({ type: "permission-request", requestId: "permission", toolName: "Edit", input: { file_path: "a.txt" } });
+  await waitUntil(() => f.published.some(({ row: shown }) => shown.approvals?.length));
+  const shown = f.published.findLast(({ row: next }) => next.approvals?.length).row;
+  assert.equal(shown.status, "waiting");
+  assert.deepEqual(shown.approvals, [{ requestId: `${row.id}/permission`, toolName: "Edit", input: { file_path: "a.txt" } }]);
+  assert.deepEqual(answers, [["question", null]]);
+  assert.equal(f.manager.respondPermission("other", `${row.id}/permission`, "allow"), false);
+  assert.equal(f.manager.respondPermission("chat", `${row.id}/missing`, "allow"), false);
+  assert.equal(f.manager.respondPermission("chat", `${row.id}/permission`, "allow"), true);
+  await waitUntil(() => f.published.at(-1).row.approvals?.length === 0);
+  assert.equal(f.published.at(-1).row.status, "running");
+  assert.deepEqual(answers.at(-1), ["permission", "allow"]);
 });
-test("concurrent admission allows two active advisors, ownership blocks other Chats", async (t) => {
+test("many advisors run at once in one Chat, ownership blocks other Chats", async (t) => {
   const f = await fixture(t);
-  const results = await Promise.allSettled([1, 2, 3].map(() => f.manager.create("chat", input)));
-  assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => f.manager.create("chat", input)));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 5);
   const id = results[0].value.id;
   for (const method of ["read", "stop", "retry"]) await assert.rejects(f.manager[method]("other", id), /belong/i);
   await assert.rejects(f.manager.followup("other", id, "more"), /belong/i);
+});
+test("streaming advisors batch their deltas into a few writes and deliver every result", async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "advisors-stream-"));
+  const real = createAdvisorStore({ dataDir });
+  let writes = 0;
+  const store = { ...real, update: (chatId, change) => (writes++, real.update(chatId, change)) };
+  t.after(async () => {
+    await real.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const f = await fixture(t, { store, streamDelay: 20 });
+  for (let i = 0; i < 5; i++) await f.manager.create("chat", input);
+  await running(f, 5);
+  await waitUntil(() => f.launched.every((fake) => fake.turns.length));
+  const before = writes;
+  for (let n = 0; n < 200; n++) for (const fake of f.launched) fake.options.emit({ type: "text-delta", text: "x" });
+  const streamed = () => new Set(f.published.filter((p) => p.row.transcript.some((item) => item.text === "x".repeat(200))).map((p) => p.row.id));
+  await waitUntil(() => streamed().size === 5);
+  assert.ok(writes - before <= 10, `${writes - before} writes for 1,000 deltas`);
+  for (const fake of f.launched) fake.options.emit({ type: "turn-completed" });
+  await waitUntil(() => f.completions.length === 5);
+  assert.deepEqual(
+    f.completions.map((c) => c.result.output),
+    Array(5).fill("x".repeat(200)),
+  );
 });
 test("follow-ups wait for completion, preserve the session and cap the queue", async (t) => {
   const f = await fixture(t);
@@ -343,14 +357,14 @@ test("a queued follow-up keeps its slot reserved while completion delivery waits
   let release;
   const held = new Promise((r) => (release = r));
   const f = await fixture(t, { completed: async () => held });
-  const a = await f.manager.create("chat", input);
+  f.context.settings = { permissionMode: "ask" };
+  const execution = { ...input, mode: "execution" };
+  const a = await f.manager.create("chat", execution);
   await running(f);
   await f.manager.followup("chat", a.id, "next");
-  await f.manager.create("chat", input);
-  await running(f, 2);
   f.launched[0].options.emit({ type: "turn-completed" });
   await waitUntil(() => f.published.some((p) => p.row.id === a.id && p.row.status === "completed"));
-  await assert.rejects(f.manager.create("chat", input), /Two advisors/);
+  await assert.rejects(f.manager.create("chat", execution), /already active/);
   release();
 });
 test("Retry keeps the advisor ID, uses the pinned Account and starts a new turn", async (t) => {

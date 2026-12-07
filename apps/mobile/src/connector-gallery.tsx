@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
-import { Search01Icon } from "@hugeicons/core-free-icons";
+import { Search01Icon } from "./icon-data";
 import {
   CONNECTOR_CATEGORIES,
   connectorPreset,

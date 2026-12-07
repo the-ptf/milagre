@@ -15,6 +15,7 @@ const array = (items) => ({ type: "array", items });
 const p = (name, schema = s, optional = false) => ({ name, schema, optional });
 const request = (properties, required) => [p("request", object(properties, required))];
 const mcpTarget = { enum: ["codex", "claude", "everywhere"] };
+const delegationAgent = object({ provider: s, model: s }, ["provider"]);
 const mcpServer = {
   anyOf: [
     object({ name: s, type: { enum: ["http", "sse"] }, url: s, headers: object({}, [], s) }),
@@ -29,7 +30,7 @@ module.exports = {
     {
       projectPath: s,
       prompt: s,
-      provider: { enum: ["claude", "codex", "antigravity", "kiro", "grok", "pi"] },
+      provider: { enum: ["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"] },
       model: s,
       effort: s,
       fastMode: b,
@@ -68,7 +69,7 @@ module.exports = {
   "attachment:upload": request({ projectPath: s, name: s, base64: s, reuse: s, quota: n, transferId: s, offset: n, totalBytes: n }, ["projectPath"]),
   "chat:inbox": [],
   "connectors:call": [p("id"), p("name"), p("args", object({}, [], true), true)],
-  // Designs are always on; older apps still save the old switch, which changes nothing.
+  "designs:enabled:read": [],
   "designs:enabled:save": [p("value", b)],
   // Every computer runs Routines; older apps still save the old switch, which changes nothing.
   "routines:enabled:save": [p("value", b)],
@@ -110,14 +111,17 @@ module.exports = {
   "orchestrator:capacity": [],
   "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
-  "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s) }, ["prompt", "title", "origin", "role"]),
-  "delegation:prepare": request({ worktree: s, chat: s, mode: s, newWorktree: b }, ["worktree", "chat"]),
-  "delegation:receive": request({ id: s, worktree: s, chat: s, message: s, mode: s, newWorktree: b, from: object({ label: s, computer: s }, []) }, [
-    "id",
-    "worktree",
-    "chat",
-    "message",
+  "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any) }, [
+    "prompt",
+    "title",
+    "origin",
+    "role",
   ]),
+  "delegation:prepare": request({ worktree: s, chat: s, mode: s, newWorktree: b, agent: delegationAgent }, ["worktree", "chat"]),
+  "delegation:receive": request(
+    { id: s, worktree: s, chat: s, message: s, mode: s, newWorktree: b, agent: delegationAgent, from: object({ label: s, computer: s }, []) },
+    ["id", "worktree", "chat", "message"],
+  ),
   "delegation:reports": request({ ids: array(s) }),
   "delegation:collected": request({ ids: array(s) }),
   "push:register": request({ deviceId: s, token: s, hostId: s, notifyWhenWaiting: b, notifyOnCompletion: b, chime: s, schedule }, [

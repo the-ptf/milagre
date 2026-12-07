@@ -1,7 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from "react";
-import { promptParts } from "@milagre/shared/prompt-parts";
+import { sentPromptParts } from "@milagre/shared/prompt-parts";
 import { useChatMentions } from "./ChatMentions";
-import { ChatChip, ComputerChip, FileChip, ImageChip, SkillChip } from "./PromptChip";
+import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
 
 export function PromptText({
   text,
@@ -22,7 +22,13 @@ export function PromptText({
 }) {
   const mentions = useChatMentions();
   const parts = useMemo(
-    () => promptParts(text, { skills: [...skills.keys()], files, images, chats: (id) => mentions.chats.some((chat) => chat.id === id), computers: () => true }),
+    () =>
+      sentPromptParts(text, {
+        skills: [...skills.keys()],
+        files,
+        images,
+        chats: (id) => mentions.chats.some((chat) => chat.id === id),
+      }),
     [text, skills, files, images, mentions.chats],
   );
   const token = (key: string | number, typed: string, chip: ReactNode) => (
@@ -58,6 +64,8 @@ export function PromptText({
               <FileChip path={part.path} onOpen={onOpenFile ? () => onOpenFile(part.path) : undefined} />
             ) : part.kind === "computer" ? (
               <ComputerChip name={part.name} />
+            ) : part.kind === "project" ? (
+              <ProjectChip name={part.name} />
             ) : (
               <ImageChip index={part.index} name={imageNames?.[part.index - 1]} onOpen={onOpenImage ? () => onOpenImage(part.index) : undefined} />
             ),

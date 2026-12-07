@@ -6,7 +6,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { createRuntime } = require("./runtime.cjs");
-const { waitUntil } = require("./agents/test-helpers.cjs");
+const { waitUntil, fakeTurnSession } = require("./agents/test-helpers.cjs");
 
 const node = {
   identifier: "ENG-12",
@@ -64,16 +64,7 @@ async function fixture(t, { reachable = true } = {}) {
     },
     createSession(_provider, options) {
       sessions.push(options);
-      return {
-        turnActive: false,
-        startTurn: async (request) => {
-          turns.push(request);
-          options.emit({ type: "turn-started", turnId: "turn" });
-          return { turnId: "turn" };
-        },
-        interrupt: async () => options.emit({ type: "turn-cancelled" }),
-        close: async () => {},
-      };
+      return fakeTurnSession(options, turns);
     },
   });
   t.after(async () => {

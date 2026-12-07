@@ -312,7 +312,7 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-export type MilagreBridge = {
+export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBridge & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
   createArtifactPreview: (
     html: string,
@@ -353,7 +353,7 @@ export type MilagreBridge = {
   readAttachment: (file: string) => Promise<{ text: string; binary: boolean; truncated: boolean }>;
   readAttachmentChunk: (file: string, offset: number, version?: string) => Promise<import("@milagre/shared/attachment-download").AttachmentChunk>;
   searchProjectFiles: (root: string, query: string) => Promise<string[]>;
-  listSkills: (projectPath: string) => Promise<SkillCatalog>;
+  listSkills: (projectPath: string | null) => Promise<SkillCatalog>;
   /** The text of a SKILL.md the catalog listed (a shadowed one included), up to 256 KiB. */
   readSkill: (projectPath: string, file: string) => Promise<string>;
   /** The words a dictated message about this folder likely holds, for the recognizer. */
@@ -426,9 +426,6 @@ export type MilagreBridge = {
   saveMainSyncDefault: (value: boolean) => Promise<{ syncMain: boolean }>;
   /** A main branch sync finished, before a new Worktree. */
   onMainSyncStatus: (callback: (status: MainSyncStatus) => void) => () => void;
-  /** Whether the host has Designs. Always on now; a paired computer on an older Milagre may still report it off. */
-  readDesignsEnabled: () => Promise<{ enabled: boolean }>;
-  onDesignsEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
   readLinearStatus: () => Promise<LinearStatus>;
   /** Opens Linear in the browser and resolves once the Mac is connected. A second call replaces a waiting one. */
   /** `window`: sign in from a window of its own with an empty session (Add workspace), not the browser. */
@@ -515,6 +512,7 @@ export type MilagreBridge = {
   answerOrchestratorTask: (taskId: string, answer: string) => Promise<OrchestratorTask | null>;
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
+  changeOrchestratorTaskChecks: (taskId: string, change: { add: OrchestratorTask["checks"][number] } | { remove: string }) => Promise<OrchestratorTask | null>;
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
@@ -909,6 +907,7 @@ export type MilagreBridge = {
   stopAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   retryAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   /** Where Antigravity's install stands while `updateCli("antigravity")` runs: download bytes, then extract, validate, done. */
+  onProviderUpdatesChanged: (callback: () => void) => () => void;
   onCliProgress: (callback: (progress: CliProgress) => void) => () => void;
   interruptAgent: (chatId: string) => Promise<void>;
   /** An agent event, with its project's new state when the event changed it, and its number once it's folded into the main process's runs (see getRuns). */

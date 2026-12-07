@@ -6,7 +6,7 @@ export type TaskPermissionMode = "chat" | "ask" | "auto" | "full";
 export type BoardPullRequest = "open" | "merged" | "closed" | null;
 export type BoardColumn = "running" | "needs" | "review" | "done";
 export type MemoryGroup = "work" | "projects" | "tools" | "other";
-export type OrchestratorProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "pi";
+export type OrchestratorProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "opencode" | "pi";
 
 export interface OrchestratorRole {
   id: string;
@@ -71,6 +71,7 @@ export interface OrchestratorAnalysis {
 }
 
 export interface OrchestratorSendOptions {
+  execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
@@ -85,6 +86,8 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
+  execution?: boolean;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -108,7 +111,15 @@ export interface OrchestratorTask {
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
   startAt: number | null;
+  /** The brief's done conditions, sent to the agent when the task starts. */
+  checks: OrchestratorCheck[];
+  /** The owner approved the checks (Start now, or an edit), so Angelo runs the rules on this computer itself. */
+  rulesApproved: boolean;
+  /** Times Angelo sent the agent back because a rule check failed after its turn. */
+  fixRounds: number;
   state: OrchestratorTaskState;
+  /** While `state` is "routing" after the route is decided: what starting it is doing now. */
+  step?: OrchestratorStartStep | null;
   error: string | null;
   createdAt: number;
   permissionMode: "ask" | "auto" | "full";
@@ -119,6 +130,8 @@ export interface OrchestratorTask {
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
+export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 
 export interface OrchestratorTaskQuestion {
@@ -126,10 +139,29 @@ export interface OrchestratorTaskQuestion {
   options: { label: string; description: string }[];
 }
 
+/** One thing that must hold for a task to be done. A "rule" is a command run in the Worktree; a "look" is a claim shown with evidence. */
+export interface OrchestratorCheck {
+  kind: "rule" | "look";
+  text: string;
+  /** What passing looks like: an exit code, or the evidence to show. */
+  expect: string;
+}
+
+export declare const BRIEF_CHECKS_MAX: number;
+export function normalizeBriefChecks(raw: unknown): OrchestratorCheck[];
+export declare const RULE_MAX: number;
+export function checkProblem(check: OrchestratorCheck, checks: OrchestratorCheck[]): string | null;
+/** One edit to a task's checks, applied on the host to its latest list. */
+export type OrchestratorChecksChange = { add: OrchestratorCheck } | { remove: string };
+export function checksSummary(checks: OrchestratorCheck[]): { title: string; detail: string };
+export function checksEditable(task: { state: OrchestratorTaskState } | null | undefined): boolean;
+
 export interface OrchestratorBrief {
   title: string | null;
   summary: string;
   assumptions: string[];
+  /** What done means, editable until the task starts. */
+  checks: OrchestratorCheck[];
   prompt: string;
 }
 
@@ -239,6 +271,7 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
 export const VETO_SECONDS: readonly number[];

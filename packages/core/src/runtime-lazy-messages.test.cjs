@@ -7,6 +7,7 @@ const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
 const { readProjectState } = require("./project-store.cjs");
 const { savedRows } = require("./message-store.cjs");
+const { pollUntil } = require("./agents/test-helpers.cjs");
 
 // Lazy message memory (#321) through the whole runtime: a Chat that left memory takes turns, handoffs, subagent
 // updates, archive and restarts as if it never had.
@@ -67,14 +68,7 @@ async function fixture(t) {
   return { project, dataDir, sessions, make };
 }
 
-const until = async (check) => {
-  for (let i = 0; i < 300; i++) {
-    const value = await check();
-    if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("Timed out");
-};
+const until = (check) => pollUntil(check, { tries: 300, delayMs: 10, message: "Timed out" });
 
 async function openChat(t) {
   const context = await fixture(t);
@@ -319,6 +313,12 @@ test("a reopened Project leaves its idle Chats' messages on disk, keeps their su
     ["user", "before the restart"],
     ["assistant", "Reply 1 from claude"],
   ];
+  assert.deepEqual(shape((await restarted.invoke("chat:messages", [project, chat.id, { turns: 1 }])).messages), expected);
+  assert.equal(
+    [...(savedRows(project)?.values() ?? [])].some((row) => row.chat === chat.id),
+    false,
+    "a bounded page leaves the rest of the idle Chat on disk",
+  );
   assert.deepEqual(shape((await restarted.invoke("chat:all-messages", [project])).filter((message) => message.session_id === chat.id)), expected);
   await restarted.invoke("chat:patch", [project, chat.id, { title: "Renamed" }]);
   await restarted.flush();

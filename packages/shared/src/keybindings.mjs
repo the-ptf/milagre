@@ -13,7 +13,7 @@ export const KEYBINDING_COMMANDS = Object.freeze([
   { id: "worktree.new", title: "New Chat in a new worktree, from anywhere", group: "General", defaults: ["mod+shift+n"], forward: true, mobile: true },
   { id: "project.add", title: "Add Project", group: "General", defaults: ["mod+o"] },
   { id: "settings.open", title: "Open Settings", group: "General", defaults: ["mod+,"], forward: true, mobile: true },
-  { id: "theme.toggle", title: "Switch light and dark", group: "General", defaults: ["mod+shift+t"], forward: true },
+  { id: "theme.toggle", title: "Switch light and dark", group: "General", defaults: ["mod+shift+m"], forward: true },
   { id: "sidebar.toggle", title: "Show or hide the sidebar", group: "Navigation", defaults: ["mod+b"], mobile: true },
   { id: "canvas.open", title: "Open the canvas", group: "Navigation", defaults: ["mod+shift+l"], forward: true },
   { id: "usage.open", title: "Open token usage", group: "Navigation", defaults: ["mod+shift+u"], forward: true },
@@ -38,6 +38,7 @@ export const KEYBINDING_COMMANDS = Object.freeze([
   { id: "terminal.new", title: "New Terminal", group: "Panels", defaults: ["mod+t"] },
   { id: "artifacts.toggle", title: "Show or hide the Artifact panel", group: "Panels", defaults: ["mod+shift+a"], forward: true },
   { id: "browser.toggle", title: "Show or hide the browser", group: "Panels", defaults: ["mod+shift+b"], forward: true },
+  { id: "browser.reopenTab", title: "Reopen the last closed browser tab", group: "Panels", defaults: ["mod+shift+t"], forward: true },
   { id: "simulator.toggle", title: "Show or hide the simulator", group: "Panels", defaults: ["mod+shift+s"], forward: true },
   { id: "simulator.focus", title: "Fill the window with the simulator", group: "Panels", defaults: ["mod+shift+f"], forward: true },
 ]);
@@ -46,6 +47,11 @@ const COMMANDS = new Map(KEYBINDING_COMMANDS.map((command) => [command.id, comma
 
 /** Commands a newer Milagre dropped: rules naming them are left out quietly, since the file they sit in was right then. */
 const RETIRED_COMMANDS = new Set(["designs.toggle"]);
+
+/** A default key a newer Milagre gave to another command: files still holding the old default rule move to the new key. */
+const MOVED_DEFAULTS = Object.freeze({
+  "browser.reopenTab": { command: "theme.toggle", from: "mod+shift+t", to: "mod+shift+m" },
+});
 
 /** The context keys a `when` can name. Any other name is false. */
 export const WHEN_KEYS = Object.freeze({
@@ -446,11 +452,15 @@ export function isDefault(rules, command) {
 export function addNewDefaults(rules, seen) {
   const known = new Set(seen);
   const added = [];
+  let moved = rules;
   for (const command of KEYBINDING_COMMANDS) {
     if (known.has(command.id)) continue;
     known.add(command.id);
     if (rules.some((rule) => rule.command === command.id)) continue;
     added.push(...command.defaults.map((key) => ({ key, command: command.id })));
+    const give = MOVED_DEFAULTS[command.id];
+    if (give) moved = moved.map((rule) => (rule.command === give.command && rule.key === give.from && !rule.when ? { ...rule, key: give.to } : rule));
   }
-  return { rules: added.length ? [...rules, ...added] : rules, seen: [...known], added: added.length > 0 };
+  const changed = added.length > 0;
+  return { rules: changed ? [...moved, ...added] : rules, seen: [...known], added: changed };
 }

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatStep } from "../model";
 import { currentActivityStep } from "@milagre/shared/tool-activity";
+import { liveThoughtLine } from "@milagre/shared/reply-parts";
 import { activityBoundary, earlierStepsLabel } from "../lib/activity-window";
 import { ActivityTitle } from "./agents/ActivityBlock";
 import { StepRow } from "./agents/StepRow";
@@ -57,9 +58,15 @@ function ThinkingIndicator({
   const elapsed = useElapsed(startedAt);
   const sweep = useStepTitleSweep(showLabel);
   const [open, setOpen] = useState(false);
+  const thought = liveThoughtLine(steps);
   if (steps.length && !showLabel)
     return (
       <div className="flex min-w-0 flex-col">
+        {thought && (
+          <p data-live-thought className="line-clamp-3 pr-1.5 pb-0.5 pl-[var(--row-inset,0px)] text-12 leading-[1.55] text-ink-2">
+            {thought}
+          </p>
+        )}
         <button
           type="button"
           aria-expanded={open}

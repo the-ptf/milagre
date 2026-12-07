@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ChatMessage } from "@milagre/shared/model";
 import type { ChatPage } from "./client.ts";
-import { ChatWindowCache, prependChatPage } from "@milagre/shared/chat-window-cache";
+import { ChatWindowCache, mergeChatPage, prependChatPage } from "@milagre/shared/chat-window-cache";
 
 type PageClient = { url: string; chatMessages: (projectPath: string, chatId: number, options?: { before?: number; turns?: number }) => Promise<ChatPage> };
 export type ChatWindow = ChatPage & { loading: boolean; error?: string };
 
 const TURNS = 20;
+const FIRST_TURNS = 6;
 const TAIL = 2;
+const RETRY_DELAYS = [500, 1500] as const;
 const EMPTY: ChatWindow = Object.freeze({ messages: [], hasMore: false, total: 0, loading: true }) as ChatWindow;
 const NONE: ChatWindow = Object.freeze({ messages: [], hasMore: false, total: 0, loading: false }) as ChatWindow;
 const windows = new ChatWindowCache<ChatWindow>({ maxChats: 6, maxBytes: 4 * 1024 * 1024, turns: TURNS });
@@ -23,14 +25,30 @@ export function noteChatProjectOpening(client: PageClient, projectPath: string, 
   void opened.then(settled, settled);
 }
 
-async function readPage(client: PageClient, projectPath: string, chatId: number, turns: number) {
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const OPEN_FIRST = /Open the Project before reading its messages/;
+const TIMED_OUT = /too long|timed out/i;
+
+async function readPage(client: PageClient, projectPath: string, chatId: number, options: { before?: number; turns: number }) {
   const opening = openings.get(`${client.url}|${projectPath}`);
   try {
-    return await client.chatMessages(projectPath, chatId, { turns });
+    return await client.chatMessages(projectPath, chatId, options);
   } catch (error) {
-    if (!opening || !/Open the Project before reading its messages/.test(error instanceof Error ? error.message : String(error))) throw error;
+    if (!opening || !OPEN_FIRST.test(errorText(error))) throw error;
     await opening;
-    return client.chatMessages(projectPath, chatId, { turns });
+    return client.chatMessages(projectPath, chatId, options);
+  }
+}
+
+async function readPageWithRetry(client: PageClient, projectPath: string, chatId: number, options: { before?: number; turns: number }, retries: number) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await readPage(client, projectPath, chatId, options);
+    } catch (error) {
+      if (attempt >= retries || !foreground || OPEN_FIRST.test(errorText(error)) || TIMED_OUT.test(errorText(error))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]));
+      if (!foreground) throw error;
+    }
   }
 }
 
@@ -39,33 +57,44 @@ let disk: PageDisk | null = null;
 export function setChatPageDisk(next: PageDisk | null) {
   disk = next;
 }
-const SAVE_DELAY_MS = 2000;
-const saves = new Map<string, ReturnType<typeof setTimeout>>();
-function save(key: string, page: ChatPage) {
-  if (!disk) return;
-  clearTimeout(saves.get(key));
-  saves.set(
-    key,
-    setTimeout(() => {
-      saves.delete(key);
-      void disk?.write(key, { messages: page.messages, hasMore: page.hasMore, total: page.total });
-    }, SAVE_DELAY_MS),
-  );
+const SAVE_DELAY_MS = 300;
+const saves = new Map<string, { timer: ReturnType<typeof setTimeout>; page: ChatPage }>();
+function flushSave(key: string) {
+  const pending = saves.get(key);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  saves.delete(key);
+  void disk?.write(key, pending.page);
 }
 
-function set(key: string, next: ChatWindow) {
+function save(key: string, { messages, hasMore, total }: ChatPage) {
+  if (!disk) return;
+  clearTimeout(saves.get(key)?.timer);
+  saves.set(key, { timer: setTimeout(() => flushSave(key), SAVE_DELAY_MS), page: { messages, hasMore, total } });
+  if (!foreground) flushSave(key);
+}
+
+function set(key: string, next: ChatWindow, persist = true) {
   windows.set(key, next);
   for (const listener of Array.from(listeners.get(key) ?? [])) listener();
-  if (!next.loading && !next.error) save(key, next);
+  if (persist && !next.loading && !next.error) save(key, next);
 }
 
-function recall(key: string) {
-  void disk
-    ?.read(key)
+const recalls = new Map<string, Promise<void>>();
+export function recallChatPage(key: string): Promise<void> | undefined {
+  if (windows.has(key) || !disk) return;
+  const pending = recalls.get(key);
+  if (pending) return pending;
+  const read = disk
+    .read(key)
     .then((kept) => {
-      if (kept?.messages.length && !windows.has(key)) set(key, { ...kept, loading: true });
+      const shown = windows.get(key);
+      if (kept?.messages.length && (!shown || (shown.error && !shown.messages.length))) set(key, { ...kept, loading: !shown?.error, error: shown?.error });
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => recalls.delete(key));
+  recalls.set(key, read);
+  return read;
 }
 
 export function mergeTail(current: ChatPage, tail: ChatPage): ChatPage | null {
@@ -133,6 +162,7 @@ export function setChatPagesForeground(next: boolean) {
   foreground = next;
   if (!next) {
     departures++;
+    for (const key of saves.keys()) flushSave(key);
     return;
   }
   const resumed = [...cutOff];
@@ -140,24 +170,45 @@ export function setChatPagesForeground(next: boolean) {
   for (const [key, work] of resumed) if (listeners.has(key)) void run(key, work);
 }
 
+const partial = new Set<string>();
+
 async function load(key: string, client: PageClient, projectPath: string, chatId: number) {
   const current = windows.get(key);
   if (current) set(key, { ...current, loading: true, error: undefined });
-  else recall(key);
+  else void recallChatPage(key);
   const departed = departures;
   try {
-    const page = await readPage(client, projectPath, chatId, TURNS);
-    set(key, { ...page, loading: false });
+    if (windows.get(key)?.messages.length) {
+      const page = await readPageWithRetry(client, projectPath, chatId, { turns: TURNS }, 2);
+      partial.delete(key);
+      set(key, { ...mergeChatPage(windows.get(key), page), loading: false });
+      return;
+    }
+    const first = await readPageWithRetry(client, projectPath, chatId, { turns: FIRST_TURNS }, 2);
+    if (!first.hasMore) {
+      partial.delete(key);
+      set(key, { ...mergeChatPage(windows.get(key), first), loading: false });
+      return;
+    }
+    if (!windows.get(key)?.messages.length) {
+      partial.add(key);
+      set(key, { ...first, loading: true }, false);
+    }
+    const page = await readPageWithRetry(client, projectPath, chatId, { turns: TURNS }, 2);
+    partial.delete(key);
+    set(key, { ...mergeChatPage(windows.get(key), page), loading: false });
   } catch (error) {
+    const wasPartial = partial.has(key);
+    partial.delete(key);
     if (departed !== departures) {
       const shown = windows.get(key);
-      if (shown?.messages.length) set(key, { ...shown, loading: false });
+      if (shown?.messages.length) set(key, { ...shown, loading: false }, !wasPartial);
       const work = () => load(key, client, projectPath, chatId);
       if (foreground) void run(key, work);
       else cutOff.set(key, work);
       return;
     }
-    set(key, { ...(windows.get(key) ?? EMPTY), loading: false, error: error instanceof Error ? error.message : String(error) });
+    set(key, { ...(windows.get(key) ?? EMPTY), loading: false, error: errorText(error) });
   }
 }
 
@@ -171,7 +222,7 @@ async function refreshTail(key: string, client: PageClient, projectPath: string,
   const current = windows.get(key);
   if (!current || current.loading || current.error) return load(key, client, projectPath, chatId);
   try {
-    const tail = await readPage(client, projectPath, chatId, TAIL);
+    const tail = await readPageWithRetry(client, projectPath, chatId, { turns: TAIL }, 1);
     const latest = windows.get(key) ?? current;
     const merged = mergeTail(latest, tail);
     if (!merged) return load(key, client, projectPath, chatId);
@@ -185,14 +236,15 @@ export function refreshChatPage(key: string, client: PageClient, projectPath: st
 
 export function prefetchChatPage(client: PageClient, projectPath: string, chatId: number) {
   const key = `${client.url}|${projectPath}#${chatId}`;
-  if (busy.has(key) || (windows.has(key) && !windows.get(key)?.error)) return;
+  const current = windows.get(key);
+  if (busy.has(key) || (current && !current.loading && !current.error)) return;
   void run(key, () => load(key, client, projectPath, chatId));
 }
 
 export const peekChatPage = (key: string): ChatWindow | undefined => windows.get(key);
 
 const WARM_PER_COMPUTER = 5;
-const warmed = new Set<string>();
+const warmed = new Map<string, number>();
 export type WarmChat = { projectPath: string; chatId: number; lastAt: number; lastId: number };
 
 export async function warmChatPages(client: PageClient, chats: WarmChat[], limit: <T>(work: () => Promise<T>) => Promise<T> = (work) => work()) {
@@ -200,16 +252,15 @@ export async function warmChatPages(client: PageClient, chats: WarmChat[], limit
   const recent = [...chats].sort((a, b) => b.lastAt - a.lastAt).slice(0, WARM_PER_COMPUTER);
   for (const { projectPath, chatId, lastId } of recent) {
     const key = `${client.url}|${projectPath}#${chatId}`;
-    if (warmed.has(key) || windows.has(key) || busy.has(key)) continue;
-    warmed.add(key);
+    if (warmed.get(key) === lastId || windows.has(key) || busy.has(key)) continue;
+    warmed.set(key, lastId);
     try {
       const kept = await disk.read(key);
       if (kept?.messages.at(-1)?.id === lastId) continue;
       const page = await limit(() => client.chatMessages(projectPath, chatId, { turns: TURNS }));
-      if (!windows.has(key)) await disk.write(key, page);
+      if (!windows.has(key) && !busy.has(key) && warmed.get(key) === lastId) await disk.write(key, page);
     } catch {
-      warmed.delete(key);
-      return;
+      if (warmed.get(key) === lastId) warmed.delete(key);
     }
   }
 }
@@ -248,8 +299,7 @@ export function useChatPage(
     const current = windows.get(key);
     const first = current?.messages[0];
     if (!current?.hasMore || !first) return Promise.resolve();
-    const request = client!
-      .chatMessages(projectPath!, chatId!, { before: first.id, turns: TURNS })
+    const request = readPageWithRetry(client!, projectPath!, chatId!, { before: first.id, turns: TURNS }, 2)
       .then((earlier) => {
         const latest = windows.get(key);
         const next = prependChatPage(latest, first.id, earlier);

@@ -2,20 +2,12 @@ import { SecretQuestion } from "./secret-question";
 import { BugReportQuestion } from "./bug-report-question";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, Text, TextInput, View } from "react-native";
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  ArrowUp01Icon,
-  Cancel01Icon,
-  Image01Icon,
-  PencilEdit02Icon,
-  ShieldAlertIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, Cancel01Icon, Image01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
+import { advisorLabel } from "@milagre/shared/approval-copy";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -518,16 +510,20 @@ export function Approval({
   busy,
   respond,
   variant = "card",
+  collapseDetails = false,
 }: {
   approval: PermissionRequest;
   busy: boolean;
   respond: (decision: PermissionDecision) => void;
   variant?: "card" | "inline";
+  collapseDetails?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const inline = variant === "inline";
+  const [detailsOpen, setDetailsOpen] = useState(!collapseDetails);
   const parameters = [
+    ["Advisor", advisorLabel(approval)],
     ["To", approval.delegation?.target],
     ["Message", approval.delegation?.message],
     ["Project", approval.setup?.projectPath],
@@ -577,21 +573,27 @@ export function Approval({
         {!!approval.description && <Text style={styles.muted}>{approval.description}</Text>}
         {approval.delegation?.negotiation && <Text style={styles.caption}>Negotiation, up to {NEGOTIATION_ROUNDS} rounds.</Text>}
       </View>
-      {parameters.map(([label, text]) => (
-        <View key={label} style={{ gap: 4 }}>
-          <Text style={styles.caption}>{label}</Text>
-          <Text
-            selectable
-            style={
-              label === "Command" || label === "Changes" || label === "Details"
-                ? [styles.code, { fontSize: type.caption1, lineHeight: lineHeight.caption1 }]
-                : styles.muted
-            }
-          >
-            {text}
-          </Text>
-        </View>
-      ))}
+      {collapseDetails && parameters.length > 0 && (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(!detailsOpen)}>
+          <Text style={styles.caption}>{detailsOpen ? "Hide details" : "View details"}</Text>
+        </Pressable>
+      )}
+      {detailsOpen &&
+        parameters.map(([label, text]) => (
+          <View key={label} style={{ gap: 4 }}>
+            <Text style={styles.caption}>{label}</Text>
+            <Text
+              selectable
+              style={
+                label === "Command" || label === "Changes" || label === "Details"
+                  ? [styles.code, { fontSize: type.caption1, lineHeight: lineHeight.caption1 }]
+                  : styles.muted
+              }
+            >
+              {text}
+            </Text>
+          </View>
+        ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <PillButton
           title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.deny : "Deny"}

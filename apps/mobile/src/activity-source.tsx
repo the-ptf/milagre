@@ -1,10 +1,11 @@
-import { View } from "react-native";
-import { AiBrainIcon, CommandLineIcon, File01Icon, FileEditIcon, Image01Icon, Search01Icon, Wrench01Icon, PaintBoardIcon } from "@hugeicons/core-free-icons";
+import { Image, View } from "react-native";
+import { AiBrainIcon, CommandLineIcon, File01Icon, FileEditIcon, Image01Icon, Search01Icon, Wrench01Icon, PaintBoardIcon } from "./icon-data";
 import { activitySources, type ActivitySource as Source } from "@milagre/shared/tool-activity";
 import type { ChatStep, StepKind } from "@milagre/shared/model";
 import { Icon, LinearLogo, type IconData } from "./icons";
 import { radius } from "./design-tokens";
 import { useTheme } from "./theme";
+import MILAGRE_MARK from "../assets/milagre-mark.png";
 
 const icons: Record<StepKind, IconData> = {
   shell: CommandLineIcon,
@@ -18,7 +19,13 @@ const icons: Record<StepKind, IconData> = {
   other: Wrench01Icon,
 };
 
+function MilagreMark({ size }: { size: number }) {
+  const { colors } = useTheme();
+  return <Image source={MILAGRE_MARK} style={{ width: size, height: size, tintColor: colors.ink2 }} />;
+}
+
 export function ActivityIcon({ source, size = 16 }: { source: Source; size?: number }) {
+  if (source.milagre) return <MilagreMark size={size} />;
   return source.linear ? <LinearLogo size={size} /> : <Icon icon={icons[source.kind] ?? Wrench01Icon} size={size} />;
 }
 

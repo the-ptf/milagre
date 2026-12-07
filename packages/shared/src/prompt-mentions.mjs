@@ -1,4 +1,4 @@
-import { formatImageMention, promptParts } from "./prompt-parts.mjs";
+import { formatImageMention, formatQuoteMention, projectMentionLabel, projectMentionTokens, promptParts } from "./prompt-parts.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import { prosePrompt } from "./prompt-skills.mjs";
 
@@ -31,13 +31,26 @@ export function mentionedFiles(prompt, files, root) {
   return found;
 }
 
-export function mentionedImages(prompt, count) {
+function mentionedIndexes(prompt, count, kind) {
   const found = new Set();
   if (!count || count < 1) return found;
-  for (const part of promptParts(prompt, { skills: [], files: () => false, images: count })) {
-    if (part.kind === "image") found.add(part.index);
+  const counts = kind === "image" ? { images: count } : { quotes: count };
+  for (const part of promptParts(prompt, {
+    skills: [],
+    files: () => false,
+    ...counts,
+  })) {
+    if (part.kind === kind) found.add(part.index);
   }
   return found;
+}
+
+export function mentionedImages(prompt, count) {
+  return mentionedIndexes(prompt, count, "image");
+}
+
+export function mentionedQuotes(prompt, count) {
+  return mentionedIndexes(prompt, count, "quote");
 }
 
 /**
@@ -45,9 +58,18 @@ export function mentionedImages(prompt, count) {
  * Collapses duplicate adjacent spaces left behind when an inline image token is stripped.
  */
 export function shiftImageMentions(prompt, removedIndex) {
+  return shiftMentions(prompt, removedIndex, /\[Image #([1-9]\d*)\]/g, formatImageMention);
+}
+
+/** `shiftImageMentions` for `[Quote #N]` tokens. */
+export function shiftQuoteMentions(prompt, removedIndex) {
+  return shiftMentions(prompt, removedIndex, /\[Quote #([1-9]\d*)\]/g, formatQuoteMention);
+}
+
+function shiftMentions(prompt, removedIndex, pattern, format) {
   if (!prompt || !Number.isSafeInteger(removedIndex) || removedIndex < 1) return prompt;
   const prose = prosePrompt(prompt);
-  const matches = Array.from(prose.matchAll(/\[Image #([1-9]\d*)\]/g));
+  const matches = Array.from(prose.matchAll(pattern));
   if (!matches.length) return prompt;
   let result = "";
   let end = 0;
@@ -68,7 +90,7 @@ export function shiftImageMentions(prompt, removedIndex) {
       continue;
     }
     result += prompt.slice(end, start);
-    result += index > removedIndex ? formatImageMention(index - 1) : match[0];
+    result += index > removedIndex ? format(index - 1) : match[0];
     end = tokenEnd;
   }
   result += prompt.slice(end);
@@ -115,14 +137,19 @@ function changedRange(previous, next, selection) {
   return { start, end, inserted: next.slice(start, nextEnd) };
 }
 
-export function editImageMentions(previous, next, images, selection) {
+export function editImageMentions(previous, next, images, selection, quotes = 0) {
   const { start, end, inserted } = changedRange(previous, next, selection);
   let from = start;
   let to = end;
   let offset = 0;
-  for (const part of promptParts(previous, { skills: [], files: () => false, images })) {
+  for (const part of promptParts(previous, {
+    skills: [],
+    files: () => false,
+    images,
+    quotes,
+  })) {
     const partEnd = offset + part.text.length;
-    if (part.kind === "image") {
+    if (part.kind === "image" || part.kind === "quote") {
       if (start === end && start > offset && start < partEnd) from = to = partEnd;
       else if (start < partEnd && end > offset) {
         from = Math.min(from, offset);
@@ -179,6 +206,35 @@ export function matchingMentionComputers(computers, query) {
   );
 }
 
+/** Angelo's `@` menu: Projects whose name holds the query, those starting with it first; three until you type. */
+export function matchingMentionProjects(projects, query) {
+  const needle = query.toLowerCase();
+  return projects
+    .filter((project) => project.name.toLowerCase().includes(needle))
+    .sort((a, b) => Number(b.name.toLowerCase().startsWith(needle)) - Number(a.name.toLowerCase().startsWith(needle)) || a.name.localeCompare(b.name))
+    .slice(0, needle ? 8 : 3);
+}
+
+/** The Projects a `@project:` token can mean: the one at its path, or every Project with that name typed by hand. */
+export function projectsNamed(name, projects) {
+  const at = projects.find((project) => project.path === name);
+  return at ? [at] : projects.filter((project) => project.name.toLowerCase() === name.toLowerCase());
+}
+
+/**
+ * The one Project a prompt names with `@project:`, or null when it names none, several, or a name two Projects share:
+ * a guess there could send the work to the wrong checkout.
+ */
+export function mentionedProject(prompt, projects) {
+  const named = new Set();
+  for (const token of projectMentionTokens(prompt ?? "")) {
+    const matches = projectsNamed(token.name, projects);
+    if (matches.length > 1) return null;
+    if (matches[0]) named.add(matches[0]);
+  }
+  return named.size === 1 ? [...named][0] : null;
+}
+
 /**
  * What a plain text field shows for a draft: a chat mention reads `@<title>` in place of `@chat:<id>`. `spans` pair
  * each mention's place in the draft with its place in the shown text.
@@ -188,11 +244,13 @@ export function shownPrompt(parts, title) {
   let offset = 0;
   const spans = [];
   for (const part of parts) {
-    if (part.kind === "chat") {
+    if (part.kind === "chat" || part.kind === "project") {
       const label = `@${
-        String(title(part.id) ?? "")
-          .replace(/\s+/g, " ")
-          .trim() || "Chat"
+        part.kind === "project"
+          ? projectMentionLabel(part.name)
+          : String(title(part.id) ?? "")
+              .replace(/\s+/g, " ")
+              .trim() || "Chat"
       }`;
       spans.push({ start: offset, end: offset + part.text.length, shownStart: text.length, shownEnd: text.length + label.length });
       text += label;
@@ -264,4 +322,19 @@ export function editShownPrompt(draft, shown, next, selection) {
   const value = draft.slice(0, from) + inserted + draft.slice(to);
   const moved = start !== range.start || end !== range.end || inserted !== range.inserted;
   return { value, caret: moved ? from + inserted.length : null };
+}
+
+/**
+ * The index of the row the `/` or `@` menu shows selected and picks: the row whose key the user moved to, wherever later
+ * results put it, or the first row when there is none or it is gone.
+ */
+export function menuSelection(rows, selectedKey) {
+  const index = selectedKey == null ? -1 : rows.findIndex((row) => row.key === selectedKey);
+  return index < 0 ? 0 : index;
+}
+
+/** The key of the row an arrow key selects: the next or previous one, wrapping at both ends. */
+export function stepMenuSelection(rows, selectedKey, step) {
+  if (!rows.length) return null;
+  return rows[(menuSelection(rows, selectedKey) + step + rows.length) % rows.length].key;
 }

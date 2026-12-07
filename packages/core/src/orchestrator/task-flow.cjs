@@ -1,7 +1,9 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
-const { leadStatus } = require("@milagre/shared/orchestrator-thread");
+const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
+const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
+const { changeTaskChecks } = require("./checks.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -38,11 +40,19 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
   ports.images.drop(taskId);
 }
 
+/** The message's working line while the router model decides what it asks for. */
+function deciding(store, said) {
+  if (said?.pending) store.updateMessage(said.id, () => ({ status: WORKING_DECIDING }));
+}
+
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
-/** A Routine's Run always starts a task: a reply, a lookup, a run or a follow-up the router chose becomes one, in the Project it named. */
-function routineTask(routed, task) {
-  if (!task.routine || routed.intent === "task") return routed;
-  return { ...routed, intent: "task", title: routed.title || task.title, reply: null, brief: null, question: null };
+/** A Routine Run or explicit execution request always becomes a task, even when the router chose an answer or follow-up. */
+function requiredTask(routed, task) {
+  if (!task.routine && !task.execution) return routed;
+  if (routed.intent === "task" && (!task.execution || routed.brief)) return routed;
+  const title = routed.intent === "task" || !task.execution ? routed.title || task.title : task.title;
+  const brief = task.execution ? { title, summary: task.prompt.slice(0, 600), assumptions: [], checks: [], prompt: task.prompt } : null;
+  return { ...routed, intent: "task", title, reply: null, brief, question: routed.intent === "task" ? routed.question : null };
 }
 
 /** On a call, the reply's finished sentences as the router writes them, so the voice can start before it is done. */
@@ -107,7 +117,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
-    store.updateTask(taskId, () => ({ state: "routing", startAt: null }));
+    store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
@@ -213,6 +223,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      deciding(store, said);
       const routed = await routeTask({
         prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
         spoken: said?.call ? config.callLanguage : null,
@@ -240,7 +251,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
             question: null,
             reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
           }
-        : routineTask(routed, task);
+        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       settle(messageId);
       const brief = route.brief;
@@ -248,7 +260,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         title: route.title,
         role: route.role,
         reason: { ...task.reason, project: route.reason },
-        ...(brief ? { prompt: brief.prompt } : {}),
+        ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
@@ -316,7 +328,18 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       );
       return store.task(task.id);
     },
-    startNow: (taskId) => go(taskId),
+    /** Start now approves the card as shown, so Angelo runs its rule checks itself. */
+    startNow: (taskId) => (store.task(taskId) && store.updateTask(taskId, () => ({ rulesApproved: true })), go(taskId)),
+    /** The owner's edit to a waiting task's checks; like a reply, it gives them the full wait again before it starts. */
+    changeChecks(taskId, change) {
+      const task = changeTaskChecks(store, taskId, change);
+      if (task.state === "waiting" && task.startAt != null) {
+        const startAt = Math.max(task.startAt, now() + settings().startDelaySeconds * 1000);
+        store.updateTask(taskId, () => ({ startAt }));
+        schedule(taskId, startAt);
+      }
+      return store.task(taskId);
+    },
     cancel(taskId) {
       const task = store.task(taskId);
       if (!task || !["waiting", "needs-answer", "needs-project"].includes(task.state)) return task;

@@ -363,7 +363,11 @@ function startBrowserLogins({ shared, window, invoke }) {
     vault: { check: (login) => invoke("secrets:login-check", [login]), save: (login) => invoke("secrets:save-login", [login]) },
     dataDir,
   });
-  const importer = createSessionImport({ session, dataDir });
+  const importer = createSessionImport({
+    session,
+    dataDir,
+    appIcon: async (appPath) => (await electron.nativeImage.createThumbnailFromPath(appPath, { width: 32, height: 32 })).toDataURL(),
+  });
   handleLoginCapture(electron.ipcMain, capture, host, answers);
   handleClearSignIns(shared, {
     fromPartition: (partition) => electron.session.fromPartition(partition),

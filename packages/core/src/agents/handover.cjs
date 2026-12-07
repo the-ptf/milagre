@@ -6,7 +6,7 @@ const { chatTitle } = require("@milagre/shared/chats");
 const { compactionText } = require("@milagre/shared/compaction");
 const { routineRunText } = require("@milagre/shared/routines");
 const { neutralizeTags } = require("@milagre/shared/untrusted-text");
-const { claudeModel, codexModel, antigravityModel, kiroModel, grokModel } = require("../git-text.cjs");
+const { claudeModel, codexModel, antigravityModel, kiroModel, grokModel, openCodeModel } = require("../git-text.cjs");
 const { extractJson } = require("./antigravity-text.cjs");
 const { piTextModel } = require("./pi-text.cjs");
 
@@ -110,6 +110,17 @@ function framedBrief(brief) {
   ].join("\n");
 }
 
+const STEER_NOTE =
+  "<milagre_note>This message arrived while you were working. If it asks something, answer in your reply text before your next tool call: Milagre folds your thinking away, so an answer left only there goes unseen.</milagre_note>";
+
+const withLead = (lead, prompt) => [lead, prompt].filter((part) => part?.trim()).join("\n\n");
+
+/** What the agent gets for a sent message: the brief first when there is one, the steering note last when it joins a running turn. */
+function turnPrompt(brief, text, steering) {
+  const prompt = brief !== undefined ? withLead(framedBrief(brief), text) : text || "Describe the attached images.";
+  return steering ? `${prompt}\n\n${STEER_NOTE}` : prompt;
+}
+
 function cutTranscript(transcript) {
   if (transcript.length <= TRANSCRIPT_LIMIT) return transcript;
   const start = transcript.indexOf("\n\n## ");
@@ -194,6 +205,7 @@ function createHandoverModels({ cli, clientVersion }) {
     antigravity: antigravityModel({ getCommand: getCommand("antigravity"), clientVersion, outputSchema: BRIEF_SCHEMA }),
     kiro: kiroModel({ getCommand: getCommand("kiro"), clientVersion, outputSchema: BRIEF_SCHEMA }),
     grok: grokModel({ getCommand: getCommand("grok"), clientVersion, outputSchema: BRIEF_SCHEMA }),
+    opencode: openCodeModel({ getCommand: getCommand("opencode"), clientVersion, outputSchema: BRIEF_SCHEMA }),
     pi: piTextModel({ getCommand: getCommand("pi"), outputSchema: BRIEF_SCHEMA }),
   };
 }
@@ -201,6 +213,8 @@ function createHandoverModels({ cli, clientVersion }) {
 module.exports = {
   renderTranscript,
   framedBrief,
+  turnPrompt,
+  withLead,
   cutTranscript,
   transcriptPath,
   writeTranscript,

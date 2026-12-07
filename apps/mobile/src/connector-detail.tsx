@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { SparklesIcon } from "@hugeicons/core-free-icons";
+import { SparklesIcon } from "./icon-data";
 import {
   connectorAccessGroups,
   connectorAccessKey,

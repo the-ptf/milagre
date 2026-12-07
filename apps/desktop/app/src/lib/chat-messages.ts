@@ -36,7 +36,10 @@ function set(key: string, next: ChatWindow) {
   }
 }
 
-export function applyChanges(current: ChatWindow, chatId: number, changes: MessageChanges): ChatWindow {
+/** A change the window can't place: its message and the one before it are both missing, so only a fresh read knows where it goes. */
+export type UnplacedChange = { unplaced: number; after: number | null; window: number[] };
+
+export function applyChanges(current: ChatWindow, chatId: number, changes: MessageChanges): ChatWindow | UnplacedChange {
   const removed = new Set(changes.removed);
   let messages = removed.size ? current.messages.filter((message) => !removed.has(message.id)) : current.messages;
   let total = current.total - (current.messages.length - messages.length);
@@ -47,10 +50,13 @@ export function applyChanges(current: ChatWindow, chatId: number, changes: Messa
       messages = messages.map((item, index) => (index === at ? message : item));
       continue;
     }
-    total++;
     const before = after === null ? -1 : messages.findIndex((item) => item.id === after);
-    if (before < 0 && after !== null && current.hasMore && messages.length) continue;
-    const place = before < 0 ? (after === null ? 0 : messages.length) : before + 1;
+    const firstId = messages[0]?.id;
+    const beforeWindow = current.hasMore && firstId !== undefined && (after === null || after < firstId);
+    if (before < 0 && after !== null && !beforeWindow) return { unplaced: message.id, after, window: messages.map((item) => item.id) };
+    total++;
+    if (beforeWindow && before < 0) continue;
+    const place = before + 1;
     messages = [...messages.slice(0, place), message, ...messages.slice(place)];
   }
   return messages === current.messages && total === current.total ? current : { ...current, messages, total };
@@ -179,6 +185,14 @@ async function loadAll(scope: string, chatId: number, signal?: AbortSignal) {
   }
 }
 
+function readAgainUnplaced(scope: string, chatId: number, key: string, change: UnplacedChange, changes: MessageChanges) {
+  const batch = changes.changed.filter(({ message }) => message.session_id === chatId).map(({ message, after }) => `${message.id}>${after}`);
+  const line = `chat window ${scope}#${chatId} couldn't place ${change.unplaced} after ${change.after}; batch [${batch.join(" ")}] removed [${changes.removed.join(" ")}] window [${change.window.slice(-30).join(" ")}]`;
+  void Promise.resolve(window.milagre.computers?.note?.(computerOfKey(scope), line)).catch(() => {});
+  if (loads.has(key)) stale.add(key);
+  else void load(scope, chatId);
+}
+
 let following = false;
 function follow() {
   if (following) return;
@@ -203,10 +217,10 @@ function follow() {
     for (const [key, current] of Array.from(windows)) {
       if (!key.startsWith(`${scope}#`)) continue;
       const chatId = Number(key.slice(scope.length + 1));
-      if (changes) {
-        const next = applyChanges(current, chatId, changes);
-        if (next !== current) set(key, next);
-      }
+      if (!changes) continue;
+      const next = applyChanges(current, chatId, changes);
+      if ("unplaced" in next) readAgainUnplaced(scope, chatId, key, next, changes);
+      else if (next !== current) set(key, next);
     }
   });
 }

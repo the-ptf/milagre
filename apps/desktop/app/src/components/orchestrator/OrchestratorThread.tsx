@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { newlyDone, pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
+import { agentOpening, lastStarted, newlyDone, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -63,8 +63,12 @@ export function OrchestratorThread({
   const last = messages.at(-1) ?? null;
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
-  const pending = pendingMessage(messages);
-  const since = pending?.call ? null : (pending?.at ?? placing?.task.createdAt ?? null);
+  const opened = byTask.get(lastStarted(messages) ?? "");
+  const working = workingLine(
+    pendingMessage(messages),
+    placing?.task,
+    opened ? { task: opened.task, status: agentOpening(opened.task, opened.run, opened.session) } : null,
+  );
   const [flashed, setFlashed] = useState<string | null>(null);
   const byId = new Map(messages.map((message) => [message.id, message]));
   const jump = useCallback(
@@ -145,7 +149,7 @@ export function OrchestratorThread({
             ...cheersAfter(message.id),
           ];
         })}
-        {since !== null && <WorkingLine since={since} color={color} status={workingStatus(pending, Boolean(placing))} />}
+        {working && <WorkingLine since={working.since} color={color} status={working.status} />}
       </div>
     </ScrollArea>
   );

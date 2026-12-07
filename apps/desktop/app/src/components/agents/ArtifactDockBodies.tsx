@@ -1,16 +1,19 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { Comment01Icon } from "@hugeicons/core-free-icons";
 import type { HtmlArtifact } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "../../model";
+import { useEvent } from "../../lib/stable";
 import { InlineError } from "../primitives/InlineError";
 import { ZoomBar } from "../primitives/ZoomBar";
 import { CanvasSelectionContext, SelectionBar, useCanvasSelection } from "./canvas-selection";
-import { ArtifactCanvas, type CanvasHandle, type CanvasView } from "./ArtifactCanvas";
+import type { CanvasHandle, CanvasView } from "./ArtifactCanvas";
 import { ArtifactPage, type PageHandle } from "./ArtifactPage";
 import { CanvasToolButton, CanvasTools } from "./CanvasTools";
 import { CommentOptions } from "./CommentOptions";
 import { COMMENT_KEY } from "./comment-key";
 import type { DockFeedback, DockPage } from "./dock-feedback";
+
+const ArtifactCanvas = lazy(() => import("./ArtifactCanvas").then((module) => ({ default: module.ArtifactCanvas })));
 
 export const commentLabel = (feedback: DockFeedback, page: DockPage) =>
   feedback.commenting ? "Stop commenting" : page === "page" ? "Comment on the page" : "Comment on a design";
@@ -112,32 +115,32 @@ export function CanvasBody({
   const [view, setView] = useState<CanvasView | null>(null);
   const { toggleComment, choose } = feedback;
   const commenting = feedback.commenting && canComment;
+  const onChoose = useEvent((design: ArtifactRef) => void choose(design));
+  const choice = useMemo(() => ({ sent: chosen, onChoose: canComment ? onChoose : null }), [chosen, canComment, onChoose]);
   const label = commentLabel(feedback, "canvas");
   const [hand, setHand] = useState(false);
   return (
     <div className="@container relative flex min-h-0 flex-1 flex-col" data-slot="artifact-dock-canvas">
       <CanvasSelectionContext value={onShareSelection ? selection : null}>
-        <ArtifactCanvas
-          ref={canvas}
-          allowLive={allowLive}
-          library={library}
-          chatId={chatId}
-          designs={designs}
-          versions={versions}
-          onVersion={onVersion}
-          focus={focus}
-          commenting={commenting}
-          comments={feedback.controls}
-          choice={{
-            sent: chosen,
-            pending: null,
-            onChoose: canComment ? (design) => void choose(design) : null,
-          }}
-          onView={setView}
-          hand={hand && !commenting}
-          onShare={onShare}
-          onAddToLibrary={onAddToLibrary}
-        />
+        <Suspense fallback={null}>
+          <ArtifactCanvas
+            ref={canvas}
+            allowLive={allowLive}
+            library={library}
+            chatId={chatId}
+            designs={designs}
+            versions={versions}
+            onVersion={onVersion}
+            focus={focus}
+            commenting={commenting}
+            comments={feedback.controls}
+            choice={choice}
+            onView={setView}
+            hand={hand && !commenting}
+            onShare={onShare}
+            onAddToLibrary={onAddToLibrary}
+          />
+        </Suspense>
       </CanvasSelectionContext>
       {onShareSelection && <SelectionBar selection={selection} onShare={onShareSelection} />}
       <ZoomBar

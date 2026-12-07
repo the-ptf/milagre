@@ -260,7 +260,7 @@ test("patchRunContext hands a session patch on", async () => {
   assert.deepEqual(patched[0][4], { unread: false });
 });
 
-test("a Link Chat can delete only its own Babysit Routine", async (t) => {
+test("a Link Chat sets and manages only its own Heartbeats, with no Routines or other Projects", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine-adapter-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const routines = createRoutines({
@@ -268,20 +268,40 @@ test("a Link Chat can delete only its own Babysit Routine", async (t) => {
     chats: { turnSettings: () => null },
     emit() {},
     cachedState: () => undefined,
-    openState: async () => ({ sessions: { 2: { id: 2 } } }),
+    openState: async () => ({ sessions: { 2: { id: 2 }, 3: { id: 3 } } }),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout() {} },
   });
   assert.equal(routines.definitions("/project#2").length, 6);
   const own = "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc#2";
-  assert.deepEqual(routines.definitions(own), []);
-  const routine = await routines.createBabysit({ ...babysitInput({ on: true, days: 3 }), chatId: own });
+  const sibling = own.replace(/#2$/, "#3");
+  const tool = (chatId, name) => routines.definitions(chatId).find((item) => item.name === name);
   assert.deepEqual(
-    routines.definitions(own).map((tool) => tool.name),
-    ["routine_delete"],
+    routines.definitions(own).map((item) => item.name),
+    ["routine_list", "heartbeat_create", "routine_update", "routine_delete", "routine_run_now"],
   );
-  assert.deepEqual(routines.definitions(own.replace(/#2$/, "#3")), []);
-  await routines.definitions(own)[0].run({ id: routine.id });
-  assert.deepEqual(routines.definitions(own), []);
+  assert.ok(routines.definitions(own).every((item) => !("projectPath" in item.input) && !item.description.includes("projectPath")));
+  await tool(own, "heartbeat_create").run({ name: "watch", prompt: "p", every: "15m" });
+  const [heartbeat] = routines.list().routines;
+  assert.deepEqual(heartbeat.target, { kind: "chat", chatId: own });
+  const babysit = await routines.createBabysit({ ...babysitInput({ on: true, days: 3 }), chatId: own });
+  const listed = await tool(own, "routine_list").run({});
+  assert.match(listed, /· watch ·/);
+  assert.match(listed, /· Babysit PR #42 ·/);
+  assert.equal(await tool(sibling, "routine_list").run({}), "No Heartbeats in this Chat.");
+  await assert.rejects(tool(sibling, "routine_delete").run({ id: heartbeat.id }), /not found/);
+  await tool(own, "routine_delete").run({ id: babysit.id });
+  await tool(own, "routine_delete").run({ id: heartbeat.id });
+  assert.deepEqual(routines.list().routines, []);
+});
+
+test("a Heartbeat beat reaches a Link Chat until the Link changes Chat mode, and no Routine starts Chats in a Link", async () => {
+  const chatId = "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc#2";
+  let state = { sessions: { 2: { id: 2 } } };
+  const { atStart } = routineTargets({ projects: async () => [], openState: async () => state });
+  await atStart({ kind: "chat", chatId });
+  state = { ...state, releasedAt: 1 };
+  await assert.rejects(atStart({ kind: "chat", chatId }), /separate Chats/);
+  await assert.rejects(atStart({ kind: "new-chat", projectPath: "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc" }), /Choose a Project/);
 });
 
 test("Babysit matches a Link PR by URL even when two member Worktrees share a branch name", async (t) => {
@@ -878,7 +898,7 @@ test("start recovers the Runs a stop cut short", async (t) => {
   );
 });
 
-test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Projects Milagre lists, or in a Link", async (t) => {
+test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Projects Milagre lists, and a Link Chat gets only Heartbeats", async (t) => {
   const { createRoutineStore } = require("./store.cjs");
   const { createRoutineTools } = require("./tools.cjs");
   const { runTool } = require("../linked-tools.cjs");
@@ -898,14 +918,21 @@ test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Pr
       tools.definitions(chatId).find((tool) => tool.name === name),
       args,
     );
-  for (const chatId of ["/unlisted#2", "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc#2"]) {
-    const beat = await call(chatId, "heartbeat_create", { name: "b", prompt: "p", every: "15m" });
-    assert.equal(beat.isError, true, chatId);
-    assert.match(beat.text, /Project/);
-    const own = await call(chatId, "routine_create", { name: "r", prompt: "p", trigger: "schedule", every: "1h" });
-    assert.equal(own.isError, true, chatId);
-  }
+  const beat = await call("/unlisted#2", "heartbeat_create", { name: "b", prompt: "p", every: "15m" });
+  assert.equal(beat.isError, true);
+  assert.match(beat.text, /Project/);
+  assert.equal((await call("/unlisted#2", "routine_create", { name: "r", prompt: "p", trigger: "schedule", every: "1h" })).isError, true);
   assert.deepEqual(store.list(), []);
+  const link = "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc#2";
+  assert.equal(
+    tools.definitions(link).some((tool) => tool.name === "routine_create"),
+    false,
+  );
+  assert.equal((await call(link, "heartbeat_create", { name: "b", prompt: "p", every: "15m" })).isError, false);
+  assert.deepEqual(
+    store.list().map((routine) => routine.target),
+    [{ kind: "chat", chatId: link }],
+  );
   assert.equal((await call("/listed#2", "heartbeat_create", { name: "b", prompt: "p", every: "15m" })).isError, false);
 });
 

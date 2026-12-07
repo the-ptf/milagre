@@ -11,10 +11,15 @@ const {
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
+const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
+const { withDoneWhen } = require("./checks.cjs");
+
+/** The task as its agent gets it: the stored prompt with its done conditions as the last section. */
+const withChecks = (task) => ({ ...task, prompt: withDoneWhen(task.prompt, task.checks) });
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
@@ -133,6 +138,16 @@ function callOptions(options) {
   return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
 }
 
+/** A new Worktree for the task, else the Project folder when one can't be made. */
+async function taskWorktree(ports, route) {
+  try {
+    return await ports.createWorktree(route.projectPath, route.title);
+  } catch (error) {
+    console.warn("[orchestrator] couldn't make a Worktree, using the Project folder:", error.message);
+    return ports.projectWorktree(route.projectPath);
+  }
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
@@ -154,13 +169,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, details = {}) {
     const task = {
       id: randomUUID(),
       prompt,
       request,
       analysis,
-      ...(routine ? { routine } : {}),
+      ...details,
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),
       state: "routing",
@@ -180,32 +195,30 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   async function start(taskId, route) {
     const config = settings();
     const taskBeforeStart = store.task(taskId);
+    assertExecutionGrant(taskBeforeStart, route.projectPath);
     const analysis = taskBeforeStart.analysis;
     if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
     const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
     if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
     const images = imagesOf(store.task(taskId));
+    store.updateTask(taskId, () => ({ step: "account" }));
     const roomy = analysis
       ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
       : await roleWithRoom(wanted, route.projectPath);
     if (analysis && roomy.account.limited)
       throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
-    const role = roomy.role;
-    const account = roomy.account;
-    let worktreeId = null;
-    try {
-      worktreeId = await ports.createWorktree(route.projectPath, route.title);
-    } catch (error) {
-      console.warn("[orchestrator] couldn't make a Worktree, using the Project folder:", error.message);
-      worktreeId = await ports.projectWorktree(route.projectPath);
-    }
+    const { role, account } = roomy;
+    store.updateTask(taskId, () => ({ step: "worktree" }));
+    const worktreeId = await taskWorktree(ports, route);
     if (worktreeId === undefined || worktreeId === null) throw new Error("The Project folder is no longer in the Project.");
+    store.updateTask(taskId, () => ({ step: "chat" }));
     const sessionId = await ports.emptyChat(route.projectPath, worktreeId, {
       title: route.title,
       orchestrator: { taskId, hidden: config.hideTaskChats, ...(account.accountId ? { accounts: { [role.provider]: account.accountId } } : {}) },
     });
     store.updateTask(taskId, () => ({
       state: "started",
+      step: null,
       title: route.title,
       projectPath: route.projectPath,
       worktreeId: String(worktreeId),
@@ -217,10 +230,10 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       accountId: account.accountId,
       computer: null,
       limit: null,
-      reason: { project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason, computer: null },
+      reason: { ...taskBeforeStart.reason, project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason },
       error: null,
     }));
-    const task = store.task(taskId);
+    const task = withChecks(store.task(taskId));
     await ports.send({
       projectPath: route.projectPath,
       sessionId,
@@ -241,6 +254,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     const task = store.task(taskId);
     if (!task) throw new Error("That task is gone.");
     if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
+    assertExecutionGrant(task, task.projectPath);
     if (!task.projectPath || task.sessionId === null || !task.provider) throw new Error("That task has no Chat yet.");
     await ports.send({
       projectPath: task.projectPath,

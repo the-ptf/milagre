@@ -14,9 +14,11 @@ test("the pill names a single update, counts several, and counts Milagre's own u
 
 test("the pill follows an install: percent while downloading, installing after, then failed or installed", () => {
   const downloading = { ...codex, status: "updating" as const, progress: { phase: "download" as const, received: 42, total: 100 } };
-  assert.deepEqual(updatePill([downloading, claude]), { kind: "updating", provider: "codex", label: "Updating Codex", percent: 42 });
+  assert.deepEqual(updatePill([downloading, claude]), { kind: "updating", provider: "codex", label: "Codex", percent: 42, queued: 0 });
+  assert.deepEqual(updatePill([downloading, { ...claude, status: "queued" }]), { kind: "updating", provider: "codex", label: "Codex", percent: 42, queued: 1 });
+  assert.equal(updatePill([{ ...claude, status: "queued" }])?.label, "1 queued");
   const installing = { ...codex, status: "updating" as const, progress: { phase: "install" as const } };
-  assert.deepEqual(updatePill([installing]), { kind: "updating", provider: "codex", label: "Installing Codex…", percent: null });
+  assert.deepEqual(updatePill([installing]), { kind: "updating", provider: "codex", label: "Updating Codex…", percent: null, queued: 0 });
   assert.equal(updatePill([{ ...codex, status: "failed" }])?.label, "Codex update failed");
   assert.equal(updatePill([{ ...codex, status: "done" }])?.label, "Codex 0.171.0 installed");
   assert.equal(

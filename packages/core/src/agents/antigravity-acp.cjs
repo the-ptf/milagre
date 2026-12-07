@@ -5,6 +5,7 @@ const path = require("node:path");
 // Antigravity is Google's agent (agy_acp_server) over ACP; see docs/providers.md.
 // This is everything AcpSession needs to know about it. Run against agy 1.3.0 on macOS arm64; the other platforms' archives are pinned by hash and layout.
 
+const { errorText } = require("./acp-rpc.cjs");
 const { AMBIENT_ENV, argsFor, memberNames } = require("./antigravity-install.cjs");
 const { AntigravitySubagents } = require("./antigravity-subagents.cjs");
 const { ANTIGRAVITY_AGENT_OPTIONS, antigravityFamilies, resolveAntigravityModel } = require("@milagre/shared/antigravity-models");
@@ -49,11 +50,6 @@ function crashDetail(stderr) {
   }
   return "";
 }
-
-const errorText = (error) => {
-  const data = error?.rpcError?.data;
-  return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
-};
 
 // ACP's "authentication required" is -32000; Antigravity's own messages name sign-in or a missing API key.
 function isLoginError(error) {

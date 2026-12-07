@@ -7,7 +7,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const design = (version, accent) => ({
   schemaVersion: 1,
@@ -209,8 +209,6 @@ window.shareCalls = [];
 window.shares = [];
 window.milagre = {
   listEditors: async () => [],
-  readDesignsEnabled: async () => ({ enabled: window.designsEnabled !== false }),
-  onDesignsEnabledChanged: (listener) => { window.designsChanged = listener; return () => {}; },
   artifacts: {
     sharingStatus: async () => {
       if (window.holdHealth) await new Promise((resolve) => { window.finishHealth = resolve; });
@@ -260,7 +258,7 @@ window.milagre = {
       { id: "login", version: window.latest, title: "Login screen, warmer", format: "design", versions: window.latest, width: 1280, height: 800, ...(window.groups?.login ? { group: window.groups.login } : {}) },
       { id: "home", version: 1, title: "Home", format: "design", versions: 1, width: 390, height: 844, ...(window.groups?.home ? { group: window.groups.home } : {}) },
       { id: window.htmlId ?? "legacy", version: window.htmlVersion ?? 1, title: "Explanation", format: "html", versions: 1, width: 1280, height: 800 },
-    ].filter((ref) => (window.designsEnabled !== false || ref.format === "html") && !(window.deletedIds ?? []).includes(ref.id)),
+    ].filter((ref) => !(window.deletedIds ?? []).includes(ref.id)),
     delete: async ({ id }) => {
       window.deletedIds = [...(window.deletedIds ?? []), id];
       return { id };
@@ -312,7 +310,6 @@ window.milagre = {
       window.calls.push([chatId, id, version ?? null]);
       // As the daemon: a key under a Worktree's path is no open Chat.
       if (chatId !== "milagre-link:fixture#1") throw new Error("Open an existing Chat before showing a design.");
-      if (window.designsEnabled === false && id !== "legacy" && id !== "current-artifact") throw new Error("Designs is disabled.");
       if (id === "home") return { id, version: 1, title: "Home", versions: 1, latest: 1, width: 390, height: 844, format: "design", document: home, html: designHtml(home) };
       const kept = window.libraryDesigns.find((entry) => entry.id === id);
       if (kept) return { ...kept, version: version ?? kept.version, latest: kept.version, document: home, html: designHtml(home) };
@@ -394,13 +391,14 @@ async function browserChecks() {
   const { app, BrowserWindow, clipboard } = require("electron");
   // `--preview` leaves the window open on the comment layer; `frameGuard` below checks the first card's frame.
   const keepOpen = process.argv.includes("--preview");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-artifacts-")));
+  tempProfile(app, "milagre-artifacts-");
   await app.whenReady();
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
     useContentSize: true,
-    show: keepOpen,
+    // Xvfb needs a mapped window to paint scrolled content and notify the preview's IntersectionObserver.
+    show: keepOpen || process.platform === "linux",
     webPreferences: { backgroundThrottling: false },
   });
   // The app's own guard: a design's frame can't navigate away from its srcdoc.
@@ -577,7 +575,7 @@ async function browserChecks() {
     const toastText = `(document.querySelector("[data-toast]:popover-open")?.textContent ?? "")`;
     await waitFor(`${toastText}.startsWith("Published.")`);
     assert.equal(await evaluate("document.querySelector('[data-toast]').matches(':popover-open')"), true, "the toast sits in the top layer, over the modal");
-    if ((await evaluate(toastText)).includes("Link copied.")) assert.equal(clipboard.readText(), "https://share.milagre.cloud/s/link-1");
+    if ((await evaluate(toastText)).includes("Link copied.")) assert.equal(await clipboard.readText(), "https://share.milagre.cloud/s/link-1");
     await screenshot("share-live");
     // Paused, the link holds still until Resume; Update now publishes once without resuming.
     await evaluate(`${shareButtonIn("Pause")}.click()`);
@@ -697,7 +695,7 @@ async function browserChecks() {
       'window.shares.push({ id: "old-page", url: "https://share.milagre.cloud/s/old-page", title: "Explanation", createdAt: Date.now() - 3 * 86400000, designCount: 1, kind: "artifacts" }); document.querySelector("[data-slot=artifact-share-page]").click()',
     );
     await waitFor(`${shareDialog}?.textContent.startsWith("Share this page") && ${shareStatus}.startsWith("Snapshot")`);
-    assert.equal(await evaluate(shareStatus), "Snapshot · published 3 d ago", "a link from before live links is a snapshot");
+    assert.equal(await evaluate(shareStatus), "Snapshot · published 3 days ago", "a link from before live links is a snapshot");
     assert.match(await evaluate(shareText), /hidden HTML included/);
     await screenshot("share-page-snapshot");
     await waitFor(`!${shareButtonIn("Share again")}.disabled`);
@@ -1493,20 +1491,14 @@ async function browserChecks() {
     await screenshot("deleted");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor(`!${dock}`);
-    // The one HTML page is independent of Designs, with no version/choice/editor controls.
-    await evaluate("window.designsEnabled=false; window.designsChanged({enabled:false})");
-    await waitFor('!!document.querySelector("[data-panel-toggle=artifacts]")');
+    // The one HTML page, chosen from the panel's menu, keeps its own view with no version/choice/editor controls.
     await evaluate('document.querySelector("[data-panel-toggle=artifacts]").click()');
-    // Its canvas gone, the panel opens on the page, with no menu to switch.
+    await chooseInMenu("Explanation");
     await waitFor(
       `${dock}?.getAttribute("aria-label") === "Artifact" && ${dock}.dataset.page === "page" && !!document.querySelector("[data-slot=artifact-page] iframe")`,
     );
-    assert.equal(await evaluate(`!!${dock}.querySelector("header button[aria-haspopup=listbox]")`), false);
-    assert.equal(await evaluate(`${dock}.querySelectorAll('[data-slot=artifact-more], [data-slot=artifact-frame-version], [aria-label^="Choose"]').length`), 0);
     assert.equal(await evaluate(`${dock}.querySelectorAll('iframe').length`), 1, "a single HTML page is shown");
     assert.equal(await evaluate('!!document.querySelector("[data-artifact=legacy]")'), true);
-    assert.equal(await evaluate('!!document.querySelector("[data-artifact=login]")'), false, "Designs OFF hides only structured designs");
-    assert.equal(await evaluate('!!document.querySelector("[data-artifact=home]")'), false, "unmarked structured refs stay hidden when Designs is OFF");
     await waitFor(`${dock}.querySelector("[data-slot=artifact-share]")`);
     // The page fills the dock, named in the header, with the zoom bar bottom-left.
     assert.equal(await evaluate(`${dock}.querySelector("[data-slot=artifact-dock-title]").textContent`), "Explanation");
@@ -1538,17 +1530,18 @@ async function browserChecks() {
       await input.sendCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await waitFor("!!window.savedReport");
     assert.deepEqual(await evaluate("window.savedReport"), { suggestedName: "Monthly report.xlsx", bytes: [80, 75, 0, 255] });
-    // In comment mode a click on the page pins a comment there; the panel is wide, so it opens in the rail beside the
-    // page, level with the pin.
+    // In comment mode a click on the page pins a comment there; it opens in a bubble at the pin, as on the canvas, and
+    // the page keeps the dock's full width: no comment rail beside it.
     await evaluate(`${dock}.querySelector('button[aria-label="Comment on the page"]').click()`);
     await waitFor(`${dock}.querySelector('button[aria-label="Stop commenting"]')?.getAttribute("aria-pressed") === "true"`);
     const heading = await evaluate(
       `(() => { const r = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + 40) }; })()`,
     );
-    const railBox = `${dock}.querySelector("[data-slot=artifact-rail-card] [data-slot=artifact-comment-reply] textarea")`;
-    // The page's helper may still be starting: click until the card opens.
+    const pageWidth = await evaluate(`${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width`);
+    const bubbleBox = `${dock}.querySelector("[data-slot=artifact-comment-bubble] [data-slot=artifact-comment-reply] textarea")`;
+    // The page's helper may still be starting: click until the bubble opens.
     // sendInputEvent stops at the page's frame; input through the DevTools protocol is hit-tested into it, as a real click.
-    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${railBox}`)); attempt++) {
+    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${bubbleBox}`)); attempt++) {
       for (const type of ["mousePressed", "mouseReleased"])
         await input.sendCommand("Input.dispatchMouseEvent", {
           type,
@@ -1559,17 +1552,26 @@ async function browserChecks() {
         });
       await delay(250);
     }
-    const railCard = `${dock}.querySelector("[data-slot=artifact-rail-card]")`;
-    await waitFor(`!!${railBox} && Math.abs(${railCard}.getBoundingClientRect().top - ${heading.y - 8}) < 4`).catch(() => {});
-    const cardAt = await evaluate(`${railCard}.getBoundingClientRect().top`);
-    assert.ok(Math.abs(cardAt - (heading.y - 8)) < 4, `the card sits level with the pin: ${JSON.stringify({ cardAt, heading })}`);
+    const pageBubble = `${dock}.querySelector("[data-slot=artifact-comment-bubble]")`;
+    await waitFor(`!!${bubbleBox}`);
+    assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-comment-rail]")`), false, "no comment rail beside the page");
+    const bubbleAt = await evaluate(`(() => { const r = ${pageBubble}.getBoundingClientRect(); return { x: r.left, y: r.top }; })()`);
+    assert.ok(
+      Math.abs(bubbleAt.x - heading.x) < 4 && Math.abs(bubbleAt.y - heading.y) < 4,
+      `the bubble opens at the pin: ${JSON.stringify({ bubbleAt, heading })}`,
+    );
+    assert.equal(
+      await evaluate(`${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width`),
+      pageWidth,
+      "the page keeps its width while commenting",
+    );
     await evaluate(`(() => {
-      const input = ${railBox};
+      const input = ${bubbleBox};
       input.focus();
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Explain the next step");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    await screenshot("artifact-comment-designs-off");
+    await screenshot("artifact-comment-page");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
     await waitFor('window.sent.at(-1).includes("Explain the next step")');
     const htmlComment = await evaluate("window.sent.at(-1)");
@@ -1578,11 +1580,11 @@ async function browserChecks() {
     assert.doesNotMatch(htmlComment, /version|design_read|design_apply|I chose/);
     await waitFor('window.kept.at(-1).design.format === "html"');
     assert.match(await evaluate("window.kept.at(-1).anchor"), /^h1:1@/, "the host keeps where on the page it was left");
-    await waitFor(`/Explain the next step/.test(${dock}.querySelector("[data-slot=artifact-rail-card]")?.textContent ?? "")`);
-    await screenshot("artifact-rail-designs-off");
+    await waitFor(`/Explain the next step/.test(${pageBubble}?.textContent ?? "")`);
+    await screenshot("artifact-bubble-page");
 
     // Out of comment mode, text selected on the page offers Highlight and Comment; Comment highlights it and opens a
-    // card for it, and the agent reads the highlighted text.
+    // bubble for it, and the agent reads the highlighted text.
     await evaluate(`${dock}.querySelector('button[aria-label="Stop commenting"]').click()`);
     await waitFor(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`);
     const words = { from: { x: heading.x - 30, y: heading.y }, to: { x: heading.x + 90, y: heading.y } };
@@ -1596,7 +1598,7 @@ async function browserChecks() {
     await waitFor(`!!${pill}`);
     await screenshot("artifact-selection-pill");
     await evaluate(`[...${pill}.querySelectorAll("button")].find((button) => /Comment/.test(button.textContent)).click()`);
-    await waitFor(`!${pill} && document.activeElement?.closest("[data-slot=artifact-rail-card]")`);
+    await waitFor(`!${pill} && document.activeElement?.closest("[data-slot=artifact-comment-bubble]")`);
     await evaluate(`(() => {
       const input = document.activeElement;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Say what this means");
@@ -1616,7 +1618,7 @@ async function browserChecks() {
     assert.deepEqual(
       await evaluate('window.shareCalls.findLast(([kind]) => kind === "list").slice(2)'),
       ["workspace", null],
-      "without designs, Share is still the workspace's",
+      "from the page, Share is still the workspace's",
     );
     await evaluate('Object.assign(window.shares.find((share) => share.id === "link-2"), { stale: true, lastError: "Offline." })');
     await delay(100);
@@ -1626,18 +1628,20 @@ async function browserChecks() {
     await screenshot("share-follows-saves");
     await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
     await waitFor(`!${shareDialog}`);
-    // A card's preview mounts only once it nears the view, and the first reply's card sits above the fold: scroll to it
-    // once the new reply has landed, or the transcript follows that reply down again.
     await waitFor('!!document.querySelector("[data-artifact=current-artifact]")');
-    // Scroll on every check: on a slow runner the transcript can follow the new reply down again before the preview mounts.
-    await waitFor(
-      '(document.querySelector("[data-artifact=legacy]").scrollIntoView(), document.querySelector("[data-artifact=legacy] iframe")?.srcdoc.includes("How this works 2"))',
-    );
+    const transcriptWheel = await evaluate(`(() => {
+      const viewport = document.querySelector('[aria-label="Conversation"]');
+      const rect = viewport.getBoundingClientRect();
+      return { x: rect.right - 6, y: rect.top + 100, deltaX: 0, deltaY: -viewport.scrollHeight };
+    })()`);
+    await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseWheel", ...transcriptWheel });
+    await waitFor("document.querySelector('[aria-label=\"Conversation\"]').scrollTop === 0");
+    await waitFor('document.querySelector("[data-artifact=legacy] iframe")?.srcdoc.includes("How this works 2")');
     await waitFor(
       '[...document.querySelectorAll("[data-slot=design-feedback-comment]")].filter(node => /Keep the original wording|Explain the next step/.test(node.textContent)).every(node => node.querySelector("iframe")?.srcdoc.includes("How this works 2"))',
     );
     await waitFor('document.querySelector("[data-slot=artifact-page] iframe")?.srcdoc.includes("How this works 2")');
-    await screenshot("artifact-page-designs-off");
+    await screenshot("artifact-page-revised");
     await evaluate(`(() => {
       window.htmlTabs = [
         { id: "overview", title: "Overview", html: "<h1>How this works 2</h1>" },
@@ -1656,8 +1660,6 @@ async function browserChecks() {
     await waitFor('document.querySelector("[data-slot=artifact-page] iframe")?.srcdoc.includes("Cache headers")');
     assert.match(await evaluate(`${dock}.querySelector("header").textContent`), /Headers/);
     if (keepOpen) {
-      await evaluate("window.designsEnabled=true; window.designsChanged({enabled:true})");
-      await waitFor(`!!${dock}.querySelector("header button[aria-haspopup=listbox]")`);
       await chooseInMenu("Paradise");
       await waitFor(`${dock}.dataset.page === "canvas"`);
       await evaluate(`${dock}.querySelector("[aria-label='Comment on a design']").click()`);
@@ -1668,59 +1670,29 @@ async function browserChecks() {
     );
     if (!keepOpen) app.exit(0);
   } catch (error) {
-    await screenshot("failure");
     console.error(error);
+    console.error(
+      "Artifact cards at failure",
+      await evaluate(`Array.from(document.querySelectorAll('[data-slot="artifact-card"]'), card => ({
+        id: card.dataset.artifact, bounds: card.getBoundingClientRect().toJSON(),
+        mounted: !!card.querySelector("iframe"), revised: card.querySelector("iframe")?.srcdoc.includes("How this works 2"),
+      }))`).catch(() => "Renderer unavailable"),
+    );
+    await screenshot("failure");
     app.exit(1);
   }
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
-    plugins: [
-      {
-        name: "artifacts-fixture",
-        resolveId(id) {
-          if (id === "/__artifacts_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__artifacts_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__artifacts__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__artifacts_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "artifacts-fixture",
+    module: "/__artifacts_fixture.tsx",
+    route: "/__artifacts__",
+    fixture,
+    vite: { server: { hmr: false, watch: null } },
+    args: process.argv.includes("--preview") ? ["--preview"] : [],
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(
-      require("electron"),
-      [path.resolve(__filename), `${server.resolvedUrls.local[0]}__artifacts__`, ...(process.argv.includes("--preview") ? ["--preview"] : [])],
-      { env, stdio: "inherit" },
-    );
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

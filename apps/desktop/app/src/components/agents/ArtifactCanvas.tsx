@@ -1,28 +1,13 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
-import {
-  ARTIFACT_CSP,
-  DESIGN_CODE_CSP,
-  ARTIFACT_ESCAPE,
-  ARTIFACT_PAGE,
-  artifactCsp,
-  artifactDocument,
-  designGroups,
-  designKitLabel,
-  isInteractiveDesign,
-  readPageMessage,
-  type Artifact,
-  type ArtifactAsset,
-  type ArtifactPageMessage,
-  type PagePin,
-} from "@milagre/shared/artifact";
+import { ARTIFACT_ESCAPE, designGroups, designKitLabel, isInteractiveDesign, type Artifact } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "../../model";
 import Tooltip from "../primitives/Tooltip";
 import { IconButton } from "../primitives/Button";
-import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { onPanelResizeEnd, panelResizing } from "../../lib/panel-resizing";
+import { pageFiles } from "./ArtifactFrame";
 import { useArtifact } from "./artifact-read";
 import { useCanvasPan } from "./canvas-pan";
 import { DesignDeleteButton, type Deleting } from "./DesignDeleteButton";
@@ -43,7 +28,6 @@ import { createDesignVisibility, designDensity, subscribeDesignDensity } from ".
 export type { DesignPin, PinControls } from "./comment-model";
 export type ChoiceControls = {
   sent: { id: string; version: number } | null;
-  pending: ArtifactRef | null;
   onChoose: ((design: ArtifactRef) => void) | null;
 };
 export type CanvasView = { x: number; y: number; scale: number };
@@ -69,147 +53,7 @@ const FIT_BOTTOM = 56;
 const MAX_SCALE = 8;
 const clamp = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 
-export type PageState = {
-  mode?: { input: "mouse"; comment: boolean; cursor?: string };
-  pins?: PagePin[];
-  watch?: string | null;
-  rail?: boolean;
-  scale?: number;
-  reveal?: { key: string; nonce: number };
-};
-
-export type PageFiles = { chatId: string; assets: ArtifactAsset[] };
-export const pageFiles = (chatId: string | null | undefined, artifact: Artifact | null | undefined): PageFiles | undefined =>
-  chatId && artifact?.format === "html" && artifact.assets?.length ? { chatId, assets: artifact.assets } : undefined;
-const PREVIEW_CSP = artifactCsp("milagre-artifact:");
-
-export function tellPage(frame: HTMLIFrameElement | null, command: Record<string, unknown> & { t: string }) {
-  frame?.contentWindow?.postMessage({ ...command, milagre: ARTIFACT_PAGE }, "*");
-}
-
-export function ArtifactFrame({
-  html,
-  title,
-  preview = false,
-  format = "design",
-  code = false,
-  page,
-  onPage,
-  frameRef,
-  files,
-  onLoad,
-}: {
-  html: string;
-  title: string;
-  preview?: boolean;
-  format?: "design" | "html";
-  code?: boolean;
-  files?: PageFiles;
-  page?: PageState;
-  onPage?: (message: ArtifactPageMessage) => void;
-  frameRef?: React.RefObject<HTMLIFrameElement | null>;
-  onLoad?: () => void;
-}) {
-  const document = useMemo(() => artifactDocument(html, { page: format === "html", code }), [html, format, code]);
-  const frame = useRef<HTMLIFrameElement | null>(null);
-  const ready = useRef(false);
-  const told = useRef<Record<string, string>>({});
-  const pageRef = useRef(page);
-  pageRef.current = page;
-  const onPageRef = useRef(onPage);
-  onPageRef.current = onPage;
-  const tell = useCallback((all: boolean) => {
-    const state = pageRef.current;
-    if (!ready.current || !state) return;
-    const parts: [string, Record<string, unknown> & { t: string }][] = [];
-    if (state.mode) parts.push(["mode", { t: "mode", ...state.mode }]);
-    if (state.scale !== undefined) parts.push(["scale", { t: "scale", s: state.scale }]);
-    if (state.pins) parts.push(["pins", { t: "pins", pins: state.pins, watch: state.watch ?? null, rail: !!state.rail }]);
-    if (state.reveal) parts.push(["reveal", { t: "reveal", k: state.reveal.key, n: state.reveal.nonce }]);
-    for (const [name, command] of parts) {
-      const key = JSON.stringify(command);
-      if (!all && told.current[name] === key) continue;
-      told.current[name] = key;
-      tellPage(frame.current, command);
-    }
-  }, []);
-  useEffect(() => tell(false));
-  useEffect(() => {
-    if (format !== "html") return;
-    const onMessage = (event: MessageEvent) => {
-      if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const data = event.data as { milagre?: unknown } | null;
-      if (!data || typeof data !== "object" || data.milagre !== ARTIFACT_PAGE) return;
-      const message = readPageMessage(data);
-      if (!message) return;
-      if (message.t === "ready") {
-        ready.current = true;
-        tell(true);
-      }
-      onPageRef.current?.(message);
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [format, tell]);
-  const setFrame = useCallback(
-    (element: HTMLIFrameElement | null) => {
-      frame.current = element;
-      ready.current = false;
-      if (frameRef) frameRef.current = element;
-    },
-    [frameRef],
-  );
-  const [registered, setRegistered] = useState<{ html: string; files: string; url: string } | null>(null);
-  const [previewError, setPreviewError] = useState("");
-  const filesKey = files ? `${files.chatId}\n${files.assets.map((asset) => `${asset.name}:${asset.hash}`).join("\n")}` : "";
-  const filesRef = useRef(files);
-  filesRef.current = files;
-  useEffect(() => {
-    if ((format !== "html" && !code) || !window.milagre?.createArtifactPreview) return;
-    let live = true;
-    let url: string | undefined;
-    setPreviewError("");
-    void window.milagre
-      .createArtifactPreview(html, code ? { code: true } : filesRef.current)
-      .then((value) => {
-        url = value;
-        if (live) setRegistered({ html, files: filesKey, url });
-        else void window.milagre.releaseArtifactPreview(url);
-      })
-      .catch((cause) => {
-        if (live) setPreviewError(String(cause));
-      });
-    return () => {
-      live = false;
-      if (url) void window.milagre.releaseArtifactPreview(url);
-    };
-  }, [html, format, code, filesKey]);
-  const isolated = (format === "html" || code) && !!window.milagre?.createArtifactPreview;
-  const url = registered?.html === html && registered.files === filesKey ? registered.url : undefined;
-  if (isolated && !url)
-    return (
-      <div role={previewError ? "alert" : "status"} className={`grid size-full place-items-center text-12 ${previewError ? "text-red-ink" : "text-ink-3"}`}>
-        {previewError || (code ? "Loading design…" : "Loading artifact…")}
-      </div>
-    );
-  return (
-    <iframe
-      ref={setFrame}
-      onLoad={onLoad}
-      title={title}
-      srcDoc={isolated ? undefined : document}
-      src={isolated ? url : undefined}
-      sandbox="allow-scripts"
-      // The policy a second time, as the embedder's (Chromium holds the document to it), beside the <meta> inside.
-      {...{ csp: code ? DESIGN_CODE_CSP : isolated ? PREVIEW_CSP : ARTIFACT_CSP }}
-      referrerPolicy="no-referrer"
-      tabIndex={preview ? -1 : undefined}
-      className={`block size-full border-0 bg-paper ${preview ? "pointer-events-none" : ""}`}
-    />
-  );
-}
-
-export const ArtifactCanvas = forwardRef<
+const ArtifactCanvasBase = forwardRef<
   CanvasHandle,
   {
     chatId: string;
@@ -527,12 +371,14 @@ export const ArtifactCanvas = forwardRef<
   );
 });
 
+export const ArtifactCanvas = memo(ArtifactCanvasBase);
+
 function optionLabel(index: number): string {
   return index < 26 ? String.fromCharCode(65 + index) : optionLabel(Math.floor(index / 26) - 1) + optionLabel(index % 26);
 }
 
 function dimmedInRow(row: ArtifactRef[], id: string, choice: ChoiceControls): boolean {
-  const chosen = choice.pending ?? choice.sent;
+  const chosen = choice.sent;
   return !!chosen && chosen.id !== id && row.some((design) => design.id === chosen.id);
 }
 
@@ -607,9 +453,7 @@ const DesignFrame = memo(function DesignFrame({
   const modes = artifact?.format === "design" && artifact.document ? designModesOf(artifact.document) : ["light" as const];
   const [chosenMode, setMode] = useDesignMode(chatId, design.id, modes);
   const mode = modes.includes(chosenMode) ? chosenMode : "light";
-  const pendingHere = choice.pending?.id === design.id && choice.pending.version === shown.version;
-  const sentHere = !choice.pending && choice.sent?.id === design.id && choice.sent.version === shown.version;
-  const isChosen = pendingHere || sentHere;
+  const sentHere = choice.sent?.id === design.id && choice.sent.version === shown.version;
   const framePins = comments.pins.filter((pin) => pin.design.id === design.id && pin.design.version === shown.version);
   const followsLayer = comments.sent.some((pin) => pin.design.id === design.id && pin.nodeId && shown.version >= pin.design.version);
   const pinDocument = artifact?.format === "design" ? artifact.document : undefined;
@@ -695,14 +539,12 @@ const DesignFrame = memo(function DesignFrame({
       {!sentHere && choice.onChoose && (
         <button
           type="button"
-          aria-label={pendingHere ? `Unchoose ${shown.title}` : `Choose ${shown.title}, version ${shown.version}`}
-          aria-pressed={pendingHere}
-          data-slot={pendingHere ? "artifact-choice-pending" : undefined}
+          aria-label={`Choose ${shown.title}, version ${shown.version}`}
+          aria-pressed={false}
           onClick={() => choice.onChoose?.(shown)}
-          className={`flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors ${pendingHere ? "bg-hover-2 text-ink" : "bg-surface text-ink shadow-btn hover:bg-hover"}`}
+          className="flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors bg-surface text-ink shadow-btn hover:bg-hover"
         >
-          {pendingHere && <Icon icon={CheckmarkCircle02Icon} size={14} />}
-          {pendingHere ? "Chosen" : "Choose"}
+          Choose
         </button>
       )}
     </>
@@ -730,7 +572,7 @@ const DesignFrame = memo(function DesignFrame({
             {shown.title}
           </span>
           {compact ? (
-            isChosen && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} strokeWidth={1.8} aria-label="Chosen" className="shrink-0 text-ink" />
+            sentHere && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} strokeWidth={1.8} aria-label="Chosen" className="shrink-0 text-ink" />
           ) : (
             <DesignFrameChips
               interactive={isInteractiveDesign(artifact)}
@@ -739,7 +581,7 @@ const DesignFrame = memo(function DesignFrame({
               mode={mode}
               version={shown.version}
               last={last}
-              chosen={isChosen ? (sentHere ? "sent" : "pending") : null}
+              chosen={sentHere ? "sent" : null}
             />
           )}
           <div
@@ -755,7 +597,7 @@ const DesignFrame = memo(function DesignFrame({
           data-design-body
           data-painted={(!!artifact && painted === artifact) || undefined}
           data-active={active || undefined}
-          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised transition-opacity ${frameBorder(active, order, isChosen)} ${active ? "" : "[&_iframe]:pointer-events-none"} ${dimmed && !active ? "opacity-45 group-hover/frame:opacity-100" : ""}`}
+          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised transition-opacity ${frameBorder(active, order, sentHere)} ${active ? "" : "[&_iframe]:pointer-events-none"} ${dimmed && !active ? "opacity-45 group-hover/frame:opacity-100" : ""}`}
         >
           {artifact ? (
             <CanvasDesignBody

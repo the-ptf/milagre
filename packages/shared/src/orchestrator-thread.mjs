@@ -1,10 +1,23 @@
+import { providerName } from "./providers.mjs";
+
 const GAP_MS = 15 * 60_000;
 const DAY_MS = 86_400_000;
 
 /** What the working line says before the Orchestrator reports what it is doing. */
 export const WORKING_FIRST = "Reading your message…";
+/** What the working line says while the router model decides what a message asks for. */
+export const WORKING_DECIDING = "Deciding what to do with it…";
 /** What the working line says while a task is being placed. */
 export const WORKING_PLACING = "Starting the task…";
+/** What a task's card says before its route is decided. */
+export const WORKING_ROUTING = "Picking the Project, model and account…";
+
+const STEP_LABELS = {
+  computer: "Checking which computer has room…",
+  account: "Picking the model and account…",
+  worktree: "Making the Worktree…",
+  chat: "Opening the Chat…",
+};
 
 const trimmed = (text, max = 80) => {
   const plain = String(text ?? "")
@@ -14,9 +27,51 @@ const trimmed = (text, max = 80) => {
   return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
 };
 
-/** What the working line says: the waiting message's status, else a plain first line for a message or a task being placed. */
-export function workingStatus(pending, placing = false) {
-  return pending?.status ?? (pending || !placing ? WORKING_FIRST : WORKING_PLACING);
+/** What starting a task is doing right now, or null before its route is decided and once it has started. */
+export function startingStatus(task) {
+  if (task?.state !== "routing") return null;
+  if (task.computer) return `Starting on ${task.computer}…`;
+  return STEP_LABELS[task.step] ?? null;
+}
+
+/** What the working line says: the waiting message's status, else a plain first line for a message, or the step of a task being placed. */
+export function workingStatus(pending, placing = null) {
+  if (pending?.status) return pending.status;
+  if (pending || !placing) return WORKING_FIRST;
+  return startingStatus(placing) ?? WORKING_PLACING;
+}
+
+/** How many of a new agent's first steps the working line follows before the task card alone shows it working. */
+const OPENING_STEPS = 3;
+
+/**
+ * A started task's agent before it writes anything: what it is doing, else that it is starting (also before its run
+ * reaches this app); null once it writes, is past its first steps, or its turn has ended. A run without steps is a
+ * phone's summary of a Chat it hasn't opened, which can't say, so the task card alone shows it working.
+ */
+export function agentOpening(task, run, session = null) {
+  if (task?.state !== "started" || (run && !Array.isArray(run.steps))) return null;
+  if (run?.text?.trim() || (run?.steps.length ?? 0) > OPENING_STEPS) return null;
+  if (!run && session?.summary?.lastOutcome) return null;
+  const step = run?.steps?.at(-1);
+  return (step ? stepStatus(step) : null) ?? `Starting ${providerName(task.provider ?? "claude")}…`;
+}
+
+/** The task the thread's last message started, while nothing has been said after it. */
+export function lastStarted(messages) {
+  const last = messages.at(-1);
+  return last?.role === "event" && last.kind === "started" ? last.taskId : null;
+}
+
+/**
+ * The working line under the thread and since when: the message Angelo is reading, the task it is placing, else the
+ * agent it just started until that agent writes. Null while nothing is happening, and on a call, which speaks instead.
+ */
+export function workingLine(pending, placing, opening = null) {
+  if (pending?.call) return null;
+  if (pending) return { since: pending.at, status: workingStatus(pending) };
+  if (placing) return { since: placing.createdAt, status: workingStatus(null, placing) };
+  return opening?.status ? { since: opening.task.createdAt, status: opening.status } : null;
 }
 
 /** A router line such as "Checking your calendar." as a working line: "Checking your calendar…". */
@@ -190,4 +245,23 @@ export function cheerLabel(cheers) {
   if (!finished) return `Merged ${counted(merged, "PR", "PRs")}`;
   if (!merged) return `Finished ${counted(finished, "task", "tasks")}`;
   return `Merged ${counted(merged, "PR", "PRs")} · finished ${counted(finished, "task", "tasks")}`;
+}
+
+/** What the owner typed to Angelo, oldest first and each once, for ↑ in the composer. Calls, Routines and answers are left out. */
+export function sentPrompts(messages, limit = 50) {
+  const seen = new Set();
+  const typed = [];
+  for (let index = messages.length - 1; index >= 0 && typed.length < limit; index -= 1) {
+    const message = messages[index];
+    const text = message.role === "user" && message.kind === "text" && !message.call && !message.routine ? message.text.trim() : "";
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    typed.unshift(text);
+  }
+  return typed;
+}
+
+/** The skill a message to Angelo opens with, without its slash, or null. */
+export function leadingSkill(text) {
+  return /^\/([\w.:-]+)(?=\s|$)/.exec((text ?? "").trim())?.[1] ?? null;
 }

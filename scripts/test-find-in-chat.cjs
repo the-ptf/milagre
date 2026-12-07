@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateWithSource, runCheck, tempProfile } = require("./electron-check.cjs");
 
 // Match the real desktop shortcuts: Command on macOS, Control on Linux and Windows.
 const COMMAND = process.platform === "darwin" ? "meta" : "control";
@@ -109,19 +110,13 @@ createRoot(document.getElementById("root")).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-find-ui-")));
+  tempProfile(app, "milagre-find-ui-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 900, height: 640, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error(details.message);
   });
-  const evaluate = async (source) => {
-    try {
-      return await window.webContents.executeJavaScript(source);
-    } catch (error) {
-      throw new Error(`${source}: ${error.message}`, { cause: error });
-    }
-  };
+  const evaluate = evaluateWithSource(window);
   async function screenshot(name) {
     if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
     await delay(300);
@@ -332,7 +327,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
@@ -362,23 +356,10 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(
-      require("electron"),
-      [path.resolve(__filename), `${server.resolvedUrls.local[0]}__find__`, `${server.resolvedUrls.local[0]}__find_app__`],
-      { env, stdio: "inherit" },
-    );
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__find__`, { args: [`${server.resolvedUrls.local[0]}__find_app__`] });
   } finally {
     await server.close();
   }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

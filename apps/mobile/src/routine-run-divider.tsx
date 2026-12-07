@@ -1,4 +1,4 @@
-import { Pulse01Icon } from "@hugeicons/core-free-icons";
+import { Pulse01Icon } from "./icon-data";
 import { mergedRoutineRunText, routineRunText } from "@milagre/shared/routines";
 import type { RoutineRunContext } from "@milagre/shared/model";
 import { TranscriptDivider } from "./ui";

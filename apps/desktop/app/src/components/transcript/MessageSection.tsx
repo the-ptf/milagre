@@ -1,5 +1,5 @@
 import { TranscriptDivider } from "../primitives/TranscriptDivider";
-import { quoteKeys, splitQuotes } from "@milagre/shared/prompt-parts";
+import { quoteSegments } from "@milagre/shared/prompt-parts";
 import { SentQuote } from "../QuoteChips";
 import { providerForId } from "../../lib/models";
 import { providerName } from "@milagre/shared/providers";
@@ -77,7 +77,7 @@ import { ActivityBlock } from "../agents/ActivityBlock";
 import { GeneratedImage } from "../agents/GeneratedImage";
 import { ViewedImages } from "../agents/ViewedImages";
 import { Markdown, StreamingMarkdown } from "../markdown/Markdown";
-import { loaderActivity, replyActivity, unspokenThought, type ActivityEntry } from "@milagre/shared/reply-parts";
+import { loaderActivity, replyActivity, shownAnswer, unspokenThought, type ActivityEntry } from "@milagre/shared/reply-parts";
 import { useSettings } from "../../lib/settings";
 import { extractOutdatedProvider } from "../../lib/cli-status";
 import { splitFences } from "../../lib/message-fences";
@@ -118,8 +118,10 @@ function UserBody({
   attached: readonly string[];
   images?: NonNullable<AppChatMessage["images"]>;
 }) {
-  const quoted = useMemo(() => splitQuotes(body), [body]);
-  const parts = useMemo(() => splitFences(quoted.text), [quoted.text]);
+  const segments = useMemo(
+    () => quoteSegments(body).map((segment) => (segment.kind === "quote" ? segment : { ...segment, parts: splitFences(segment.text) })),
+    [body],
+  );
   const [opened, setOpened] = useState<string | null>(null);
   const [openedImage, setOpenedImage] = useState<number | null>(null);
   const open = useCallback((path: string) => setOpened(mentionedFile(path, attached, root) ?? null), [attached, root]);
@@ -155,34 +157,36 @@ function UserBody({
   const noThumb = useCallback(() => undefined, []);
   return (
     <div className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {quoted.quotes.length > 0 && (
-        <div className={`flex flex-col gap-1 ${quoted.text.trim() ? "mt-0.5 mb-1.5" : "my-0.5"}`}>
-          {quoteKeys(quoted.quotes).map(({ key, text }) => (
-            <SentQuote key={key} text={text} />
-          ))}
-        </div>
-      )}
-      {quoted.text.trim() && (
-        <div data-quotable="typed">
-          {parts.map((part, index) =>
-            part.kind === "text" ? (
-              <PromptText
-                key={index}
-                text={part.text}
-                skills={skills}
-                files={files}
-                images={images.length}
-                imageNames={imageNames}
-                onOpenFile={open}
-                onOpenImage={media.length ? openImage : undefined}
-              />
-            ) : (
-              <div key={index} className="whitespace-normal">
-                <CodeBlock code={part.code} fence={part.fence || undefined} diff />
-              </div>
-            ),
-          )}
-        </div>
+      {segments.map((segment, index) =>
+        segment.kind === "quote" ? (
+          <div key={index} className={index < segments.length - 1 ? "mt-0.5 mb-1.5" : "my-0.5"}>
+            <SentQuote text={segment.text} />
+          </div>
+        ) : (
+          segment.text.trim() && (
+            <div key={index} data-quotable="typed">
+              {"parts" in segment &&
+                segment.parts.map((part, at) =>
+                  part.kind === "text" ? (
+                    <PromptText
+                      key={at}
+                      text={part.text}
+                      skills={skills}
+                      files={files}
+                      images={images.length}
+                      imageNames={imageNames}
+                      onOpenFile={open}
+                      onOpenImage={media.length ? openImage : undefined}
+                    />
+                  ) : (
+                    <div key={at} className="whitespace-normal">
+                      <CodeBlock code={part.code} fence={part.fence || undefined} diff />
+                    </div>
+                  ),
+                )}
+            </div>
+          )
+        ),
       )}
       {opened && <AttachmentPreview path={opened} name={opened.split("/").at(-1) || opened} close={() => setOpened(null)} />}
       {openedImage !== null && media[openedImage] && (
@@ -219,11 +223,12 @@ function ReplyContent({
   onFork?: () => void;
   onSettle?: (snoozeUntil?: number) => void;
 }) {
-  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, answerAt } = replyActivity(body, steps);
+  const { toolCallDisplay } = useSettings();
+  const settled = !streaming && toolCallDisplay !== "full";
+  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, kept, answerAt } = replyActivity(body, steps, { settled });
   const thought = !streaming || asking ? unspokenThought(body, steps) : "";
   const before = answer.trim() ? activity.slice(0, answerAt) : activity;
   const after = answer.trim() ? activity.slice(answerAt) : [];
-  const { toolCallDisplay } = useSettings();
   const loaderHolds = streaming && !asking && toolCallDisplay !== "full" && loaderActivity(body, steps, waitingStepIds).length > 0;
   return (
     <>
@@ -249,11 +254,11 @@ function ReplyContent({
       ))}
       {answer.trim() && (
         <div data-slot="message-content" data-quotable>
-          {streaming && after.length === 0 ? <StreamingMarkdown text={answer} /> : <Markdown text={answer} />}
+          {streaming && after.length === 0 ? <StreamingMarkdown text={answer} /> : <Markdown text={shownAnswer({ kept, answer })} />}
         </div>
       )}
       {after.length > 0 && !loaderHolds && <ActivityBlock entries={after} streaming={streaming} waitingStepIds={waitingStepIds} credits={credits} />}
-      {copyable && <ReplyActions text={answer} streaming={streaming} visible={actionsVisible} onFork={onFork} onSettle={onSettle} />}
+      {copyable && <ReplyActions text={shownAnswer({ kept, answer })} streaming={streaming} visible={actionsVisible} onFork={onFork} onSettle={onSettle} />}
       {thought && (
         <div data-slot="message-thought" data-quotable className="text-ink-2">
           <Markdown text={thought} />
@@ -554,7 +559,7 @@ function MessageBody({
   if (feedback) return <DesignFeedbackCard feedback={feedback} messageId={message.id} images={message.images} />;
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
   if (reply) return <CommentReplyCard reply={reply} />;
-  if (answered) return <AnswerCard answered={answered} />;
+  if (answered) return <AnswerCard answered={answered} skills={mentions.described} files={mentions.isFile} />;
   if (isUser)
     return message.body.trim() && !onlyImageMentions(message.body, message.images?.length ?? 0) ? (
       <UserBody

@@ -6,7 +6,7 @@ const { compactionMessage } = require("@milagre/shared/compaction");
 const { RELOAD_TEXT } = require("@milagre/shared/chat-reload");
 const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-activity");
 const { issueFirstMessage, linearIssueContext, linearIssuePrompt, linearIssueRequest } = require("@milagre/shared/linear-issue");
-const { createProviderUpdates, releaseVersion } = require("../agents/provider-updates.cjs");
+const { createProviderUpdates, createCliUpdateQueue, releaseVersion } = require("../agents/provider-updates.cjs");
 const { runCliUpdate } = require("../agents/cli-update.cjs");
 const { worktreeStatus } = require("../worktree-cleanup.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -16,6 +16,7 @@ const { doneDue } = require("@milagre/shared/done");
 const { isHiddenRunChat } = require("@milagre/shared/chats");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
+const { registerSubchatStart } = require("./subchat-start.cjs");
 
 function registerChatControls({
   commands,
@@ -117,6 +118,7 @@ function registerChatControls({
 
   async function respondPermission({ chatId, requestId, decision }) {
     if (typeof requestId === "string" && requestId.startsWith("setup-review-")) return setupReview.respond(chatId, requestId, decision);
+    if (typeof requestId === "string" && requestId.startsWith("advisor:")) return advisors()?.respondPermission(chatId, requestId, decision) ?? false;
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
@@ -198,9 +200,8 @@ function registerChatControls({
     const state = await scopeStates.get(scope);
     const session = state.sessions[sessionIdFromKey(chatId)];
     canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
-    if (mode !== "full") await advisors()?.stopExecution(chatId);
     const result = await chats.setPermissionMode(chatId, mode, (id, picked) => agents.setPermissionMode(id, picked));
-    if (mode === "full") advisors()?.resumeExecution(chatId);
+    await advisors()?.setMode(chatId, mode);
     return result;
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));
@@ -604,48 +605,30 @@ function registerChatStatus({
     options.agentCliStatus?.invalidate?.(provider);
   };
   const providerUpdates = options.providerUpdates ?? createProviderUpdates({ ready: () => environmentReady, antigravity });
-  const cliProgress = new Map();
   let progressSignal = null;
-  const signalProgress = () => {
-    progressSignal ??= setTimeout(() => {
-      progressSignal = null;
-      emit("provider-updates:changed", {});
-    }, 250);
-  };
-  commands.handle("agent:provider-updates", async () =>
-    (await providerUpdates()).map((update) => (cliProgress.has(update.provider) ? { ...update, progress: cliProgress.get(update.provider) } : update)),
-  );
-  const cliUpdates = new Map();
+  const queue = createCliUpdateQueue({
+    changed: () => {
+      progressSignal ??= setTimeout(() => {
+        progressSignal = null;
+        emit("provider-updates:changed", {});
+      }, 250);
+    },
+    progress: (provider, progress) => emit("agent:cli-progress", { provider, ...progress }),
+    install: async (provider, targetVersion, onProgress) => {
+      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, antigravity, onProgress });
+      agentCli.invalidate(provider);
+      agentCliStatus.invalidate(provider);
+      const status = await agentCliStatus();
+      return { ...result, status: status[provider] };
+    },
+  });
+  commands.handle("agent:provider-updates", async () => queue.snapshot(await providerUpdates()));
   commands.handle("agent:cli-status", async (_event, scope) => agentCliStatus(await validateAccountScope(scope, true)));
   commands.handle("agent:update-cli", async (_event, provider, targetVersion) => {
     if (!PROVIDERS.includes(provider)) throw new Error("Unknown provider.");
     targetVersion ??= undefined;
     if (targetVersion !== undefined && !releaseVersion(targetVersion)) throw new Error("Invalid provider version.");
-    if (cliUpdates.has(provider)) return cliUpdates.get(provider);
-    const pending = (async () => {
-      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, {
-        targetVersion,
-        antigravity,
-        onProgress: (progress) => {
-          cliProgress.set(provider, progress);
-          signalProgress();
-          emit("agent:cli-progress", { provider, ...progress });
-        },
-      }).finally(() => {
-        cliProgress.delete(provider);
-        signalProgress();
-      });
-      agentCli.invalidate(provider);
-      agentCliStatus.invalidate(provider);
-      const status = await agentCliStatus();
-      return { ...result, status: status[provider] };
-    })();
-    cliUpdates.set(provider, pending);
-    try {
-      return await pending;
-    } finally {
-      cliUpdates.delete(provider);
-    }
+    return queue.add(provider, targetVersion);
   });
 
   commands.handle("agent:models", async (_event, scope) => {
@@ -740,6 +723,7 @@ function registerChatLifecycle({
     reopenDoneChat: (...args) => reopenDoneChat(...args),
     wakeSnoozedChat: (...args) => wakeSnoozedChat(...args),
   });
+  registerSubchatStart({ commands, agents, chats, scopeStates, existingChat, sendAsUser });
   const retirement = createChatRetirement({
     agents,
     background,

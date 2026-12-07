@@ -4,7 +4,7 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, Extrapolation } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import * as Haptics from "expo-haptics";
-import { AlarmClockIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { AlarmClockIcon, Tick02Icon } from "./icon-data";
 import { Icon } from "./icons";
 import { springTo, useMotionScale } from "./motion";
 import { duration, lineHeight, radius, space, type } from "./design-tokens";

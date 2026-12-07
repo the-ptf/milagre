@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import test, { mock } from "node:test";
+import test from "node:test";
 import { BABYSIT_DEFAULTS, type BabysitSettings } from "@milagre/shared/babysit";
-import { babysitSettingsStore, createDebouncedSave, type BabysitHost, type BabysitState } from "./babysit-settings.ts";
-
-const settle = async () => {
-  for (let i = 0; i < 5; i++) await Promise.resolve();
-};
+import { babysitSettingsStore, type BabysitHost, type BabysitState } from "./babysit-settings.ts";
 
 /** A Mac whose saves answer only when the test says, merging like babysit-settings.cjs. */
 function mac(first: BabysitSettings | null = { ...BABYSIT_DEFAULTS, wake: [...BABYSIT_DEFAULTS.wake] }) {
@@ -100,90 +96,4 @@ test("an older Mac answers null and a refused read shows an error", async () => 
   const refused = babysitSettingsStore(() => {});
   await refused.read({ read: () => Promise.reject(new Error("offline")), save: () => Promise.reject(new Error("offline")) });
   assert.equal(refused.snapshot().error, "Could not read the Babysit PRs settings.");
-});
-
-test("debounced save fires once after 500 ms, and flush saves at once", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
-  try {
-    const saves: Partial<BabysitSettings>[] = [];
-    const states: string[] = [];
-    const saver = createDebouncedSave(
-      async (patch) => void saves.push(patch),
-      500,
-      (state) => states.push(state),
-    );
-    saver.edit({ instructions: "R" });
-    mock.timers.tick(300);
-    saver.edit({ instructions: "Run" });
-    mock.timers.tick(499);
-    await settle();
-    assert.deepEqual(saves, [], "nothing saves while typing continues");
-    mock.timers.tick(1);
-    await settle();
-    assert.deepEqual(saves, [{ instructions: "Run" }]);
-    assert.deepEqual(states, ["saving", "saved"]);
-    saver.edit({ instructions: "Run bun check" });
-    await saver.flush();
-    assert.deepEqual(saves.at(-1), { instructions: "Run bun check" });
-    mock.timers.tick(1000);
-    await settle();
-    assert.equal(saves.length, 2, "the timer the flush replaced saves nothing more");
-  } finally {
-    mock.timers.reset();
-  }
-});
-
-test("an overlapping flush reports saved only when both have landed, and a failure as error", async () => {
-  const answers: { ok: () => void; fail: () => void }[] = [];
-  const saver = createDebouncedSave(() => new Promise<void>((ok, fail) => answers.push({ ok, fail: () => fail(new Error("no")) })), 500);
-  saver.edit({ instructions: "Run" });
-  const first = saver.flush();
-  saver.edit({ instructions: "Run bun check" });
-  const second = saver.flush();
-  answers[0]!.ok();
-  await first;
-  assert.equal(saver.state, "saving", "the first answer does not mark the newer text saved");
-  answers[1]!.ok();
-  await second;
-  assert.equal(saver.state, "saved");
-  saver.edit({ instructions: "x" });
-  const third = saver.flush();
-  answers[2]!.fail();
-  await third;
-  assert.equal(saver.state, "error");
-});
-
-test("cancel drops typed text and a save already on its way no longer marks the field", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
-  try {
-    const answers: (() => void)[] = [];
-    const saves: Partial<BabysitSettings>[] = [];
-    const states: string[] = [];
-    const saver = createDebouncedSave(
-      (patch) => {
-        saves.push(patch);
-        return new Promise<void>((resolve) => answers.push(resolve));
-      },
-      500,
-      (state) => states.push(state),
-    );
-    saver.edit({ instructions: "Run" });
-    const first = saver.flush();
-    saver.edit({ instructions: "Run bun" });
-    saver.cancel();
-    mock.timers.tick(1000);
-    await settle();
-    assert.deepEqual(saves, [{ instructions: "Run" }], "the text typed after it is dropped");
-    answers[0]!();
-    await first;
-    assert.deepEqual(states, ["saving"], "the answer from before Reset marks nothing");
-    // A later edit saves and marks as usual.
-    saver.edit({ instructions: "Never force-push." });
-    const next = saver.flush();
-    answers[1]!();
-    await next;
-    assert.equal(saver.state, "saved");
-  } finally {
-    mock.timers.reset();
-  }
 });

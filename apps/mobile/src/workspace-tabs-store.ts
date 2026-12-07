@@ -1,10 +1,9 @@
 import { PHONE_PAGES, PHONE_TERMINALS, scopeKey, tabScope } from "./workspace-tabs-kinds";
-import * as SecureStore from "expo-secure-store";
+import { deviceSetting } from "./device-setting";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { EMPTY_TABS, openTab, parseTabSets, pruneTabSets, type StoredTabSets, type TabSet, type WorkspaceTab } from "@milagre/shared/workspace-tabs";
 
-const SETTING_KEY = "milagre.workspace-tabs.v1";
 const REMEMBERED_WORKSPACES = 40;
 const folder = new Directory(Paths.document, "workspace-tabs");
 const file = new File(folder, "sets.json");
@@ -18,31 +17,13 @@ const subscribe = (listener: () => void) => {
 };
 const notify = () => listeners.forEach((listener) => listener());
 
-let enabled = false;
-let enabledChanged = false;
-void SecureStore.getItemAsync(SETTING_KEY)
-  .then((saved) => {
-    if (enabledChanged) return;
-    enabled = saved === "on";
-    notify();
-  })
-  .catch(() => {});
-
-export const workspaceTabsEnabled = () => enabled;
-
-/** Settings › Experimental › Workspace tabs, kept on this device like the desktop keeps its own. */
-export function useWorkspaceTabs(): [boolean, (next: boolean) => void] {
-  const current = useSyncExternalStore(subscribe, () => enabled);
-  return [
-    current,
-    (next) => {
-      enabledChanged = true;
-      enabled = next;
-      notify();
-      void SecureStore.setItemAsync(SETTING_KEY, next ? "on" : "off").catch(() => {});
-    },
-  ];
-}
+export const useWorkspaceTabs = deviceSetting(
+  "milagre.workspace-tabs.v1",
+  false,
+  (saved) => saved === "on",
+  (next) => (next ? "on" : "off"),
+);
+export const workspaceTabsEnabled = useWorkspaceTabs.get;
 
 let sets: StoredTabSets = {};
 let touched = new Set<string>();
@@ -101,7 +82,7 @@ type PhoneSession = {
 /** The phone opening a Chat's Browser or Terminal: its tab set gets a tab that opens it again. */
 function notePhoneTab(session: PhoneSession, chatKey: string, tab: WorkspaceTab) {
   const snapshot = session.snapshot;
-  if (!enabled || !session.client || !snapshot || !chatKey.startsWith(`${snapshot.project.path}#`)) return;
+  if (!workspaceTabsEnabled() || !session.client || !snapshot || !chatKey.startsWith(`${snapshot.project.path}#`)) return;
   const scope = tabScope(snapshot.project, Number(chatKey.slice(chatKey.lastIndexOf("#") + 1)), undefined);
   if (scope === undefined) return;
   updateTabSet(`${session.client.url}|${scopeKey(snapshot.project.path, scope)}`, (current) => openTab(current, tab));

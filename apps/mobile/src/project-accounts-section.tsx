@@ -2,7 +2,7 @@ import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, Briefcase01Icon, UserIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Briefcase01Icon, UserIcon, UserMultipleIcon } from "./icon-data";
 import type { ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { accountType, providerName } from "@milagre/shared/providers";
 import { CHATS_ACCOUNT_DETAIL } from "@milagre/shared/chats-home";

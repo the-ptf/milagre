@@ -1,6 +1,7 @@
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "../../lib/review-agent";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { onAngeloSettingsRequest, takeAngeloSettingsRequest } from "../../lib/angelo-settings-request";
 import type { ModelOption } from "../../model";
 import { OrchestratorRow, OrchestratorSettingsPage } from "./OrchestratorSettings";
 import { SettingCheckbox } from "../primitives/Checkbox";
@@ -12,7 +13,14 @@ import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
 export function ExperimentalSettings({ title, models, onOpenKeybindings }: { title?: string; models: ModelOption[]; onOpenKeybindings?: () => void }) {
   const settings = useSettings();
   const reviewAgent = useReviewAgent();
-  const [page, setPage] = useState<"church" | "orchestrator">("church");
+  const [page, setPage] = useState<"church" | "orchestrator">(() => (takeAngeloSettingsRequest() ? "orchestrator" : "church"));
+  useEffect(
+    () =>
+      onAngeloSettingsRequest(() => {
+        if (takeAngeloSettingsRequest()) setPage("orchestrator");
+      }),
+    [],
+  );
   if (page === "orchestrator") return <OrchestratorSettingsPage models={models} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
   return (
     <>

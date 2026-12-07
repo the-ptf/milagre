@@ -1,16 +1,33 @@
-const { pickComputer } = require("@milagre/shared/orchestrator");
+const { normalizeBriefChecks, pickComputer } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
+const { mentionedComputer } = require("./mentions.cjs");
+const { assertExecutionGrant } = require("./execution-grant.cjs");
+const { withDoneWhen } = require("./checks.cjs");
 
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
+  const stayHere = (taskId, why) => {
+    store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: why } }));
+    return null;
+  };
+
   async function placeElsewhere(taskId, route) {
     const config = settings();
-    const analysis = store.task(taskId)?.analysis;
+    const asked = store.task(taskId);
+    const executionGrant = asked?.executionGrant;
+    assertExecutionGrant(asked, route.projectPath);
+    const analysis = asked?.analysis;
     const remote = ports.remote;
-    if (!config.useOtherComputers || !remote?.enabled?.()) return null;
+    const wanted = mentionedComputer(asked?.request ?? asked?.prompt);
+    const here = remote?.thisMac?.() ?? null;
+    if (wanted && here && wanted.toLowerCase() === here.toLowerCase()) return stayHere(taskId, "You asked for this computer");
+    const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
+    if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
+    if (!wanted && !config.useOtherComputers) return null;
+    store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
-    if (!origin) return null;
-    const here = await ports.capacity();
+    if (!origin) return missed("this Project has no Git remote");
+    const capacityHere = await ports.capacity();
     const required = (await ports.requiredSecrets?.(origin).catch(() => [])) ?? [];
     const holdsSecrets = (capacity) => {
       if (!required.length) return true;
@@ -21,22 +38,21 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       remote.list().map(async (computer) => {
         const capacity = await ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null);
         const project = capacity?.projects?.find((entry) => entry.origin === origin);
-        return project && (!analysis || capacity.analysisSelection === true) && holdsSecrets(capacity)
+        return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
           ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
           : null;
       }),
     );
-    const candidates = [{ ...here, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
-    if (candidates.length < 2) return null;
-    const pick = pickComputer({ candidates, preferences: config.computerPreferences });
-    if (!pick || pick.local) {
-      store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: "This computer has the most room" } }));
-      return null;
-    }
+    const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
+    const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
+    if (wanted && !named) return missed("it's offline, or doesn't have this Project");
+    if (!named && candidates.length < 2) return null;
+    const pick = named ?? pickComputer({ candidates, preferences: config.computerPreferences });
+    if (!pick || pick.local) return stayHere(taskId, "This computer has the most room");
     const task = store.task(taskId);
     const started = await remote.invoke(pick.id, "orchestrator:start-here", [
       {
-        prompt: task.prompt,
+        ...(pick.doneChecks === true ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
         title: route.title,
         origin,
         role: route.role,
@@ -44,10 +60,12 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         permissionMode: task.permissionMode,
         outcome: task.outcome,
         analysis: task.analysis,
+        execution: task.execution,
+        executionGrant: executionGrant ? { ...executionGrant, projectPaths: [pick.projectPath] } : null,
         images: imagesOf(task),
       },
     ]);
-    const computerReason = `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
+    const computerReason = named ? "You asked for it" : `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
     store.updateTask(taskId, () => ({
       title: route.title,
       projectPath: pick.projectPath,
@@ -73,6 +91,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
           remoteTaskId: _task,
           images: _images,
           outcome: _outcome,
+          executionGrant: _executionGrant,
+          permissionMode: _permissionMode,
           ...fields
         } = remoteTask;
         store.updateTask(taskId, () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }));
@@ -101,17 +121,34 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     return {
       ...(await ports.capacity()),
       analysisSelection: true,
+      executionGrants: true,
+      doneChecks: true,
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
-  async function startHere({ prompt, title, origin, role, reason, permissionMode, images, outcome, analysis = null }) {
+  async function startHere({
+    prompt,
+    title,
+    origin,
+    role,
+    reason,
+    permissionMode,
+    images,
+    outcome,
+    analysis = null,
+    execution = false,
+    executionGrant = null,
+    checks = [],
+  }) {
     const checked = checkedImages(images);
     const projects = await projectList();
     const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
     const project = projects.find((_, index) => origins[index] === origin);
     if (!project) throw new Error("That Project isn't on this computer.");
+    assertExecutionGrant({ executionGrant, permissionMode }, project.path);
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
-    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis);
+    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
+    store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
     void start(taskId, { projectPath: project.path, role, title, reason }).catch((error) =>
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })),
     );

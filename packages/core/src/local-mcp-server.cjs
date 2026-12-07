@@ -11,6 +11,14 @@ function createLocalMcpServer({ authenticate, toolsFor, internalConnection, secr
   let endpoint;
   let closing = false;
   const active = new Set();
+  const bind = (port) =>
+    new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => {
+        server.removeListener("error", reject);
+        resolve();
+      });
+    });
   const server = http.createServer((request, response) => {
     const reject = (status) => {
       request.resume();
@@ -163,18 +171,16 @@ function createLocalMcpServer({ authenticate, toolsFor, internalConnection, secr
   return {
     listen(port = 0) {
       if (closing) return Promise.reject(Error("Local MCP is closing"));
-      listening ??= new Promise((resolve, reject) => {
-        const failed = (error) => {
+      listening ??= bind(port)
+        .catch((error) => {
+          if (port === 0 || error.code !== "EADDRINUSE") throw error;
+          return bind(0);
+        })
+        .then(() => (endpoint = `http://127.0.0.1:${server.address().port}/mcp`))
+        .catch((error) => {
           listening = undefined;
-          reject(error);
-        };
-        server.once("error", failed);
-        server.listen(port, "127.0.0.1", () => {
-          server.removeListener("error", failed);
-          endpoint = `http://127.0.0.1:${server.address().port}/mcp`;
-          resolve(endpoint);
+          throw error;
         });
-      });
       return listening;
     },
     async close() {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Text, View, useWindowDimensions, type TextInputInstance } from "react-native";
-import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { CheckmarkCircle02Icon } from "./icon-data";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useCommentSendKey, useOnScreenReturn, useReturnKey } from "./hardware-keys";
 import { Icon } from "./icons";

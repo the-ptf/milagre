@@ -233,6 +233,7 @@ test("errors and incompatible responses are explicit, and timeouts abort the fet
 test("slow Worktree and page-sharing calls get the desktop deadline instead of the normal request timeout", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const [method, args, deadline] of [
+    ["agent:update-cli", ["codex", "1.2.3"], 1_200_000],
     ["worktree:create", [{ projectPath: "/p", baseBranch: "main", prompt: "Preview" }], 330000],
     ["worktree:remove", ["/wt/x", { force: false }], 330000],
     ["artifact:share-page", [{ chatId: "/p#1", title: "Designs", acknowledgePublic: true }], 420000],
@@ -738,17 +739,36 @@ test("a Cloudflare computer's live stream follows the LAN: the old stream closes
   assert.equal(listeners.size, 0, "closing the stream stops watching the route");
 });
 
-test("a relay computer's live stream reopens on the LAN, and back on the relay, closing each old one", async () => {
+test("a ready LAN route can carry the first request without opening the relay", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lan = fakeRelay(() => reply({ v: 1, result: "over-lan" }));
+  const relay = fakeRelay(() => reply({ v: 1, result: "over-relay" }));
+  const { view, listeners } = lanView(null);
+  const client = createClient(relayHost, fetch, 30000, { ...relay.runtime, lan: () => view });
+  const status = client.call("daemon:status");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(relay.opened, []);
+  view.switch(lan.transport);
+  assert.equal(await status, "over-lan");
+  assert.deepEqual(relay.opened, []);
+  assert.equal(listeners.size, 0);
+});
+
+test("a relay computer's live stream reopens on the LAN, and back on the relay, closing each old one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
   const lan = fakeRelay(() => reply({ v: 1 }));
   const relay = fakeRelay(() => reply({ v: 1 }));
   const { view, listeners } = lanView(null);
   const client = createClient(relayHost, fetch, 30000, { ...relay.runtime, lan: () => view });
   const signals: string[] = [];
   const live = client.live("/p", { onSignal: (signal) => signals.push(signal), onStatus() {} });
-  await settle();
+  assert.equal(relay.lives.length, 0);
+  t.mock.timers.runAll();
+  await flush();
   assert.equal(relay.lives.length, 1);
   view.switch(lan.transport);
-  await settle();
+  await flush();
   assert.ok(relay.lives[0] !== undefined);
   assert.equal(relay.lives[0].closed, true);
   assert.equal(lan.lives.length, 1);
@@ -756,7 +776,7 @@ test("a relay computer's live stream reopens on the LAN, and back on the relay, 
   lan.lives[0].onData('{"type":"runs"}');
   assert.deepEqual(signals, ["runs"]);
   view.switch(null);
-  await settle();
+  await flush();
   assert.equal(lan.lives[0].closed, true);
   assert.equal(relay.lives.length, 2);
   assert.ok(relay.lives[1] !== undefined);
@@ -851,6 +871,91 @@ test("a host that numbers snapshots sends the next one as a patch on the one the
   assert.equal(second.project.state.messages, first.project.state.messages, "what the patch leaves alone is the same object");
   assert.deepEqual(await client.snapshot("/p"), v2);
   assert.deepEqual(sent, ["none", "e:1", "e:2", "none"]);
+});
+
+test("open asks a capable host for the Project and its snapshot in one request", async () => {
+  const snapshot = { project: { path: "/resolved", name: "Resolved", state: {} }, runs: { runs: {} } };
+  const requests: { path: string; open?: string }[] = [];
+  const client = createClient({ address: "http://127.0.0.1:9301", token: "token" }, async (url, init) => {
+    const target = new URL(String(url));
+    requests.push({ path: target.pathname + target.search, open: (init!.headers as Record<string, string>)["X-Milagre-Open"] });
+    return new Response(JSON.stringify({ v: 1, result: { epoch: "e", version: 1, snapshot }, opened: { path: "/resolved" } }));
+  });
+  assert.deepEqual(await client.open("/alias"), snapshot);
+  assert.deepEqual(requests, [{ path: "/snapshot?projectPath=%2Falias", open: "project" }]);
+});
+
+test("an old host falls back to open followed by snapshot whether its first snapshot succeeds or refuses", async () => {
+  const snapshot = { project: { path: "/resolved", name: "Resolved", state: {} }, runs: { runs: {} } };
+  const firstAnswers = [() => refusal("Open the project before reading its snapshot.", 409), () => answer(snapshot)];
+  for (const [index, firstAnswer] of firstAnswers.entries()) {
+    const requests: { path: string; open?: string; method?: string }[] = [];
+    let snapshots = 0;
+    const client = createClient({ address: `http://127.0.0.1:${9310 + index}`, token: "token" }, async (url, init) => {
+      const target = new URL(String(url));
+      const body = init?.body ? (JSON.parse(String(init.body)) as { method: string }) : undefined;
+      requests.push({ path: target.pathname + target.search, open: (init!.headers as Record<string, string>)["X-Milagre-Open"], method: body?.method });
+      if (body) return answer({ path: "/resolved" });
+      snapshots++;
+      return snapshots === 1 ? firstAnswer() : answer(snapshot);
+    });
+    assert.deepEqual(await client.open("/alias"), snapshot);
+    assert.deepEqual(requests, [
+      { path: "/snapshot?projectPath=%2Falias", open: "project", method: undefined },
+      { path: "/rpc", open: undefined, method: "project:open" },
+      { path: "/snapshot?projectPath=%2Fresolved", open: undefined, method: undefined },
+    ]);
+  }
+});
+
+test("an old host's fallback keeps the open RPC's unknown Project error", async () => {
+  const client = createClient({ address: "http://127.0.0.1:9312", token: "token" }, async (_url, init) => {
+    return init?.body ? refusal("The Project does not exist.", 409) : refusal("Open the project before reading its snapshot.", 409);
+  });
+  await assert.rejects(client.open("/missing"), /The Project does not exist\./);
+});
+
+test("a capable host's open errors surface without the legacy fallback", async () => {
+  for (const [index, message] of ["This demo computer only opens its demo project.", "The Project does not exist."].entries()) {
+    let calls = 0;
+    const client = createClient({ address: `http://127.0.0.1:${9320 + index}`, token: "token" }, async () => {
+      calls++;
+      return new Response(JSON.stringify({ v: 1, error: { message }, opened: null }), { status: 403 });
+    });
+    await assert.rejects(client.open("/missing"), new RegExp(message.replace(/[.*]/g, "\\$&")));
+    assert.equal(calls, 1);
+  }
+});
+
+test("numbered snapshots survive new clients, stay separate by host, and reload after an epoch change", async () => {
+  const { diffState } = await import("@milagre/shared/state-patch");
+  const owner = "/cache-across-clients";
+  const v1 = { project: { path: owner, state: { sessions: { 1: { id: 1, title: "One" } }, messages: [] } }, runs: { runs: {} } };
+  const v2 = { ...v1, project: { ...v1.project, state: { ...v1.project.state, sessions: { 1: { id: 1, title: "Two" } } } } };
+  const answers: Record<string, unknown[]> = {
+    "http://127.0.0.1:9331": [
+      { epoch: "old", version: 1, snapshot: v1 },
+      { epoch: "old", version: 2, base: 1, patch: diffState(v1, v2, 6) },
+      { epoch: "new", version: 3, base: 2, patch: {} },
+      { epoch: "new", version: 4, snapshot: v2 },
+    ],
+    "http://127.0.0.1:9332": [{ epoch: "other", version: 1, snapshot: v1 }],
+  };
+  const sent: Record<string, (string | undefined)[]> = {};
+  const fetcher = (async (url: unknown, init?: RequestInit) => {
+    const origin = new URL(String(url)).origin;
+    (sent[origin] ??= []).push((init!.headers as Record<string, string>)["X-Milagre-Snapshot-Since"]);
+    return new Response(JSON.stringify({ v: 1, result: answers[origin]!.shift() }));
+  }) as typeof fetch;
+  const host = { address: "http://127.0.0.1:9331", token: "token" };
+  assert.deepEqual(await createClient(host, fetcher).snapshot(owner), v1);
+  assert.deepEqual(await createClient(host, fetcher).snapshot(owner), v2);
+  assert.deepEqual(await createClient(host, fetcher).snapshot(owner), v2);
+  assert.deepEqual(await createClient({ ...host, address: "http://127.0.0.1:9332" }, fetcher).snapshot(owner), v1);
+  assert.deepEqual(sent, {
+    "http://127.0.0.1:9331": ["none", "old:1", "old:2", "none"],
+    "http://127.0.0.1:9332": ["none"],
+  });
 });
 
 test("the app asks for snapshots without messages and reads a Chat's as pages", async () => {

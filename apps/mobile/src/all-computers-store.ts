@@ -1,5 +1,6 @@
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { Client, OpenProject, ProjectPreview, RecentProject, Snapshot } from "./client";
+import type { ComputerChatList } from "./computer-chat-disk";
 import type { SavedHost } from "./hosts-store";
 import { PROJECTS_EVERY, REQUESTS_AT_ONCE, createLimiter, nextDelay } from "./all-computers-schedule.ts";
 
@@ -38,6 +39,7 @@ export type StoreDeps = {
   random: () => number;
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
+  disk?: { readList(host: SavedHost): Promise<ComputerChatList | null>; writeList(host: SavedHost, value: ComputerChatList): void };
   warm?: (client: StoreClient, chats: RecentChat[], limit: <T>(work: () => Promise<T>) => Promise<T>) => Promise<void>;
 };
 
@@ -131,7 +133,7 @@ export function createAllComputersStore(deps: StoreDeps) {
     errors: entry.errors,
     ...(entry.home !== undefined ? { home: entry.home } : {}),
   });
-  function publish(entry?: Entry) {
+  function publish(entry?: Entry, fromDisk = false) {
     if (entry) {
       const previous = entry.view;
       if (entry.copies !== previous.copies) {
@@ -160,6 +162,7 @@ export function createAllComputersStore(deps: StoreDeps) {
         return;
       entry.version++;
       entry.view = buildView(entry);
+      if (!fromDisk && (entry.projects !== previous.projects || entry.copies !== previous.copies || entry.home !== previous.home)) storeList(deps.disk, entry);
     }
     const present = order.flatMap((id) => entries.get(id) ?? []);
     const nextKey = present.map((item) => `${item.id}:${item.version}`).join(",");
@@ -186,22 +189,6 @@ export function createAllComputersStore(deps: StoreDeps) {
   }
   function seedSession(entry: Entry, client: StoreClient, path: string, copy: ProjectCopy) {
     if (entry.shared && alive(entry, client)) entry.seed?.(client, path, copy);
-  }
-  function prune(entry: Entry) {
-    if (!entry.loaded) return;
-    const known = new Set(entry.projects.map((item) => item.path));
-    if (entry.home?.exists) known.add(entry.home.path);
-    let changed = false;
-    const copies = new Map(entry.copies);
-    const errors = new Map(entry.errors);
-    for (const path of entry.copies.keys()) if (!known.has(path)) if (copies.delete(path)) changed = true;
-    for (const path of entry.errors.keys()) if (!known.has(path)) if (errors.delete(path)) changed = true;
-    for (const path of entry.canonical.keys()) if (!known.has(path)) entry.canonical.delete(path);
-    for (const path of entry.stuck.keys()) if (!known.has(path)) entry.stuck.delete(path);
-    if (changed) {
-      entry.copies = copies;
-      entry.errors = errors;
-    }
   }
 
   function guarded<T>(entry: Entry, client: StoreClient, weight: number, work: () => Promise<T>, skip?: () => boolean): Promise<T> {
@@ -535,6 +522,7 @@ export function createAllComputersStore(deps: StoreDeps) {
             if (current.projects !== undefined && (existing.projects !== current.projects || !existing.loaded)) {
               existing.projects = current.projects;
               existing.loaded = true;
+              existing.projectsAt = deps.now();
               prune(existing);
               touched = true;
             }
@@ -556,6 +544,7 @@ export function createAllComputersStore(deps: StoreDeps) {
           entry.view = buildView(entry);
         }
         entries.set(host.id, entry);
+        if (!entry.copies.size && deps.disk) void hydrateList(deps.disk, deps.applyProjects, entry, () => alive(entry, client), publish);
         changed = true;
       }
       publish();
@@ -620,4 +609,46 @@ export function createAllComputersStore(deps: StoreDeps) {
       };
     },
   };
+}
+
+function storeList(disk: StoreDeps["disk"], entry: Entry) {
+  if (entry.loaded) disk?.writeList(entry.host, { projects: entry.projects, copies: [...entry.copies], home: entry.home });
+}
+
+async function hydrateList(
+  disk: NonNullable<StoreDeps["disk"]>,
+  applyProjects: StoreDeps["applyProjects"],
+  entry: Entry,
+  current: () => boolean,
+  publish: (entry: Entry, fromDisk: boolean) => void,
+) {
+  const previous = entry.view;
+  const kept = await disk.readList(entry.host).catch(() => null);
+  if (!kept || !current()) return;
+  const projects = entry.loaded ? entry.projects : await applyProjects(entry.id, kept.projects);
+  if (!current() || entry.projects !== previous.projects || entry.copies !== previous.copies) return;
+  if (!entry.loaded) entry.projects = projects;
+  const known = new Set(entry.projects.map((project) => project.path));
+  entry.home ??= kept.home;
+  if (entry.home?.exists) known.add(entry.home.path);
+  entry.copies = new Map(kept.copies.filter(([path]) => known.has(path)));
+  entry.loaded = true;
+  publish(entry, true);
+}
+
+function prune(entry: Entry) {
+  if (!entry.loaded) return;
+  const known = new Set(entry.projects.map((item) => item.path));
+  if (entry.home?.exists) known.add(entry.home.path);
+  let changed = false;
+  const copies = new Map(entry.copies);
+  const errors = new Map(entry.errors);
+  for (const path of entry.copies.keys()) if (!known.has(path)) if (copies.delete(path)) changed = true;
+  for (const path of entry.errors.keys()) if (!known.has(path)) if (errors.delete(path)) changed = true;
+  for (const path of entry.canonical.keys()) if (!known.has(path)) entry.canonical.delete(path);
+  for (const path of entry.stuck.keys()) if (!known.has(path)) entry.stuck.delete(path);
+  if (changed) {
+    entry.copies = copies;
+    entry.errors = errors;
+  }
 }

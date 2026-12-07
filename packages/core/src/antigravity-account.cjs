@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
-const { AcpRpc } = require("./agents/acp-rpc.cjs");
+const { AcpRpc, acpInitializeParams } = require("./agents/acp-rpc.cjs");
 const { AGENT_NAME, tokenFile, hasToken } = require("./agents/antigravity-install.cjs");
 const { antigravityAcp, antigravitySpawn, isSubscriptionError, signInUrl } = require("./agents/antigravity-acp.cjs");
 
@@ -153,15 +153,7 @@ function signInAntigravity({
   let cancelled = false;
   const run = async () => {
     rpc.start();
-    await rpc.request(
-      "initialize",
-      {
-        protocolVersion: 1,
-        clientInfo: { name: "milagre", title: "Milagre", version: clientVersion },
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      },
-      { timeoutMs: initializeTimeoutMs },
-    );
+    await rpc.request("initialize", acpInitializeParams(clientVersion), { timeoutMs: initializeTimeoutMs });
     await rpc.request("authenticate", { methodId: "oauth-personal" }, { timeoutMs: 0 });
     if (!hasToken(home)) throw userError("Sign-in did not finish. Try again.");
   };

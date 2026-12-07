@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Add01Icon,
+  BubbleChatAddIcon,
+  Idea01Icon,
   BubbleChatIcon,
   Bug01Icon,
   BubbleChatSearchIcon,
@@ -72,6 +74,8 @@ const icons = {
   folderAdd: FolderAddIcon,
   orchestrator: KanbanIcon,
   github: GithubIcon,
+  subchat: BubbleChatAddIcon,
+  advisor: Idea01Icon,
 };
 
 function CommandKeys({ command, hints }: { command: KeybindingCommandId; hints: boolean }) {

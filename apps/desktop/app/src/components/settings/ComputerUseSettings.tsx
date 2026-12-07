@@ -8,6 +8,7 @@ import type { ComputerUseApi, ComputerUsePermission, ComputerUseSettings as Sett
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsNavRow } from "./settings-parts";
 
 const AGENT_DESKTOP_URL = "https://github.com/vercel-labs/agent-desktop";
 const RECHECK_MS = 3000;
@@ -65,23 +66,15 @@ export function ComputerUseRow({ onOpen }: { onOpen: () => void }) {
   const computerUse = useComputerUse();
   if (!computerUse?.status) return null;
   return (
-    <button
-      type="button"
+    <SettingsNavRow
       data-computer-use-row
-      onClick={onOpen}
-      className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors hover:bg-hover"
-    >
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Computer use</span>
-        <span className="text-12 text-ink-3">Agents see and operate apps on this computer, asking before each new app.</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1 text-13 text-ink-2">
-        {computerUse.status.enabled ? "On" : "Off"}
-        <span className="text-ink-3">
-          <Icon icon={ArrowRight01Icon} />
-        </span>
-      </span>
-    </button>
+      title="Computer use"
+      description="Agents see and operate apps on this computer, asking before each new app."
+      status={computerUse.status.enabled ? "On" : "Off"}
+      ChevronIcon={Icon}
+      fast={false}
+      onOpen={onOpen}
+    />
   );
 }
 

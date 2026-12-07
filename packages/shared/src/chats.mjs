@@ -20,12 +20,12 @@ export function chatMarkTone(mark) {
 }
 
 const CHAT_MARKS = {
-  question: { icon: "bubble", label: "Needs reply" },
-  waiting: { icon: "shield-alert", label: "Needs approval" },
-  delegated: { icon: "link", label: "On a Delegation" },
+  question: { icon: "bubble", label: "Asking you" },
+  waiting: { icon: "shield-alert", label: "Waiting for you" },
+  delegated: { icon: "link", label: "Working on a Delegation" },
   interrupted: { icon: "alert", label: "Interrupted" },
   running: { icon: "spinner", label: "Running" },
-  background: { icon: "ring", label: "In the background" },
+  background: { icon: "ring", label: "Working in the background" },
   failed: { icon: "dot", label: "Failed" },
   unread: { icon: "dot", label: "Unread" },
   idle: { icon: "dot", label: "" },

@@ -1,5 +1,5 @@
 import { Stack, router } from "expo-router";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../../icon-data";
 import { HeaderButton } from "../../ui";
 import { stackScreenOptions } from "../../stack-options";
 import { useTheme } from "../../theme";

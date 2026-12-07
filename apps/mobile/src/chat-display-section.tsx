@@ -19,8 +19,9 @@ import {
   SampleChatRow,
   TreePreview,
 } from "./chat-display-choices";
-import { ListRow, Toggle, showActions, useStyles } from "./ui";
-import { radius, space } from "./design-tokens";
+import { PullDown, Toggle, useStyles } from "./ui";
+import { Findable } from "./settings-find";
+import { space } from "./design-tokens";
 
 const ROW_FIELDS = CHAT_ROW_FIELDS.filter((field) => field.id !== "computer");
 
@@ -97,24 +98,22 @@ function FollowUpSetting() {
   return (
     <>
       <Text style={styles.section}>Messages during a turn</Text>
-      <View style={[styles.card, { paddingVertical: 0, borderRadius: radius.card }]}>
-        <ListRow
-          inlineSubtitle
-          title="While the agent works"
-          subtitle={current.label}
-          disabled={disabled}
-          onPress={() =>
-            showActions({
-              title: "Messages during a turn",
-              actions: FOLLOW_UP_OPTIONS.map((option) => ({
-                id: option.value,
-                title: option.value === current.value ? `${option.label} ✓` : option.label,
-              })),
-              onSelect: (value) => void host.save({ followUps: value as FollowUps }),
-            })
-          }
-        />
-      </View>
+      <Findable title="While the agent works">
+        <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+          <Text style={[styles.text, { flex: 1 }]}>While the agent works</Text>
+          <PullDown
+            label="Messages during a turn"
+            title="Messages during a turn"
+            sections={[{ items: FOLLOW_UP_OPTIONS.map((option) => ({ id: option.value, title: option.label, checked: option.value === current.value })) }]}
+            nativeTrigger={{ title: current.label, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 180, disabled }}
+            onSelect={(value) => {
+              if (value !== current.value && FOLLOW_UP_OPTIONS.some((option) => option.value === value)) void host.save({ followUps: value as FollowUps });
+            }}
+          >
+            <Text style={styles.text}>{current.label}</Text>
+          </PullDown>
+        </View>
+      </Findable>
       <Text style={styles.muted}>{current.description}</Text>
       {host.error ? (
         <Text accessibilityRole="alert" style={styles.muted}>

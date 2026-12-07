@@ -59,6 +59,7 @@ class SessionManager {
         effort: request.effort,
         ultracode: request.ultracode,
         fastMode: request.fastMode,
+        compactWindow: request.compactWindow ?? null,
         replies: request.replies,
         ...(request.canStart
           ? { canStart: () => request.canStart() && (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) }

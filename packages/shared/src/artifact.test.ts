@@ -33,7 +33,14 @@ import {
   parseCommentReply,
   REPLIED_STEP,
   resolutionNotes,
+  sharePublicNotice,
+  shareScopeLabel,
+  shareSheetTitle,
+  shareStateLabel,
+  shareStatusLine,
+  shareTone,
   type DesignLibraryEntry,
+  type DesignPageShare,
 } from "./artifact.ts";
 import { replyActivity } from "./reply-parts.ts";
 
@@ -326,11 +333,14 @@ test("only the page helper's own messages, by shape, reach the viewer", () => {
     sy: 20,
   });
   assert.deepEqual(readPageMessage({ t: "anchor", k: "k1", sx: 1, sy: 2 }), { t: "anchor", k: "k1", sx: 1, sy: 2, shown: true });
+  assert.deepEqual(readPageMessage({ t: "anchor", k: "k1", sx: 1, sy: 2, sb: 20, shown: false }), { t: "anchor", k: "k1", sx: 1, sy: 2, sb: 20, shown: false });
+  assert.deepEqual(readPageMessage({ t: "pin", k: "k1", sx: 1, sy: 2, sb: null }), { t: "pin", k: "k1", sx: 1, sy: 2 });
+  assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "plan", sx: 0, sy: 4, sb: 22 }) as { sb?: number }).sb, 22);
+  assert.equal("sb" in (readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", sx: 0, sy: 4, sb: 22 }) ?? {}), false, "a point pin has no line");
   assert.deepEqual(readPageMessage({ t: "zoom", dy: -3, cx: 1, cy: 2 }), { t: "zoom", dy: -3, cx: 1, cy: 2 });
   assert.equal(readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 })?.t, "press");
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 }) as { q?: string }).q?.length, 400);
   assert.deepEqual(readPageMessage({ t: "select", q: "", a: "p:1@0,0", near: "x" }), { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 });
-  assert.deepEqual(readPageMessage({ t: "anchors", list: [{ k: "a", sy: 4 }, { k: 3, sy: 1 }, null] }), { t: "anchors", list: [{ k: "a", sy: 4 }] });
   for (const bad of [
     null,
     "milagre:artifact-escape",
@@ -539,4 +549,69 @@ test("Recent edits list the library's designs by their last edit, newest first, 
   assert.equal(libraryRecentLine({ edits }, 90_000), "Designs · just now");
   assert.equal(libraryRecentLine({ edits: [{ version: 1, chatId: "/p#3", at: 0 }] }, 0), "Another Chat · just now");
   assert.equal(libraryRecentLine({ edits: [] }, 0), "");
+});
+
+const shareNow = 1_780_000_000_000;
+const shareOf = (extra: Partial<DesignPageShare> = {}): DesignPageShare => ({
+  id: "a",
+  url: "https://share.milagre.cloud/s/a",
+  title: "Chat",
+  createdAt: shareNow - 10 * 60_000,
+  designCount: 2,
+  ...extra,
+});
+
+test("a link's status line says whether it follows the agent and when it last changed", () => {
+  assert.equal(shareStatusLine(shareOf({ live: true }), shareNow), "Live · published 10 min ago");
+  assert.equal(shareStatusLine(shareOf({ live: true, updatedAt: shareNow - 2 * 60_000 }), shareNow), "Live · updated 2 min ago");
+  assert.equal(shareStatusLine(shareOf({ live: true, updatedAt: shareNow - 5_000 }), shareNow), "Live · updated just now");
+  assert.equal(shareTone(shareOf({ live: true })), "green");
+});
+
+test("paused, retrying and frozen links each say so", () => {
+  assert.equal(shareStatusLine(shareOf({ live: true, paused: true }), shareNow), "Paused");
+  assert.equal(
+    shareStatusLine(shareOf({ live: true, stale: true, lastError: "The sharing service could not be reached." }), shareNow),
+    "Couldn't update: The sharing service could not be reached. Retrying.",
+  );
+  assert.equal(shareStatusLine(shareOf({ live: true, stale: true }), shareNow), "Couldn't update yet. Retrying.");
+  assert.equal(shareTone(shareOf({ live: true, stale: true })), "red");
+  assert.equal(shareStatusLine(shareOf({ live: true, updatedAt: shareNow - 3 * 3_600_000 }), shareNow), "Live · updated 3 h ago");
+  assert.equal(shareStatusLine(shareOf(), shareNow), "Snapshot · published 10 min ago");
+  assert.equal(shareTone(shareOf()), "muted");
+});
+
+test("a day-old link says yesterday, an older one how many days ago", () => {
+  assert.equal(shareStatusLine(shareOf({ live: true, updatedAt: shareNow - 26 * 3_600_000 }), shareNow), "Live · updated yesterday");
+  assert.equal(shareStatusLine(shareOf({ live: true, updatedAt: shareNow - 3 * 86_400_000 }), shareNow), "Live · updated 3 days ago");
+});
+
+test("Published pages rows name each link's scope and state", () => {
+  assert.deepEqual((["workspace", "design", "selection", "artifacts", "designs", undefined] as const).map(shareScopeLabel), [
+    "Workspace",
+    "Design",
+    "Presentation",
+    "Page",
+    "Designs",
+    "Designs",
+  ]);
+  assert.equal(shareStateLabel(shareOf({ live: true })), "Live");
+  assert.equal(shareStateLabel(shareOf({ live: true, paused: true })), "Paused");
+  assert.equal(shareStateLabel(shareOf()), "Snapshot");
+  assert.equal(shareStateLabel(shareOf({ live: true, revoked: true })), "Revoked");
+});
+
+test("each scope warns what the link shows", () => {
+  assert.equal(shareSheetTitle("workspace"), "Share");
+  assert.equal(shareSheetTitle("design"), "Share this design");
+  assert.equal(shareSheetTitle("artifacts"), "Share this page");
+  assert.equal(shareSheetTitle("selection"), "Share as a presentation");
+  assert.equal(shareSheetTitle(undefined), "Share");
+  assert.match(sharePublicNotice("selection", false, 3), /the 3 selected designs, one at a time in the order you picked them, and nothing else in this Chat\./);
+  assert.match(sharePublicNotice("selection", false, 1), /the selected design, and nothing else/);
+  assert.match(sharePublicNotice("workspace"), /^Anyone with the link can see every design and the page.*keeps updating as the agent works\.$/);
+  assert.match(sharePublicNotice("design"), /this design\./);
+  assert.match(sharePublicNotice("artifacts", true), /Share again for a link that keeps updating/);
+  assert.match(sharePublicNotice("design"), /SF Symbols show as Inter, Source Serif and Lucide icons/, "design links name the swapped Apple fonts");
+  assert.doesNotMatch(sharePublicNotice("artifacts"), /SF fonts/, "the HTML page draws no design fonts");
 });

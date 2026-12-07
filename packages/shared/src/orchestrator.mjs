@@ -41,6 +41,8 @@ export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
+/** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
+export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -55,7 +57,7 @@ export const TASK_PERMISSION_MODES = Object.freeze([
 ]);
 export const MEMORY_GROUPS = Object.freeze(["work", "projects", "tools", "other"]);
 
-const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
+const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]);
 const HINTS_MAX = 600;
 const INSTRUCTIONS_MAX = 4000;
 const NOTE_MAX = 300;
@@ -64,6 +66,9 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+
+/** Angelo's own `/` commands, listed before skills in its composer. */
+export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
 
 export const DEFAULT_ROLES = Object.freeze(
   [
@@ -251,12 +256,28 @@ export function normalizeOrchestratorTask(raw) {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    execution: raw.execution === true,
+    executionGrant:
+      raw.executionGrant == null
+        ? null
+        : {
+            projectPaths:
+              raw.executionGrant.projectPaths === "*"
+                ? "*"
+                : Array.isArray(raw.executionGrant.projectPaths)
+                  ? raw.executionGrant.projectPaths.filter((entry) => typeof entry === "string")
+                  : [],
+            permissionMode: ["ask", "auto", "full"].includes(raw.executionGrant.permissionMode) ? raw.executionGrant.permissionMode : "ask",
+          },
     analysis:
       isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
         ? { provider: raw.analysis.provider, model: raw.analysis.model }
         : null,
     question: normalizeTaskQuestion(raw.question),
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
+    checks: normalizeBriefChecks(raw.checks),
+    rulesApproved: raw.rulesApproved === true,
+    fixRounds: Number.isInteger(raw.fixRounds) && raw.fixRounds > 0 ? raw.fixRounds : 0,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,
@@ -277,6 +298,7 @@ export function normalizeOrchestratorTask(raw) {
       computer: text(reason.computer, 200),
     },
     state: oneOf(raw.state, TASK_STATES, "routing"),
+    step: oneOf(raw.state, TASK_STATES, "routing") === "routing" ? oneOf(raw.step, START_STEPS, null) : null,
     error: text(raw.error, 300),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
@@ -310,6 +332,62 @@ function normalizeTaskQuestion(raw) {
   return question && options.length >= 2 ? { text: question, options } : null;
 }
 
+export const BRIEF_CHECKS_MAX = 6;
+
+export const RULE_MAX = 1000;
+const LOOK_MAX = 300;
+
+/**
+ * One thing that must hold for a task to be done: a "rule" is a command run in the Worktree, a "look" a claim the agent
+ * shows evidence for. A rule keeps its command exactly; one too long to keep whole is dropped, never shortened.
+ */
+function normalizeCheck(raw) {
+  if (!isObject(raw)) return null;
+  const source = ["text", "command", "claim"].find((key) => typeof raw[key] === "string" && raw[key].trim());
+  if (!source) return null;
+  const kind = oneOf(raw.kind, ["rule", "look"], source === "command" ? "rule" : "look");
+  const value = raw[source].trim();
+  const expect = oneLine(raw.expect, 200) ?? "";
+  if (kind === "rule") return value.length > RULE_MAX ? null : { kind, text: value, expect };
+  return { kind, text: oneLine(value, LOOK_MAX), expect };
+}
+
+/** Why the owner can't add this check, or null when it can be added. */
+export function checkProblem(check, checks) {
+  const value = typeof check?.text === "string" ? check.text.trim() : "";
+  if (!value) return "Type a check.";
+  if (check.kind === "rule" && value.length > RULE_MAX) return `A rule can be at most ${RULE_MAX} characters.`;
+  if (check.kind !== "rule" && value.length > LOOK_MAX) return `A look can be at most ${LOOK_MAX} characters.`;
+  if (checks.length >= BRIEF_CHECKS_MAX) return `A task can have at most ${BRIEF_CHECKS_MAX} checks.`;
+  if (checks.some((existing) => existing.text === normalizeCheck(check)?.text)) return "That check is already there.";
+  return null;
+}
+
+/** A task's done conditions: valid checks, each once, at most BRIEF_CHECKS_MAX. */
+export function normalizeBriefChecks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  return raw
+    .map(normalizeCheck)
+    .filter((check) => check && !seen.has(check.text) && seen.add(check.text))
+    .slice(0, BRIEF_CHECKS_MAX);
+}
+
+const counted = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** The folded checks row: its title and what kinds of checks it holds. */
+export function checksSummary(checks) {
+  const rules = checks.filter((check) => check.kind === "rule").length;
+  const looks = checks.length - rules;
+  return {
+    title: `Done when ${checks.length === 1 ? "1 check passes" : `${checks.length} checks pass`}`,
+    detail: [rules ? counted(rules, "rule") : null, looks ? counted(looks, "look") : null].filter(Boolean).join(" · "),
+  };
+}
+
+/** Whether a task's checks can still change: only before it starts. */
+export const checksEditable = (task) => Boolean(task) && ["waiting", "needs-answer", "needs-project"].includes(task.state);
+
 function normalizeBrief(raw) {
   if (!isObject(raw)) return null;
   const summary = text(raw.summary, 600);
@@ -324,6 +402,7 @@ function normalizeBrief(raw) {
           .filter(Boolean)
           .slice(0, 6)
       : [],
+    checks: normalizeBriefChecks(raw.checks),
     prompt,
   };
 }

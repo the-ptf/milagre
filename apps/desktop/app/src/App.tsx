@@ -6,7 +6,7 @@ import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
-import { UpdateShell, useAppUpdates } from "./components/UpdateNotice";
+import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
 import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
@@ -20,7 +20,7 @@ import { usePrPanel } from "./app/usePrPanel";
 import { useChatRowActions } from "./app/useChatRowActions";
 import { useSendPipeline } from "./app/useSendPipeline";
 import { NO_WORKTREE, shownPendingSend, withSendPreviews } from "./lib/send-pending";
-import { PermissionCard, chatApprovalSlots, type ChatApprovalProps } from "./app/ChatApproval";
+import { PermissionCard, chatApprovalSlots, useChatApproval, type ChatApprovalProps } from "./app/ChatApproval";
 import { ChooseProjectScreen, HostNotices, QuitErrorDialog, StartupErrorScreen } from "./app/StartupScreens";
 import { WorkspaceSlots } from "./app/WorkspaceSlots";
 import { ProjectChangesPanel } from "./app/ProjectChangesPanel";
@@ -82,7 +82,6 @@ import {
   lastUserModel,
   modelForOpenChat,
   projectOfKey,
-  sentDecision,
   sentReply,
   sessionIdFromKey,
 } from "./lib/agent-runs";
@@ -110,7 +109,7 @@ import { useWorktreeLinearIssues } from "./components/useWorktreeLinearIssues";
 import { LinkIssueHost } from "./components/LinkIssueDialog";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, issueWorktreeFields, type PickedIssue } from "@milagre/shared/issue-start";
-import { chatPullRequests, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
+import { chatPullRequests, mergePill, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
 import { chatPullRequestLink } from "./components/markdown/LinkMenu";
 import { usePastedImages } from "./components/usePastedImages";
 import { DotBackground } from "./components/DotBackground";
@@ -142,7 +141,7 @@ import { buildCommands } from "./lib/app-commands";
 import { findSetting } from "./lib/settings-find";
 import { noteScopeOpening, prefetchChatMessages, useChatMessages } from "./lib/chat-messages";
 import { beginChatSwitch, markChatSwitch } from "./lib/chat-switch-timing";
-import { newChatProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
+import { newChatProject, nextRecentProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
 import { useHiddenProjects } from "./lib/hidden-projects";
 import { useProjectImages } from "./lib/project-images";
 import { createDraftStore, draftKey } from "./lib/draft-store";
@@ -157,7 +156,6 @@ import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
 import { useChatTerminals } from "./lib/terminal-store";
 import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
-import { useStepApprovalScope } from "./components/agents/step-approval";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { RoutineChip } from "./components/routines/RoutineChip";
@@ -176,7 +174,7 @@ import { openStorage } from "./lib/storage-open";
 
 const CanvasView = lazyView(() => import("./components/CanvasView").then((module) => module.CanvasView));
 const RoutinesPage = lazyView(() => import("./components/routines/RoutinesPage").then((module) => module.RoutinesPage));
-const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard];
+const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard, OrchestratorPage];
 
 function latestSessionId(state: CoordinatorState) {
   const sessions = Object.values(state.sessions).filter((session) => !session.archived);
@@ -636,16 +634,9 @@ function App() {
     if (runningCount < previousRunningCount.current) void usage.refresh();
     previousRunningCount.current = runningCount;
   }, [runningCount, usage.refresh]);
-  const pendingApproval = run?.approvals[0];
+  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(run, answerApproval);
   const pendingQuestion = pendingApproval ? undefined : run?.questions[0];
   const questionSent = Boolean(pendingQuestion && sentReply(run, pendingQuestion.requestId));
-  const stepApproval = useStepApprovalScope(
-    pendingApproval,
-    (run?.approvals.length ?? 1) - 1,
-    pendingApproval ? sentDecision(run, pendingApproval.requestId) : null,
-    answerApproval,
-  );
-  const approvalCard = stepApproval.inline ? undefined : pendingApproval;
 
   function changePermissionMode(mode: PermissionMode) {
     composerPrefs.setPermissionMode(mode);
@@ -705,7 +696,7 @@ function App() {
 
   useEffect(() => stateEvents.onProjectState(({ path, state: next }) => receiveState(path, next)), []);
 
-  const waiting = useStableSet(useMemo(() => chatsWaitingForUser(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
+  const waiting = useStableSet(useMemo(() => chatsWaitingForUser(runStatuses, project?.path ?? "", state?.sessions), [runStatuses, project?.path, state]));
   const asking = useStableSet(useMemo(() => chatsAskingUser(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
   const running = useStableSet(useMemo(() => chatsRunning(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
   const backgroundKey = useMemo(
@@ -779,7 +770,7 @@ function App() {
     runs: runStatuses,
     linkedWork,
     openLinkedChat: (key) => openLinkedChat(key),
-    openAlone: (key) => openAlone(key),
+    openAlone: (key) => openLinkedChat(key),
   });
   setKeyContext({ chatView: view === "chat", linkOpen: Boolean(selectedLink), gridShown: gridOn });
   const familySessionsRef = useRef<typeof familySessions>(undefined);
@@ -1409,14 +1400,9 @@ function App() {
     setSelectedWorktreeId(null);
     setOnboarding(false);
     if (!keepView) setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden && entry.path !== removed);
-        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path, { keepView });
-        return undefined;
-      })
-      .catch(() => {});
+    void nextRecentProject(removed).then((path) =>
+      path && navigation === projectNavigation.current && !projectRef.current ? switchProject(path, { keepView }) : undefined,
+    );
   });
   useEffect(() => {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
@@ -1758,10 +1744,7 @@ function App() {
       diffComments.removeMany(sent.map((comment) => comment.id));
   }
 
-  const sendPrToChat = useEvent((text: string) => {
-    changes.closeDiff();
-    void executeSend(text, permissionMode, [], [], true);
-  });
+  const sendPrToChat = useEvent((text: string) => void executeSend(text, permissionMode, [], [], true));
   const openRowPullRequest = useEvent((item: { id: string; details?: { path?: string } }, pr: { number: number }) => {
     const path = item.details?.path;
     const session = state?.sessions[Number(item.id)];
@@ -1856,7 +1839,7 @@ function App() {
       changes,
       setView,
       openLinkedChat: (key) => openLinkedChat(key),
-      openAlone: (key) => openAlone(key),
+      openAlone: (key) => openLinkedChat(key),
       openFind,
       setFindOpen,
       openCommandPalette,
@@ -2048,7 +2031,10 @@ function App() {
     setSettingsOpen(true);
   });
   const openLinkedChat = useEvent((key: string) => void openCanvasChat(projectOfKey(key), sessionIdFromKey(key)));
-  const openAlone = useEvent((key: string) => openLinkedChat(key));
+  const stopAdvisor = useEvent((id: string) => controlAdvisor("stop", id));
+  const retryAdvisor = useEvent((id: string) => controlAdvisor("retry", id));
+  const openSidebarSettings = useEvent(() => (updatePending(update) ? openSettingsAt("about") : openSettings()));
+  const orchestratorRow = useMemo(() => <OrchestratorSidebarRow active={view === "orchestrator"} onShow={openOrchestrator} />, [view, openOrchestrator]);
   useProvideSubchatActions(agentRuns);
   const openRunChat = useEvent((key: string) => {
     runPaneReturn.current ??= project
@@ -2085,7 +2071,7 @@ function App() {
   }, [routineId, view]);
   const { sidebarUsage, sidebarUsageButton } = useSidebarUsage(usageInSidebar, usage, accountScope, accountScopeIsHome);
   const footerButtons = useFooterButtons(sidebarUsageButton, view === "pull-requests", openPullRequests);
-  const mentionKey = JSON.stringify(state && !isLinkScopeKey(project?.path ?? "") ? chatMentionChoices(state) : []);
+  const mentionKey = useMemo(() => JSON.stringify(state && !isLinkScopeKey(project?.path ?? "") ? chatMentionChoices(state) : []), [state, project?.path]);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const mentionContext = useMemo(
     () => ({ chats: mentionChats, project: project?.path ?? "", currentId: selectedSession?.id, onOpen: openLinkedChat }),
@@ -2164,15 +2150,19 @@ function App() {
     selectedLinkRef.current = null;
     setSelectedLink(null);
     setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden);
-        if (!next || navigation !== projectNavigation.current || selectedLinkRef.current || next.path === projectRef.current?.path) return undefined;
-        return switchProject(next.path);
-      })
-      .catch(() => {});
+    void nextRecentProject().then((path) =>
+      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path ? switchProject(path) : undefined,
+    );
     return true;
+  }
+  async function openOrchestratorFromLink() {
+    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
+    const path = loaded ?? (await nextRecentProject());
+    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
+    showView("orchestrator");
+    if (path !== loaded) return void switchProject(path, { keepView: true });
+    selectedLinkRef.current = null;
+    setSelectedLink(null);
   }
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
@@ -2294,6 +2284,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
+      onOpenOrchestrator={() => void openOrchestratorFromLink()}
     />
   );
   const linkDialogs = (
@@ -2326,8 +2317,8 @@ function App() {
             recents={[]}
             onOpenProject={openProjectFromSidebar}
             onSwitchProject={switchProjectFromSidebar}
-            onSwitchLink={(id) => void selectLink(id)}
-            onEditLink={(id) => void editLink(id)}
+            onSwitchLink={switchLinkFromSidebar}
+            onEditLink={editLinkFromSidebar}
             onDeleteLink={deleteLinkFromSidebar}
             onAddComputer={openAddComputer}
             onOpenComputerSettings={openComputerSettings}
@@ -2335,10 +2326,7 @@ function App() {
             onNewChatInScope={newChatInScope}
             onOpenScopeChat={openScopeChat}
             onHoverChat={hoverChat}
-            onOpenSettings={() => {
-              setSettingsSection("general");
-              setSettingsOpen(true);
-            }}
+            onOpenSettings={() => openSettingsAt(updatePending(update) ? "about" : "general")}
             runningKeys={sidebarRunKeys.running}
             waitingKeys={sidebarRunKeys.waiting}
             askingKeys={sidebarRunKeys.asking}
@@ -2418,6 +2406,7 @@ function App() {
     messages: displayedMessages,
     pendingApproval,
     approvalCard,
+    approvalsWaiting,
     pendingQuestion,
     questionSent,
     remoteDelegations,
@@ -2478,7 +2467,7 @@ function App() {
                   chatActions={chatActions}
                   scopeChatActions={scopeChatActions}
                   onNewChat={startNewChatFromSidebar}
-                  onOpenSettings={openSettings}
+                  onOpenSettings={openSidebarSettings}
                   onOpenRoutines={openRoutines}
                   routinesActive={view === "routines"}
                   routinesUnread={unreadRunRoutineIds.size > 0}
@@ -2502,7 +2491,7 @@ function App() {
                   archivingChats={archivingChats}
                   onHoverChat={hoverChat}
                   onAskChat={askLinkedChat}
-                  orchestrator={<OrchestratorSidebarRow active={view === "orchestrator"} onShow={openOrchestrator} />}
+                  orchestrator={orchestratorRow}
                 />
               </PullRequestOpenContext.Provider>
             </div>
@@ -2534,7 +2523,7 @@ function App() {
                 messages={selectedSession ? (messagesBySession.get(selectedSession.id) ?? NO_MESSAGES) : NO_MESSAGES}
                 project={surfaces.settings ? surfaces.name : undefined}
                 corner={cornerButtons * CORNER_PITCH}
-                family={{ sessions: familySessions, work: linkedWork, onOpen: openAlone, onBeside: openBeside, onShowAll: showFamily }}
+                family={{ sessions: familySessions, work: linkedWork, onOpen: openLinkedChat, onBeside: openBeside, onShowAll: showFamily }}
                 tabs={{ state, worktree: selectedWorktree?.id, rows: chats, panels: panelButtons, onOpen: openChat, onStart: newChatInWorktree }}
               />
               <DesignLibraryView view={view} onShow={showView} />
@@ -2650,9 +2639,8 @@ function App() {
                                   void executeSend(pullRequestActionBody(pullRequestActionRequest), permissionMode, [], [], true, pullRequestActionRequest);
                                 },
                               }
-                            : selectedSession && branchPr?.state === "OPEN" && branchPr.readyToMerge && !prShown
-                              ? // Nothing blocks the Chat's PR: the pill opens its panel, where it merges.
-                                { label: `Merge #${branchPr.number}`, tone: "green", onRun: changes.showPullRequest }
+                            : selectedSession
+                              ? mergePill(branchPr, prShown, changes.showPullRequest)
                               : undefined
                         }
                         pullRequestReview={
@@ -2682,8 +2670,9 @@ function App() {
                         backgroundTasks={selectedSession?.backgroundTasks}
                         onArchiveFinishedSubagents={archiveFinishedChildren}
                         onArchiveSubagent={archiveChild}
-                        onStopAdvisor={(id) => controlAdvisor("stop", id)}
-                        onRetryAdvisor={(id) => controlAdvisor("retry", id)}
+                        onStopAdvisor={stopAdvisor}
+                        onRetryAdvisor={retryAdvisor}
+                        agentsFamily={{ sessions: state?.sessions, work: linkedWork, onOpenChat: openLinkedChat }}
                         waitingForSubagents={run?.waitingForSubagents}
                         activity={selectedSession ? chatActivity(selectedSession, run) : undefined}
                         plan={selectedSession?.plan}
@@ -2724,7 +2713,7 @@ function App() {
                             ? queueControls(bridgeForKey(project.path), chatKey(project.path, selectedSession.id), selectedSession, Boolean(run), setNotice)
                             : undefined
                         }
-                        onOpenLinkedChat={openAlone}
+                        onOpenLinkedChat={openLinkedChat}
                         onOpenAccounts={openAccounts}
                         models={models}
                         cliStatus={cliStatus}
@@ -2825,7 +2814,7 @@ function App() {
                   ? { number: prNumber, state: prStateWord(selectedPullRequests.find((pr) => pr.number === prNumber)), onOpen: changes.showPullRequest }
                   : undefined
               }
-              onOpenChat={openAlone}
+              onOpenChat={openLinkedChat}
               onReveal={() => selectedSession && revealChat(selectedSession.id, openProjectPath())}
               chats={chats}
               chatActions={chatActions}

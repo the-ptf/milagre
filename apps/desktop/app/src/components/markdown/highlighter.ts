@@ -1,4 +1,4 @@
-import { createCssVariablesTheme, type HighlighterCore, type LanguageRegistration, type RegexEngine, type ThemedToken } from "shiki/core";
+import type { HighlighterCore, LanguageRegistration, RegexEngine, ThemedToken } from "shiki/core";
 import type { CodeLanguage } from "../../lib/code-languages";
 
 const LOADERS: Record<CodeLanguage, () => Promise<unknown>> = {
@@ -45,9 +45,6 @@ const LOADERS: Record<CodeLanguage, () => Promise<unknown>> = {
   svelte: () => import("shiki/langs/svelte.mjs"),
 };
 
-// One theme for both schemes: token colors are CSS variables the theme stylesheet sets, so a theme change repaints without re-highlighting.
-const milagreTheme = createCssVariablesTheme({ name: "milagre", variablePrefix: "--shiki-", fontStyle: true });
-
 const MAX_HIGHLIGHT_CHARS = 40_000;
 
 const WARM_SLICE_MS = 8;
@@ -59,8 +56,9 @@ const loading = new Map<CodeLanguage, Promise<void>>();
 
 function loadHighlighter() {
   highlighter ??= Promise.all([import("shiki/core"), import("shiki/engine/javascript")]).then(
-    async ([{ createHighlighterCore }, { createJavaScriptRegexEngine }]) => {
+    async ([{ createCssVariablesTheme, createHighlighterCore }, { createJavaScriptRegexEngine }]) => {
       const engine = createJavaScriptRegexEngine();
+      const milagreTheme = createCssVariablesTheme({ name: "milagre", variablePrefix: "--shiki-", fontStyle: true });
       return { core: await createHighlighterCore({ engine, themes: [milagreTheme], langs: [] }), engine };
     },
   );

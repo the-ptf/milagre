@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon } from "./icon-data";
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
 import { GithubLogo, Icon, LinearLogo } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
@@ -72,7 +72,7 @@ export function NewChatTray({
   onIssue,
   github,
   onGithubIssue,
-  labelIssue,
+  wide,
   onRowWidth,
 }: {
   computerName: string | undefined;
@@ -94,17 +94,20 @@ export function NewChatTray({
   onIssue: () => void;
   github: boolean;
   onGithubIssue: () => void;
-  labelIssue: boolean;
+  wide: boolean;
   onRowWidth: (width: number) => void;
 }) {
   const styles = useStyles();
   const local = isolation === "local";
+  const inset = wide ? space.lg : space.md;
+  const computerCap = wide ? 172 : 140;
+  const branchCap = wide ? 204 : 180;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }} onLayout={(event) => onRowWidth(event.nativeEvent.layout.width)}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: wide ? space.xs : 0 }} onLayout={(event) => onRowWidth(event.nativeEvent.layout.width)}>
       <PullDown
         label="Choose computer"
         style={{ flexShrink: 1 }}
-        nativeTrigger={{ title: computerName, systemImage: "desktopcomputer", icon: "computer", disabled, maxWidth: 140 }}
+        nativeTrigger={{ title: computerName, systemImage: "desktopcomputer", icon: "computer", disabled, maxWidth: computerCap }}
         sections={[
           {
             title: "Run on",
@@ -126,12 +129,12 @@ export function NewChatTray({
       >
         <View
           style={{
-            maxWidth: 140,
+            maxWidth: computerCap,
             flexShrink: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: space.md,
+            paddingHorizontal: inset,
             paddingVertical: 6,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
@@ -170,7 +173,7 @@ export function NewChatTray({
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: space.md,
+            paddingHorizontal: inset,
             paddingVertical: 6,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
@@ -189,7 +192,7 @@ export function NewChatTray({
           placeholder: newWorktree ? "Search branches" : "Search Worktrees",
           emptyLabel: newWorktree ? "No branches found." : "No worktrees found.",
         }}
-        nativeTrigger={{ title: branchName, systemImage: "arrow.triangle.branch", disabled: branchDisabled, maxWidth: 180 }}
+        nativeTrigger={{ title: branchName, systemImage: "arrow.triangle.branch", disabled: branchDisabled, maxWidth: branchCap }}
         sections={[
           {
             title: newWorktree ? "Branch from" : "Choose a Worktree",
@@ -211,12 +214,12 @@ export function NewChatTray({
       >
         <View
           style={{
-            maxWidth: 180,
+            maxWidth: branchCap,
             flexShrink: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: space.md,
+            paddingHorizontal: inset,
             paddingVertical: 6,
             opacity: branchDisabled ? DISABLED_OPACITY.control : 1,
           }}
@@ -228,8 +231,8 @@ export function NewChatTray({
           <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
         </View>
       </PullDown>
-      {linear && <IssueButton source="linear" labelled={labelIssue && !github} disabled={disabled} onPress={onIssue} />}
-      {github && <IssueButton source="github" labelled={labelIssue && !linear} disabled={disabled} onPress={onGithubIssue} />}
+      {linear && <IssueButton source="linear" labelled={wide && !github} disabled={disabled} onPress={onIssue} />}
+      {github && <IssueButton source="github" labelled={wide && !linear} disabled={disabled} onPress={onGithubIssue} />}
     </View>
   );
 }

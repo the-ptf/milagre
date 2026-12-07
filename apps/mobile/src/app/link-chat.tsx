@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../icon-data";
 import { canLinkProjects, type LinkScope } from "@milagre/shared/chat-links";
 import { createLinkTitle, linkSummary, linkWorktree, projectsScopeSubtitle, type LinkChoice } from "../chat-links";
 import { currentLinkQuestion } from "../link-chat-store";

@@ -1,90 +1,90 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { MAX_SIGN_IN_IMPORT_SITES, SIGN_IN_IMPORT_DIALOG as COPY } from "@milagre/shared/browser-sign-ins";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { BrowserIcon } from "@hugeicons/core-free-icons";
+import { SIGN_IN_IMPORT_DIALOG as COPY, signInSourceLabel, type SignInSource } from "@milagre/shared/browser-sign-ins";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { Button } from "../primitives/Button";
-import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
-import { Input } from "../primitives/Field";
+import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
-import { ScrollArea } from "../primitives/ScrollArea";
 import { Select } from "../primitives/Select";
 
-type Panel = NonNullable<Window["milagreBrowserPanel"]>;
-type Source = Awaited<ReturnType<NonNullable<Panel["importSources"]>>>[number];
-type Site = { site: string; cookies: number };
-type Outcome = { site: string; imported: number; failed: number }[];
+type Outcome = { from: string; sites: number; imported: number; failed: number };
 
-const sourceLabel = (source: Source) => (source.kind === "safari" ? source.browser : `${source.browser} · ${source.profile}`);
-const needsDiskAccess = (message: string) => /Full Disk Access/i.test(message);
+/** Which Privacy & Security pane fixes an import error, by what the error tells the person to turn on. */
+const settingsPane = (message: string) =>
+  /Files & Folders/.test(message) ? "files-and-folders" : /Full Disk Access/.test(message) ? "full-disk-access" : null;
 
-export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
+function BrowserLogo({ source }: { source: SignInSource | undefined }) {
+  if (source?.icon) return <img src={source.icon} alt="" className="size-4 shrink-0" />;
+  return <Icon icon={BrowserIcon} size={16} className="shrink-0 text-ink-3" />;
+}
+
+/**
+ * Imports every sign-in of one browser profile on this computer into the Browser panel. It opens on the profile used
+ * last, and reads nothing from it until Import: that is when macOS asks for the Keychain or for access to the browser.
+ */
+export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => void; onImported: (outcome: Outcome) => void }) {
   const bridge = window.milagreBrowserPanel;
-  const [sources, setSources] = useState<Source[] | null>(null);
+  const [sources, setSources] = useState<SignInSource[] | null>(null);
   const [sourceId, setSourceId] = useState("");
-  const [sites, setSites] = useState<Site[] | null>(null);
-  const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
+  const [readable, setReadable] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const source = sources?.find((entry) => entry.id === sourceId);
+  const pane = settingsPane(error);
+  const picked = useRef(sourceId);
+  useEffect(() => {
+    picked.current = sourceId;
+  }, [sourceId]);
+
+  const load = useCallback(
+    () =>
+      bridge?.importSources?.().then(
+        (list) => {
+          setSources(list);
+          setSourceId((current) => (list.some((entry) => entry.id === current) ? current : (list[0]?.id ?? "")));
+          return list;
+        },
+        (failure) => {
+          setSources([]);
+          setError(ipcErrorMessage(failure));
+          return [];
+        },
+      ),
+    [bridge],
+  );
 
   useEffect(() => {
-    let live = true;
-    bridge?.importSources?.().then(
-      (list) => {
-        if (!live) return;
-        setSources(list);
-        setSourceId(list[0]?.id ?? "");
-      },
-      (failure) => live && (setSources([]), setError(ipcErrorMessage(failure))),
-    );
-    return () => {
-      live = false;
-    };
-  }, [bridge]);
+    void load();
+  }, [load]);
 
   useEffect(() => {
-    if (!sourceId) return;
-    let live = true;
-    setSites(null);
-    setPicked(new Set());
-    setQuery("");
-    setError("");
-    bridge?.importSites?.(sourceId).then(
-      (list) => live && setSites(list),
-      (failure) => live && (setSites([]), setError(ipcErrorMessage(failure))),
-    );
-    return () => {
-      live = false;
-    };
-  }, [bridge, sourceId]);
-
-  const shown = useMemo(() => {
-    const words = query.trim().toLowerCase();
-    return (sites ?? []).filter((entry) => entry.site.toLowerCase().includes(words));
-  }, [sites, query]);
-  const count = picked.size;
-  const ready = count > 0 && count <= MAX_SIGN_IN_IMPORT_SITES && !busy;
-
-  const toggle = (site: string, on: boolean) =>
-    setPicked((current) => {
-      const next = new Set(current);
-      if (on) next.add(site);
-      else next.delete(site);
-      return next;
-    });
+    if (pane !== "files-and-folders" || !source?.blocked) return;
+    const { id: blocked, browser } = source;
+    const check = () =>
+      void load()?.then((list) => {
+        const opened = list.find((entry) => entry.browser === browser && !entry.blocked);
+        if (!opened || picked.current !== blocked) return;
+        setSourceId(opened.id);
+        setError("");
+        setReadable(COPY.readable(browser));
+      });
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [pane, source, load]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!ready || !sourceId) return;
+    if (!sourceId || busy) return;
     setBusy(true);
     setError("");
-    bridge?.importSessions?.({ source: sourceId, sites: [...picked] }).then(
+    setReadable("");
+    bridge?.importSessions?.({ source: sourceId }).then(
       (result) => {
-        setOutcome(result.sites);
+        setOutcome(result);
         setBusy(false);
-        onImported();
+        onImported(result);
       },
       (failure) => {
         setError(ipcErrorMessage(failure));
@@ -98,41 +98,41 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
       <Dialog
         data-import-sign-ins="result"
         title={COPY.result}
-        width={480}
         onClose={onClose}
         actions={<Button onClick={onClose}>{COPY.done}</Button>}
-        className="mt-3"
+        className="mt-3 grid gap-2"
       >
-        <ScrollArea as="ul" className="max-h-[320px] divide-y divide-line rounded-card border border-line">
-          {outcome.map((entry) => (
-            <li key={entry.site} data-import-result={entry.site} className="flex items-center justify-between gap-3 px-3 py-2">
-              <span className="min-w-0 truncate text-13 text-ink">{entry.site}</span>
-              <span className={`shrink-0 text-12 ${entry.failed ? "text-red-ink" : "text-ink-3"}`}>
-                {entry.failed ? COPY.failed(entry.failed) : COPY.imported(entry.imported)}
-                {entry.failed && entry.imported ? ` · ${COPY.imported(entry.imported)}` : ""}
-              </span>
-            </li>
-          ))}
-        </ScrollArea>
+        <p data-import-sign-ins-outcome className="text-13 text-ink-2">
+          {COPY.resultLine(outcome.sites, outcome.from)}
+        </p>
+        {outcome.failed > 0 && <p className="text-12 text-ink-3">{COPY.failedLine(outcome.failed)}</p>}
       </Dialog>
     );
 
+  const unlock = source?.prompt === "keychain" ? ` ${COPY.keychain(source.browser)}` : source?.kind === "safari" ? ` ${COPY.safari}` : "";
   return (
     <Dialog
       as="form"
       data-import-sign-ins="pick"
       title={COPY.title}
-      width={520}
-      footer="bar"
+      width={480}
       onSubmit={submit}
       onClose={onClose}
+      footer="bar"
+      footerStart={
+        pane && (
+          <Button variant="secondary" data-import-sign-ins-settings onClick={() => void bridge?.openPrivacySettings?.(pane)}>
+            {COPY.openSettings}
+          </Button>
+        )
+      }
       actions={
         <>
           <Button variant="secondary" onClick={onClose}>
             {COPY.cancel}
           </Button>
-          <Button type="submit" data-import-sign-ins-submit disabled={!ready}>
-            {busy ? COPY.importing : COPY.action(count)}
+          <Button type="submit" data-import-sign-ins-submit disabled={!source || busy}>
+            {busy ? COPY.importing : COPY.action}
           </Button>
         </>
       }
@@ -142,76 +142,52 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
         <p className="py-4 text-center text-13 text-ink-3">{COPY.noSources}</p>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-12 font-medium text-ink-2">{COPY.profile}</span>
-            <Select
-              label={COPY.profile}
-              value={sourceId}
-              width={280}
-              disabled={!sources?.length}
-              onChange={setSourceId}
-              options={(sources ?? []).map((entry) => ({ value: entry.id, label: sourceLabel(entry) }))}
-            />
-          </div>
-          {source?.prompt === "keychain" && <p className="text-12 text-ink-3">{COPY.keychain(source.browser)}</p>}
           <div className="flex items-center gap-3">
-            <Input
-              size={32}
-              type="search"
-              aria-label={COPY.search}
-              placeholder={COPY.search}
-              value={query}
-              disabled={!sites?.length}
-              onChange={(event) => setQuery(event.target.value)}
+            <span className="shrink-0 text-13 text-ink">{COPY.from}</span>
+            <Select
+              label={COPY.from}
+              value={sourceId}
+              width={360}
+              disabled={!sources?.length || busy}
+              triggerClassName="min-w-0 flex-1"
+              onChange={(id) => {
+                setSourceId(id);
+                setError("");
+                setReadable("");
+              }}
+              options={(sources ?? []).map((entry) => ({
+                value: entry.id,
+                label: signInSourceLabel(entry),
+                icon: <BrowserLogo source={entry} />,
+                trailing: entry.lastUsed ? COPY.lastUsed : undefined,
+                display: (
+                  <span className="min-w-0 flex-1 truncate text-left">
+                    {signInSourceLabel(entry)}
+                    {entry.lastUsed && <span className="text-ink-3"> · {COPY.lastUsed}</span>}
+                  </span>
+                ),
+              }))}
             />
-            <span data-import-sign-ins-count className="shrink-0 text-12 tabular-nums text-ink-3">
-              {COPY.picked(count)}
-            </span>
           </div>
-          <SiteList sites={sites} shown={shown} picked={picked} onToggle={toggle} />
-          {count > MAX_SIGN_IN_IMPORT_SITES && <InlineError size={12}>{COPY.tooMany(MAX_SIGN_IN_IMPORT_SITES)}</InlineError>}
-          {error &&
-            (needsDiskAccess(error) ? (
-              <div data-import-sign-ins-disk className="flex items-center gap-3 rounded-card bg-hover p-3">
-                <p className="min-w-0 flex-1 text-12 text-ink-2">{COPY.fullDiskAccess}</p>
-                <Button variant="secondary" size={28} onClick={() => void bridge?.openFullDiskAccess?.()}>
-                  {COPY.openPrivacy}
-                </Button>
-              </div>
-            ) : (
-              <InlineError size={12}>{error}</InlineError>
-            ))}
+          {!sources ? (
+            <p className="text-12 text-ink-3">{COPY.loading}</p>
+          ) : (
+            <div data-import-sign-ins-note className="grid gap-1 text-12 text-ink-3">
+              <p className="text-ink-2">{COPY.whole}</p>
+              <p>
+                {COPY.stays}
+                {unlock}
+              </p>
+            </div>
+          )}
+          {readable && <p className="text-12 text-green-ink">{readable}</p>}
+          {error && (
+            <InlineError size={12} data-import-sign-ins-error>
+              {error}
+            </InlineError>
+          )}
         </>
       )}
     </Dialog>
-  );
-}
-
-function SiteList({
-  sites,
-  shown,
-  picked,
-  onToggle,
-}: {
-  sites: Site[] | null;
-  shown: Site[];
-  picked: Set<string>;
-  onToggle: (site: string, on: boolean) => void;
-}) {
-  if (!sites) return <p className="py-6 text-center text-13 text-ink-3">{COPY.loading}</p>;
-  if (!sites.length) return null;
-  if (!shown.length) return <p className="py-6 text-center text-13 text-ink-3">{COPY.noMatch}</p>;
-  return (
-    <ScrollArea as="ul" aria-label={COPY.title} className="max-h-[280px] rounded-card border border-line">
-      {shown.map((entry) => (
-        <li key={entry.site}>
-          <label data-import-site={entry.site} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-hover">
-            <Checkbox checked={picked.has(entry.site)} onCheckedChange={(on) => onToggle(entry.site, on)} />
-            <span className="min-w-0 flex-1 truncate text-13 text-ink">{entry.site}</span>
-            <span className="shrink-0 text-12 tabular-nums text-ink-3">{COPY.cookies(entry.cookies)}</span>
-          </label>
-        </li>
-      ))}
-    </ScrollArea>
   );
 }

@@ -9,6 +9,7 @@ When a Chat in X wants changes in a linked Worktree Y, it sends a Delegation tha
 - Changes in Y are asynchronous. X learns the outcome from a Delegation report, or from a Negotiation when both sides must agree.
 - Reads of the other side go through Milagre's read-only query tools, not the agent's own file permissions, which Codex's sandbox limits.
 - A Delegation inside one Project makes the target a Subchat of the sender.
+- A Delegation to a new Chat may name its provider and model (`delegate` `provider`, `model`), so a Claude Chat can hand work to OpenCode and still get the report back. The receiving computer checks the choice against its own models and picks the recommended one when no model is named; an existing Chat keeps its own provider. A host that predates the field refuses the Delegation instead of starting the wrong agent.
 
 Rejected: giving X's agent write access to Y (two agents in one Worktree, and Y's Chats keep no record of the change); allowing both case by case (every request reopens "who edits?").
 
@@ -20,6 +21,7 @@ A Named Link is an ordered set of two or more Projects. Its Chats have one trans
 
 - Opening a folder that holds repositories, or one with a `.code-workspace` file (its listed folders count even outside the folder), offers to add them as Projects in one Named Link, named after the workspace file or the folder. Desktop and phone share the rule and copy in `@milagre/shared/project-list`.
 - The Chat may edit all of its own Worktrees under its permission mode. Canvas-linked Worktrees outside its set keep the read-only and Delegation rules.
+- A Link Chat (Named Link or shared) can set Heartbeats on itself and list, change, run or delete them, but not Routines that start new Chats: those start in one Project, and a Link scope isn't one. Its Routine tools see only its own Heartbeats and take no `projectPath`. A beat stops reaching it once the Link changes Chat mode or returns to separate Chats.
 - Renaming or changing members affects only Chats started afterwards; a Chat's own set never changes. An unavailable member can still be removed.
 - The daemon owns every member repository and records preparation before any Git change. Partial preparation never starts a provider. A missing member blocks new turns without deleting the transcript or shrinking membership.
 - A Named Link's Chats design with one member's design system, chosen in its settings (the first member by default); see [designs](designs.md).
@@ -34,7 +36,7 @@ On a Worktree-to-Worktree canvas Link, the user can pick Shared Chat (desktop or
 - The shared Chat adopts the two existing isolated Worktrees, one per Project, through the same Link scope, store, aliases and access roots. It creates no branches, moves no files, reruns no setup and merges no transcripts. Main checkouts, whole-Project Links and two Worktrees of one Project have no sharing action.
 - Earlier Chats in either Worktree stay readable under their own identity and become permanently read-only: no new turns, no Heartbeats, no Undo or Redo (the host refuses restores, even from previews taken before). Both canvas cards open the shared Chat, which has a new provider session and task list.
 - One permission mode covers both Worktrees, Ask at first, saved on the host. A stale or arbitrary `permissionMode` on a send can't raise it.
-- Transfer refuses while there are active turns, background tasks, queued messages, pending resumptions or an active Heartbeat, including Babysit PR. In a shared Chat, Babysit PR is the only Heartbeat the host creates.
+- Transfer refuses while there are active turns, background tasks, queued messages, pending resumptions or an active Heartbeat, including Babysit PR.
 - Ownership changes are saved before Project reconciliation, in both directions, so an interrupted switch is finished by retrying (the canvas shows Finish switching). An interrupted adoption blocks provider start meanwhile.
 - Switching back keeps the shared conversation read-only and starts new separate Chats; old provider sessions never reactivate. A Link returns to separate Chats before it can be removed.
 - Adopted groups are not Named Links: their Worktrees aren't disposable, even when clean, so they can't be deleted as one.

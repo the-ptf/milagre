@@ -7,7 +7,7 @@ import {
   SIGN_OUT,
   forgetImportedConfirm,
   importedLine,
-  type ImportedSite,
+  type ImportedProfile,
 } from "@milagre/shared/browser-sign-ins";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { Button } from "../primitives/Button";
@@ -17,9 +17,9 @@ import { Group, Row } from "./SettingsGroup";
 import { ImportSignInsDialog } from "./ImportSignInsDialog";
 
 export function ImportedSignIns() {
-  const [list, setList] = useState<ImportedSite[]>([]);
+  const [list, setList] = useState<ImportedProfile[]>([]);
   const [importing, setImporting] = useState(false);
-  const [forgetting, setForgetting] = useState<string | null>(null);
+  const [forgetting, setForgetting] = useState<ImportedProfile | null>(null);
   const [now] = useState(() => Date.now());
   const refresh = useCallback(() => {
     window.milagreBrowserPanel?.importedSites?.().then(setList, () => {});
@@ -34,27 +34,27 @@ export function ImportedSignIns() {
           </Button>
         </Row>
         {list.map((item) => (
-          <Row key={item.site} label={item.site} description={importedLine(item, now)}>
-            <Button size={28} variant="secondary" data-forget-imported={item.site} onClick={() => setForgetting(item.site)}>
+          <Row key={item.from} label={item.from} description={importedLine(item, now)}>
+            <Button size={28} variant="secondary" data-forget-imported={item.from} onClick={() => setForgetting(item)}>
               {SIGN_OUT}
             </Button>
           </Row>
         ))}
       </Group>
       {importing && <ImportSignInsDialog onClose={() => setImporting(false)} onImported={refresh} />}
-      {forgetting && <ForgetDialog site={forgetting} onClose={() => setForgetting(null)} onForgotten={refresh} />}
+      {forgetting && <ForgetDialog item={forgetting} onClose={() => setForgetting(null)} onForgotten={refresh} />}
     </>
   );
 }
 
-function ForgetDialog({ site, onClose, onForgotten }: { site: string; onClose: () => void; onForgotten: () => void }) {
+function ForgetDialog({ item, onClose, onForgotten }: { item: ImportedProfile; onClose: () => void; onForgotten: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function forget() {
     setBusy(true);
     setError("");
     try {
-      await window.milagreBrowserPanel?.forgetImported?.(site);
+      await window.milagreBrowserPanel?.forgetImported?.(item.from);
       onForgotten();
       onClose();
     } catch (failure) {
@@ -67,7 +67,7 @@ function ForgetDialog({ site, onClose, onForgotten }: { site: string; onClose: (
       role="alertdialog"
       data-import-sign-ins="forget"
       title={SIGN_OUT}
-      description={forgetImportedConfirm(site)}
+      description={forgetImportedConfirm(item)}
       width={420}
       onClose={onClose}
       actions={

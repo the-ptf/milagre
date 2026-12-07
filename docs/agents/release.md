@@ -98,7 +98,7 @@ Installed builds up to this release read their update feed from `the-ptf/milagre
 
 Desktop checks at launch, every five minutes, when a window regains focus, and when the computer wakes. Automatic checks are throttled to one per minute; a manual check bypasses that throttle. Checks share one pending request and leave a downloading or downloaded update intact.
 
-Downloads run in the background. A ready update opens a dismissible card with its release notes and an explicit **Install & restart** action. Dismissal keeps an update button available on every screen. Settings opens the same card before installation, which warns that restarting stops running agents. Installation saves and stops the shared host first; failed shutdown leaves the downloaded update available for retry. Normal quit never installs an update. These client checks do not change the publication schedules above.
+Downloads run in the background. A ready update opens a dismissible card with its release notes and an explicit **Install & restart** action. Dismissal leaves a dot on the Settings gear and on Settings › About, and the gear opens About while an update waits. Install & restart there (and on a paired computer's page, and the phone's App update row) installs on the first click: the row itself says running Chats resume after the restart, so no card or confirmation sits in between. Installation saves and stops the shared host first; failed shutdown leaves the downloaded update available for retry. Normal quit never installs an update. These client checks do not change the publication schedules above.
 
 ### Runtime
 

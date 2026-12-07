@@ -1,13 +1,13 @@
 import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
-import { showUpdateNotice } from "../UpdateNotice";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { useEffect, useState } from "react";
 import type { MilagreBridge, ReleaseChannel, UpdateState } from "../../electron";
 import { Select } from "../primitives/Select";
+import { buttonClass } from "../primitives/Button";
 import { Group, Row } from "./SettingsGroup";
 import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update";
-import { updateDescription } from "@milagre/shared/app-update";
+import { installNote, updateDescription } from "@milagre/shared/app-update";
 
 /**
  * Auto update, kept by the host it reaches: this Mac's (Settings › About, then the update state carries it too) or a
@@ -49,11 +49,26 @@ export function AutoUpdateRow({ bridge }: { bridge: Pick<MilagreBridge, "readAut
 
 export function AboutSettings({ update }: { update: UpdateState | null }) {
   const [version, setVersion] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [installError, setInstallError] = useState("");
   const [channel, setChannel] = useState<ReleaseChannel | null>(null);
   useEffect(() => {
     void window.milagre.getAppVersion().then(setVersion);
     void window.milagre.getReleaseChannel().then(setChannel);
   }, []);
+  const ready = update?.status === "downloaded";
+  const installing = restarting || update?.status === "installing";
+  const install = async () => {
+    setRestarting(true);
+    setInstallError("");
+    try {
+      await window.milagre.installUpdate();
+    } catch {
+      setInstallError("Could not restart Milagre. Try again.");
+    } finally {
+      setRestarting(false);
+    }
+  };
   const electron = navigator.userAgent.match(/Electron\/([\d.]+)/)?.[1];
   const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1];
   return (
@@ -82,14 +97,18 @@ export function AboutSettings({ update }: { update: UpdateState | null }) {
           ]}
         />
       </Row>
-      <Row label="Updates" description={updateDescription(update)}>
+      <Row
+        label={ready ? <UpdateLabel /> : "Updates"}
+        description={installError || [updateDescription(update), update && installNote(update)].filter(Boolean).join(" ")}
+      >
         <button
           type="button"
-          disabled={update?.status === "checking" || update?.status === "downloading" || update?.status === "unavailable" || update?.status === "installing"}
-          onClick={() => void (update?.status === "downloaded" ? showUpdateNotice() : window.milagre.checkForUpdates())}
-          className="rounded-control border border-line bg-surface px-3 py-1.5 text-12 font-medium text-ink transition-colors hover:border-line-strong hover:bg-hover disabled:cursor-default disabled:opacity-50"
+          data-about-update={ready ? "install" : "check"}
+          disabled={installing || update?.status === "checking" || update?.status === "downloading" || update?.status === "unavailable"}
+          onClick={() => void (ready ? install() : window.milagre.checkForUpdates())}
+          className={buttonClass({ variant: ready ? "primary" : "secondary", size: 28 })}
         >
-          {update?.status === "installing" ? "Restarting…" : update?.status === "downloaded" ? "Install & restart" : "Check for updates"}
+          {installing ? "Restarting…" : ready ? "Install & restart" : "Check for updates"}
         </button>
       </Row>
       <AutoUpdateRow bridge={window.milagre} />
@@ -112,5 +131,14 @@ export function AboutSettings({ update }: { update: UpdateState | null }) {
         </Row>
       ))}
     </Group>
+  );
+}
+
+function UpdateLabel() {
+  return (
+    <span className="inline-flex items-center gap-2">
+      Update available
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+    </span>
   );
 }

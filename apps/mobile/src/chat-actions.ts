@@ -18,7 +18,7 @@ import { promptText } from "./text-prompt";
  * "Open beside", which a wide iPad offers for another Chat on a computer that answers (split-chats.ts).
  */
 export function chatMenu(
-  chat: AgentSession,
+  chat: Pick<AgentSession, "archived" | "done_at" | "parent" | "pinned" | "snoozed_until">,
   worktree?: { path?: string; name?: string },
   links?: MenuSection | null,
   beside = false,
@@ -27,8 +27,9 @@ export function chatMenu(
   snoozeMinutes?: number,
   snoozePresets?: readonly SnoozePreset[],
   library = false,
+  now?: number,
 ): MenuSection[] {
-  const snooze = doneable && snoozeMinutes !== undefined ? snoozeMenuSection(chat, snoozeMinutes, snoozePresets) : null;
+  const snooze = doneable && snoozeMinutes !== undefined ? snoozeMenuSection(chat, snoozeMinutes, snoozePresets, now) : null;
   const copies = project
     ? [
         ...(worktree?.path ? [{ id: "copy-path", title: "Path", systemImage: "folder" }] : []),

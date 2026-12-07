@@ -857,3 +857,56 @@ test("a new copy publishes once across two identical polls; project and reachabi
   assert.ok(published > beforeOnline);
   hide();
 });
+
+test("offline Chat lists hydrate per computer and the next live list removes stale Projects", async () => {
+  let offline = true;
+  const clients = { a: fakeClient("a", { fail: () => offline, projects: ["/now"] }), b: fakeClient("b", { fail: () => true }) };
+  const saved = new Map();
+  const { store, settle } = setup(clients, {
+    applyProjects: async (id, list) => list.map((item) => ({ ...item, hidden: id === "b" })),
+    disk: {
+      readList: async ({ id }) => ({ projects: [{ path: `/${id}` }], copies: [[`/${id}`, copy(`/${id}`)]] }),
+      writeList: ({ id }, list) => saved.set(id, list),
+    },
+  });
+  store.sync([host("a"), host("b")], null);
+  const hide = store.show();
+  await settle();
+  assert.deepEqual([...store.viewOf("a")!.copies.keys()], ["/a"]);
+  assert.deepEqual([...store.viewOf("b")!.copies.keys()], ["/b"]);
+  assert.equal(store.viewOf("a")!.state, "offline");
+  assert.equal(store.viewOf("b")!.projects[0]?.hidden, true, "the offline list reflects the current phone filter");
+  assert.deepEqual(
+    [...saved.get("a").copies].map(([path]) => path),
+    ["/a"],
+  );
+  offline = false;
+  await store.refreshHosts(["a"]);
+  assert.deepEqual([...store.viewOf("a")!.copies.keys()], ["/now"]);
+  assert.deepEqual([...store.viewOf("b")!.copies.keys()], ["/b"]);
+  assert.deepEqual(
+    saved.get("a").projects.map(({ path }: { path: string }) => path),
+    ["/now"],
+  );
+  hide();
+});
+
+test("a disk read that finishes after the computer answers cannot replace the live Chat list", async () => {
+  let fromDisk!: (list: Awaited<ReturnType<NonNullable<StoreDeps["disk"]>["readList"]>>) => void;
+  const { store, settle } = setup(
+    { a: fakeClient("a", { projects: ["/fresh"] }) },
+    {
+      disk: {
+        readList: () => new Promise((resolve) => (fromDisk = resolve)),
+        writeList() {},
+      },
+    },
+  );
+  store.sync([host("a")], null);
+  const hide = store.show();
+  await settle();
+  fromDisk({ projects: [{ path: "/old" }], copies: [["/old", copy("/old")]] });
+  await settle();
+  assert.deepEqual([...store.viewOf("a")!.copies.keys()], ["/fresh"]);
+  hide();
+});

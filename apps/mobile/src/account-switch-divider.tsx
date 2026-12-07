@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { UserSwitchIcon } from "@hugeicons/core-free-icons";
+import { UserSwitchIcon } from "./icon-data";
 import type { AccountSwitchContext } from "@milagre/shared/model";
 import { accountSwitchText, limitResetText } from "@milagre/shared/usage-limit";
 import { lineHeight, type } from "./design-tokens";

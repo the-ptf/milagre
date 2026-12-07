@@ -12,7 +12,7 @@ import {
   UnavailableIcon,
   UnfoldLessIcon,
   UnfoldMoreIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { RoutineRun } from "@milagre/shared/model";
 import { attemptText, clock, daySummary, foldText, foldTimes, retryNote, runDays, runTitle, type RunEntry } from "@milagre/shared/routines";
 import { Icon, SpinnerRing, type IconData, type Tone } from "./icons";

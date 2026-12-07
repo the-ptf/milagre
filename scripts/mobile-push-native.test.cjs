@@ -4,7 +4,15 @@ const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("@typescript/typescript6");
 
-function adapter({ expoGo = false, device = true, os = "ios", initial = null, permissions = { granted: true }, request = { granted: true } } = {}) {
+function adapter({
+  expoGo = false,
+  device = true,
+  os = "ios",
+  initial = null,
+  permissions = { granted: true },
+  request = { granted: true },
+  existingChannels = [],
+} = {}) {
   const calls = [];
   let stored = null;
   let tapped, rotated, handler;
@@ -16,6 +24,7 @@ function adapter({ expoGo = false, device = true, os = "ios", initial = null, pe
       calls.push("permission");
       return request;
     },
+    getNotificationChannelsAsync: async () => existingChannels.map((id) => ({ id })),
     setNotificationChannelAsync: async (id, options) => calls.push(`channel ${id} ${options.sound}`),
     getExpoPushTokenAsync: async (options) => {
       calls.push(options);
@@ -106,6 +115,15 @@ test("Android prepares the notification channels before permission and uses the 
   ]);
   assert.equal(await native.token(), "ExpoPushToken[test]");
   assert.equal(calls.at(-1).projectId, "project-id");
+  assert.equal(calls.filter((call) => typeof call === "string" && call.startsWith("channel ")).length, 8);
+});
+
+test("Android only creates notification channels missing from an existing installation", async () => {
+  const { native, calls } = adapter({ os: "android", existingChannels: ["chats", "chats-miracle"] });
+  await Promise.all([native.token(), native.requestPermission()]);
+  const created = calls.filter((call) => typeof call === "string");
+  assert.equal(created.length, 6);
+  assert.ok(created.every((call) => !call.startsWith("channel chats ") && !call.startsWith("channel chats-miracle ")));
 });
 
 test("provisional iOS authorization allows notifications without another permission prompt", async () => {

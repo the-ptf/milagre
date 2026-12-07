@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, ArrowRight01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, Cancel01Icon } from "./icon-data";
 import { mix } from "@milagre/shared/themes";
 import { providerName } from "@milagre/shared/providers";
 import {
