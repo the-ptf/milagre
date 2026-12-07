@@ -616,6 +616,18 @@ test("without a router model a task still starts at once and the conversation sa
   );
 });
 
+test("a router model that can't answer still starts the task at once, and the reply says why it has no brief", async (t) => {
+  const failing = async () => {
+    throw new Error("no account is signed in");
+  };
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => failing } });
+  const task = await orchestrator.send("rdfood: the order list paginates twice");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "started");
+  const reply = messagesOf(store).find((message) => message.role === "bot");
+  assert.match(reply.text, /^On it: .+\. Claude couldn't read it \(no account is signed in\), so I matched the Project by keywords\.$/);
+});
+
 test("a model that names the intent under another key still gets a question answered as chat", async () => {
   const { routeTask } = require("./router.cjs");
   const roles = normalizeOrchestratorSettings(null).roles;
