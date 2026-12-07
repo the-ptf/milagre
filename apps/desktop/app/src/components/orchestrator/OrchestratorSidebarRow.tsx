@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortcutCommand, useShortcutLabel } from "../../lib/keybindings";
+import { requestAngeloSettings } from "../../lib/angelo-settings-request";
 import { isModalOpen } from "../../lib/modal";
 import { focusOrchestratorBox, onOrchestratorFlight, requestTaskOpen, saveOrchestratorSettings } from "../../lib/orchestrator-store";
 import { useDismiss } from "../../lib/use-dismiss";
@@ -21,8 +22,11 @@ const TOWARD_PANEL = { x: 1, y: 0 };
 const OPEN_DELAY_MS = 160;
 const CLOSE_DELAY_MS = 350;
 const MENU_WIDTH = 160;
+const MENU_HEIGHT = 84;
 
-function RenameMenu({ x, y, onRename, onClose }: { x: number; y: number; onRename: () => void; onClose: () => void }) {
+const MENU_ROW = "relative z-10 flex h-8 w-full items-center rounded-control px-2 text-left text-13 text-ink outline-none focus-visible:bg-hover-2";
+
+function AngeloMenu({ x, y, onRename, onSettings, onClose }: { x: number; y: number; onRename: () => void; onSettings: () => void; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     menu.current?.querySelector<HTMLElement>("[data-menu-row]")?.focus();
@@ -41,7 +45,7 @@ function RenameMenu({ x, y, onRename, onClose }: { x: number; y: number; onRenam
       }}
       className="fixed z-[70] rounded-card bg-surface p-1.5 shadow-overlay"
       style={{
-        top: Math.min(y, window.innerHeight - 52),
+        top: Math.min(y, window.innerHeight - MENU_HEIGHT),
         left: Math.min(x, window.innerWidth - MENU_WIDTH - 8),
         width: MENU_WIDTH,
         animation: "pop-in 160ms cubic-bezier(0.23,1,0.32,1) backwards",
@@ -49,14 +53,11 @@ function RenameMenu({ x, y, onRename, onClose }: { x: number; y: number; onRenam
       }}
     >
       <GlideMenu className="flex flex-col gap-px" rowSelector="[data-menu-row]:not(:disabled)" highlightClassName="inset-x-0 rounded-control bg-hover-2">
-        <button
-          data-menu-row
-          role="menuitem"
-          type="button"
-          onClick={onRename}
-          className="relative z-10 flex h-8 w-full items-center rounded-control px-2 text-left text-13 text-ink outline-none focus-visible:bg-hover-2"
-        >
+        <button data-menu-row role="menuitem" type="button" onClick={onRename} className={MENU_ROW}>
           Rename
+        </button>
+        <button data-menu-row role="menuitem" type="button" onClick={onSettings} className={MENU_ROW}>
+          Settings
         </button>
       </GlideMenu>
     </div>,
@@ -216,13 +217,17 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
         </Tooltip>
       )}
       {menu && (
-        <RenameMenu
+        <AngeloMenu
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
           onRename={() => {
             setMenu(null);
             setRenaming(true);
+          }}
+          onSettings={() => {
+            setMenu(null);
+            requestAngeloSettings();
           }}
         />
       )}

@@ -648,7 +648,7 @@ const NavigationBody = memo(function NavigationBody({
       <FlatList
         data={displayedRows}
         CellRendererComponent={HeaderOverCell}
-        ListHeaderComponent={needle ? undefined : <OrchestratorRow onOpen={() => onNavigate("/orchestrator", true)} />}
+        ListHeaderComponent={needle ? undefined : <OrchestratorRow onNavigate={onNavigate} />}
         keyExtractor={(row) => row.key}
         {...LIST_OPTIONS}
         onScrollBeginDrag={hideRevealed}
