@@ -57,6 +57,18 @@ function firefoxProfile(home) {
   return file;
 }
 
+/** A Firefox profile named work, signed in to github.com with one cookie of this name. */
+function workProfile(home, name) {
+  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
+  db.exec(
+    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
+  );
+  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', ?, 'work-value', '/', ?, 1, 1, 0, '')").run(name, FUTURE);
+  db.close();
+}
+
 function binaryCookies(cookies) {
   const records = cookies.map(({ host, name, path: cookiePath, value, flags, expires }) => {
     const strings = [host, name, cookiePath, value].map((text) => Buffer.from(`${text}\0`));
@@ -97,11 +109,13 @@ function fixture(t, { platform = "darwin" } = {}) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   const jar = [];
+  const refused = new Set();
   const commands = [];
   const session = {
     cookies: {
       set: async (cookie) => {
         if (cookie.name.startsWith("__Host-") && cookie.domain) throw new Error("__Host- cookies can't name a domain");
+        if (refused.has(cookie.name)) throw new Error("refused");
         jar.push(cookie);
       },
       get: async () => jar.map((cookie) => ({ ...cookie, domain: cookie.domain ?? new URL(cookie.url).hostname })),
@@ -121,7 +135,7 @@ function fixture(t, { platform = "darwin" } = {}) {
     return KEYCHAIN_PASSWORD;
   };
   const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir });
-  return { home, importer, jar, commands, keychain };
+  return { home, importer, jar, commands, keychain, refused, dataDir };
 }
 
 test("a site is its registrable domain, roughly", () => {
@@ -237,14 +251,7 @@ test("Firefox needs no Keychain, and an import can be signed out again", async (
 test("each site belongs to the import that last wrote it, and a repeat import keeps the sites it missed", async (t) => {
   const { home, importer, jar } = fixture(t);
   const chrome = chromeProfile(home);
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
-  db.exec(
-    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
-  );
-  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', 'work_session', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
-  db.close();
+  workProfile(home, "work_session");
   const rows = async () => (await importer.imported()).map(({ from, sites }) => [from, sites]);
 
   await importer.import({ source: "chrome:Default" });
@@ -283,14 +290,7 @@ test("each site belongs to the import that last wrote it, and a repeat import ke
 test("an import that can't store a site it took puts that site's earlier sign-in back on its earlier row", async (t) => {
   const { home, importer, jar } = fixture(t);
   chromeProfile(home);
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
-  db.exec(
-    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
-  );
-  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', '__Host-work', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
-  db.close();
+  workProfile(home, "__Host-work");
   const github = () =>
     jar
       .filter((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname) === "github.com")
@@ -303,6 +303,28 @@ test("an import that can't store a site it took puts that site's earlier sign-in
   assert.deepEqual(await importer.import({ source: "firefox:xyz.work" }), { from: "Firefox · work", sites: 0, imported: 0, failed: 1 });
   assert.deepEqual(github(), before, "Chrome's github.com sign-in is back");
   assert.deepEqual(await importer.imported(), beforeRows, "and github.com stays on Chrome's row");
+});
+
+test("an import that can neither replace a site nor put its earlier sign-in back says so", async (t) => {
+  const { home, importer, refused } = fixture(t);
+  chromeProfile(home);
+  workProfile(home, "__Host-work");
+  await importer.import({ source: "chrome:Default" });
+  refused.add("user_session");
+  const result = await importer.import({ source: "firefox:xyz.work" });
+  assert.match(result.warning, /Firefox · work couldn't replace the sign-in to github\.com, and the earlier one couldn't be put back/);
+  assert.equal(result.imported, 0);
+});
+
+test("every imported profile keeps its record, however many there are", async (t) => {
+  const { home, importer, dataDir } = fixture(t);
+  chromeProfile(home);
+  const many = Array.from({ length: 120 }, (_, index) => ({ from: `Profile ${index}`, at: index, sites: [`site${index}.example`] }));
+  fs.writeFileSync(path.join(dataDir, "browser-imported-sites.json"), JSON.stringify(many));
+  await importer.import({ source: "chrome:Default" });
+  const rows = await importer.imported();
+  assert.equal(rows.length, 121);
+  assert.deepEqual(rows.at(-1), many.at(-1));
 });
 
 test("sites imported one by one before are listed under the profile they came from", async (t) => {

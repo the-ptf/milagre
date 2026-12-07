@@ -8,7 +8,7 @@ import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { Select } from "../primitives/Select";
 
-type Outcome = { from: string; sites: number; imported: number; failed: number };
+type Outcome = { from: string; sites: number; imported: number; failed: number; warning?: string };
 
 /** Which Privacy & Security pane fixes an import error, by what the error tells the person to turn on. */
 const settingsPane = (message: string) =>
@@ -49,7 +49,7 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
         (failure) => {
           setSources([]);
           setError(ipcErrorMessage(failure));
-          return [];
+          return null;
         },
       ),
     [bridge],
@@ -60,12 +60,14 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
   }, [load]);
 
   useEffect(() => {
-    if (pane !== "files-and-folders" || !source?.blocked) return;
-    const { id: blocked, browser } = source;
+    if (pane !== "files-and-folders" || !source) return;
+    const { id: selected, browser, blocked } = source;
     const check = () =>
       void load()?.then((list) => {
+        if (!list || picked.current !== selected) return;
+        if (!blocked) return setError("");
         const opened = list.find((entry) => entry.browser === browser && !entry.blocked);
-        if (!opened || picked.current !== blocked) return;
+        if (!opened) return;
         setSourceId(opened.id);
         setError("");
         setReadable(COPY.readable(browser));
@@ -105,6 +107,11 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
         <p data-import-sign-ins-outcome className="text-13 text-ink-2">
           {COPY.resultLine(outcome.sites, outcome.from)}
         </p>
+        {outcome.warning && (
+          <InlineError size={12} data-import-sign-ins-warning>
+            {outcome.warning}
+          </InlineError>
+        )}
         {outcome.failed > 0 && <p className="text-12 text-ink-3">{COPY.failedLine(outcome.failed)}</p>}
       </Dialog>
     );
