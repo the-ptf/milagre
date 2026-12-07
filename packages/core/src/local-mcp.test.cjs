@@ -625,6 +625,57 @@ test("chat_set_mode needs a running agent and gates a raise", async (t) => {
   );
 });
 
+test("an outside app runs Chats up to the permission mode the user allowed it, and Ask without one", async (t) => {
+  const { createLocalMcpRegistry } = require("./local-mcp-registry.cjs");
+  const { createLocalMcpOperations } = require("./local-mcp-operations.cjs");
+  const { createLocalMcpStore } = require("./local-mcp-store.cjs");
+  const { managementToolGroups } = require("./local-mcp-tools.cjs");
+  const { host, projectPath, chatId, calls } = steeringHost(t, {
+    run: { approvals: [{ requestId: "p1", kind: "command", tool: "Bash", title: "Run git push?", command: "git push" }] },
+  });
+  const chats = { projectPaths: [projectPath], capabilities: ["read", "start"] };
+  const registry = createLocalMcpRegistry({ connection: () => ({ revision: 1, label: "Claude Code", grants: { chats } }) });
+  for (const group of managementToolGroups({ host, operations: createLocalMcpOperations({ directory: fixture(t) }) })) registry.registerToolGroup(group);
+  const run = (name, args) =>
+    registry
+      .toolsFor("outside")
+      .find((entry) => entry.name === name)
+      .run({ projectPath, chatId, ...args });
+  const sent = () => calls.filter(([kind]) => kind === "send").map(([, request]) => request.permissionMode);
+
+  await assert.rejects(run("chat_start", { prompt: "Go", permissionMode: "full", requestId: "a" }), /Settings › Connectors › MCP servers › Milagre MCP/);
+  await assert.rejects(run("chat_set_mode", { permissionMode: "auto" }), /Auto mode/);
+  await assert.rejects(run("chat_respond", { requestId: "p1", decision: "allow" }), /outside client/);
+  assert.deepEqual(sent(), []);
+
+  chats.permissionMode = "auto";
+  await run("chat_start", { prompt: "Go", permissionMode: "auto", requestId: "b" });
+  await assert.rejects(run("chat_start", { prompt: "Go", permissionMode: "full", requestId: "c" }), /Full permission/);
+  assert.deepEqual(sent(), ["auto"]);
+
+  chats.permissionMode = "full";
+  await run("chat_start", { prompt: "Go", permissionMode: "full", requestId: "d" });
+  await run("chat_start", { prompt: "Go", requestId: "e" });
+  await run("chat_set_mode", { permissionMode: "full" });
+  await run("chat_respond", { requestId: "p1", decision: "allow" });
+  assert.deepEqual(sent(), ["auto", "full", "ask"]);
+  assert.equal(calls.filter(([kind]) => kind === "approve").length, 0);
+  assert.deepEqual(
+    calls.filter(([kind]) => kind === "mode" || kind === "respond"),
+    [
+      ["mode", chatId, "auto"],
+      ["mode", chatId, "full"],
+      ["mode", chatId, "full"],
+      ["respond", chatId, "p1", "allow"],
+    ],
+  );
+
+  const store = createLocalMcpStore({ directory: fixture(t) });
+  const grants = (permissionMode) => ({ chats: { projectPaths: "*", capabilities: ["read", "start"], permissionMode } });
+  assert.equal(store.create({ label: "Full", grants: grants("full") }).connection.grants.chats.permissionMode, "full");
+  assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
+});
+
 test("chat_stop stops the Chat's turn", async (t) => {
   const { host, projectPath, chatId, calls } = steeringHost(t, { run: {} });
   assert.deepEqual(await host.stopChat({ projectPath, chatId }), { chatId, stopped: true });

@@ -10,7 +10,13 @@ const grantsSchema = z
   .strictObject({
     projects: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create"]) }).optional(),
     worktrees: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create"]) }).optional(),
-    chats: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create", "start"]) }).optional(),
+    chats: z
+      .strictObject({
+        projectPaths: paths,
+        capabilities: capabilities(["read", "create", "start"]),
+        permissionMode: z.enum(["ask", "auto", "full"]).optional(),
+      })
+      .optional(),
     designs: z
       .strictObject({
         chatId: z.string().min(1).max(8192),

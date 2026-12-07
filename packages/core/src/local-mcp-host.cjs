@@ -75,6 +75,25 @@ function onlyTheUserAnswers(requestId, question) {
   return null;
 }
 
+function raiseRequest(caller, mode, session, { prompt, asked }) {
+  const name = session?.title || session?.generatedTitle;
+  const chatName = name ? `"${name}"` : "another Chat";
+  const modeName = mode === "full" ? "Full permission" : "Auto mode";
+  if (!caller)
+    throw Error(
+      `Running ${chatName} in ${modeName} needs more than this app may use, and an outside client can't ask for approval. Let this app use ${modeName} in Milagre: Settings › Connectors › MCP servers › Milagre MCP.`,
+    );
+  return {
+    ...(asked
+      ? { title: `Run ${chatName} in ${modeName}?`, description: "This Chat's agent asks to give it more permission than it has itself." }
+      : {
+          title: `Run a prompt in ${chatName} in ${modeName}?`,
+          description: `That Chat runs in ${modeName}, more than this Chat's agent has, and the prompt would run there with it.`,
+        }),
+    ...(prompt ? { detail: JSON.stringify({ permissionMode: mode, prompt }, null, 2) } : {}),
+  };
+}
+
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -144,8 +163,9 @@ function createLocalMcpHost({
       queued: session.queued?.length ?? 0,
     };
   };
-  const callerModeWith = (caller, saved) => (caller ? asCaller(permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : "ask");
-  const callerMode = async (caller) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask");
+  const callerModeWith = (caller, saved, granted) =>
+    asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+  const callerMode = async (caller, granted) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask", granted);
   const confirm = async (caller, request) => {
     const action = request.title.replace(/\?$/, "");
     if (!caller) throw Error(`${action} needs approval in Milagre, which an outside client can't ask for. Do it in Milagre instead.`);
@@ -160,18 +180,7 @@ function createLocalMcpHost({
   };
   const checkMode = async (caller, chatId, mode, session, { prompt, asked = true, fromCaller } = {}) => {
     if (!raisesMode(mode, fromCaller ?? (await callerMode(caller)))) return false;
-    const name = session?.title || session?.generatedTitle;
-    const chatName = name ? `"${name}"` : "another Chat";
-    const modeName = mode === "full" ? "Full permission" : "Auto mode";
-    await confirm(caller, {
-      ...(asked
-        ? { title: `Run ${chatName} in ${modeName}?`, description: "This Chat's agent asks to give it more permission than it has itself." }
-        : {
-            title: `Run a prompt in ${chatName} in ${modeName}?`,
-            description: `That Chat runs in ${modeName}, more than this Chat's agent has, and the prompt would run there with it.`,
-          }),
-      ...(prompt ? { detail: JSON.stringify({ permissionMode: mode, prompt }, null, 2) } : {}),
-    });
+    await confirm(caller, raiseRequest(caller, mode, session, { prompt, asked }));
     return true;
   };
   const callerName = async (caller) => {
@@ -368,6 +377,7 @@ function createLocalMcpHost({
       assertActive,
       caller,
       client,
+      granted = () => "ask",
     ) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "send");
@@ -381,8 +391,8 @@ function createLocalMcpHost({
       if (effort && entry && !entry.efforts.includes(effort)) throw Error(`${chosenModel} takes effort ${entry.efforts.join(", ") || "none"}, not ${effort}.`);
       const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
       const saved = caller ? await savedCallerMode(chat, caller) : "ask";
-      const callerNow = () => callerModeWith(caller, saved);
-      const modeNow = () => asked ?? permissionMode(chatId, callerNow());
+      const callerNow = () => callerModeWith(caller, saved, granted());
+      const modeNow = () => asked ?? permissionMode(chatId, caller ? callerNow() : "ask");
       const mode = modeNow();
       const approved = await checkMode(caller, chatId, mode, session, { prompt, asked: Boolean(asked), fromCaller: callerNow() });
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
@@ -436,16 +446,16 @@ function createLocalMcpHost({
       await stopChat(chatId);
       return { chatId, stopped: running };
     },
-    async setMode({ projectPath, chatId, permissionMode: mode }, caller) {
+    async setMode({ projectPath, chatId, permissionMode: mode }, caller, granted) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "change the mode of");
       if (!runOf(chatId) && permissionMode(chatId, null) === null)
         throw Error("This Chat has no running agent. Pass permissionMode to chat_start to start it in that mode.");
-      await checkMode(caller, chatId, mode, session);
+      await checkMode(caller, chatId, mode, session, { fromCaller: await callerMode(caller, granted) });
       await setPermissionMode(chatId, mode);
       return { chatId, permissionMode: mode };
     },
-    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller) {
+    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller, granted) {
       const { state, session } = await chat(projectPath, chatId);
       if (caller === chatId) throw Error("A Chat can't answer its own approvals or questions.");
       const { approvals, questions } = pending(chatId);
@@ -459,7 +469,7 @@ function createLocalMcpHost({
       const asking = `"${session.title || session.generatedTitle || "Another Chat"}"`;
       if (approval) {
         if (!decision) throw Error("Give a decision: allow, allow-for-chat or deny.");
-        if (decision !== "deny" && (await callerMode(caller)) !== "full")
+        if (decision !== "deny" && (await callerMode(caller, granted)) !== "full")
           await confirm(caller, {
             title: decision === "allow-for-chat" ? `Always allow this in ${asking}?` : `Allow this in ${asking}?`,
             description: `That Chat asks: ${approval.title.replace(/\?$/, "")}. This Chat's agent wants to answer for you.`,
@@ -473,7 +483,7 @@ function createLocalMcpHost({
       }
       if (answers === undefined) throw Error("Give answers: the picked labels or typed text per question id, or null to dismiss.");
       const summary = answers ? answerSummary(question.questions, answers) : undefined;
-      if (answers && (await callerMode(caller)) !== "full")
+      if (answers && (await callerMode(caller, granted)) !== "full")
         await confirm(caller, {
           title: `Answer ${asking}'s questions?`,
           description: "This Chat's agent wants to answer them for you.",

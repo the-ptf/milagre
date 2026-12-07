@@ -1,8 +1,19 @@
 export type LocalMcpProjectPaths = "*" | string[];
+export type LocalMcpPermissionMode = "ask" | "auto" | "full";
+export const LOCAL_MCP_PERMISSION_MODES: { id: LocalMcpPermissionMode; label: string }[] = [
+  { id: "ask", label: "Ask" },
+  { id: "auto", label: "Auto" },
+  { id: "full", label: "Full" },
+];
+export const LOCAL_MCP_PERMISSION_COPY = {
+  title: "Highest permission mode",
+  hint: "The most this app may start or switch a Chat in. Full lets that Chat's agent work without approvals.",
+};
 export type LocalMcpGrants = {
   projects?: { projectPaths: LocalMcpProjectPaths; capabilities: ("read" | "create")[] };
   worktrees?: { projectPaths: LocalMcpProjectPaths; capabilities: ("read" | "create")[] };
-  chats?: { projectPaths: LocalMcpProjectPaths; capabilities: ("read" | "create" | "start")[] };
+  /** `permissionMode` is the highest mode this client may start or switch Chats in; omitted is Ask. */
+  chats?: { projectPaths: LocalMcpProjectPaths; capabilities: ("read" | "create" | "start")[]; permissionMode?: LocalMcpPermissionMode };
   designs?: { chatId: string; designIds: "*" | string[]; capabilities: ("read" | "write")[] };
   /** The computer's Connectors whose tools this client may use, by id (`linear` for Milagre's Linear); omitted gives none. */
   connectors?: { ids: "*" | string[]; capabilities: "use"[] };
@@ -52,7 +63,10 @@ const grantScope = (grant: NonNullable<LocalMcpGrants[keyof LocalMcpGrants]>): s
       : `${grant.chatId}; ${grant.designIds === "*" ? "all designs" : grant.designIds.join(", ") || "no designs"}`;
 export function localMcpDescription(connection: LocalMcpConnection): string {
   return Object.entries(connection.grants)
-    .map(([group, grant]) => `${group}: ${grant.capabilities.join(", ")} (${grantScope(grant)})`)
+    .map(
+      ([group, grant]) =>
+        `${group}: ${grant.capabilities.join(", ")} (${grantScope(grant)})${"permissionMode" in grant && grant.permissionMode ? `, up to ${grant.permissionMode}` : ""}`,
+    )
     .join("; ");
 }
 /** Whether Restrict to read has something to take away and something to keep. */
@@ -67,6 +81,7 @@ export type LocalMcpDraft = {
   chatId: string;
   designIds: string;
   write: boolean;
+  permissionMode: LocalMcpPermissionMode;
   connectors: "none" | "all" | "some";
   connectorIds: string[];
   baseGrants?: LocalMcpGrants;
@@ -78,6 +93,7 @@ export const emptyLocalMcpDraft = (): LocalMcpDraft => ({
   chatId: "",
   designIds: "*",
   write: false,
+  permissionMode: "ask",
   connectors: "none",
   connectorIds: [],
 });
@@ -91,6 +107,10 @@ const connectorGrant = (draft: LocalMcpDraft): LocalMcpGrants =>
       ? { connectors: { ids: draft.connectorIds, capabilities: ["use"] } }
       : {};
 const hasConnectors = (draft: LocalMcpDraft) => Object.keys(connectorGrant(draft)).length > 0;
+const chatGrant = (projectPaths: LocalMcpProjectPaths, draft: LocalMcpDraft): NonNullable<LocalMcpGrants["chats"]> =>
+  draft.write
+    ? { projectPaths, capabilities: ["read", "create", "start"], ...(draft.permissionMode !== "ask" ? { permissionMode: draft.permissionMode } : {}) }
+    : { projectPaths, capabilities: ["read"] };
 export function setLocalMcpDraftKind(draft: LocalMcpDraft, kind: LocalMcpDraft["kind"]): LocalMcpDraft {
   const { baseGrants: _ignored, ...rest } = draft;
   return { ...rest, kind };
@@ -126,14 +146,7 @@ export function localMcpConfiguration(draft: LocalMcpDraft): LocalMcpConfigurati
               },
             }
           : {}),
-        ...(draft.baseGrants.chats
-          ? {
-              chats: {
-                projectPaths: draft.baseGrants.chats.projectPaths,
-                capabilities: draft.write ? ["read", "create", "start"] : ["read"],
-              },
-            }
-          : {}),
+        ...(draft.baseGrants.chats ? { chats: chatGrant(draft.baseGrants.chats.projectPaths, draft) } : {}),
         ...connectorGrant(draft),
       },
     };
@@ -161,7 +174,7 @@ export function localMcpConfiguration(draft: LocalMcpDraft): LocalMcpConfigurati
           ? {
               projects: { projectPaths, capabilities: ["read"] },
               worktrees: { projectPaths, capabilities: draft.write ? ["read", "create"] : ["read"] },
-              chats: { projectPaths, capabilities: draft.write ? ["read", "create", "start"] : ["read"] },
+              chats: chatGrant(projectPaths, draft),
               ...connectorGrant(draft),
             }
           : connectorGrant(draft),
@@ -171,7 +184,10 @@ export function localMcpReadOnly(connection: LocalMcpConnection): LocalMcpConfig
   const grants = Object.fromEntries(
     Object.entries(connection.grants)
       .filter(([, scope]) => (scope.capabilities as string[]).includes("read"))
-      .map(([group, scope]) => [group, { ...scope, capabilities: ["read"] }]),
+      .map(([group, scope]) => {
+        const { permissionMode: _dropped, ...kept } = scope as typeof scope & { permissionMode?: LocalMcpPermissionMode };
+        return [group, { ...kept, capabilities: ["read"] }];
+      }),
   );
   return { label: connection.label, grants, ...(connection.expiresAt ? { expiresAt: connection.expiresAt } : {}) };
 }
@@ -205,6 +221,7 @@ export function localMcpDraftFor(connection?: LocalMcpConfiguration): LocalMcpDr
     write: [connection.grants.projects, connection.grants.worktrees, connection.grants.chats, designs].some((scope) =>
       scope?.capabilities.some((cap) => cap !== "read"),
     ),
+    permissionMode: connection.grants.chats?.permissionMode ?? "ask",
     connectors: !connectors ? "none" : connectors.ids === "*" ? "all" : "some",
     connectorIds: connectors && connectors.ids !== "*" ? [...connectors.ids] : [],
     ...(mixed ? { baseGrants: connection.grants } : {}),
@@ -231,5 +248,6 @@ export function localMcpClientDetail(client: LocalMcpClient): string {
       : draft.connectors === "some"
         ? `${draft.connectorIds.length} ${draft.connectorIds.length === 1 ? "connector" : "connectors"}`
         : "";
-  return [scope && `${scope} · ${draft.write ? "Read and write" : "Read only"}`, connectors].filter(Boolean).join(" · ");
+  const mode = draft.write && draft.permissionMode !== "ask" ? `Up to ${draft.permissionMode === "full" ? "Full permission" : "Auto mode"}` : "";
+  return [scope && `${scope} · ${draft.write ? "Read and write" : "Read only"}`, mode, connectors].filter(Boolean).join(" · ");
 }
