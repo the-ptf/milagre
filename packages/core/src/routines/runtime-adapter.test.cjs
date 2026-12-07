@@ -260,7 +260,7 @@ test("patchRunContext hands a session patch on", async () => {
   assert.deepEqual(patched[0][4], { unread: false });
 });
 
-test("a Link Chat sets and manages only its own Heartbeats, with no Routines or other Projects", async (t) => {
+test("a Link Chat's Routine tools act on its own Heartbeats unless given a projectPath", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine-adapter-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const routines = createRoutines({
@@ -277,9 +277,8 @@ test("a Link Chat sets and manages only its own Heartbeats, with no Routines or 
   const tool = (chatId, name) => routines.definitions(chatId).find((item) => item.name === name);
   assert.deepEqual(
     routines.definitions(own).map((item) => item.name),
-    ["routine_list", "heartbeat_create", "routine_update", "routine_delete", "routine_run_now"],
+    ["routine_list", "heartbeat_create", "routine_create", "routine_update", "routine_delete", "routine_run_now"],
   );
-  assert.ok(routines.definitions(own).every((item) => !("projectPath" in item.input) && !item.description.includes("projectPath")));
   await tool(own, "heartbeat_create").run({ name: "watch", prompt: "p", every: "15m" });
   const [heartbeat] = routines.list().routines;
   assert.deepEqual(heartbeat.target, { kind: "chat", chatId: own });
@@ -898,7 +897,7 @@ test("start recovers the Runs a stop cut short", async (t) => {
   );
 });
 
-test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Projects Milagre lists, and a Link Chat gets only Heartbeats", async (t) => {
+test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Projects Milagre lists, and a Link Chat's Routines start in a Project it reaches", async (t) => {
   const { createRoutineStore } = require("./store.cjs");
   const { createRoutineTools } = require("./tools.cjs");
   const { runTool } = require("../linked-tools.cjs");
@@ -913,9 +912,10 @@ test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Pr
     linearWorkspaces: () => ["acme"],
     checkTarget: routineTargets({ projects: async () => [{ path: "/listed" }], openState: async () => ({ sessions: { 2: { id: 2 } } }) }),
   });
+  const reached = [];
   const call = (chatId, name, args) =>
     runTool(
-      tools.definitions(chatId).find((tool) => tool.name === name),
+      tools.definitions(chatId, { reachProject: async (projectPath) => reached.push(projectPath) }).find((tool) => tool.name === name),
       args,
     );
   const beat = await call("/unlisted#2", "heartbeat_create", { name: "b", prompt: "p", every: "15m" });
@@ -924,15 +924,19 @@ test("the agent tools refuse a Heartbeat or a Routine from a Chat outside the Pr
   assert.equal((await call("/unlisted#2", "routine_create", { name: "r", prompt: "p", trigger: "schedule", every: "1h" })).isError, true);
   assert.deepEqual(store.list(), []);
   const link = "milagre-link:0f8e2c1a-1b2c-4d5e-8f90-123456789abc#2";
-  assert.equal(
-    tools.definitions(link).some((tool) => tool.name === "routine_create"),
-    false,
-  );
   assert.equal((await call(link, "heartbeat_create", { name: "b", prompt: "p", every: "15m" })).isError, false);
   assert.deepEqual(
     store.list().map((routine) => routine.target),
     [{ kind: "chat", chatId: link }],
   );
+  const homeless = await call(link, "routine_create", { name: "r", prompt: "p", trigger: "schedule", every: "1h" });
+  assert.match(homeless.text, /Give projectPath/);
+  const made = await call(link, "routine_create", { projectPath: "/listed", name: "r", prompt: "p", trigger: "schedule", every: "1h" });
+  assert.equal(made.isError, false, made.text);
+  assert.deepEqual(reached, ["/listed"]);
+  assert.deepEqual(store.list().find((routine) => routine.name === "r").target, { kind: "new-chat", projectPath: "/listed", workspace: "worktree" });
+  assert.match((await call(link, "routine_list", {})).text, /^\S+ · b ·/);
+  assert.match((await call(link, "routine_list", { projectPath: "/listed" })).text, /· r ·/);
   assert.equal((await call("/listed#2", "heartbeat_create", { name: "b", prompt: "p", every: "15m" })).isError, false);
 });
 

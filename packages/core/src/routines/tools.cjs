@@ -105,6 +105,32 @@ function linearTrigger(trigger, { linearEvent, team, label, state }) {
   return next;
 }
 
+function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace }, { defaultTimezone, linearWorkspaces }) {
+  if (trigger === "schedule") {
+    if ((cron === undefined) === (every === undefined)) throw new Error("Give exactly one of cron or every, not both and not neither.");
+    const zone = timezone ?? defaultTimezone();
+    checkTimezone(zone);
+    return { kind: "schedule", cron: cron ?? everyToCron(every), timezone: zone };
+  }
+  if (linearEvent === undefined) throw new Error(`A linear trigger needs linearEvent: ${LINEAR_EVENTS.join(", ")}.`);
+  if (linearEvent === "label-added" && label === undefined) throw new Error("linearEvent label-added needs a label.");
+  if (linearEvent === "state" && state === undefined) throw new Error("linearEvent state needs a state.");
+  let chosen = workspace;
+  if (chosen === undefined) {
+    const connected = linearWorkspaces();
+    if (connected.length !== 1) throw new Error("Say which Linear workspace");
+    chosen = connected[0];
+  }
+  return {
+    kind: "linear",
+    workspace: chosen,
+    event: linearEvent,
+    ...(team !== undefined ? { team } : {}),
+    ...(linearEvent === "label-added" ? { label } : {}),
+    ...(linearEvent === "state" ? { state } : {}),
+  };
+}
+
 function createRoutineTools({
   store,
   scheduler,
@@ -139,20 +165,20 @@ function createRoutineTools({
     };
     const notFound = (id, projectPath) => {
       if (projectPath !== undefined) return `Routine not found in ${projectPath}: ${id}`;
-      return linkChat ? `Routine not found: ${id}` : `Routine not found: ${id}. For one in another Project, give its projectPath.`;
+      return `Routine not found: ${id}. For one in another Project, give its projectPath.`;
     };
     const own = async (id, projectPath) => {
       const routine = store.get(id);
       if (!routine || !(await reached(projectPath))(routine)) throw new Error(notFound(id, projectPath));
       return routine;
     };
-    const elsewhere = linkChat ? {} : { projectPath: projectPathField };
-    const reach = linkChat ? "of this Chat" : "in this Chat's Project, or in another Project with projectPath";
+    const elsewhere = { projectPath: projectPathField };
+    const reach = linkChat ? "of this Chat, or in a Project with projectPath" : "in this Chat's Project, or in another Project with projectPath";
     const tools = [
       {
         name: ROUTINE_LIST,
         description: linkChat
-          ? "List the Heartbeats of this Chat: id, name, trigger, next run and whether it is enabled."
+          ? "List the Heartbeats of this Chat, or the Routines of a Project with projectPath: id, name, trigger, where Runs go, next run and whether it is enabled."
           : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
         input: { ...elsewhere },
         readOnly: true,
@@ -171,7 +197,7 @@ function createRoutineTools({
               ].join(" · "),
             );
           if (lines.length) return lines.join("\n");
-          if (linkChat) return "No Heartbeats in this Chat.";
+          if (linkChat && projectPath === undefined) return "No Heartbeats in this Chat.";
           return projectPath === undefined || projectPath === project ? "No Routines in this Project." : `No Routines in ${path.basename(projectPath)}.`;
         },
       },
@@ -215,9 +241,11 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_CREATE,
-        description:
-          'Set a Routine: Milagre starts a fresh Chat in this Project on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.',
+        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
         input: {
+          ...(linkChat
+            ? { projectPath: z.string().min(1).max(8192).optional().describe("The Project each Run starts in; not needed for an Angelo task.") }
+            : {}),
           name: z.string().min(1).max(80).describe("Short name."),
           prompt: z.string().min(1).max(4000).describe("What each Run's Chat should do."),
           trigger: z.enum(["schedule", "linear"]).describe("What starts a Run."),
@@ -236,38 +264,19 @@ function createRoutineTools({
           ...fallbackFields(false),
         },
         readOnly: false,
-        run: async ({ name, prompt, trigger, cron, every, timezone, linearEvent, team, label, state, workspace, projectWorkspace, ...fallbackInput }) => {
-          const fallback = fallbackOf(fallbackInput);
-          let built;
-          if (trigger === "schedule") {
-            if ((cron === undefined) === (every === undefined)) throw new Error("Give exactly one of cron or every, not both and not neither.");
-            const zone = timezone ?? defaultTimezone();
-            checkTimezone(zone);
-            built = { kind: "schedule", cron: cron ?? everyToCron(every), timezone: zone };
-          } else {
-            if (linearEvent === undefined) throw new Error(`A linear trigger needs linearEvent: ${LINEAR_EVENTS.join(", ")}.`);
-            if (linearEvent === "label-added" && label === undefined) throw new Error("linearEvent label-added needs a label.");
-            if (linearEvent === "state" && state === undefined) throw new Error("linearEvent state needs a state.");
-            let chosen = workspace;
-            if (chosen === undefined) {
-              const connected = linearWorkspaces();
-              if (connected.length !== 1) throw new Error("Say which Linear workspace");
-              chosen = connected[0];
-            }
-            built = {
-              kind: "linear",
-              workspace: chosen,
-              event: linearEvent,
-              ...(team !== undefined ? { team } : {}),
-              ...(linearEvent === "label-added" ? { label } : {}),
-              ...(linearEvent === "state" ? { state } : {}),
-            };
-          }
+        run: async ({ projectPath, name, prompt, projectWorkspace, ...input }) => {
+          const fallback = fallbackOf(input);
+          const built = routineTrigger(input, { defaultTimezone, linearWorkspaces });
           const settings = chatSettings(chatId) ?? {};
           const mode = projectWorkspace ?? "worktree";
           const orchestrated = mode === "orchestrator";
           if (orchestrated && fallback) throw new Error("Angelo picks each Run's model: leave out the fallback.");
-          const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: project, workspace: mode });
+          const home = linkChat ? projectPath : project;
+          if (!orchestrated && linkChat) {
+            if (home === undefined) throw new Error("Give projectPath: the Project each Run starts in, one of this Link's Projects.");
+            await reachProject(home);
+          }
+          const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: home, workspace: mode });
           const routine = store.create({
             name,
             prompt,
@@ -280,7 +289,7 @@ function createRoutineTools({
           });
           if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Angelo task.`;
           const where = mode === "project" ? "in the Project folder" : "in a new Worktree";
-          return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(project)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
+          return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
         },
       },
       {
@@ -344,7 +353,7 @@ function createRoutineTools({
         },
       },
     ];
-    return linkChat ? tools.filter((tool) => tool.name !== ROUTINE_CREATE) : tools;
+    return tools;
   }
   return { definitions };
 }
