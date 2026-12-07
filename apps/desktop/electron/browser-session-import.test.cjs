@@ -256,6 +256,15 @@ test("a write-ahead log that can't be copied fails the read instead of importing
   assert.deepEqual(jar, []);
 });
 
+test("on Windows, a Firefox write-ahead log that can't be copied asks to quit Firefox, not to change macOS settings", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  fs.mkdirSync(`${firefoxProfile(home, path.join(home, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"))}-wal`);
+  await assert.rejects(
+    importer.import({ source: "firefox:abc123.default-release" }),
+    (error) => error.code === "read-failed" && /Quit Firefox/.test(error.message),
+  );
+});
+
 test("on Windows, a key DPAPI won't unwrap is said plainly and imports nothing", async (t) => {
   const { home, importer, jar, keychain } = fixture(t, { platform: "win32" });
   chromeWindowsProfiles(home);

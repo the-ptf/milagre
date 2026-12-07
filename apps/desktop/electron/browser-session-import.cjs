@@ -93,6 +93,19 @@ function firefoxRoot(platform, home, appData) {
   return null;
 }
 
+/** Firefox's profiles on this platform, each with the platform its errors are explained for. */
+async function firefoxSources(platform, home, appData) {
+  const root = firefoxRoot(platform, home, appData);
+  if (!root) return [];
+  const sources = [];
+  for (const dir of await fs.readdir(root).catch(() => [])) {
+    const file = path.join(root, dir, "cookies.sqlite");
+    if (await exists(file))
+      sources.push({ id: `firefox:${dir}`, app: "Firefox.app", browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", os: platform, file });
+  }
+  return sources;
+}
+
 /** Google Chrome's profiles on Windows, under `%LOCALAPPDATA%\Google\Chrome\User Data`, each with the DPAPI-wrapped key. */
 async function chromeWindowsSources(localAppData) {
   const root = path.join(localAppData, "Google", "Chrome", "User Data");
@@ -379,19 +392,6 @@ function createSessionImport({
     return sources;
   }
 
-  async function firefoxSources() {
-    const root = firefoxRoot(platform, home, appData);
-    if (!root) return [];
-    const dirs = await fs.readdir(root).catch(() => []);
-    const sources = [];
-    for (const dir of dirs) {
-      const file = path.join(root, dir, "cookies.sqlite");
-      if (await exists(file))
-        sources.push({ id: `firefox:${dir}`, app: "Firefox.app", browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", file });
-    }
-    return sources;
-  }
-
   function safariSource() {
     if (platform !== "darwin") return [];
     return [
@@ -429,7 +429,7 @@ function createSessionImport({
 
   /** Every profile, the one used last first: by when its cookies changed, then the profile its browser opens with. */
   async function sources() {
-    const found = [...(await chromiumSources()), ...(await firefoxSources()), ...safariSource()];
+    const found = [...(await chromiumSources()), ...(await firefoxSources(platform, home, appData)), ...safariSource()];
     const times = new Map(await Promise.all(found.map(async (source) => /** @type {const} */ ([source.id, await changedAt(source.file)]))));
     return found
       .map((source, index) => ({ source, index }))
