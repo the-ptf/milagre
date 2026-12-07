@@ -2155,11 +2155,11 @@ function App() {
     );
     return true;
   }
-  async function openOrchestratorFromLink() {
+  async function openViewFromLink(next: AppView) {
     const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
     const path = loaded ?? (await nextRecentProject());
     if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
-    showView("orchestrator");
+    showView(next);
     if (path !== loaded) return void switchProject(path, { keepView: true });
     selectedLinkRef.current = null;
     setSelectedLink(null);
@@ -2284,7 +2284,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
-      onOpenOrchestrator={() => void openOrchestratorFromLink()}
+      onOpenOrchestrator={() => void openViewFromLink("orchestrator")}
     />
   );
   const linkDialogs = (
@@ -2526,7 +2526,7 @@ function App() {
                 family={{ sessions: familySessions, work: linkedWork, onOpen: openLinkedChat, onBeside: openBeside, onShowAll: showFamily }}
                 tabs={{ state, worktree: selectedWorktree?.id, rows: chats, panels: panelButtons, onOpen: openChat, onStart: newChatInWorktree }}
               />
-              <DesignLibraryView view={view} onShow={showView} />
+              <DesignLibraryView view={view} onShow={(next) => (selectedLinkRef.current ? void openViewFromLink(next) : showView(next))} />
               <PullRequestsView view={view} onOpenChat={openUsageChat} />
               {view === "canvas" && (
                 <CanvasView
