@@ -116,6 +116,43 @@ function assertStillAllowed(caller, mode, granted, assertActive) {
   if (!caller && raisesMode(mode, granted?.())) throw Error("This app's permission mode was lowered in Milagre; nothing was changed.");
 }
 
+async function attachment(root, file) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) throw Error("Attach files by absolute path inside the Chat's Worktree.");
+  const real = await fs.realpath(file).catch(() => {
+    throw Error(`No such file: ${file}`);
+  });
+  const from = path.relative(await fs.realpath(root), real);
+  if (!from || from.startsWith("..") || path.isAbsolute(from)) throw Error(`${file} is outside the Chat's Worktree.`);
+  return real;
+}
+
+async function attachedImage(root, file, index) {
+  const real = await attachment(root, file);
+  const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
+  if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
+  return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
+}
+
+function assertOutsideCanQueue(waits, caller, asked) {
+  if (waits && !caller && asked && raisesMode(asked, "ask"))
+    throw Error("This Chat's agent is busy and can't take a message mid-turn, and an outside app can't queue a turn above Ask. Retry when its turn ends.");
+}
+
+function modeWatch(read) {
+  let admitted = read();
+  let sending = true;
+  return {
+    admit() {
+      if (sending) admitted = read();
+    },
+    keeps(asked, caller, granted) {
+      sending = false;
+      if (!asked || !read().every((value, index) => value === admitted[index] || value === asked)) return false;
+      return Boolean(caller) || !raisesMode(asked, granted());
+    },
+  };
+}
+
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -240,15 +277,6 @@ function createLocalMcpHost({
       requestId,
       accepted: Boolean(await answerQuestion(chatId, requestId, given, undefined, { agent: caller, question: asked, answerLabel, answers: given })),
     };
-  };
-  const attachment = async (root, file) => {
-    if (typeof file !== "string" || !path.isAbsolute(file)) throw Error("Attach files by absolute path inside the Chat's Worktree.");
-    const real = await fs.realpath(file).catch(() => {
-      throw Error(`No such file: ${file}`);
-    });
-    const from = path.relative(await fs.realpath(root), real);
-    if (!from || from.startsWith("..") || path.isAbsolute(from)) throw Error(`${file} is outside the Chat's Worktree.`);
-    return real;
   };
   const endpoint = async (projectPath, worktreeId) => {
     const state = await project(projectPath);
@@ -404,16 +432,11 @@ function createLocalMcpHost({
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
       if ((files.length || images.length) && !root) throw Error("This Chat has no Worktree to attach files from.");
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
-      const pictures = await Promise.all(
-        images.map(async (file, index) => {
-          const real = await attachment(root, file);
-          const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
-          if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
-          return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
-        }),
-      );
+      const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
       const waits = Boolean(chats.runs?.[chatId]) && !providerCapabilities(session.provider ?? chosenProvider).steer;
+      assertOutsideCanQueue(waits, caller, asked);
+      const watch = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode]);
       const senderName = caller ? await callerName(caller) : null;
       const result = await chats.send({
         ...latest,
@@ -435,10 +458,11 @@ function createLocalMcpHost({
           if (modeNow() !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
           if (!approved && raisesMode(mode, callerNow()))
             throw Error("The calling Chat's permission mode changed to less than this needs; nothing was sent. Retry to ask the user.");
+          watch.admit();
           return true;
         },
       });
-      if (asked) await setPermissionMode(chatId, asked);
+      if (watch.keeps(asked, caller, granted)) await setPermissionMode(chatId, asked);
       return {
         chatId: `${projectPath}#${result.sessionId}`,
         accepted: true,

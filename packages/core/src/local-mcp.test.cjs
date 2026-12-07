@@ -444,6 +444,7 @@ function steeringHost(t, overrides = {}) {
       turnSettings: () => ({ provider: "claude", model: "old", effort: "low", ...overrides.turn }),
       send: async (request) => {
         calls.push(["send", request]);
+        await overrides.onSend?.(request);
         return { sessionId: 1 };
       },
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
@@ -719,6 +720,35 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   const grants = (permissionMode) => ({ chats: { projectPaths: "*", capabilities: ["read", "start"], permissionMode } });
   assert.equal(store.create({ label: "Full", grants: grants("full") }).connection.grants.chats.permissionMode, "full");
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
+});
+
+test("an outside app's Full turn neither queues behind a busy agent nor saves Full over a mode changed while it was sent", async (t) => {
+  const outside = (host, projectPath, chatId, granted, args = {}) =>
+    host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full", ...args }, "op", () => {}, undefined, "Claude Code", granted);
+  const modesWritten = (calls) => calls.filter(([kind]) => kind === "mode").map(([, , mode]) => mode);
+
+  const busy = steeringHost(t, { run: {}, session: { provider: "antigravity" }, turn: { provider: "antigravity" } });
+  await assert.rejects(
+    outside(busy.host, busy.projectPath, busy.chatId, () => "full"),
+    /can't queue a turn above Ask/,
+  );
+  assert.deepEqual(busy.calls, []);
+  await outside(busy.host, busy.projectPath, busy.chatId, () => "full", { permissionMode: "ask" });
+  assert.deepEqual(modesWritten(busy.calls), ["ask"]);
+
+  let grant = "full";
+  const lowered = steeringHost(t, { onSend: () => (grant = "ask") });
+  await outside(lowered.host, lowered.projectPath, lowered.chatId, () => grant);
+  assert.equal(lowered.calls.filter(([kind]) => kind === "send").length, 1);
+  assert.deepEqual(modesWritten(lowered.calls), []);
+
+  const changed = steeringHost(t, { onSend: () => (changed.modes[changed.chatId] = "auto") });
+  await outside(changed.host, changed.projectPath, changed.chatId, () => "full");
+  assert.deepEqual(modesWritten(changed.calls), []);
+
+  const steady = steeringHost(t);
+  await outside(steady.host, steady.projectPath, steady.chatId, () => "full");
+  assert.deepEqual(modesWritten(steady.calls), ["full"]);
 });
 
 test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask after any edit it makes", (t) => {
