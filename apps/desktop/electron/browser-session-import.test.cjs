@@ -83,8 +83,8 @@ function chromeProfile(home) {
   return file;
 }
 
-function firefoxProfile(home) {
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "abc123.default-release");
+function firefoxProfile(home, profiles = path.join(home, "Library", "Application Support", "Firefox", "Profiles")) {
+  const dir = path.join(profiles, "abc123.default-release");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "cookies.sqlite");
   const db = new DatabaseSync(file);
@@ -161,7 +161,8 @@ function fixture(t, { platform = "darwin" } = {}) {
     return command === "powershell" ? WIN_KEY.toString("base64") : KEYCHAIN_PASSWORD;
   };
   const localAppData = path.join(home, "AppData", "Local");
-  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir, localAppData });
+  const appData = path.join(home, "AppData", "Roaming");
+  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir, localAppData, appData });
   return { home, importer, jar, commands, keychain };
 }
 
@@ -241,10 +242,17 @@ test("on Windows, a damaged Chrome Local State still lists the other browsers", 
   const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(path.join(root, "Local State"), "{ truncated");
+  firefoxProfile(home, path.join(home, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"));
   assert.deepEqual(
-    (await importer.sources()).filter((source) => source.kind === "chromium"),
-    [],
+    (await importer.sources()).map((source) => source.id),
+    ["firefox:abc123.default-release"],
   );
+});
+
+test("a write-ahead log that can't be copied fails the read instead of importing an older snapshot", async (t) => {
+  const { home, importer } = fixture(t);
+  fs.mkdirSync(`${firefoxProfile(home)}-wal`);
+  await assert.rejects(importer.import({ source: "firefox:abc123.default-release" }), (error) => error.code === "read-failed");
 });
 
 test("on Windows, a key DPAPI won't unwrap is said plainly and imports nothing", async (t) => {

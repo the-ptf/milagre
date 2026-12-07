@@ -85,6 +85,14 @@ async function dpapiKey(source, run) {
   throw importError("key-unavailable", `Couldn't unlock ${source.browser}'s cookies on this computer. Open ${source.browser} once, then try again.`);
 }
 
+/** Where Firefox keeps its profiles on this platform, or null where Milagre doesn't read it. */
+function firefoxRoot(platform, home, appData) {
+  if (platform === "darwin") return path.join(home, "Library", "Application Support", "Firefox", "Profiles");
+  if (platform === "linux") return path.join(home, ".mozilla", "firefox");
+  if (platform === "win32") return path.join(appData, "Mozilla", "Firefox", "Profiles");
+  return null;
+}
+
 /** Google Chrome's profiles on Windows, under `%LOCALAPPDATA%\Google\Chrome\User Data`, each with the DPAPI-wrapped key. */
 async function chromeWindowsSources(localAppData) {
   const root = path.join(localAppData, "Google", "Chrome", "User Data");
@@ -172,7 +180,8 @@ async function sqlite(file, query) {
     await fs.copyFile(file, copy).catch((error) => {
       throw denied(error) ? Object.assign(error, { blocked: true }) : error;
     });
-    for (const suffix of ["-wal", "-shm"]) await fs.copyFile(file + suffix, copy + suffix).catch(() => {});
+    if (await exists(`${file}-wal`)) await fs.copyFile(`${file}-wal`, `${copy}-wal`);
+    await fs.copyFile(`${file}-shm`, `${copy}-shm`).catch(() => {});
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
       let version = 0;
@@ -306,6 +315,7 @@ async function readCookies(source, security, now) {
  *   now?: () => number;
  *   appIcon?: (appPath: string) => Promise<string | null>;
  *   localAppData?: string;
+ *   appData?: string;
  * }} options
  */
 function createSessionImport({
@@ -317,6 +327,7 @@ function createSessionImport({
   now = Date.now,
   appIcon = async () => null,
   localAppData = process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"),
+  appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming"),
 }) {
   const support = platform === "darwin" ? path.join(home, "Library", "Application Support") : null;
   const logFile = path.join(dataDir, "browser-imported-sites.json");
@@ -366,12 +377,7 @@ function createSessionImport({
   }
 
   async function firefoxSources() {
-    const roots = {
-      darwin: support && path.join(support, "Firefox", "Profiles"),
-      linux: path.join(home, ".mozilla", "firefox"),
-      win32: path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "Mozilla", "Firefox", "Profiles"),
-    };
-    const root = roots[/** @type {"darwin" | "linux" | "win32"} */ (platform)];
+    const root = firefoxRoot(platform, home, appData);
     if (!root) return [];
     const dirs = await fs.readdir(root).catch(() => []);
     const sources = [];
