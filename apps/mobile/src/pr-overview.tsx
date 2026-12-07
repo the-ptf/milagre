@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import {
@@ -41,6 +41,15 @@ import { Avatar, CheckList, FileList, PrComments, Separator, VERDICT } from "./p
 import { MERGE_METHODS, agoLabel, askPrefill, middleTruncate, notInPrLine, repoOf } from "./pr-review";
 
 const NO_CHOICES: PrChoice[] = [];
+const PULL_TO_CLOSE = 80;
+
+function pulledDown(onPullDown: (() => void) | undefined) {
+  if (!onPullDown) return undefined;
+  return (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentInset } = event.nativeEvent;
+    if (contentOffset.y + contentInset.top < -PULL_TO_CLOSE) onPullDown();
+  };
+}
 
 export type PrOverviewProps = {
   reviewClient?: Client | null;
@@ -51,6 +60,8 @@ export type PrOverviewProps = {
   onOpen: (page: PrPage, extra?: Record<string, string>) => void;
   onChat: () => void;
   onClose?: () => void;
+  /** In a sheet: pulling the page down past its top calls this, to close it as the sheet's grabber does. */
+  onPullDown?: () => void;
   choices?: PrChoice[];
   onPick?: (key: string) => void;
   project?: { name: string; path: string };
@@ -67,6 +78,7 @@ export function PrOverview({
   onOpen,
   onChat,
   onClose,
+  onPullDown,
   choices = NO_CHOICES,
   onPick,
   onChanges,
@@ -225,7 +237,7 @@ export function PrOverview({
 
   return (
     <View collapsable={false} style={{ flex: 1 }}>
-      <PageScroll contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}>
+      <PageScroll onScrollEndDrag={pulledDown(onPullDown)} contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable
             accessibilityRole="link"
