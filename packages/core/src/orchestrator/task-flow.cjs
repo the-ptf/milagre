@@ -1,5 +1,6 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
+const { providerName } = require("@milagre/shared/providers");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -38,6 +39,12 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
     messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
   }));
   ports.images.drop(taskId);
+}
+
+/** The router's reply, else the plain one, which says why when the router model couldn't read the message. */
+function replyOr(route, plain, router) {
+  if (route.reply) return route.reply;
+  return route.failed ? `${plain} ${providerName(router?.provider ?? "")} couldn't read it (${route.failed}), so I matched the Project by keywords.` : plain;
 }
 
 /** The message's working line while the router model decides what it asks for. */
@@ -265,12 +272,12 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
         drafting?.rest(route.reply ?? "Which Project is this for?");
-        reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
+        reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: replyOr(route, "Which Project is this for?", config.router), brief });
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
       drafting?.rest(route.reply ?? `On it: ${route.title}.`);
-      reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
+      reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: replyOr(route, `On it: ${route.title}.`, config.router), brief });
       if (route.question) {
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
         return store.task(taskId);

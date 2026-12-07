@@ -79,8 +79,11 @@ with Today and the task list beside it, hidden and shown from the header.
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.
 
-Without a router model, or when it times out, the message still becomes a task the old way: keyword routing, the owner's
-words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
+Without a router model, or when it fails or times out, the message still becomes a task the old way: keyword routing,
+the owner's words as the prompt, no brief and no wait. When the model failed, the reply says why ("Codex couldn't read it
+(it isn't signed in)…"), so a broken router doesn't pass for a quiet one. The router runs on the computer's selected
+account for its provider, or a signed-in one when that is signed out (`routerAccount`): a signed-out Codex retries its 401s
+for about 15 s before failing, which held every message on the working line that long. Agents read the conversation with `orchestrator_conversation` and answer the
 Angelo's question with `orchestrator_answer`.
 
 The working line under the thread (`workingLine` in `orchestrator-thread.mjs`, the same on desktop and phone) says what

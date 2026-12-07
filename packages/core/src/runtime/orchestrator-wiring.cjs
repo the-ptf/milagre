@@ -49,10 +49,27 @@ const MEMORY_SCHEMA = {
   additionalProperties: false,
 };
 
-function routerModels({ agentCli, clientVersion }) {
+/**
+ * The account the router runs on: the computer's selected one, else a signed-in one when that is signed out, since a
+ * signed-out Codex retries its 401s for about 15 s before failing. Null when none of the provider's accounts is signed in.
+ */
+function routerAccount(snapshot, provider) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === provider);
+  if (!group) return "default";
+  const chosen = group.accounts.find((account) => account.id === group.selectedId);
+  if (chosen && chosen.state !== "signed-out" && chosen.state !== "error") return group.selectedId;
+  return group.accounts.find((account) => account.state === "ready")?.id ?? null;
+}
+
+function routerModels({ accounts, routing, clientVersion }) {
   const getCommand = (provider) => async () => {
-    const status = await agentCli(provider);
-    return status?.problem ? null : status;
+    const snapshot = accounts.snapshot();
+    if (!snapshot.providers.some((entry) => entry.accounts.some((account) => account.state !== "unknown"))) void accounts.list().catch(() => {});
+    const accountId = routerAccount(snapshot, provider);
+    if (accountId === null) throw new Error("no account is signed in");
+    const status = await routing.forAccount(provider, accountId);
+    if (status?.problem) throw new Error(status.problem);
+    return status;
   };
   const make = (router, outputSchema) => {
     if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model, thinking: { type: "disabled" } });
@@ -121,7 +138,7 @@ function registerOrchestrator(
   });
   memorySync = createMemorySync({ store, remote, schedule: (run, ms) => setTimeout(run, ms).unref() });
   setTimeout(() => void memorySync.pushNow().catch(() => {}), 15_000).unref();
-  const routerCall = routerModels({ agentCli, clientVersion: version });
+  const routerCall = routerModels({ accounts, routing, clientVersion: version });
   const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())]);
   const voice = createVoice({ dataDir, onChange: (state) => emit("voice:model", state) });
   commands.handle("voice:status", () => voice.status());
@@ -322,4 +339,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, signedInAccountUsage, withTaskChat };
+module.exports = { registerOrchestrator, routerAccount, signedInAccountUsage, withTaskChat };
