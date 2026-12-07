@@ -27,6 +27,7 @@ export function noteChatProjectOpening(client: PageClient, projectPath: string, 
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const OPEN_FIRST = /Open the Project before reading its messages/;
+const TIMED_OUT = /too long|timed out/i;
 
 async function readPage(client: PageClient, projectPath: string, chatId: number, options: { before?: number; turns: number }) {
   const opening = openings.get(`${client.url}|${projectPath}`);
@@ -44,7 +45,7 @@ async function readPageWithRetry(client: PageClient, projectPath: string, chatId
     try {
       return await readPage(client, projectPath, chatId, options);
     } catch (error) {
-      if (attempt >= retries || !foreground || OPEN_FIRST.test(errorText(error))) throw error;
+      if (attempt >= retries || !foreground || OPEN_FIRST.test(errorText(error)) || TIMED_OUT.test(errorText(error))) throw error;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]));
       if (!foreground) throw error;
     }
