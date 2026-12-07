@@ -1047,19 +1047,6 @@
       }
     },
     {
-      "files": ["packages/core/src/link-workspaces.cjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 252,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["packages/core/src/linked-worktrees.cjs"],
       "rules": {
         "max-lines-per-function": [

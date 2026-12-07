@@ -503,6 +503,10 @@ function registerChatRetire({
     const session = (await scopeStates.get(scope)).sessions[sessionId];
     if (!doneDue(session, retentionHours)) return false;
     await archiveChat(scope, sessionId, { archived: true, unread: false });
+    if (isLinkScopeKey(scope))
+      await linkRuntime()
+        .releaseChat(scopeFromKey(scope).linkId, sessionId)
+        .catch((error) => console.warn("Milagre kept a Done Chat's Link Worktrees:", error.message));
     if (isLinkScopeKey(scope) || !states.has(scope)) return true;
     const state = await states.get(scope);
     const worktree = state.worktrees[session.worktree_id];

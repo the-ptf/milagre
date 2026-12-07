@@ -85,6 +85,42 @@ async function releaseMember(member, { isReady, root, removeWorktree, changedCop
   }
 }
 
+function releaseOutcomes(outcomes) {
+  const present = outcomes.filter(Boolean);
+  return {
+    removed: present.filter((outcome) => outcome.kind === "removed").map((outcome) => outcome.member),
+    kept: present.filter((outcome) => outcome.kind !== "removed").map((outcome) => outcome.member),
+  };
+}
+
+async function releaseChat(store, linkId, chatId, release) {
+  const state = await store.get(linkId);
+  const shared = new Set(
+    Object.values(state.sessions)
+      .filter((session) => session.id !== chatId && !session.archived)
+      .flatMap((session) => (session.worktrees ?? []).map((member) => member.worktreePath)),
+  );
+  const outcomes = [];
+  for (const member of state.sessions[chatId]?.worktrees ?? []) if (!shared.has(member.worktreePath)) outcomes.push(await releaseMember(member, release));
+  const { removed, kept } = releaseOutcomes(outcomes);
+  if (!removed.length) return { removed, kept };
+  const gone = new Set(removed.map((member) => member.worktreePath));
+  await store.update(
+    linkId,
+    (latest) => {
+      const session = latest.sessions[chatId];
+      if (!session) return latest;
+      return {
+        ...latest,
+        sessions: { ...latest.sessions, [chatId]: { ...session, worktrees: session.worktrees.filter((member) => !gone.has(member.worktreePath)) } },
+      };
+    },
+    { chats: [] },
+  );
+  await store.flush(linkId);
+  return { removed, kept };
+}
+
 function createLinkWorkspaces({
   store,
   registry,
@@ -315,18 +351,12 @@ function createLinkWorkspaces({
         }
       }),
     );
-    const removed = [],
-      kept = [];
-    for (const outcome of outcomes) {
-      if (!outcome) continue;
-      if (outcome.kind === "removed") removed.push(outcome.member);
-      else kept.push(outcome.member);
-    }
-    return { removed, kept };
+    return releaseOutcomes(outcomes);
   }
   return {
     membersAvailable,
     releaseLinkWorktrees: (linkId) => queued(linkId, () => release(linkId)),
+    releaseChatWorktrees: (linkId, chatId) => queued(linkId, () => releaseChat(store, linkId, chatId, { isReady, root, removeWorktree, changedCopied })),
     prepareLinkChat: (request) => queued(request.link.id, () => prepare(request)),
     addLinkWorktree: (request) => queued(request.link.id, () => addMember(request)),
     async recoverLinkPreparations(linkId) {

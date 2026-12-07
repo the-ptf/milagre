@@ -34,6 +34,14 @@ async function linkSendMessage(request, session, readPullRequestState, issues, m
   return { message: { ...rest, context: undefined }, issue: null };
 }
 
+async function releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId) {
+  if ((await definition(id)).canvasLinkId) return;
+  const result = await workspaces.releaseChatWorktrees(id, sessionId);
+  if (!result.removed.length && !result.kept.length) return;
+  await released(result);
+  broadcast(scopeKey({ kind: "link", linkId: id }), await store.get(id));
+}
+
 function registerLinkRuntime({
   commands,
   registry,
@@ -253,6 +261,7 @@ function registerLinkRuntime({
     definition,
     usable,
     open,
+    releaseChat: (id, sessionId) => releaseLinkChat({ definition, workspaces, released, broadcast, store }, id, sessionId),
     async workspaceSkillRoots(root) {
       for (const id of store.ids()) {
         const state = await store.get(id);

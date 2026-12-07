@@ -94,6 +94,35 @@ test("one Chat gives every Project the same branch, in folders named after the P
   assert.deepEqual((await fs.readdir(prepared.workspacePath)).sort(), ["api", "milagre-workspace.json", "web"]);
   assert.equal((await workspaces.addLinkWorktree({ link, chatId: 1, project: "web" })).created, false);
 });
+test("a Done Chat's release removes its clean Worktrees, keeps changed ones and leaves other Chats' alone", async (t) => {
+  const { link, store, workspaces } = await fixture(t);
+  await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "change both", operationId: randomUUID() });
+  await readyChat(link, store, workspaces, { link, chatId: 2, prompt: "change web", operationId: randomUUID() });
+  const [api, web] = await addBoth(link, workspaces, 1);
+  const other = (await workspaces.addLinkWorktree({ link, chatId: 2, project: "web" })).member;
+  await fs.writeFile(path.join(web.worktreePath, "hello.txt"), "edited");
+  execFileSync("git", ["-C", web.worktreePath, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qam", "Unpushed"]);
+  const { removed, kept } = await workspaces.releaseChatWorktrees(link.id, 1);
+  assert.deepEqual(
+    removed.map((member) => member.worktreePath),
+    [api.worktreePath],
+  );
+  assert.deepEqual(
+    kept.map((member) => member.worktreePath),
+    [web.worktreePath],
+  );
+  await assert.rejects(fs.stat(api.worktreePath));
+  await fs.stat(other.worktreePath);
+  const saved = await store.get(link.id);
+  assert.deepEqual(
+    saved.sessions[1].worktrees.map((member) => member.worktreePath),
+    [web.worktreePath],
+  );
+  assert.deepEqual(
+    saved.sessions[2].worktrees.map((member) => member.worktreePath),
+    [other.worktreePath],
+  );
+});
 test("an unknown Project names the Link's Projects", async (t) => {
   const { link, store, workspaces } = await fixture(t);
   await readyChat(link, store, workspaces, { link, chatId: 1, prompt: "", operationId: randomUUID() });
