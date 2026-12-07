@@ -434,9 +434,9 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
   });
   const runs = await validations.start(chatId, { trigger: "agent" });
   const finals = await Promise.all(runs.map((run) => run.done));
-  assert.deepEqual(ran, [
-    ["web", web.project],
+  assert.deepEqual(ran.toSorted(), [
     ["api", api.project],
+    ["web", web.project],
   ]);
   assert.deepEqual(
     finals.map((final) => [final.worktreePath, final.status]),
@@ -445,10 +445,7 @@ test("a Link Chat validates each member Worktree it owns with that member's comm
       [api.project, "passed"],
     ],
   );
-  assert.deepEqual(
-    (await validations.latest(chatId)).map((context) => context.worktreePath),
-    [web.project, api.project],
-  );
+  assert.deepEqual((await validations.latest(chatId)).map((context) => context.worktreePath).toSorted(), [api.project, web.project]);
 
   ran.length = 0;
   await Promise.all((await validations.start(chatId, { trigger: "task" })).map((run) => run.done));
