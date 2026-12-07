@@ -489,17 +489,17 @@ test("chat_start switches provider, model and effort when given, and keeps the C
 test("chat_start into a canvas Shared Chat runs in its saved mode and won't change it", async (t) => {
   const { host, projectPath, chatId, caller, calls } = steeringHost(t, {
     session: { permissionMode: "ask", worktrees: [{ worktreePath: "/w", adopted: true }] },
-    modes: (root) => ({ [`${root}#2`]: "full", [`${root}#1`]: "full" }),
+    modes: (root) => ({ [`${root}#2`]: "full" }),
   });
+  await host.setMode({ projectPath, chatId, permissionMode: "auto" }, caller);
+  assert.deepEqual(calls.at(-1), ["mode", chatId, "auto"]);
   await assert.rejects(
     host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full" }, "a", () => {}, caller),
     /chat_set_mode/,
   );
   await host.startChat({ projectPath, chatId, prompt: "Go" }, "b", () => {}, caller);
   assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "ask");
-  assert.equal(calls.filter(([kind]) => kind === "mode").length, 0);
-  await host.setMode({ projectPath, chatId, permissionMode: "auto" }, caller);
-  assert.deepEqual(calls.at(-1), ["mode", chatId, "auto"]);
+  assert.equal(calls.filter(([kind]) => kind === "mode").length, 1);
 });
 
 test("chat_start into a Shared Chat whose saved mode changes while it prepares won't start the turn", async (t) => {
