@@ -40,33 +40,20 @@ const grantsSchema = z
   .refine((value) => Object.keys(value).length > 0, "Select at least one tool group");
 const configurationSchema = z.strictObject({ label: z.string().trim().min(1).max(120), grants: grantsSchema, expiresAt: z.iso.datetime().optional() });
 const hash = (text) => createHash("sha256").update(text).digest("hex");
-const canonical = (value) =>
-  Array.isArray(value)
-    ? `[${value.map(canonical).join(",")}]`
-    : value && typeof value === "object"
-      ? `{${Object.keys(value)
-          .filter((key) => value[key] !== undefined)
-          .sort()
-          .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
-          .join(",")}}`
-      : JSON.stringify(value);
-const approvalHash = ({ grants, expiresAt }) => hash(canonical({ grants, expiresAt }));
 const stored = ({ grants, ...config }) => {
   const { permissionMode, ...chats } = grants.chats ?? {};
-  const next = grants.chats ? { ...grants, chats } : grants;
   return {
     ...config,
-    grants: next,
-    chatPermission:
-      grants.chats && permissionMode && permissionMode !== "ask"
-        ? { mode: permissionMode, approval: approvalHash({ grants: next, expiresAt: config.expiresAt }) }
-        : undefined,
+    grants: grants.chats ? { ...grants, chats } : grants,
+    chatPermission: grants.chats && permissionMode && permissionMode !== "ask" ? { mode: permissionMode } : undefined,
   };
 };
 const granted = ({ chatPermission, ...record }) =>
-  chatPermission?.approval === approvalHash(record) && record.grants.chats
+  chatPermission?.revision === record.revision && record.grants.chats
     ? { ...record, grants: { ...record.grants, chats: { ...record.grants.chats, permissionMode: chatPermission.mode } } }
     : record;
+const current = (record) => (record.chatPermission?.revision === record.revision ? record.chatPermission : undefined);
+const bound = (permission, revision) => permission && { mode: permission.mode, revision };
 
 function privateJson(directory, name, fallback) {
   preparePrivateDirectory(directory);
@@ -129,7 +116,9 @@ function createLocalMcpStore({ directory, now = Date.now }) {
   const replace = (id, update) => {
     get(id);
     const record = state.connections.find((item) => item.id === id);
-    const next = { ...record, ...update, revision: record.revision + 1 };
+    const revision = record.revision + 1;
+    const permission = "chatPermission" in update ? update.chatPermission : current(record);
+    const next = { ...record, ...update, revision, chatPermission: bound(permission, revision) };
     save(state.connections.map((item) => (item.id === id ? next : item)));
     return publicRecord(next);
   };
@@ -140,11 +129,13 @@ function createLocalMcpStore({ directory, now = Date.now }) {
       const config = configurationSchema.parse(input);
       if (config.expiresAt && Date.parse(config.expiresAt) <= now()) throw Error("Expiration must be in the future");
       const token = randomBytes(32).toString("base64url");
+      const saved = stored(config);
       const record = {
-        ...stored(config),
+        ...saved,
         ...(clientId ? { clientId } : {}),
         id: randomUUID(),
         revision: 1,
+        chatPermission: bound(saved.chatPermission, 1),
         createdAt: new Date(now()).toISOString(),
         tokenHash: hash(token),
       };

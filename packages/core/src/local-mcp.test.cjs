@@ -721,36 +721,40 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask when it edits them or the expiry", (t) => {
+test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask after any edit it makes", (t) => {
   const { createLocalMcpStore } = require("./local-mcp-store.cjs");
   const directory = fixture(t);
-  const chats = (permissionMode, projectPaths = "*") => ({
-    chats: { projectPaths, capabilities: ["read", "create", "start"], ...(permissionMode ? { permissionMode } : {}) },
+  const chats = (permissionMode, capabilities = ["read", "create", "start"]) => ({
+    chats: { projectPaths: "*", capabilities, ...(permissionMode ? { permissionMode } : {}) },
   });
   const file = path.join(directory, "connections.json");
   const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).connections[0];
-  const olderBuildWrites = (record) => fs.writeFileSync(file, JSON.stringify({ version: 1, connections: [record] }), { mode: 0o600 });
+  const olderBuildEdits = (change) =>
+    fs.writeFileSync(file, JSON.stringify({ version: 1, connections: [{ ...onDisk(), ...change, revision: onDisk().revision + 1 }] }), { mode: 0o600 });
+  const modeAfterReload = () => createLocalMcpStore({ directory }).get(connection.id).grants.chats.permissionMode;
   let store = createLocalMcpStore({ directory });
   const { connection } = store.create({ label: "Full", grants: chats("full") });
   assert.deepEqual(onDisk().grants, chats());
   assert.equal(onDisk().chatPermission.mode, "full");
-  store = createLocalMcpStore({ directory });
-  assert.deepEqual(store.get(connection.id).grants, chats("full"));
-  assert.deepEqual(store.list()[0].grants, chats("full"));
+  assert.deepEqual(createLocalMcpStore({ directory }).list()[0].grants, chats("full"));
   store.rotate(connection.id);
-  assert.deepEqual(store.get(connection.id).grants, chats("full"));
-  olderBuildWrites({ ...onDisk(), label: "Renamed", revision: onDisk().revision + 1 });
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("full"));
-  olderBuildWrites({ ...onDisk(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), revision: onDisk().revision + 1 });
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats());
-  const { expiresAt: _expiresAt, ...lifetimeRestored } = onDisk();
-  olderBuildWrites(lifetimeRestored);
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("full"));
-  olderBuildWrites({ ...onDisk(), grants: chats(undefined, ["/elsewhere"]), revision: onDisk().revision + 1 });
+  assert.equal(modeAfterReload(), "full");
+
+  olderBuildEdits({ label: "Renamed" });
+  assert.equal(modeAfterReload(), undefined);
   store = createLocalMcpStore({ directory });
-  assert.deepEqual(store.get(connection.id).grants, chats(undefined, ["/elsewhere"]));
-  store.update(connection.id, { label: "Auto", grants: chats("auto", ["/elsewhere"]) });
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("auto", ["/elsewhere"]));
+  store.update(connection.id, { label: "Full again", grants: chats("full") });
+  olderBuildEdits({ grants: chats(undefined, ["read"]) });
+  olderBuildEdits({ grants: chats() });
+  assert.equal(modeAfterReload(), undefined);
+  store = createLocalMcpStore({ directory });
+  store.update(connection.id, { label: "Full again", grants: chats("full") });
+  olderBuildEdits({ expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+  assert.equal(modeAfterReload(), undefined);
+
+  store = createLocalMcpStore({ directory });
+  store.update(connection.id, { label: "Auto", grants: chats("auto") });
+  assert.equal(modeAfterReload(), "auto");
   store.update(connection.id, { label: "Ask", grants: chats() });
   assert.equal("chatPermission" in onDisk(), false);
   assert.deepEqual(store.get(connection.id).grants, chats());
