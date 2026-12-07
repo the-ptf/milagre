@@ -311,11 +311,9 @@ test("an import that can neither replace a site nor put its earlier sign-in back
   workProfile(home, "__Host-work");
   await importer.import({ source: "chrome:Default" });
   refused.add("user_session");
-  await assert.rejects(importer.import({ source: "firefox:xyz.work" }), (error) => {
-    assert.equal(error.code, "restore-failed");
-    assert.match(error.message, /Firefox · work couldn't replace the sign-in to github\.com, and the earlier one couldn't be put back/);
-    return true;
-  });
+  const result = await importer.import({ source: "firefox:xyz.work" });
+  assert.match(result.warning, /Firefox · work couldn't replace the sign-in to github\.com, and the earlier one couldn't be put back/);
+  assert.equal(result.imported, 0);
 });
 
 test("every imported profile keeps its record, however many there are", async (t) => {

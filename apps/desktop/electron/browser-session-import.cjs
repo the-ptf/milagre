@@ -518,8 +518,7 @@ function createSessionImport({
         .filter((entry) => entry.sites.length);
       await writeLog([{ from, at: now(), sites: [...new Set([...earlier, ...sites])].sort() }, ...others]);
     }
-    if (lost.size) throw notPutBack(from, lost);
-    return { from, sites: sites.size, imported, failed };
+    return { from, sites: sites.size, imported, failed, ...(lost.size ? { warning: notPutBack(from, lost) } : {}) };
   }
 
   /** @param {string} from */
@@ -585,10 +584,7 @@ async function putBack(target, cookies) {
 
 /** @param {string} from @param {Set<string>} lost */
 const notPutBack = (from, lost) =>
-  importError(
-    "restore-failed",
-    `${from} couldn't replace the sign-in to ${[...lost].sort().join(", ")}, and the earlier one couldn't be put back. Sign in to it again in the Browser panel.`,
-  );
+  `${from} couldn't replace the sign-in to ${[...lost].sort().join(", ")}, and the earlier one couldn't be put back. Sign in to it again in the Browser panel.`;
 
 /** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */
 
