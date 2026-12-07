@@ -2409,6 +2409,7 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
       client: {},
       projectPath: "/project",
       draft,
+      renderSurface: (content) => jsx("ComposerSurface", { children: content }),
       onChangeText: (value) => {
         draft = value;
       },
@@ -2420,6 +2421,20 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
   const suggestion = suggestionRow(render(), "/tldr");
+  const overlay = find(render(), (node) => node.props?.children?.type === "SuggestionList");
+  assert.equal(overlay.props.style.position, "absolute", "opening suggestions preserves the selector's position");
+  assert.equal(overlay.props.style.bottom, "100%", "suggestions open above the composer");
+  const { composerLedge } = require("../apps/mobile/src/design-tokens.ts");
+  assert.equal(overlay.props.style.marginHorizontal, composerLedge.marginHorizontal, "suggestions align with the computer selector");
+  assert.ok(overlay.props.style.marginBottom < 0, "the tray extends behind the composer");
+  assert.equal(overlay.props.style.paddingBottom, -overlay.props.style.marginBottom, "the last suggestion stays above the composer");
+  const surface = find(render(), (node) => node.type === "ComposerSurface");
+  assert.ok(find(surface, (node) => node.type === "Field"));
+  assert.equal(
+    find(surface, (node) => node.type === "SuggestionList"),
+    undefined,
+    "Suggestions do not resize the composer surface",
+  );
   assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
   assert.ok(suggestion, "a partial slash skill must open a suggestion");
   assert.equal(suggestionRow(render(), "/docs"), undefined);
@@ -3974,10 +3989,11 @@ test("disconnect cancels a connection that is still loading recent Projects", as
 
 // A stubbed PromptField (a plain "PromptField" element) still shows the control row it would render under the field,
 // as the real one does with its `renderControls(mic)`; the mic itself is the field's own and is left out.
-const childrenOf = (node) =>
-  [node.props?.children, typeof node.type === "string" && typeof node.props?.renderControls === "function" ? node.props.renderControls(null) : null].flat(
-    Infinity,
-  );
+const childrenOf = (node) => {
+  const controls = typeof node.type === "string" ? node.props?.renderControls?.(null) : null;
+  const surface = node.type === "PromptField" ? node.props.renderSurface?.(controls) : null;
+  return [node.props?.children, surface ?? controls].flat(Infinity);
+};
 function find(node, predicate) {
   if (!node || typeof node !== "object") return;
   if (predicate(node)) return node;

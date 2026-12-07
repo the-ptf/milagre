@@ -331,7 +331,7 @@ function DraftComposer(props: DraftComposerProps) {
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
-  return (
+  const renderSurface = (content: ReactNode) => (
     <View
       ref={field}
       style={{
@@ -364,68 +364,72 @@ function DraftComposer(props: DraftComposerProps) {
         }}
       />
       {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
-      <PromptField
-        // A draft keeps its native text input when its computer or Project changes, preserving
-        // keyboard focus and the caret. Saved Chats still get an input of their own.
-        key={props.fieldKey}
-        chats={props.chats}
-        computers={props.computers}
-        currentId={props.currentId}
-        client={props.client}
-        projectPath={props.projectPath}
-        skillScope={props.skillScope}
-        draft={draft}
-        suggestion={attachments.length ? undefined : props.suggestion}
-        onAcceptSuggestion={(text) => composer.setDrafts((current) => (current[chatId] ? current : { ...current, [chatId]: text }))}
-        chatTitle={props.chatTitle}
-        provider={props.provider}
-        attachmentNames={attachments.map((item) => item.name)}
-        quoteTexts={quotes.map((quote) => quote.text)}
-        quotes={quotes.length}
-        images={attachments.filter((item) => item.image).length}
-        onImagePaste={props.onImagePaste}
-        known={props.known}
-        onMention={props.onMention}
-        commands={props.commands}
-        placeholder={props.placeholder}
-        onSubmit={() => {
-          if (!sendDisabled) send();
-        }}
-        onFocus={() => {
-          focused.current = true;
-          props.onFocus();
-        }}
-        onBlur={() => {
-          focused.current = false;
-          props.onBlur();
-        }}
-        focusRequest={props.focusRequest}
-        onTouchStart={props.onTouchStart}
-        onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
-        renderControls={(mic) => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            {props.controls}
-            {mic}
-            {running && !offline && empty && (
-              <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
-            )}
-            {(offline || !running || !empty) && (
-              <IconButton
-                label={props.sendLabel}
-                icon={ArrowUp01Icon}
-                filled
-                size={36}
-                loading={busy}
-                disabled={sendDisabled}
-                onPress={send}
-                onLongPress={sendStay}
-                longPressLabel="Start in a new worktree, stay here"
-              />
-            )}
-          </View>
-        )}
-      />
+      {content}
     </View>
+  );
+  return (
+    <PromptField
+      // A draft keeps its native text input when its computer or Project changes, preserving
+      // keyboard focus and the caret. Saved Chats still get an input of their own.
+      key={props.fieldKey}
+      chats={props.chats}
+      computers={props.computers}
+      currentId={props.currentId}
+      client={props.client}
+      projectPath={props.projectPath}
+      skillScope={props.skillScope}
+      draft={draft}
+      suggestion={attachments.length ? undefined : props.suggestion}
+      onAcceptSuggestion={(text) => composer.setDrafts((current) => (current[chatId] ? current : { ...current, [chatId]: text }))}
+      chatTitle={props.chatTitle}
+      provider={props.provider}
+      attachmentNames={attachments.map((item) => item.name)}
+      quoteTexts={quotes.map((quote) => quote.text)}
+      quotes={quotes.length}
+      images={attachments.filter((item) => item.image).length}
+      onImagePaste={props.onImagePaste}
+      known={props.known}
+      onMention={props.onMention}
+      commands={props.commands}
+      placeholder={props.placeholder}
+      onSubmit={() => {
+        if (!sendDisabled) send();
+      }}
+      onFocus={() => {
+        focused.current = true;
+        props.onFocus();
+      }}
+      onBlur={() => {
+        focused.current = false;
+        props.onBlur();
+      }}
+      focusRequest={props.focusRequest}
+      onTouchStart={props.onTouchStart}
+      onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
+      renderSurface={renderSurface}
+      renderControls={(mic) => (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          {props.controls}
+          {mic}
+          {running && !offline && empty && (
+            <IconButton label="Stop agent" icon={StopIcon} filled size={36} disabled={props.actionBusy} onPress={props.onStop} />
+          )}
+          {(offline || !running || !empty) && (
+            <IconButton
+              label={props.sendLabel}
+              icon={ArrowUp01Icon}
+              filled
+              size={36}
+              loading={busy}
+              disabled={sendDisabled}
+              onPress={send}
+              onLongPress={sendStay}
+              longPressLabel="Start in a new worktree, stay here"
+            />
+          )}
+        </View>
+      )}
+    />
   );
 }
 

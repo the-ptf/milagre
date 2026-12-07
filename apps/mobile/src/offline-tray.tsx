@@ -7,7 +7,7 @@ import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { IconButton } from "./primitives/icon-button";
 import { tap } from "./primitives/tap";
-import { lineHeight, radius, space, type } from "./design-tokens";
+import { composerLedge, lineHeight, radius, space, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
 
 const ledgeOverlap = space.xl;
@@ -43,14 +43,9 @@ export function ComposerTray({
   const ledgeStyle =
     start || shown
       ? {
-          marginHorizontal: space.xl,
+          ...composerLedge,
           backgroundColor: colors.inset,
-          borderWidth: 1,
-          borderBottomWidth: 0,
           borderColor: colors.line,
-          borderTopLeftRadius: radius.sheet,
-          borderTopRightRadius: radius.sheet,
-          borderCurve: "continuous" as const,
           paddingHorizontal: space.xs,
           paddingTop: space.xxs,
           paddingBottom: overlap + space.xs,
