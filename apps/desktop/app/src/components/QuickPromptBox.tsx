@@ -146,8 +146,8 @@ export function QuickPromptBox<Result>({
   shape?: "box" | "pill";
   /** On a pill, the button that stands in for send while the field is empty: talk instead of type, in this colour. */
   voice?: { label: string; color: string; onTalk?: () => void };
-  /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent. */
-  angelo?: { history: readonly string[] };
+  /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent; `onType` hears each change. */
+  angelo?: { history: readonly string[]; onType?: (text: string) => void };
   /** Keeps the unsent text across unmounts under this key. */
   draftKey?: string;
   ref?: Ref<HTMLDivElement>;
@@ -255,6 +255,7 @@ export function QuickPromptBox<Result>({
       value={text}
       onChange={(next) => {
         setText(next);
+        angelo.onType?.(next);
         requestAnimationFrame(look);
       }}
       onKeyDown={handleKey}

@@ -194,6 +194,16 @@ async function callWithTimeout(call, request, timeoutMs) {
   }
 }
 
+/** Why the router model couldn't read a message, short enough for a reply: Codex's 401 is a paragraph with a URL. */
+function failure(error) {
+  if (error instanceof SyntaxError) return "its answer wasn't readable";
+  if (/\b401\b|unauthori[sz]ed/i.test(String(error?.message))) return "it isn't signed in";
+  const text = String(error?.message ?? error ?? "")
+    .split(/[,:\n]/)[0]
+    .trim();
+  return text ? text.slice(0, 80) : "it failed";
+}
+
 const clip = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 
 const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:dev|com|io|app|cloud|net|org)\b/i;
@@ -360,10 +370,10 @@ async function routeTask({
       ...(onReply ? { onText: (written) => onReply(draftOf(written)) } : {}),
     };
     const reply = await callWithTimeout(call, seen ? { ...request, images } : request, timeoutMs);
-    if (!reply) return pin(byKeywords());
+    if (!reply) return pin({ ...byKeywords(), failed: "it took too long" });
     return pin(fromModel(JSON.parse(extractJson(reply)), { prompt, projects, tasks, keywords, roleIds, byKeywords }));
-  } catch {
-    return pin(byKeywords());
+  } catch (error) {
+    return pin({ ...byKeywords(), failed: failure(error) });
   }
 }
 

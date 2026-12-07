@@ -6240,11 +6240,13 @@
     "T52": {
       "type": "object",
       "properties": {
+        "routerOnly": {
+          "enum": [false, true]
+        },
         "voices": {
           "$ref": "#/$defs/T53"
         }
       },
-      "required": ["voices"],
       "additionalProperties": false
     },
     "T53": {

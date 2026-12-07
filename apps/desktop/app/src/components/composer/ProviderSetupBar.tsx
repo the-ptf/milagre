@@ -6,6 +6,10 @@ import { messageParts } from "../../lib/cli-status";
 import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 
+/**
+ * The card above the composer when the selected provider can't run here. Nothing in a read-only Chat, while previewing a checkpoint, while the prompt
+ * is answering the agent's question, or without a way to open Settings › Accounts.
+ */
 export function ProviderSetupBar({
   provider,
   cliStatus,
@@ -13,6 +17,9 @@ export function ProviderSetupBar({
   onCheckAgain,
   onInstall,
   installing,
+  readOnly,
+  previewing,
+  asking,
 }: {
   provider: ModelProvider;
   cliStatus: AgentCliStatus | null;
@@ -20,8 +27,11 @@ export function ProviderSetupBar({
   onCheckAgain?: () => void;
   onInstall?: (provider: ModelProvider) => void;
   installing?: boolean;
+  readOnly?: boolean;
+  previewing?: boolean;
+  asking?: boolean;
 }) {
-  const setup = providerSetup(provider, cliStatus);
+  const setup = readOnly || previewing || asking || !onOpenAccounts ? null : providerSetup(provider, cliStatus);
   if (!setup) return null;
   const install = setup.state === "missing" && providerCapabilities(provider).managedInstall && onInstall;
   return (
@@ -51,7 +61,7 @@ export function ProviderSetupBar({
             Check again
           </Button>
         )}
-        {setup.accounts && onOpenAccounts && (
+        {setup.accounts && (
           <Button size={28} data-provider-setup-accounts onClick={onOpenAccounts}>
             Set up account
           </Button>
