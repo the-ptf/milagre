@@ -12,6 +12,7 @@ export function workingStatus(
 export function agentOpening(
   task: Pick<OrchestratorTask, "state" | "provider"> | null | undefined,
   run: { text?: string; steps?: readonly { kind?: string; title?: string; description?: string }[] } | null | undefined,
+  session?: { summary?: { lastOutcome?: string | null } | null } | null,
 ): string | null;
 export function lastStarted(messages: readonly Pick<OrchestratorMessage, "role" | "kind" | "taskId">[]): string | null;
 export function workingLine(

@@ -64,7 +64,11 @@ export function OrchestratorThread({
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
   const opened = byTask.get(lastStarted(messages) ?? "");
-  const working = workingLine(pendingMessage(messages), placing?.task, opened ? { task: opened.task, status: agentOpening(opened.task, opened.run) } : null);
+  const working = workingLine(
+    pendingMessage(messages),
+    placing?.task,
+    opened ? { task: opened.task, status: agentOpening(opened.task, opened.run, opened.session) } : null,
+  );
   const [flashed, setFlashed] = useState<string | null>(null);
   const byId = new Map(messages.map((message) => [message.id, message]));
   const jump = useCallback(

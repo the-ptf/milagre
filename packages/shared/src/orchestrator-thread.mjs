@@ -41,10 +41,19 @@ export function workingStatus(pending, placing = null) {
   return startingStatus(placing) ?? WORKING_PLACING;
 }
 
-/** A started task's agent before it writes anything: what it is doing, else that it is starting; null once it writes or stops. */
-export function agentOpening(task, run) {
-  if (task?.state !== "started" || !run || run.text?.trim()) return null;
-  const step = run.steps?.at(-1);
+/** How many of a new agent's first steps the working line follows before the task card alone shows it working. */
+const OPENING_STEPS = 3;
+
+/**
+ * A started task's agent before it writes anything: what it is doing, else that it is starting (also before its run
+ * reaches this app); null once it writes, is past its first steps, or its turn has ended. A run without steps is a
+ * phone's summary of a Chat it hasn't opened, which can't say, so the task card alone shows it working.
+ */
+export function agentOpening(task, run, session = null) {
+  if (task?.state !== "started" || (run && !Array.isArray(run.steps))) return null;
+  if (run?.text?.trim() || (run?.steps.length ?? 0) > OPENING_STEPS) return null;
+  if (!run && session?.summary?.lastOutcome) return null;
+  const step = run?.steps?.at(-1);
   return (step ? stepStatus(step) : null) ?? `Starting ${providerName(task.provider ?? "claude")}…`;
 }
 

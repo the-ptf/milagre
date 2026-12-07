@@ -385,7 +385,11 @@ export function DecidingCard({ card, env, hidden, onSettled }: { card: TaskCard;
       </span>
       <span className={`${META} justify-between`}>
         <SweepText running className="text-ink-3">
-          {task.state === "waiting" ? card.detail : merged ? (agentOpening(task, card.run) ?? "Starting the Chat…") : (startingStatus(task) ?? WORKING_ROUTING)}
+          {task.state === "waiting"
+            ? card.detail
+            : merged
+              ? (agentOpening(task, card.run, card.session) ?? "Starting the Chat…")
+              : (startingStatus(task) ?? WORKING_ROUTING)}
         </SweepText>
         <span className="text-11">now</span>
       </span>

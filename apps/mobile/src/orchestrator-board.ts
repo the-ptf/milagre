@@ -88,7 +88,7 @@ export function boardItem(
   if (early) return early;
   if (!chat && task.remoteComputerId)
     return { ...base, column: "running", kind: "remote", mark: null, detail: `Running on ${task.computer ?? "another computer"}` };
-  if (!chat) return { ...base, column: "running", kind: "loading", mark: null, detail: "Starting…" };
+  if (!chat) return { ...base, column: "running", kind: "loading", mark: null, detail: "Starting…", opening: agentOpening(task, undefined) };
   const mark = chatMark(chat.chat, chat.run, chat.messages ?? []);
   const state = subchatState({ key: `${task.projectPath}#${task.sessionId}`, title: task.title, session: chat.chat, run: chat.run ?? null }, now);
   const done = !!chat.chat.done_at || !!chat.chat.archived;
@@ -108,7 +108,7 @@ export function boardItem(
   });
   return {
     ...base,
-    opening: agentOpening(task, chat.run),
+    opening: agentOpening(task, chat.run, chat.chat),
     inSidebar: chat.chat.orchestrator?.hidden === false,
     countdown: doneItemCountdown(column, chat.chat, retentionHours, now),
     column,

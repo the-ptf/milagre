@@ -223,7 +223,11 @@ test("a started agent's opening is its latest step until it writes, and nothing 
   const task = { state: "started", provider: "claude" };
   assert.equal(agentOpening(task, { text: "", steps: [{ kind: "thinking", title: "Thinking" }] }), "Thinking…");
   assert.equal(agentOpening(task, { text: " ", steps: [{ kind: "read", title: "Read `a.ts`" }] }), "Reading a.ts…");
-  assert.equal(agentOpening(task, undefined), null);
+  assert.equal(agentOpening(task, undefined), "Starting Claude…", "its run hasn't reached this app yet");
+  assert.equal(agentOpening(task, undefined, { summary: { lastOutcome: "completed" } }), null);
+  const busy = Array.from({ length: 4 }, () => ({ kind: "read", title: "Read `a.ts`" }));
+  assert.equal(agentOpening(task, { text: "", steps: busy }), null, "past its first steps the task card shows it working");
+  assert.equal(agentOpening(task, { model: "haiku" }), null, "a phone's run summary can't say what it is doing");
   assert.equal(agentOpening({ ...task, state: "routing" }, { text: "", steps: [] }), null);
 });
 
