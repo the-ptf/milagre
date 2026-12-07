@@ -71,6 +71,7 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }
       error: null,
     }));
     timings.enter(taskId, "send");
+    timings.chat(taskId, ports.chatKey(route.projectPath, sessionId));
     const task = withChecks(store.task(taskId));
     await ports.send({
       projectPath: route.projectPath,
@@ -85,7 +86,7 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }
       images,
       files: [],
     });
-    timings.started(taskId, ports.chatKey(route.projectPath, sessionId));
+    timings.sent(taskId);
     return store.task(taskId);
   }
 

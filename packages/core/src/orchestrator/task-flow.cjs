@@ -146,6 +146,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     const { autoStart, startDelaySeconds: delay } = settings();
     if (!briefed || (autoStart && delay <= 0)) return go(taskId);
     const startAt = autoStart ? now() + delay * 1000 : null;
+    timings.enter(taskId, "waiting");
     store.updateTask(taskId, () => ({ state: "waiting", startAt }));
     if (startAt !== null) schedule(taskId, startAt);
     return store.task(taskId);
@@ -155,9 +156,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   let warm = null;
   function warmCall(options = {}) {
     if (options.voices) useVoices(options.voices);
-    if (warm && now() - warm.at < 3000) return;
     const config = settings();
     prepareRoute(ports.routerCall?.(config.router), config.name);
+    if (options.routerOnly || (warm && now() - warm.at < 3000)) return;
     const recent = store.read().tasks.slice(-ROUTED_TASKS);
     warm = { at: now(), ids: recent.map((task) => task.id).join(), projects: projectList(), known: statuses ? statuses(recent) : Promise.resolve(new Map()) };
     warm.projects.catch(() => {});
@@ -272,6 +273,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
+        timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
         drafting?.rest(route.reply ?? "Which Project is this for?");
         reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
@@ -281,6 +283,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       drafting?.rest(route.reply ?? `On it: ${route.title}.`);
       reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
       if (route.question) {
+        timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
         return store.task(taskId);
       }

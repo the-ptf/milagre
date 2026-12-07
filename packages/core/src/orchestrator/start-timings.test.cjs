@@ -11,15 +11,32 @@ test("a task's start logs each phase once its agent first does something", () =>
   timings.enter("t1", "router");
   clock = 12_400;
   timings.enter("t1", "worktree");
+  clock = 12_900;
+  timings.enter("t1", "send");
+  timings.chat("t1", "/p#3");
   clock = 13_000;
-  timings.started("t1", "/p#3");
+  timings.sent("t1");
   timings.observe("/p#3", { type: "context-usage" });
   timings.observe("/p#9", { type: "step-started" });
   assert.deepEqual(lines, []);
   clock = 15_500;
   timings.observe("/p#3", { type: "step-started" });
   timings.observe("/p#3", { type: "text-delta" });
-  assert.deepEqual(lines, ["[orchestrator] task t1 started 15.5s after its message (context 0.4s, router 12.0s, worktree 0.6s, first event 2.5s)"]);
+  assert.deepEqual(lines, ["[orchestrator] task t1 started 15.5s after its message (context 0.4s, router 12.0s, worktree 0.5s, send 0.1s, first event 2.5s)"]);
+});
+
+test("an agent that answers before its prompt's send returns still ends the timing", () => {
+  let clock = 0;
+  const lines = [];
+  const timings = createStartTimings({ now: () => clock, log: (line) => lines.push(line) });
+  timings.begin("t1");
+  timings.enter("t1", "send");
+  timings.chat("t1", "/p#3");
+  clock = 800;
+  timings.observe("/p#3", { type: "turn-completed" });
+  timings.sent("t1");
+  timings.observe("/p#3", { type: "step-started" });
+  assert.deepEqual(lines, ["[orchestrator] task t1 started 0.8s after its message (context 0.0s, send 0.8s)"]);
 });
 
 test("a start that fails or goes to another computer logs what it got through", () => {

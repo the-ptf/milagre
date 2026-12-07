@@ -93,8 +93,10 @@ room, picking the account, making the Worktree, opening the Chat; `startingStatu
 Each start logs where its time went once the agent first does something (`start-timings.cjs`): `[orchestrator] task <id>
 started 5.7s after its message (context 0.0s, router 4.1s, …, first event 1.3s)`, or `failed to start` / `went to
 <computer>`. The router call is most of it. Typing to Angelo warms the router (`warmWhileTyping`, at most every 10 s,
-`orchestrator:call:warm`), which opens a Codex router's thread ahead of the message (about 2 s); a Claude router gains
-little.
+`orchestrator:call:warm` with `routerOnly`), which opens a Codex router's thread ahead of the message (about 2 s); a
+Claude router gains little. It reads no task statuses ahead, unlike a call's warm-up: a task can start needing you while
+you type, so the route reads them when the message is sent. Time spent waiting on the owner (a Project to pick, a
+question, the wait before start) is its own `waiting` phase.
 
 ## The assistant Chat
 

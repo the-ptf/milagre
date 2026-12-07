@@ -63,7 +63,7 @@ export function OrchestratorPrompt({
     drafts.set(draftKey, text);
   }, [draftKey, text]);
   const project = mentionedProject(text, projects);
-  const typing = useMemo(() => warmWhileTyping(() => void client.call("orchestrator:call:warm", [{}]).catch(() => {})), [client]);
+  const typing = useMemo(() => warmWhileTyping(() => void client.call("orchestrator:call:warm", [{ routerOnly: true }]).catch(() => {})), [client]);
   const [wrapAt, setWrapAt] = useState<number | null>(null);
   if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
   const stacked = wrapAt !== null;

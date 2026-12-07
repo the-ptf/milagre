@@ -34,11 +34,13 @@ function createStartTimings({ now, log = (line) => console.info(line) }) {
       enter(taskId, "context");
     },
     enter,
-    /** The task's Chat, whose first event ends the timing. */
-    started(taskId, chatKey) {
-      enter(taskId, "first event");
+    /** The task's Chat, whose first event ends the timing; known before its prompt is sent, since the agent can answer before the send returns. */
+    chat(taskId, chatKey) {
       const entry = tasks.get(taskId);
       if (entry) entry.chatKey = chatKey;
+    },
+    sent(taskId) {
+      if (tasks.has(taskId)) enter(taskId, "first event");
     },
     failed: (taskId) => finish(taskId, "failed to start"),
     elsewhere: (taskId, computer) => finish(taskId, `went to ${computer}`),

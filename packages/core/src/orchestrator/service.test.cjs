@@ -786,6 +786,24 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
   );
 });
 
+test("typing to Angelo starts the router's model but reads no task statuses ahead", async (t) => {
+  const statusReads = [];
+  const prepared = [];
+  const call = async () => JSON.stringify({ intent: "chat", reply: "Hi." });
+  call.prepare = (system) => prepared.push(system);
+  const { orchestrator, store } = setup(t, {
+    extraPorts: { routerCall: () => call, taskStatus: (task) => (statusReads.push(task.id), "working") },
+  });
+  store.update((current) => ({ ...current, tasks: [{ id: "t1", prompt: "x", title: "x", state: "started", projectPath: "/p/milagre", sessionId: 1 }] }));
+  orchestrator.warmCall({ routerOnly: true });
+  assert.equal(prepared.length, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(statusReads, []);
+  const task = await orchestrator.send("what needs me?");
+  await settled(orchestrator, task.id);
+  assert.deepEqual(statusReads, ["t1"], "the route reads statuses when the message is sent");
+});
+
 test("on a call the host starts the voice on the reply's first clause, then says only the rest", async (t) => {
   const ahead = [];
   const reply = "You have two meetings tomorrow, the design review at 10.";

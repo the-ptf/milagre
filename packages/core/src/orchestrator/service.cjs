@@ -116,6 +116,7 @@ function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
 
 /** A call's voice as an app sent it, kept to the fields the host speaks with. */
 function callOptions(options) {
+  if (options?.routerOnly === true) return { routerOnly: true };
   const voices = options?.voices;
   if (!voices || typeof voices !== "object") return {};
   const name = (value) => (typeof value === "string" && value.length <= 40 ? value : undefined);

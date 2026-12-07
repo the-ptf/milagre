@@ -97,7 +97,7 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
 }
 
 /** Hears Angelo's composer: typing warms the router so the message routes without its start-up. */
-export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({}).catch(() => {}));
+export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({ routerOnly: true }).catch(() => {}));
 
 export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string, call?: string) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
