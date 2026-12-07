@@ -37,7 +37,7 @@ function setup(dir, { checks, projectCommands = [] }) {
   const validations = createValidations({
     directory: `${dir}-data`,
     settings: () => ({ getValidation: async () => ({ afterTask: true, commands: projectCommands }) }),
-    states: { executionContext: async () => ({ cwd: dir }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: dir }) },
     chats,
     git: createGit().read,
     taskCommands: async (chatId, commands) => lane.commands(chatId, commands),
@@ -128,7 +128,7 @@ test("a task with rules waits for another Chat's run in its Worktree instead of 
   const validations = createValidations({
     directory: `${dir}-data`,
     settings: () => ({ getValidation: async () => ({ commands: [{ name: "Lint", command: "lint", cwd: "" }] }) }),
-    states: { executionContext: async () => ({ cwd: dir }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: dir }) },
     chats: {
       notes: new Map(),
       addNote: async () => {},
@@ -168,7 +168,7 @@ test("a rule that is one of the Project's commands runs once, in that command's 
   const validations = createValidations({
     directory: `${dir}-data`,
     settings: () => ({ getValidation: async () => ({ commands: [preset] }) }),
-    states: { executionContext: async () => ({ cwd: dir }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: dir }) },
     chats: {
       notes: new Map(),
       addNote: async () => {},
