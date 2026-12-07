@@ -35,7 +35,7 @@ function changeTaskChecks(store, taskId, change) {
     if (problem) throw new Error(problem);
     checks = normalizeBriefChecks([...current, change.add]);
   } else throw new Error("Say which check to add or remove.");
-  store.updateTask(taskId, () => ({ checks }));
+  store.updateTask(taskId, () => ({ checks, rulesApproved: true }));
   for (const message of store.read().messages)
     if (message.taskId === taskId && message.kind === "brief" && message.brief)
       store.updateMessage(message.id, (current) => ({ brief: { ...current.brief, checks } }));

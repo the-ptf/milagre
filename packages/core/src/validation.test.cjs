@@ -326,6 +326,40 @@ test("a finished task that changed files is validated in its Worktree, by exit c
   assert.equal(messages().find((message) => message.context?.runId === runId).context.trigger, "user");
 });
 
+test("the running host checks an approved Angelo task's rules after its turn, with no Project commands, and sends one fix round", async (t) => {
+  const { dir, project } = await repository("validation-task-rules-");
+  const task = (rulesApproved) => ({
+    id: rulesApproved ? "approved" : "waited",
+    prompt: "Make done.txt.",
+    state: "started",
+    projectPath: project,
+    sessionId: 2,
+    provider: "codex",
+    model: "test",
+    permissionMode: "full",
+    rulesApproved,
+    checks: [{ kind: "rule", text: "test -f done.txt", expect: "exits 0" }],
+  });
+  await fs.mkdir(path.join(dir, "data"), { recursive: true });
+  await fs.writeFile(path.join(dir, "data", "orchestrator.json"), JSON.stringify({ tasks: [task(true)] }));
+  const { runtime, state } = runtimeFor(t, dir);
+  const opened = await runtime.openProject(project);
+  assert.equal(Object.values(opened.state.sessions)[0].id, 2, "a new Project's first Chat");
+  const messages = () => runtime.snapshot().projects.find((entry) => entry.path === project).state.messages;
+  const validation = () => messages().findLast((message) => message.context?.kind === "validation")?.context;
+  await runtime.invoke("chat:send", [{ projectPath: project, sessionId: 2, body: "go", provider: "codex", model: "test", permissionMode: "full" }]);
+  await waitUntil(() => state.started === 1);
+  state.session.turnActive = false;
+  state.emit({ type: "turn-completed" });
+  await waitUntil(() => validation()?.status === "failed", { timeoutMs: 20000 });
+  assert.deepEqual(
+    validation().results.map((result) => [result.command, result.exitCode]),
+    [["test -f done.txt", 1]],
+  );
+  await waitUntil(() => state.started === 2, { timeoutMs: 20000 });
+  assert.match(state.prompts[1], /Angelo checked your work and it isn't done yet\.[^]*`test -f done\.txt` exit 1/);
+});
+
 test("a Chat that joins a running validation gets the same notes and result as the Chat that started it", async (t) => {
   const { dir, project } = await repository("validation-joined-notes-");
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

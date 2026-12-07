@@ -12,6 +12,7 @@ const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
@@ -107,7 +108,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -310,6 +311,14 @@ function registerOrchestrator(
     tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
+  validation?.useTaskChecks(
+    createRulesLane({
+      store,
+      taskFor: (chatId) => orchestrator.taskForChat(projectOfKey(chatId), sessionIdFromKey(chatId)),
+      messageTask: (taskId, text) => orchestrator.messageTask(taskId, text),
+      block: (chatId, reason) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), { blocked: { reason, at: Date.now() } }),
+    }),
+  );
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
