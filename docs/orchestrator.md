@@ -53,7 +53,8 @@ the rest stay searchable, joining the prompt only when the message shares their 
 whole kept conversation (150 messages) and every note with `orchestrator_recall`.
 
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
-its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
+its turn, done; `task-status.cjs`), asking each online paired computer for its own tasks with `orchestrator:statuses`
+while GitHub answers for the PRs, so "what
 needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as
 `taskIds`: the reply sums them up in a sentence or two, and the thread shows each task under it as a row with its
 Project and where it stands (needs you, running, checks failing, ready to merge), which opens its Chat. A row whose
@@ -88,6 +89,12 @@ is happening until the agent writes: "Reading your message…" while the routing
 it…" during the router call (the message's `status`), then the task's `step` while it starts (asking other computers for
 room, picking the account, making the Worktree, opening the Chat; `startingStatus`), then the new agent's latest step
 (`agentOpening`) until its first text. Its timer counts from the message. The task cards read the same labels.
+
+Each start logs where its time went once the agent first does something (`start-timings.cjs`): `[orchestrator] task <id>
+started 5.7s after its message (context 0.0s, router 4.1s, …, first event 1.3s)`, or `failed to start` / `went to
+<computer>`. The router call is most of it. Typing to Angelo warms the router (`warmWhileTyping`, at most every 10 s,
+`orchestrator:call:warm`), which opens a Codex router's thread ahead of the message (about 2 s); a Claude router gains
+little.
 
 ## The assistant Chat
 
@@ -267,7 +274,8 @@ phone, the Routines view lists the connected computer's, even when Angelo's home
 
 With Use other computers on and Drive other computers on (Settings › Phone & sharing), the host asks each paired computer
 for `orchestrator:capacity` (CPU, free memory, busy Chats, Projects by Git origin) and, when another computer has the same
-Project with more room, starts it there with `orchestrator:start-here`. The local task keeps `remoteComputerId` and
+Project with more room, starts it there with `orchestrator:start-here`. Only computers online now are asked, unless the
+message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
 ## Completion

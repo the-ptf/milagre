@@ -84,7 +84,20 @@ function createReplyDrafts({ store, ports }) {
   };
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
+/** The thread's event for a task that just started or failed to, or null. */
+function startEvent(task, answers) {
+  if (task?.state === "started")
+    return {
+      role: "event",
+      kind: "started",
+      taskId: task.id,
+      text: `Started ${task.title} with ${task.provider ?? "an agent"}${task.model ? ` (${task.model})` : ""}`,
+    };
+  if (task?.state === "failed") return { role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task", answers };
+  return null;
+}
+
+function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -98,15 +111,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   const { draftReply, useVoices } = createReplyDrafts({ store, ports });
 
   function announce(task, answers = null) {
-    if (!task) return task;
-    if (task.state === "started")
-      say({
-        role: "event",
-        kind: "started",
-        taskId: task.id,
-        text: `Started ${task.title} with ${task.provider ?? "an agent"}${task.model ? ` (${task.model})` : ""}`,
-      });
-    if (task.state === "failed") say({ role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task", answers });
+    const event = startEvent(task, answers);
+    if (event) say(event);
     return task;
   }
 
@@ -212,10 +218,12 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (!task) return null;
     const reply = (message) => say({ ...message, answers: messageId });
     starting.add(taskId);
+    timings.begin(taskId);
     try {
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
       const [projects, known, services] = await routingContext(others);
+      timings.enter(taskId, "router");
       const asked = task.request ?? task.prompt;
       const notes = notesFor(store.read().memory.notes, asked, (note) =>
         note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
@@ -241,6 +249,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         name: config.name,
         services,
       });
+      timings.enter(taskId, "reply");
       const route = task.analysis
         ? {
             ...routed,

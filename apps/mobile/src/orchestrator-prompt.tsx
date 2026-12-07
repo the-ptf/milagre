@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ArrowUp01Icon, AudioWave01Icon } from "./icon-data";
 import { ANGELO_COMMANDS, inkOnMascot } from "@milagre/shared/orchestrator";
+import { warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { mentionedProject, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
 import { discardPastedImage } from "./attachment-picker";
 import type { Client } from "./client";
@@ -62,6 +63,7 @@ export function OrchestratorPrompt({
     drafts.set(draftKey, text);
   }, [draftKey, text]);
   const project = mentionedProject(text, projects);
+  const typing = useMemo(() => warmWhileTyping(() => void client.call("orchestrator:call:warm", [{}]).catch(() => {})), [client]);
   const [wrapAt, setWrapAt] = useState<number | null>(null);
   if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
   const stacked = wrapAt !== null;
@@ -101,7 +103,10 @@ export function OrchestratorPrompt({
         computers={computers}
         angelo={{ projects }}
         draft={text}
-        onChangeText={setText}
+        onChangeText={(next) => {
+          setText(next);
+          typing(next);
+        }}
         onSubmit={send}
         placeholder={placeholder}
         onImagePaste={(image) => {

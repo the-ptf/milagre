@@ -271,11 +271,14 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   assert.equal(asked.includes("orchestrator:start-here"), false);
 });
 
-test("a task goes to the paired computer with the most room when its Project is there too", async (t) => {
+test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
   const invoked = [];
   const remote = {
     enabled: () => true,
-    list: () => [{ id: "studio-id", name: "Studio" }],
+    list: () => [
+      { id: "studio-id", name: "Studio", online: true },
+      { id: "away-id", name: "Away", online: false },
+    ],
     invoke: async (id, method, args) => {
       invoked.push([id, method, args]);
       if (method === "orchestrator:read")
@@ -316,6 +319,11 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
+  assert.equal(
+    invoked.some(([id]) => id === "away-id"),
+    false,
+    "an offline computer isn't woken to ask for room",
+  );
   assert.equal(invoked.find(([, method]) => method === "orchestrator:start-here")[2][0].outcome, "pull-request");
   await orchestrator.move(task.id, "needs");
   assert.deepEqual(invoked.at(-1), ["studio-id", "orchestrator:task:move", ["remote-task", "needs"]]);

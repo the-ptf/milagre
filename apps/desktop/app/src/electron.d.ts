@@ -500,7 +500,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   /** One line of speech as base64 16-bit PCM, mono, at `sampleRate`. */
   speakLine: (text: string, options?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number }) => Promise<{ audio: string; sampleRate: number }>;
   cancelSpeech: () => Promise<void>;
-  warmOrchestratorCall: (options: { voices: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
+  warmOrchestratorCall: (options: { voices?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
   openOrchestratorAssistant: () => Promise<{ projectPath: string; sessionId: number }>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;

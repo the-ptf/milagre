@@ -41,3 +41,5 @@ export function newlyDone(seen: ReadonlyMap<string, string>, items: readonly Col
 export function cheerLabel(cheers: readonly { title: string; merged: boolean }[]): string;
 export function sentPrompts(messages: readonly OrchestratorMessage[], limit?: number): string[];
 export function leadingSkill(text: string | null | undefined): string | null;
+export declare const WARM_WHILE_TYPING_MS: number;
+export function warmWhileTyping(warm: () => void, now?: () => number): (text: string | null | undefined) => void;

@@ -265,3 +265,15 @@ export function sentPrompts(messages, limit = 50) {
 export function leadingSkill(text) {
   return /^\/([\w.:-]+)(?=\s|$)/.exec((text ?? "").trim())?.[1] ?? null;
 }
+
+export const WARM_WHILE_TYPING_MS = 10_000;
+
+/** Warms Angelo's router while the owner types, at most every 10 s, so the message's routing skips the model's start-up. */
+export function warmWhileTyping(warm, now = Date.now) {
+  let at = -Infinity;
+  return (text) => {
+    if (!text?.trim() || now() - at < WARM_WHILE_TYPING_MS) return;
+    at = now();
+    warm();
+  };
+}

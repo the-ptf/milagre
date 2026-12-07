@@ -11,7 +11,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
-import { sentPrompts } from "@milagre/shared/orchestrator-thread";
+import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
 import { getSettings } from "./settings";
@@ -95,6 +95,9 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
   apply({ ...snapshot, settings });
   return settings;
 }
+
+/** Hears Angelo's composer: typing warms the router so the message routes without its start-up. */
+export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({}).catch(() => {}));
 
 export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string, call?: string) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
