@@ -205,11 +205,13 @@ account, it stays preferred until it reaches its limit. Angelo pins the chosen a
 `orchestrator.accounts[provider]`, leaving the Project's account assignment in place.
 
 Every task gets its own Worktree, or runs in the Project folder when making one fails. If a usage limit stops the first
-turn before it produces output or runs a tool, Angelo stops and archives that Chat before sending the task on another
-account in the same Worktree. When the provider is full, a role on another available provider can take it. If every
-usable account is full, the conversation shows which providers are limited and the next known reset. A limit after
-work begins stays with its Chat. Paired computers apply the same routing on the host running the task and pick up
-replacement Chats and exhaustion notices on the next board sweep.
+turn before it produces output or runs a tool, Angelo makes a new Chat on another account in the same Worktree, then
+archives the first one and sends the task there. When the provider is full, a role on another available provider can
+take it. If every usable account is full, the conversation shows which providers are limited and the next known reset.
+A limit after work begins stays with its Chat, and so does one whose Chat holds a queued follow-up, which the move would
+lose. When the new Chat can't be made, the task keeps its first Chat. In those cases the normal limit recovery takes
+over for that Chat. Paired computers apply the same routing on the host running the task and pick up replacement Chats
+and exhaustion notices on the next board sweep.
 
 ## Choosing an analysis agent
 

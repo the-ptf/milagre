@@ -125,6 +125,44 @@ function callOptions(options) {
   return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
 }
 
+/** Moves a task whose first turn hit a usage limit to a new Chat in its Worktree; false hands it back to the normal limit recovery. */
+async function moveTask({ store, ports, start, starting, announce, chatKeyOf }, task, room, current) {
+  await ports.stop(chatKeyOf(task));
+  if (!current()) return true;
+  if (await ports.hasQueued?.(task.projectPath, task.sessionId)) return false;
+  const kept = () => store.task(task.id)?.sessionId === task.sessionId;
+  const retire = async () => {
+    const archived = await ports.archive(task.projectPath, task.sessionId);
+    await archived?.stopped;
+  };
+  starting.add(task.id);
+  store.updateTask(task.id, () => ({ state: "routing", step: null, limit: null, error: null }));
+  try {
+    const route = {
+      projectPath: task.projectPath,
+      worktreeId: task.worktreeId,
+      title: task.title,
+      reason: task.reason.project,
+      roleReason: task.reason.role,
+    };
+    const started = await start(task.id, { ...route, room, replaces: { current, retire } });
+    if (kept()) store.updateTask(task.id, () => ({ state: task.state, step: null }));
+    else announce(started);
+    return true;
+  } catch (error) {
+    if (!kept()) {
+      store.updateTask(task.id, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
+      announce(store.task(task.id));
+      return true;
+    }
+    console.warn("[orchestrator] couldn't move a limited task, so it waits for its account:", error.message);
+    store.updateTask(task.id, () => ({ state: task.state, step: null }));
+    return false;
+  } finally {
+    starting.delete(task.id);
+  }
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
@@ -231,22 +269,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     accounts,
     settings,
     taskFor: (chatKey) => store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey),
-    restart: async (task, room, current) => {
-      await ports.stop(chatKeyOf(task));
-      if (!current()) return true;
-      const archived = await ports.archive(task.projectPath, task.sessionId);
-      await archived?.stopped;
-      if (current())
-        startInBackground(task.id, {
-          projectPath: task.projectPath,
-          worktreeId: task.worktreeId,
-          title: task.title,
-          reason: task.reason.project,
-          roleReason: task.reason.role,
-          room,
-        });
-      return true;
-    },
+    restart: (task, room, current) => moveTask({ store, ports, start, starting, announce, chatKeyOf }, task, room, current),
     alert: (task, exhausted) => say({ role: "event", kind: "failed", taskId: task.id, text: markExhausted(store, task.id, exhausted, now()) }),
   });
 

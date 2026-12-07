@@ -23,6 +23,22 @@ async function taskWorktree(ports, route) {
   }
 }
 
+/** Retires the Chat a limited task leaves once its replacement exists; false, with the replacement archived, when the task moved on meanwhile. */
+async function retireReplaced(ports, route, sessionId) {
+  const { replaces } = route;
+  if (replaces.current()) {
+    try {
+      await replaces.retire();
+      return true;
+    } catch (error) {
+      await ports.archive(route.projectPath, sessionId).catch(() => {});
+      throw error;
+    }
+  }
+  await ports.archive(route.projectPath, sessionId).catch(() => {});
+  return false;
+}
+
 /** Starts a routed task on this computer: its model and account, a Worktree, an empty Chat, then its prompt. Each step shows on the task while it runs. */
 function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, now, sendFirst }) {
   const step = (taskId, name) => {
@@ -54,6 +70,7 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, 
       title: route.title,
       orchestrator: { taskId, hidden: config.hideTaskChats, ...(account.accountId ? { accounts: { [role.provider]: account.accountId } } : {}) },
     });
+    if (route.replaces && !(await retireReplaced(ports, route, sessionId))) return store.task(taskId);
     store.updateTask(taskId, () => ({
       state: "started",
       step: null,

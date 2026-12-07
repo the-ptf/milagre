@@ -124,6 +124,48 @@ test("when each attempted account hits its usage limit, Angelo alerts once and k
   assert.match(alerts[0].text, /all available Claude accounts have reached their usage limit.*Try again after an account resets/);
 });
 
+test("a first-turn limit with a follow-up queued in its Chat keeps that Chat and hands recovery back", async (t) => {
+  const queued = [];
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: { hasQueued: async (projectPath, sessionId) => queued.includes(ports.chatKey(projectPath, sessionId)) },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const key = ports.chatKey("/p/happiergym", 7);
+  queued.push(key);
+  orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.equal(calls.archived.length, 0);
+  assert.equal(calls.emptyChats.length, 1);
+  assert.equal(calls.sent.length, 1);
+  assert.equal(store.task(task.id).sessionId, 7);
+  assert.equal(store.task(task.id).state, "started");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+});
+
+test("when the replacement Chat can't be made, the limited task keeps its Chat and hands recovery back", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  ports.emptyChat = async () => {
+    throw new Error("The Worktree is gone.");
+  };
+  const key = ports.chatKey("/p/happiergym", 7);
+  orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.equal(calls.archived.length, 0);
+  assert.equal(calls.sent.length, 1);
+  assert.equal(store.task(task.id).sessionId, 7);
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).accountId, "personal");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+  assert.ok(!orchestrator.isStarting(task.id));
+  assert.ok(!store.read().messages.some((message) => message.taskId === task.id && message.kind === "failed"));
+});
+
 test("a first turn that hits a usage limit moves the task to a role on a provider with room, and later sends skip it", async (t) => {
   const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },

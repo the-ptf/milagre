@@ -129,7 +129,9 @@ function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }
       alert(task, route.exhausted);
       return false;
     }
-    return restart(task, route, current);
+    if (await restart(task, route, current)) return true;
+    if (current()) store.updateTask(task.id, () => ({ limit }));
+    return false;
   }
 
   function forget(chatKey) {
