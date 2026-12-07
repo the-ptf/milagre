@@ -670,6 +670,27 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
     ],
   );
 
+  const lowered = () => {
+    let reads = 0;
+    return () => (reads++ ? "ask" : "full");
+  };
+  const effects = () => calls.filter(([kind]) => kind === "mode" || kind === "respond").length;
+  const before = effects();
+  await assert.rejects(host.setMode({ projectPath, chatId, permissionMode: "full" }, undefined, lowered()), /lowered/);
+  await assert.rejects(host.respond({ projectPath, chatId, requestId: "p1", decision: "allow" }, undefined, lowered()), /lowered/);
+  const revoked = () => {
+    throw Error("Connection changed or revoked; list tools again");
+  };
+  await assert.rejects(
+    host.setMode({ projectPath, chatId, permissionMode: "full" }, undefined, () => "full", revoked),
+    /revoked/,
+  );
+  await assert.rejects(
+    host.respond({ projectPath, chatId, requestId: "p1", decision: "deny" }, undefined, () => "full", revoked),
+    /revoked/,
+  );
+  assert.equal(effects(), before);
+
   const store = createLocalMcpStore({ directory: fixture(t) });
   const grants = (permissionMode) => ({ chats: { projectPaths: "*", capabilities: ["read", "start"], permissionMode } });
   assert.equal(store.create({ label: "Full", grants: grants("full") }).connection.grants.chats.permissionMode, "full");

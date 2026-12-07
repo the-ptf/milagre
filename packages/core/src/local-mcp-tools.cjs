@@ -250,7 +250,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
           "Switch a running Chat's permission mode. More than the caller's own needs the user's approval; an outside app may go up to the mode the user allowed it in Milagre. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
           "start",
           { ...chatInput, permissionMode },
-          (args) => host.setMode(args, caller, granted()),
+          (args) => host.setMode(args, caller, granted, assertActive),
         ),
         act(
           "chat_respond",
@@ -266,7 +266,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
               .optional(),
             suggest: z.boolean().optional(),
           },
-          (args) => host.respond(args, caller, granted()),
+          (args) => host.respond(args, caller, granted, assertActive),
         ),
         act(
           "chat_update",

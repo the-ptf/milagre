@@ -7,7 +7,7 @@ export const LOCAL_MCP_PERMISSION_MODES: { id: LocalMcpPermissionMode; label: st
 ];
 export const LOCAL_MCP_PERMISSION_COPY = {
   title: "Highest permission mode",
-  hint: "The most this app may start or switch a Chat in. Full lets that Chat's agent work without approvals.",
+  hint: "The most this app may start or switch a Chat in. At Full, that Chat's agent works without approvals, and this app can answer other Chats' approvals and questions for you.",
 };
 export type LocalMcpGrants = {
   projects?: { projectPaths: LocalMcpProjectPaths; capabilities: ("read" | "create")[] };

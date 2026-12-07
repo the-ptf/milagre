@@ -94,6 +94,28 @@ function raiseRequest(caller, mode, session, { prompt, asked }) {
   };
 }
 
+function pendingOf(run) {
+  return {
+    approvals: (run?.approvals ?? []).map(({ requestId, kind, tool, title, description, command, cwd, files, reason }) => ({
+      requestId,
+      kind,
+      tool,
+      title,
+      ...(description ? { description } : {}),
+      ...(command ? { command } : {}),
+      ...(cwd ? { cwd } : {}),
+      ...(files?.length ? { files } : {}),
+      ...(reason ? { reason } : {}),
+    })),
+    questions: run?.questions ?? [],
+  };
+}
+
+function assertStillAllowed(caller, mode, granted, assertActive) {
+  assertActive?.();
+  if (!caller && raisesMode(mode, granted?.())) throw Error("This app's permission mode was lowered in Milagre; nothing was changed.");
+}
+
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -198,23 +220,7 @@ function createLocalMcpHost({
     const { approvals, questions } = pending(chatId);
     if (approvals.length || questions.length) throw Error(`${WAITS_ON_THE_USER} ${action} it. Tell them instead.`);
   };
-  const pending = (chatId) => {
-    const run = runOf(chatId);
-    return {
-      approvals: (run?.approvals ?? []).map(({ requestId, kind, tool, title, description, command, cwd, files, reason }) => ({
-        requestId,
-        kind,
-        tool,
-        title,
-        ...(description ? { description } : {}),
-        ...(command ? { command } : {}),
-        ...(cwd ? { cwd } : {}),
-        ...(files?.length ? { files } : {}),
-        ...(reason ? { reason } : {}),
-      })),
-      questions: run?.questions ?? [],
-    };
-  };
+  const pending = (chatId) => pendingOf(runOf(chatId));
   const familyResponse = async ({ chatId, requestId, state, approval, question, answers, suggest }, caller) => {
     if (approval) throw Error(`${WAITS_ON_THE_USER} answer this approval. Tell them what it wants and what you recommend.`);
     if (isSecretRequest(requestId) || question.questions.some((item) => item.secret)) throw Error(`${WAITS_ON_THE_USER} give this secret.`);
@@ -446,16 +452,17 @@ function createLocalMcpHost({
       await stopChat(chatId);
       return { chatId, stopped: running };
     },
-    async setMode({ projectPath, chatId, permissionMode: mode }, caller, granted) {
+    async setMode({ projectPath, chatId, permissionMode: mode }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "change the mode of");
       if (!runOf(chatId) && permissionMode(chatId, null) === null)
         throw Error("This Chat has no running agent. Pass permissionMode to chat_start to start it in that mode.");
-      await checkMode(caller, chatId, mode, session, { fromCaller: await callerMode(caller, granted) });
+      await checkMode(caller, chatId, mode, session, { fromCaller: await callerMode(caller, granted?.()) });
+      assertStillAllowed(caller, mode, granted, assertActive);
       await setPermissionMode(chatId, mode);
       return { chatId, permissionMode: mode };
     },
-    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller, granted) {
+    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       if (caller === chatId) throw Error("A Chat can't answer its own approvals or questions.");
       const { approvals, questions } = pending(chatId);
@@ -469,7 +476,7 @@ function createLocalMcpHost({
       const asking = `"${session.title || session.generatedTitle || "Another Chat"}"`;
       if (approval) {
         if (!decision) throw Error("Give a decision: allow, allow-for-chat or deny.");
-        if (decision !== "deny" && (await callerMode(caller, granted)) !== "full")
+        if (decision !== "deny" && (await callerMode(caller, granted?.())) !== "full")
           await confirm(caller, {
             title: decision === "allow-for-chat" ? `Always allow this in ${asking}?` : `Allow this in ${asking}?`,
             description: `That Chat asks: ${approval.title.replace(/\?$/, "")}. This Chat's agent wants to answer for you.`,
@@ -479,16 +486,18 @@ function createLocalMcpHost({
             ...(approval.reason ? { reason: approval.reason } : {}),
             ...(!approval.command && !approval.files ? { detail: JSON.stringify(approval, null, 2) } : {}),
           });
+        assertStillAllowed(caller, decision === "deny" ? "ask" : "full", granted, assertActive);
         return { chatId, requestId, accepted: Boolean(await respondPermission(chatId, requestId, decision)) };
       }
       if (answers === undefined) throw Error("Give answers: the picked labels or typed text per question id, or null to dismiss.");
       const summary = answers ? answerSummary(question.questions, answers) : undefined;
-      if (answers && (await callerMode(caller, granted)) !== "full")
+      if (answers && (await callerMode(caller, granted?.())) !== "full")
         await confirm(caller, {
           title: `Answer ${asking}'s questions?`,
           description: "This Chat's agent wants to answer them for you.",
           reason: summary,
         });
+      assertStillAllowed(caller, answers ? "full" : "ask", granted, assertActive);
       return { chatId, requestId, accepted: Boolean(await answerQuestion(chatId, requestId, answers, summary)) };
     },
     async updateChat({ projectPath, chatId, title, archived }) {
