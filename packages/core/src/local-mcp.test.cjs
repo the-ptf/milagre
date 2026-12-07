@@ -721,7 +721,7 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask when it edits them", (t) => {
+test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask when it edits them or the expiry", (t) => {
   const { createLocalMcpStore } = require("./local-mcp-store.cjs");
   const directory = fixture(t);
   const chats = (permissionMode, projectPaths = "*") => ({
@@ -740,6 +740,11 @@ test("a stored permission mode stays out of the grants an older Milagre validate
   store.rotate(connection.id);
   assert.deepEqual(store.get(connection.id).grants, chats("full"));
   olderBuildWrites({ ...onDisk(), label: "Renamed", revision: onDisk().revision + 1 });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("full"));
+  olderBuildWrites({ ...onDisk(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), revision: onDisk().revision + 1 });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats());
+  const { expiresAt: _expiresAt, ...lifetimeRestored } = onDisk();
+  olderBuildWrites(lifetimeRestored);
   assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("full"));
   olderBuildWrites({ ...onDisk(), grants: chats(undefined, ["/elsewhere"]), revision: onDisk().revision + 1 });
   store = createLocalMcpStore({ directory });

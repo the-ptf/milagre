@@ -50,18 +50,21 @@ const canonical = (value) =>
           .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
           .join(",")}}`
       : JSON.stringify(value);
-const grantsHash = (grants) => hash(canonical(grants));
+const approvalHash = ({ grants, expiresAt }) => hash(canonical({ grants, expiresAt }));
 const stored = ({ grants, ...config }) => {
   const { permissionMode, ...chats } = grants.chats ?? {};
   const next = grants.chats ? { ...grants, chats } : grants;
   return {
     ...config,
     grants: next,
-    chatPermission: grants.chats && permissionMode && permissionMode !== "ask" ? { mode: permissionMode, grants: grantsHash(next) } : undefined,
+    chatPermission:
+      grants.chats && permissionMode && permissionMode !== "ask"
+        ? { mode: permissionMode, approval: approvalHash({ grants: next, expiresAt: config.expiresAt }) }
+        : undefined,
   };
 };
 const granted = ({ chatPermission, ...record }) =>
-  chatPermission?.grants === grantsHash(record.grants) && record.grants.chats
+  chatPermission?.approval === approvalHash(record) && record.grants.chats
     ? { ...record, grants: { ...record.grants, chats: { ...record.grants.chats, permissionMode: chatPermission.mode } } }
     : record;
 
