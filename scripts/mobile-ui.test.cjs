@@ -2414,14 +2414,14 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View" },
   });
-  function render() {
+  function render(start = true) {
     react.begin();
     return PromptField({
       client: {},
       projectPath: "/project",
       draft,
       renderSurface: (content, suggestions) =>
-        ComposerTray({ start: true, target: {}, ledge: jsx("Selector", {}), suggestions, children: jsx("ComposerSurface", { children: content }) }),
+        ComposerTray({ start, target: {}, ledge: jsx("Selector", {}), suggestions, children: jsx("ComposerSurface", { children: content }) }),
       onChangeText: (value) => {
         draft = value;
       },
@@ -2443,6 +2443,11 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   for (const view of [menuColumn, overlay]) assert.notEqual(view.props.style.position, "absolute", "the scroll view stays inside the tray's touch bounds");
   const { composerLedge } = require("../apps/mobile/src/design-tokens.ts");
   assert.equal(overlay.props.style.marginHorizontal, composerLedge.marginHorizontal, "suggestions align with the computer selector");
+  const linked = render(false);
+  const issueRow = find(linked, (node) => node.props?.children?.type === "Selector");
+  const composer = find(linked, (node) => node.props?.children?.type === "ComposerSurface");
+  assert.ok(composer.props.style.marginTop < 0);
+  assert.equal(issueRow.props.style?.paddingBottom, -composer.props.style.marginTop, "the composer clears the linked project's issue row");
   const surface = find(render(), (node) => node.type === "ComposerSurface");
   assert.ok(find(surface, (node) => node.type === "Field"));
   assert.equal(

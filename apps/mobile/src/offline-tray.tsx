@@ -52,7 +52,7 @@ export function ComposerTray({
           paddingTop: space.xxs,
           paddingBottom: overlap + space.xs,
         }
-      : undefined;
+      : { paddingBottom: overlap };
   return (
     <View>
       <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
