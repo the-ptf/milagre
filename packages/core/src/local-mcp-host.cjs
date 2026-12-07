@@ -150,11 +150,12 @@ async function sendTurn(chats, request) {
   }
 }
 
-function modeWatch(read, savedBefore) {
+function modeWatch(read) {
   const before = read();
-  return (asked, caller, granted) => {
-    if (!asked || !read().every((value, index) => value === before[index] || value === asked)) return null;
-    return caller || !raisesMode(asked, granted()) ? asked : (savedBefore ?? "ask");
+  return (asked, result, keep) => {
+    const [live, turn] = read();
+    if (!asked || (live !== before[0] && live !== asked) || (turn !== asked && !(result.queued && turn === before[1]))) return null;
+    return keep ? asked : (result.permissionModeBefore ?? "ask");
   };
 }
 async function savedCallerMode(chat, caller) {
@@ -438,7 +439,7 @@ function createLocalMcpHost({
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
       const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const settle = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode], session.permissionMode);
+      const settle = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode]);
       const senderName = caller ? await callerName(caller) : null;
       const result = await sendTurn(chats, {
         ...latest,
@@ -464,7 +465,7 @@ function createLocalMcpHost({
           return true;
         },
       });
-      const settled = settle(asked, caller, granted);
+      const settled = settle(asked, result, Boolean(caller) || !raisesMode(asked, granted()));
       if (settled) await setPermissionMode(chatId, settled);
       return {
         chatId: `${projectPath}#${result.sessionId}`,

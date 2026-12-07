@@ -482,7 +482,7 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
-test("a send that fails before its turn starts leaves the Chat's saved permission mode as it was", async (t) => {
+test("a send reports the saved permission mode it replaced, and a send that fails before its turn starts leaves it as it was", async (t) => {
   let fail = false;
   const { host, manager } = harness({
     hooks: {
@@ -494,6 +494,11 @@ test("a send that fails before its turn starts leaves the Chat's saved permissio
   t.after(() => manager.closeAll());
   const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
   await chat.started;
+  await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
+  await host.notePermissionMode(`${ALPHA}#${chat.sessionId}`, "auto");
+  const second = await host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "ask" }));
+  assert.equal(second.permissionModeBefore, "auto");
+  await second.started;
   await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
   fail = true;
   await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "full" })), /launch refused/);

@@ -1178,7 +1178,7 @@ class ChatHost {
       });
     if (preparation) void started.then((result) => preparation.settle(result));
     await this.captureImages(projectPath, state, added);
-    return { sessionId: target.sessionId, started };
+    return { sessionId: target.sessionId, started, permissionModeBefore: originalSession.permissionMode ?? "ask" };
   }
 
   doneStarting(chatId) {
