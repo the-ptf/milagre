@@ -24,7 +24,7 @@ const CLOSE_DELAY_MS = 350;
 const MENU_WIDTH = 160;
 const MENU_HEIGHT = 84;
 
-const MENU_ROW = "relative z-10 flex h-8 w-full items-center rounded-control px-2 text-left text-13 text-ink outline-none focus-visible:bg-hover-2";
+const MENU_ROW = "relative z-10 flex h-8 w-full items-center rounded-control px-2 text-left text-13 text-ink focus-visible:-outline-offset-2";
 
 function AngeloMenu({ x, y, onRename, onSettings, onClose }: { x: number; y: number; onRename: () => void; onSettings: () => void; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);

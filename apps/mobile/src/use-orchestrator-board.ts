@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { chatPullRequests, ownsWorktree } from "@milagre/shared/chats";
 import { pullRequestState, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget } from "@milagre/shared/pr-blockers";
@@ -8,6 +8,7 @@ import { taskHost } from "./orchestrator-actions";
 import type { ProjectCopy } from "./all-computers-store";
 import { boardItem, boardCounts, type BoardItem, type TaskChat } from "./orchestrator-board";
 import { keepEqualEntries } from "./keep-equal";
+import { sentAnswers, waitingKeys, withAnswers, type AnswersState } from "./orchestrator-answers";
 import { useListSnapshot, useSession } from "./session";
 import { useComputerChatPullRequests, type ComputerPullRequestTargets } from "./use-chat-pull-requests";
 
@@ -26,6 +27,11 @@ function join(task: OrchestratorTask, copy: ProjectCopy | undefined): Joined {
     prRefs: chat.summary?.pullRequests ?? copy.project.pullRequestRefs?.[chat.id] ?? [],
     owned: ownsWorktree(copy.project.state, chat.id, copy.project.path),
   };
+}
+
+/** Answers this phone sent that their computers haven't confirmed yet, and the ones that failed. */
+export function useAnswers(): AnswersState {
+  return useSyncExternalStore(sentAnswers.subscribe, sentAnswers.get);
 }
 
 function useNow(every: number) {
@@ -115,7 +121,10 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
   );
   const [kept, setKept] = useState({ from: fresh, items: fresh });
   if (kept.from !== fresh) setKept({ from: fresh, items: keepEqualEntries(kept.items, fresh, (item) => item.task.id) });
-  const items = kept.from === fresh ? kept.items : fresh;
+  const listed = kept.from === fresh ? kept.items : fresh;
+  useEffect(() => sentAnswers.confirm(waitingKeys(fresh)), [fresh]);
+  const sending = useAnswers();
+  const items = useMemo(() => withAnswers(listed, sending), [listed, sending]);
   const counts = useMemo(() => boardCounts(items), [items]);
   return { items, counts };
 }

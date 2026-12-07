@@ -167,11 +167,29 @@ async function browserChecks() {
         const surface = document.querySelector(${JSON.stringify(surfaceSelector)}).getBoundingClientRect();
         return { inset: panel.left - surface.left, overlap: panel.bottom - surface.top, top: panel.top };
       })()`);
-    await openTray("/");
-    const centeredTray = await trayGeometry("[data-composer-tray]");
-    assert.equal(centeredTray.inset, 20);
-    assert.equal(centeredTray.overlap, 14, "The tray extends behind the whole New Chat setup frame");
-    assert.ok((await evaluate('document.querySelector("[data-new-chat-heading]").getBoundingClientRect().bottom')) <= centeredTray.top);
+    const newChatGeometry = `Object.fromEntries(
+      ['[data-new-chat-pickers]', '.promptbar-surface'].map(selector => [selector, document.querySelector(selector).getBoundingClientRect().toJSON()])
+    )`;
+    await waitFor('document.querySelector("[data-new-chat-pickers]").parentElement.getAnimations().every(animation => animation.playState === "finished")');
+    const beforeTray = await evaluate(newChatGeometry);
+    for (const token of ["/", "@"]) {
+      await openTray(token);
+      const centeredTray = await trayGeometry(".promptbar-surface");
+      assert.equal(centeredTray.inset, 20);
+      assert.equal(centeredTray.overlap, 0, "Suggestions end at the top of the composer");
+      assert.ok(
+        await evaluate(`(() => {
+        const row = document.querySelector('[data-new-chat-pickers]').getBoundingClientRect();
+        return !!document.elementFromPoint(row.x + row.width / 2, row.y + row.height / 2)?.closest('[data-prompt-menu]');
+      })()`),
+        "Suggestions receive pointer input in front of New Chat setup",
+      );
+      assert.deepEqual(await evaluate(newChatGeometry), beforeTray, "Suggestions keep both the setup controls and composer in place");
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+      await waitFor('!document.querySelector("[data-prompt-menu]")');
+      assert.deepEqual(await evaluate(newChatGeometry), beforeTray, "Dismissing suggestions keeps the composer in place");
+    }
     await evaluate('window.setMessageCount(50); window.setDraft("")');
     await waitFor('document.querySelectorAll("[data-slot=preview-rail-item]").length > 0');
     const dockedTop = await evaluate('document.querySelector(".promptbar-surface").getBoundingClientRect().top');
