@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import {
@@ -43,11 +43,34 @@ import { MERGE_METHODS, agoLabel, askPrefill, middleTruncate, notInPrLine, repoO
 const NO_CHOICES: PrChoice[] = [];
 const PULL_TO_CLOSE = 80;
 
-function pulledDown(onPullDown: (() => void) | undefined) {
-  if (!onPullDown) return undefined;
-  return (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentInset } = event.nativeEvent;
-    if (contentOffset.y + contentInset.top < -PULL_TO_CLOSE) onPullDown();
+function usePageGestures(onPullDown: (() => void) | undefined, reloads: (() => unknown)[]) {
+  const [refreshing, setRefreshing] = useState(false);
+  const reload = () => reloads.forEach((run) => run());
+  if (onPullDown) {
+    return {
+      reload,
+      scroll: {
+        onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+          const { contentOffset, contentInset } = event.nativeEvent;
+          if (contentOffset.y + contentInset.top < -PULL_TO_CLOSE) onPullDown();
+        },
+      },
+    };
+  }
+  return {
+    reload,
+    scroll: {
+      refreshControl: (
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            reload();
+            setTimeout(() => setRefreshing(false), 500);
+          }}
+        />
+      ),
+    },
   };
 }
 
@@ -105,6 +128,7 @@ export function PrOverview({
   const [localCount, setLocalCount] = useState(0);
   const counted = local.data?.isRepo ? local.data.files.length : null;
   if (counted !== null && counted !== localCount) setLocalCount(counted);
+  const { reload, scroll } = usePageGestures(onPullDown, [refresh, local.refresh]);
   const close = onClose ? <RoundButton label="Close" icon={Cancel01Icon} onPress={onClose} /> : null;
 
   if (!pr) return <PrLoading close={close} number={number} oldMac={oldMac} branchPr={branchPr} error={error} loading={loading} refresh={refresh} />;
@@ -223,10 +247,7 @@ export function PrOverview({
           if (choice) onPick?.(prChoiceKey(choice));
         } else if (id === "github") openGitHub();
         else if (id === "copy") void Clipboard.setStringAsync(pr.url);
-        else if (id === "refresh") {
-          refresh();
-          local.refresh();
-        }
+        else if (id === "refresh") reload();
       }}
     >
       <RoundButton label="PR actions" icon={MoreHorizontalIcon} />
@@ -237,7 +258,7 @@ export function PrOverview({
 
   return (
     <View collapsable={false} style={{ flex: 1 }}>
-      <PageScroll onScrollEndDrag={pulledDown(onPullDown)} contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}>
+      <PageScroll {...scroll} contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable
             accessibilityRole="link"
