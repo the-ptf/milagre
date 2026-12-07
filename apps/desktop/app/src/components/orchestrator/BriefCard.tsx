@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { checksEditable, roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
-import { startLabel } from "@milagre/shared/orchestrator-thread";
+import { startingStatus, startLabel } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
 import { cancelTask, startTaskNow } from "../../lib/orchestrator-store";
@@ -42,7 +42,7 @@ function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }
         <InlineError size={12}>{error}</InlineError>
       </div>
     );
-  if (task.state === "routing" && card.kind === "deciding") return <p className="mt-3 text-12 text-ink-3">Starting…</p>;
+  if (task.state === "routing" && card.kind === "deciding") return <p className="mt-3 text-12 text-ink-3">{startingStatus(task) ?? "Starting…"}</p>;
   if (task.state === "started") return <p className="mt-3 text-12 text-ink-3">Started</p>;
   return null;
 }

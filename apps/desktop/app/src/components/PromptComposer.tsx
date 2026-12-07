@@ -568,6 +568,7 @@ export function PromptComposer({
             mentions={menu === "at"}
             selection={selection}
             onPick={pick}
+            onDismiss={() => setDismissed(true)}
             inside={
               <>
                 {menu === "at" && fileSearch.error && (
@@ -587,13 +588,12 @@ export function PromptComposer({
               </>
             }
             footer={
-              <>
-                {menu === "slash" && skillWarnings.length > 0 && (
-                  <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
-                    {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
-                  </div>
-                )}
-              </>
+              menu === "slash" &&
+              skillWarnings.length > 0 && (
+                <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
+                  {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
+                </div>
+              )
             }
           />
         )}

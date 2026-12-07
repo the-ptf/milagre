@@ -168,3 +168,25 @@ test("a router without the schema that gives a check as `command` still gives th
     { kind: "look", text: "README.md says how to run the notes script", expect: "the line" },
   ]);
 });
+
+test("a router model that fails or never answers falls back to keywords and says why, short", async () => {
+  const projects = [{ path: "/a", name: "milagre-ade", hints: "agents" }];
+  const route = (call, timeoutMs) => routeTask({ prompt: "fix the agents list", projects, roles: [{ id: "build", enabled: true }], call, timeoutMs });
+  const unauthorized = await route(async () => {
+    throw new Error("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses");
+  });
+  assert.equal(unauthorized.by, "keywords");
+  assert.equal(unauthorized.projectPath, "/a");
+  assert.equal(unauthorized.failed, "it isn't signed in");
+  assert.equal(
+    (
+      await route(async () => {
+        throw new Error("no account is signed in");
+      })
+    ).failed,
+    "no account is signed in",
+  );
+  assert.equal((await route(async () => "not json")).failed, "its answer wasn't readable");
+  assert.equal((await route(() => new Promise(() => {}), 5)).failed, "it took too long");
+  assert.equal((await route(async () => JSON.stringify({ intent: "chat", reply: "Hi." }))).failed, undefined);
+});

@@ -7,7 +7,7 @@ import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 
 /**
- * The card above the composer when the selected provider can't run here. Nothing in a read-only Chat, while the prompt
+ * The card above the composer when the selected provider can't run here. Nothing in a read-only Chat, while previewing a checkpoint, while the prompt
  * is answering the agent's question, or without a way to open Settings › Accounts.
  */
 export function ProviderSetupBar({
@@ -18,6 +18,7 @@ export function ProviderSetupBar({
   onInstall,
   installing,
   readOnly,
+  previewing,
   asking,
 }: {
   provider: ModelProvider;
@@ -27,9 +28,10 @@ export function ProviderSetupBar({
   onInstall?: (provider: ModelProvider) => void;
   installing?: boolean;
   readOnly?: boolean;
+  previewing?: boolean;
   asking?: boolean;
 }) {
-  const setup = readOnly || asking || !onOpenAccounts ? null : providerSetup(provider, cliStatus);
+  const setup = readOnly || previewing || asking || !onOpenAccounts ? null : providerSetup(provider, cliStatus);
   if (!setup) return null;
   const install = setup.state === "missing" && providerCapabilities(provider).managedInstall && onInstall;
   return (

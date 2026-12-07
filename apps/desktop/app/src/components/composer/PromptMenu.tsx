@@ -3,25 +3,22 @@ import { createPortal } from "react-dom";
 import type { PromptEditorHandle } from "../PromptEditor";
 import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
+import { useDismiss } from "../../lib/use-dismiss";
 
-const TraySlot = createContext<HTMLDivElement | "composer" | null | undefined>(undefined);
+const TraySlot = createContext<HTMLDivElement | null | undefined>(undefined);
 
-/**
- * Where the `/` and `@` menus of the prompts inside go: `docked` above the whole frame, `composer` over whatever sits
- * on top of the prompt (the new-Chat Worktree and issue pickers, queued messages) without moving it, `hidden` nowhere.
- */
 export function PromptMenuFrame({
   placement = "docked",
   children,
   ...surface
-}: HTMLAttributes<HTMLDivElement> & { placement?: "docked" | "composer" | "hidden" }) {
+}: HTMLAttributes<HTMLDivElement> & { placement?: "docked" | "centered" | "hidden" }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const tray = placement === "hidden" ? null : placement === "composer" ? "composer" : slot;
   return (
-    <TraySlot.Provider value={tray}>
+    <TraySlot.Provider value={placement === "hidden" ? null : slot}>
       <div className="prompt-menu-frame relative">
-        {placement === "docked" && <div ref={setSlot} data-tray-slot />}
+        {placement !== "centered" && <div ref={setSlot} data-tray-slot={placement} />}
         <div {...surface}>{children}</div>
+        {placement === "centered" && <div ref={setSlot} data-tray-slot={placement} />}
       </div>
     </TraySlot.Provider>
   );
@@ -40,7 +37,7 @@ export type PromptMenuRow = {
 };
 
 /**
- * The `/` and `@` menu above a prompt: one row per item and one highlight on the selected row, the first as soon as the
+ * The `/` and `@` suggestion menu: one row per item and one highlight on the selected row, the first as soon as the
  * menu opens, so Enter or Tab picks it right away. Arrows and the pointer move it; leaving the menu keeps it where it was.
  */
 export function PromptMenu({
@@ -50,6 +47,7 @@ export function PromptMenu({
   selection,
   mentions,
   onPick,
+  onDismiss,
   inside,
   footer,
 }: {
@@ -59,6 +57,7 @@ export function PromptMenu({
   selection: { selected: number; select: (index: number) => void };
   mentions: boolean;
   onPick: (row: PromptMenuRow) => void;
+  onDismiss?: () => void;
   inside?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -68,6 +67,11 @@ export function PromptMenu({
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rowBox, setRowBox] = useState<{ top: number; height: number } | null>(null);
   const selected = rows.length ? selection.selected : -1;
+  useDismiss(
+    slot?.dataset.traySlot === "centered" && !!onDismiss,
+    () => onDismiss?.(),
+    (target) => !!(slot?.contains(target) || editor.current?.root?.contains(target)),
+  );
   useEffect(() => {
     const input = editor.current?.root;
     if (!input || !listRef.current) return;
@@ -99,7 +103,6 @@ export function PromptMenu({
     <div
       data-picker-panel
       data-prompt-menu={mentions ? "at" : "slash"}
-      data-prompt-tray={slot ? (slot === "composer" ? "composer" : "docked") : undefined}
       className={
         slot
           ? "rounded-t-window bg-surface px-1.5 pt-1.5 pb-5 shadow-raised"
@@ -154,5 +157,5 @@ export function PromptMenu({
       {footer}
     </div>
   );
-  return slot && slot !== "composer" ? createPortal(panel, slot) : panel;
+  return slot ? createPortal(panel, slot) : panel;
 }

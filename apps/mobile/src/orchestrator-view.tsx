@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
+import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
 import { readPermission } from "./hosts-native";
@@ -28,7 +28,7 @@ import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
-import { sentId } from "./orchestrator-waiting-sheet";
+import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -158,7 +158,6 @@ function Conversation({
   const [dockHeight, setDockHeight] = useState(0);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
-  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
@@ -188,19 +187,19 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
-  const needs = columnItems(items, "needs").filter((item) => !sent.has(sentId(item)));
+  const needs = columnItems(items, "needs");
   const index = Math.max(
     0,
     needs.findIndex((item) => item.task.id === focus),
   );
   const current = collapsed ? undefined : needs[index];
-  const pending = pendingMessage(messages);
   const routing = items.find((item) => item.kind === "deciding");
+  const opened = byTask.get(lastStarted(messages) ?? "");
+  const working = workingLine(pendingMessage(messages), routing?.task, opened ? { task: opened.task, status: opened.opening } : null);
   const projectNames = useMemo(() => projects.map((project) => project.name ?? ""), [projects]);
   const taskTitles = useMemo(() => tasks.map((task) => task.title), [tasks]);
   const call = useConversationCall(home.client, messages, store, settings, { projects: projectNames, tasks: taskTitles });
-  const workingSince = pending?.call ? null : (pending?.at ?? routing?.task.createdAt ?? null);
-  const empty = messages.length === 0 && workingSince === null;
+  const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
   const hostName = home.hostName;
@@ -239,19 +238,13 @@ function Conversation({
     following.current = true;
     const replying = reply;
     const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
-    if (answer) {
-      const item = current;
-      return answer
-        .then((result) => {
-          if (result === false) throw new Error("This is no longer waiting.");
-          if (item) setSent((known) => new Set(known).add(sentId(item)));
-          return true;
-        })
-        .catch((failure: Error) => {
-          setSendError(failure.message || "Couldn't send your answer.");
-          return false;
+    if (answer && current)
+      return sentAnswers
+        .send(answerKey(current), () => answer)
+        .then((failure) => {
+          if (failure) setSendError(failure);
+          return !failure;
         });
-    }
     setSending(true);
     setReply(null);
     return readPermission()
@@ -311,7 +304,7 @@ function Conversation({
         {mounted.map((entry) => (
           <ThreadRowView key={entry.row.key} entry={entry} highlighted={entry.row.type === "message" && highlight === entry.row.message.id} context={context} />
         ))}
-        {workingSince !== null ? <WorkingLine color={color} since={workingSince} status={workingStatus(pending, Boolean(routing))} /> : null}
+        {working ? <WorkingLine color={color} since={working.since} status={working.status} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
@@ -353,7 +346,6 @@ function Conversation({
                     home={home}
                     onIndex={(next) => setFocus(needs[next]?.task.id ?? null)}
                     onCollapse={() => setCollapsed(true)}
-                    onSent={(key) => setSent((known) => new Set(known).add(key))}
                   />
                 ) : null
               }

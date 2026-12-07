@@ -77,7 +77,7 @@ export function TerminalMenu({
             type="button"
             disabled={row.disabled}
             onClick={row.run}
-            className="relative z-10 flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink outline-none focus-visible:bg-hover-2 disabled:opacity-40"
+            className="relative z-10 flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink focus-visible:-outline-offset-2 disabled:opacity-40"
           >
             <span className="flex size-5 shrink-0 items-center justify-center text-ink-2">
               <Icon icon={row.icon} size={16} />

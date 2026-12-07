@@ -1,30 +1,20 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const {
-  normalizeOrchestratorSettings,
-  roleById,
-  titleFromPrompt,
-  recordTrust,
-  normalizeTaskOutcome,
-  taskOutcomePrompt,
-  BOARD_COLUMNS,
-} = require("@milagre/shared/orchestrator");
-const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
+const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
+const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
-const { withDoneWhen } = require("./checks.cjs");
-
-/** The task as its agent gets it: the stored prompt with its done conditions as the last section. */
-const withChecks = (task) => ({ ...task, prompt: withDoneWhen(task.prompt, task.checks) });
+const { createTaskStart } = require("./task-start.cjs");
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
-const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
+const { createLearning, LEARNED_SOURCE } = require("./memory-learn.cjs");
 const { createPlacement } = require("./placement.cjs");
+const { createStartTimings } = require("./start-timings.cjs");
 const { savedImages } = require("./images.cjs");
 
 const HINT_FILES = ["AGENTS.md", "CLAUDE.md", "README.md"];
@@ -48,11 +38,6 @@ function readHints(projectPath) {
     if (typeof pkg.description === "string" && pkg.description.trim()) return pkg.description.trim().slice(0, HINT_CHARS);
   } catch {}
   return null;
-}
-
-function withRole(prompt, role) {
-  if (!role?.instructions) return prompt;
-  return `${prompt}\n\n<role_instructions role="${role.name}">\n${role.instructions}\n</role_instructions>`;
 }
 
 async function readMemoryInto({ store, ports, settings, now }) {
@@ -131,6 +116,7 @@ function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
 
 /** A call's voice as an app sent it, kept to the fields the host speaks with. */
 function callOptions(options) {
+  if (options?.routerOnly === true) return { routerOnly: true };
   const voices = options?.voices;
   if (!voices || typeof voices !== "object") return {};
   const name = (value) => (typeof value === "string" && value.length <= 40 ? value : undefined);
@@ -141,12 +127,12 @@ function callOptions(options) {
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
+  const timings = createStartTimings({ now });
   function settings() {
     return store.read().settings;
   }
 
   const accounts = createAccounts({ ports, settings, now });
-  const { roleWithRoom } = accounts;
 
   async function projectList() {
     const config = settings();
@@ -181,66 +167,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const imagesOf = (task) => savedImages(ports.images, task);
-
-  async function start(taskId, route) {
-    const config = settings();
-    const taskBeforeStart = store.task(taskId);
-    assertExecutionGrant(taskBeforeStart, route.projectPath);
-    const analysis = taskBeforeStart.analysis;
-    if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
-    const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
-    if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
-    const images = imagesOf(store.task(taskId));
-    const roomy = analysis
-      ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
-      : await roleWithRoom(wanted, route.projectPath);
-    if (analysis && roomy.account.limited)
-      throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
-    const { role, account } = roomy;
-    let worktreeId = null;
-    try {
-      worktreeId = await ports.createWorktree(route.projectPath, route.title);
-    } catch (error) {
-      console.warn("[orchestrator] couldn't make a Worktree, using the Project folder:", error.message);
-      worktreeId = await ports.projectWorktree(route.projectPath);
-    }
-    if (worktreeId === undefined || worktreeId === null) throw new Error("The Project folder is no longer in the Project.");
-    const sessionId = await ports.emptyChat(route.projectPath, worktreeId, {
-      title: route.title,
-      orchestrator: { taskId, hidden: config.hideTaskChats, ...(account.accountId ? { accounts: { [role.provider]: account.accountId } } : {}) },
-    });
-    store.updateTask(taskId, () => ({
-      state: "started",
-      title: route.title,
-      projectPath: route.projectPath,
-      worktreeId: String(worktreeId),
-      sessionId,
-      role: role.id,
-      provider: role.provider,
-      model: role.model,
-      effort: role.effort,
-      accountId: account.accountId,
-      computer: null,
-      limit: null,
-      reason: { ...taskBeforeStart.reason, project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason },
-      error: null,
-    }));
-    const task = withChecks(store.task(taskId));
-    await ports.send({
-      projectPath: route.projectPath,
-      sessionId,
-      worktreeId: String(worktreeId),
-      provider: role.provider,
-      model: role.model,
-      ...(role.effort ? { effort: role.effort } : {}),
-      permissionMode: task.permissionMode,
-      body: task.prompt,
-      prompt: `${analysis ? analysisPrompt(task.prompt) : withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
-      images,
-      files: [],
-    });
-    return store.task(taskId);
-  }
+  const start = createTaskStart({ store, ports, settings, accounts, imagesOf, timings });
 
   async function messageTask(taskId, text) {
     const task = store.task(taskId);
@@ -273,9 +200,15 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     settings,
     now,
     starting,
+    timings,
     projectList,
     start,
-    placeElsewhere: (taskId, route) => placement.placeElsewhere(taskId, route),
+    async placeElsewhere(taskId, route) {
+      timings.enter(taskId, "computers");
+      const placed = await placement.placeElsewhere(taskId, route);
+      if (placed) timings.elsewhere(taskId, placed.computer);
+      return placed;
+    },
     messageTask,
     assistant,
     statuses: (tasks) => taskStatuses.forTasks(tasks),
@@ -395,7 +328,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     capacity: () => placement.capacity(),
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),
-    observe: (chatKey, event) => [limitWatch, assistant].forEach((watcher) => watcher.observe(chatKey, event)),
+    observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
     openAssistant: () => assistant.open(),
     assistantTools: (chatId) => assistant.tools(chatId),
     taskForChat(projectPath, sessionId) {

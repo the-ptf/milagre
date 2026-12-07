@@ -12,6 +12,7 @@ import {
   Undo02Icon,
 } from "@hugeicons/core-free-icons";
 import { roleById, type BoardColumn, type OrchestratorRole, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { agentOpening, startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import type { ModelProvider } from "../../model";
 import { sinceLabel, type TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
@@ -384,7 +385,11 @@ export function DecidingCard({ card, env, hidden, onSettled }: { card: TaskCard;
       </span>
       <span className={`${META} justify-between`}>
         <SweepText running className="text-ink-3">
-          {task.state === "waiting" ? card.detail : merged ? "Starting the Chat…" : "Picking where it runs…"}
+          {task.state === "waiting"
+            ? card.detail
+            : merged
+              ? (agentOpening(task, card.run, card.session) ?? "Starting the Chat…")
+              : (startingStatus(task) ?? WORKING_ROUTING)}
         </SweepText>
         <span className="text-11">now</span>
       </span>

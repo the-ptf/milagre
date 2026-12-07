@@ -55,20 +55,24 @@ function createTaskStatuses({ store, ports }) {
     const items = ports.pullRequests && urls.length ? await ports.withTimeout(ports.pullRequests(urls), 6000).catch(() => []) : [];
     return new Map((items ?? []).map((item) => [item.url, item]));
   }
+  async function awayStatuses(computerId) {
+    const online = ports.remote?.list?.().find((computer) => computer.id === computerId)?.online !== false;
+    if (!ports.remote || !online) return null;
+    return ports.withTimeout(ports.remote.invoke(computerId, "orchestrator:statuses", []), 3000).catch(() => null);
+  }
   async function forTasks(tasks) {
     const statuses = new Map();
-    const pullRequests = await pullRequestsByUrl(tasks.filter((task) => !task.remoteTaskId));
     const away = new Map();
-    for (const task of tasks) {
+    for (const task of tasks)
       if (task.remoteTaskId && task.remoteComputerId) away.set(task.remoteComputerId, [...(away.get(task.remoteComputerId) ?? []), task]);
-      else statuses.set(task.id, local(task, pullRequests));
-    }
-    await Promise.all(
-      [...away].map(async ([computerId, list]) => {
-        const seen = ports.remote ? await ports.withTimeout(ports.remote.invoke(computerId, "orchestrator:statuses", []), 3000).catch(() => null) : null;
+    const [pullRequests] = await Promise.all([
+      pullRequestsByUrl(tasks.filter((task) => !task.remoteTaskId)),
+      ...[...away].map(async ([computerId, list]) => {
+        const seen = await awayStatuses(computerId);
         for (const task of list) statuses.set(task.id, seen?.[task.remoteTaskId] ?? `runs on ${task.computer ?? "another computer"}, status unknown`);
       }),
-    );
+    ]);
+    for (const task of tasks) if (!(task.remoteTaskId && task.remoteComputerId)) statuses.set(task.id, local(task, pullRequests));
     return statuses;
   }
   return {
