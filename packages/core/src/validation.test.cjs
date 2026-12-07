@@ -74,7 +74,12 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
       ],
     }),
   };
-  const states = { executionContext: async () => ({ cwd: project }), chatMessages: async () => notes };
+  let readOnlyReason;
+  const states = {
+    get: async () => ({ sessions: { 1: { id: 1, readOnlyReason } } }),
+    executionContext: async () => ({ cwd: project }),
+    chatMessages: async () => notes,
+  };
   const told = [];
   const validations = createValidations({
     directory: path.join(dir, "data"),
@@ -125,6 +130,8 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
     notes[1].context.results.map((result) => result.status),
     ["interrupted", "not-run"],
   );
+  readOnlyReason = "This Chat is read-only. Choose a current Chat from the canvas.";
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
 });
 
 test("overlapping starts join the same run while settings are loading", async (t) => {
@@ -140,6 +147,7 @@ test("overlapping starts join the same run while settings are loading", async (t
     directory: dir,
     settings: () => ({ getValidation: () => settings.promise }),
     states: {
+      get: async () => ({ sessions: {} }),
       executionContext: async () => {
         if (++requests === 2) contexts.resolve();
         return { cwd: project };
@@ -175,7 +183,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
     directory: dir,
     chats,
     git: createGit().read,
-    states: { executionContext: async () => ({ cwd: project }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: project }) },
     settings: () => ({ getValidation: async () => ({ commands }) }),
     run: async ({ command, onOutput }) => {
       onOutput(command);
@@ -370,7 +378,7 @@ test("a Chat that joins a running validation gets the same notes and result as t
   const validations = createValidations({
     directory: dir,
     settings: () => ({ getValidation: async () => ({ commands: [{ name: "Check", command: "true", cwd: "" }] }) }),
-    states: { executionContext: async () => ({ cwd: project }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: project }) },
     chats,
     git: createGit().read,
     run: async () => {
