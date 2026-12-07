@@ -93,8 +93,12 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
 }
 
 async function recoverLimit({ limitSwitch, limitResume, routing }, chatId, event, token) {
-  const switched = await limitSwitch.observe(chatId, event, token, { switchAccount: !routing });
-  if (!switched && !(await routing)) return limitResume?.observe(chatId, event, token);
+  if (routing) {
+    await limitSwitch.observe(chatId, event, token, { switchAccount: false });
+    if (await routing) return null;
+  }
+  const switched = await limitSwitch.observe(chatId, event, token);
+  if (!switched) return limitResume?.observe(chatId, event, token);
 }
 
 module.exports = { createLimitSwitch, recoverLimit, UNKNOWN_RESET_MS };

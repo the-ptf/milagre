@@ -126,14 +126,13 @@ function callOptions(options) {
 }
 
 /** Moves a task whose first turn hit a usage limit to a new Chat in its Worktree; false hands it back to the normal limit recovery. */
-async function moveTask({ store, ports, start, starting, announce, chatKeyOf }, task, room, current) {
-  await ports.stop(chatKeyOf(task));
-  if (!current()) return true;
+async function moveTask({ store, ports, start, starting, announce }, task, room, current) {
   if (await ports.hasQueued?.(task.projectPath, task.sessionId)) return false;
+  if (!current()) return true;
   const kept = () => store.task(task.id)?.sessionId === task.sessionId;
   const retire = async () => {
     const archived = await ports.archive(task.projectPath, task.sessionId);
-    await archived?.stopped;
+    await Promise.resolve(archived?.stopped).catch((error) => console.warn("[orchestrator] a limited task's archived Chat didn't stop:", error.message));
   };
   starting.add(task.id);
   store.updateTask(task.id, () => ({ state: "routing", step: null, limit: null, error: null }));
@@ -269,7 +268,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     accounts,
     settings,
     taskFor: (chatKey) => store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey),
-    restart: (task, room, current) => moveTask({ store, ports, start, starting, announce, chatKeyOf }, task, room, current),
+    restart: (task, room, current) => moveTask({ store, ports, start, starting, announce }, task, room, current),
     alert: (task, exhausted) => say({ role: "event", kind: "failed", taskId: task.id, text: markExhausted(store, task.id, exhausted, now()) }),
   });
 

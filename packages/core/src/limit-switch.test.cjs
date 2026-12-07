@@ -92,7 +92,7 @@ test("auto-switch leaves a Project someone already moved to another account", as
   assert.deepEqual(calls, []);
 });
 
-test("Angelo's retry holds Chat recovery, and exhaustion hands the Chat back for its reset", async () => {
+test("Angelo's retry holds Chat recovery, and a declined handoff gets the normal account switch, else its reset", async () => {
   const { limits, calls } = setup();
   limits.setAutoSwitch(true);
   const event = failed("default", RESET);
@@ -106,9 +106,16 @@ test("Angelo's retry holds Chat recovery, and exhaustion hands the Chat back for
   decision.resolve(true);
   await routing;
   assert.deepEqual(resets, []);
-  await recoverLimit({ ...recovery, routing: Promise.resolve(false) }, chatId, event);
-  assert.deepEqual(resets, [chatId]);
   assert.deepEqual(calls, []);
+  await recoverLimit({ ...recovery, routing: Promise.resolve(false) }, chatId, event);
+  assert.deepEqual(resets, []);
+  assert.deepEqual(calls, [
+    ["assign", PROJECT, "claude", "work"],
+    ["continue", PROJECT, 3, "claude", "me@work.com"],
+  ]);
+  limits.setAutoSwitch(false);
+  await recoverLimit({ ...recovery, routing: Promise.resolve(false) }, chatId, failed("work", RESET));
+  assert.deepEqual(resets, [chatId]);
 });
 
 test("failures that aren't the usage limit are ignored", async () => {
