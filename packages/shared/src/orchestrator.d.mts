@@ -118,6 +118,8 @@ export interface OrchestratorTask {
   /** Times Angelo sent the agent back because a rule check failed after its turn. */
   fixRounds: number;
   state: OrchestratorTaskState;
+  /** While `state` is "routing" after the route is decided: what starting it is doing now. */
+  step?: OrchestratorStartStep | null;
   error: string | null;
   createdAt: number;
   permissionMode: "ask" | "auto" | "full";
@@ -128,6 +130,8 @@ export interface OrchestratorTask {
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
+export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 
 export interface OrchestratorTaskQuestion {

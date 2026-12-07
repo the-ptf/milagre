@@ -83,6 +83,12 @@ Without a router model, or when it times out, the message still becomes a task t
 words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
 Angelo's question with `orchestrator_answer`.
 
+The working line under the thread (`workingLine` in `orchestrator-thread.mjs`, the same on desktop and phone) says what
+is happening until the agent writes: "Reading your message…" while the routing context loads, "Deciding what to do with
+it…" during the router call (the message's `status`), then the task's `step` while it starts (asking other computers for
+room, picking the account, making the Worktree, opening the Chat; `startingStatus`), then the new agent's latest step
+(`agentOpening`) until its first text. Its timer counts from the message. The task cards read the same labels.
+
 ## The assistant Chat
 
 The router is one model turn with no tools, which keeps quick answers fast. A question it can't answer from the task

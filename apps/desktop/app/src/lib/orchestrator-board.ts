@@ -17,7 +17,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { startLabel } from "@milagre/shared/orchestrator-thread";
+import { startLabel, startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
 import type { AgentSession, PullRequestSnapshot, QuestionRequest } from "../model";
@@ -120,7 +120,7 @@ function doneCardCountdown(column: BoardColumn, session: AgentSession | undefine
 function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
   switch (task.state) {
     case "routing":
-      return pending(task, "deciding", "running", "Picking the Project, model and account…");
+      return pending(task, "deciding", "running", startingStatus(task) ?? WORKING_ROUTING);
     case "waiting":
       return pending(task, "deciding", "running", startLabel(task, now, "Starts in") ?? "");
     case "needs-answer":

@@ -1,8 +1,25 @@
 import type { BoardColumn, OrchestratorMessage, OrchestratorTask } from "./orchestrator.mjs";
 
 export const WORKING_FIRST: string;
+export const WORKING_DECIDING: string;
 export const WORKING_PLACING: string;
-export function workingStatus(pending: Pick<OrchestratorMessage, "status"> | null | undefined, placing?: boolean): string;
+export const WORKING_ROUTING: string;
+export function startingStatus(task: Pick<OrchestratorTask, "state" | "step" | "computer"> | null | undefined): string | null;
+export function workingStatus(
+  pending: Pick<OrchestratorMessage, "status"> | null | undefined,
+  placing?: Pick<OrchestratorTask, "state" | "step" | "computer"> | null,
+): string;
+export function agentOpening(
+  task: Pick<OrchestratorTask, "state" | "provider"> | null | undefined,
+  run: { text?: string; steps?: readonly { kind?: string; title?: string; description?: string }[] } | null | undefined,
+  session?: { summary?: { lastOutcome?: string | null } | null } | null,
+): string | null;
+export function lastStarted(messages: readonly Pick<OrchestratorMessage, "role" | "kind" | "taskId">[]): string | null;
+export function workingLine(
+  pending: Pick<OrchestratorMessage, "status" | "at" | "call"> | null | undefined,
+  placing: Pick<OrchestratorTask, "state" | "step" | "computer" | "createdAt"> | null | undefined,
+  opening?: { task: Pick<OrchestratorTask, "createdAt">; status: string | null } | null,
+): { since: number; status: string } | null;
 export function leadStatus(line: string | null | undefined): string | null;
 export function stepStatus(step: { kind?: string; title?: string; description?: string } | null | undefined): string | null;
 export function threadTimeLabel(at: number, now?: number, locale?: string): string;
