@@ -6,7 +6,6 @@ const { projectOfKey, sessionIdFromKey, lastUserModel } = require("@milagre/shar
 const { IMAGE_TYPES } = require("@milagre/shared/limits");
 const { chatActivity } = require("@milagre/shared/chat-activity");
 const { queue } = require("./chat-branch-tools.cjs");
-const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { callerMode: asCaller, raisesMode } = require("./agents/permissions.cjs");
 const { inspectProject } = require("./project-identity.cjs");
 const { ancestorChats } = require("@milagre/shared/subchat-escalation");
@@ -133,9 +132,16 @@ async function attachedImage(root, file, index) {
   return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
 }
 
-function assertOutsideCanQueue(waits, caller, asked) {
-  if (waits && !caller && asked && raisesMode(asked, "ask"))
-    throw Error("This Chat's agent is busy and can't take a message mid-turn, and an outside app can't queue a turn above Ask. Retry when its turn ends.");
+async function sendTurn(chats, request) {
+  try {
+    return await chats.send(request);
+  } catch (error) {
+    if (!error?.queueRefused) throw error;
+    throw Error(
+      "This Chat is busy, so this message would wait in its queue, and an outside app can't queue a turn above Ask: a queued turn starts later without rechecking the app's grant. Retry when its turn ends.",
+      { cause: error },
+    );
+  }
 }
 
 function modeWatch(read) {
@@ -434,11 +440,9 @@ function createLocalMcpHost({
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
       const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const waits = Boolean(chats.runs?.[chatId]) && !providerCapabilities(session.provider ?? chosenProvider).steer;
-      assertOutsideCanQueue(waits, caller, asked);
       const watch = modeWatch(() => [permissionMode(chatId, null), chats.turnSettings(chatId)?.permissionMode]);
       const senderName = caller ? await callerName(caller) : null;
-      const result = await chats.send({
+      const result = await sendTurn(chats, {
         ...latest,
         projectPath,
         sessionId: session.id,
@@ -452,6 +456,7 @@ function createLocalMcpHost({
         effort: chosenEffort,
         permissionMode: mode,
         operationId,
+        noQueue: !caller && raisesMode(mode, "ask"),
         canStart: () => {
           assertActive();
           assertNotWaiting(state, caller, chatId, "send");
@@ -466,7 +471,7 @@ function createLocalMcpHost({
       return {
         chatId: `${projectPath}#${result.sessionId}`,
         accepted: true,
-        ...(waits ? { note: "This Chat's agent can't take a message mid-turn: it starts this one after its running turn ends." } : {}),
+        ...(result.queued ? { note: "This Chat is busy: this message waits in its queue and starts after its running turn ends." } : {}),
       };
     },
     async stopChat({ projectPath, chatId }, caller) {

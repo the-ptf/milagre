@@ -445,7 +445,8 @@ function steeringHost(t, overrides = {}) {
       send: async (request) => {
         calls.push(["send", request]);
         await overrides.onSend?.(request);
-        return { sessionId: 1 };
+        if (overrides.busy && request.noQueue) throw Object.assign(Error("queue refused"), { queueRefused: true });
+        return { sessionId: 1, ...(overrides.busy ? { queued: true } : {}) };
       },
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
@@ -722,19 +723,30 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("an outside app's Full turn neither queues behind a busy agent nor saves Full over a mode changed while it was sent", async (t) => {
+test("an outside app's turn above Ask can't wait in a busy Chat's queue, and doesn't save Full over a mode changed while it was sent", async (t) => {
   const outside = (host, projectPath, chatId, granted, args = {}) =>
     host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full", ...args }, "op", () => {}, undefined, "Claude Code", granted);
   const modesWritten = (calls) => calls.filter(([kind]) => kind === "mode").map(([, , mode]) => mode);
 
-  const busy = steeringHost(t, { run: {}, session: { provider: "antigravity" }, turn: { provider: "antigravity" } });
+  const busy = steeringHost(t, { busy: true });
   await assert.rejects(
     outside(busy.host, busy.projectPath, busy.chatId, () => "full"),
     /can't queue a turn above Ask/,
   );
-  assert.deepEqual(busy.calls, []);
-  await outside(busy.host, busy.projectPath, busy.chatId, () => "full", { permissionMode: "ask" });
+  busy.modes[busy.chatId] = "full";
+  await assert.rejects(
+    outside(busy.host, busy.projectPath, busy.chatId, () => "full", { permissionMode: undefined }),
+    /can't queue a turn above Ask/,
+  );
+  busy.modes[busy.chatId] = "ask";
+  assert.match((await outside(busy.host, busy.projectPath, busy.chatId, () => "full", { permissionMode: "ask" })).note, /waits in its queue/);
   assert.deepEqual(modesWritten(busy.calls), ["ask"]);
+  assert.deepEqual(
+    busy.calls.filter(([kind]) => kind === "send").map(([, request]) => request.noQueue),
+    [true, true, false],
+  );
+  await busy.host.startChat({ projectPath: busy.projectPath, chatId: busy.chatId, prompt: "Go", permissionMode: "full" }, "op", () => {}, busy.caller);
+  assert.equal(busy.calls.findLast(([kind]) => kind === "send")[1].noQueue, false);
 
   let grant = "full";
   const lowered = steeringHost(t, { onSend: () => (grant = "ask") });
@@ -1184,10 +1196,10 @@ test("chat_read and chat_list show the messages queued behind a running turn, wi
   assert.equal("queue" in (await empty.host.readChat({ projectPath: empty.projectPath, chatId: empty.chatId, limit: 5 })), false);
 });
 
-test("chat_start into a busy Chat whose agent can't steer says the message waits for the running turn", async (t) => {
-  const busy = steeringHost(t, { run: {}, turn: { provider: "antigravity" } });
+test("chat_start into a busy Chat that queues the message says it waits for the running turn", async (t) => {
+  const busy = steeringHost(t, { busy: true });
   const waiting = await busy.host.startChat({ projectPath: busy.projectPath, chatId: busy.chatId, prompt: "Go" }, "a", () => {});
-  assert.match(waiting.note, /starts this one after its running turn ends/);
+  assert.match(waiting.note, /starts after its running turn ends/);
   const steering = steeringHost(t, { run: {} });
   assert.equal("note" in (await steering.host.startChat({ projectPath: steering.projectPath, chatId: steering.chatId, prompt: "Go" }, "a", () => {})), false);
 });

@@ -1,3 +1,5 @@
+const { randomUUID } = require("node:crypto");
+
 const withoutDraft = ({
   handoverDraft: _handoverDraft,
   resumeTurn: _resumeTurn,
@@ -35,4 +37,32 @@ function withNativeSessions(session, current, parked) {
   return { ...rest, ...(current ? { native_session_id: current } : {}), ...(Object.keys(parked).length ? { native_sessions: parked } : {}) };
 }
 
-module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions };
+const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tldrEnabled }) => ({
+  permissionMode,
+  effort,
+  ultracode,
+  fastMode,
+  replies,
+  tldrEnabled,
+});
+
+function queueEntry(request, { images, provider, queuedAt }) {
+  if (request.noQueue) throw Object.assign(new Error("This Chat is busy and this message can't wait in its queue."), { queueRefused: true });
+  const { body, files = [], model } = request;
+  return {
+    id: randomUUID(),
+    body,
+    ...(images.length ? { images } : {}),
+    ...(files.length ? { files } : {}),
+    ...(request.context ? { context: request.context } : {}),
+    model,
+    provider,
+    queuedAt,
+    ...(typeof request.clientMessageId === "string" ? { clientMessageId: request.clientMessageId } : {}),
+    ...(request.operationId ? { operationId: request.operationId } : {}),
+    ...(request.prompt !== undefined && request.prompt !== body ? { prompt: request.prompt } : {}),
+    turn: turnOptions(request),
+  };
+}
+
+module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry };

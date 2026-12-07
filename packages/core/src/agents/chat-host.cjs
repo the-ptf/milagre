@@ -1,4 +1,4 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions } = require("./chat-session-state.cjs");
+const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -88,15 +88,6 @@ function failHandoff(latest, divider, sessionId, from, to) {
     messages: latest.messages.map((item) => (item === divider ? { ...item, context: { ...item.context, status: "failed" } } : item)),
   };
 }
-
-const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tldrEnabled }) => ({
-  permissionMode,
-  effort,
-  ultracode,
-  fastMode,
-  replies,
-  tldrEnabled,
-});
 
 const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || state.messages.some((message) => message.session_id === session.id);
 
@@ -978,20 +969,7 @@ class ChatHost {
           request.fromQueue === undefined &&
           (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
         ) {
-          queuedEntry = {
-            id: randomUUID(),
-            body,
-            ...(storedImages.length ? { images: storedImages } : {}),
-            ...(files.length ? { files } : {}),
-            ...(request.context ? { context: request.context } : {}),
-            model,
-            provider: runProvider,
-            queuedAt: this.now(),
-            ...(typeof request.clientMessageId === "string" ? { clientMessageId: request.clientMessageId } : {}),
-            ...(request.operationId ? { operationId: request.operationId } : {}),
-            ...(request.prompt !== undefined && request.prompt !== body ? { prompt: request.prompt } : {}),
-            turn: turnOptions(request),
-          };
+          queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           return { ...withSession, sessions: { ...withSession.sessions, [session.id]: { ...session, queued: [...(session.queued ?? []), queuedEntry] } } };
         }

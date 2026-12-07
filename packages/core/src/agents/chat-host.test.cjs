@@ -2483,6 +2483,14 @@ async function runningAgyChat(t, options) {
   return { ...h, chat, chatId: `${ALPHA}#${chat.sessionId}` };
 }
 
+test("a message sent with noQueue is refused instead of waiting in a busy Chat's queue", async (t) => {
+  const { host, saved, session, chat } = await runningAgyChat(t);
+  await assert.rejects(host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true })), (error) => error.queueRefused === true);
+  assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+  assert.equal(session(ALPHA).turns.length, 1);
+  assert.equal((await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId }))).queued, true);
+});
+
 test("a message for a running turn that can't be steered is queued, then starts its own turn when that one completes", async (t) => {
   const { host, saved, session, chat, chatId, broadcasts } = await runningAgyChat(t);
   const first = await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1", effort: "high" }));
