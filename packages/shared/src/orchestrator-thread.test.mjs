@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentOpening,
+  warmWhileTyping,
   cheerLabel,
   lastStarted,
   startingStatus,
@@ -249,4 +250,23 @@ test("start steps only show while a task is being placed", () => {
     ]),
     null,
   );
+});
+
+test("typing to Angelo warms its router once, then again after ten seconds", () => {
+  let clock = 0;
+  let warmed = 0;
+  const typed = warmWhileTyping(
+    () => (warmed += 1),
+    () => clock,
+  );
+  typed("  ");
+  assert.equal(warmed, 0);
+  typed("f");
+  typed("fi");
+  clock = 9_999;
+  typed("fix");
+  assert.equal(warmed, 1);
+  clock = 10_000;
+  typed("fix the");
+  assert.equal(warmed, 2);
 });

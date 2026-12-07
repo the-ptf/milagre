@@ -27,22 +27,25 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return missed("this Project has no Git remote");
-    const capacityHere = await ports.capacity();
-    const required = (await ports.requiredSecrets?.(origin).catch(() => [])) ?? [];
+    const reachable = remote.list().filter((computer) => (wanted ? computer.name.toLowerCase() === wanted.toLowerCase() : computer.online !== false));
+    const [capacityHere, needed, capacities] = await Promise.all([
+      ports.capacity(),
+      ports.requiredSecrets?.(origin).catch(() => []),
+      Promise.all(reachable.map((computer) => ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null))),
+    ]);
+    const required = needed ?? [];
     const holdsSecrets = (capacity) => {
       if (!required.length) return true;
       const there = ports.secretsReaching?.(capacity?.secrets, origin) ?? [];
       return required.every((name) => there.includes(name));
     };
-    const answers = await Promise.all(
-      remote.list().map(async (computer) => {
-        const capacity = await ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null);
-        const project = capacity?.projects?.find((entry) => entry.origin === origin);
-        return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
-          ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
-          : null;
-      }),
-    );
+    const answers = reachable.map((computer, index) => {
+      const capacity = capacities[index];
+      const project = capacity?.projects?.find((entry) => entry.origin === origin);
+      return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
+        ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
+        : null;
+    });
     const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
     const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
     if (wanted && !named) return missed("it's offline, or doesn't have this Project");
