@@ -210,8 +210,11 @@ archives the first one and sends the task there. When the provider is full, a ro
 take it. If every usable account is full, the conversation shows which providers are limited and the next known reset.
 A limit after work begins stays with its Chat, and so does one whose Chat holds a queued follow-up, which the move would
 lose. When the new Chat can't be made, the task keeps its first Chat. In those cases the normal limit recovery, account
-switching included, takes over for that Chat; it waits only while Angelo decides. Paired computers apply the same routing on the host running the task and pick up replacement Chats
-and exhaustion notices on the next board sweep.
+switching included, takes over for that Chat; it waits only while Angelo decides. The new Chat gets nothing until the
+first one has stopped: if its agent won't stop, Angelo unarchives the first Chat, archives the new one and leaves the
+limit on the card. That archive already cancelled the first Chat's automatic continuation, so it continues by hand.
+Paired computers apply the same routing on the host running the task and pick up replacement Chats and exhaustion
+notices on the next board sweep.
 
 ## Choosing an analysis agent
 

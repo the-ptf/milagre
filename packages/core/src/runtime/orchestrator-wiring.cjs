@@ -216,6 +216,7 @@ function registerOrchestrator(
       chatKey,
       stop: (key) => stopChat(key),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
+      unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
       deleteChat: (projectPath, sessionId) => commands.get("chat:delete")({}, projectPath, sessionId),
       placeChat: async (projectPath, sessionId, column) => {

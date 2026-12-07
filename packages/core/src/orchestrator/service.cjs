@@ -132,7 +132,12 @@ async function moveTask({ store, ports, start, starting, announce }, task, room,
   const kept = () => store.task(task.id)?.sessionId === task.sessionId;
   const retire = async () => {
     const archived = await ports.archive(task.projectPath, task.sessionId);
-    await Promise.resolve(archived?.stopped).catch((error) => console.warn("[orchestrator] a limited task's archived Chat didn't stop:", error.message));
+    try {
+      await archived?.stopped;
+    } catch (error) {
+      await ports.unarchive(task.projectPath, task.sessionId);
+      throw error;
+    }
   };
   starting.add(task.id);
   store.updateTask(task.id, () => ({ state: "routing", step: null, limit: null, error: null }));

@@ -18,7 +18,7 @@ function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts
   const events = [];
   const store = createOrchestratorStore({ file: path.join(dir, "orchestrator.json"), emit: (channel) => events.push(channel) });
   store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled }) }));
-  const calls = { sent: [], emptyChats: [], hidden: [], archived: [], stopped: [], placed: [], deleted: [] };
+  const calls = { sent: [], emptyChats: [], hidden: [], archived: [], unarchived: [], stopped: [], placed: [], deleted: [] };
   let nextSession = 7;
   const ports = {
     images: createTaskImages({ dir: path.join(dir, "orchestrator-images") }),
@@ -40,6 +40,7 @@ function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts
     chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
     stop: async (key) => calls.stopped.push(key),
     archive: async (projectPath, sessionId) => calls.archived.push({ projectPath, sessionId }),
+    unarchive: async (projectPath, sessionId) => calls.unarchived.push({ projectPath, sessionId }),
     placeChat: async (projectPath, sessionId, column) => calls.placed.push({ projectPath, sessionId, column }),
     deleteChat: async (projectPath, sessionId) => calls.deleted.push({ projectPath, sessionId }),
     routerCall: () => (reply === null ? null : async () => JSON.stringify(reply)),

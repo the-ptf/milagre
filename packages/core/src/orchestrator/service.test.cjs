@@ -167,7 +167,7 @@ test("when the replacement Chat can't be made, the limited task keeps its Chat a
   assert.ok(!store.read().messages.some((message) => message.taskId === task.id && message.kind === "failed"));
 });
 
-test("an archived Chat that fails to stop still hands the task to its replacement, so one Chat stays usable", async (t) => {
+test("when the limited Chat won't stop, the replacement stays unsent and the task goes back to its unarchived Chat", async (t) => {
   const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
   });
@@ -175,17 +175,22 @@ test("an archived Chat that fails to stop still hands the task to its replacemen
   await settled(orchestrator, task.id);
   ports.archive = async (projectPath, sessionId) => {
     calls.archived.push({ projectPath, sessionId });
-    return { stopped: Promise.reject(new Error("The agent didn't exit.")) };
+    return { stopped: sessionId === 7 ? Promise.reject(new Error("The agent didn't exit.")) : Promise.resolve() };
   };
   const key = ports.chatKey("/p/happiergym", 7);
   orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
-  assert.equal(await orchestrator.limitRouting(key), true);
-  assert.deepEqual(calls.archived, [{ projectPath: "/p/happiergym", sessionId: 7 }]);
-  assert.equal(calls.sent.length, 2);
-  assert.equal(calls.sent[1].sessionId, 8);
-  assert.equal(store.task(task.id).sessionId, 8);
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.equal(calls.sent.length, 1, "nothing reaches the replacement while the first agent may still run in the Worktree");
+  assert.deepEqual(calls.archived, [
+    { projectPath: "/p/happiergym", sessionId: 7 },
+    { projectPath: "/p/happiergym", sessionId: 8 },
+  ]);
+  assert.deepEqual(calls.unarchived, [{ projectPath: "/p/happiergym", sessionId: 7 }]);
+  assert.equal(store.task(task.id).sessionId, 7);
   assert.equal(store.task(task.id).state, "started");
-  assert.equal(store.task(task.id).accountId, "team");
+  assert.equal(store.task(task.id).accountId, "personal");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+  assert.ok(!orchestrator.isStarting(task.id));
 });
 
 test("a first turn that hits a usage limit moves the task to a role on a provider with room, and later sends skip it", async (t) => {
