@@ -448,7 +448,10 @@ function steeringHost(t, overrides = {}) {
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
     stopChat: async (chatId) => calls.push(["stop", chatId]),
-    setPermissionMode: async (chatId, mode) => calls.push(["mode", chatId, mode]),
+    setPermissionMode: async (chatId, mode) => {
+      calls.push(["mode", chatId, mode]);
+      if (overrides.session) overrides.session.permissionMode = mode;
+    },
     respondPermission: async (...args) => (calls.push(["respond", ...args]), true),
     answerQuestion: async (...args) => (calls.push(["answer", ...args]), true),
     suggestAnswer: async (...args) => calls.push(["suggest", ...args]),
@@ -498,7 +501,7 @@ test("chat_start into a canvas Shared Chat runs in its saved mode and won't chan
     /chat_set_mode/,
   );
   await host.startChat({ projectPath, chatId, prompt: "Go" }, "b", () => {}, caller);
-  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "ask");
+  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "auto");
   assert.equal(calls.filter(([kind]) => kind === "mode").length, 1);
 });
 

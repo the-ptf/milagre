@@ -17,6 +17,7 @@ const { isHiddenRunChat } = require("@milagre/shared/chats");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
 const { registerSubchatStart } = require("./subchat-start.cjs");
+const { createArchiveAndRelease } = require("./archive-release.cjs");
 
 function registerChatControls({
   commands,
@@ -498,20 +499,7 @@ function registerChatRetire({
     );
     return woke;
   }
-  async function archiveAndRelease(scope, sessionId, patch, { done = false } = {}) {
-    const archived = await archiveChat(scope, sessionId, patch);
-    const released = Promise.resolve(archived?.stopped).then(
-      async () => {
-        if (isLinkScopeKey(scope) && (await scopeStates.get(scope)).sessions[sessionId]?.archived)
-          await linkRuntime()
-            .releaseChat(scopeFromKey(scope).linkId, sessionId, { borrowedOnly: !done, running: (id) => Boolean(chats.runs[`${scope}#${id}`]) })
-            .catch((error) => console.warn("Milagre kept an archived Chat's Link Worktrees:", error.message));
-        return true;
-      },
-      (error) => (console.warn("Milagre kept an archived Chat's Worktrees because it didn't stop:", error.message), false),
-    );
-    return { archived, released };
-  }
+  const archiveAndRelease = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
   async function archiveDoneChat(scope, sessionId, retentionHours) {
     if (!scopeStates.has(scope)) return false;
     const session = (await scopeStates.get(scope)).sessions[sessionId];
