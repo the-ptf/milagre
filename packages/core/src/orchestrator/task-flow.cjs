@@ -1,5 +1,5 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
-const { leadStatus } = require("@milagre/shared/orchestrator-thread");
+const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -38,6 +38,11 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
     messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
   }));
   ports.images.drop(taskId);
+}
+
+/** The message's working line while the router model decides what it asks for. */
+function deciding(store, said) {
+  if (said?.pending) store.updateMessage(said.id, () => ({ status: WORKING_DECIDING }));
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
@@ -112,7 +117,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
-    store.updateTask(taskId, () => ({ state: "routing", startAt: null }));
+    store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
@@ -218,6 +223,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      deciding(store, said);
       const routed = await routeTask({
         prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
         spoken: said?.call ? config.callLanguage : null,

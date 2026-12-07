@@ -138,6 +138,16 @@ function callOptions(options) {
   return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
 }
 
+/** A new Worktree for the task, else the Project folder when one can't be made. */
+async function taskWorktree(ports, route) {
+  try {
+    return await ports.createWorktree(route.projectPath, route.title);
+  } catch (error) {
+    console.warn("[orchestrator] couldn't make a Worktree, using the Project folder:", error.message);
+    return ports.projectWorktree(route.projectPath);
+  }
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
@@ -191,26 +201,24 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
     if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
     const images = imagesOf(store.task(taskId));
+    store.updateTask(taskId, () => ({ step: "account" }));
     const roomy = analysis
       ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
       : await roleWithRoom(wanted, route.projectPath);
     if (analysis && roomy.account.limited)
       throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
     const { role, account } = roomy;
-    let worktreeId = null;
-    try {
-      worktreeId = await ports.createWorktree(route.projectPath, route.title);
-    } catch (error) {
-      console.warn("[orchestrator] couldn't make a Worktree, using the Project folder:", error.message);
-      worktreeId = await ports.projectWorktree(route.projectPath);
-    }
+    store.updateTask(taskId, () => ({ step: "worktree" }));
+    const worktreeId = await taskWorktree(ports, route);
     if (worktreeId === undefined || worktreeId === null) throw new Error("The Project folder is no longer in the Project.");
+    store.updateTask(taskId, () => ({ step: "chat" }));
     const sessionId = await ports.emptyChat(route.projectPath, worktreeId, {
       title: route.title,
       orchestrator: { taskId, hidden: config.hideTaskChats, ...(account.accountId ? { accounts: { [role.provider]: account.accountId } } : {}) },
     });
     store.updateTask(taskId, () => ({
       state: "started",
+      step: null,
       title: route.title,
       projectPath: route.projectPath,
       worktreeId: String(worktreeId),

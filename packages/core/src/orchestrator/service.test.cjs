@@ -10,12 +10,19 @@ const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator"
 const { setup, until, settled, PROJECTS } = require("./service-test-helpers.cjs");
 
 test("a sent prompt starts a hidden task Chat in the routed Project on the least used account", async (t) => {
-  const { orchestrator, store, calls } = setup(t, {
+  const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
   });
+  const steps = [];
+  for (const name of ["createWorktree", "emptyChat"]) {
+    const port = ports[name];
+    ports[name] = (...args) => (steps.push(store.read().tasks[0].step), port(...args));
+  }
   const task = await orchestrator.send("the rest timer in my gym app skips when locked", { permissionMode: "full" });
   await settled(orchestrator, task.id);
   const saved = store.task(task.id);
+  assert.deepEqual(steps, ["worktree", "chat"], "the card says what starting is doing at each step");
+  assert.equal(saved.step, null);
   assert.equal(saved.state, "started");
   assert.equal(saved.outcome, "pull-request");
   assert.match(calls.sent[0].prompt, /open a pull request/);

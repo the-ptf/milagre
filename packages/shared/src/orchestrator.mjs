@@ -41,6 +41,8 @@ export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
+/** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
+export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -296,6 +298,7 @@ export function normalizeOrchestratorTask(raw) {
       computer: text(reason.computer, 200),
     },
     state: oneOf(raw.state, TASK_STATES, "routing"),
+    step: oneOf(raw.state, TASK_STATES, "routing") === "routing" ? oneOf(raw.step, START_STEPS, null) : null,
     error: text(raw.error, 300),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
