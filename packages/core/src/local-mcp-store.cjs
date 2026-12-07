@@ -40,14 +40,29 @@ const grantsSchema = z
   .refine((value) => Object.keys(value).length > 0, "Select at least one tool group");
 const configurationSchema = z.strictObject({ label: z.string().trim().min(1).max(120), grants: grantsSchema, expiresAt: z.iso.datetime().optional() });
 const hash = (text) => createHash("sha256").update(text).digest("hex");
+const canonical = (value) =>
+  Array.isArray(value)
+    ? `[${value.map(canonical).join(",")}]`
+    : value && typeof value === "object"
+      ? `{${Object.keys(value)
+          .filter((key) => value[key] !== undefined)
+          .sort()
+          .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+          .join(",")}}`
+      : JSON.stringify(value);
+const grantsHash = (grants) => hash(canonical(grants));
 const stored = ({ grants, ...config }) => {
-  if (!grants.chats) return { ...config, grants, chatPermissionMode: undefined };
-  const { permissionMode, ...chats } = grants.chats;
-  return { ...config, grants: { ...grants, chats }, chatPermissionMode: permissionMode === "ask" ? undefined : permissionMode };
+  const { permissionMode, ...chats } = grants.chats ?? {};
+  const next = grants.chats ? { ...grants, chats } : grants;
+  return {
+    ...config,
+    grants: next,
+    chatPermission: grants.chats && permissionMode && permissionMode !== "ask" ? { mode: permissionMode, grants: grantsHash(next) } : undefined,
+  };
 };
-const granted = ({ chatPermissionMode, ...record }) =>
-  chatPermissionMode && record.grants.chats?.capabilities.includes("start")
-    ? { ...record, grants: { ...record.grants, chats: { ...record.grants.chats, permissionMode: chatPermissionMode } } }
+const granted = ({ chatPermission, ...record }) =>
+  chatPermission?.grants === grantsHash(record.grants) && record.grants.chats
+    ? { ...record, grants: { ...record.grants, chats: { ...record.grants.chats, permissionMode: chatPermission.mode } } }
     : record;
 
 function privateJson(directory, name, fallback) {

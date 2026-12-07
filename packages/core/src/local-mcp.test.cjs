@@ -721,28 +721,34 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
-test("a stored permission mode stays out of the grants an older Milagre validates, and survives reload and edits", (t) => {
+test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask when it edits them", (t) => {
   const { createLocalMcpStore } = require("./local-mcp-store.cjs");
   const directory = fixture(t);
-  const chats = (permissionMode, capabilities = ["read", "create", "start"]) => ({
-    chats: { projectPaths: "*", capabilities, ...(permissionMode ? { permissionMode } : {}) },
+  const chats = (permissionMode, projectPaths = "*") => ({
+    chats: { projectPaths, capabilities: ["read", "create", "start"], ...(permissionMode ? { permissionMode } : {}) },
   });
-  const onDisk = () => JSON.parse(fs.readFileSync(path.join(directory, "connections.json"), "utf8")).connections[0];
+  const file = path.join(directory, "connections.json");
+  const onDisk = () => JSON.parse(fs.readFileSync(file, "utf8")).connections[0];
+  const olderBuildWrites = (record) => fs.writeFileSync(file, JSON.stringify({ version: 1, connections: [record] }), { mode: 0o600 });
   let store = createLocalMcpStore({ directory });
   const { connection } = store.create({ label: "Full", grants: chats("full") });
   assert.deepEqual(onDisk().grants, chats());
-  assert.equal(onDisk().chatPermissionMode, "full");
+  assert.equal(onDisk().chatPermission.mode, "full");
   store = createLocalMcpStore({ directory });
   assert.deepEqual(store.get(connection.id).grants, chats("full"));
   assert.deepEqual(store.list()[0].grants, chats("full"));
-  store.update(connection.id, { label: "Auto", grants: chats("auto") });
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("auto"));
+  store.rotate(connection.id);
+  assert.deepEqual(store.get(connection.id).grants, chats("full"));
+  olderBuildWrites({ ...onDisk(), label: "Renamed", revision: onDisk().revision + 1 });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("full"));
+  olderBuildWrites({ ...onDisk(), grants: chats(undefined, ["/elsewhere"]), revision: onDisk().revision + 1 });
+  store = createLocalMcpStore({ directory });
+  assert.deepEqual(store.get(connection.id).grants, chats(undefined, ["/elsewhere"]));
+  store.update(connection.id, { label: "Auto", grants: chats("auto", ["/elsewhere"]) });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("auto", ["/elsewhere"]));
   store.update(connection.id, { label: "Ask", grants: chats() });
-  assert.equal("chatPermissionMode" in onDisk(), false);
+  assert.equal("chatPermission" in onDisk(), false);
   assert.deepEqual(store.get(connection.id).grants, chats());
-  const legacy = { ...onDisk(), grants: chats(undefined, ["read"]), chatPermissionMode: "full" };
-  fs.writeFileSync(path.join(directory, "connections.json"), JSON.stringify({ version: 1, connections: [legacy] }), { mode: 0o600 });
-  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats(undefined, ["read"]));
 });
 
 test("chat_stop stops the Chat's turn", async (t) => {
