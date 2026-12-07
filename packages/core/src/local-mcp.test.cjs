@@ -721,6 +721,30 @@ test("an outside app runs Chats up to the permission mode the user allowed it, a
   assert.throws(() => store.create({ label: "Bad", grants: grants("bypass") }));
 });
 
+test("a stored permission mode stays out of the grants an older Milagre validates, and survives reload and edits", (t) => {
+  const { createLocalMcpStore } = require("./local-mcp-store.cjs");
+  const directory = fixture(t);
+  const chats = (permissionMode, capabilities = ["read", "create", "start"]) => ({
+    chats: { projectPaths: "*", capabilities, ...(permissionMode ? { permissionMode } : {}) },
+  });
+  const onDisk = () => JSON.parse(fs.readFileSync(path.join(directory, "connections.json"), "utf8")).connections[0];
+  let store = createLocalMcpStore({ directory });
+  const { connection } = store.create({ label: "Full", grants: chats("full") });
+  assert.deepEqual(onDisk().grants, chats());
+  assert.equal(onDisk().chatPermissionMode, "full");
+  store = createLocalMcpStore({ directory });
+  assert.deepEqual(store.get(connection.id).grants, chats("full"));
+  assert.deepEqual(store.list()[0].grants, chats("full"));
+  store.update(connection.id, { label: "Auto", grants: chats("auto") });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats("auto"));
+  store.update(connection.id, { label: "Ask", grants: chats() });
+  assert.equal("chatPermissionMode" in onDisk(), false);
+  assert.deepEqual(store.get(connection.id).grants, chats());
+  const legacy = { ...onDisk(), grants: chats(undefined, ["read"]), chatPermissionMode: "full" };
+  fs.writeFileSync(path.join(directory, "connections.json"), JSON.stringify({ version: 1, connections: [legacy] }), { mode: 0o600 });
+  assert.deepEqual(createLocalMcpStore({ directory }).get(connection.id).grants, chats(undefined, ["read"]));
+});
+
 test("chat_stop stops the Chat's turn", async (t) => {
   const { host, projectPath, chatId, calls } = steeringHost(t, { run: {} });
   assert.deepEqual(await host.stopChat({ projectPath, chatId }), { chatId, stopped: true });
