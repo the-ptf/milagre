@@ -471,6 +471,10 @@ function createSessionImport({
     const source = await find(String(id));
     const cookies = await readCookies(source, run, now);
     const target = session();
+    const from = `${source.browser} · ${source.profile}`;
+    const incoming = new Set(cookies.filter((cookie) => cookie.value !== null).map((cookie) => siteOf(cookie.host)));
+    const taken = (await log()).filter((entry) => entry.from !== from).flatMap((entry) => entry.sites);
+    await removeSites(target, new Set(taken.filter((site) => incoming.has(site))));
     const sites = new Set();
     let imported = 0;
     let failed = 0;
@@ -499,7 +503,6 @@ function createSessionImport({
       }
     }
     await target.cookies.flushStore().catch(() => {});
-    const from = `${source.browser} · ${source.profile}`;
     if (sites.size) {
       const entries = await log();
       const earlier = entries.find((entry) => entry.from === from)?.sites ?? [];
@@ -516,15 +519,7 @@ function createSessionImport({
   async function forgetProfile(from) {
     const entries = await log();
     const sites = new Set(entries.find((entry) => entry.from === from)?.sites ?? []);
-    const target = session();
-    for (const cookie of await target.cookies.get({})) {
-      if (!sites.has(siteOf(cookie.domain ?? ""))) continue;
-      const host = String(cookie.domain ?? "").replace(/^\./, "");
-      await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`, cookie.name);
-    }
-    if ((await target.cookies.get({})).some((cookie) => sites.has(siteOf(cookie.domain ?? ""))))
-      throw new Error(`Some sign-ins from ${from} couldn't be removed. Try again.`);
-    await target.cookies.flushStore().catch(() => {});
+    await removeSites(session(), sites, from);
     const kept = entries
       .filter((entry) => entry.from !== from)
       .map((entry) => ({ ...entry, sites: entry.sites.filter((site) => !sites.has(site)) }))
@@ -532,6 +527,23 @@ function createSessionImport({
     await writeLog(kept);
     return { forgotten: true };
   }
+}
+
+/**
+ * Signs the Browser panel out of every cookie of these sites, whoever wrote it. An import clears the sites it takes from
+ * another profile this way, so none of that profile's cookies outlive the row that could sign them out.
+ * @param {Electron.Session} target @param {Set<string>} sites @param {string} [from]
+ */
+async function removeSites(target, sites, from) {
+  if (!sites.size) return;
+  for (const cookie of await target.cookies.get({})) {
+    if (!sites.has(siteOf(cookie.domain ?? ""))) continue;
+    const host = String(cookie.domain ?? "").replace(/^\./, "");
+    await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`, cookie.name);
+  }
+  if ((await target.cookies.get({})).some((cookie) => sites.has(siteOf(cookie.domain ?? ""))))
+    throw new Error(from ? `Some sign-ins from ${from} couldn't be removed. Try again.` : "Some earlier sign-ins couldn't be replaced. Try again.");
+  await target.cookies.flushStore().catch(() => {});
 }
 
 /** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */

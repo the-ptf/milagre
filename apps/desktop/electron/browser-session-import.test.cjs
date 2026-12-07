@@ -253,6 +253,11 @@ test("each site belongs to the import that last wrote it, and a repeat import ke
     ["Firefox · work", ["github.com"]],
     ["Google Chrome · Work", ["bank.example"]],
   ]);
+  assert.deepEqual(
+    jar.filter((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname) === "github.com").map((cookie) => cookie.name),
+    ["work_session"],
+    "Firefox taking github.com clears the github.com cookies Chrome brought in, so none outlive the row that could sign them out",
+  );
   await importer.forget("Google Chrome · Work");
   assert.deepEqual(
     [...new Set(jar.map((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname)))],

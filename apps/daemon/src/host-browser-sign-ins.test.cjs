@@ -29,10 +29,25 @@ test("the profiles imported from another browser come along, by source and sites
   const port = createDesktopCommands();
   t.after(() => port.close());
   port.register("desktop", ["browser-panel:imported-sites"], (request) =>
-    queueMicrotask(() => port.respond("desktop", { id: request.id, result: [{ from: "Safari · Safari", at: 1, sites: ["github.com"], value: "never-this" }] })),
+    queueMicrotask(() =>
+      port.respond("desktop", {
+        id: request.id,
+        result: [
+          { from: "Safari · Safari", at: 2, sites: ["github.com"], value: "never-this" },
+          { from: "Firefox · work", at: 1, sites: ["linear.app"] },
+        ],
+      }),
+    ),
   );
   const signIns = createHostBrowserSignIns({ desktop: port, computers: () => [] });
-  assert.deepEqual((await signIns.invoke("browser:sign-ins", [])).imported, [{ from: "Safari · Safari", at: 1, sites: ["github.com"], site: "1 site" }]);
+  assert.deepEqual(
+    (await signIns.invoke("browser:sign-ins", [])).imported,
+    [
+      { from: "Safari · Safari", at: 2, sites: ["github.com"], site: "github.com" },
+      { from: "Firefox · work", at: 1, sites: ["linear.app"], site: "linear.app" },
+    ],
+    "an older phone keys and titles each row by `site`, so two profiles never share one",
+  );
 });
 
 test("a sign-out reaches the desktop app's clear for that session only", async (t) => {
