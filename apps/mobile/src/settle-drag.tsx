@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
 
 /** Done from within: swipe the composer up and Done and Snooze stay open under it. Tap Done, or Snooze for the Snooze
  * options, or flick up again to take the chosen half (Snooze for the Settings › Chat default); swipe down to close. Mark Done stays in the ⋯ menu for VoiceOver and for anyone who doesn't swipe. */
-export function SettleDrag({ actions, children }: { actions?: SettleActions; children: ReactNode }) {
+export function SettleDrag({ actions, scrollSuggestions, children }: { actions?: SettleActions; scrollSuggestions?: boolean; children: ReactNode }) {
   const scale = useMotionScale();
   const [minutes] = useSnoozeMinutes();
   const [presets] = useSnoozePresets();
@@ -110,7 +110,7 @@ export function SettleDrag({ actions, children }: { actions?: SettleActions; chi
     base.set(0);
   }, [enabled, lift, base]);
   const pan = usePanGesture({
-    enabled: !!actions,
+    enabled: enabled && !scrollSuggestions,
     maxPointers: 1,
     activeOffsetY: [-12, 12],
     failOffsetX: [-28, 28],

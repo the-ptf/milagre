@@ -273,6 +273,7 @@ function ComposerControls(props: ComposerControlsProps) {
 }
 
 type DraftComposerProps = {
+  renderTray: (surface: ReactNode, suggestions?: ReactNode) => ReactNode;
   chatId: string;
   fieldKey: string;
   start: boolean;
@@ -331,42 +332,44 @@ function DraftComposer(props: DraftComposerProps) {
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
   const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
-  const renderSurface = (content: ReactNode) => (
-    <View
-      ref={field}
-      style={{
-        backgroundColor: start ? colors.surface : "transparent",
-        borderWidth: outlined ? 1 : 0,
-        borderColor: start ? colors.lineStrong : colors.line,
-        borderRadius: radius.composer,
-        borderCurve: "continuous",
-        padding: space.md,
-        paddingBottom: space.sm,
-        gap: 4,
-        // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
-        boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
-      }}
-    >
-      {!start && <ComposerGlass radius={radius.composer} />}
-      {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
-      {picking && (
-        <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
-          Preparing attachment...
-        </Text>
-      )}
-      <QuoteChips
-        quotes={quotes}
-        named={mentionedQuotes(draft, quotes.length)}
-        disabled={busy}
-        onRemove={(index) => {
-          composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
-          composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+  const renderSurface = (content: ReactNode, suggestions: ReactNode) =>
+    props.renderTray(
+      <View
+        ref={field}
+        style={{
+          backgroundColor: start ? colors.surface : "transparent",
+          borderWidth: outlined ? 1 : 0,
+          borderColor: start ? colors.lineStrong : colors.line,
+          borderRadius: radius.composer,
+          borderCurve: "continuous",
+          padding: space.md,
+          paddingBottom: space.sm,
+          gap: 4,
+          // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
+          boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
         }}
-      />
-      {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
-      {content}
-    </View>
-  );
+      >
+        {!start && <ComposerGlass radius={radius.composer} />}
+        {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
+        {picking && (
+          <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
+            Preparing attachment...
+          </Text>
+        )}
+        <QuoteChips
+          quotes={quotes}
+          named={mentionedQuotes(draft, quotes.length)}
+          disabled={busy}
+          onRemove={(index) => {
+            composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
+            composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+          }}
+        />
+        {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
+        {content}
+      </View>,
+      suggestions,
+    );
   return (
     <PromptField
       // A draft keeps its native text input when its computer or Project changes, preserving
@@ -468,7 +471,7 @@ type ChatComposerDockProps = {
   start: boolean;
   trayTarget: OfflineTrayTarget;
   tray: ReactNode;
-  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls">;
+  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "renderTray">;
   controls: ComposerControlsProps;
   settle?: SettleActions;
 };
@@ -526,6 +529,30 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
   const asking = !question || answering;
   const inComposer = question && !answering && asksInComposer(question) ? question : undefined;
   const queued = chat?.queued?.filter((item) => !compactionContext(item) || chat.queueHeld) ?? [];
+  const ledge = (
+    <>
+      {props.tray}
+      <QueuedMessages
+        items={queued}
+        held={Boolean(chat?.queueHeld)}
+        running={props.running}
+        canSteer={props.canSteer}
+        disabled={props.actionBusy}
+        onSendNow={props.onQueueSend}
+        onRemove={props.onQueueRemove}
+      />
+      <OfflineTray target={props.trayTarget} chip={!props.start} />
+    </>
+  );
+  const { settle, start, trayTarget } = props;
+  const hasQueued = queued.length > 0;
+  const renderTray = (surface: ReactNode, suggestions?: ReactNode) => (
+    <SettleDrag actions={settle} scrollSuggestions={!!suggestions}>
+      <ComposerTray start={start} target={trayTarget} queued={hasQueued} ledge={ledge} suggestions={suggestions}>
+        {surface}
+      </ComposerTray>
+    </SettleDrag>
+  );
   return (
     <View
       ref={attachRoom}
@@ -571,34 +598,17 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
         (asking || inComposer) && (
           <>
             {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
-            <SettleDrag actions={props.settle}>
-              <ComposerTray
+            {inComposer ? (
+              renderTray(<QuestionInComposer {...props} question={inComposer} />)
+            ) : (
+              <DraftComposer
+                {...props.composer}
+                chatId={chatId}
                 start={props.start}
-                target={props.trayTarget}
-                queued={queued.length > 0}
-                ledge={
-                  <>
-                    {props.tray}
-                    <QueuedMessages
-                      items={queued}
-                      held={Boolean(chat?.queueHeld)}
-                      running={props.running}
-                      canSteer={props.canSteer}
-                      disabled={props.actionBusy}
-                      onSendNow={props.onQueueSend}
-                      onRemove={props.onQueueRemove}
-                    />
-                    <OfflineTray target={props.trayTarget} chip={!props.start} />
-                  </>
-                }
-              >
-                {inComposer ? (
-                  <QuestionInComposer {...props} question={inComposer} />
-                ) : (
-                  <DraftComposer {...props.composer} chatId={chatId} start={props.start} controls={<ComposerControls {...props.controls} />} />
-                )}
-              </ComposerTray>
-            </SettleDrag>
+                controls={<ComposerControls {...props.controls} />}
+                renderTray={renderTray}
+              />
+            )}
           </>
         )
       )}

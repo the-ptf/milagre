@@ -29,17 +29,19 @@ export function ComposerTray({
   target,
   queued,
   ledge,
+  suggestions,
   children,
 }: {
   start: boolean;
   target: OfflineTrayTarget;
   queued: boolean;
   ledge: ReactNode;
+  suggestions?: ReactNode;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
   const shown = useTray(target).shown || queued;
-  const overlap = start ? ledgeOverlap : 0;
+  const overlap = start || suggestions ? ledgeOverlap : 0;
   const ledgeStyle =
     start || shown
       ? {
@@ -53,7 +55,12 @@ export function ComposerTray({
       : undefined;
   return (
     <View>
-      <View style={ledgeStyle}>{ledge}</View>
+      <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+        <View style={{ width: "100%" }}>
+          <View style={ledgeStyle}>{ledge}</View>
+        </View>
+        {suggestions && <View style={{ width: "100%", marginStart: "-100%" }}>{suggestions}</View>}
+      </View>
       <View style={{ marginTop: -overlap }}>{children}</View>
     </View>
   );

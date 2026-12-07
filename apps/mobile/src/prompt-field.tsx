@@ -233,7 +233,7 @@ export function PromptField({
   onAcceptSuggestion?: (text: string) => void;
   chatTitle?: string;
   provider?: string;
-  renderSurface?: (content: ReactNode) => ReactNode;
+  renderSurface?: (content: ReactNode, suggestions: ReactNode) => ReactNode;
   renderControls?: (mic: ReactNode) => ReactNode;
   pill?: Pill;
   /** Angelo's composer: `@` offers its Projects, `/` your own skills without a Project, and no `@Angelo` row. */
@@ -631,21 +631,27 @@ export function PromptField({
       {renderControls(mic)}
     </>
   );
+  const suggestions = renderPromptSuggestions(query ? "Skills" : fileToken && "Mentions", {
+    menu,
+    colors,
+    motionScale,
+    overlay: Boolean(renderSurface),
+    loading,
+    error,
+    refresh,
+    mentionFiles,
+    muted: styles.muted,
+  });
+  const render = renderSurface ?? standaloneField;
+  return <View onTouchStart={onTouchStart}>{render(surface, suggestions)}</View>;
+}
+
+function standaloneField(surface: ReactNode, suggestions: ReactNode) {
   return (
-    <View onTouchStart={onTouchStart}>
-      {renderPromptSuggestions(query ? "Skills" : fileToken && "Mentions", {
-        menu,
-        colors,
-        motionScale,
-        overlay: Boolean(renderSurface),
-        loading,
-        error,
-        refresh,
-        mentionFiles,
-        muted: styles.muted,
-      })}
-      {renderSurface ? renderSurface(surface) : surface}
-    </View>
+    <>
+      {suggestions}
+      {surface}
+    </>
   );
 }
 
@@ -685,11 +691,6 @@ function renderPromptSuggestions(
         overlay
           ? {
               ...composerLedge,
-              position: "absolute",
-              bottom: "100%",
-              left: 0,
-              right: 0,
-              marginBottom: -space.xl,
               paddingBottom: space.xl,
               borderColor: colors.line,
               backgroundColor: colors.surface,

@@ -2403,13 +2403,25 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
       colors: { ink: "ink", accentInk: "accent" },
     },
   });
+  const { ComposerTray } = load("offline-tray.tsx", {
+    react,
+    "@milagre/shared/outbox": require("@milagre/shared/outbox"),
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+  });
   function render() {
     react.begin();
     return PromptField({
       client: {},
       projectPath: "/project",
       draft,
-      renderSurface: (content) => jsx("ComposerSurface", { children: content }),
+      renderSurface: (content, suggestions) =>
+        ComposerTray({ start: true, target: {}, ledge: jsx("Selector", {}), suggestions, children: jsx("ComposerSurface", { children: content }) }),
       onChangeText: (value) => {
         draft = value;
       },
@@ -2422,12 +2434,15 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   });
   const suggestion = suggestionRow(render(), "/tldr");
   const overlay = find(render(), (node) => node.props?.children?.type === "SuggestionList");
-  assert.equal(overlay.props.style.position, "absolute", "opening suggestions preserves the selector's position");
-  assert.equal(overlay.props.style.bottom, "100%", "suggestions open above the composer");
+  const row = find(render(), (node) => node.props?.style?.flexDirection === "row" && find(node, (child) => child.type === "Selector"));
+  assert.equal(row.props.style.alignItems, "flex-end", "the selector and suggestions stay anchored to the composer");
+  const [selectorColumn, menuColumn] = row.props.children;
+  assert.ok(find(selectorColumn, (node) => node.type === "Selector"));
+  assert.ok(find(menuColumn, (node) => node.type === "SuggestionList"));
+  assert.equal(menuColumn.props.style.marginStart, "-100%", "the menu covers the selector");
+  for (const view of [menuColumn, overlay]) assert.notEqual(view.props.style.position, "absolute", "the scroll view stays inside the tray's touch bounds");
   const { composerLedge } = require("../apps/mobile/src/design-tokens.ts");
   assert.equal(overlay.props.style.marginHorizontal, composerLedge.marginHorizontal, "suggestions align with the computer selector");
-  assert.ok(overlay.props.style.marginBottom < 0, "the tray extends behind the composer");
-  assert.equal(overlay.props.style.paddingBottom, -overlay.props.style.marginBottom, "the last suggestion stays above the composer");
   const surface = find(render(), (node) => node.type === "ComposerSurface");
   assert.ok(find(surface, (node) => node.type === "Field"));
   assert.equal(
@@ -4053,6 +4068,10 @@ function drawChatParts(node) {
   if (Array.isArray(node)) return node.map(drawChatParts);
   if (!node || typeof node !== "object" || !node.props) return node;
   const props = { ...node.props };
+  if (node.type === "PromptField" && props.renderSurface) {
+    const renderSurface = props.renderSurface;
+    props.renderSurface = (controls) => drawChatParts(renderSurface([jsx("PromptEditor", {}), controls], null));
+  }
   if (typeof props.renderControls === "function") {
     const renderControls = props.renderControls;
     props.renderControls = (mic) => drawChatParts(renderControls(mic));
@@ -16662,14 +16681,14 @@ test("a new Chat presents setup, prompt and action controls in focus order", () 
   find(screen.render(), (node) => {
     const label = node.props?.label ?? node.props?.accessibilityLabel;
     if (["Choose isolation", "Choose branch", "Start from a Linear issue", "Attach photos or files", "Send message"].includes(label)) order.push(label);
-    if (["PromptField", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
+    if (["PromptEditor", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
     return false;
   });
   assert.deepEqual(order, [
     "Choose isolation",
     "Choose branch",
     "Start from a Linear issue",
-    "PromptField",
+    "PromptEditor",
     "Attach photos or files",
     "AgentControls",
     "Send message",
