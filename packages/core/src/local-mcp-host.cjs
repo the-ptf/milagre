@@ -150,8 +150,8 @@ async function sendTurn(chats, request) {
   }
 }
 
-function modeWatch({ live, chats, chat }, chatId) {
-  const read = () => [live(chatId, null), chats.turnSettings(chatId)?.permissionMode];
+function modeWatch({ liveMode, chats, chat }, chatId) {
+  const read = () => [liveMode(chatId, null), chats.turnSettings(chatId)?.permissionMode];
   const before = read();
   return async (asked, result, keep) => {
     const savedNow =
@@ -447,7 +447,7 @@ function createLocalMcpHost({
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
       const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const settle = modeWatch({ live: permissionMode, chats, chat: () => chat(projectPath, chatId) }, chatId);
+      const settle = modeWatch({ liveMode: permissionMode, chats, chat: () => chat(projectPath, chatId) }, chatId);
       const senderName = caller ? await callerName(caller) : null;
       const result = await sendTurn(chats, {
         ...latest,
