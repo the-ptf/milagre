@@ -33,7 +33,7 @@ may run: `rules-lane.cjs` adds them to the Project's validation commands for tha
 turn the validation runner runs them in the Worktree and only exit codes count, even when the Project has no commands or
 "Run after each task" is off. A model wrote them, so Angelo runs a rule on the host only once the owner approved it
 (`task.rulesApproved`: they pressed Start now or edited the checks) or when it is one of the Project's own validation
-commands; the rest stay advisory, for the agent to run, and so do every task's rules on a computer it was sent to. A task
+commands, which then runs once, as that command in its own folder; the rest stay advisory, for the agent to run, and so do every task's rules on a computer it was sent to. A task
 with rules never joins another Chat's run in its Worktree: it waits for it and runs its own. The first failing run sends the agent one fix round through `messageTask` with the failing output and
 a note not to edit the checks, tests or lint to pass; failing again puts the task in Needs you through `blocked`. Looks
 are not judged yet. Ask mode records the run as not run, as for any validation. When one missing answer would change the work it asks a single question instead of

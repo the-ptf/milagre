@@ -97,7 +97,8 @@ function createValidations({
   /** The Project's commands, then the rule checks of the Angelo task the Chat belongs to. */
   async function commandsFor(projectPath, chatId) {
     const { commands } = await settings().getValidation(projectPath);
-    const all = [...commands, ...(await taskCommands(chatId, commands))];
+    const extra = (await taskCommands(chatId, commands)).filter((command) => !commands.includes(command));
+    const all = [...commands, ...extra];
     if (!all.length) throw new Error("This Project has no validation commands. Add them in Settings › Project › Validation.");
     return all;
   }

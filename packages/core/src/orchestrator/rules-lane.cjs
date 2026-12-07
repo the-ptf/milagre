@@ -11,16 +11,19 @@ const FIX_NOTE = "Fix the work itself: don't change the checks, tests, lint rule
 function createRulesLane({ store, taskFor, messageTask, block }) {
   return {
     /**
-     * The task's rule checks Angelo may run itself, as validation commands from the Worktree root: all of them once the
-     * owner approved the card, otherwise only those that are one of the Project's own commands. The rest stay advisory.
+     * The task's rule checks Angelo may run itself, as validation commands. A rule that is one of the Project's own
+     * commands is that very entry, run once in its own folder; any other runs from the Worktree root, and only once the
+     * owner approved the card. The rest stay advisory.
      */
     commands(chatId, projectCommands = []) {
       const task = taskFor(chatId);
       if (!task || task.remoteTaskId) return [];
-      const trusted = new Set(projectCommands.map((command) => command.command.trim()));
-      return (task.checks ?? [])
-        .filter((check) => check.kind === "rule" && (task.rulesApproved || trusted.has(check.text)))
-        .map((check) => ({ name: `Check: ${check.text.split(/\s+/)[0]}`, command: check.text, cwd: "" }));
+      return (task.checks ?? []).flatMap((check) => {
+        if (check.kind !== "rule") return [];
+        const preset = projectCommands.find((command) => command.command.trim() === check.text);
+        if (preset) return [preset];
+        return task.rulesApproved ? [{ name: `Check: ${check.text.split(/\s+/)[0]}`, command: check.text, cwd: "" }] : [];
+      });
     },
     async finished(chatId, final) {
       const task = taskFor(chatId);
