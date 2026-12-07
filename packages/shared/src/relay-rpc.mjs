@@ -40,12 +40,19 @@ export function splitBody(bytes, size = CHUNK) {
   return chunks;
 }
 
+export function splitBodyBytes(bytes, size = CHUNK) {
+  if (!bytes.length) return [new Uint8Array()];
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.subarray(i, i + size));
+  return chunks;
+}
+
 export function createAssembler() {
   const pending = new Map();
   return {
     add(part) {
-      const entry = pending.get(part.id) ?? { parts: [], size: 0, status: part.status, headers: part.headers };
-      const bytes = fromBase64(part.chunk);
+      const entry = pending.get(part.id) ?? { parts: [], size: 0, status: part.status, headers: part.headers, z: part.z };
+      const bytes = part.bytes ?? fromBase64(part.chunk);
       entry.size += bytes.length;
       if (entry.size > MAX_RESPONSE) {
         pending.delete(part.id);
@@ -63,7 +70,7 @@ export function createAssembler() {
         body.set(piece, offset);
         offset += piece.length;
       }
-      return { done: true, status: entry.status, headers: entry.headers, body };
+      return { done: true, status: entry.status, headers: entry.headers, body, ...(entry.z ? { z: 1 } : {}) };
     },
     drop(id) {
       pending.delete(id);

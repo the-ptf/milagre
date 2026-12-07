@@ -5,13 +5,14 @@ const { realpathSync, existsSync } = require("node:fs");
 const { withDetails, loadSubagent } = require("../project-content.cjs");
 const { chatPage, chatSearch } = require("../chat-pages.cjs");
 const { createChatSearch } = require("../chat-search.cjs");
-const { dbFile: chatDbFile, readChatRows } = require("../chat-db.cjs");
+const { dbFile: chatDbFile, readChatPage } = require("../chat-db.cjs");
 const { createProjectFinder } = require("../project-finder.cjs");
 const { scanFolder } = require("../folder-scan.cjs");
 const { switchTarget } = require("../recent-projects.cjs");
 const { agentFolders } = require("../agent-folders.cjs");
 const { createOnboardingProjects } = require("../onboarding-projects.cjs");
 const { createChatLocator } = require("./chat-locate.cjs");
+const { isLoaded } = require("../message-store.cjs");
 
 function registerProjectLists({ options, commands, withoutHomes, knownFolder, openProject, projectRegistry, projectSettings, recentProjects, git }) {
   async function withHidden(list) {
@@ -214,14 +215,21 @@ function registerChatReads({
   commands.handle("chat:messages", async (_event, scope, chatId, options) => {
     if (typeof scope === "string" && !isLinkScopeKey(scope) && !states.has(scope) && Number.isSafeInteger(chatId) && existsSync(chatDbFile(scope))) {
       const known = chatsHome.isHome(scope) ? await chatsHome.exists() : (await recentProjects().list()).some((item) => item.path === scope);
-      if (known && !states.has(scope))
-        return chatPage(
-          readChatRows(scope, [chatId]).map((row) => row.message),
-          chatId,
-          options ?? {},
-        );
+      if (known && !states.has(scope)) return readChatPage(scope, chatId, options ?? {});
     }
     checkReadable(scope);
+    if (typeof scope === "string" && !isLinkScopeKey(scope) && Number.isSafeInteger(chatId) && existsSync(chatDbFile(scope))) {
+      let page;
+      await scopeStates.update(
+        scope,
+        (state) => {
+          page = isLoaded(state, chatId) ? chatPage(state.messages, chatId, options ?? {}) : readChatPage(scope, chatId, options ?? {});
+          return state;
+        },
+        { chats: [] },
+      );
+      return page;
+    }
     return chatPage((await scopeStates.load(scope, [chatId])).messages, chatId, options ?? {});
   });
   commands.handle("chat:search", async (_event, scope, query, options) => {

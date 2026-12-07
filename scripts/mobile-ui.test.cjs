@@ -9910,7 +9910,7 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, closed in the background and on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
   const listeners = [],
     made = [];
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
@@ -9932,8 +9932,12 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
         const transport = {
           options,
           closed: 0,
+          resumed: 0,
           close() {
             transport.closed++;
+          },
+          async resume() {
+            transport.resumed++;
           },
         };
         made.push(transport);
@@ -9957,20 +9961,23 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
   const a2 = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "c".repeat(64) });
   assert.notEqual(a2, a);
   assert.equal(a.closed, 1);
-  // The background closes every open transport; they stay in place to reopen on the next request.
+  // The background keeps every transport open; coming back checks each one.
   for (const listener of listeners) listener("inactive");
-  assert.deepEqual([a2.closed, b.closed], [0, 0]);
   for (const listener of listeners) listener("background");
-  assert.deepEqual([a2.closed, b.closed], [1, 1]);
+  assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of listeners) listener("active");
+  assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
-  assert.equal(b.closed, 2);
+  assert.equal(b.closed, 1);
   const b2 = await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) });
   assert.notEqual(b2, b);
   relayRuntime.forget("nobody");
   for (const listener of listeners) listener("background");
-  assert.equal(b.closed, 2, "a forgotten transport is not closed again");
+  for (const listener of listeners) listener("active");
+  assert.equal(b.closed, 1, "a forgotten transport is not closed again");
+  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {

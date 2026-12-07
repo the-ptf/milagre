@@ -3,6 +3,7 @@ export const PROBE_TIMEOUT = 2_500;
 export const HOLD_MS = 5 * 60_000;
 const PRIMARY = { kind: "primary" };
 const PRIORITY_GRACE_MS = 75;
+const DIRECT_PROBE_HEAD_START_MS = 175;
 
 async function* reachableRoutes(endpoints, probe) {
   const routes = [...new Set(endpoints)].map((endpoint) => {
@@ -13,34 +14,46 @@ async function* reachableRoutes(endpoints, probe) {
       .then((answered) => (route.answered = !!answered));
     return route;
   });
-  while (routes.length) {
-    let best = routes.findIndex((route) => route.answered);
-    const pending = routes.filter((route) => route.answered === undefined);
-    if (best < 0) {
-      if (!pending.length) return;
-      await Promise.race(pending.map((route) => route.pending));
-      continue;
-    }
-    if (routes.slice(0, best).some((route) => route.answered === undefined)) {
-      let timer;
-      try {
-        const grace = new Promise((resolve) => {
-          timer = setTimeout(() => resolve(false), PRIORITY_GRACE_MS);
-        });
-        for (;;) {
-          const preferred = routes.slice(0, best).filter((route) => route.answered === undefined);
-          if (!preferred.length || !(await Promise.race([grace, ...preferred.map((route) => route.pending.then(() => true))]))) break;
-          best = routes.findIndex((route) => route.answered);
-        }
-      } finally {
-        clearTimeout(timer);
+  let headStartTimer;
+  let headStartOver = false;
+  const headStart = new Promise((resolve) => {
+    headStartTimer = setTimeout(() => {
+      headStartOver = true;
+      resolve(undefined);
+    }, DIRECT_PROBE_HEAD_START_MS);
+  });
+  try {
+    while (routes.length) {
+      let best = routes.findIndex((route) => route.answered);
+      const pending = routes.filter((route) => route.answered === undefined);
+      if (best < 0) {
+        if (!pending.length || headStartOver) return;
+        await Promise.race([headStart, ...pending.map((route) => route.pending)]);
+        continue;
       }
+      if (routes.slice(0, best).some((route) => route.answered === undefined)) {
+        let timer;
+        try {
+          const grace = new Promise((resolve) => {
+            timer = setTimeout(() => resolve(false), PRIORITY_GRACE_MS);
+          });
+          for (;;) {
+            const preferred = routes.slice(0, best).filter((route) => route.answered === undefined);
+            if (!preferred.length || !(await Promise.race([grace, ...preferred.map((route) => route.pending.then(() => true))]))) break;
+            best = routes.findIndex((route) => route.answered);
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      const [selected] = routes.splice(
+        routes.findIndex((route) => route.answered),
+        1,
+      );
+      yield selected.endpoint;
     }
-    const [selected] = routes.splice(
-      routes.findIndex((route) => route.answered),
-      1,
-    );
-    yield selected.endpoint;
+  } finally {
+    clearTimeout(headStartTimer);
   }
 }
 

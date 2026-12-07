@@ -166,28 +166,57 @@ function createMobileRoutes({
       searched: results.reduce((total, result) => total + result.searched, 0),
     };
   };
+  async function dispatch(req, method, args) {
+    if (!METHODS.has(method)) throw failure(403, "Command is not available from mobile");
+    const request = { method, args };
+    if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
+    if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
+      throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
+    const visibleArgs = withoutHiddenArgs(request);
+    let result;
+    if (confine) {
+      const decided = await confine.checkCall(method, visibleArgs);
+      result = "result" in decided ? decided.result : await confine.filterResult(method, await client.call(method, decided.args));
+    } else result = await client.call(method, visibleArgs);
+    return forChannel(req, method, phoneReply(method, result));
+  }
   const get = {
     "/media": async ({ target, res }) => {
       await serveMedia(target, res);
       return;
     },
     "/snapshot": async ({ target, req, reply }) => {
-      const projectPath = target.searchParams.get("projectPath");
-      const [held, all] = await Promise.all([readScope(projectPath), hostRuns.read()]);
-      const runs = runsFor(req, all);
-      if (!held.link && target.searchParams.get("view") === "chats") {
-        const { project } = await withMessages(projectPath, held, { marks: true });
-        reply(200, { result: forChatList(project, projectRuns(runs, projectPath)) }, { etag: true });
+      const opening = req.headers["x-milagre-open"];
+      let projectPath = target.searchParams.get("projectPath");
+      try {
+        if (opening !== undefined) {
+          if ((opening !== "project" && opening !== "link") || !validScope(projectPath) || (opening === "link") !== isLinkScopeKey(projectPath))
+            throw failure(400, "Choose a valid Project or Link");
+          const opened = await dispatch(req, opening === "link" ? "link:open" : "project:open", [
+            opening === "link" ? projectPath.slice("milagre-link:".length) : projectPath,
+          ]);
+          if (opening === "project") projectPath = opened?.path ?? projectPath;
+        }
+        const opened = opening === undefined ? {} : { opened: { path: projectPath } };
+        const [held, all] = await Promise.all([readScope(projectPath), hostRuns.read()]);
+        const runs = runsFor(req, all);
+        if (!held.link && target.searchParams.get("view") === "chats") {
+          const { project } = await withMessages(projectPath, held, { marks: true });
+          reply(200, { result: forChatList(project, projectRuns(runs, projectPath)), ...opened }, { etag: true });
+          return;
+        }
+        const pages = req.headers["x-milagre-chat-pages"] === "1";
+        const scope = pages ? held : await withMessages(projectPath, held);
+        const slim = scope.link ? { link: forPhone(scope.link) } : { project: forPhone(scope.project) };
+        const result = { ...(pages ? withoutMessages(slim) : slim), runs: runsForPhone(projectRuns(runs, projectPath)) };
+        const since = req.headers["x-milagre-snapshot-since"];
+        if (typeof since !== "string") reply(200, { result, ...opened }, { etag: true });
+        else reply(200, { result: numberSnapshot(pages ? `${projectPath}#pages` : projectPath, result, since), ...opened });
         return;
+      } catch (error) {
+        if (opening === undefined) throw error;
+        reply(error.status ?? 409, { error: { message: error.message }, opened: null });
       }
-      const pages = req.headers["x-milagre-chat-pages"] === "1";
-      const scope = pages ? held : await withMessages(projectPath, held);
-      const slim = scope.link ? { link: forPhone(scope.link) } : { project: forPhone(scope.project) };
-      const result = { ...(pages ? withoutMessages(slim) : slim), runs: runsForPhone(projectRuns(runs, projectPath)) };
-      const since = req.headers["x-milagre-snapshot-since"];
-      if (typeof since !== "string") reply(200, { result }, { etag: true });
-      else reply(200, { result: numberSnapshot(pages ? `${projectPath}#pages` : projectPath, result, since) });
-      return;
     },
     "/chat-lists": async ({ target, req, reply }) => {
       let paths;
@@ -297,18 +326,7 @@ function createMobileRoutes({
       if (request.method === "phone:routes") {
         if (!phoneRoutes || confine) throw failure(403, "Command is not available from mobile");
         result = await phoneRoutes(request.args[0]?.phoneKey);
-      } else {
-        if (!METHODS.has(request.method)) throw failure(403, "Command is not available from mobile");
-        if (request.method === "secrets:set" && request.args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
-        if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
-          throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
-        const args = withoutHiddenArgs(request);
-        if (confine) {
-          const decided = await confine.checkCall(request.method, args);
-          result = "result" in decided ? decided.result : await confine.filterResult(request.method, await client.call(request.method, decided.args));
-        } else result = await client.call(request.method, args);
-      }
-      result = forChannel(req, request.method, phoneReply(request.method, result));
+      } else result = await dispatch(req, request.method, request.args);
     }
     return result;
   }

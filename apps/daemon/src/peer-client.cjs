@@ -1,7 +1,8 @@
 const { EventEmitter } = require("node:events");
 const { randomBytes } = require("node:crypto");
+const zlib = require("node:zlib");
 const { phoneHello, phoneFinish, fromB64url } = require("@milagre/shared/relay-crypto");
-const { createFrameReader, createFrameWriter } = require("@milagre/shared/peer-frames");
+const { createFrameReader, createFrameWriter, MAX_FRAME_BYTES } = require("@milagre/shared/peer-frames");
 const { deadlineFor } = require("./client.cjs");
 const { createPeerStreams } = require("./peer-streams.cjs");
 const { VERSION, MAX_PENDING } = require("./protocol.cjs");
@@ -20,8 +21,10 @@ const CLOSE_ROOM_FULL = 4429;
 const DESKTOP_PEER = "desktop-peer-v1";
 const PEER_TCP = "peer-tcp-v1";
 const BATCH_CAP = "batch";
+const FRAME_DEFLATE_CAP = "zframe";
 const MAX_PAGES = 1024;
 const MAX_PAGED_CHARS = 128 * 1024 * 1024;
+const MAX_INFLATED_FRAME = 2 * MAX_FRAME_BYTES + 1024 * 1024;
 const FINAL = new Set(["denied", "unknown-phone", "reset", "bad-token", "kind", "bad-host", "keys"]);
 const decoder = new TextDecoder();
 
@@ -63,6 +66,11 @@ function toBytes(data) {
   if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   return null;
 }
+function openMessage(channel, bytes) {
+  const plain = channel.openRaw(bytes);
+  if (plain[0] !== 0x02) return JSON.parse(decoder.decode(plain));
+  return JSON.parse(zlib.inflateRawSync(plain.subarray(1), { maxOutputLength: MAX_INFLATED_FRAME }).toString("utf8"));
+}
 const defaultRandom = (n) => new Uint8Array(randomBytes(n));
 const defaultSocket = (url) => new WebSocket(url);
 
@@ -98,7 +106,7 @@ async function connectPeer({
   let host, hello;
   try {
     host = fromB64url(hostKey);
-    hello = phoneHello({ phone: identity, host, token, random, name, kind: "desktop", caps: [BATCH_CAP] });
+    hello = phoneHello({ phone: identity, host, token, random, name, kind: "desktop", caps: [BATCH_CAP, FRAME_DEFLATE_CAP] });
   } catch {
     throw new PeerError("keys");
   }
@@ -255,7 +263,7 @@ async function connectPeer({
     if (channel) {
       const frames = [];
       try {
-        const message = /** @type {any} */ (channel.open(bytes));
+        const message = /** @type {any} */ (openMessage(channel, bytes));
         const items = message?.t === "batch" ? message.items : [message];
         if (!Array.isArray(items)) throw new Error("Malformed batch");
         for (const item of items) {
