@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import {
@@ -78,7 +78,6 @@ export function PrOverview({
   const oldMac = !pr && isOldMacError(error);
   const { data: branchPr } = useRpc<{ number: number; url: string } | null>(oldMac ? client : null, "worktree:pull-request", [cwd]);
   const [notice, setNotice] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"summary" | "files">("summary");
   const [open, setOpen] = useState({ description: true, checks: false, comments: true });
   const [newestFirst, setNewestFirst] = useState(true);
@@ -212,7 +211,10 @@ export function PrOverview({
           if (choice) onPick?.(prChoiceKey(choice));
         } else if (id === "github") openGitHub();
         else if (id === "copy") void Clipboard.setStringAsync(pr.url);
-        else if (id === "refresh") refresh();
+        else if (id === "refresh") {
+          refresh();
+          local.refresh();
+        }
       }}
     >
       <RoundButton label="PR actions" icon={MoreHorizontalIcon} />
@@ -223,20 +225,7 @@ export function PrOverview({
 
   return (
     <View collapsable={false} style={{ flex: 1 }}>
-      <PageScroll
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              refresh();
-              local.refresh();
-              setTimeout(() => setRefreshing(false), 500);
-            }}
-          />
-        }
-        contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}
-      >
+      <PageScroll contentContainerStyle={{ gap: 12, paddingTop: 0, paddingBottom: 40 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Pressable
             accessibilityRole="link"
