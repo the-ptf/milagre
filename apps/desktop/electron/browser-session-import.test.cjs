@@ -250,9 +250,10 @@ test("on Windows, a damaged Chrome Local State still lists the other browsers", 
 });
 
 test("a write-ahead log that can't be copied fails the read instead of importing an older snapshot", async (t) => {
-  const { home, importer } = fixture(t);
+  const { home, importer, jar } = fixture(t);
   fs.mkdirSync(`${firefoxProfile(home)}-wal`);
-  await assert.rejects(importer.import({ source: "firefox:abc123.default-release" }), (error) => error.code === "read-failed");
+  await assert.rejects(importer.import({ source: "firefox:abc123.default-release" }), (error) => ["read-failed", "access-blocked"].includes(error.code));
+  assert.deepEqual(jar, []);
 });
 
 test("on Windows, a key DPAPI won't unwrap is said plainly and imports nothing", async (t) => {

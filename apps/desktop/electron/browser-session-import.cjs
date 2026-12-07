@@ -177,10 +177,13 @@ async function sqlite(file, query) {
   try {
     await fs.chmod(dir, 0o700);
     const copy = path.join(dir, "cookies.db");
+    const marked = (error) => (denied(error) ? Object.assign(error, { blocked: true }) : error);
     await fs.copyFile(file, copy).catch((error) => {
-      throw denied(error) ? Object.assign(error, { blocked: true }) : error;
+      throw marked(error);
     });
-    if (await exists(`${file}-wal`)) await fs.copyFile(`${file}-wal`, `${copy}-wal`);
+    await fs.copyFile(`${file}-wal`, `${copy}-wal`).catch((error) => {
+      if (error?.code !== "ENOENT") throw marked(error);
+    });
     await fs.copyFile(`${file}-shm`, `${copy}-shm`).catch(() => {});
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
