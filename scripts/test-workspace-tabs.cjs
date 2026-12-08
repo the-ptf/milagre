@@ -10,7 +10,7 @@ import { BrowserPanel } from "/src/components/agents/BrowserPanel";
 import { WorkspaceTabStrip } from "/src/components/agents/WorkspaceTabStrip";
 import { useDesignsStage, useOfferDesigns } from "/src/components/agents/designs-stage";
 import { useTabMenu } from "/src/components/agents/ChatTopBar";
-import { openBrowserTab } from "/src/lib/browser-panel";
+import { closeBrowserTab, openBrowserTab } from "/src/lib/browser-panel";
 import { updateSettings } from "/src/lib/settings";
 import { useStage } from "/src/lib/workspace-stage";
 import { tabSet } from "/src/lib/workspace-tabs-store";
@@ -24,6 +24,7 @@ window.milagre = {
 const session = (id, worktree_id, extra = {}) => ({ id, worktree_id, title: "Chat " + id, provider: "claude", ...extra });
 window.opened = [];
 window.openPage = (chatId, url, agent) => openBrowserTab("/p#" + chatId, url, { agent });
+window.closePage = (chatId, pageId) => closeBrowserTab("/p#" + chatId, pageId);
 function StageProbe() {
   const stage = useStage();
   return <output data-stage={stage ? stage.tab.kind + ":" + stage.chatKey : ""} />;
@@ -251,6 +252,28 @@ async function browserChecks() {
     await closeButton(userTab);
     await expectTabs(["chat:3*"], "closing the selected Browser page returns to the Chat on its left without opening another page");
     await waitFor(`!document.querySelector('[data-slot="browser-dock"]')`);
+
+    await evaluate(`window.addChat(6)`);
+    await expectTabs(["chat:3*", "chat:6"], "another Chat of the Worktree sits between the Chat and its next page");
+    const closedOutside = `browser:3:${await evaluate(`window.openPage(3, "https://example.com/outside", false)`)}`;
+    await expectTabs(["chat:3", "chat:6", `${closedOutside}*`], "the page comes forward right of the other Chat");
+    await evaluate(`window.closePage(3, "${closedOutside.split(":").at(-1)}")`);
+    await expectTabs(["chat:3", "chat:6*"], "a selected page closed in the page itself (⌘W there, or the agent) brings the tab on its left forward");
+    await waitFor(`window.opened.at(-1) === 6 && document.querySelector("[data-stage]").dataset.stage === ""`);
+    await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
+    await pointer("window", "pointerup", 0);
+    await waitFor(`window.opened.at(-1) === 3`);
+    const closedByKey = `browser:3:${await evaluate(`window.openPage(3, "about:blank", false)`)}`;
+    await expectTabs(["chat:3", "chat:6", `${closedByKey}*`], "a New page comes forward");
+    await press("w");
+    await expectTabs(["chat:3", "chat:6*"], "⌘W closes the selected page and brings the tab on its left forward");
+    await waitFor(`window.opened.at(-1) === 6 && document.querySelector("[data-stage]").dataset.stage === ""`);
+    await press("w");
+    await expectTabs(["chat:3", "chat:6*"], "⌘W over a Chat closes nothing");
+    await evaluate(`window.archive(6)`);
+    await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
+    await pointer("window", "pointerup", 0);
+    await expectTabs(["chat:3*"], "back to the one Chat");
 
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
     await pointer("window", "pointerup", 0);

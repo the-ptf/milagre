@@ -46,8 +46,8 @@ const isCloseKey = (input, platform) => isCommandKey(input, platform, "w");
 
 /**
  * Forwards the app's shortcuts from any frame of the window to its renderer, on "app:shortcut" as the key and its modifiers. ⌘W closes the
- * focused Terminal (the renderer says so on "app:terminal-focused") and does nothing otherwise, so a stray press
- * never hides the window. ⌘Q goes to `onQuitKey`, which asks before quitting, instead of the menu.
+ * focused Terminal (the renderer says so on "app:terminal-focused") and otherwise goes to the renderer like a shortcut,
+ * where it closes the Browser page in front and nothing else, so a stray press never hides the window. ⌘Q goes to `onQuitKey`, which asks before quitting, instead of the menu.
  * @param {Electron.WebContents} contents
  * @param {NodeJS.Platform} [platform]
  * @param {Pick<Electron.IpcMain, "on" | "removeListener">} [ipc]
@@ -62,9 +62,9 @@ function forwardAppShortcuts(contents, platform = process.platform, ipc = requir
   ipc.on("app:terminal-focused", onFocus);
   contents.once("destroyed", () => ipc.removeListener("app:terminal-focused", onFocus));
   contents.on("before-input-event", (event, input) => {
-    if (isCloseKey(input, platform)) {
+    if (isCloseKey(input, platform) && terminalFocused) {
       event.preventDefault();
-      if (terminalFocused) contents.send("app:close-focused-terminal");
+      contents.send("app:close-focused-terminal");
       return;
     }
     if (onQuitKey && isCommandKey(input, platform, "q")) {
@@ -72,7 +72,7 @@ function forwardAppShortcuts(contents, platform = process.platform, ipc = requir
       onQuitKey();
       return;
     }
-    if (!isAppShortcut(input, platform)) return;
+    if (!isCloseKey(input, platform) && !isAppShortcut(input, platform)) return;
     event.preventDefault();
     contents.send("app:shortcut", { key: input.key, code: input.code, meta: input.meta, control: input.control, alt: input.alt, shift: input.shift });
   });
