@@ -42,13 +42,96 @@ function siteOf(host) {
 /** A Chromium expiry, microseconds since 1601, in Unix seconds; 0 for a session cookie. */
 const chromiumExpiry = (value) => (Number(value) ? Number(value) / 1e6 - CHROME_EPOCH_SECONDS : 0);
 
+const isV10 = (encrypted) =>
+  Buffer.from(encrypted ?? [])
+    .subarray(0, 3)
+    .toString() === "v10";
+
 /** A Chromium cookie value: plain, or `v10` AES-128-CBC under the browser's Keychain key, with the host hash newer databases prepend. */
 function decryptChromium(encrypted, key, dbVersion) {
   if (!encrypted?.length) return null;
-  if (encrypted.subarray(0, 3).toString() !== "v10") return null;
+  if (!isV10(encrypted)) return null;
   const decipher = createDecipheriv("aes-128-cbc", key, Buffer.alloc(16, 0x20));
   const plain = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]);
   return (dbVersion >= 24 ? plain.subarray(32) : plain).toString("utf8");
+}
+
+/**
+ * A Chromium cookie value on Windows: `v10` AES-256-GCM under the key `Local State` keeps wrapped with DPAPI, with the
+ * host hash newer databases prepend. `v20` cookies use App-Bound Encryption, whose key sits behind an elevated COM
+ * service Milagre can't reach, so they return null and count as failed.
+ */
+function decryptChromiumGcm(encrypted, key, dbVersion) {
+  if (!encrypted?.length || !key || !isV10(encrypted)) return null;
+  const decipher = createDecipheriv("aes-256-gcm", key, encrypted.subarray(3, 15));
+  decipher.setAuthTag(encrypted.subarray(encrypted.length - 16));
+  const plain = Buffer.concat([decipher.update(encrypted.subarray(15, encrypted.length - 16)), decipher.final()]);
+  return (dbVersion >= 24 ? plain.subarray(32) : plain).toString("utf8");
+}
+
+/** The AES-256 key Chrome on Windows keeps in `Local State`, base64 and prefixed "DPAPI", unwrapped for the current user. */
+async function dpapiKey(source, run) {
+  if (!source.encryptedKey) return null;
+  const wrapped = Buffer.from(source.encryptedKey, "base64");
+  if (wrapped.subarray(0, 5).toString("latin1") !== "DPAPI") return null;
+  const blob = wrapped.subarray(5).toString("base64");
+  const script =
+    "Add-Type -AssemblyName System.Security; " +
+    `[Convert]::ToBase64String([System.Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String('${blob}'),$null,'CurrentUser'))`;
+  try {
+    const key = Buffer.from((await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script])).trim(), "base64");
+    if (key.length === 32) return key;
+  } catch {}
+  throw importError("key-unavailable", `Couldn't unlock ${source.browser}'s cookies on this computer. Open ${source.browser} once, then try again.`);
+}
+
+/** Where Firefox keeps its profiles on this platform, or null where Milagre doesn't read it. */
+function firefoxRoot(platform, home, appData) {
+  if (platform === "darwin") return path.join(home, "Library", "Application Support", "Firefox", "Profiles");
+  if (platform === "linux") return path.join(home, ".mozilla", "firefox");
+  if (platform === "win32") return path.join(appData, "Mozilla", "Firefox", "Profiles");
+  return null;
+}
+
+/** Firefox's profiles on this platform, each with the platform its errors are explained for. */
+async function firefoxSources(platform, home, appData) {
+  const root = firefoxRoot(platform, home, appData);
+  if (!root) return [];
+  const sources = [];
+  for (const dir of await fs.readdir(root).catch(() => [])) {
+    const file = path.join(root, dir, "cookies.sqlite");
+    if (await exists(file))
+      sources.push({ id: `firefox:${dir}`, app: "Firefox.app", browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", os: platform, file });
+  }
+  return sources;
+}
+
+/** Google Chrome's profiles on Windows, under `%LOCALAPPDATA%\Google\Chrome\User Data`, each with the DPAPI-wrapped key. */
+async function chromeWindowsSources(localAppData) {
+  const root = path.join(localAppData, "Google", "Chrome", "User Data");
+  /** @type {any} */
+  const state = await fs
+    .readFile(path.join(root, "Local State"), "utf8")
+    .then(JSON.parse)
+    .catch(() => null);
+  const sources = [];
+  for (const [dir, info] of Object.entries(state?.profile?.info_cache ?? {})) {
+    const cookies = [path.join(root, dir, "Network", "Cookies"), path.join(root, dir, "Cookies")];
+    const file = (await exists(cookies[0])) ? cookies[0] : (await exists(cookies[1])) ? cookies[1] : null;
+    if (file)
+      sources.push({
+        id: `chrome:${dir}`,
+        app: "chrome.exe",
+        browser: "Google Chrome",
+        profile: String(/** @type {any} */ (info)?.name ?? dir),
+        kind: "chromium",
+        os: "win32",
+        file,
+        encryptedKey: state?.os_crypt?.encrypted_key ?? null,
+        current: state?.profile?.last_used === dir,
+      });
+  }
+  return sources;
 }
 
 const chromiumKey = (password) => pbkdf2Sync(password, "saltysalt", 1003, 16, "sha1");
@@ -107,10 +190,14 @@ async function sqlite(file, query) {
   try {
     await fs.chmod(dir, 0o700);
     const copy = path.join(dir, "cookies.db");
+    const marked = (error) => (denied(error) ? Object.assign(error, { blocked: true }) : error);
     await fs.copyFile(file, copy).catch((error) => {
-      throw denied(error) ? Object.assign(error, { blocked: true }) : error;
+      throw marked(error);
     });
-    for (const suffix of ["-wal", "-shm"]) await fs.copyFile(file + suffix, copy + suffix).catch(() => {});
+    await fs.copyFile(`${file}-wal`, `${copy}-wal`).catch((error) => {
+      if (error?.code !== "ENOENT") throw marked(error);
+    });
+    await fs.copyFile(`${file}-shm`, `${copy}-shm`).catch(() => {});
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
       let version = 0;
@@ -175,7 +262,7 @@ async function readDatabase(source, query) {
   try {
     return await sqlite(source.file, query);
   } catch (error) {
-    if (/** @type {any} */ (error)?.blocked) throw accessBlocked(source.browser);
+    if (/** @type {any} */ (error)?.blocked && source.os !== "win32") throw accessBlocked(source.browser);
     throw importError("read-failed", `Couldn't read ${source.browser}'s cookies. Quit ${source.browser} and try again.`);
   }
 }
@@ -185,16 +272,14 @@ async function readChromium(source, security, alive) {
   const rows = /** @type {any[]} */ (read.rows)
     .filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0))
     .filter((row) => alive(chromiumExpiry(row.expires_utc)));
-  const encrypted = (row) =>
-    !row.value &&
-    Buffer.from(row.encrypted_value ?? [])
-      .subarray(0, 3)
-      .toString() === "v10";
-  const key = rows.some(encrypted) ? await keychainKey(source, security) : null;
+  const windows = source.os === "win32";
+  const encrypted = (row) => !row.value && isV10(row.encrypted_value);
+  const key = rows.some(encrypted) ? await (windows ? dpapiKey(source, security) : keychainKey(source, security)) : null;
+  const decrypt = windows ? decryptChromiumGcm : decryptChromium;
   const valueOf = (row) => {
     if (row.value) return row.value;
     try {
-      return key ? decryptChromium(Buffer.from(row.encrypted_value), key, read.version) : null;
+      return key ? decrypt(Buffer.from(row.encrypted_value), key, read.version) : null;
     } catch {
       return null;
     }
@@ -245,6 +330,8 @@ async function readCookies(source, security, now) {
  *   dataDir: string;
  *   now?: () => number;
  *   appIcon?: (appPath: string) => Promise<string | null>;
+ *   localAppData?: string;
+ *   appData?: string;
  * }} options
  */
 function createSessionImport({
@@ -255,11 +342,14 @@ function createSessionImport({
   dataDir,
   now = Date.now,
   appIcon = async () => null,
+  localAppData = process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local"),
+  appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming"),
 }) {
   const support = platform === "darwin" ? path.join(home, "Library", "Application Support") : null;
   const logFile = path.join(dataDir, "browser-imported-sites.json");
 
   async function chromiumSources() {
+    if (platform === "win32") return chromeWindowsSources(localAppData);
     if (!support) return [];
     const sources = [];
     for (const browser of CHROMIUM_MAC) {
@@ -294,27 +384,10 @@ function createSessionImport({
             kind: "chromium",
             file,
             keychain: browser.keychain,
+            prompt: "keychain",
             current: state?.profile?.last_used === dir,
           });
       }
-    }
-    return sources;
-  }
-
-  async function firefoxSources() {
-    const roots = {
-      darwin: support && path.join(support, "Firefox", "Profiles"),
-      linux: path.join(home, ".mozilla", "firefox"),
-      win32: path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "Mozilla", "Firefox", "Profiles"),
-    };
-    const root = roots[/** @type {"darwin" | "linux" | "win32"} */ (platform)];
-    if (!root) return [];
-    const dirs = await fs.readdir(root).catch(() => []);
-    const sources = [];
-    for (const dir of dirs) {
-      const file = path.join(root, dir, "cookies.sqlite");
-      if (await exists(file))
-        sources.push({ id: `firefox:${dir}`, app: "Firefox.app", browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", file });
     }
     return sources;
   }
@@ -356,7 +429,7 @@ function createSessionImport({
 
   /** Every profile, the one used last first: by when its cookies changed, then the profile its browser opens with. */
   async function sources() {
-    const found = [...(await chromiumSources()), ...(await firefoxSources()), ...safariSource()];
+    const found = [...(await chromiumSources()), ...(await firefoxSources(platform, home, appData)), ...safariSource()];
     const times = new Map(await Promise.all(found.map(async (source) => /** @type {const} */ ([source.id, await changedAt(source.file)]))));
     return found
       .map((source, index) => ({ source, index }))
@@ -378,7 +451,7 @@ function createSessionImport({
 
   const writeLog = async (entries) => {
     await fs.mkdir(dataDir, { recursive: true });
-    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 100)), { mode: 0o600 });
+    await fs.writeFile(logFile, JSON.stringify(entries), { mode: 0o600 });
   };
   void cleanAbandonedCopies(now);
   let queue = Promise.resolve();
@@ -426,11 +499,12 @@ function createSessionImport({
         return icons.get(app);
       };
       return Promise.all(
-        (await sources()).map(async ({ id, app, browser, profile, kind, blocked }, index) => ({
+        (await sources()).map(async ({ id, app, browser, profile, kind, blocked, prompt }, index) => ({
           id,
           browser,
           profile,
           kind,
+          ...(prompt ? { prompt } : {}),
           lastUsed: index === 0,
           icon: await iconOf(app),
           ...(blocked ? { blocked: true } : {}),
@@ -504,7 +578,10 @@ function createSessionImport({
         failed++;
       }
     }
-    for (const cookie of earlier.filter((cookie) => !sites.has(siteOf(cookie.domain ?? "")))) await target.cookies.set(restorable(cookie)).catch(() => {});
+    const lost = await putBack(
+      target,
+      earlier.filter((cookie) => !sites.has(siteOf(cookie.domain ?? ""))),
+    );
     await target.cookies.flushStore().catch(() => {});
     if (sites.size) {
       const entries = await log();
@@ -515,7 +592,7 @@ function createSessionImport({
         .filter((entry) => entry.sites.length);
       await writeLog([{ from, at: now(), sites: [...new Set([...earlier, ...sites])].sort() }, ...others]);
     }
-    return { from, sites: sites.size, imported, failed };
+    return { from, sites: sites.size, imported, failed, ...(lost.size ? { warning: notPutBack(from, lost) } : {}) };
   }
 
   /** @param {string} from */
@@ -568,6 +645,20 @@ function restorable(cookie) {
     sameSite: cookie.sameSite,
   };
 }
+
+/**
+ * Puts back the earlier sign-ins of sites an import took and stored nothing for, and names the sites it couldn't.
+ * @param {Electron.Session} target @param {Electron.Cookie[]} cookies @returns {Promise<Set<string>>}
+ */
+async function putBack(target, cookies) {
+  const lost = new Set();
+  for (const cookie of cookies) await target.cookies.set(restorable(cookie)).catch(() => lost.add(siteOf(cookie.domain ?? "")));
+  return lost;
+}
+
+/** @param {string} from @param {Set<string>} lost */
+const notPutBack = (from, lost) =>
+  `${from} couldn't replace the sign-in to ${[...lost].sort().join(", ")}, and the earlier one couldn't be put back. Sign in to it again in the Browser panel.`;
 
 /** @typedef {{ from: string; at: number; sites: string[] }} ImportedProfile */
 

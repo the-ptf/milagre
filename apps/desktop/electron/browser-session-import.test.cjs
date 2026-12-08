@@ -3,12 +3,52 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createCipheriv, createHash } = require("node:crypto");
+const { createCipheriv, createHash, randomBytes } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies } = require("./browser-session-import.cjs");
 
 const FUTURE = Math.floor(Date.now() / 1000) + 86400 * 30;
 const KEYCHAIN_PASSWORD = "keychain-secret";
+const WIN_KEY = randomBytes(32);
+
+function encryptChromiumWin(value, host) {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", WIN_KEY, nonce);
+  const plain = Buffer.concat([createHash("sha256").update(host).digest(), Buffer.from(value)]);
+  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([Buffer.from("v10"), nonce, body, cipher.getAuthTag()]);
+}
+
+function chromeWindowsProfiles(home) {
+  const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+  const encryptedKey = Buffer.concat([Buffer.from("DPAPI"), Buffer.from("wrapped-dpapi-blob")]).toString("base64");
+  const profiles = { Default: { name: "Personal" }, "Profile 1": { name: "Work" } };
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "Local State"),
+    JSON.stringify({ os_crypt: { encrypted_key: encryptedKey }, profile: { info_cache: profiles, last_used: "Profile 1" } }),
+  );
+  const rows = {
+    Default: [
+      [".github.com", "user_session", encryptChromiumWin("gh-win-value", ".github.com")],
+      [".newer.example", "sid", Buffer.from("v20a-format-app-bound-cannot-read")],
+    ],
+    "Profile 1": [[".linear.app", "session", encryptChromiumWin("linear-win", ".linear.app")]],
+  };
+  for (const [dir, cookies] of Object.entries(rows)) {
+    fs.mkdirSync(path.join(root, dir, "Network"), { recursive: true });
+    const db = new DatabaseSync(path.join(root, dir, "Network", "Cookies"));
+    db.exec("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '24');");
+    db.exec(
+      "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, top_frame_site_key TEXT DEFAULT '')",
+    );
+    const insert = db.prepare(
+      "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) VALUES (?, ?, '', ?, '/', ?, 1, 1, 1)",
+    );
+    for (const [host, name, encrypted] of cookies) insert.run(host, name, encrypted, (FUTURE + 11644473600) * 1e6);
+    db.close();
+  }
+}
 
 function encryptChromium(value, host, password) {
   const cipher = createCipheriv("aes-128-cbc", chromiumKey(password), Buffer.alloc(16, 0x20));
@@ -43,8 +83,8 @@ function chromeProfile(home) {
   return file;
 }
 
-function firefoxProfile(home) {
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "abc123.default-release");
+function firefoxProfile(home, profiles = path.join(home, "Library", "Application Support", "Firefox", "Profiles")) {
+  const dir = path.join(profiles, "abc123.default-release");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "cookies.sqlite");
   const db = new DatabaseSync(file);
@@ -55,6 +95,18 @@ function firefoxProfile(home) {
   db.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, 0, 0, 0, '^userContextId=2')").run(".linear.app", "work", "container-value", FUTURE);
   db.close();
   return file;
+}
+
+/** A Firefox profile named work, signed in to github.com with one cookie of this name. */
+function workProfile(home, name) {
+  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
+  db.exec(
+    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
+  );
+  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', ?, 'work-value', '/', ?, 1, 1, 0, '')").run(name, FUTURE);
+  db.close();
 }
 
 function binaryCookies(cookies) {
@@ -97,11 +149,13 @@ function fixture(t, { platform = "darwin" } = {}) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   const jar = [];
+  const refused = new Set();
   const commands = [];
   const session = {
     cookies: {
       set: async (cookie) => {
         if (cookie.name.startsWith("__Host-") && cookie.domain) throw new Error("__Host- cookies can't name a domain");
+        if (refused.has(cookie.name)) throw new Error("refused");
         jar.push(cookie);
       },
       get: async () => jar.map((cookie) => ({ ...cookie, domain: cookie.domain ?? new URL(cookie.url).hostname })),
@@ -117,11 +171,13 @@ function fixture(t, { platform = "darwin" } = {}) {
   const run = async (command, args) => {
     commands.push([command, ...args]);
     await keychain.wait;
-    if (keychain.fail) throw new Error(`Command failed: security\n${keychain.fail}`);
-    return KEYCHAIN_PASSWORD;
+    if (keychain.fail) throw new Error(`Command failed: ${command}\n${keychain.fail}`);
+    return command === "powershell" ? WIN_KEY.toString("base64") : KEYCHAIN_PASSWORD;
   };
-  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir });
-  return { home, importer, jar, commands, keychain };
+  const localAppData = path.join(home, "AppData", "Local");
+  const appData = path.join(home, "AppData", "Roaming");
+  const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir, localAppData, appData });
+  return { home, importer, jar, commands, keychain, refused, dataDir };
 }
 
 test("a site is its registrable domain, roughly", () => {
@@ -172,6 +228,63 @@ test("a Chrome profile comes in whole, decrypted, without partitioned or expired
     (await importer.imported()).map(({ from, sites }) => [from, sites]),
     [["Google Chrome · Work", ["bank.example", "github.com"]]],
   );
+});
+
+test("on Windows, each Chrome profile is a source, with no Keychain prompt", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  chromeWindowsProfiles(home);
+  const chrome = (await importer.sources()).filter((source) => source.kind === "chromium");
+  assert.deepEqual(chrome.map((source) => [source.id, source.profile, source.prompt ?? null]).sort(), [
+    ["chrome:Default", "Personal", null],
+    ["chrome:Profile 1", "Work", null],
+  ]);
+});
+
+test("on Windows, v10 cookies decrypt with the DPAPI-unwrapped key and v20 ones fail by themselves", async (t) => {
+  const { home, importer, jar, commands } = fixture(t, { platform: "win32" });
+  chromeWindowsProfiles(home);
+  assert.deepEqual(await importer.import({ source: "chrome:Default" }), { from: "Google Chrome · Personal", sites: 1, imported: 1, failed: 1 });
+  assert.deepEqual(
+    jar.map((cookie) => [cookie.name, cookie.value]),
+    [["user_session", "gh-win-value"]],
+  );
+  assert.equal(commands.filter(([command]) => command === "powershell").length, 1);
+});
+
+test("on Windows, a damaged Chrome Local State still lists the other browsers", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "Local State"), "{ truncated");
+  firefoxProfile(home, path.join(home, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"));
+  assert.deepEqual(
+    (await importer.sources()).map((source) => source.id),
+    ["firefox:abc123.default-release"],
+  );
+});
+
+test("a write-ahead log that can't be copied fails the read instead of importing an older snapshot", async (t) => {
+  const { home, importer, jar } = fixture(t);
+  fs.mkdirSync(`${firefoxProfile(home)}-wal`);
+  await assert.rejects(importer.import({ source: "firefox:abc123.default-release" }), (error) => ["read-failed", "access-blocked"].includes(error.code));
+  assert.deepEqual(jar, []);
+});
+
+test("on Windows, a Firefox write-ahead log that can't be copied asks to quit Firefox, not to change macOS settings", async (t) => {
+  const { home, importer } = fixture(t, { platform: "win32" });
+  fs.mkdirSync(`${firefoxProfile(home, path.join(home, "AppData", "Roaming", "Mozilla", "Firefox", "Profiles"))}-wal`);
+  await assert.rejects(
+    importer.import({ source: "firefox:abc123.default-release" }),
+    (error) => error.code === "read-failed" && /Quit Firefox/.test(error.message),
+  );
+});
+
+test("on Windows, a key DPAPI won't unwrap is said plainly and imports nothing", async (t) => {
+  const { home, importer, jar, keychain } = fixture(t, { platform: "win32" });
+  chromeWindowsProfiles(home);
+  keychain.fail = "CryptUnprotectData failed";
+  await assert.rejects(importer.import({ source: "chrome:Default" }), (error) => error.code === "key-unavailable");
+  assert.deepEqual(jar, []);
 });
 
 test("the Keychain saying no, or having no key, is said plainly and imports nothing", async (t) => {
@@ -237,14 +350,7 @@ test("Firefox needs no Keychain, and an import can be signed out again", async (
 test("each site belongs to the import that last wrote it, and a repeat import keeps the sites it missed", async (t) => {
   const { home, importer, jar } = fixture(t);
   const chrome = chromeProfile(home);
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
-  db.exec(
-    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
-  );
-  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', 'work_session', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
-  db.close();
+  workProfile(home, "work_session");
   const rows = async () => (await importer.imported()).map(({ from, sites }) => [from, sites]);
 
   await importer.import({ source: "chrome:Default" });
@@ -283,14 +389,7 @@ test("each site belongs to the import that last wrote it, and a repeat import ke
 test("an import that can't store a site it took puts that site's earlier sign-in back on its earlier row", async (t) => {
   const { home, importer, jar } = fixture(t);
   chromeProfile(home);
-  const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "xyz.work");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
-  db.exec(
-    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
-  );
-  db.prepare("INSERT INTO moz_cookies VALUES ('.github.com', '__Host-work', 'work-value', '/', ?, 1, 1, 0, '')").run(FUTURE);
-  db.close();
+  workProfile(home, "__Host-work");
   const github = () =>
     jar
       .filter((cookie) => siteOf(cookie.domain ?? new URL(cookie.url).hostname) === "github.com")
@@ -303,6 +402,28 @@ test("an import that can't store a site it took puts that site's earlier sign-in
   assert.deepEqual(await importer.import({ source: "firefox:xyz.work" }), { from: "Firefox · work", sites: 0, imported: 0, failed: 1 });
   assert.deepEqual(github(), before, "Chrome's github.com sign-in is back");
   assert.deepEqual(await importer.imported(), beforeRows, "and github.com stays on Chrome's row");
+});
+
+test("an import that can neither replace a site nor put its earlier sign-in back says so", async (t) => {
+  const { home, importer, refused } = fixture(t);
+  chromeProfile(home);
+  workProfile(home, "__Host-work");
+  await importer.import({ source: "chrome:Default" });
+  refused.add("user_session");
+  const result = await importer.import({ source: "firefox:xyz.work" });
+  assert.match(result.warning, /Firefox · work couldn't replace the sign-in to github\.com, and the earlier one couldn't be put back/);
+  assert.equal(result.imported, 0);
+});
+
+test("every imported profile keeps its record, however many there are", async (t) => {
+  const { home, importer, dataDir } = fixture(t);
+  chromeProfile(home);
+  const many = Array.from({ length: 120 }, (_, index) => ({ from: `Profile ${index}`, at: index, sites: [`site${index}.example`] }));
+  fs.writeFileSync(path.join(dataDir, "browser-imported-sites.json"), JSON.stringify(many));
+  await importer.import({ source: "chrome:Default" });
+  const rows = await importer.imported();
+  assert.equal(rows.length, 121);
+  assert.deepEqual(rows.at(-1), many.at(-1));
 });
 
 test("sites imported one by one before are listed under the profile they came from", async (t) => {

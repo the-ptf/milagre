@@ -29,6 +29,8 @@ export type SignInSource = {
   lastUsed: boolean;
   icon: string | null;
   blocked?: boolean;
+  /** "keychain" when importing makes macOS ask to unlock the browser's cookies; absent where the key unlocks silently, as on Windows. */
+  prompt?: "keychain";
 };
 
 export const IMPORTED_TITLE = "Imported sign-ins";

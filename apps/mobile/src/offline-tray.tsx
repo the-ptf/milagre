@@ -49,7 +49,7 @@ export function ComposerTray({
           backgroundColor: colors.inset,
           borderColor: colors.line,
           paddingHorizontal: space.xs,
-          paddingTop: space.xxs,
+          paddingTop: start ? space.xs : space.xxs,
           paddingBottom: overlap + space.xs,
         }
       : { paddingBottom: overlap };

@@ -266,7 +266,7 @@ async function browserChecks() {
         throw new Error("File download did not finish");
       }),
     ]);
-    await waitFor(`document.querySelector('[data-toast]:popover-open')?.textContent === 'Download started.'`);
+    await waitFor(`document.querySelector('[data-toast]:popover-open')?.textContent === "Download started."`);
     assert.deepEqual(await require("node:fs/promises").readFile(downloadFile), Buffer.from([80, 75, 3, 4, 0, 255, 0, 1]));
     await require("node:fs/promises").rm(downloadFolder, { recursive: true, force: true });
     await key("Escape");
