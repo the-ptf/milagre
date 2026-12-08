@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
 const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
-const { createAccounts, createLimitWatch } = require("./limits.cjs");
+const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
@@ -67,6 +67,7 @@ async function readMemoryInto({ store, ports, settings, now }) {
 /** What the owner does to a task by hand: show it in the sidebar, move it on the board, delete, undo or dismiss it. */
 function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
   const drop = (taskId) => {
+    forget(chatKeyOf(store.task(taskId)));
     store.update((current) => ({ ...current, tasks: current.tasks.filter((entry) => entry.id !== taskId) }));
     ports.images.drop(taskId);
   };
@@ -89,13 +90,13 @@ function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
     async remove(taskId) {
       const task = store.task(taskId);
       if (!task) return null;
+      forget(chatKeyOf(task));
       if (task.remoteTaskId) await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:delete", [task.remoteTaskId]);
       else if (chatKeyOf(task))
         await ports.deleteChat(task.projectPath, task.sessionId).catch(async (error) => {
           console.warn("[orchestrator] couldn't delete a task's Chat, archiving it:", error.message);
           await dropChat(task);
         });
-      forget(taskId);
       drop(taskId);
       return null;
     },
@@ -122,6 +123,48 @@ function callOptions(options) {
   const name = (value) => (typeof value === "string" && value.length <= 40 ? value : undefined);
   const language = voices.language === "pt" || voices.language === "en" ? voices.language : undefined;
   return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
+}
+
+/** Moves a task whose first turn hit a usage limit to a new Chat in its Worktree; false hands it back to the normal limit recovery. */
+async function moveTask({ store, ports, start, starting, announce }, task, room, current) {
+  if (await ports.hasQueued?.(task.projectPath, task.sessionId)) return false;
+  if (!current()) return true;
+  const kept = () => store.task(task.id)?.sessionId === task.sessionId;
+  const retire = async () => {
+    const archived = await ports.archive(task.projectPath, task.sessionId);
+    try {
+      await archived?.stopped;
+    } catch (error) {
+      await ports.unarchive(task.projectPath, task.sessionId);
+      throw error;
+    }
+  };
+  starting.add(task.id);
+  store.updateTask(task.id, () => ({ state: "routing", step: null, limit: null, error: null }));
+  try {
+    const route = {
+      projectPath: task.projectPath,
+      worktreeId: task.worktreeId,
+      title: task.title,
+      reason: task.reason.project,
+      roleReason: task.reason.role,
+    };
+    const started = await start(task.id, { ...route, room, replaces: { current, retire } });
+    if (kept()) store.updateTask(task.id, () => ({ state: task.state, step: null }));
+    else announce(started);
+    return true;
+  } catch (error) {
+    if (!kept()) {
+      store.updateTask(task.id, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
+      announce(store.task(task.id));
+      return true;
+    }
+    console.warn("[orchestrator] couldn't move a limited task, so it waits for its account:", error.message);
+    store.updateTask(task.id, () => ({ state: task.state, step: null }));
+    return false;
+  } finally {
+    starting.delete(task.id);
+  }
 }
 
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
@@ -167,7 +210,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const imagesOf = (task) => savedImages(ports.images, task);
-  const start = createTaskStart({ store, ports, settings, accounts, imagesOf, timings });
+  const start = createTaskStart({
+    store,
+    ports,
+    settings,
+    accounts,
+    imagesOf,
+    timings,
+    now,
+    sendFirst: (chatKey, send) => limitWatch.sendFirst(chatKey, send),
+  });
 
   async function messageTask(taskId, text) {
     const task = store.task(taskId);
@@ -193,7 +245,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const taskStatuses = createTaskStatuses({ store, ports });
   const assistant = createAssistant({ store, settings, ports, now });
-  const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: (taskId, route) => start(taskId, route) });
+  const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground });
   const flow = createTaskFlow({
     store,
     ports,
@@ -220,12 +272,9 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store,
     accounts,
     settings,
-    taskFor: (chatKey) => store.read().tasks.find((entry) => chatKeyOf(entry) === chatKey),
-    isStarting: (taskId) => starting.has(taskId),
-    restart: async (task, route) => {
-      await dropChat(task);
-      startInBackground(task.id, route);
-    },
+    taskFor: (chatKey) => store.read().tasks.find((entry) => !entry.remoteTaskId && chatKeyOf(entry) === chatKey),
+    restart: (task, room, current) => moveTask({ store, ports, start, starting, announce }, task, room, current),
+    alert: (task, exhausted) => say({ role: "event", kind: "failed", taskId: task.id, text: markExhausted(store, task.id, exhausted, now()) }),
   });
 
   let importing = null;
@@ -233,13 +282,23 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const readMemory = () => readMemoryInto({ store, ports, settings, now });
 
   function startInBackground(taskId, route) {
-    store.updateTask(taskId, () => ({ state: "routing", error: null }));
+    starting.add(taskId);
+    store.updateTask(taskId, () => ({
+      state: "routing",
+      step: null,
+      projectPath: route.projectPath,
+      title: route.title,
+      sessionId: null,
+      limit: null,
+      error: null,
+    }));
     void start(taskId, route)
       .then(announce)
       .catch((error) => {
         store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
         announce(store.task(taskId));
-      });
+      })
+      .finally(() => starting.delete(taskId));
     return store.task(taskId);
   }
 
@@ -250,6 +309,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   async function dropChat(task) {
     const chatKey = chatKeyOf(task);
     if (!chatKey) return;
+    limitWatch.forget(chatKey);
     await ports.stop(chatKey).catch(() => {});
     await ports.archive(task.projectPath, task.sessionId).catch(() => {});
   }
@@ -281,25 +341,24 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       const task = store.task(taskId);
       if (!task || task.state === "started") return task;
       const projects = await projectList();
+      if (starting.has(taskId) || store.task(taskId)?.state === "started") return store.task(taskId);
       if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one Angelo can use.");
       learn("project");
       const name = projects.find((project) => project.path === projectPath)?.name ?? projectPath;
       say({ role: "user", kind: "answer", taskId, text: name });
       return startInBackground(taskId, { projectPath, role: task.role, title: task.title, reason: "You picked it" });
     },
-    ...taskActions({ store, ports, chatKeyOf, dropChat, forget: (taskId) => limitWatch.forget(taskId) }),
+    ...taskActions({ store, ports, chatKeyOf, dropChat, forget: limitWatch.forget }),
     async reroute(taskId, change = {}) {
       const task = store.task(taskId);
-      if (!task) return null;
+      if (!task || starting.has(taskId)) return task;
       if (task.remoteTaskId && !change.projectPath) {
         await placement.rerouteThere(taskId, change);
-        limitWatch.forget(taskId);
         learn(change.role ? "role" : "project");
         return store.task(taskId);
       }
       if (task.remoteTaskId) await placement.leave(taskId);
       else await dropChat(task);
-      limitWatch.forget(taskId);
       learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
       store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
       if (!change.projectPath && !change.role) {
@@ -329,6 +388,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),
     observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
+    limitRouting: (chatKey) => limitWatch.routing(chatKey),
     openAssistant: () => assistant.open(),
     assistantTools: (chatId) => assistant.tools(chatId),
     taskForChat(projectPath, sessionId) {

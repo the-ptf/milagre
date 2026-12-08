@@ -3,6 +3,7 @@ const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { withDoneWhen } = require("./checks.cjs");
 const { memoryForTask } = require("./memory-learn.cjs");
+const { markExhausted } = require("./limits.cjs");
 
 /** The task as its agent gets it: the stored prompt with its done conditions as the last section. */
 const withChecks = (task) => ({ ...task, prompt: withDoneWhen(task.prompt, task.checks) });
@@ -22,8 +23,24 @@ async function taskWorktree(ports, route) {
   }
 }
 
+/** Retires the Chat a limited task leaves once its replacement exists; false, with the replacement archived, when the task moved on meanwhile. */
+async function retireReplaced(ports, route, sessionId) {
+  const { replaces } = route;
+  if (replaces.current()) {
+    try {
+      await replaces.retire();
+      return true;
+    } catch (error) {
+      await ports.archive(route.projectPath, sessionId).catch(() => {});
+      throw error;
+    }
+  }
+  await ports.archive(route.projectPath, sessionId).catch(() => {});
+  return false;
+}
+
 /** Starts a routed task on this computer: its model and account, a Worktree, an empty Chat, then its prompt. Each step shows on the task while it runs. */
-function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }) {
+function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, now, sendFirst }) {
   const step = (taskId, name) => {
     timings.enter(taskId, name);
     store.updateTask(taskId, () => ({ step: name }));
@@ -35,24 +52,25 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }
     assertExecutionGrant(taskBeforeStart, route.projectPath);
     const analysis = taskBeforeStart.analysis;
     if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
-    const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
+    const wanted = route.room?.role ?? (analysis ? { id: "research", ...analysis } : roleById(config.roles, route.role));
     if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
-    const images = imagesOf(store.task(taskId));
+    const images = imagesOf(taskBeforeStart);
     step(taskId, "account");
-    const roomy = analysis
-      ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
-      : await accounts.roleWithRoom(wanted, route.projectPath);
-    if (analysis && roomy.account.limited)
-      throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
-    const { role, account } = roomy;
-    step(taskId, "worktree");
-    const worktreeId = await taskWorktree(ports, route);
+    const room = route.room ?? (await accounts.roleWithRoom(wanted, route.projectPath, analysis));
+    if (room.exhausted) throw new Error(markExhausted(store, taskId, room.exhausted, now()));
+    const { role, account } = room;
+    let worktreeId = route.worktreeId;
+    if (worktreeId == null) {
+      step(taskId, "worktree");
+      worktreeId = await taskWorktree(ports, route);
+    }
     if (worktreeId === undefined || worktreeId === null) throw new Error("The Project folder is no longer in the Project.");
     step(taskId, "chat");
     const sessionId = await ports.emptyChat(route.projectPath, worktreeId, {
       title: route.title,
       orchestrator: { taskId, hidden: config.hideTaskChats, ...(account.accountId ? { accounts: { [role.provider]: account.accountId } } : {}) },
     });
+    if (route.replaces && !(await retireReplaced(ports, route, sessionId))) return store.task(taskId);
     store.updateTask(taskId, () => ({
       state: "started",
       step: null,
@@ -63,17 +81,23 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }
       role: role.id,
       provider: role.provider,
       model: role.model,
-      effort: role.effort,
+      effort: role.effort ?? null,
       accountId: account.accountId,
       computer: null,
       limit: null,
-      reason: { ...taskBeforeStart.reason, project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason },
+      reason: {
+        ...taskBeforeStart.reason,
+        project: route.reason ?? null,
+        role: room.reason ?? (analysis ? "You chose this analysis model" : (route.roleReason ?? null)),
+        account: account.reason,
+      },
       error: null,
     }));
     timings.enter(taskId, "send");
-    timings.chat(taskId, ports.chatKey(route.projectPath, sessionId));
+    const chatKey = ports.chatKey(route.projectPath, sessionId);
+    timings.chat(taskId, chatKey);
     const task = withChecks(store.task(taskId));
-    await ports.send({
+    const request = {
       projectPath: route.projectPath,
       sessionId,
       worktreeId: String(worktreeId),
@@ -85,7 +109,8 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings }
       prompt: `${analysis ? analysisPrompt(task.prompt) : withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
       images,
       files: [],
-    });
+    };
+    await sendFirst(chatKey, () => ports.send(request));
     timings.sent(taskId);
     return store.task(taskId);
   }

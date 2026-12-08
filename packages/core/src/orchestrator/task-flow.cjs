@@ -94,7 +94,7 @@ function createReplyDrafts({ store, ports }) {
 
 /** The thread's event for a task that just started or failed to, or null. */
 function startEvent(task, answers) {
-  if (task?.state === "started")
+  if (task?.state === "started" && !task.limit)
     return {
       role: "event",
       kind: "started",
@@ -128,7 +128,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));

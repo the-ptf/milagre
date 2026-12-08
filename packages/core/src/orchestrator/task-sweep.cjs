@@ -1,4 +1,5 @@
 const { taskSwept } = require("@milagre/shared/orchestrator");
+const { mirrorTask } = require("./placement.cjs");
 
 const REMOTE_READ_MS = 4000;
 
@@ -28,8 +29,24 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
     for (const computerId of new Set(mirrors.map((task) => task.remoteComputerId))) {
       const snapshot = await ports.withTimeout(readRemote(computerId), REMOTE_READ_MS).catch(() => null);
       if (!Array.isArray(snapshot?.tasks)) continue;
-      const kept = new Set(snapshot.tasks.map((task) => task.id));
-      for (const task of mirrors) if (task.remoteComputerId === computerId && !kept.has(task.remoteTaskId)) gone.push({ task, archive: false });
+      const kept = new Map(snapshot.tasks.map((task) => [task.id, task]));
+      for (const mirror of mirrors) {
+        if (mirror.remoteComputerId !== computerId) continue;
+        const task = store.read().tasks.find((entry) => entry.id === mirror.id);
+        if (task?.remoteComputerId !== computerId || task.remoteTaskId !== mirror.remoteTaskId) continue;
+        const remote = kept.get(task.remoteTaskId);
+        if (!remote) gone.push({ task, archive: false });
+        else if (
+          task.state !== "routing" &&
+          remote.state &&
+          remote.state !== "routing" &&
+          (task.sessionId !== remote.sessionId ||
+            task.error !== remote.error ||
+            task.limit?.provider !== remote.limit?.provider ||
+            task.limit?.resetsAt !== remote.limit?.resetsAt)
+        )
+          mirrorTask(store, task, remote, task.reason.computer);
+      }
     }
     return gone;
   }

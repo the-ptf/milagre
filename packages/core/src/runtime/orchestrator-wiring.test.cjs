@@ -36,9 +36,24 @@ test("Angelo never routes a task to a signed-out account, whose empty usage woul
       ports: { selectedAccount: () => "team", accountUsage: async () => signedInAccountUsage({ providers }) },
       settings: () => ({ account: "least-used", roles: [] }),
       now: () => 0,
-    }).chooseAccount("claude", "/project");
-  assert.equal((await choose([signedOut, personal])).accountId, "personal");
-  assert.equal((await choose([signedOut])).accountId, "team");
+    }).roleWithRoom({ provider: "claude" }, "/project");
+  assert.equal((await choose([signedOut, personal])).account.accountId, "personal");
+  assert.equal((await choose([signedOut])).account.accountId, "team");
+});
+
+test("a full account's available time comes from its last full window to reset", () => {
+  const provider = "claude";
+  const account = { id: "team", state: "ready" };
+  const windows = [
+    { usedPercent: 100, resetsAt: "2026-12-08T17:00:00Z" },
+    { usedPercent: 100, resetsAt: "2026-12-09T22:00:00Z" },
+    { usedPercent: 13, resetsAt: "2026-12-11T22:00:00Z" },
+  ];
+  assert.deepEqual(signedInAccountUsage({ providers: [{ provider, account, windows }] }), [
+    { provider, accountId: "team", usedPercent: 100, resetsAt: "2026-12-09T22:00:00.000Z" },
+  ]);
+  windows[0].resetsAt = null;
+  assert.equal(signedInAccountUsage({ providers: [{ provider, account, windows }] })[0].resetsAt, undefined);
 });
 
 test("the router runs on the selected account unless it is signed out, then on a signed-in one, and on none when no account is", () => {
