@@ -538,8 +538,8 @@ export function ChatComposer({
                   onStop={onStopPort}
                   onOpen={browserChat ? (url) => openBrowserTab(browserChat, url) : undefined}
                 />
-                <TaskTrack key={`tasks-${messages[0]?.session_id ?? "new"}`} plan={plan} />
                 <DocumentsTrack chatId={runtimeChat} hidden={isNewChat} readOnly={readOnlyHistory} />
+                <TaskTrack key={`tasks-${messages[0]?.session_id ?? "new"}`} plan={plan} />
                 {!isNewChat && runtimeChat && <SimulatorTrack key={`simulator-${runtimeChat}`} chatId={runtimeChat} />}
                 {browserShown && (
                   <BrowserPanel
