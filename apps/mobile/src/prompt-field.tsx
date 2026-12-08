@@ -43,7 +43,6 @@ import {
   NOTICE_SECONDS,
   provisionalRange,
   correctTake,
-  takeRange,
   revertTake,
   splitProvisional,
   startTake,
@@ -345,7 +344,6 @@ export function PromptField({
   const endCorrection = useCallback(() => {
     correcting.current = null;
     setFixing(null);
-    if (!take.current) setProvisional(null);
   }, []);
   useEffect(() => {
     if (correcting.current) endCorrection();
@@ -371,7 +369,6 @@ export function PromptField({
       }
       const id = (corrections.current += 1);
       correcting.current = { id, take: written.take };
-      setProvisional(takeRange(written.take));
       setFixing(correction.model);
       void correction.text.then((fixed) => {
         const pending = correcting.current;
