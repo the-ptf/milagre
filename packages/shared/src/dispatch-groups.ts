@@ -26,26 +26,28 @@ export function dispatchGroups(parts: readonly ReplyPart[], entries: readonly Ag
   const subchats = new Map(entries.filter((entry) => entry.type === "subchat").map((entry) => [entry.key, entry]));
   for (const [index, { step }] of steps.entries()) {
     const agent = stepSubagent(step, subagents);
-    const entry = agent ? native.get(agent.id) : subchats.get(delegatedChat(step) ?? "");
+    const entry = agent ? native.get(agent.id) : delegatedChat(step, subchats);
     if (entry && !launches.has(entry)) launches.set(entry, index);
   }
 
   function position(entry: AgentEntry) {
     const started = entry.type === "subagent" ? entry.agent.startedAt : subchatStarts?.get(entry.key);
-    const later = launches.get(entry) ?? (started === undefined ? -1 : steps.findIndex(({ step }) => step.startedAt !== undefined && step.startedAt > started));
-    return later < 0 ? steps.length : later;
+    const launch = launches.get(entry);
+    const later = launch ?? (started === undefined ? -1 : steps.findIndex(({ step }) => step.startedAt !== undefined && step.startedAt > started));
+    const time = started ?? (launch === undefined ? undefined : steps[launch]?.step.startedAt);
+    return { at: later < 0 ? steps.length : later, time: time ?? Infinity };
   }
-  const placements: { entry: AgentEntry; at: number }[] = [...subchats.values()].map((entry) => ({ entry, at: position(entry) }));
-  const parentPositions = new Map<string, number>();
+  const placements = [...subchats.values()].map((entry): { entry: AgentEntry; at: number; time: number } => ({ entry, ...position(entry) }));
+  const parentPositions = new Map<string, ReturnType<typeof position>>();
   for (const { agent, parent } of subagentTree(subagents).rows) {
     const entry = native.get(agent.id)!;
-    const at = parent ? parentPositions.get(parent)! : position(entry);
-    placements.push({ entry, at });
-    parentPositions.set(agent.id, at);
+    const place = parent ? parentPositions.get(parent)! : position(entry);
+    placements.push({ entry, ...place });
+    parentPositions.set(agent.id, place);
   }
 
   const groups = new Map<number, DispatchGroup>();
-  for (const { entry, at } of placements.sort((a, b) => a.at - b.at)) {
+  for (const { entry, at } of placements.sort((a, b) => a.at - b.at || a.time - b.time)) {
     const anchor = steps[at];
     const section = anchor?.section ?? tailSection;
     let group = groups.get(section);
@@ -60,7 +62,13 @@ export function dispatchGroups(parts: readonly ReplyPart[], entries: readonly Ag
   return [...groups.values()];
 }
 
-function delegatedChat(step: ChatStep): string | undefined {
-  if (step.source?.server !== "milagre" || step.source.name !== "delegate" || step.status === "failed") return undefined;
-  return step.detail?.match(/\(Chat ([^\n]+?#\d+)\)\./)?.[1];
+function delegatedChat(step: ChatStep, subchats: ReadonlyMap<string, AgentEntry>): AgentEntry | undefined {
+  if (step.source?.server !== "milagre" || step.source.name !== "delegate" || step.status === "failed" || !step.detail) return undefined;
+  const end = step.detail.lastIndexOf("). Its agent carries it out");
+  if (end < 0) return undefined;
+  let destination: AgentEntry | undefined;
+  for (const [key, entry] of subchats) {
+    if (step.detail.endsWith(` (Chat ${key}`, end) && key.length > (destination?.key.length ?? 0)) destination = entry;
+  }
+  return destination;
 }

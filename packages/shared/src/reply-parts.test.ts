@@ -484,11 +484,34 @@ test("a Subchat question follows its Delegation even when the launch result is m
   const launch = {
     ...step("send", 0),
     source: { server: "milagre", name: "delegate" },
-    detail: `Delegation sent to Review (Chat ${key}). Its agent carries it out.`,
+    detail: `Delegation sent to Review (Chat /previous#2). (Chat ${key}). Its agent carries it out.`,
   };
   const later = { ...step("read", 4), startedAt: 30 };
   assert.deepEqual(dispatchGroups(replyParts("Then", [launch, later]), entries), [{ afterStepId: "send", launchStepIds: ["send"], entries }]);
   assert.deepEqual(dispatchGroups(replyParts("Then", [{ ...launch, detail: undefined }, later]), entries, new Map([[key, 20]])), [
     { afterStepId: "read", launchStepIds: [], entries },
   ]);
+});
+
+test("dispatches at one step follow root start times and keep each family together", () => {
+  const key = "/repo#4";
+  const entries = agentEntries(
+    [{ key, title: "Review", kind: "working", label: "Working", detail: "" }],
+    [spawned("second", 20), spawned("first", 10), spawned("child", 50, { parentId: "first" })],
+  );
+  const launch = {
+    ...step("delegate", 0),
+    startedAt: 30,
+    source: { server: "milagre", name: "delegate" },
+    detail: `Delegation sent to Review (Chat ${key}). Its agent carries it out on studio.`,
+  };
+  const parts = replyParts("", [launch]);
+  assert.deepEqual(
+    dispatchGroups(parts, entries)[0]?.entries.map((entry) => entry.key),
+    ["first", "child", "second", key],
+  );
+  assert.deepEqual(
+    dispatchGroups(parts, entries, new Map([[key, 15]]))[0]?.entries.map((entry) => entry.key),
+    ["first", "child", key, "second"],
+  );
 });
