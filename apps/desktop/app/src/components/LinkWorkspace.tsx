@@ -50,6 +50,7 @@ import { DotBackground } from "./DotBackground";
 import SidebarNav from "./SidebarNav";
 import { runKeys, scopeChats } from "../lib/sidebar-scopes";
 import { ChatComposer } from "./ChatComposer";
+import { linkTerminalPlaces, useLinkChatExtras, useRunMarks } from "./link-chat-extras";
 import { useComposerPreferences } from "../lib/use-composer-preferences";
 import { effortFor, type ChatMessage, type CoordinatorState, type ImageAttachment, type ModelOption, type ModelProvider } from "../model";
 import type { PermissionDecision } from "@milagre/shared/model";
@@ -76,7 +77,7 @@ import { BridgeContext, ScopeContext, bridgeForKey, isRemoteKey } from "../lib/c
 import { useLinear } from "./useLinear";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, type PickedIssue } from "@milagre/shared/issue-start";
-import { busyTerminals, newTerminal, useTerminalSync, type TerminalPlace } from "../lib/terminal-actions";
+import { busyTerminals, newTerminal, useTerminalSync } from "../lib/terminal-actions";
 import { CommandPalette, DiffView, GitActionsDialog, QuestionCard } from "./lazy-views";
 const CanvasView = lazyView(() => import("./CanvasView").then((module) => module.CanvasView));
 const CANVAS_STATES = {};
@@ -191,28 +192,18 @@ export function LinkWorkspace({
   const session = sessionId == null ? undefined : state.sessions[sessionId];
   const offlineTray = useOfflineTray(owner, sessionId, offline);
   const chatId = session ? chatKeyForScope(scope, session.id) : null;
-  const terminalPlaces: TerminalPlace[] | undefined = session?.worktrees.map((member) => ({
-    path: member.worktreePath,
-    label: member.alias ?? member.projectPath.split(/[\\/]/).findLast(Boolean) ?? member.worktreePath,
-  }));
+  const { mentionContext, chatCommands, agentsFamily } = useLinkChatExtras(state, owner, sessionId, chatId, selectChat);
+  const terminalPlaces = linkTerminalPlaces(session);
   const run = useRunShell(agents.store, chatId ?? undefined);
   const runStatuses = useRunStatuses(agents.store);
   const hiddenProjects = useHiddenProjects();
-  const hiddenComputers = useHiddenComputers();
-  const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, hiddenComputers).join("\n");
+  const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, useHiddenComputers()).join("\n");
   const sidebarRunKeys = runKeys(runStatuses);
   const attentionChats = useMemo(() => (attentionKey ? attentionKey.split("\n") : []), [attentionKey]);
   const { chatOrder } = useSettings();
   const attentionPaths = useMemo(() => [...new Set(attentionChats.map(projectOfKey))], [attentionChats]);
   const pins = useChatPins();
-  const runMarks = useMemo(
-    () => ({
-      running: new Set(sidebarRunKeys.running.split("\n").filter(Boolean)),
-      waiting: new Set(sidebarRunKeys.waiting.split("\n").filter(Boolean)),
-      asking: new Set(sidebarRunKeys.asking.split("\n").filter(Boolean)),
-    }),
-    [sidebarRunKeys.running, sidebarRunKeys.waiting, sidebarRunKeys.asking],
-  );
+  const runMarks = useRunMarks(sidebarRunKeys);
   const lean = isLean(state);
   const chatWindow = useChatMessages(lean ? owner : null, sessionId);
   const messages = useMemo(
@@ -743,6 +734,8 @@ export function LinkWorkspace({
                         onFastModeChange={composerPrefs.setFastMode}
                         permissionMode={permissionMode}
                         scopeKind="link"
+                        mentionContext={mentionContext}
+                        agentsFamily={agentsFamily}
                         skillScope={isRemoteKey(owner) ? owner : (session?.workspacePath ?? owner)}
                         linearActive={linear.active}
                         onStartFromIssue={(issue) => void send(issueStartMessage(issue, draftStore.get().trim()), false, true, undefined, issue)}
@@ -930,6 +923,7 @@ export function LinkWorkspace({
                 editLink: onEditLink,
                 switchProject: onSwitchProject,
                 openOrchestrator: onOpenOrchestrator,
+                chatCommands,
               })}
               searchMessages={lean ? undefined : (query) => messageCommands(state.messages, query, recentTitles, openMessage)}
               searchMessagesAsync={lean ? async (query) => messageCommandsFrom(await bridge.searchChats(owner, query), recentTitles, openMessage) : undefined}

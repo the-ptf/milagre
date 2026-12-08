@@ -2,7 +2,7 @@ import { providerName } from "./providers.mjs";
 import { chatTitle } from "./chats.mjs";
 import { projectOfKey } from "./agent-runs.mjs";
 import { activityBusy, advisorApprovals, chatActivity } from "./chat-activity.mjs";
-import { computerOfKey, isLinkScopeKey } from "./chat-scopes.mjs";
+import { computerOfKey } from "./chat-scopes.mjs";
 import { ancestorChats } from "./subchat-escalation.mjs";
 
 export function notificationText(value, { markdown = true } = {}) {
@@ -88,17 +88,11 @@ export function hiddenHere(key, scopes = NO_HIDDEN, computers = NO_HIDDEN) {
   return scopes.has(scope) || computers.has(computerOfKey(scope));
 }
 
-/** Chat keys other than `currentChat` whose turn waits on an approval or question, oldest key first. Link Chats and the
+/** Chat keys other than `currentChat` whose turn waits on an approval or question, oldest key first. Chats of the
  * Projects in `hidden` (hidden from the sidebar and the phone's list), or on a computer in `hiddenComputers`, are left out. */
 export function chatsNeedingAttention(runs, currentChat = "", hidden = NO_HIDDEN, hiddenComputers = NO_HIDDEN) {
   return Object.entries(runs ?? {})
-    .filter(
-      ([key, run]) =>
-        (run?.approvals?.length || run?.questions?.length) &&
-        !isLinkScopeKey(projectOfKey(key)) &&
-        !hiddenHere(key, hidden, hiddenComputers) &&
-        key !== currentChat,
-    )
+    .filter(([key, run]) => (run?.approvals?.length || run?.questions?.length) && !hiddenHere(key, hidden, hiddenComputers) && key !== currentChat)
     .map(([key]) => key);
 }
 

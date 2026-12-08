@@ -106,8 +106,17 @@ function createSecretsWiring({
     const state = scopeStates.has(projectPath) ? await scopeStates.get(projectPath) : null;
     const session = state?.sessions?.[sessionIdFromKey(chatId)];
     if (state && (!session || session.archived)) throw Object.assign(new Error("This Chat is archived or gone."), { status: 401 });
-    const found = isLinkScopeKey(projectPath) || !path.isAbsolute(projectPath) ? null : await Promise.resolve(origin(projectPath)).catch(() => null);
-    return { origin: found ?? null, unattended: isUnattended(session, chats, chatId) };
+    const unattended = isUnattended(session, chats, chatId);
+    if (isLinkScopeKey(projectPath)) return { origin: null, origins: await memberOrigins(session), unattended };
+    const found = !path.isAbsolute(projectPath) ? null : await Promise.resolve(origin(projectPath)).catch(() => null);
+    return { origin: found ?? null, unattended };
+  }
+
+  /** The origins of the member Projects a Link Chat owns a Worktree in. */
+  async function memberOrigins(session) {
+    const paths = [...new Set((session?.worktrees ?? []).filter((member) => !member.borrowed).map((member) => member.projectPath))];
+    const found = await Promise.all(paths.map((projectPath) => Promise.resolve(origin(projectPath)).catch(() => null)));
+    return [...new Set(found.filter(Boolean))].sort();
   }
 
   const chatSecrets = Object.assign(

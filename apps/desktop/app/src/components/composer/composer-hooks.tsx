@@ -60,14 +60,14 @@ export function useComposerLayout(isNewChat: boolean, root: RefObject<HTMLDivEle
   return { topBandRef, dockRef, captureLaunch: useSendLaunch(root, isNewChat) };
 }
 
-type NewChatSetupProps = Pick<ChatComposerProps, "scopeKind" | "offlineName" | "linearActive" | "onStartFromIssue" | "newChatProject" | "projectPath"> & {
+type NewChatSetupProps = Pick<ChatComposerProps, "scopeKind" | "offlineName" | "onStartFromIssue" | "newChatProject" | "projectPath"> & {
   isNewChat: boolean;
 };
 
-export function useNewChatSetup({ isNewChat, scopeKind, offlineName, linearActive, onStartFromIssue, newChatProject, projectPath }: NewChatSetupProps) {
+export function useNewChatSetup({ isNewChat, scopeKind, offlineName, onStartFromIssue, newChatProject, projectPath }: NewChatSetupProps) {
   const [headingOpen, setHeadingOpen] = useState(false);
   const projectNewChat = isNewChat && (scopeKind ?? "project") === "project" && !offlineName;
-  const linkNewChat = isNewChat && scopeKind === "link" && !offlineName && linearActive && !!onStartFromIssue;
+  const linkNewChat = isNewChat && scopeKind === "link" && !offlineName && !!onStartFromIssue;
   const newChatProjectKey = newChatProject?.key ?? projectPath;
   const newChatProjectName = newChatProject?.name ?? projectPath.split("/").findLast(Boolean) ?? projectPath;
   const projectGroups = useProjectGroups(projectNewChat && !!newChatProject?.onChange, newChatProjectKey, newChatProjectName, newChatProject?.kind);

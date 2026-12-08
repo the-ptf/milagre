@@ -42,6 +42,7 @@ export interface ValidationContext {
   startedAt: number;
   endedAt?: number;
   worktreePath: string;
+  project?: string;
   code?: { head: string | null; dirty: number; digest: string };
   reason?: string;
   results: ValidationResult[];

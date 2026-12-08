@@ -64,10 +64,10 @@ function createLinkStore({ dataDir, active = () => true, lazyMessages = {}, pers
         if (state.deletedAt || state.releasedAt) continue;
         for (const session of Object.values(state.sessions))
           for (const member of session.worktrees ?? [])
-            owned.set(member.worktreePath, { linkId: id, sessionId: session.id, ...(member.adopted ? { adopted: true } : {}) });
+            if (!member.borrowed) owned.set(member.worktreePath, { linkId: id, sessionId: session.id, ...(member.adopted ? { adopted: true } : {}) });
         for (const prep of Object.values(state.preparations))
           for (const member of prep.members)
-            owned.set(member.worktreePath, { linkId: id, sessionId: prep.chatId, ...(member.adopted ? { adopted: true } : {}) });
+            if (!member.borrowed) owned.set(member.worktreePath, { linkId: id, sessionId: prep.chatId, ...(member.adopted ? { adopted: true } : {}) });
       }
       return owned;
     },

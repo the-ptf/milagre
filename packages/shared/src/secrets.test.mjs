@@ -39,6 +39,13 @@ test("a secret reaches its Projects, and unattended runs only with consent", () 
   assert.equal(secretReaches({ name: "B", projects: "all" }, { origin: null }), true);
 });
 
+test("a Link Chat reaches the secrets of any member Project it owns a Worktree in", () => {
+  const scoped = { name: "A", projects: ["github.com/a/api"] };
+  assert.equal(secretReaches(scoped, { origin: null, origins: ["github.com/a/web", "github.com/a/api"] }), true);
+  assert.equal(secretReaches(scoped, { origin: null, origins: ["github.com/a/web"] }), false);
+  assert.equal(secretReaches(scoped, { origin: null, origins: [] }), false);
+});
+
 test(".env files: comments, export, quotes and inline comments", () => {
   const text = ["# keys", "export ASC_KEY_ID=ABC123", 'NOTE="two\\nlines"', "SINGLE='a # b'", "BARE=value # comment", "", "not a line", "EMPTY="].join("\n");
   assert.deepEqual(parseDotenv(text), [

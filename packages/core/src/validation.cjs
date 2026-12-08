@@ -59,6 +59,61 @@ function interrupt(context, reason) {
   return { ...context, results, status: "interrupted", reason };
 }
 
+async function unlessAborted(signal, work, fallback) {
+  let quit;
+  const aborted = new Promise((resolve) => (quit = () => resolve(fallback)));
+  signal.addEventListener("abort", quit, { once: true });
+  try {
+    if (signal.aborted) return fallback;
+    const job = work();
+    job.catch(() => {});
+    return await Promise.race([job, aborted]);
+  } finally {
+    signal.removeEventListener("abort", quit);
+  }
+}
+
+/** The Worktrees a Chat validates: its own, or each member Worktree a Link Chat owns, with that member's Project. */
+async function worktreesOf(states, chatId) {
+  const scope = typeof chatId === "string" ? projectOfKey(chatId) : null;
+  if (!scope) throw new Error("Choose a Chat to validate.");
+  if (isLinkScopeKey(scope)) {
+    const session = (await states.get(scope))?.sessions[sessionIdFromKey(chatId)];
+    const members = (session?.worktrees ?? [])
+      .filter((member) => !member.borrowed)
+      .map((member) => ({
+        projectPath: member.projectPath,
+        cwd: member.worktreePath,
+        project: member.projectName ?? path.basename(member.projectPath),
+      }));
+    if (!members.length) throw new Error("This Chat has no Worktree to validate yet. It gets one in a Project the first time it changes it.");
+    return members;
+  }
+  const context = await states.executionContext(scope, sessionIdFromKey(chatId), { readOnly: true });
+  if (!context.cwd) throw new Error("This Chat has no Worktree to validate.");
+  return [{ projectPath: scope, cwd: context.cwd }];
+}
+
+/**
+ * The Worktrees of `chatId` to validate. In a Link Chat, the members whose Project has commands and, for a run after a
+ * task, has "Run after each task" on. Throws when none qualifies.
+ */
+async function validatedWorktrees(states, settings, chatId, trigger) {
+  const worktrees = await worktreesOf(states, chatId);
+  const state = await states.get(projectOfKey(chatId));
+  const session = state?.sessions[sessionIdFromKey(chatId)];
+  if (session?.readOnlyReason || state?.releasedAt || state?.adoptionPending)
+    throw new Error(session?.readOnlyReason ?? "This Chat is read-only, so it can't run validation.");
+  if (!isLinkScopeKey(projectOfKey(chatId))) return worktrees;
+  const chosen = [];
+  for (const worktree of worktrees) {
+    const { commands: list, afterTask } = await settings().getValidation(worktree.projectPath);
+    if (list.length && (trigger !== "task" || afterTask)) chosen.push(worktree);
+  }
+  if (!chosen.length) throw new Error("No Project of this Chat has validation commands. Add them in Settings › Project › Validation.");
+  return chosen;
+}
+
 /**
  * Runs a Project's validation commands in a Chat's Worktree and records each result as a note in the Chat
  * (`context.kind: "validation"`). Results come only from the exit codes of commands Milagre ran. A run's code state stays
@@ -75,19 +130,14 @@ function createValidations({
   run = runSetupCommand,
   timeoutMs = COMMAND_TIMEOUT_MS,
   now = Date.now,
+  changing = () => false,
 }) {
   const store = createValidationStore(directory);
   const active = new Map();
   const lastCheck = new Map();
+  const epochs = new Map();
+  const starting = new Map();
   const updateNote = (chatId, match, change) => updateChatNote(chats, chatId, match, change);
-
-  async function worktreeOf(chatId) {
-    const scope = typeof chatId === "string" ? projectOfKey(chatId) : null;
-    if (!scope || isLinkScopeKey(scope)) throw new Error("Validation runs in a Project Chat's Worktree; a Named Link's shared Chats don't have it yet.");
-    const context = await states.executionContext(scope, sessionIdFromKey(chatId), { readOnly: true });
-    if (!context.cwd) throw new Error("This Chat has no Worktree to validate.");
-    return { projectPath: scope, cwd: context.cwd };
-  }
 
   async function publish(chatId, context) {
     const body = validationText(context);
@@ -105,12 +155,25 @@ function createValidations({
 
   /** Records a run that didn't start, such as an automatic run in Ask mode. */
   async function notRun(chatId, { trigger, reason }) {
-    const { projectPath, cwd } = await worktreeOf(chatId);
-    const commands = await commandsFor(projectPath, chatId);
-    const results = commands.map((command) => ({ ...command, status: "not-run" }));
-    const context = { kind: "validation", runId: randomUUID(), status: "not-run", trigger, startedAt: now(), worktreePath: cwd, reason, results };
-    await publish(chatId, context);
-    return context;
+    const recorded = [];
+    for (const { projectPath, cwd, project } of await validatedWorktrees(states, settings, chatId, trigger)) {
+      const commands = await commandsFor(projectPath, chatId);
+      const results = commands.map((command) => ({ ...command, status: "not-run" }));
+      const context = {
+        kind: "validation",
+        runId: randomUUID(),
+        status: "not-run",
+        trigger,
+        startedAt: now(),
+        worktreePath: cwd,
+        ...(project ? { project } : {}),
+        reason,
+        results,
+      };
+      await publish(chatId, context);
+      recorded.push(context);
+    }
+    return recorded;
   }
 
   const publishAll = (entry, context) => Promise.all([...entry.chats].map((chatId) => publish(chatId, context)));
@@ -138,7 +201,7 @@ function createValidations({
     }
   }
 
-  async function perform(entry, { chatId, cwd, commands, trigger }) {
+  async function perform(entry, { chatId, cwd, project, commands, trigger }) {
     const { runId, controller } = entry;
     const before = await codeState(git, cwd).catch(() => null);
     const context = {
@@ -148,6 +211,7 @@ function createValidations({
       trigger,
       startedAt: now(),
       worktreePath: cwd,
+      ...(project ? { project } : {}),
       ...(before ? { code: codeSummary(before) } : {}),
       results: commands.map((command) => ({ ...command, status: "queued" })),
     };
@@ -181,16 +245,44 @@ function createValidations({
     return final;
   }
 
-  /** Starts a run, or joins the one already running in that Worktree. `done` resolves with the final record. */
+  /**
+   * Starts a run in each Worktree the Chat validates, or joins the one already running there. Each `done` resolves with
+   * that Worktree's final record.
+   */
   async function start(chatId, { trigger }) {
-    const { projectPath, cwd } = await worktreeOf(chatId);
-    if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
+    if (!epochs.has(chatId)) epochs.set(chatId, new AbortController());
+    const signal = epochs.get(chatId).signal;
+    const pending = (async () => {
+      const runs = [];
+      const worktrees = await validatedWorktrees(states, settings, chatId, trigger);
+      if (worktrees.some((worktree) => changing(worktree.cwd))) throw new Error("This Worktree is changing Chat mode. Try again when it finishes.");
+      for (const worktree of worktrees) {
+        const started = await startIn(chatId, worktree, { trigger, signal });
+        if (!started) break;
+        runs.push(started);
+      }
+      return runs;
+    })();
+    const mine = starting.get(chatId) ?? new Set();
+    starting.set(chatId, mine.add(pending));
+    try {
+      return await pending;
+    } finally {
+      mine.delete(pending);
+    }
+  }
+
+  async function startIn(chatId, { projectPath, cwd, project }, { trigger, signal }) {
+    await unlessAborted(signal, async () => {
+      if ((await taskCommands(chatId, [])).length) while (active.has(cwd)) await active.get(cwd).done.catch(() => {});
+    });
+    if (signal.aborted) return null;
     let entry = active.get(cwd);
     if (!entry) {
       entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath, chatId) };
       active.set(cwd, entry);
-      entry.done = entry.commands
-        .then((commands) => perform(entry, { chatId, cwd, commands, trigger }))
+      entry.done = unlessAborted(entry.controller.signal, () => entry.commands, [])
+        .then((commands) => perform(entry, { chatId, cwd, project, commands, trigger }))
         .finally(() => {
           active.delete(cwd);
           void store.prune(new Set([...active.values()].map((item) => item.runId))).catch(() => {});
@@ -198,7 +290,7 @@ function createValidations({
       void entry.done.catch((error) => console.warn("Milagre couldn't finish validation:", error.message));
     }
     entry.chats.add(chatId);
-    await entry.commands;
+    await unlessAborted(signal, () => entry.commands);
     return { runId: entry.runId, chatId: entry.chatId, done: entry.done };
   }
 
@@ -211,9 +303,17 @@ function createValidations({
     return true;
   }
 
-  async function cancelChat(chatId, reason = "The Chat was closed") {
+  async function release(chatId, reason) {
     const mine = [...active.values()].filter((entry) => entry.chats.has(chatId));
     await Promise.all(mine.map((entry) => (entry.chats.size === 1 ? stop(chatId, entry.runId, reason) : entry.chats.delete(chatId))));
+  }
+
+  async function cancelChat(chatId, reason = "The Chat was closed") {
+    epochs.get(chatId)?.abort();
+    epochs.delete(chatId);
+    await Promise.all([...(starting.get(chatId) ?? [])].map((pending) => pending.catch(() => {})));
+    starting.delete(chatId);
+    await release(chatId, reason);
     await store.updateFresh((list) => (list.some((item) => item.chatId === chatId) ? list.filter((item) => item.chatId !== chatId) : list));
   }
 
@@ -238,8 +338,10 @@ function createValidations({
   }
 
   async function recheckChat(chatId, options) {
-    const found = await worktreeOf(chatId).catch(() => null);
-    return found ? recheck(found.cwd, options) : 0;
+    const found = await worktreesOf(states, chatId).catch(() => []);
+    let changed = 0;
+    for (const { cwd } of found) changed += await recheck(cwd, options);
+    return changed;
   }
 
   async function readLog(chatId, runId, index) {
@@ -267,9 +369,13 @@ function createValidations({
     }
   }
 
+  /** The latest recorded run of each Worktree the Chat validated, oldest Worktree first. */
   async function latest(chatId) {
     const messages = await states.chatMessages(projectOfKey(chatId), [sessionIdFromKey(chatId)]);
-    return (Array.isArray(messages) ? messages : []).findLast((message) => message.context?.kind === "validation")?.context ?? null;
+    const byWorktree = new Map();
+    for (const message of Array.isArray(messages) ? messages : [])
+      if (message.context?.kind === "validation") byWorktree.set(message.context.worktreePath, message.context);
+    return [...byWorktree.values()];
   }
 
   return {
@@ -277,12 +383,13 @@ function createValidations({
     notRun,
     stop,
     cancelChat,
+    busy: (chatId) => Boolean(starting.get(chatId)?.size) || [...active.values()].some((entry) => entry.chats.has(chatId)),
     recheck,
     recheckChat,
     log: readLog,
     recover,
     latest,
-    worktreeOf,
+    worktreesOf: (chatId) => worktreesOf(states, chatId),
     stopAll: () => Promise.all([...active.values()].map((entry) => stop([...entry.chats][0], entry.runId, HOST_STOPPED))),
   };
 }

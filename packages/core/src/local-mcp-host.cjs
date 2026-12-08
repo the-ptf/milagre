@@ -12,7 +12,14 @@ const { ancestorChats } = require("@milagre/shared/subchat-escalation");
 const { attentionContext } = require("@milagre/shared/attention");
 const { isSecretRequest } = require("./chat-secrets.cjs");
 const { isBugReportRequest } = require("./bug-reports.cjs");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const IMAGE_MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+
+/** Whether `projectPath` names a Project registered at its canonical path, or a Link open on this computer. */
+async function knownScope(projects, scopeStates, projectPath) {
+  if (isLinkScopeKey(projectPath)) return scopeStates.has(projectPath);
+  return (await projects()).some((project) => project.path === projectPath) && realpathSync(projectPath) === projectPath;
+}
 
 function answerSummary(questions, answers) {
   const shown = (question) =>
@@ -195,6 +202,23 @@ async function savedCallerMode(chat, caller) {
   }
 }
 
+function chosenEffortOf(models, provider, model, effort, latest) {
+  const entry = (models[provider] ?? []).find((item) => item.id === model);
+  if (effort && entry && !entry.efforts.includes(effort)) throw Error(`${model} takes effort ${entry.efforts.join(", ") || "none"}, not ${effort}.`);
+  return effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
+}
+
+function loadedSession(scopeStates, projectPath, session) {
+  return scopeStates.loaded(projectPath)?.sessions?.[session.id] ?? session;
+}
+
+function sharedChatMode(session, asked) {
+  if (!session.worktrees?.some((member) => member.adopted)) return null;
+  const saved = session.permissionMode ?? "ask";
+  if (asked && asked !== saved) throw Error("Change this Shared Chat's permission mode with chat_set_mode, then start it without permissionMode.");
+  return saved;
+}
+
 function createLocalMcpHost({
   invoke,
   projects,
@@ -224,12 +248,12 @@ function createLocalMcpHost({
   imports,
 }) {
   const validateProject = async (projectPath) => {
-    if (!(await projects()).some((project) => project.path === projectPath) || realpathSync(projectPath) !== projectPath)
+    if (!(await knownScope(projects, scopeStates, projectPath)))
       throw Error("Project is outside scope until opened in Milagre (or registered with project_add); its canonical path is required");
   };
   const project = async (projectPath) => {
     await validateProject(projectPath);
-    return (await readProject(projectPath)).state;
+    return isLinkScopeKey(projectPath) ? scopeStates.get(projectPath) : (await readProject(projectPath)).state;
   };
   const chat = async (projectPath, chatId) => {
     if (projectOfKey(chatId) !== projectPath || !Number.isSafeInteger(sessionIdFromKey(chatId))) throw Error("Chat is outside this Project's scope");
@@ -447,7 +471,7 @@ function createLocalMcpHost({
       client,
       granted = () => "ask",
     ) {
-      const { state, session } = await chat(projectPath, chatId);
+      let { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "send");
       if (session.archived) throw Error("This Chat is archived");
       const latest = chats.turnSettings(chatId) ?? {};
@@ -455,12 +479,10 @@ function createLocalMcpHost({
       const chosenModel = model || latest.model || lastUserModel({ ...state, messages }, session.id);
       if (!chosenModel) throw Error("Choose a model for this Chat before starting it");
       const chosenProvider = provider || latest.provider || session.provider || "claude";
-      const entry = ((await models(projectPath))[chosenProvider] ?? []).find((item) => item.id === chosenModel);
-      if (effort && entry && !entry.efforts.includes(effort)) throw Error(`${chosenModel} takes effort ${entry.efforts.join(", ") || "none"}, not ${effort}.`);
-      const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
+      const chosenEffort = chosenEffortOf(await models(projectPath), chosenProvider, chosenModel, effort, latest);
       const saved = caller ? await savedCallerMode(chat, caller) : "ask";
       const callerNow = () => callerModeWith(caller, saved, granted());
-      const modeNow = () => asked ?? permissionMode(chatId, caller ? callerNow() : "ask");
+      const modeNow = (current = session) => sharedChatMode(current, asked) ?? asked ?? permissionMode(chatId, caller ? callerNow() : "ask");
       const mode = modeNow();
       const approved = await checkMode(caller, chatId, mode, session, { prompt, asked: Boolean(asked), fromCaller: callerNow() });
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
@@ -470,6 +492,7 @@ function createLocalMcpHost({
       assertActive();
       const settle = modeWatch({ liveMode: permissionMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted });
       const senderName = caller ? await callerName(caller) : null;
+      ({ state, session } = await chat(projectPath, chatId));
       const result = await sendTurn(chats, {
         ...latest,
         projectPath,
@@ -488,7 +511,7 @@ function createLocalMcpHost({
         canStart: () => {
           assertActive();
           assertNotWaiting(state, caller, chatId, "send");
-          if (modeNow() !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
+          if (modeNow(loadedSession(scopeStates, projectPath, session)) !== mode) throw Error("Chat permission mode changed; inspect the Chat before retrying");
           if (!approved && raisesMode(mode, callerNow()))
             throw Error("The calling Chat's permission mode changed to less than this needs; nothing was sent. Retry to ask the user.");
           return true;
@@ -511,7 +534,7 @@ function createLocalMcpHost({
     async setMode({ projectPath, chatId, permissionMode: mode }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "change the mode of");
-      if (!runOf(chatId) && permissionMode(chatId, null) === null)
+      if (!runOf(chatId) && permissionMode(chatId, null) === null && !sharedChatMode(session))
         throw Error("This Chat has no running agent. Pass permissionMode to chat_start to start it in that mode.");
       await checkMode(caller, chatId, mode, session, { fromCaller: await callerMode(caller, granted?.()) });
       assertStillAllowed(caller, mode, granted, assertActive);

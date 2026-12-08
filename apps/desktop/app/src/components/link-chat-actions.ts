@@ -1,3 +1,4 @@
+import { openDesignLibrary } from "../lib/design-library-page";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import type { MilagreBridge } from "../electron";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -8,7 +9,7 @@ export function linkConversationActions(
   owner: string,
   error: (text: string) => void,
   notice: (text: string) => void,
-): Pick<ChatRowActions, "onRename" | "onReload"> {
+): Pick<ChatRowActions, "onRename" | "onReload" | "onDesignLibrary"> {
   return {
     onRename: (id, title) => void bridge.patchChat(owner, Number(id), { title }).catch((cause) => error(ipcErrorMessage(cause))),
     onReload: (id) =>
@@ -16,6 +17,7 @@ export function linkConversationActions(
         .reloadChat(`${owner}#${id}`)
         .then(() => notice("Chat reloaded. Your next message starts a fresh agent."))
         .catch((cause) => error(ipcErrorMessage(cause))),
+    onDesignLibrary: () => openDesignLibrary(owner),
   };
 }
 

@@ -81,6 +81,7 @@ function registerCanvas({
   states,
   git,
   routines,
+  validations,
   withHidden,
 }) {
   commands.handle("project:registry", async () => withoutHomes(await projectRegistry().list()));
@@ -125,6 +126,8 @@ function registerCanvas({
     registry: projectRegistry(),
     store: linkStore,
     scheduled: () => routines().list().routines,
+    validating: (chatId) => Boolean(validations()?.busy(chatId)),
+    stopValidation: (chatId) => validations()?.cancelChat(chatId, "The Chat changed Chat mode"),
     states,
     readProject,
     ownProject,
@@ -330,6 +333,7 @@ function registerProjects({
   withKind,
   git,
   routines,
+  validations,
   localMcp,
 }) {
   const { withHidden, projectOrigin } = registerProjectLists({
@@ -363,6 +367,7 @@ function registerProjects({
     states,
     git,
     routines,
+    validations,
     withHidden,
   });
   registerChatReads({

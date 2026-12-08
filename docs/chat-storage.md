@@ -116,7 +116,7 @@ A Project's validation commands (Settings › Project › Validation, desktop an
 - **When.** After a completed turn whose checkpoint changed files, when "Run after each task" is on. A Chat that runs an Angelo task with rule checks also runs those checks, as extra commands after the Project's, after every completed turn (see `docs/orchestrator.md`). In Ask mode that run is recorded as not run until the user presses Run, which is the approval. The user's Run, the command palette and the agent's `validation_run` tool (gated by the provider like any tool) start one at any time; a run already going in the Worktree is joined. The agent hears a task's result as a `<milagre_note>` with its next turn.
 - **Code state.** A run records HEAD plus a digest of every file Git doesn't ignore that differs from it, `.milagre/` left out. When a turn in that Worktree ends, or the Chat is opened, the host compares it again and marks the note out of date with the files that changed; a run whose files changed while it ran is out of date at once. `validations/fresh.json` keeps the runs still current, so a restart keeps watching them.
 - A run left running by a host that stopped is settled as interrupted at the next start, never left looking like it could pass.
-- Named Link shared Chats have no validation yet: the tools and Run refuse them.
+- A Link Chat validates each member Worktree it owns whose Project has commands, one run and note per Worktree; after a task, only members whose Project has "Run after each task" on. Before its first change it has none, and the tools and Run say so.
 
 ## Imported Chats
 

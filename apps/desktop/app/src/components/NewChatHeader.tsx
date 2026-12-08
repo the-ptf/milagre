@@ -113,7 +113,7 @@ const NO_COPIES: ProjectCopy[] = [];
 const WIDEST_PICKER = 420;
 
 const offersGithubIssue = (props: { chats: boolean; link: boolean; noGit: boolean; selected: unknown; onStartFromIssue: unknown }) =>
-  !props.chats && !props.link && !props.noGit && !!props.selected && !!props.onStartFromIssue;
+  !props.chats && (props.link || (!props.noGit && !!props.selected)) && !!props.onStartFromIssue;
 
 export const NO_WORKTREES: ChatComposerProps["worktrees"] = [];
 
@@ -219,7 +219,7 @@ export function NewChatHeader({
           {selected.name} has no Git, so this Chat works in the folder itself.
         </p>
       )}
-      {(chats || (link ? linearActive && onStartFromIssue : !noGit && selected)) && (
+      {(chats || (link ? linearChip || githubProject : !noGit && selected)) && (
         <div ref={pickersRef} data-new-chat-pickers className="relative mb-1 flex min-w-0 items-center gap-1">
           {chooseComputer && (
             <Tooltip label="Choose the computer" className="min-w-0">

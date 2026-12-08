@@ -26,7 +26,15 @@ export function ComposerFooter({ onViewCheckpoints, note, onRestore }: { onViewC
 }
 
 /** A new Chat in a Named Link: its Worktrees come from the Link, so only the issue picker is left. */
-export function LinkNewChatHeader({ linearActive, onStartFromIssue }: { linearActive?: boolean; onStartFromIssue?: (issue: PickedIssue) => void }) {
+export function LinkNewChatHeader({
+  linearActive,
+  onStartFromIssue,
+  linkKey,
+}: {
+  linearActive?: boolean;
+  onStartFromIssue?: (issue: PickedIssue) => void;
+  linkKey?: string;
+}) {
   return (
     <NewChatHeader
       link
@@ -39,6 +47,7 @@ export function LinkNewChatHeader({ linearActive, onStartFromIssue }: { linearAc
       onBaseBranchChange={() => {}}
       linearActive={linearActive}
       onStartFromIssue={onStartFromIssue}
+      currentKey={linkKey}
     />
   );
 }

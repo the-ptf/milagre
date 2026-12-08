@@ -13,7 +13,7 @@ function projectState(projectPath) {
   };
 }
 
-function harness({ now = () => 0 } = {}) {
+function harness({ now = () => 0, linkWorktrees = async () => [] } = {}) {
   const reads = [];
   const states = new ProjectStates({ read: async (projectPath) => projectState(projectPath), save: async () => {} });
   const diffs = new DiffRefresher({
@@ -23,6 +23,9 @@ function harness({ now = () => 0 } = {}) {
       return { added: reads.length, removed: 0 };
     },
     update: (projectPath, change) => states.update(projectPath, change),
+    scopeStates: {
+      get: async (scope) => (scope.startsWith("milagre-link:") ? { sessions: { 3: { worktrees: await linkWorktrees(`${scope}#3`) } } } : states.get(scope)),
+    },
     debounceMs: 10,
     now,
   });
@@ -39,6 +42,28 @@ test("a burst of agent steps in a chat re-reads its worktree once, in any projec
 
   assert.deepEqual(reads, [{ worktreePath: "/b", base: "main" }]);
   assert.deepEqual((await states.get("/b")).worktrees[1].diff, { added: 1, removed: 0 });
+});
+
+test("a Link Chat's turn re-reads the member Worktrees it owns, in their own Projects, loading a Project not read yet", async () => {
+  const link = "milagre-link:12345678-1234-1234-1234-123456789abc";
+  const { diffs, states, reads } = harness({
+    linkWorktrees: async (chatId) =>
+      chatId === `${link}#3`
+        ? [
+            { projectPath: "/a", worktreePath: "/a-idle" },
+            { projectPath: "/b", worktreePath: "/b" },
+            { projectPath: "/c", worktreePath: "/c-gone" },
+          ]
+        : [],
+  });
+  await states.get("/a");
+  diffs.observe(`${link}#3`, { type: "turn-completed" });
+  await waitUntil(() => reads.length === 2);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.deepEqual(reads.map((read) => read.worktreePath).sort(), ["/a-idle", "/b"]);
+  assert.ok((await states.get("/a")).worktrees[2].diff);
+  assert.ok((await states.get("/b")).worktrees[1].diff);
 });
 
 test("an event for a project not read this run reads nothing", async () => {
