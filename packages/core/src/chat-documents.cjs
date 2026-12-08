@@ -94,8 +94,8 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
     if (next.size > 20000) throw Error("Too many Chats have Documents. Detach unused ones first.");
     await persist(next);
   }
-  async function refreshed(key, documents) {
-    const stale = documents.filter((document) => now() - (document.checkedAt ?? 0) > REFRESH_AFTER_MS);
+  async function refreshed(key, documents, allows) {
+    const stale = documents.filter((document) => allows(document.connectorId) && now() - (document.checkedAt ?? 0) > REFRESH_AFTER_MS);
     if (!stale.length) return documents;
     const titles = new Map(await Promise.all(stale.map(async (document) => [document.url, await resolveTitle(document.connectorId, document.url)])));
     const next = documents.map((document) =>
@@ -111,21 +111,23 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
     await write(key, next);
     return next;
   }
-  async function listing(key, extra = {}) {
-    const documents = await refreshed(key, await read(key));
-    const inherited = isLinkScopeKey(projectOfKey(key)) && key !== projectOfKey(key) ? await refreshed(projectOfKey(key), await read(projectOfKey(key))) : [];
+  async function listing(key, extra = {}, allows = () => true) {
+    const visible = (documents) => documents.map((document) => (allows(document.connectorId) ? document : { ...document, title: "", access: false }));
+    const documents = await refreshed(key, await read(key), allows);
+    const inherited =
+      isLinkScopeKey(projectOfKey(key)) && key !== projectOfKey(key) ? await refreshed(projectOfKey(key), await read(projectOfKey(key)), allows) : [];
     return {
       ...extra,
-      documents,
-      inherited,
+      documents: visible(documents),
+      inherited: visible(inherited),
       connectors: notionConnectors().map(({ id, name, state }) => ({ id, name, state })),
       limit: MAX_DOCUMENTS,
     };
   }
 
   const api = {
-    list: (request) => serial(async () => listing(await keyOf(request), { chatId: request.chatId, linkId: request.linkId })),
-    attach: (request) =>
+    list: (request, { allows } = {}) => serial(async () => listing(await keyOf(request), { chatId: request.chatId, linkId: request.linkId }, allows)),
+    attach: (request, { allows = () => true } = {}) =>
       serial(async () => {
         const key = await keyOf(request);
         const url = notionDocumentUrl(request.url);
@@ -136,6 +138,7 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
         if (!existing && documents.length >= MAX_DOCUMENTS)
           throw Error(`A ${request.linkId ? "Named Link" : "Chat"} holds at most ${MAX_DOCUMENTS} Documents. Detach one first.`);
         const connector = existing ? { id: existing.connectorId } : connectorFor(request.connectorId);
+        if (!allows(connector.id)) throw Error("Notion is off for this Account. Turn it on in Settings › Connectors.");
         const title = await resolveTitle(connector.id, url);
         const document = {
           connectorId: connector.id,
@@ -148,9 +151,9 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
         };
         await write(key, existing ? documents.map((item) => (item === existing ? document : item)) : [...documents, document]);
         onChange(key, { kind: existing ? "updated" : "attached", document });
-        return listing(key, { chatId: request.chatId, linkId: request.linkId });
+        return listing(key, { chatId: request.chatId, linkId: request.linkId }, allows);
       }),
-    detach: (request) =>
+    detach: (request, { allows } = {}) =>
       serial(async () => {
         const key = await keyOf(request);
         const url = notionDocumentUrl(request.url) ?? request.url;
@@ -162,7 +165,7 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
           documents.filter((item) => item !== document),
         );
         onChange(key, { kind: "detached", document });
-        return listing(key, { chatId: request.chatId, linkId: request.linkId });
+        return listing(key, { chatId: request.chatId, linkId: request.linkId }, allows);
       }),
     setNote: (request) => api.attach({ ...request, note: typeof request.note === "string" ? request.note : "" }),
     copy: (from, to) =>
@@ -190,7 +193,7 @@ function createChatDocuments({ file, connectors, validateChat, onChange = () => 
   return api;
 }
 
-function chatDocumentToolDefinitions(chatId, api) {
+function chatDocumentToolDefinitions(chatId, api, allows = () => true) {
   return [
     {
       name: "chat_documents",
@@ -198,7 +201,7 @@ function chatDocumentToolDefinitions(chatId, api) {
         "List the Documents attached to this Chat and, separately, the ones this Chat inherits from its Named Link. Each has the connector that opens it; read it with that connector's tools.",
       input: {},
       readOnly: true,
-      run: async () => JSON.stringify(await api.list({ chatId })),
+      run: async () => JSON.stringify(await api.list({ chatId }, { allows })),
     },
     {
       name: "chat_document_attach",
@@ -206,14 +209,14 @@ function chatDocumentToolDefinitions(chatId, api) {
         "Attach a Notion page or database to this Chat by URL, so it is remembered across turns and the user sees it in the Chat's Documents. Optional note says when it matters. Attaching again updates the note. Only this Chat; a Named Link's Documents are the user's.",
       input: { url: z.string().min(1).max(2000), note: z.string().max(500).optional(), connectorId: z.string().max(16).optional() },
       readOnly: false,
-      run: async (input) => JSON.stringify(await api.attach({ chatId, ...input })),
+      run: async (input) => JSON.stringify(await api.attach({ chatId, ...input }, { allows })),
     },
     {
       name: "chat_document_detach",
       description: "Remove a Document from this Chat by its URL. It stays in Notion.",
       input: { url: z.string().min(1).max(2000) },
       readOnly: false,
-      run: async (input) => JSON.stringify(await api.detach({ chatId, ...input })),
+      run: async (input) => JSON.stringify(await api.detach({ chatId, ...input }, { allows })),
     },
   ];
 }

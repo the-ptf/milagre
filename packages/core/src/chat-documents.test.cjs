@@ -115,6 +115,19 @@ test("a connector turned off for the Account is flagged in what the agent receiv
   assert.match((await docs.forTurn(CHAT, { allows: () => false })).text, /no access/);
 });
 
+test("the agent's tools respect the Account's Notion access: no lookups, no titles, no attaching", async (t) => {
+  const { docs, calls, tick } = await fixture(t);
+  await docs.attach({ chatId: CHAT, url: "https://www.notion.so/Spec-1" });
+  const before = calls.length;
+  tick(2 * 60 * 60 * 1000);
+  const tools = Object.fromEntries(chatDocumentToolDefinitions(CHAT, docs, () => false).map((tool) => [tool.name, tool]));
+  const listed = JSON.parse(await tools.chat_documents.run({}));
+  assert.equal(listed.documents[0].title, "");
+  assert.equal(listed.documents[0].access, false);
+  await assert.rejects(tools.chat_document_attach.run({ url: "https://www.notion.so/Other-2" }), /Notion is off for this Account/);
+  assert.equal(calls.length, before);
+});
+
 test("titles refresh at most once an hour, a fork copies the list and forgetting a Chat drops it", async (t) => {
   const { docs, calls, tick } = await fixture(t);
   await docs.attach({ chatId: CHAT, url: "https://notion.so/Spec-1" });

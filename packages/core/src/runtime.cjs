@@ -1195,7 +1195,7 @@ function createRuntime(options) {
       ...secrets.tools(chatId),
       ...bugReports.definitions(chatId),
       ...simulatorToolDefinitions(chatId, simulators),
-      ...turnContext.documents.tools(chatId),
+      ...turnContext.documents.tools(chatId, context ?? agents.sessions.get(chatId)),
       ...(simlockSettings.read().enabled
         ? require("./chat-simulators.cjs").simlockToolDefinitions(chatId, {
             models: () => simlock.models(),

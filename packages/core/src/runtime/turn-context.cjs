@@ -25,7 +25,15 @@ function registerTurnContext({ commands, dataDir, connectors, existingChat, chat
   ])
     commands.handle(`chat-documents:${method === "setNote" ? name : method}`, (_context, request) => documents[method](request));
   return {
-    documents: { ...documents, tools: (chatId) => chatDocumentToolDefinitions(chatId, documents) },
+    documents: {
+      ...documents,
+      tools: (chatId, context) =>
+        chatDocumentToolDefinitions(
+          chatId,
+          documents,
+          (id) => !!context?.provider && !!context.accountId && connectors.allows(id, context.provider, context.accountId),
+        ),
+    },
     async build(request, { accountId, active }) {
       const [mentions, computers, listed] = await Promise.all([
         chatMentionsContext(request, (key) => scopeStates().get(key)).catch(() => ""),
