@@ -20,7 +20,6 @@ export function dispatchGroups(parts: readonly ReplyPart[], entries: readonly Ag
   if (!entries.length) return [];
   const subagents = entries.flatMap((entry) => (entry.type === "subagent" ? [entry.agent] : []));
   const steps = parts.flatMap((part, section) => (part.type === "steps" ? part.steps.map((step) => ({ step, section })) : []));
-  const tailSection = parts.at(-1)?.type === "steps" ? parts.length - 1 : parts.length;
   const launches = new Map<AgentEntry, number>();
   const native = new Map(entries.filter((entry) => entry.type === "subagent").map((entry) => [entry.key, entry]));
   const subchats = new Map(entries.filter((entry) => entry.type === "subchat").map((entry) => [entry.key, entry]));
@@ -49,7 +48,7 @@ export function dispatchGroups(parts: readonly ReplyPart[], entries: readonly Ag
   const groups = new Map<number, DispatchGroup>();
   for (const { entry, at } of placements.sort((a, b) => a.at - b.at || a.time - b.time)) {
     const anchor = steps[at];
-    const section = anchor?.section ?? tailSection;
+    const section = anchor?.section ?? parts.length;
     let group = groups.get(section);
     if (!group) {
       group = { afterStepId: anchor?.step.id ?? null, launchStepIds: [], entries: [] };

@@ -472,7 +472,19 @@ test("agents without a launch call use the first later timed step or stay at the
   ]);
   assert.deepEqual(dispatchGroups(replyParts("Finished."), entries), [{ afterStepId: null, launchStepIds: [], entries }]);
   assert.deepEqual(dispatchGroups([], entries), [{ afterStepId: null, launchStepIds: [], entries }]);
-  assert.deepEqual(dispatchGroups(replyParts("", steps), entries), [{ afterStepId: "read", launchStepIds: [], entries }]);
+  assert.deepEqual(dispatchGroups(replyParts("", steps), entries), [
+    { afterStepId: "read", launchStepIds: [], entries: [entries[0]] },
+    { afterStepId: null, launchStepIds: [], entries: [entries[1]] },
+  ]);
+});
+
+test("agents starting after the last step stay at the turn end when earlier launches share a card", () => {
+  const entries = agentEntries([], [spawned("one", 15), spawned("two", 20), spawned("late", 30)]);
+  const steps = ["one", "two", "read"].map((id, index) => ({ ...step(id, 0), startedAt: 15 + index * 5 }));
+  assert.deepEqual(dispatchGroups(replyParts("", steps), entries), [
+    { afterStepId: "one", launchStepIds: ["one", "two"], entries: entries.slice(0, 2) },
+    { afterStepId: null, launchStepIds: [], entries: [entries[2]] },
+  ]);
 });
 
 test("a Subchat question follows its Delegation even when the launch result is missing", () => {
