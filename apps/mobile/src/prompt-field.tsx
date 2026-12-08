@@ -22,6 +22,7 @@ import {
   editImageMentions,
   editShownPrompt,
   shownPrompt,
+  shownQuoteMention,
   shownSelection,
 } from "@milagre/shared/prompt-mentions";
 import { ArrowRightToLineIcon } from "./icon-data";
@@ -79,6 +80,7 @@ function draftEdit(draft: string, shown: ShownPrompt, text: string, images: numb
 
 function shownPart(shown: ShownPrompt, part: PromptPart) {
   if (part.kind === "project") return `@${projectMentionLabel(part.name)}`;
+  if (part.kind === "quote") return shownQuoteMention(part.index);
   const span = part.kind === "chat" ? shown.spans.find((item) => item.start === part.start) : undefined;
   return span ? shown.text.slice(span.shownStart, span.shownEnd) : part.text;
 }
@@ -92,7 +94,8 @@ function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colo
       </Text>
     ) : part.kind === "quote" ? (
       <Text key={index} style={{ color: colors.ink, backgroundColor: colors.hover }}>
-        {part.text}
+        <Text style={glyphs ? { fontFamily: GLYPHS, color: colors.ink2 } : undefined}>{shownPart(shown, part)[0]}</Text>
+        {shownPart(shown, part).slice(1)}
       </Text>
     ) : glyphs ? (
       <Text
