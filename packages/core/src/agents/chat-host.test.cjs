@@ -1872,7 +1872,7 @@ test("a mode change saves the mode whatever the live agent says, and reports the
   );
 });
 
-test("permission mode writes save in the order they start, and a guarded write steps aside for one in flight or a send that staged a mode", async (t) => {
+test("permission mode writes save in the order they start, and none saves over a send that chose a mode after it started", async (t) => {
   const { host, manager } = harness();
   t.after(() => manager.closeAll());
   const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
@@ -1919,6 +1919,15 @@ test("permission mode writes save in the order they start, and a guarded write s
   decide("full");
   assert.equal(await guarded, null);
   assert.equal(await saved(), "auto");
+
+  await host.receive(chatId, { type: "turn-completed" });
+  let switched;
+  const waiting = host.setPermissionMode(chatId, "full", () => new Promise((resolve) => (switched = resolve)));
+  const third = await host.send(message(ALPHA, "third", { sessionId: chat.sessionId, permissionMode: "ask" }));
+  await third.started;
+  switched();
+  assert.equal(await waiting, null);
+  assert.equal(await saved(), "ask");
 });
 
 test("a chat a quit stopped continues once on its saved session when its project opens", async (t) => {

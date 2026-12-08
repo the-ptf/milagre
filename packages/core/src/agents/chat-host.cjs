@@ -221,15 +221,15 @@ class ChatHost {
     return this.activeTurn(chatId)?.guard?.level === ESCALATION_LEVEL;
   }
 
-  async notePermissionMode(chatId, mode) {
+  async notePermissionMode(chatId, mode, current = () => true) {
     if (!PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
-    const turn = this.turns.get(chatId);
-    if (turn) this.turns.set(chatId, { ...turn, permissionMode: mode });
     const projectPath = projectOfKey(chatId);
     const sessionId = sessionIdFromKey(chatId);
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
+        if (!current()) return latest;
+        if (this.turns.has(chatId)) this.turns.set(chatId, { ...this.turns.get(chatId), permissionMode: mode });
         const session = latest.sessions[sessionId];
         if (!session || session.permissionMode === mode) return latest;
         return { ...latest, sessions: { ...latest.sessions, [sessionId]: { ...session, permissionMode: mode } } };
@@ -285,7 +285,7 @@ class ChatHost {
   }
 
   setPermissionMode(chatId, mode, live) {
-    return this.writeMode(chatId, mode, { live: (picked) => live(chatId, picked), note: (picked) => this.notePermissionMode(chatId, picked) });
+    return this.writeMode(chatId, mode, { live: (picked) => live(chatId, picked), note: (...args) => this.notePermissionMode(chatId, ...args) });
   }
 
   forget(chatId) {
