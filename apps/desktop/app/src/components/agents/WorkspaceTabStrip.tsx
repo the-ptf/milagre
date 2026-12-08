@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import {
@@ -34,6 +34,7 @@ import {
   type WorkspaceTab,
 } from "@milagre/shared/workspace-tabs";
 import { closeBrowserTab } from "../../lib/browser-panel";
+import { isModalOpen } from "../../lib/modal";
 import { setTabChatAside } from "../../lib/tab-close";
 import { NewTabPage, newTabLaunches } from "./NewTabPage";
 import { pageIcon, pageLabel, useWorkspaceTabSources, type TabPanels, type TabSession } from "./use-workspace-tab-sources";
@@ -84,6 +85,20 @@ type Props = {
 export function WorkspaceTabStrip(props: Props) {
   const set = useTabSet(props.workspace);
   return tabStripShown(set, props.activeChatId === null) ? <TabStrip {...props} /> : null;
+}
+
+/** ⌘W (Ctrl+W off macOS) closes the Browser page in front, as in a browser; the main process passes it on unless a Terminal has focus. */
+function useCloseKeyForPage(front: OpenTab | undefined, close: (id: string) => void) {
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const command = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "w";
+    if (!command || front?.kind !== "browser" || event.defaultPrevented || isModalOpen()) return;
+    event.preventDefault();
+    close(tabId(front));
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }
 
 function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, activeChatId, corner, menu, onOpenChat, onNewChat }: Props) {
@@ -191,6 +206,7 @@ function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, act
     if (back !== undefined) onOpenChat(back);
   };
   const front = drafting ? undefined : set.tabs.find((tab) => tabId(tab) === set.active);
+  useCloseKeyForPage(front, close);
 
   const startDrag = useTabDrag(workspace, scroller, setDragging, hover.hide);
 

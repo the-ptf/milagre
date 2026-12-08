@@ -206,6 +206,17 @@ export function closeTab(set: TabSet, id: string): TabSet {
   return next ? selectTab({ tabs, active: null }, tabId(next)) : { tabs, active: null };
 }
 
+/**
+ * Closes the tabs whose page closed somewhere else (⌘W in the page, the agent). `forward` is the tab that came to the
+ * front in place of the one there, which the caller still has to show, or null when the front tab stayed.
+ */
+export function dropTabs(set: TabSet, gone: (tab: OpenTab) => boolean): { set: TabSet; forward: OpenTab | null } {
+  let next = set;
+  for (const tab of set.tabs) if (gone(tab)) next = closeTab(next, tabId(tab));
+  if (next.active === set.active) return { set: next, forward: null };
+  return { set: next, forward: next.tabs.find((tab) => tabId(tab) === next.active) ?? null };
+}
+
 /** Shows a page tab beside its Chat, or on its own again: a choice the tab keeps until it changes. */
 export function setBeside(set: TabSet, id: string, beside: boolean): TabSet {
   const at = set.tabs.findIndex((tab) => tabId(tab) === id);

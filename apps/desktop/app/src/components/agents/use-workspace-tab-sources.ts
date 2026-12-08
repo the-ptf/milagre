@@ -14,6 +14,7 @@ import type { IconSvgElement } from "@hugeicons/react";
 import {
   chatOf,
   closeTab,
+  dropTabs,
   keepListedChats,
   NEW_TAB_LABEL,
   openTab,
@@ -147,6 +148,7 @@ export function useWorkspaceTabSources({ workspace, projectPath, sessions, belon
   useEffect(() => {
     if (!sessions) return;
     let focused: number | undefined;
+    let forward = null as OpenTab | null;
     updateTabSet(workspace, (current) => {
       let next = current;
       const pages = new Set<string>();
@@ -166,11 +168,13 @@ export function useWorkspaceTabSources({ workspace, projectPath, sessions, belon
           if (focus) focused = chatId;
         }
       }
-      for (const open of next.tabs) if (open.kind === "browser" && owners.has(open.chatId) && !pages.has(tabId(open))) next = closeTab(next, tabId(open));
-      return next;
+      const dropped = dropTabs(next, (open) => open.kind === "browser" && owners.has(open.chatId) && !pages.has(tabId(open)));
+      forward = dropped.forward;
+      return dropped.set;
     });
     seen.current.add(workspace);
-    if (focused !== undefined && focused !== latest.current.activeChatId) latest.current.onOpenChat(focused);
+    if (forward) latest.current.onFocus(forward);
+    else if (focused !== undefined && focused !== latest.current.activeChatId) latest.current.onOpenChat(focused);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- ownChat reads the latest sessions through a ref
   }, [browsers, sessions, workspace]);
 
