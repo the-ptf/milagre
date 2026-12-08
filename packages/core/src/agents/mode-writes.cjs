@@ -21,13 +21,14 @@ function createModeWrites() {
       } catch (error) {
         failure = error;
       }
+      const latest = writes.seq === seq;
       try {
-        if (writes.seq === seq) await note(picked);
+        if (latest) await note(picked);
       } catch (error) {
         failure ??= error;
       }
       if (failure) throw failure;
-      return picked;
+      return latest ? picked : null;
     } finally {
       writes.open -= 1;
       if (!writes.open) chats.delete(chatId);

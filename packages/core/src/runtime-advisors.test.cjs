@@ -161,6 +161,16 @@ test("execution advisors follow the Chat's mode and their approvals are answered
   };
   await f.runtime.invoke("agent:set-permission-mode", [{ chatId: f.chatId, mode: "ask" }]);
   assert.deepEqual(modes, ["ask"]);
+  let release;
+  let held = false;
+  f.sessions[0].setPermissionMode = (mode) => (mode === "full" ? ((held = true), new Promise((resolve) => (release = resolve))) : Promise.resolve());
+  const earlier = f.runtime.invoke("agent:set-permission-mode", [{ chatId: f.chatId, mode: "full" }]);
+  await waitUntil(() => held);
+  await f.runtime.invoke("agent:set-permission-mode", [{ chatId: f.chatId, mode: "auto" }]);
+  release();
+  await earlier;
+  assert.deepEqual(modes, ["ask", "full", "auto"]);
+  assert.equal(f.runtime.snapshot().projects[0].state.sessions[f.id].permissionMode, "auto");
   f.sessions[0].finish("Waiting");
   await waitUntil(() => !f.runtime.snapshot().runs.runs[f.chatId]);
   execution.options.emit({ type: "permission-request", requestId: "edit", toolName: "Edit", input: { file_path: "a.txt" } });
