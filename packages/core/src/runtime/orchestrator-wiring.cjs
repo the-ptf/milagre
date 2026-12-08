@@ -101,17 +101,22 @@ function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
   };
 }
 
-/** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
 function signedInAccountUsage(snapshot) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
-    .map((entry) => ({
-      provider: entry.provider,
-      accountId: entry.account.id,
-      usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
-    }));
+    .map((entry) => {
+      const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent));
+      const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
+      return {
+        provider: entry.provider,
+        accountId: entry.account.id,
+        usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
+        ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
+      };
+    });
 }
 
+/** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
 function withTaskChat(state, sessionId, orchestrator) {
   const session = state.sessions[sessionId];
   if (!session) return state;
@@ -190,6 +195,11 @@ function registerOrchestrator(
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
+      accountAvailable: async (provider, id) => {
+        const group = (await accounts.list()).providers.find((entry) => entry.provider === provider);
+        const state = group?.accounts.find((account) => account.id === id)?.state;
+        return group?.installed !== false && (state === "ready" || state === "unknown");
+      },
       createWorktree: async (projectPath, title) =>
         (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
       projectWorktree: async (projectPath) => Object.values((await states.get(projectPath)).worktrees).find((worktree) => worktree.path === projectPath)?.id,
@@ -206,6 +216,8 @@ function registerOrchestrator(
       chatKey,
       stop: (key) => stopChat(key),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
+      unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
+      hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
       deleteChat: (projectPath, sessionId) => commands.get("chat:delete")({}, projectPath, sessionId),
       placeChat: async (projectPath, sessionId, column) => {
         await commands.get("chat:patch")({}, projectPath, sessionId, { done: column === "done" });
@@ -335,6 +347,7 @@ function registerOrchestrator(
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
     },
+    limitRouting: (chatId) => orchestrator.limitRouting(chatId),
     tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
