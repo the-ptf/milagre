@@ -101,11 +101,12 @@ function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
   };
 }
 
-function signedInAccountUsage(snapshot) {
+/** A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full. */
+function signedInAccountUsage(snapshot, now = Date.now()) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
     .map((entry) => {
-      const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent));
+      const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent) && !(Date.parse(window.resetsAt) <= now));
       const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
       return {
         provider: entry.provider,
