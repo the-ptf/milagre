@@ -38,6 +38,7 @@ export const SHEETS_OVER_CHAT = new Set([
   "agents",
   "inbox",
   "ports-sheet",
+  "documents-sheet",
   "browser-sheet",
   "activity",
   "background",

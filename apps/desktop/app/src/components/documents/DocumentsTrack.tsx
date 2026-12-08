@@ -37,7 +37,7 @@ function DocumentsPill({ chatId, readOnly }: { chatId: string; readOnly: boolean
     [],
   );
   useEffect(() => {
-    if (!api) return;
+    if (typeof api?.list !== "function") return;
     let live = true;
     void api
       .list({ chatId })
