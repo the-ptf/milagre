@@ -77,14 +77,14 @@ function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
   return queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item));
 }
 
-function ComposerLedge({ children }: { children: ReactNode }) {
-  return <div className="mx-4 rounded-t-window border border-b-0 border-line bg-inset pt-1 pb-4.5">{children}</div>;
+function ComposerLedge({ children, top = "pt-1" }: { children: ReactNode; top?: "pt-1" | "pt-2" }) {
+  return <div className={`mx-4 rounded-t-window border border-b-0 border-line bg-inset pb-4.5 ${top}`}>{children}</div>;
 }
 
 function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {
   if (!shown) return null;
   return (
-    <ComposerLedge>
+    <ComposerLedge top="pt-2">
       {children}
       {offline}
     </ComposerLedge>
