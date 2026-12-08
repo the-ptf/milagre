@@ -49,11 +49,32 @@ test("a full account's available time comes from its last full window to reset",
     { usedPercent: 100, resetsAt: "2026-12-09T22:00:00Z" },
     { usedPercent: 13, resetsAt: "2026-12-11T22:00:00Z" },
   ];
-  assert.deepEqual(signedInAccountUsage({ providers: [{ provider, account, windows }] }), [
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  assert.deepEqual(signedInAccountUsage({ providers: [{ provider, account, windows }] }, now), [
     { provider, accountId: "team", usedPercent: 100, resetsAt: "2026-12-09T22:00:00.000Z" },
   ]);
   windows[0].resetsAt = null;
-  assert.equal(signedInAccountUsage({ providers: [{ provider, account, windows }] })[0].resetsAt, undefined);
+  assert.equal(signedInAccountUsage({ providers: [{ provider, account, windows }] }, now)[0].resetsAt, undefined);
+});
+
+test("a cached window whose reset has passed no longer keeps the account full, so Angelo doesn't call it out of limit", async () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const team = {
+    provider: "claude",
+    account: { id: "team", state: "ready" },
+    windows: [
+      { usedPercent: 100, resetsAt: "2026-12-08T17:00:00Z" },
+      { usedPercent: 13, resetsAt: "2026-12-11T22:00:00Z" },
+    ],
+  };
+  assert.deepEqual(signedInAccountUsage({ providers: [team] }, now), [{ provider: "claude", accountId: "team", usedPercent: 13 }]);
+  const route = await createAccounts({
+    ports: { selectedAccount: () => "team", accountUsage: async () => signedInAccountUsage({ providers: [team] }, now) },
+    settings: () => ({ account: "least-used", roles: [] }),
+    now: () => now,
+  }).roleWithRoom({ provider: "claude" }, "/project");
+  assert.equal(route.exhausted, undefined);
+  assert.equal(route.account.accountId, "team");
 });
 
 test("the router runs on the selected account unless it is signed out, then on a signed-in one, and on none when no account is", () => {
