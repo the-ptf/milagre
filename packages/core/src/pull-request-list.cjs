@@ -4,6 +4,7 @@ const { background, scheduled } = require("./process-lanes.cjs");
 const { createPullRequestListDisk } = require("./pull-request-list-disk.cjs");
 const { createPullRequestPages, FULL_ROW } = require("./pull-request-list-pages.cjs");
 const { createPullRequestSizes, rollupOf, NAME, PR_URL } = require("./pull-request-list-sizes.cjs");
+const { githubAccount } = require("./github-account.cjs");
 const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, latestRuns, retryTransient, toCheck } = require("./pull-request-review.cjs");
 
 // GitHub rejects search queries over 256 characters, and a whole search when one repo in it is unknown, so repos are
@@ -122,6 +123,51 @@ function partialData(error) {
   }
 }
 
+/** What a list read answers: one item per PR URL in the repositories of `byRepo`, with its size and Chats. */
+function answer(state, entry, byRepo, stats, chatsFor = () => []) {
+  const items = new Map();
+  let hasMore = false;
+  for (const query of entry.queries.values()) {
+    for (const node of query.rows.values()) {
+      const owner = byRepo.get(node.repository?.nameWithOwner?.toLowerCase() ?? "");
+      if (!owner || items.has(node.url)) continue;
+      const item = toItem(node, entry.viewer, stats.get(node.url));
+      item.projects = owner.projects;
+      item.chats = chatsFor(item.url);
+      items.set(item.url, item);
+    }
+    hasMore ||= query.sources.some((source) => source.hasNext);
+  }
+  const repos = [...byRepo.values()].map((repo) => repo.repo);
+  return {
+    viewer: entry.viewer,
+    fetchedAt: entry.at,
+    repos,
+    items: [...items.values()],
+    errors: entry.errors,
+    ...(state !== "open" && hasMore ? { hasMore } : {}),
+  };
+}
+
+/** A page read for an entry a refresh replaced goes into `entry`, the one that replaced it. */
+function carryPage(entry, q, query, source) {
+  const into = entry?.queries.get(q);
+  if (!into || into === query) return;
+  for (const [url, node] of query.rows) if (!into.rows.has(url)) into.rows.set(url, node);
+  into.sources = into.sources.map((old) => (old.owner === source.owner && old.name === source.name && source.pages > old.pages ? source : old));
+}
+
+/** Empties `caches` when gh signs in as someone else, or out, before anything answers from them. */
+function forgetOtherAccounts(account, signedIn, caches, saved) {
+  return async () => {
+    const current = await account();
+    if (current === signedIn.value) return;
+    signedIn.value = current;
+    for (const cache of caches) cache.clear();
+    saved();
+  };
+}
+
 const fingerprint = (entry) => JSON.stringify([entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
 
 function createPullRequestList({
@@ -137,7 +183,9 @@ function createPullRequestList({
 } = {}) {
   const run = scheduled(exec);
   const disk = createPullRequestListDisk({ file });
-  const { repoCache, lists, stats } = disk.load();
+  const saved = disk.load();
+  const { repoCache, lists, stats } = saved;
+  const signedIn = { value: saved.account };
   const checks = new Map();
   const reading = new Map();
   const loadingMore = new Map();
@@ -174,7 +222,9 @@ function createPullRequestList({
     if (landed) onChange(state);
   }
 
-  const persist = () => disk.save({ repoCache, lists, stats });
+  const persist = () => disk.save({ account: signedIn.value, repoCache, lists, stats });
+  const account = githubAccount(() => run("gh", ["auth", "token", "--hostname", "github.com"], ghOptions(cwd, env)).then((out) => out.stdout), { now });
+  const sameAccount = forgetOtherAccounts(account, signedIn, [repoCache, lists, stats, reading, loadingMore], persist);
 
   async function canonical(origins) {
     const at = now();
@@ -243,7 +293,7 @@ function createPullRequestList({
       if (fingerprint(before) !== fingerprint(entry)) onChange(state);
       void size(state, entry);
       void repositories(projects).then(
-        (byRepo) => onRead(state, answer(state, entry, byRepo)),
+        (byRepo) => onRead(state, answer(state, entry, byRepo, stats)),
         () => {},
       );
       return entry;
@@ -267,43 +317,20 @@ function createPullRequestList({
             .map(async (source) => {
               try {
                 await pages.nextPage(state, q, query.rows, source);
+                carryPage(lists.get(state), q, query, source);
               } catch (error) {
                 failed.push(error.message);
               }
             }),
         ),
       );
-      entry.errors = [...new Set([...entry.errors, ...failed])];
+      const current = lists.get(state) ?? entry;
+      current.errors = [...new Set([...current.errors, ...failed])];
       persist();
-      void size(state, entry);
+      void size(state, current);
     })().finally(() => loadingMore.delete(state));
     loadingMore.set(state, work);
     return work;
-  }
-
-  function answer(state, entry, byRepo, chatsFor = () => []) {
-    const items = new Map();
-    let hasMore = false;
-    for (const query of entry.queries.values()) {
-      for (const node of query.rows.values()) {
-        const owner = byRepo.get(node.repository?.nameWithOwner?.toLowerCase() ?? "");
-        if (!owner || items.has(node.url)) continue;
-        const item = toItem(node, entry.viewer, stats.get(node.url));
-        item.projects = owner.projects;
-        item.chats = chatsFor(item.url);
-        items.set(item.url, item);
-      }
-      hasMore ||= query.sources.some((source) => source.hasNext);
-    }
-    const repos = [...byRepo.values()].map((repo) => repo.repo);
-    return {
-      viewer: entry.viewer,
-      fetchedAt: entry.at,
-      repos,
-      items: [...items.values()],
-      errors: entry.errors,
-      ...(state !== "open" && hasMore ? { hasMore } : {}),
-    };
   }
 
   /**
@@ -313,6 +340,7 @@ function createPullRequestList({
   async function list({ projects, state = "open", force = false, more = false, chatsFor = () => [] }) {
     const key = state in STATE_QUALIFIER ? state : "open";
     watched.set(key, { at: now(), projects });
+    await sameAccount();
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
     else if (force || !entry) entry = await refresh(key, projects);
@@ -320,7 +348,7 @@ function createPullRequestList({
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
     if (missing || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
-    return answer(key, entry, byRepo, chatsFor);
+    return answer(key, entry, byRepo, stats, chatsFor);
   }
 
   function sweep() {

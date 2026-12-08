@@ -64,6 +64,7 @@ const withPending = (key: string, pr: PullRequestDetail) => [...(pendingWrites.g
 const readAt = new Map<string, number>();
 const prefetching = new Set<string>();
 const FRESH_MS = 10_000;
+const UNVERIFIED = "Checking this PR with GitHub. Try again in a moment.";
 
 const DETAILS_KEY = "milagre.pullRequestDetails.v1";
 const SAVED_DETAILS = 20;
@@ -212,6 +213,10 @@ export function usePullRequest({
     ) => {
       const { cwd, number, bridge, key } = request.current;
       if (!cwd || !number || !key) return { ok: false as const, message: "This Chat has no PR." };
+      if (!readAt.has(key)) {
+        setWriteError(UNVERIFIED);
+        return { ok: false as const, message: UNVERIFIED };
+      }
       setWriteError(null);
       setBusy(label);
       const show = () => {
@@ -243,7 +248,16 @@ export function usePullRequest({
     [refresh],
   );
 
-  return { state, pr: state.status === "ready" ? state.pr : null, refresh, write, writeError, clearError: () => setWriteError(null), busy };
+  return {
+    state,
+    pr: state.status === "ready" ? state.pr : null,
+    verified: key !== null && readAt.has(key),
+    refresh,
+    write,
+    writeError,
+    clearError: () => setWriteError(null),
+    busy,
+  };
 }
 
 export type PullRequestReview = ReturnType<typeof usePullRequest>;

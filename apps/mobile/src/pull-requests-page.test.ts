@@ -240,6 +240,25 @@ test("a saved list paints before the computer answers and the fresh answer repla
   );
 });
 
+test("a failed read of another state shows and saves nothing from the state before it", async () => {
+  const written: [string, PullRequestList][] = [];
+  const disk: PullRequestsDisk = { read: async () => null, write: (_host, state, saved) => void written.push([state, saved]) };
+  const store = createPullRequestsStore(disk);
+  let fail = false;
+  const here = host("here", async () => {
+    if (fail) throw new Error("socket closed");
+    return list([item(1)]);
+  });
+  await store.read([here], "open");
+  fail = true;
+  await store.read([here], "merged");
+  assert.deepEqual(store.view(["here"], "merged").rows, []);
+  assert.deepEqual(
+    written.map(([state]) => state),
+    ["open"],
+  );
+});
+
 test("a saved list never overwrites a fresher answer and is capped at 300 rows", async () => {
   const written: PullRequestList[] = [];
   let release!: (value: PullRequestList | null) => void;

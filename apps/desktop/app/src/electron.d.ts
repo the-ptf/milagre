@@ -708,9 +708,13 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     /** A draft reply in a thread, added to the viewer's pending review. */
     reply: (request: { cwd: string; number: number; threadId: string; body: string }) => Promise<PullRequestWriteResult>;
     deleteComment: (request: { cwd: string; commentId: string }) => Promise<PullRequestWriteResult>;
-    submitReview: (request: { cwd: string; number: number; event: ReviewEvent; body: string }) => Promise<PullRequestWriteResult>;
+    /** `head` is the commit the viewer reviewed: GitHub refuses the review once the PR moved past it. */
+    submitReview: (request: { cwd: string; number: number; event: ReviewEvent; body: string; head?: string }) => Promise<PullRequestWriteResult>;
     resolveThread: (request: { cwd: string; threadId: string; resolved: boolean }) => Promise<PullRequestWriteResult>;
-    /** Merges now, turns auto-merge on (`auto`) or off (`disableAuto`); `admin` bypasses unmet requirements where allowed. */
+    /**
+     * Merges now, turns auto-merge on (`auto`) or off (`disableAuto`); `admin` bypasses unmet requirements where allowed.
+     * `head` is the commit the viewer saw: the merge fails once the PR moved past it.
+     */
     merge: (request: {
       cwd: string;
       number: number;
@@ -718,6 +722,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
       auto?: boolean;
       admin?: boolean;
       disableAuto?: boolean;
+      head?: string;
     }) => Promise<PullRequestWriteResult>;
     /** Marks a draft ready for review, or turns it back into a draft (`draft`). */
     ready: (request: { cwd: string; number: number; draft?: boolean }) => Promise<PullRequestWriteResult>;

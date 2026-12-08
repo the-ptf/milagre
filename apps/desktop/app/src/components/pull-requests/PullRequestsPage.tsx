@@ -108,16 +108,16 @@ function prefetch(row: PullRequestRow) {
   if (project) prefetchPullRequest({ cwd: project.cwd, number: row.number, bridge: bridgeFor(project.computerId ?? row.computerId) });
 }
 
-/** Asks for older PRs when the end of the list scrolls into view. */
-function MoreRows({ loading }: { loading: boolean }) {
+/** Asks for older PRs when the end of the list scrolls into view, and again when a read of the list settles with it still in view. */
+function MoreRows({ loading, settled }: { loading: boolean; settled: boolean }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const target = end.current;
-    if (!target) return;
+    if (!target || !settled) return;
     const seen = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && loadMorePullRequests(), { rootMargin: "400px" });
     seen.observe(target);
     return () => seen.disconnect();
-  }, []);
+  }, [settled]);
   return (
     <div ref={end} data-pr-more className="min-h-12">
       {loading && <LoadingRows />}
@@ -285,7 +285,7 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
               </div>
             </section>
           ))}
-          {data.hasMore && !data.loading && <MoreRows key={data.rows.length} loading={data.loadingMore} />}
+          {data.hasMore && !data.loading && <MoreRows key={data.rows.length} loading={data.loadingMore} settled={!data.reading} />}
         </div>
       </ScrollArea>
       {open && (

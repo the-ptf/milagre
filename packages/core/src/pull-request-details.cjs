@@ -6,11 +6,13 @@ const HELD_SIZE = 300_000;
 const WARM = 20;
 const READS = new Set(["detail", "image", "diffFiles", "diffFile", "labels", "reviewerCandidates"]);
 
+const VERSION = 2;
+
 function load(file) {
   if (!file) return new Map();
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (saved?.v !== 1 || !Array.isArray(saved.held)) return new Map();
+    if (saved?.v !== VERSION || !Array.isArray(saved.held)) return new Map();
     return new Map(saved.held.filter(([key, entry]) => typeof key === "string" && entry?.pr && typeof entry.at === "number"));
   } catch {
     return new Map();
@@ -18,14 +20,16 @@ function load(file) {
 }
 
 /**
- * Keeps the last read of each PR, by repository and number, so opening it again answers at once with `held: true` while
- * a fresh read runs behind it (`fresh: true` waits for that read). Two reads of one PR share one GitHub read; a write
- * drops the PR's copy and any read running for it. `warm` reads ahead the open PRs a list shows as the viewer's.
+ * Keeps the last read of each PR, by GitHub account, repository and number, so opening it again answers at once with
+ * `held: true` while a fresh read runs behind it (`fresh: true` waits for that read). Two reads of one PR share one
+ * GitHub read; a write or a failed read drops the PR's copy, and a change of account (`account()`, null when signed
+ * out) drops every other account's. `warm` reads ahead the open PRs a list shows as the viewer's.
  */
-function holdDetails(methods, { file = null, repoOf = async () => null, now = Date.now, delay = 1000 } = {}) {
+function holdDetails(methods, { file = null, repoOf = async () => null, account = async () => null, now = Date.now, delay = 1000 } = {}) {
   const held = load(file);
   const reading = new Map();
   let timer = null;
+  let signedIn;
 
   function flush() {
     clearTimeout(timer);
@@ -33,7 +37,7 @@ function holdDetails(methods, { file = null, repoOf = async () => null, now = Da
     if (!file) return;
     const temp = `${file}.${process.pid}.tmp`;
     try {
-      fs.writeFileSync(temp, JSON.stringify({ v: 1, held: [...held] }));
+      fs.writeFileSync(temp, JSON.stringify({ v: VERSION, held: [...held] }));
       fs.renameSync(temp, file);
     } catch {}
   }
@@ -43,18 +47,29 @@ function holdDetails(methods, { file = null, repoOf = async () => null, now = Da
     timer.unref?.();
   }
 
-  const keyOf = async (cwd, number) => `${(await repoOf(cwd).catch(() => null)) ?? cwd}\0${Number(number)}`;
+  function forgetOthers(current) {
+    if (current === signedIn) return;
+    signedIn = current;
+    for (const key of held.keys()) if (!current || !key.startsWith(`${current}\0`)) held.delete(key);
+    reading.clear();
+    save();
+  }
+
+  async function keyOf(cwd, number) {
+    const [current, repo] = await Promise.all([account().catch(() => null), repoOf(cwd).catch(() => null)]);
+    forgetOthers(current);
+    return `${current}\0${repo ?? cwd}\0${Number(number)}`;
+  }
 
   function read(key, request) {
     const running = reading.get(key);
     if (running) return running;
     const work = methods.detail(request).then((result) => {
-      if (result?.ok && reading.get(key) === work) {
-        held.delete(key);
-        if (JSON.stringify(result.pr).length <= HELD_SIZE) held.set(key, { at: now(), pr: result.pr });
-        for (const old of [...held.keys()].slice(0, Math.max(0, held.size - HELD))) held.delete(old);
-        save();
-      }
+      if (reading.get(key) !== work) return result;
+      held.delete(key);
+      if (result?.ok && signedIn && JSON.stringify(result.pr).length <= HELD_SIZE) held.set(key, { at: now(), pr: result.pr });
+      for (const old of [...held.keys()].slice(0, Math.max(0, held.size - HELD))) held.delete(old);
+      save();
       return result;
     });
     const forget = () => reading.get(key) === work && reading.delete(key);

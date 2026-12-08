@@ -146,7 +146,7 @@ function Header({
     return () => window.clearTimeout(timer);
   }, [confirming]);
   const open = pr.state === "OPEN";
-  const busy = review.busy !== null;
+  const busy = review.busy !== null || !review.verified;
   const pill = pr.state !== "OPEN" ? STATE_PILL[pr.state] : pr.isDraft ? STATE_PILL.draft : null;
   const notInPr = local && open ? notInPrLabel(local.count, pr.localCommits ?? 0) : "";
   const status = mergeStatus(pr);
@@ -156,10 +156,12 @@ function Header({
     const step = admin ? "admin" : "merge";
     if (confirming !== step) return setConfirming(step);
     setConfirming(null);
-    void review.write("merge", (bridge, cwd, number) => bridge.merge({ cwd, number, method, admin }));
+    void review.write("merge", (bridge, cwd, number) => bridge.merge({ cwd, number, method, admin, head: pr.headRefOid }));
   };
   const auto = (on: boolean) =>
-    void review.write("auto", (bridge, cwd, number) => bridge.merge({ cwd, number, method, ...(on ? { auto: true } : { disableAuto: true }) }));
+    void review.write("auto", (bridge, cwd, number) =>
+      bridge.merge({ cwd, number, method, ...(on ? { auto: true, head: pr.headRefOid } : { disableAuto: true }) }),
+    );
 
   let primary: ReactNode = null;
   if (open && pr.isDraft) {

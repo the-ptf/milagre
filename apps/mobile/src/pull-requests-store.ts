@@ -66,18 +66,20 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
       return;
     }
     let next: Entry;
+    let read = false;
     try {
       const list = await host.client.call<PullRequestList>("pull-requests:list", [{ state, force }]);
       next = { list: isList(list) ? list : null, offline: false, older: false, failure: "", state };
+      read = true;
     } catch (failure) {
       next = refused(failure)
         ? { list: null, offline: false, older: true, failure: "", state }
-        : { list: before?.list ?? null, offline: true, older: false, failure: message(failure), state };
+        : { list: before?.state === state ? before.list : null, offline: true, older: false, failure: message(failure), state };
     }
     if (latest.get(host.hostId) !== ticket) return;
     landed.add(slot);
     entries.set(host.hostId, next);
-    if (next.list) save(host, state, next.list);
+    if (read && next.list) save(host, state, next.list);
     emit();
   }
 

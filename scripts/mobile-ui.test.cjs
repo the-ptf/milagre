@@ -3531,7 +3531,7 @@ function sessionHost(
       "./hidden-projects-store.ts": require("../apps/mobile/src/hidden-projects-store.ts"),
       "./session-runs-store.ts": require("../apps/mobile/src/session-runs-store.ts"),
       "./all-computers-store.ts": require("../apps/mobile/src/all-computers-store.ts"),
-      "./pr-status": { pullRequestsChanged: () => {} },
+      "./pr-status": { pullRequestSignals: () => ({ pulls: () => {}, prList: () => {} }) },
       "./use-links": { refreshLinks },
     },
     "\nexport { useSessionState, PendingChatsProvider };",

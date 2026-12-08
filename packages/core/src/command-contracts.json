@@ -9465,6 +9465,9 @@
         },
         "body": {
           "type": "string"
+        },
+        "head": {
+          "type": "string"
         }
       },
       "required": ["cwd", "number", "event", "body"],
@@ -9506,6 +9509,9 @@
         },
         "disableAuto": {
           "enum": [false, true]
+        },
+        "head": {
+          "type": "string"
         }
       },
       "required": ["cwd", "number", "method"],

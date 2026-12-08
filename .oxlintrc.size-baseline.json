@@ -1099,19 +1099,6 @@
       }
     },
     {
-      "files": ["packages/core/src/pull-request-review.cjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 255,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["packages/core/src/pull-request-watch.cjs"],
       "rules": {
         "max-lines-per-function": [

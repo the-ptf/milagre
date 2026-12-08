@@ -104,7 +104,8 @@ function prNode(overrides = {}) {
 /** A fake gh: answers queries by name, records every call. */
 function fakeGh(answer) {
   const calls = [];
-  const exec = async (command, args) => {
+  const exec = async (command, args, options) => {
+    if (args[0] === "auth" && !options?.cwd) return { stdout: "token\n" };
     calls.push(args);
     const query = args.find((arg) => arg.startsWith("query="))?.slice(6) ?? "";
     const result = await answer(args, query);
@@ -240,7 +241,39 @@ test("a PR read before answers at once from the last read, in any folder of its 
   const restarted = createPullRequestReview({ exec, git, file });
   assert.equal((await restarted.detail({ cwd: "/repo", number: 7 })).held, true, "the held copies survive a restart");
   restarted.close();
+  const otherAccount = (command, args, options) => (args[0] === "auth" && !options?.cwd ? { stdout: "another\n" } : exec(command, args, options));
+  const switched = createPullRequestReview({ exec: otherAccount, git, file });
+  assert.equal((await switched.detail({ cwd: "/repo", number: 7 })).held, undefined, "another GitHub sign-in never sees them");
+  switched.close();
+  const signedOut = (command, args, options) =>
+    args[0] === "auth" && !options?.cwd ? Promise.reject(new Error("not logged in")) : exec(command, args, options);
+  const out = createPullRequestReview({ exec: signedOut, git, file });
+  await out.detail({ cwd: "/repo", number: 7 });
+  assert.equal((await out.detail({ cwd: "/repo", number: 7 })).held, undefined, "signed out, nothing is held");
+  out.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("detail reads again when the PR moved between its parts, and counts local commits for each folder", async () => {
+  let reads = 0;
+  const { exec } = fakeGh((_args, query) => {
+    reads++;
+    const moved = reads === 2 ? { headRefOid: "c".repeat(40) } : {};
+    return { data: { repository: { pullRequest: prNode({ files: { nodes: [{ path: query.includes("mergeStateStatus") ? "b.ts" : "a.ts" }] }, ...moved }) } } };
+  });
+  const git = {
+    read: {
+      run: async (cwd, args) => (args[0] === "rev-parse" ? { ok: true, stdout: "/repo/.git\n" } : { ok: true, stdout: cwd === "/repo/ahead" ? "2" : "0" }),
+    },
+  };
+  const review = createPullRequestReview({ exec, git });
+  const first = await review.detail({ cwd: "/repo", number: 7 });
+  assert.equal(reads, 6, "the read that saw two heads is thrown away");
+  assert.equal(first.pr.headRefOid, HEAD);
+  assert.equal(first.pr.localCommits, undefined);
+  assert.equal((await review.detail({ cwd: "/repo/ahead", number: 7 })).pr.localCommits, 2);
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).pr.localCommits, undefined, "one folder's count never reaches another");
+  review.close();
 });
 
 test("warm reads ahead the newest open PRs the viewer wrote or reviews, skipping ones already read at that update", async () => {
@@ -286,7 +319,11 @@ test("detail pages through more than 100 files", async () => {
       ? {
           data: {
             repository: {
-              pullRequest: { files: { nodes: [{ path: "c.ts", additions: 1, deletions: 0, changeType: "ADDED" }], pageInfo: { hasNextPage: false } } },
+              pullRequest: {
+                headRefOid: HEAD,
+                baseRefOid: BASE,
+                files: { nodes: [{ path: "c.ts", additions: 1, deletions: 0, changeType: "ADDED" }], pageInfo: { hasNextPage: false } },
+              },
             },
           },
         }
@@ -315,7 +352,7 @@ test("detail pages through more than 100 review threads and 100 checks", async (
       return { data: { repository: { pullRequest: { reviewThreads: { nodes: [thread("T_2")], pageInfo: { hasNextPage: false } } } } } };
     }
     if (query.includes("after:$after") && query.includes("contexts")) {
-      return { data: { repository: { pullRequest: { checks: { nodes: rollup([run("late")], { hasNextPage: false }) } } } } };
+      return { data: { repository: { pullRequest: { headRefOid: HEAD, checks: { nodes: rollup([run("late")], { hasNextPage: false }) } } } } };
     }
     return {
       data: {
@@ -423,8 +460,15 @@ test("submit sends the pending review, or a bare review when nothing is pending"
     ok: false,
     message: "Write a comment or add one to a line first.",
   });
-  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "" }), { ok: true });
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), { ok: true });
   assert.ok(calls.at(-1).some((arg) => arg.includes("addPullRequestReview(")));
+  assert.ok(calls.at(-1).includes(`commit=${HEAD}`), "the review is of the commit the viewer saw");
+  const callsBefore = calls.length;
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: BASE }), {
+    ok: false,
+    message: "This PR has new commits since you opened it. Look them over, then try again.",
+  });
+  assert.equal(calls.length, callsBefore + 1, "nothing is sent once the PR moved past what the viewer saw");
   assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "MERGE", body: "" }), {
     ok: false,
     message: "Choose Comment, Approve or Request changes.",
@@ -437,11 +481,13 @@ test("merge and ready run gh pr with only known flags", async () => {
   await review.merge({ cwd: "/w", number: 7, method: "squash" });
   await review.merge({ cwd: "/w", number: 7, method: "rebase", auto: true, admin: true });
   await review.merge({ cwd: "/w", number: 7, disableAuto: true });
+  await review.merge({ cwd: "/w", number: 7, method: "merge", head: HEAD });
   await review.ready({ cwd: "/w", number: 7, draft: true });
   assert.deepEqual(calls, [
     ["pr", "merge", "7", "--squash"],
     ["pr", "merge", "7", "--rebase", "--auto"],
     ["pr", "merge", "7", "--disable-auto"],
+    ["pr", "merge", "7", "--merge", "--match-head-commit", HEAD],
     ["pr", "ready", "7", "--undo"],
   ]);
   assert.deepEqual(await review.merge({ cwd: "/w", number: 7, method: "--admin" }), { ok: false, message: "Choose squash, merge or rebase." });

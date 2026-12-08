@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = 1;
+const VERSION = 2;
 
 /**
  * The PR list's last answers on disk, so the Pull requests page paints from them after Milagre starts instead of
@@ -11,7 +11,7 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
   let timer = null;
   let latest = null;
 
-  /** The saved repositories, lists and sizes, empty when there are none or they can't be read. */
+  /** The saved account, repositories, lists and sizes, empty when there are none or they can't be read. */
   function load() {
     let saved = null;
     try {
@@ -22,10 +22,10 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
       const queries = entry.queries.map(([q, query]) => [q, { ...query, rows: new Map(query.rows.map((node) => [node.url, node])) }]);
       return [key, { ...entry, errors: [], queries: new Map(queries) }];
     });
-    return { repoCache: new Map(saved?.repos ?? []), lists: new Map(lists), stats: new Map(saved?.stats ?? []) };
+    return { account: saved?.account ?? null, repoCache: new Map(saved?.repos ?? []), lists: new Map(lists), stats: new Map(saved?.stats ?? []) };
   }
 
-  function serialize({ repoCache, lists, stats }) {
+  function serialize({ account, repoCache, lists, stats }) {
     const urls = new Set();
     const saved = [...lists].map(([key, entry]) => {
       const queries = [...entry.queries].map(([q, query]) => {
@@ -35,7 +35,7 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
       return [key, { at: entry.at, viewer: entry.viewer, repos: entry.repos, queries }];
     });
     for (const url of stats.keys()) if (!urls.has(url)) stats.delete(url);
-    return { repos: [...repoCache], lists: saved, stats: [...stats] };
+    return { account, repos: [...repoCache], lists: saved, stats: [...stats] };
   }
 
   function flush() {
@@ -52,7 +52,7 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
     } catch {}
   }
 
-  /** Saves the repositories, lists and sizes once the writes in the next `delay` ms have settled. */
+  /** Saves the account, repositories, lists and sizes once the writes in the next `delay` ms have settled. */
   function save(state) {
     if (!file) return;
     latest = state;

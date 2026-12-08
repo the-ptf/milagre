@@ -112,12 +112,12 @@ function registerGitHandlers(
   ipcMain.handle("pr:delete-comment", async (_event, { cwd, commentId } = {}) => review.deleteComment({ cwd: await folder(cwd), commentId }));
   ipcMain.handle(
     "pr:submit-review",
-    changing((cwd, { number, event, body }) => review.submit({ cwd, number, event, body })),
+    changing((cwd, { number, event, body, head }) => review.submit({ cwd, number, event, body, head })),
   );
   ipcMain.handle("pr:resolve-thread", async (_event, { cwd, threadId, resolved } = {}) => review.resolve({ cwd: await folder(cwd), threadId, resolved }));
   ipcMain.handle(
     "pr:merge",
-    changing((cwd, { number, method, auto, admin, disableAuto }) => review.merge({ cwd, number, method, auto, admin, disableAuto })),
+    changing((cwd, { number, method, auto, admin, disableAuto, head }) => review.merge({ cwd, number, method, auto, admin, disableAuto, head })),
   );
   ipcMain.handle(
     "pr:ready",

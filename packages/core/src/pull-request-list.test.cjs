@@ -46,6 +46,7 @@ function fakeGh(answers) {
   const calls = [];
   const exec = async (command, args) => {
     assert.equal(command, "gh");
+    if (args[0] === "auth") return { stdout: "token\n" };
     const query = args[args.indexOf("-f") + 1].replace(/^query=/, "");
     const q = args.find((arg) => arg.startsWith("q="))?.slice(2) ?? null;
     calls.push({ query, q, args });
@@ -182,7 +183,11 @@ test("the last read survives a restart and paints before GitHub answers", async 
   const reads = calls.length;
 
   at = 60_000;
-  const after = createPullRequestList({ exec: async () => new Promise(() => {}), now: () => at, file });
+  const after = createPullRequestList({
+    exec: async (_command, args) => (args[0] === "auth" ? { stdout: "token\n" } : new Promise(() => {})),
+    now: () => at,
+    file,
+  });
   const painted = await after.list({ projects: [projects[0]] });
   assert.equal(calls.length, reads);
   assert.deepEqual(
@@ -372,6 +377,53 @@ test("merged PRs read their newest 99 from one search however many there are, an
 const badGateway = () =>
   Object.assign(new Error("Command failed: gh api graphql"), { code: 1, stderr: "gh: HTTP 502\n", stdout: "<!DOCTYPE html><title>Unicorn! · GitHub</title>" });
 const noWait = { sleep: async () => {} };
+
+test("a page asked for while the list is read again lands in the new read", async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const { exec: answer } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    const nodes = Array.from({ length: 99 }, (_, index) => slim(page * 99 + index + 1, { state: "MERGED" }));
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("after=1")) await held;
+    return answer(command, args, options);
+  };
+  let at = 0;
+  const list = createPullRequestList({ exec, now: () => at });
+  const only = [projects[0]];
+  await list.list({ projects: only, state: "merged" });
+  const scrolled = list.list({ projects: only, state: "merged", more: true });
+  at = 31_000;
+  await list.list({ projects: only, state: "merged", force: true });
+  release();
+  assert.equal((await scrolled).items.length, 198);
+  assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 198, "the page is kept by the read that replaced it");
+});
+
+test("lists read under one GitHub sign-in are dropped when gh signs in as someone else", async () => {
+  let token = "one";
+  let viewer = "dana";
+  const { exec: answer, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return { data: { viewer: { login: viewer }, search: { issueCount: 1, nodes: [slim(1)], pageInfo: { hasNextPage: false } } } };
+  });
+  const exec = async (command, args, options) => (args[0] === "auth" ? { stdout: `${token}\n` } : answer(command, args, options));
+  let at = 0;
+  const list = createPullRequestList({ exec, now: () => at });
+  assert.equal((await list.list({ projects: [projects[0]] })).viewer, "dana");
+  const reads = calls.filter((call) => call.q).length;
+  token = "two";
+  viewer = "eve";
+  at = 31_000;
+  const switched = await list.list({ projects: [projects[0]] });
+  assert.equal(switched.viewer, "eve", "nothing read as dana answers for eve");
+  assert.equal(calls.filter((call) => call.q).length, reads + 1);
+});
 
 test("GitHub's 5xx asks again with half the page, then keeps the last rows quietly for five minutes", async () => {
   let at = 0;
