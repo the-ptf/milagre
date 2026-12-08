@@ -1,4 +1,4 @@
-import { formatImageMention, formatQuoteMention, projectMentionLabel, projectMentionTokens, promptParts } from "./prompt-parts.mjs";
+import { formatImageMention, formatQuoteMention, projectMentionLabel, projectMentionTokens, promptParts, quoteLabel } from "./prompt-parts.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import { prosePrompt } from "./prompt-skills.mjs";
 
@@ -235,23 +235,31 @@ export function mentionedProject(prompt, projects) {
   return named.size === 1 ? [...named][0] : null;
 }
 
+/** How the phone field shows `[Quote #N]`: its chip font draws the leading `“` as the quote icon. */
+export function shownQuoteMention(index) {
+  return `\u201c${quoteLabel(index)}`;
+}
+
 /**
- * What a plain text field shows for a draft: a chat mention reads `@<title>` in place of `@chat:<id>`. `spans` pair
- * each mention's place in the draft with its place in the shown text.
+ * What a plain text field shows for a draft: a chat mention reads `@<title>` in place of `@chat:<id>`, and a quote
+ * `“Quote #N` in place of `[Quote #N]`. `spans` pair each mention's place in the draft with its place in the shown text.
  */
 export function shownPrompt(parts, title) {
   let text = "";
   let offset = 0;
   const spans = [];
   for (const part of parts) {
-    if (part.kind === "chat" || part.kind === "project") {
-      const label = `@${
-        part.kind === "project"
-          ? projectMentionLabel(part.name)
-          : String(title(part.id) ?? "")
-              .replace(/\s+/g, " ")
-              .trim() || "Chat"
-      }`;
+    if (part.kind === "chat" || part.kind === "project" || part.kind === "quote") {
+      const label =
+        part.kind === "quote"
+          ? shownQuoteMention(part.index)
+          : `@${
+              part.kind === "project"
+                ? projectMentionLabel(part.name)
+                : String(title(part.id) ?? "")
+                    .replace(/\s+/g, " ")
+                    .trim() || "Chat"
+            }`;
       spans.push({ start: offset, end: offset + part.text.length, shownStart: text.length, shownEnd: text.length + label.length });
       text += label;
     } else text += part.text;
