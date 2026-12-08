@@ -341,6 +341,16 @@ async function browserChecks() {
     assert.equal((await tabs()).at(-1), "draft*", "drafting a new Chat beside open tabs shows a New Chat tab");
     await screenshot("draft");
     await evaluate(`window.show(3)`);
+    const behindDraft = await evaluate(`window.openPage(3, "https://example.com/behind-draft", false)`);
+    await waitFor(`window.activeTab() === "browser:3:${behindDraft}"`);
+    await evaluate(`window.show(null)`);
+    await waitFor(`!!document.querySelector('[data-workspace-tab="draft"][data-active]')`);
+    const openedBeforeClose = await evaluate(`window.opened.length`);
+    await evaluate(`window.closePage(3, "${behindDraft}")`);
+    await waitFor(`!document.querySelector('[data-workspace-tab="browser:3:${behindDraft}"]')`);
+    assert.equal((await tabs()).at(-1), "draft*", "a page the agent closes behind a New Chat draft leaves the draft in front");
+    assert.equal(await evaluate(`window.opened.length`), openedBeforeClose, "and opens no Chat over it");
+    await evaluate(`window.show(3)`);
     await evaluate(`window.archive(3)`);
     await expectTabs([], "an archived Chat's tab closes, with its pages");
     await evaluate(`window.show(null)`);

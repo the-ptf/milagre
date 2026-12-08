@@ -173,8 +173,9 @@ export function useWorkspaceTabSources({ workspace, projectPath, sessions, belon
       return dropped.set;
     });
     seen.current.add(workspace);
-    if (forward) latest.current.onFocus(forward);
-    else if (focused !== undefined && focused !== latest.current.activeChatId) latest.current.onOpenChat(focused);
+    if (forward) {
+      if (latest.current.activeChatId !== null) latest.current.onFocus(forward);
+    } else if (focused !== undefined && focused !== latest.current.activeChatId) latest.current.onOpenChat(focused);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- ownChat reads the latest sessions through a ref
   }, [browsers, sessions, workspace]);
 
