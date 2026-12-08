@@ -635,7 +635,7 @@ export function ChatComposer({
                     imageDraft={imageDraft}
                     projectPath={projectPath}
                     skillScope={skillScope}
-                    accountScope={messageScope ?? projectPath}
+                    chatScope={{ chatId, key: messageScope ?? projectPath }}
                     history={promptHistory}
                     onSend={send}
                     canUndo={Boolean(runtimeChat) && !readOnlyHistory}

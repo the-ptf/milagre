@@ -11,6 +11,8 @@ import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionCh
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
+import { appendNotionPage } from "@milagre/shared/use-notion-pages";
+import { NotionPagePicker } from "./notion-page-picker";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -290,6 +292,7 @@ type DraftComposerProps = {
   currentId?: number;
   client: Client;
   projectPath: string;
+  notionScope: string;
   skillScope?: string;
   suggestion?: string;
   chatTitle: string;
@@ -350,6 +353,16 @@ function DraftComposer(props: DraftComposerProps) {
         }}
       >
         {!start && <ComposerGlass radius={radius.composer} />}
+        {!offline && (
+          <NotionPagePicker
+            key={JSON.stringify([props.notionScope, chatId, props.provider])}
+            client={props.client}
+            scope={props.notionScope}
+            chat={props.currentId}
+            provider={props.provider}
+            pick={(page) => composer.setDrafts((current) => ({ ...current, [chatId]: appendNotionPage(current[chatId] ?? "", page) }))}
+          />
+        )}
         {ultracodeOn && <UltracodeGlow radius={radius.composer} />}
         {picking && (
           <Text accessibilityRole="progressbar" accessibilityLabel="Preparing attachment" style={styles.caption}>
@@ -471,7 +484,7 @@ type ChatComposerDockProps = {
   start: boolean;
   trayTarget: OfflineTrayTarget;
   tray: ReactNode;
-  composer: Omit<DraftComposerProps, "chatId" | "start" | "controls" | "renderTray">;
+  composer: Omit<DraftComposerProps, "notionScope" | "chatId" | "start" | "controls" | "renderTray">;
   controls: ComposerControlsProps;
   settle?: SettleActions;
 };
@@ -603,6 +616,7 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
             ) : (
               <DraftComposer
                 {...props.composer}
+                notionScope={props.project.path}
                 chatId={chatId}
                 start={props.start}
                 controls={<ComposerControls {...props.controls} />}

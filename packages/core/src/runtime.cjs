@@ -51,6 +51,7 @@ const { registerProjects } = require("./runtime/projects.cjs");
 const { createWorktrees } = require("./runtime/worktrees.cjs");
 const { createAdvisorsWiring } = require("./runtime/advisors-wiring.cjs");
 const { createFiles } = require("./runtime/files.cjs");
+const { registerNotionPages } = require("./connectors/notion-pages.cjs");
 const { createAccountsWiring, registerAccountScopes } = require("./runtime/accounts-wiring.cjs");
 const { recoverLimit } = require("./limit-switch.cjs");
 const { createUsage, registerTokenUsage } = require("./runtime/usage.cjs");
@@ -64,7 +65,7 @@ const { DiffRefresher } = require("./diff-refresh.cjs");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { attentionContext, attentionNotice } = require("@milagre/shared/attention");
 const { saveProjectState, readProjectState, compactProjectState, stateFile, isMissingState, missingState } = require("./project-store.cjs");
-const { createRecentProjects, launchProject, plainFolder, rememberProject } = require("./recent-projects.cjs");
+const { createRecentProjects, launchProject, rememberProject } = require("./recent-projects.cjs");
 const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit, resolveProject } = require("./project-identity.cjs");
 const { createProjectRegistry } = require("./project-registry.cjs");
 const { createLinkedWorktrees } = require("./linked-worktrees.cjs");
@@ -1375,14 +1376,6 @@ function createRuntime(options) {
     return restored ? { ...project, restoredChats: restored } : project;
   }
 
-  commands.handle("project:plain-root", async (_event, root) => {
-    const known =
-      (await projectRegistry().snapshot()).projects.some((entry) => entry.path === root) ||
-      (await recentProjects().list()).some((entry) => entry.path === root);
-    if (!known || !(await plainFolder(root))) throw new Error("That folder isn't a project");
-    return [root];
-  });
-
   commands.handle("project:current", async () => {
     const target = await launchProject(recentProjects(), cwd);
     if (target) return openProject(target);
@@ -1422,6 +1415,7 @@ function createRuntime(options) {
     projectStateReadOnly,
     ownProject,
   });
+  registerNotionPages({ commands, validateAccountScope, accounts, scopeStates, agents, integrations });
   ({ limitSwitch, limitResume } = limits);
   const withoutHomes = (list) => list.filter((project) => !chatsHome.isHome(project.path));
   require("./runtime/ade-import.cjs").registerAdeImport({ commands, emit, openProject, editProject, projectRegistry, projectStateReadOnly, options });

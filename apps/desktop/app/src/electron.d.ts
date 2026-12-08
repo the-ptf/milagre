@@ -557,7 +557,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
     cancelSignIn: (name: string) => Promise<void>;
     onChanged: (callback: (event: McpChangedEvent) => void) => () => void;
   };
-  connectors: {
+  connectors: import("@milagre/shared/use-notion-pages").NotionPageSearch & {
     list: () => Promise<ConnectorSummary[]>;
     check: (id: string) => Promise<ConnectorSummary>;
     add: (input: ConnectorInput) => Promise<ConnectorSummary>;

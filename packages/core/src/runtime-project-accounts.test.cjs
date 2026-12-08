@@ -773,3 +773,86 @@ test("changing one provider's default preserves every other account's overview c
   }
   assert.equal(reads, count, "default changes only update identity metadata, without a provider read");
 });
+
+test("Notion page links follow Chat accounts and survive reopening new and existing Project and Link Chats", async (t) => {
+  const { appendNotionPage } = await import("@milagre/shared/use-notion-pages");
+  const { make, projects, ids, send, created } = await fixture(t);
+  const calls = [];
+  const notion = {
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), "https://mcp.notion.com/mcp");
+      if (init.method !== "POST") return new Response(null, { status: 405 });
+      const request = JSON.parse(init.body);
+      if (request.id == null) return new Response(null, { status: 202 });
+      let result;
+      if (request.method === "initialize")
+        result = { protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "Notion fixture", version: "1" } };
+      else if (request.method === "tools/list") result = { tools: [{ name: "notion-search", inputSchema: { type: "object" } }] };
+      else {
+        assert.equal(request.method, "tools/call");
+        assert.equal(request.params.name, "notion-search");
+        const query = request.params.arguments.query;
+        calls.push(query);
+        result = {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                results: [
+                  { type: "page", id: "00112233-4455-6677-8899-aabbccddeeff", title: query },
+                  { type: "user", title: "Someone" },
+                ],
+              }),
+            },
+          ],
+        };
+      }
+      return Response.json({ jsonrpc: "2.0", id: request.id, result });
+    },
+  };
+  const runtime = make({ connectors: notion });
+  const project = await runtime.openProject(projects[0]);
+  await runtime.openProject(projects[1]);
+  const registry = await runtime.invoke("project:registry");
+  const link = await runtime.invoke("link:create", [{ name: "Shared", projectIds: registry.map((item) => item.id) }]);
+  const scope = "milagre-link:" + link.id;
+  await runtime.invoke("link:open", [link.id]);
+  const connected = await runtime.invoke("connectors:add", [{ name: "Team pages", url: "https://mcp.notion.com/mcp" }]);
+  assert.equal(connected.state, "connected");
+  const projectChat = Object.values(project.state.sessions)[0].id;
+  let linkChat = null;
+  const expected = [];
+  for (const [key, existing, title] of [
+    [project.path, false, "Project draft"],
+    [project.path, true, "Project follow-up"],
+    [scope, false, "Link draft"],
+    [scope, true, "Link follow-up"],
+  ]) {
+    const chat = key === scope ? linkChat : projectChat;
+    const [page] = await runtime.invoke("notion:pages", [key, existing ? chat : null, "claude", title]);
+    assert.deepEqual(page, { title, url: "https://www.notion.so/00112233445566778899aabbccddeeff" });
+    const body = appendNotionPage("", page);
+    if (key === scope) {
+      const sent = await runtime.invoke("link:send", [
+        { linkId: link.id, operationId: randomUUID(), sessionId: linkChat, body, provider: "claude", model: "test" },
+      ]);
+      linkChat = sent.sessionId;
+    } else await send(runtime, key, projectChat, body);
+    await until(() => created.some((session) => session.turnActive));
+    created.find((session) => session.turnActive).finish();
+    await runtime.flush();
+    expected.push([key, key === scope ? linkChat : projectChat, body]);
+  }
+  await runtime.invoke("connectors:access", [connected.id, "claude", ids.personal, false]);
+  await assert.rejects(runtime.invoke("notion:pages", [scope, linkChat, "codex", "private"]), /No connected Notion/);
+  await assert.rejects(runtime.invoke("notion:pages", [scope, null, "claude", "private"]), /No connected Notion/);
+  assert.equal(calls.length, 4);
+  await runtime.close();
+  const reopened = make({ connectors: notion });
+  await reopened.openProject(project.path);
+  await reopened.invoke("link:open", [link.id]);
+  for (const [key, chat, body] of expected) {
+    const history = await reopened.invoke("chat:messages", [key, chat]);
+    assert.ok(history.messages.some((message) => message.body === body));
+  }
+});

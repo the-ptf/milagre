@@ -34,6 +34,7 @@ const METHODS = new Set([
   "designs:enabled:save",
   "linear:move-to-started:save",
   "connectors:list",
+  "notion:pages",
   "connectors:remove",
   "connectors:sign-out",
   "connectors:access",

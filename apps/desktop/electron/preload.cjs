@@ -274,6 +274,7 @@ function artifactBridge(invoke, listen) {
 function connectorsBridge(invoke, listen) {
   return {
     list: () => invoke("connectors:list"),
+    notionPages: (scope, chat, provider, query) => invoke("notion:pages", scope, chat, provider, query),
     check: (id) => invoke("connectors:check", id),
     add: (input) => invoke("connectors:add", input),
     update: (id, patch) => invoke("connectors:update", id, patch),

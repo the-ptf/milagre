@@ -1,3 +1,4 @@
+const { plainFolder } = require("../recent-projects.cjs");
 const path = require("node:path");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { originId } = require("@milagre/shared/project-origin");
@@ -15,6 +16,14 @@ const { createChatLocator } = require("./chat-locate.cjs");
 const { isLoaded } = require("../message-store.cjs");
 
 function registerProjectLists({ options, commands, withoutHomes, knownFolder, openProject, projectRegistry, projectSettings, recentProjects, git }) {
+  commands.handle("project:plain-root", async (_event, root) => {
+    const known =
+      (await projectRegistry().snapshot()).projects.some((entry) => entry.path === root) ||
+      (await recentProjects().list()).some((entry) => entry.path === root);
+    if (!known || !(await plainFolder(root))) throw new Error("That folder isn't a project");
+    return [root];
+  });
+
   async function withHidden(list) {
     const hidden = await projectSettings().hiddenPaths();
     return list.map((project) => (hidden.has(project.path) ? { ...project, hidden: true } : project));

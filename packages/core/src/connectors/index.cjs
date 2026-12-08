@@ -233,10 +233,16 @@ function createConnectors({
       return summary(store.get(id));
     },
     allows: (id, provider, accountId) => !(store.get(id)?.off ?? []).includes(accessKey(provider, accountId)),
-    ready(provider, accountId) {
+    forUrl(url, provider, accountId) {
       return store
         .list()
-        .filter((connector) => !(connector.off ?? []).includes(accessKey(provider, accountId)))
+        .filter((item) => item.url === url && !(item.off ?? []).includes(accessKey(provider, accountId)))
+        .map((item) => item.id);
+    },
+    ready(provider, accountId, onlyId) {
+      return store
+        .list()
+        .filter((connector) => (!onlyId || connector.id === onlyId) && !(connector.off ?? []).includes(accessKey(provider, accountId)))
         .flatMap((connector) => {
           const state = known(connector);
           return state?.state === "connected" ? [{ connector: { id: connector.id, name: connector.name }, tools: state.list }] : [];
