@@ -36,7 +36,75 @@ test("Angelo never routes a task to a signed-out account, whose empty usage woul
       ports: { selectedAccount: () => "team", accountUsage: async () => signedInAccountUsage({ providers }) },
       settings: () => ({ account: "least-used", roles: [] }),
       now: () => 0,
-    }).chooseAccount("claude", "/project");
-  assert.equal((await choose([signedOut, personal])).accountId, "personal");
-  assert.equal((await choose([signedOut])).accountId, "team");
+    }).roleWithRoom({ provider: "claude" }, "/project");
+  assert.equal((await choose([signedOut, personal])).account.accountId, "personal");
+  assert.equal((await choose([signedOut])).account.accountId, "team");
+});
+
+test("a full account's available time comes from its last full window to reset", () => {
+  const provider = "claude";
+  const account = { id: "team", state: "ready" };
+  const windows = [
+    { usedPercent: 100, resetsAt: "2026-12-08T17:00:00Z" },
+    { usedPercent: 100, resetsAt: "2026-12-09T22:00:00Z" },
+    { usedPercent: 13, resetsAt: "2026-12-11T22:00:00Z" },
+  ];
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  assert.deepEqual(signedInAccountUsage({ providers: [{ provider, account, windows }] }, now), [
+    { provider, accountId: "team", usedPercent: 100, resetsAt: "2026-12-09T22:00:00.000Z" },
+  ]);
+  windows[0].resetsAt = null;
+  assert.equal(signedInAccountUsage({ providers: [{ provider, account, windows }] }, now)[0].resetsAt, undefined);
+});
+
+test("a cached window whose reset has passed no longer keeps the account full, so Angelo doesn't call it out of limit", async () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const team = {
+    provider: "claude",
+    account: { id: "team", state: "ready" },
+    windows: [
+      { usedPercent: 100, resetsAt: "2026-12-08T17:00:00Z" },
+      { usedPercent: 13, resetsAt: "2026-12-11T22:00:00Z" },
+    ],
+  };
+  assert.deepEqual(signedInAccountUsage({ providers: [team] }, now), [{ provider: "claude", accountId: "team", usedPercent: 13 }]);
+  const route = await createAccounts({
+    ports: { selectedAccount: () => "team", accountUsage: async () => signedInAccountUsage({ providers: [team] }, now) },
+    settings: () => ({ account: "least-used", roles: [] }),
+    now: () => now,
+  }).roleWithRoom({ provider: "claude" }, "/project");
+  assert.equal(route.exhausted, undefined);
+  assert.equal(route.account.accountId, "team");
+});
+
+test("the router runs on the selected account unless it is signed out, then on a signed-in one, and on none when no account is", () => {
+  const { routerAccount } = require("./orchestrator-wiring.cjs");
+  const codex = (selectedId, ...accounts) => ({ providers: [{ provider: "codex", selectedId, accounts }] });
+  const signedOut = { id: "default", state: "signed-out" };
+  const work = { id: "work", state: "ready" };
+  assert.equal(routerAccount(codex("default", signedOut, work), "codex"), "work");
+  assert.equal(routerAccount(codex("default", { id: "default", state: "ready" }, work), "codex"), "default");
+  assert.equal(routerAccount(codex("default", { id: "default", state: "unknown" }, work), "codex"), "default");
+  assert.equal(routerAccount(codex("default", { id: "default", state: "error" }), "codex"), "default");
+  assert.equal(routerAccount(codex("default", signedOut), "codex"), null);
+  assert.equal(routerAccount(codex("default", signedOut, work), "claude"), "default");
+});
+
+test("a router whose selected account is signed out rechecks the accounts at most once a minute, so a CLI sign-in reaches it", async () => {
+  const { routerModels } = require("./orchestrator-wiring.cjs");
+  let clock = 0;
+  const lists = [];
+  const accounts = {
+    snapshot: () => ({ providers: [{ provider: "claude", selectedId: "default", accounts: [{ id: "default", state: "signed-out" }] }] }),
+    list: async (refresh) => lists.push(refresh),
+  };
+  const used = [];
+  const routing = { forAccount: async (provider, accountId) => (used.push(accountId), { command: "/cli/claude" }) };
+  const call = routerModels({ accounts, routing, clientVersion: "test", now: () => clock })({ provider: "claude", model: "haiku" });
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  clock = 60_000;
+  await assert.rejects(call({ system: "s", prompt: "p" }), /no account is signed in/);
+  assert.deepEqual(lists, [true, true]);
+  assert.deepEqual(used, []);
 });

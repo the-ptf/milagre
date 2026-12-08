@@ -2403,12 +2403,25 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
       colors: { ink: "ink", accentInk: "accent" },
     },
   });
-  function render() {
+  const { ComposerTray } = load("offline-tray.tsx", {
+    react,
+    "@milagre/shared/outbox": require("@milagre/shared/outbox"),
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+  });
+  function render(start = true) {
     react.begin();
     return PromptField({
       client: {},
       projectPath: "/project",
       draft,
+      renderSurface: (content, suggestions) =>
+        ComposerTray({ start, target: {}, ledge: jsx("Selector", {}), suggestions, children: jsx("ComposerSurface", { children: content }) }),
       onChangeText: (value) => {
         draft = value;
       },
@@ -2420,6 +2433,28 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
   const suggestion = suggestionRow(render(), "/tldr");
+  const overlay = find(render(), (node) => node.props?.children?.type === "SuggestionList");
+  const row = find(render(), (node) => node.props?.style?.flexDirection === "row" && find(node, (child) => child.type === "Selector"));
+  assert.equal(row.props.style.alignItems, "flex-end", "the selector and suggestions stay anchored to the composer");
+  const [selectorColumn, menuColumn] = row.props.children;
+  assert.ok(find(selectorColumn, (node) => node.type === "Selector"));
+  assert.ok(find(menuColumn, (node) => node.type === "SuggestionList"));
+  assert.equal(menuColumn.props.style.marginStart, "-100%", "the menu covers the selector");
+  for (const view of [menuColumn, overlay]) assert.notEqual(view.props.style.position, "absolute", "the scroll view stays inside the tray's touch bounds");
+  const { composerLedge } = require("../apps/mobile/src/design-tokens.ts");
+  assert.equal(overlay.props.style.marginHorizontal, composerLedge.marginHorizontal, "suggestions align with the computer selector");
+  const linked = render(false);
+  const issueRow = find(linked, (node) => node.props?.children?.type === "Selector");
+  const composer = find(linked, (node) => node.props?.children?.type === "ComposerSurface");
+  assert.ok(composer.props.style.marginTop < 0);
+  assert.equal(issueRow.props.style?.paddingBottom, -composer.props.style.marginTop, "the composer clears the linked project's issue row");
+  const surface = find(render(), (node) => node.type === "ComposerSurface");
+  assert.ok(find(surface, (node) => node.type === "Field"));
+  assert.equal(
+    find(surface, (node) => node.type === "SuggestionList"),
+    undefined,
+    "Suggestions do not resize the composer surface",
+  );
   assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
   assert.ok(suggestion, "a partial slash skill must open a suggestion");
   assert.equal(suggestionRow(render(), "/docs"), undefined);
@@ -3974,10 +4009,11 @@ test("disconnect cancels a connection that is still loading recent Projects", as
 
 // A stubbed PromptField (a plain "PromptField" element) still shows the control row it would render under the field,
 // as the real one does with its `renderControls(mic)`; the mic itself is the field's own and is left out.
-const childrenOf = (node) =>
-  [node.props?.children, typeof node.type === "string" && typeof node.props?.renderControls === "function" ? node.props.renderControls(null) : null].flat(
-    Infinity,
-  );
+const childrenOf = (node) => {
+  const controls = typeof node.type === "string" ? node.props?.renderControls?.(null) : null;
+  const surface = node.type === "PromptField" ? node.props.renderSurface?.(controls) : null;
+  return [node.props?.children, surface ?? controls].flat(Infinity);
+};
 function find(node, predicate) {
   if (!node || typeof node !== "object") return;
   if (predicate(node)) return node;
@@ -4038,6 +4074,10 @@ function drawChatParts(node) {
   if (Array.isArray(node)) return node.map(drawChatParts);
   if (!node || typeof node !== "object" || !node.props) return node;
   const props = { ...node.props };
+  if (node.type === "PromptField" && props.renderSurface) {
+    const renderSurface = props.renderSurface;
+    props.renderSurface = (controls) => drawChatParts(renderSurface([jsx("PromptEditor", {}), controls], null));
+  }
   if (typeof props.renderControls === "function") {
     const renderControls = props.renderControls;
     props.renderControls = (mic) => drawChatParts(renderControls(mic));
@@ -9911,7 +9951,7 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, closed in the background and on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
   const listeners = [],
     made = [];
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
@@ -9933,8 +9973,12 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
         const transport = {
           options,
           closed: 0,
+          resumed: 0,
           close() {
             transport.closed++;
+          },
+          async resume() {
+            transport.resumed++;
           },
         };
         made.push(transport);
@@ -9958,20 +10002,23 @@ test("relay transports: one per Mac, replaced by a new code, closed in the backg
   const a2 = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "c".repeat(64) });
   assert.notEqual(a2, a);
   assert.equal(a.closed, 1);
-  // The background closes every open transport; they stay in place to reopen on the next request.
+  // The background keeps every transport open; coming back checks each one.
   for (const listener of listeners) listener("inactive");
-  assert.deepEqual([a2.closed, b.closed], [0, 0]);
   for (const listener of listeners) listener("background");
-  assert.deepEqual([a2.closed, b.closed], [1, 1]);
+  assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of listeners) listener("active");
+  assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
-  assert.equal(b.closed, 2);
+  assert.equal(b.closed, 1);
   const b2 = await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) });
   assert.notEqual(b2, b);
   relayRuntime.forget("nobody");
   for (const listener of listeners) listener("background");
-  assert.equal(b.closed, 2, "a forgotten transport is not closed again");
+  for (const listener of listeners) listener("active");
+  assert.equal(b.closed, 1, "a forgotten transport is not closed again");
+  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
@@ -16640,14 +16687,14 @@ test("a new Chat presents setup, prompt and action controls in focus order", () 
   find(screen.render(), (node) => {
     const label = node.props?.label ?? node.props?.accessibilityLabel;
     if (["Choose isolation", "Choose branch", "Start from a Linear issue", "Attach photos or files", "Send message"].includes(label)) order.push(label);
-    if (["PromptField", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
+    if (["PromptEditor", "AgentControls", "PermissionChip"].includes(node.type)) order.push(node.type);
     return false;
   });
   assert.deepEqual(order, [
     "Choose isolation",
     "Choose branch",
     "Start from a Linear issue",
-    "PromptField",
+    "PromptEditor",
     "Attach photos or files",
     "AgentControls",
     "Send message",

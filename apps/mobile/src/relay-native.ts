@@ -1,17 +1,23 @@
 import { randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
 import { Directory, File, Paths } from "expo-file-system";
-import { createRelayTransport, type RelayTransport } from "./relay-transport";
+import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import type { RelayRuntime } from "./client";
 import { lanRoutes } from "./routes-native";
 
-const open = new Map<string, { pairing: string; transport: RelayTransport }>();
+const open = new Map<string, { pairing: string; transport: ResumableRelayTransport }>();
+let backgrounded = AppState.currentState === "background";
 
-// iOS suspends a backgrounded app and its sockets with it. Close them on the way out; the next request reopens.
 AppState.addEventListener("change", (state) => {
-  if (state === "background") for (const { transport } of open.values()) transport.close();
+  if (state === "background") {
+    backgrounded = true;
+    return;
+  }
+  if (state !== "active" || !backgrounded) return;
+  backgrounded = false;
+  for (const { transport } of open.values()) void transport.resume().catch(() => {});
 });
 
 const folder = () => new Directory(Paths.cache, "relay-media");

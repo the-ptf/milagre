@@ -49,10 +49,37 @@ const MEMORY_SCHEMA = {
   additionalProperties: false,
 };
 
-function routerModels({ agentCli, clientVersion }) {
+/**
+ * The account the router runs on: the computer's selected one, else a signed-in one when that is signed out, since a
+ * signed-out Codex retries its 401s for about 15 s before failing. Null when none of the provider's accounts is signed in.
+ */
+function routerAccount(snapshot, provider) {
+  const group = snapshot?.providers?.find((entry) => entry.provider === provider);
+  if (!group) return "default";
+  const chosen = group.accounts.find((account) => account.id === group.selectedId);
+  if (chosen?.state !== "signed-out") return group.selectedId;
+  return group.accounts.find((account) => account.state === "ready")?.id ?? null;
+}
+
+const ACCOUNT_RECHECK_MS = 60_000;
+
+function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
+  let checked = -Infinity;
+  /** Checks the accounts in the background, at most once a minute, so a sign-in in the CLI reaches the next message. */
+  const recheck = (refresh) => {
+    if (now() - checked < ACCOUNT_RECHECK_MS) return;
+    checked = now();
+    void accounts.list(refresh).catch(() => {});
+  };
   const getCommand = (provider) => async () => {
-    const status = await agentCli(provider);
-    return status?.problem ? null : status;
+    const snapshot = accounts.snapshot();
+    const accountId = routerAccount(snapshot, provider);
+    if (accountId !== snapshot.providers.find((entry) => entry.provider === provider)?.selectedId) recheck(true);
+    else if (!snapshot.providers.some((entry) => entry.accounts.some((account) => account.state !== "unknown"))) recheck(false);
+    if (accountId === null) throw new Error("no account is signed in");
+    const status = await routing.forAccount(provider, accountId);
+    if (status?.problem) throw new Error(status.problem);
+    return status;
   };
   const make = (router, outputSchema) => {
     if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model, thinking: { type: "disabled" } });
@@ -74,17 +101,23 @@ function routerModels({ agentCli, clientVersion }) {
   };
 }
 
-/** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
-function signedInAccountUsage(snapshot) {
+/** A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full. */
+function signedInAccountUsage(snapshot, now = Date.now()) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
-    .map((entry) => ({
-      provider: entry.provider,
-      accountId: entry.account.id,
-      usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
-    }));
+    .map((entry) => {
+      const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent) && !(Date.parse(window.resetsAt) <= now));
+      const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
+      return {
+        provider: entry.provider,
+        accountId: entry.account.id,
+        usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
+        ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
+      };
+    });
 }
 
+/** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
 function withTaskChat(state, sessionId, orchestrator) {
   const session = state.sessions[sessionId];
   if (!session) return state;
@@ -121,7 +154,7 @@ function registerOrchestrator(
   });
   memorySync = createMemorySync({ store, remote, schedule: (run, ms) => setTimeout(run, ms).unref() });
   setTimeout(() => void memorySync.pushNow().catch(() => {}), 15_000).unref();
-  const routerCall = routerModels({ agentCli, clientVersion: version });
+  const routerCall = routerModels({ accounts, routing, clientVersion: version });
   const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())]);
   const voice = createVoice({ dataDir, onChange: (state) => emit("voice:model", state) });
   commands.handle("voice:status", () => voice.status());
@@ -163,6 +196,11 @@ function registerOrchestrator(
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
+      accountAvailable: async (provider, id) => {
+        const group = (await accounts.list()).providers.find((entry) => entry.provider === provider);
+        const state = group?.accounts.find((account) => account.id === id)?.state;
+        return group?.installed !== false && (state === "ready" || state === "unknown");
+      },
       createWorktree: async (projectPath, title) =>
         (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
       projectWorktree: async (projectPath) => Object.values((await states.get(projectPath)).worktrees).find((worktree) => worktree.path === projectPath)?.id,
@@ -179,6 +217,8 @@ function registerOrchestrator(
       chatKey,
       stop: (key) => stopChat(key),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
+      unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
+      hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
       deleteChat: (projectPath, sessionId) => commands.get("chat:delete")({}, projectPath, sessionId),
       placeChat: async (projectPath, sessionId, column) => {
         await commands.get("chat:patch")({}, projectPath, sessionId, { done: column === "done" });
@@ -308,6 +348,7 @@ function registerOrchestrator(
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
     },
+    limitRouting: (chatId) => orchestrator.limitRouting(chatId),
     tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
@@ -322,4 +363,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, signedInAccountUsage, withTaskChat };
+module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };

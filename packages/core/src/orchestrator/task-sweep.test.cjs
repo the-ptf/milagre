@@ -40,7 +40,7 @@ function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionH
     },
   });
   const left = () => store.read().tasks.map((task) => task.id);
-  return { sweep, archived, dropped, left };
+  return { sweep, store, archived, dropped, left };
 }
 
 const finished = (lastAt) => ({ summary: { lastOutcome: "completed", lastAt }, orchestrator: { hidden: true } });
@@ -100,6 +100,26 @@ test("a task placed on another computer leaves once that computer's board droppe
   });
   assert.deepEqual(await sweep.sweep(), ["swept"]);
   assert.deepEqual(left(), ["kept", "offline"]);
+});
+
+test("a paired computer's retry and exhaustion notice reach the original task once", async (t) => {
+  const error = "All available Claude accounts have reached their usage limit.";
+  let remote = { id: "r1", state: "started", sessionId: 4, accountId: "team" };
+  const { sweep, store } = setup(t, {
+    tasks: [{ id: "mirror", remoteComputerId: "studio", remoteTaskId: "r1", sessionId: 3, accountId: "personal" }],
+    remoteInvoke: async () => ({ tasks: [remote] }),
+  });
+  await sweep.sweep();
+  assert.equal(store.task("mirror").sessionId, 4);
+  assert.equal(store.task("mirror").accountId, "team");
+  remote = { ...remote, error, limit: { provider: "claude", resetsAt: null } };
+  await sweep.sweep();
+  await sweep.sweep();
+  assert.equal(store.task("mirror").error, error);
+  assert.deepEqual(
+    store.read().messages.map(({ taskId, kind, text }) => ({ taskId, kind, text })),
+    [{ taskId: "mirror", kind: "failed", text: error }],
+  );
 });
 
 test("a remote port that throws synchronously (daemon not fully wired yet) doesn't skip the local Done sweep", async (t) => {

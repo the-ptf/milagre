@@ -60,7 +60,7 @@ test("the caught keys follow keybindings.json", () => {
   }
 });
 
-test("⌘W closes the focused Terminal and is swallowed otherwise", () => {
+test("⌘W closes the focused Terminal and otherwise goes to the renderer, never to the window menu", () => {
   const contents = new EventEmitter();
   const ipc = new EventEmitter();
   const sent = [];
@@ -71,16 +71,17 @@ test("⌘W closes the focused Terminal and is swallowed otherwise", () => {
   const close = key("w", { shift: false });
   contents.emit("before-input-event", event, close);
   assert.equal(prevented, 1, "the window menu never sees ⌘W");
-  assert.deepEqual(sent, []);
+  const asShortcut = ["app:shortcut", { key: "w", code: undefined, meta: true, control: false, alt: false, shift: false }];
+  assert.deepEqual(sent, [asShortcut], "the renderer closes the Browser page in front with it");
   ipc.emit("app:terminal-focused", { sender: contents }, true);
   ipc.emit("app:terminal-focused", { sender: new EventEmitter() }, false);
   contents.emit("before-input-event", event, close);
   assert.equal(prevented, 2);
-  assert.deepEqual(sent, [["app:close-focused-terminal"]]);
+  assert.deepEqual(sent, [asShortcut, ["app:close-focused-terminal"]]);
   ipc.emit("app:terminal-focused", { sender: contents }, false);
   contents.emit("before-input-event", event, close);
   assert.equal(prevented, 3);
-  assert.deepEqual(sent, [["app:close-focused-terminal"]]);
+  assert.deepEqual(sent, [asShortcut, ["app:close-focused-terminal"], asShortcut]);
   assert.equal(isCloseKey(key("w", { shift: false, meta: false, control: true }), "win32"), true);
   assert.equal(isCloseKey(key("w"), "darwin"), false, "⌘⇧W is not ⌘W");
   contents.emit("destroyed");

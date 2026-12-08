@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createLimitSwitch, UNKNOWN_RESET_MS } = require("./limit-switch.cjs");
+const { createLimitSwitch, recoverLimit, UNKNOWN_RESET_MS } = require("./limit-switch.cjs");
 
 const PROJECT = "/work/app";
 const NOW = Date.parse("2026-10-13T12:00:00.000Z");
@@ -90,6 +90,32 @@ test("auto-switch leaves a Project someone already moved to another account", as
   limits.setAutoSwitch(true);
   assert.equal(await limits.observe(`${PROJECT}#3`, failed("default", RESET)), null);
   assert.deepEqual(calls, []);
+});
+
+test("Angelo's retry holds Chat recovery, and a declined handoff gets the normal account switch, else its reset", async () => {
+  const { limits, calls } = setup();
+  limits.setAutoSwitch(true);
+  const event = failed("default", RESET);
+  const decision = Promise.withResolvers();
+  const resets = [];
+  const chatId = `${PROJECT}#3`;
+  const recovery = { limitSwitch: limits, limitResume: { observe: (key) => resets.push(key) } };
+  const routing = recoverLimit({ ...recovery, routing: decision.promise }, chatId, event);
+  assert.equal(limits.limitedUntil("claude", "default"), Date.parse(RESET));
+  assert.deepEqual(resets, []);
+  decision.resolve(true);
+  await routing;
+  assert.deepEqual(resets, []);
+  assert.deepEqual(calls, []);
+  await recoverLimit({ ...recovery, routing: Promise.resolve(false) }, chatId, event);
+  assert.deepEqual(resets, []);
+  assert.deepEqual(calls, [
+    ["assign", PROJECT, "claude", "work"],
+    ["continue", PROJECT, 3, "claude", "me@work.com"],
+  ]);
+  limits.setAutoSwitch(false);
+  await recoverLimit({ ...recovery, routing: Promise.resolve(false) }, chatId, failed("work", RESET));
+  assert.deepEqual(resets, [chatId]);
 });
 
 test("failures that aren't the usage limit are ignored", async () => {

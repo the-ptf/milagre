@@ -196,14 +196,12 @@ function registerChatControls({
   });
 
   async function setPermissionMode(chatId, mode) {
-    if (!PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
+    if (typeof mode !== "function" && !PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
     const scope = projectOfKey(chatId);
     const state = await scopeStates.get(scope);
     const session = state.sessions[sessionIdFromKey(chatId)];
     canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
-    const result = await chats.setPermissionMode(chatId, mode, (id, picked) => agents.setPermissionMode(id, picked));
-    await advisors()?.setMode(chatId, mode);
-    return result;
+    return chats.setPermissionMode(chatId, mode, (id, picked) => Promise.all([agents.setPermissionMode(id, picked), advisors()?.setMode(id, picked)]));
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));
   return { stopChat, respondPermission, noteHumanActed, answerQuestion, setPermissionMode };

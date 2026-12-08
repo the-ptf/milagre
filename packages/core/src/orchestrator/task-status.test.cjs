@@ -39,6 +39,37 @@ test("another computer's tasks get the status it reports, or say it's unknown", 
   assert.deepEqual(await statuses.here(), { here: "working" });
 });
 
+test("statuses skip offline computers and ask the others while GitHub answers", async () => {
+  const tasks = [
+    { id: "here", projectPath: "/p", sessionId: 1, remoteTaskId: null },
+    { id: "santo", remoteTaskId: "r1", remoteComputerId: "c1", computer: "Santo" },
+    { id: "mbp", remoteTaskId: "r2", remoteComputerId: "c2", computer: "mbp" },
+  ];
+  const asked = [];
+  let answerGitHub;
+  const statuses = createTaskStatuses({
+    store: { read: () => ({ tasks }) },
+    ports: {
+      taskStatus: () => "working",
+      taskPullRequests: () => ["https://github.com/o/r/pull/1"],
+      pullRequests: () => new Promise((resolve) => (answerGitHub = resolve)),
+      withTimeout: (promise) => promise,
+      remote: {
+        list: () => [
+          { id: "c1", name: "Santo", online: true },
+          { id: "c2", name: "mbp", online: false },
+        ],
+        invoke: async (id) => (asked.push(id), { r1: "working" }),
+      },
+    },
+  });
+  const pending = statuses.forTasks(tasks);
+  await new Promise(setImmediate);
+  assert.deepEqual(asked, ["c1"]);
+  answerGitHub([]);
+  assert.deepEqual(Object.fromEntries(await pending), { here: "working", santo: "working", mbp: "runs on mbp, status unknown" });
+});
+
 test("a task's status says where each of its PRs stands", async () => {
   const pr = (number, extra) => ({ url: `https://github.com/o/r/pull/${number}`, number, state: "OPEN", checks: { state: "none" }, ...extra });
   const pullRequests = new Map(

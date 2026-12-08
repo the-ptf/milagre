@@ -5,6 +5,25 @@ const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { withDoneWhen } = require("./checks.cjs");
 
+function mirrorTask(store, task, remoteTask, computerReason) {
+  const {
+    id: _id,
+    prompt: _prompt,
+    createdAt: _createdAt,
+    computer: _computer,
+    remoteComputerId: _from,
+    remoteTaskId: _task,
+    images: _images,
+    outcome: _outcome,
+    executionGrant: _executionGrant,
+    permissionMode: _permissionMode,
+    ...fields
+  } = remoteTask;
+  store.updateTask(task.id, () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }));
+  if (remoteTask.limit && remoteTask.error && remoteTask.error !== task.error)
+    store.addMessage({ role: "event", kind: "failed", taskId: task.id, text: remoteTask.error });
+}
+
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   const stayHere = (taskId, why) => {
     store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: why } }));
@@ -24,24 +43,28 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
     if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
     if (!wanted && !config.useOtherComputers) return null;
+    store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return missed("this Project has no Git remote");
-    const capacityHere = await ports.capacity();
-    const required = (await ports.requiredSecrets?.(origin).catch(() => [])) ?? [];
+    const reachable = remote.list().filter((computer) => (wanted ? computer.name.toLowerCase() === wanted.toLowerCase() : computer.online !== false));
+    const [capacityHere, needed, capacities] = await Promise.all([
+      ports.capacity(),
+      ports.requiredSecrets?.(origin).catch(() => []),
+      Promise.all(reachable.map((computer) => ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null))),
+    ]);
+    const required = needed ?? [];
     const holdsSecrets = (capacity) => {
       if (!required.length) return true;
       const there = ports.secretsReaching?.(capacity?.secrets, origin) ?? [];
       return required.every((name) => there.includes(name));
     };
-    const answers = await Promise.all(
-      remote.list().map(async (computer) => {
-        const capacity = await ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null);
-        const project = capacity?.projects?.find((entry) => entry.origin === origin);
-        return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
-          ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
-          : null;
-      }),
-    );
+    const answers = reachable.map((computer, index) => {
+      const capacity = capacities[index];
+      const project = capacity?.projects?.find((entry) => entry.origin === origin);
+      return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
+        ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
+        : null;
+    });
     const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
     const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
     if (wanted && !named) return missed("it's offline, or doesn't have this Project");
@@ -81,20 +104,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const remoteTask = (await ports.remote.invoke(computerId, "orchestrator:read", []).catch(() => null))?.tasks?.find((entry) => entry.id === remoteTaskId);
       if (remoteTask && remoteTask.state !== "routing") {
-        const {
-          id: _id,
-          prompt: _prompt,
-          createdAt: _createdAt,
-          computer: _computer,
-          remoteComputerId: _from,
-          remoteTaskId: _task,
-          images: _images,
-          outcome: _outcome,
-          executionGrant: _executionGrant,
-          permissionMode: _permissionMode,
-          ...fields
-        } = remoteTask;
-        store.updateTask(taskId, () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }));
+        const task = store.task(taskId);
+        if (task?.remoteTaskId === remoteTaskId && task.remoteComputerId === computerId) mirrorTask(store, task, remoteTask, computerReason);
         return;
       }
       await ports.wait(3000);
@@ -148,10 +159,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
     const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
     store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
-    void start(taskId, { projectPath: project.path, role, title, reason }).catch((error) =>
-      store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })),
-    );
-    return store.task(taskId);
+    return start(taskId, { projectPath: project.path, role, title, reason });
   }
 
   async function computers() {
@@ -178,4 +186,4 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
   return { placeElsewhere, rerouteThere, leave, capacity, startHere, computers };
 }
 
-module.exports = { createPlacement };
+module.exports = { createPlacement, mirrorTask };

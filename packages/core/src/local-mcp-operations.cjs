@@ -15,7 +15,8 @@ function createLocalMcpOperations({ directory }) {
   let records = file.read();
   const pending = new Map();
   const save = (id, record) => {
-    const next = { ...records, [id]: record };
+    const { [id]: _previous, ...rest } = records;
+    const next = record ? { ...rest, [id]: record } : rest;
     file.write(next);
     records = next;
   };
@@ -37,7 +38,10 @@ function createLocalMcpOperations({ directory }) {
           save(id, { fingerprint, status: "complete", result: recovered });
           return recovered;
         }
-        const result = await execute(id);
+        const result = await execute(id).catch((error) => {
+          if (error?.unwritten) save(id, null);
+          throw error;
+        });
         save(id, { fingerprint, status: "complete", result });
         return result;
       });

@@ -89,18 +89,20 @@ When the person signs in on a Browser panel page themselves, the panel offers to
 
 ## Imported sign-ins
 
-Settings › Browser › Imported sign-ins brings cookies for sites the person picks from a browser on this computer into the Browser panel's own session (`persist:milagre-browser`), so agents can use those sessions there. It never imports a whole profile, at most 50 sites at a time, and nothing syncs.
+Settings › Browser › Imported sign-ins, and the sign-in button in the Browser panel's toolbar and new page, bring every sign-in of one browser profile on this computer into the Browser panel's own session (`persist:milagre-browser`), so pages open signed in and agents can use those sessions. The whole profile comes in, as in Orca and T3 Code; nothing syncs.
 
+- **Picking the profile:** the dialog opens on the profile used last, the one whose cookie database (or its write-ahead log) changed most recently, then the profile its browser opens with (`Local State` › `profile.last_used`). Nothing is read from a profile until Import, so macOS asks for the Keychain or for access to the browser only then.
 - **Sources:**
-  - **Safari** reads `Cookies.binarycookies`, which needs Full Disk Access for Milagre; the dialog links to the right System Settings pane.
-  - **Chrome, Arc, Brave, Edge, Vivaldi and Chromium on macOS** read a copy of the profile's SQLite cookie database. Values are decrypted with the browser's Safe Storage key from the Keychain, which macOS asks the person to allow. It's asked only when importing, never when listing sites.
+  - **Safari** reads `Cookies.binarycookies`, which needs Full Disk Access for Milagre.
+  - **Chrome, Arc, Brave, Edge, Vivaldi and Chromium on macOS** read a copy of the profile's SQLite cookie database. Values are decrypted with the browser's Safe Storage key from the Keychain, which macOS asks the person to allow.
   - **Firefox** reads `cookies.sqlite`, which isn't encrypted.
   - Chromium browsers on Windows and Linux aren't supported yet.
-- **Where it runs:** all in the desktop main process (`browser-session-import.cjs`). Listing returns sites and cookie counts, never values, and values go straight into the panel's session.
-- **Person-only:** reading a browser and importing are window-only channels, like Save login. Only the list of imported sites (site, source, time) is a desktop command, which `browser:sign-ins` passes on so the phone can show it read-only.
-- **Agents can read what was imported:** an agent using these sessions can also read a cookie a site's own scripts can read, and the Browser panel's debugger traffic carries cookie headers. The owner chose this over refusing agent scripts on imported sites, so import only the sites agents should be able to act as you on. Saved logins stay unreadable (above).
-- **What's left out:** cookies the source browser keeps partitioned (set inside another site's frame) or in a Firefox container, so they keep that isolation; a site whose sign-in lives only there doesn't show in the list, and a site's count leaves them out.
-- **Undoing it:** Sign out per site removes that site's cookies from the panel's session and forgets it; Settings › Browser › Sign out still clears everything. Imports, per-site and full Sign out run one at a time, so a Sign out made while an import waits on the Keychain lands after it and nothing comes back.
+- **When macOS says no**, the error names the fix and the dialog opens the pane: Files & Folders when macOS keeps Milagre out of another browser's data (that browser then shows without profiles until it's allowed, and the dialog notices when the person comes back), Full Disk Access for Safari, the Keychain prompt when it was denied or the key is missing, and quitting the browser when its database can't be read.
+- **Where it runs:** all in the desktop main process (`browser-session-import.cjs`). Values go straight into the panel's session.
+- **Person-only:** reading a browser and importing are window-only channels, like Save login. Only the list of imported profiles (source, time, site names) is a desktop command, which `browser:sign-ins` passes on so the phone can show it read-only.
+- **Agents can read what was imported:** an agent using these sessions can also read a cookie a site's own scripts can read, and the Browser panel's debugger traffic carries cookie headers. The owner chose a whole profile over picking sites, so import a profile whose sites agents may act as you on.
+- **What's left out:** expired cookies, and cookies the source browser keeps partitioned (set inside another site's frame) or in a Firefox container, so they keep that isolation.
+- **Undoing it:** Sign out per imported profile removes its sites' cookies from the panel's session and forgets it; Settings › Browser › Sign out still clears everything. Imports and Sign outs run one at a time, so a Sign out made while an import waits on the Keychain lands after it and nothing comes back.
 
 ## Use log
 

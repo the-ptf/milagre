@@ -313,6 +313,12 @@ test("a reopened Project leaves its idle Chats' messages on disk, keeps their su
     ["user", "before the restart"],
     ["assistant", "Reply 1 from claude"],
   ];
+  assert.deepEqual(shape((await restarted.invoke("chat:messages", [project, chat.id, { turns: 1 }])).messages), expected);
+  assert.equal(
+    [...(savedRows(project)?.values() ?? [])].some((row) => row.chat === chat.id),
+    false,
+    "a bounded page leaves the rest of the idle Chat on disk",
+  );
   assert.deepEqual(shape((await restarted.invoke("chat:all-messages", [project])).filter((message) => message.session_id === chat.id)), expected);
   await restarted.invoke("chat:patch", [project, chat.id, { title: "Renamed" }]);
   await restarted.flush();

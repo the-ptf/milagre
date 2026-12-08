@@ -2,6 +2,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import {
+  LOCAL_MCP_PERMISSION_COPY,
+  LOCAL_MCP_PERMISSION_MODES,
   emptyLocalMcpDraft,
   localMcpClientConfig,
   localMcpClientDetail,
@@ -286,6 +288,22 @@ function ScopeFields({ draft, onChange, status }: { draft: LocalMcpDraft; onChan
         checked={draft.write}
         onPress={() => onChange({ ...draft, write: !draft.write })}
       />
+      {draft.write && draft.kind !== "designs" ? (
+        <>
+          <Text style={styles.muted}>{LOCAL_MCP_PERMISSION_COPY.title}</Text>
+          <Text style={styles.muted}>{LOCAL_MCP_PERMISSION_COPY.hint}</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={LOCAL_MCP_PERMISSION_COPY.title}>
+            {LOCAL_MCP_PERMISSION_MODES.map((mode) => (
+              <CheckRow
+                key={mode.id}
+                title={mode.label}
+                checked={draft.permissionMode === mode.id}
+                onPress={() => onChange({ ...draft, permissionMode: mode.id })}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
     </>
   );
 }

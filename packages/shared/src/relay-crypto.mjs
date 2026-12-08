@@ -94,17 +94,21 @@ function channel(key, sendDirection) {
     frame.set(box, 9);
     return frame;
   }
+  function openRaw(frame) {
+    if (frame[0] !== DATA || frame.length < 9 + nacl.secretbox.overheadLength) throw new Error("Not a channel frame");
+    const counter = new DataView(frame.buffer, frame.byteOffset).getBigUint64(1);
+    if (counter !== seen + 1n) throw new Error("Out of order or replayed frame");
+    const plain = nacl.secretbox.open(frame.subarray(9), nonce(receiveDirection, counter), key);
+    if (!plain) throw new Error("Could not decrypt the frame");
+    seen = counter;
+    return plain;
+  }
   return {
     seal: (value) => sealEncoded(json(value)),
     sealEncoded,
+    openRaw,
     open(frame) {
-      if (frame[0] !== DATA || frame.length < 9 + nacl.secretbox.overheadLength) throw new Error("Not a channel frame");
-      const counter = new DataView(frame.buffer, frame.byteOffset).getBigUint64(1);
-      if (counter !== seen + 1n) throw new Error("Out of order or replayed frame");
-      const plain = nacl.secretbox.open(frame.subarray(9), nonce(receiveDirection, counter), key);
-      if (!plain) throw new Error("Could not decrypt the frame");
-      seen = counter;
-      return parse(plain);
+      return parse(openRaw(frame));
     },
   };
 }

@@ -54,6 +54,7 @@ const { resumeRecentProjects } = require("./runtime/resume-projects.cjs");
 const { createAdvisorsWiring } = require("./runtime/advisors-wiring.cjs");
 const { createFiles } = require("./runtime/files.cjs");
 const { createAccountsWiring, registerAccountScopes } = require("./runtime/accounts-wiring.cjs");
+const { recoverLimit } = require("./limit-switch.cjs");
 const { createUsage, registerTokenUsage } = require("./runtime/usage.cjs");
 const { registerOrchestrator } = require("./runtime/orchestrator-wiring.cjs");
 const { retireRunWorktree } = require("./routines/run-worktree.cjs");
@@ -457,10 +458,9 @@ function createRuntime(options) {
     if (event.type === "turn-failed" && event.limit && limitSwitch) {
       const token = chats.limitResumeToken(projectOfKey(chatId), sessionIdFromKey(chatId));
       token.sourceMessageId = state?.sessions[sessionIdFromKey(chatId)]?.limitTurn?.sourceMessageId;
-      void Promise.resolve()
-        .then(() => limitSwitch.observe(chatId, event, token))
-        .then((switched) => !switched && limitResume?.observe(chatId, event, token))
-        .catch((error) => console.warn("Milagre couldn't continue after a usage limit:", error.message));
+      void recoverLimit({ limitSwitch, limitResume, routing: autopilot?.limitRouting(chatId) }, chatId, event, token).catch((error) =>
+        console.warn("Milagre couldn't continue after a usage limit:", error.message),
+      );
     }
     if (wakesSnoozed(event)) {
       needsUserAt.delete(chatId);

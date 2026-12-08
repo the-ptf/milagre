@@ -1,3 +1,5 @@
+import type { ImportedProfile, SignInSource } from "@milagre/shared/browser-sign-ins";
+
 /** The Browser panel's Save login and Import sign-ins calls (electron/browser-login-capture.cjs, browser-session-import.cjs). */
 type BrowserPanelSignIns = {
   onSaveLogin?: (callback: (offer: { from: number; token: string; origin: string; username: string; update: boolean }) => void) => () => void;
@@ -5,12 +7,11 @@ type BrowserPanelSignIns = {
   saveLogin?: (token: string, options?: { projectPath?: string }) => Promise<{ name: string; replaced: boolean }>;
   dismissLogin?: (token: string) => Promise<{ dismissed: boolean }>;
   neverSaveLogin?: (token: string) => Promise<{ never: boolean }>;
-  importSources?: () => Promise<{ id: string; browser: string; profile: string; kind: "safari" | "chromium" | "firefox" }[]>;
-  importSites?: (sourceId: string) => Promise<{ site: string; cookies: number }[]>;
-  importSessions?: (request: { source: string; sites: string[] }) => Promise<{ sites: { site: string; imported: number; failed: number }[] }>;
-  importedSites?: () => Promise<{ site: string; from: string; at: number }[]>;
-  forgetImported?: (site: string) => Promise<unknown>;
-  openFullDiskAccess?: () => Promise<unknown>;
+  importSources?: () => Promise<SignInSource[]>;
+  importSessions?: (request: { source: string }) => Promise<{ from: string; sites: number; imported: number; failed: number; warning?: string }>;
+  importedSites?: () => Promise<ImportedProfile[]>;
+  forgetImported?: (from: string) => Promise<unknown>;
+  openPrivacySettings?: (pane: "full-disk-access" | "files-and-folders") => Promise<unknown>;
 };
 
 /** The Browser panel bridge the preload exposes on `window.milagreBrowserPanel` (electron/preload.cjs). */

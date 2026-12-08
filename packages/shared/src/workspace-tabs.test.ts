@@ -5,6 +5,7 @@ import {
   newChatTabLabel,
   closeOtherTabs,
   closeTab,
+  dropTabs,
   EMPTY_TABS,
   keepListedChats,
   mainChatId,
@@ -65,6 +66,20 @@ test("closing the tab in front brings its left neighbour forward", () => {
   assert.equal(closeTab(selectTab(three, "chat:1"), "chat:1").active, "chat:2");
   assert.equal(closeTab(three, "chat:1").active, "chat:3");
   assert.deepEqual(closeTab(openTab(EMPTY_TABS, chat(1)), "chat:1"), EMPTY_TABS);
+});
+
+test("a page closed outside the strip takes its tab with it and brings the left tab forward", () => {
+  const page = { kind: "browser" as const, chatId: 1, pageId: "a" };
+  const shown = openTab(three, page);
+  const gone = (tab: { kind: string }) => tab.kind === "browser";
+  const dropped = dropTabs(shown, gone);
+  assert.deepEqual(ids(dropped.set), ["chat:1", "chat:2", "chat:3"]);
+  assert.equal(dropped.set.active, "chat:3");
+  assert.deepEqual(dropped.forward, chat(3));
+  const behind = dropTabs(openTab(selectTab(three, "chat:2"), page, { focus: false }), gone);
+  assert.equal(behind.set.active, "chat:2");
+  assert.equal(behind.forward, null, "a page closed behind the front tab moves nothing");
+  assert.deepEqual(dropTabs(three, gone), { set: three, forward: null });
 });
 
 test("close other tabs keeps only the chosen one, in front", () => {

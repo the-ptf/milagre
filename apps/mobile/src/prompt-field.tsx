@@ -22,6 +22,7 @@ import {
   editImageMentions,
   editShownPrompt,
   shownPrompt,
+  shownQuoteMention,
   shownSelection,
 } from "@milagre/shared/prompt-mentions";
 import { ArrowRightToLineIcon } from "./icon-data";
@@ -33,7 +34,7 @@ import type { Client } from "./client";
 import { fileQueryAt, mentionPaths, type KnownFiles } from "./file-mentions";
 import { useRpc } from "./use-rpc";
 import { Field, ListRow, useAnnounce, useStyles } from "./ui";
-import { duration, easing, lineHeight, radius, space, type } from "./design-tokens";
+import { composerLedge, duration, easing, lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { useImagePaste } from "./use-image-paste";
 import { useOnScreenReturn, useReturnKey } from "./hardware-keys";
@@ -79,6 +80,7 @@ function draftEdit(draft: string, shown: ShownPrompt, text: string, images: numb
 
 function shownPart(shown: ShownPrompt, part: PromptPart) {
   if (part.kind === "project") return `@${projectMentionLabel(part.name)}`;
+  if (part.kind === "quote") return shownQuoteMention(part.index);
   const span = part.kind === "chat" ? shown.spans.find((item) => item.start === part.start) : undefined;
   return span ? shown.text.slice(span.shownStart, span.shownEnd) : part.text;
 }
@@ -92,7 +94,8 @@ function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colo
       </Text>
     ) : part.kind === "quote" ? (
       <Text key={index} style={{ color: colors.ink, backgroundColor: colors.hover }}>
-        {part.text}
+        <Text style={glyphs ? { fontFamily: GLYPHS, color: colors.ink2 } : undefined}>{shownPart(shown, part)[0]}</Text>
+        {shownPart(shown, part).slice(1)}
       </Text>
     ) : glyphs ? (
       <Text
@@ -200,6 +203,7 @@ export function PromptField({
   provider,
   focusRequest = 0,
   onTouchStart,
+  renderSurface,
   renderControls = micAlone,
   pill,
   angelo,
@@ -232,6 +236,7 @@ export function PromptField({
   onAcceptSuggestion?: (text: string) => void;
   chatTitle?: string;
   provider?: string;
+  renderSurface?: (content: ReactNode, suggestions: ReactNode) => ReactNode;
   renderControls?: (mic: ReactNode) => ReactNode;
   pill?: Pill;
   /** Angelo's composer: `@` offers its Projects, `/` your own skills without a Project, and no `@Angelo` row. */
@@ -244,7 +249,6 @@ export function PromptField({
   const { colors, motionScale, typeScale } = useTheme();
   const styles = useStyles();
   const inputSize = Math.round(16 * typeScale);
-  const menuStyle = { maxHeight: 180, backgroundColor: colors.surface, borderRadius: radius.card, borderCurve: "continuous" as const };
   const paste = useImagePaste(onImagePaste);
   const glyphs = useChipGlyphs();
   const scope = skillScope ?? projectPath;
@@ -520,8 +524,8 @@ export function PromptField({
     />
   );
 
-  return (
-    <View onTouchStart={onTouchStart}>
+  const surface = (
+    <>
       {suggestion && !draft && !query && !fileToken && onAcceptSuggestion && (
         <Pressable
           accessibilityRole="button"
@@ -567,26 +571,6 @@ export function PromptField({
           </View>
         </Pressable>
       )}
-      {query ? (
-        <Animated.View entering={openSkills(motionScale)}>
-          <SuggestionList label="Skills" items={menu.items} selected={menu.selected} menuKey={menu.key} onSelect={menu.select} style={menuStyle}>
-            {loading ? (
-              <Text style={[styles.muted, { padding: 12 }]}>Loading skills…</Text>
-            ) : error ? (
-              <ListRow title="Could not load skills" subtitle="Tap to retry" chevron={false} onPress={refresh} />
-            ) : !menu.items.length ? (
-              <Text style={[styles.muted, { padding: 12 }]}>No matching skills</Text>
-            ) : null}
-          </SuggestionList>
-        </Animated.View>
-      ) : null}
-      {fileToken ? (
-        <Animated.View entering={openSkills(motionScale)}>
-          <SuggestionList label="Mentions" items={menu.items} selected={menu.selected} menuKey={menu.key} onSelect={menu.select} style={menuStyle}>
-            <MentionStatus files={mentionFiles} empty={!menu.items.length} />
-          </SuggestionList>
-        </Animated.View>
-      ) : null}
       <FieldRow pill={pill} mic={mic} dictate={startDictation} dictating={dictating}>
         <Field
           bare
@@ -648,7 +632,87 @@ export function PromptField({
         </View>
       ) : null}
       {renderControls(mic)}
-    </View>
+    </>
+  );
+  const suggestions = renderPromptSuggestions(query ? "Skills" : fileToken && "Mentions", {
+    menu,
+    colors,
+    motionScale,
+    overlay: Boolean(renderSurface),
+    loading,
+    error,
+    refresh,
+    mentionFiles,
+    muted: styles.muted,
+  });
+  const render = renderSurface ?? standaloneField;
+  return <View onTouchStart={onTouchStart}>{render(surface, suggestions)}</View>;
+}
+
+function standaloneField(surface: ReactNode, suggestions: ReactNode) {
+  return (
+    <>
+      {suggestions}
+      {surface}
+    </>
+  );
+}
+
+function renderPromptSuggestions(
+  label: "Skills" | "Mentions" | null,
+  {
+    menu,
+    colors,
+    motionScale,
+    overlay,
+    loading,
+    error,
+    refresh,
+    mentionFiles,
+    muted,
+  }: {
+    menu: ReturnType<typeof useComposerSuggestions>;
+    colors: ReturnType<typeof useTheme>["colors"];
+    motionScale: number;
+    overlay: boolean;
+    loading: boolean;
+    error: string;
+    refresh: () => void;
+    mentionFiles: ReturnType<typeof useFileSearch> | null;
+    muted: ReturnType<typeof useStyles>["muted"];
+  },
+) {
+  if (!label) return null;
+  let status: ReactNode = null;
+  if (label === "Mentions") status = <MentionStatus files={mentionFiles} empty={!menu.items.length} />;
+  else if (error && !loading) status = <ListRow title="Could not load skills" subtitle="Tap to retry" chevron={false} onPress={refresh} />;
+  else if (loading || !menu.items.length) status = <Text style={[muted, { padding: 12 }]}>{loading ? "Loading skills…" : "No matching skills"}</Text>;
+  return (
+    <Animated.View
+      entering={openSkills(motionScale)}
+      style={
+        overlay
+          ? {
+              ...composerLedge,
+              paddingBottom: space.xl,
+              borderColor: colors.line,
+              backgroundColor: colors.surface,
+              overflow: "hidden",
+            }
+          : undefined
+      }
+    >
+      <SuggestionList
+        label={label}
+        items={menu.items}
+        selected={menu.selected}
+        menuKey={menu.key}
+        onSelect={menu.select}
+        style={overlay ? { maxHeight: 180 } : { maxHeight: 180, backgroundColor: colors.surface, borderRadius: radius.card, borderCurve: "continuous" }}
+      >
+        {status}
+      </SuggestionList>
+    </Animated.View>
   );
 }
 

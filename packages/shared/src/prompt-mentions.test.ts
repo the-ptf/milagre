@@ -70,6 +70,22 @@ test("a draft without chat mentions passes edits through", () => {
   assert.deepEqual(editShownPrompt("hi", shown("hi"), "hi!", { start: 2, end: 2 }), { value: "hi!", caret: null });
 });
 
+const quoted = (draft: string) => shownPrompt(promptParts(draft, { skills: [], files: () => false, quotes: 1 }), () => undefined);
+
+test("a quote shows as its chip label, not as bracketed text", () => {
+  const view = quoted("[Quote #1] why?\n[Quote #2] unknown");
+  assert.equal(view.text, "\u201cQuote #1 why?\n[Quote #2] unknown");
+  assert.deepEqual(view.spans, [{ start: 0, end: 10, shownStart: 0, shownEnd: 9 }]);
+  assert.deepEqual(draftSelection(view.spans, { start: 13, end: 13 }), { start: 14, end: 14 });
+});
+
+test("a quote stays whole while editing around it", () => {
+  const draft = "[Quote #1]\nwhy";
+  const view = quoted(draft);
+  assert.deepEqual(editShownPrompt(draft, view, "\u201cQuote #\nwhy", { start: 9, end: 9 }), { value: "\nwhy", caret: 0 });
+  assert.deepEqual(editShownPrompt(draft, view, "\u201cQuote #1\nwhy not", { start: 13, end: 13 }), { value: "[Quote #1]\nwhy not", caret: null });
+});
+
 const files = ["/repo/src/a.ts", "/repo/docs/my spec.md", "/elsewhere/note.txt"];
 
 test("a mention matches the file under the root or by path suffix", () => {

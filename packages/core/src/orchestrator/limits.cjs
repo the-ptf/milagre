@@ -3,79 +3,183 @@ const { providerName } = require("@milagre/shared/providers");
 
 const UNKNOWN_RESET_MS = 60 * 60_000;
 
-/** Picks an account per provider, skipping ones whose task Chats hit a usage limit until they reset. */
+function firstReset(limits) {
+  return limits.reduce((first, limit) => ((limit.resetsAt ?? Infinity) < (first.resetsAt ?? Infinity) ? limit : first));
+}
+
+function outOfLimit(limits, title, now) {
+  const names = limits.map(({ provider }) => providerName(provider));
+  const providers = new Intl.ListFormat(undefined, { type: "conjunction" }).format(names);
+  const first = firstReset(limits);
+  const resetsAt = first.resetsAt;
+  const reset =
+    resetsAt > now
+      ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(resetsAt)
+      : null;
+  return {
+    text: `“${title}” couldn't start because all available ${providers} accounts have reached their usage limit. ${reset ? `The next known reset is ${reset}.` : "Try again after an account resets."}`,
+    limit: { provider: first.provider, resetsAt: reset ? new Date(resetsAt).toISOString() : null },
+  };
+}
+
+function markExhausted(store, taskId, exhausted, now) {
+  const { text, limit } = outOfLimit(exhausted, store.task(taskId).title, now);
+  store.updateTask(taskId, () => ({ limit, error: text }));
+  return text;
+}
+
 function createAccounts({ ports, settings, now }) {
   const limits = new Map();
-  const keyOf = (provider, accountId) => `${provider}\n${accountId ?? ""}`;
+  const keyOf = (provider, accountId) => JSON.stringify([provider, accountId]);
 
-  function isLimited(provider, accountId) {
-    const until = limits.get(keyOf(provider, accountId));
-    if (until === undefined) return false;
-    if (until > now()) return true;
-    limits.delete(keyOf(provider, accountId));
-    return false;
+  function observedLimit(provider, accountId) {
+    const key = keyOf(provider, accountId);
+    const limit = limits.get(key);
+    if (limit?.until > now()) return limit;
+    limits.delete(key);
+    return null;
   }
 
-  async function chooseAccount(provider, projectPath) {
+  function chooseAccount(role, projectPath, usage, mode) {
+    const { provider } = role;
     const projectAccountId = ports.selectedAccount(provider, projectPath);
-    const usage = await ports.accountUsage().catch(() => []);
     const accounts = usage
       .filter((entry) => entry.provider === provider)
-      .map((entry) => ({ id: entry.accountId, usedPercent: entry.usedPercent, limited: entry.usedPercent >= 100 || isLimited(provider, entry.accountId) }));
-    const picked = pickAccount({ mode: settings().account, accounts, projectAccountId });
-    const allLimited = accounts.length > 0 && accounts.every((account) => account.limited);
-    const pickedLimited = accounts.some((account) => account.id === picked.accountId && account.limited);
-    return { ...picked, limited: allLimited || pickedLimited || isLimited(provider, picked.accountId) };
+      .map((entry) => {
+        const observed = observedLimit(provider, entry.accountId);
+        const full = entry.usedPercent >= 100;
+        const resetsAt = full ? Date.parse(entry.resetsAt) : NaN;
+        return {
+          id: entry.accountId,
+          usedPercent: entry.usedPercent,
+          limited: full || Boolean(observed),
+          resetsAt: Math.max(observed?.resetsAt ?? 0, Number.isFinite(resetsAt) ? resetsAt : 0) || null,
+        };
+      });
+    const projectLimit = observedLimit(provider, projectAccountId);
+    if (projectLimit && !accounts.some((account) => account.id === projectAccountId))
+      accounts.push({ id: projectAccountId, usedPercent: null, limited: true, resetsAt: projectLimit.resetsAt });
+
+    const picked = pickAccount({ mode, accounts, projectAccountId });
+    const limited = accounts.length > 0 && accounts.every((account) => account.limited);
+    return { picked, limit: limited ? { provider, resetsAt: firstReset(accounts).resetsAt } : null };
   }
 
-  /** The role itself when its provider has room, else the first role on another provider that does. */
-  async function roleWithRoom(role, projectPath) {
-    const account = await chooseAccount(role.provider, projectPath);
-    if (!account.limited) return { role, account, reason: null };
-    for (const other of settings().roles) {
-      if (!other.provider || !other.model || other.provider === role.provider) continue;
-      const otherAccount = await chooseAccount(other.provider, projectPath);
-      if (!otherAccount.limited)
-        return { role: other, account: otherAccount, reason: `${providerName(role.provider)} is at its usage limit, so ${other.name} took it` };
+  async function roleWithRoom(role, projectPath, analysis) {
+    const { account: mode, roles } = settings();
+    const usage = await ports.accountUsage().catch(() => []);
+    const candidates = analysis ? [role] : [role, ...roles.filter((other) => other.provider && other.model)];
+    const checked = new Set();
+    const exhausted = [];
+    for (const candidate of candidates) {
+      if (checked.has(candidate.provider)) continue;
+      checked.add(candidate.provider);
+      const { picked, limit } = chooseAccount(candidate, projectPath, usage, mode);
+      if (limit) {
+        exhausted.push(limit);
+        continue;
+      }
+      const ready = usage.some((account) => account.provider === candidate.provider && account.accountId === picked.accountId);
+      if (candidate !== role && !ready && ports.accountAvailable && !(await ports.accountAvailable(candidate.provider, picked.accountId).catch(() => true)))
+        continue;
+      return {
+        role: candidate,
+        account: picked,
+        reason: candidate === role ? null : `${providerName(role.provider)} is at its usage limit, so ${candidate.name} took it`,
+      };
     }
-    return { role, account, reason: null };
+    return { exhausted };
   }
 
   function record(provider, accountId, resetsAt) {
-    const until = Date.parse(resetsAt ?? "");
-    limits.set(keyOf(provider, accountId), Number.isFinite(until) ? until : now() + UNKNOWN_RESET_MS);
+    const at = Date.parse(resetsAt);
+    const previous = observedLimit(provider, accountId);
+    if (at > now()) limits.set(keyOf(provider, accountId), { until: at, resetsAt: at });
+    else if (!previous) limits.set(keyOf(provider, accountId), { until: now() + UNKNOWN_RESET_MS, resetsAt: null });
   }
 
-  return { chooseAccount, roleWithRoom, record };
+  return { roleWithRoom, record };
 }
 
-/** Watches task Chats: a limit on a task's first turn moves it to an account with room; a later one is shown on its card. */
-function createLimitWatch({ store, accounts, settings, taskFor, isStarting, restart }) {
-  const worked = new Set();
+function finishedOrWorked(event) {
+  return (
+    event.type === "turn-completed" ||
+    event.type === "turn-cancelled" ||
+    event.type === "turn-failed" ||
+    event.type === "text-delta" ||
+    event.type === "permission-request" ||
+    event.type === "question-request" ||
+    (event.type === "background-tasks" && event.tasks.length > 0) ||
+    (event.type === "step-started" && !["thinking", "setup"].includes(event.step.kind) && !event.step.id.startsWith("agent-start-"))
+  );
+}
+
+function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }) {
+  const firstTurns = new Map();
+  const moving = new Map();
+
+  async function move(task, chatKey, sent, limit) {
+    await sent;
+    const current = () => store.task(task.id)?.sessionId === task.sessionId && moving.has(chatKey);
+    if (!current()) return true;
+    const role = task.analysis ? { id: task.role, ...task.analysis } : (roleById(settings().roles, task.role) ?? { provider: limit.provider });
+    const route = await accounts.roleWithRoom(role, task.projectPath, task.analysis);
+    if (!current()) return true;
+    if (route.exhausted) {
+      alert(task, route.exhausted);
+      return false;
+    }
+    if (await restart(task, route, current)) return true;
+    if (current()) store.updateTask(task.id, () => ({ limit }));
+    return false;
+  }
+
+  function forget(chatKey) {
+    firstTurns.delete(chatKey);
+    moving.delete(chatKey);
+  }
+
   return {
-    forget: (taskId) => worked.delete(taskId),
+    async sendFirst(chatKey, send) {
+      const sent = Promise.resolve().then(send);
+      firstTurns.set(chatKey, sent);
+      try {
+        await sent;
+      } catch (error) {
+        forget(chatKey);
+        throw error;
+      }
+    },
+    forget,
+    routing: (chatKey) => moving.get(chatKey),
     observe(chatKey, event) {
-      if (event.type !== "turn-completed" && event.type !== "turn-failed" && event.type !== "turn-started") return;
+      if (event.type === "message-sent") moving.delete(chatKey);
+      if (event.type === "turn-started") {
+        const task = taskFor(chatKey);
+        if (task?.limit) store.updateTask(task.id, () => ({ limit: null, error: null }));
+        return;
+      }
+      if (!finishedOrWorked(event)) return;
+      const sent = firstTurns.get(chatKey);
+      firstTurns.delete(chatKey);
+      if (event.type !== "turn-failed" || !event.limit) return;
       const task = taskFor(chatKey);
       if (!task) return;
-      if (event.type === "turn-started") {
-        if (task.limit) store.updateTask(task.id, () => ({ limit: null }));
-        return;
-      }
-      if (event.type === "turn-completed" || !event.limit) {
-        worked.add(task.id);
-        return;
-      }
-      accounts.record(event.limit.provider, task.accountId, event.limit.resetsAt);
-      store.updateTask(task.id, () => ({ limit: { provider: event.limit.provider, resetsAt: event.limit.resetsAt ?? null } }));
-      if (task.analysis || worked.has(task.id) || isStarting(task.id)) return;
-      void (async () => {
-        const roomy = await accounts.roleWithRoom(roleById(settings().roles, task.role) ?? { provider: event.limit.provider }, task.projectPath);
-        if (roomy.account.limited) return;
-        await restart(task, { projectPath: task.projectPath, role: roomy.role.id, title: task.title, reason: task.reason.project, roleReason: roomy.reason });
-      })().catch((error) => console.warn("[orchestrator] couldn't move a limited task:", error.message));
+      const { provider, resetsAt = null } = event.limit;
+      accounts.record(provider, event.limit.accountId ?? task.accountId, resetsAt);
+      if (!moving.has(chatKey)) store.updateTask(task.id, () => ({ limit: { provider, resetsAt } }));
+      if (!sent) return;
+      const routing = move(task, chatKey, sent, { provider, resetsAt })
+        .catch((error) => {
+          console.warn("[orchestrator] couldn't move a limited task:", error.message);
+          return false;
+        })
+        .finally(() => {
+          if (moving.get(chatKey) === routing) moving.delete(chatKey);
+        });
+      moving.set(chatKey, routing);
     },
   };
 }
 
-module.exports = { createAccounts, createLimitWatch };
+module.exports = { createAccounts, createLimitWatch, markExhausted };

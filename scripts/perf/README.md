@@ -100,3 +100,36 @@ Results are keyed `<path>.<scene>`:
 | `cpuPercent`                                | Share of one core: `daemon` (the host process), `helper` (its child processes), `viewer` (Electron)       |
 
 The phone paths measure the phone's transport, not its WebView: frames are decoded by Electron's Chromium on this Mac, and the phone app's step of writing each frame to a file is left out. The local relay leaves out the internet round trip to `relay.milagre.cloud`. Leave the device alone while it runs: the bench taps it for a few minutes and returns an Android emulator to its home screen.
+
+## Phone Chat open
+
+`phone-open.cjs` runs the phone app's real client (`apps/mobile/src/client.ts`) and encrypted relay transport (`apps/mobile/src/relay-transport.ts`) in Node against a real daemon and local relay, through a dependency-free TCP throttling proxy (`phone-throttle.cjs`). It copies a real `.milagre` state snapshot into a throwaway repository, starts everything on ephemeral ports, measures Chat-open latency and wire bytes across network profiles, and cleans up every process, socket and temporary directory on exit.
+
+```sh
+node scripts/perf/phone-open.cjs                                                 # good, poor, bad; 5 runs each; .research/state
+node scripts/perf/phone-open.cjs --profiles lan,good,poor,bad --runs 3           # include LAN profile
+node scripts/perf/phone-open.cjs --state /path/to/.milagre --out before.json
+node scripts/perf/phone-open.cjs compare before.json after.json
+```
+
+Options: `--state <dir>` (default `.research/state`), `--profiles <list>` (comma-separated subset of `lan,good,poor,bad`, default `good,poor,bad`), `--runs <n>` (default `5`), `--out <file>` (default `$TMPDIR/phone-open-<sha>-<timestamp>.json`).
+
+| Profile | RTT    | Down (host→phone) | Up (phone→host) | Jitter |
+| ------- | ------ | ----------------- | --------------- | ------ |
+| `lan`   | 4 ms   | uncapped          | uncapped        | 0 ms   |
+| `good`  | 60 ms  | 20 Mbit/s         | 10 Mbit/s       | 10 ms  |
+| `poor`  | 400 ms | 1.5 Mbit/s        | 0.5 Mbit/s      | 100 ms |
+| `bad`   | 800 ms | 400 kbit/s        | 200 kbit/s      | 250 ms |
+
+For each profile, `phone-open.cjs` discovers the 3 Chats with the largest 20-turn page in bytes and the 3 most recently active non-archived Chats, then measures:
+
+| Scenario              | What it runs                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `connect`             | Fresh `createRelayTransport` through the proxy until `ready()` resolves                            |
+| `openProject`         | Fresh transport and client calling `client.open(projectPath)`                                      |
+| `openProjectWarm`     | Fresh client calling `client.open(projectPath)` over an already-connected transport                |
+| `firstPaint.<chatId>` | Already-connected transport, the first six-turn page the phone renders before its 20-turn backfill |
+| `pageWarm.<chatId>`   | Already-connected transport, `client.chatMessages(projectPath, chatId, { turns: 20 })`             |
+| `chatCold.<chatId>`   | Fresh transport and client calling `client.chatMessages(projectPath, chatId, { turns: 20 })`       |
+
+Each scenario reports `medianMs`, `p90Ms`, median wire bytes `wireDownBytes` / `wireUpBytes` counted at the proxy, and median decoded `replyBytes` received by the client, saved alongside `commit`, `node` and `loadAverage`.

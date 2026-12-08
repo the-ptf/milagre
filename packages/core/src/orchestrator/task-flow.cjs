@@ -1,5 +1,6 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
-const { leadStatus } = require("@milagre/shared/orchestrator-thread");
+const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
+const { providerName } = require("@milagre/shared/providers");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -38,6 +39,18 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
     messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
   }));
   ports.images.drop(taskId);
+}
+
+/** A reply for a task the router didn't word, which says why when its model couldn't read the message; spoken too on a call. */
+function tellTask({ reply, drafting, route, router }, taskId, kind, plain, after = "") {
+  const text = route.reply ?? (route.failed ? `${plain} ${providerName(router?.provider ?? "")} couldn't read it (${route.failed})${after}.` : plain);
+  drafting?.rest(text);
+  reply({ role: "bot", kind: route.brief ? "brief" : kind, taskId, text, brief: route.brief });
+}
+
+/** The message's working line while the router model decides what it asks for. */
+function deciding(store, said) {
+  if (said?.pending) store.updateMessage(said.id, () => ({ status: WORKING_DECIDING }));
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
@@ -79,7 +92,20 @@ function createReplyDrafts({ store, ports }) {
   };
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
+/** The thread's event for a task that just started or failed to, or null. */
+function startEvent(task, answers) {
+  if (task?.state === "started" && !task.limit)
+    return {
+      role: "event",
+      kind: "started",
+      taskId: task.id,
+      text: `Started ${task.title} with ${task.provider ?? "an agent"}${task.model ? ` (${task.model})` : ""}`,
+    };
+  if (task?.state === "failed") return { role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task", answers };
+  return null;
+}
+
+function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -93,15 +119,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   const { draftReply, useVoices } = createReplyDrafts({ store, ports });
 
   function announce(task, answers = null) {
-    if (!task) return task;
-    if (task.state === "started")
-      say({
-        role: "event",
-        kind: "started",
-        taskId: task.id,
-        text: `Started ${task.title} with ${task.provider ?? "an agent"}${task.model ? ` (${task.model})` : ""}`,
-      });
-    if (task.state === "failed") say({ role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task", answers });
+    const event = startEvent(task, answers);
+    if (event) say(event);
     return task;
   }
 
@@ -109,10 +128,10 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
-    store.updateTask(taskId, () => ({ state: "routing", startAt: null }));
+    store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
@@ -135,6 +154,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     const { autoStart, startDelaySeconds: delay } = settings();
     if (!briefed || (autoStart && delay <= 0)) return go(taskId);
     const startAt = autoStart ? now() + delay * 1000 : null;
+    timings.enter(taskId, "waiting");
     store.updateTask(taskId, () => ({ state: "waiting", startAt }));
     if (startAt !== null) schedule(taskId, startAt);
     return store.task(taskId);
@@ -144,9 +164,9 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   let warm = null;
   function warmCall(options = {}) {
     if (options.voices) useVoices(options.voices);
-    if (warm && now() - warm.at < 3000) return;
     const config = settings();
     prepareRoute(ports.routerCall?.(config.router), config.name);
+    if (options.routerOnly || (warm && now() - warm.at < 3000)) return;
     const recent = store.read().tasks.slice(-ROUTED_TASKS);
     warm = { at: now(), ids: recent.map((task) => task.id).join(), projects: projectList(), known: statuses ? statuses(recent) : Promise.resolve(new Map()) };
     warm.projects.catch(() => {});
@@ -207,10 +227,12 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (!task) return null;
     const reply = (message) => say({ ...message, answers: messageId });
     starting.add(taskId);
+    timings.begin(taskId);
     try {
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
       const [projects, known, services] = await routingContext(others);
+      timings.enter(taskId, "router");
       const asked = task.request ?? task.prompt;
       const notes = notesFor(store.read().memory.notes, asked, (note) =>
         note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
@@ -218,6 +240,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      deciding(store, said);
       const routed = await routeTask({
         prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
         spoken: said?.call ? config.callLanguage : null,
@@ -235,6 +258,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         name: config.name,
         services,
       });
+      timings.enter(taskId, "reply");
       const route = task.analysis
         ? {
             ...routed,
@@ -250,6 +274,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       settle(messageId);
       const brief = route.brief;
+      const told = { reply, drafting, route, router: config.router };
       const base = {
         title: route.title,
         role: route.role,
@@ -257,15 +282,15 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
+        timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
-        drafting?.rest(route.reply ?? "Which Project is this for?");
-        reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
+        tellTask(told, taskId, "needs-project", "Which Project is this for?");
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
-      drafting?.rest(route.reply ?? `On it: ${route.title}.`);
-      reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
+      tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
       if (route.question) {
+        timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
         return store.task(taskId);
       }

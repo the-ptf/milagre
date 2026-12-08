@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import {
+  LOCAL_MCP_PERMISSION_COPY,
+  LOCAL_MCP_PERMISSION_MODES,
   emptyLocalMcpDraft,
   localMcpClientConfig,
   localMcpClientDetail,
@@ -311,6 +313,26 @@ function ScopeFields({ draft, onChange, status }: { draft: LocalMcpDraft; onChan
         />
         {draft.kind === "designs" ? "Allow design edits" : "Allow creating Worktrees and Chats and starting tasks"}
       </label>
+      {draft.write && draft.kind !== "designs" && (
+        <fieldset className="space-y-2">
+          <legend className={FIELD_LABEL}>{LOCAL_MCP_PERMISSION_COPY.title}</legend>
+          <p className="text-12 text-ink-2">{LOCAL_MCP_PERMISSION_COPY.hint}</p>
+          <RadioGroup
+            aria-label={LOCAL_MCP_PERMISSION_COPY.title}
+            orientation="horizontal"
+            value={draft.permissionMode}
+            onValueChange={(mode) => onChange({ ...draft, permissionMode: mode as LocalMcpDraft["permissionMode"] })}
+            className="grid-cols-[auto_auto_auto] justify-start gap-4 text-13 text-ink"
+          >
+            {LOCAL_MCP_PERMISSION_MODES.map((mode) => (
+              <label key={mode.id} className="flex items-center gap-2">
+                <RadioGroupItem value={mode.id} aria-label={mode.label} />
+                {mode.label}
+              </label>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      )}
     </>
   );
 }

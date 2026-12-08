@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { boxKeyPair, hostAccept, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
-import { createAssembler, splitBody, type RelayMessage } from "@milagre/shared/relay-rpc";
+import { createAssembler, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
+import { deflateSync } from "fflate";
 import { createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
 
 const random = (n: number) => new Uint8Array(randomBytes(n));
@@ -46,6 +47,9 @@ type Answer =
       status?: number;
       headers?: Record<string, string>;
       body?: Uint8Array | string;
+      binary?: boolean;
+      deflate?: boolean;
+      chunkSize?: number;
     }
   | "never";
 type Seen = {
@@ -62,7 +66,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
   const sockets: FakeSocket[] = [];
   const seen: Seen[] = [];
   const sent: Uint8Array[] = [];
-  const state = { mode: "host" as Mode, ping: 0, names: [] as (string | null)[], caps: [] as string[][] };
+  const state = { mode: "host" as Mode, ping: 0, pongs: true, names: [] as (string | null)[], caps: [] as string[][] };
   class FakeSocket implements RelaySocket {
     binaryType = "blob";
     target = new EventTarget();
@@ -109,6 +113,15 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
     say(message: RelayMessage) {
       this.toPhone(this.channel!.seal(message));
     }
+    sayBinary(header: Omit<RelayResponsePart, "chunk" | "bytes">, bytes: Uint8Array) {
+      const encoded = encoder.encode(JSON.stringify(header));
+      const plain = new Uint8Array(5 + encoded.length + bytes.length);
+      plain[0] = 0x01;
+      new DataView(plain.buffer).setUint32(1, encoded.length);
+      plain.set(encoded, 5);
+      plain.set(bytes, 5 + encoded.length);
+      this.toPhone(this.channel!.sealEncoded(plain));
+    }
     receive(bytes: Uint8Array) {
       if (!this.channel) {
         if (state.mode === "bad-token" || state.mode === "unknown-phone" || state.mode === "reset") {
@@ -139,7 +152,8 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       const message = this.channel.open(bytes) as RelayMessage;
       if (message.t === "ping") {
         state.ping++;
-        return this.say({ t: "pong" });
+        if (state.pongs) return this.say({ t: "pong" });
+        return;
       }
       if (message.t === "live-open") {
         this.lives.set(message.id, message.path);
@@ -161,7 +175,25 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       const reply = answer(request);
       if (reply === "never") return;
       const body = typeof reply.body === "string" ? encoder.encode(reply.body) : (reply.body ?? new Uint8Array());
-      const chunks = splitBody(body);
+      const encoded = reply.deflate ? deflateSync(body) : body;
+      if (reply.binary) {
+        const chunks = splitBodyBytes(encoded, reply.chunkSize);
+        chunks.forEach((bytes, index) =>
+          this.sayBinary(
+            {
+              t: "res",
+              id: message.id,
+              status: reply.status ?? 200,
+              headers: reply.headers ?? { "content-type": "application/json" },
+              more: index < chunks.length - 1,
+              ...(reply.deflate ? { z: 1 as const } : {}),
+            },
+            bytes,
+          ),
+        );
+        return;
+      }
+      const chunks = splitBody(encoded);
       chunks.forEach((chunk, index) =>
         this.say({
           t: "res",
@@ -170,6 +202,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
           headers: reply.headers ?? { "content-type": "application/json" },
           chunk,
           more: index < chunks.length - 1,
+          ...(reply.deflate ? { z: 1 as const } : {}),
         }),
       );
     }
@@ -273,6 +306,86 @@ test("request round trip over the relay", async () => {
     fake.seen.map((request) => [request.method, request.path, request.headers, request.body.length]),
     [["GET", "/rpc/ping", { Accept: "application/json" }, 0]],
   );
+  transport.close();
+});
+
+test("resume keeps a socket that answers the liveness ping", async () => {
+  const fake = relay();
+  const { transport } = transportFor(fake);
+  await GET(transport);
+  const pings = fake.state.ping;
+  await transport.resume();
+  assert.equal(fake.state.ping, pings + 1);
+  assert.equal(fake.sockets.length, 1, "a healthy socket is not replaced");
+  assert.ok(fake.sockets[0] !== undefined);
+  assert.equal(fake.sockets[0].open, true);
+  transport.close();
+});
+
+test("resume replaces a silent socket and holds requests until the winner is ready", async () => {
+  const fake = relay((request) => (request.path === "/stuck" ? "never" : { body: JSON.stringify({ path: request.path }) }));
+  let lost = 0;
+  const { transport, run } = transportFor(fake, { onLost: () => lost++ });
+  await GET(transport, "/before");
+  const stuck = GET(transport, "/stuck");
+  const failed = assert.rejects(stuck, { message: LOST });
+  await settle();
+  fake.state.pongs = false;
+  const resumed = transport.resume();
+  await settle();
+  run(150);
+  const during = GET(transport, "/during");
+  await resumed;
+  await failed;
+  assert.equal(lost, 0, "an internal replacement is not a lost transport");
+  const response = await during;
+  assert.equal(JSON.parse(decoder.decode(response.body)).path, "/during");
+  assert.equal(fake.sockets.length, 2);
+  assert.ok(fake.sockets[0] !== undefined);
+  assert.equal(fake.sockets[0].open, false, "the losing socket is closed");
+  assert.deepEqual(
+    fake.seen.map((request) => request.path),
+    ["/before", "/stuck", "/during"],
+    "the request made during resume is sent exactly once, on the replacement",
+  );
+  transport.close();
+});
+
+test("a late pong wins over a replacement that is still handshaking", async () => {
+  const fake = relay();
+  const { transport, run } = transportFor(fake, {
+    create: (url) => {
+      const socket = fake.create(url);
+      if (fake.sockets.length === 2) socket.receive = () => {};
+      return socket;
+    },
+  });
+  await GET(transport);
+  fake.state.pongs = false;
+  const resumed = transport.resume();
+  await settle();
+  run(150);
+  await settle();
+  assert.equal(fake.sockets.length, 2);
+  assert.ok(fake.sockets[0] !== undefined);
+  fake.sockets[0].say({ t: "pong" });
+  await resumed;
+  assert.equal(fake.sockets[0].open, true);
+  assert.ok(fake.sockets[1] !== undefined);
+  assert.equal(fake.sockets[1].open, false, "the losing replacement is closed");
+  transport.close();
+});
+
+test("resume dials immediately when the earlier socket is already gone", async () => {
+  const fake = relay();
+  const { transport } = transportFor(fake);
+  await GET(transport);
+  assert.ok(fake.sockets[0] !== undefined);
+  fake.sockets[0].drop(1006);
+  await settle();
+  await transport.resume();
+  assert.equal(fake.sockets.length, 2);
+  assert.equal((await GET(transport)).status, 200);
   transport.close();
 });
 
@@ -443,6 +556,16 @@ test("a response over several frames is assembled", async () => {
   transport.close();
 });
 
+test("binary deflated response parts are assembled and inflated", async () => {
+  const body = JSON.stringify({ v: 1, result: "olá ✓ ".repeat(2048) });
+  const fake = relay(() => ({ body, binary: true, deflate: true, chunkSize: 32 }));
+  const { transport } = transportFor(fake);
+  const response = await GET(transport, "/compressed");
+  assert.equal(decoder.decode(response.body), body);
+  assert.equal(response.status, 200);
+  transport.close();
+});
+
 test("a live stream resubscribes after the socket drops, with backoff", async () => {
   const fake = relay();
   const { transport, run } = transportFor(fake);
@@ -530,6 +653,36 @@ test("a pairing refused while a live is open stops the live from retrying", asyn
   );
   assert.deepEqual(status, [true, false]);
   transport.close();
+});
+
+test("a request timeout with no received frames closes the socket and the next request dials fresh", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"fresh"' }));
+  const { transport, run } = transportFor(fake);
+  const slow = GET(transport, "/slow");
+  await settle();
+  run(30000);
+  await assert.rejects(slow, { message: LOST });
+  assert.ok(fake.sockets[0] !== undefined);
+  assert.equal(fake.sockets[0].open, false);
+  assert.equal(decoder.decode((await GET(transport, "/fresh")).body), '"fresh"');
+  assert.equal(fake.sockets.length, 2);
+  transport.close();
+});
+
+test("a request timeout leaves a socket that has received frames alone", async () => {
+  const fake = relay(() => "never");
+  const { transport, run } = transportFor(fake);
+  const pending = GET(transport, "/slow");
+  const failure = assert.rejects(pending, { message: LOST });
+  await settle();
+  run(20000);
+  await settle();
+  run(30000);
+  assert.ok(fake.sockets[0] !== undefined);
+  assert.equal(fake.sockets[0].open, true, "the pong proves the socket is still alive");
+  assert.equal(fake.sockets.length, 1);
+  transport.close();
+  await failure;
 });
 
 test("pings go out every 20 s and a socket silent for 45 s is dropped", async () => {
@@ -682,7 +835,7 @@ test("the hello asks for batches, and a batch from the Mac is dispatched one mes
     () => {},
   );
   await settle();
-  assert.deepEqual(fake.state.caps, [["batch"]]);
+  assert.deepEqual(fake.state.caps, [["batch", "deflate", "bin"]]);
   const socket = fake.sockets[0]!;
   const pings = fake.state.ping;
   socket.say({

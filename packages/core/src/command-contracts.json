@@ -6240,11 +6240,13 @@
     "T52": {
       "type": "object",
       "properties": {
+        "routerOnly": {
+          "enum": [false, true]
+        },
         "voices": {
           "$ref": "#/$defs/T53"
         }
       },
-      "required": ["voices"],
       "additionalProperties": false
     },
     "T53": {
@@ -8988,7 +8990,8 @@
           "$ref": "#/$defs/T192"
         },
         "chats": {
-          "$ref": "#/$defs/T193"
+          "$ref": "#/$defs/T193",
+          "description": "`permissionMode` is the highest mode this client may start or switch Chats in; omitted is Ask."
         },
         "designs": {
           "$ref": "#/$defs/T194"
@@ -9073,6 +9076,9 @@
           "items": {
             "enum": ["read", "create", "start"]
           }
+        },
+        "permissionMode": {
+          "enum": ["full", "ask", "auto"]
         }
       },
       "required": ["projectPaths", "capabilities"],

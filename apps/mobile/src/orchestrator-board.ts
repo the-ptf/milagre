@@ -10,7 +10,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
-import { startLabel } from "@milagre/shared/orchestrator-thread";
+import { agentOpening, startingStatus, startLabel, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import type { BoardMergeTarget, BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import type { AgentRun } from "@milagre/shared/agent-runs";
@@ -46,6 +46,8 @@ export type BoardItem = {
   pullRequestKnown: boolean;
   /** Its open PR and the computer it is on, to merge or open from the Orchestrator's thread. */
   mergeTarget: (BoardMergeTarget & { hostId: string }) | null;
+  /** What its agent is doing after it started, until it writes. */
+  opening: string | null;
 };
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
@@ -56,11 +58,11 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget">;
+type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening">;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
-  if (task.state === "routing") return { ...base, column: "running", kind: "deciding", mark: null, detail: "Deciding where this goes…" };
+  if (task.state === "routing") return { ...base, column: "running", kind: "deciding", mark: null, detail: startingStatus(task) ?? WORKING_ROUTING };
   if (task.state === "waiting") return { ...base, column: "running", kind: "waiting", mark: null, detail: startLabel(task, now, "Starts in") ?? "" };
   if (task.state === "needs-answer")
     return { ...base, column: "needs", kind: "needs-answer", mark: null, detail: task.question?.text ?? "Waiting for your answer." };
@@ -81,12 +83,12 @@ export function boardItem(
   pullRequestKnown = true,
   mergeTarget: BoardItem["mergeTarget"] = null,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, pullRequestKnown, mergeTarget };
+  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, pullRequestKnown, mergeTarget, opening: null };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)
     return { ...base, column: "running", kind: "remote", mark: null, detail: `Running on ${task.computer ?? "another computer"}` };
-  if (!chat) return { ...base, column: "running", kind: "loading", mark: null, detail: "Starting…" };
+  if (!chat) return { ...base, column: "running", kind: "loading", mark: null, detail: "Starting…", opening: agentOpening(task, undefined) };
   const mark = chatMark(chat.chat, chat.run, chat.messages ?? []);
   const state = subchatState({ key: `${task.projectPath}#${task.sessionId}`, title: task.title, session: chat.chat, run: chat.run ?? null }, now);
   const done = !!chat.chat.done_at || !!chat.chat.archived;
@@ -106,6 +108,7 @@ export function boardItem(
   });
   return {
     ...base,
+    opening: agentOpening(task, chat.run, chat.chat),
     inSidebar: chat.chat.orchestrator?.hidden === false,
     countdown: doneItemCountdown(column, chat.chat, retentionHours, now),
     column,

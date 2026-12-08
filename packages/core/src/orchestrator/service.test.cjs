@@ -10,12 +10,25 @@ const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator"
 const { setup, until, settled, PROJECTS } = require("./service-test-helpers.cjs");
 
 test("a sent prompt starts a hidden task Chat in the routed Project on the least used account", async (t) => {
-  const { orchestrator, store, calls } = setup(t, {
+  const { orchestrator, store, calls, ports } = setup(t, {
     reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
   });
+  ports.accountUsage = async () => [
+    { provider: "claude", accountId: "default", usedPercent: 100 },
+    { provider: "claude", accountId: "unread", usedPercent: null },
+    { provider: "claude", accountId: "team", usedPercent: 61 },
+    { provider: "claude", accountId: "personal", usedPercent: 22 },
+  ];
+  const steps = [];
+  for (const name of ["createWorktree", "emptyChat"]) {
+    const port = ports[name];
+    ports[name] = (...args) => (steps.push(store.read().tasks[0].step), port(...args));
+  }
   const task = await orchestrator.send("the rest timer in my gym app skips when locked", { permissionMode: "full" });
   await settled(orchestrator, task.id);
   const saved = store.task(task.id);
+  assert.deepEqual(steps, ["worktree", "chat"], "the card says what starting is doing at each step");
+  assert.equal(saved.step, null);
   assert.equal(saved.state, "started");
   assert.equal(saved.outcome, "pull-request");
   assert.match(calls.sent[0].prompt, /open a pull request/);
@@ -28,6 +41,156 @@ test("a sent prompt starts a hidden task Chat in the routed Project on the least
   assert.equal(calls.sent[0].provider, "claude");
   assert.equal(calls.sent[0].model, "claude-opus-5-5");
   assert.equal(calls.sent[0].worktreeId, "wt-1");
+});
+
+test("first-turn usage limits retry each available account once, even during the original send", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+  });
+  const initial = Promise.withResolvers();
+  const order = [];
+  ports.accountUsage = async () => ["personal", "team", "last"].map((accountId, i) => ({ provider: "claude", accountId, usedPercent: 20 + 20 * i }));
+  ports.send = async (request) => {
+    calls.sent.push(request);
+    const { claude } = calls.emptyChats.at(-1).options.orchestrator.accounts;
+    order.push(claude);
+    if (claude === "last") return;
+    const key = ports.chatKey(request.projectPath, request.sessionId);
+    const event = { type: "turn-failed", limit: { provider: "claude", accountId: claude } };
+    orchestrator.observe(key, { type: "turn-started" });
+    orchestrator.observe(key, event);
+    orchestrator.observe(key, event);
+    assert.ok(orchestrator.limitRouting(key));
+    if (claude === "personal") await initial.promise;
+  };
+  const task = await orchestrator.send("fix the rest timer");
+  await until(() => calls.sent.length === 1);
+  assert.equal(calls.archived.length, 0);
+  initial.resolve();
+  await until(() => store.task(task.id).accountId === "last" && !orchestrator.isStarting(task.id));
+  assert.deepEqual(order, ["personal", "team", "last"]);
+  assert.deepEqual(
+    calls.archived.map(({ sessionId }) => sessionId),
+    [7, 8],
+  );
+  assert.ok(calls.sent.every(({ worktreeId, body }) => worktreeId === "wt-1" && body === "fix the rest timer"));
+  assert.ok(!store.read().messages.some((message) => message.kind === "failed"));
+});
+
+test("when cached usage shows every available account is full, Angelo alerts without creating a Chat", async (t) => {
+  const { orchestrator, store, calls } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    now: () => Date.parse("2026-12-04T15:00:00Z"),
+    extraPorts: {
+      accountAvailable: async () => false,
+      accountUsage: async () => [
+        { provider: "claude", accountId: "personal", usedPercent: 100, resetsAt: "2026-12-08T20:00:00Z" },
+        { provider: "claude", accountId: "team", usedPercent: 100, resetsAt: "2026-12-09T22:00:00Z" },
+      ],
+    },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "failed");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: "2026-12-08T20:00:00.000Z" });
+  assert.equal(calls.emptyChats.length, 0);
+  const alert = store.read().messages.find((message) => message.taskId === task.id && message.kind === "failed");
+  assert.match(alert.text, /Fix the rest timer.*all available Claude accounts have reached their usage limit/);
+  assert.match(alert.text, /The next known reset is Dec 8/);
+});
+
+test("when each attempted account hits its usage limit, Angelo alerts once and keeps the last Chat for recovery", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: { accountAvailable: async () => false },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const failure = (sessionId) => {
+    const key = ports.chatKey("/p/happiergym", sessionId);
+    const event = { type: "turn-failed", limit: { provider: "claude" } };
+    orchestrator.observe(key, event);
+    orchestrator.observe(key, event);
+    return orchestrator.limitRouting(key);
+  };
+  assert.equal(await failure(7), true);
+  await until(() => store.task(task.id).accountId === "team" && !orchestrator.isStarting(task.id));
+  assert.equal(await failure(8), false);
+  assert.equal(calls.sent.length, 2);
+  assert.equal(calls.archived.length, 1);
+  assert.equal(store.task(task.id).sessionId, 8);
+  const alerts = store.read().messages.filter((message) => message.taskId === task.id && message.kind === "failed");
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].text, /all available Claude accounts have reached their usage limit.*Try again after an account resets/);
+});
+
+test("a first-turn limit with a follow-up queued in its Chat keeps that Chat and hands recovery back", async (t) => {
+  const queued = [];
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: { hasQueued: async (projectPath, sessionId) => queued.includes(ports.chatKey(projectPath, sessionId)) },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  const key = ports.chatKey("/p/happiergym", 7);
+  queued.push(key);
+  orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.deepEqual(calls.stopped, [], "a declined move leaves the Chat's own limit recovery able to run");
+  assert.equal(calls.archived.length, 0);
+  assert.equal(calls.emptyChats.length, 1);
+  assert.equal(calls.sent.length, 1);
+  assert.equal(store.task(task.id).sessionId, 7);
+  assert.equal(store.task(task.id).state, "started");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+});
+
+test("when the replacement Chat can't be made, the limited task keeps its Chat and hands recovery back", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  ports.emptyChat = async () => {
+    throw new Error("The Worktree is gone.");
+  };
+  const key = ports.chatKey("/p/happiergym", 7);
+  orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.equal(calls.archived.length, 0);
+  assert.equal(calls.sent.length, 1);
+  assert.equal(store.task(task.id).sessionId, 7);
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).accountId, "personal");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+  assert.ok(!orchestrator.isStarting(task.id));
+  assert.ok(!store.read().messages.some((message) => message.taskId === task.id && message.kind === "failed"));
+});
+
+test("when the limited Chat won't stop, the replacement stays unsent and the task goes back to its unarchived Chat", async (t) => {
+  const { orchestrator, store, calls, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+  });
+  const task = await orchestrator.send("fix the rest timer");
+  await settled(orchestrator, task.id);
+  ports.archive = async (projectPath, sessionId) => {
+    calls.archived.push({ projectPath, sessionId });
+    return { stopped: sessionId === 7 ? Promise.reject(new Error("The agent didn't exit.")) : Promise.resolve() };
+  };
+  const key = ports.chatKey("/p/happiergym", 7);
+  orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", accountId: "personal" } });
+  assert.equal(await orchestrator.limitRouting(key), false);
+  assert.equal(calls.sent.length, 1, "nothing reaches the replacement while the first agent may still run in the Worktree");
+  assert.deepEqual(calls.archived, [
+    { projectPath: "/p/happiergym", sessionId: 7 },
+    { projectPath: "/p/happiergym", sessionId: 8 },
+  ]);
+  assert.deepEqual(calls.unarchived, [{ projectPath: "/p/happiergym", sessionId: 7 }]);
+  assert.equal(store.task(task.id).sessionId, 7);
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).accountId, "personal");
+  assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: null });
+  assert.ok(!orchestrator.isStarting(task.id));
 });
 
 test("a first turn that hits a usage limit moves the task to a role on a provider with room, and later sends skip it", async (t) => {
@@ -56,9 +219,9 @@ test("a limit after the task did some work keeps its Chat and says so on the car
   const task = await orchestrator.send("fix the rest timer");
   await settled(orchestrator, task.id);
   const key = `${store.task(task.id).projectPath}#${store.task(task.id).sessionId}`;
-  orchestrator.observe(key, { type: "turn-completed" });
+  orchestrator.observe(key, { type: "step-started", step: { id: "command-1", kind: "shell" } });
   orchestrator.observe(key, { type: "turn-failed", limit: { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" } });
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(orchestrator.limitRouting(key), undefined);
   assert.equal(calls.sent.length, 1);
   assert.deepEqual(store.task(task.id).limit, { provider: "claude", resetsAt: "1970-01-02T00:00:00Z" });
   orchestrator.observe(key, { type: "turn-started" });
@@ -264,11 +427,14 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   assert.equal(asked.includes("orchestrator:start-here"), false);
 });
 
-test("a task goes to the paired computer with the most room when its Project is there too", async (t) => {
+test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
   const invoked = [];
   const remote = {
     enabled: () => true,
-    list: () => [{ id: "studio-id", name: "Studio" }],
+    list: () => [
+      { id: "studio-id", name: "Studio", online: true },
+      { id: "away-id", name: "Away", online: false },
+    ],
     invoke: async (id, method, args) => {
       invoked.push([id, method, args]);
       if (method === "orchestrator:read")
@@ -309,6 +475,11 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
+  assert.equal(
+    invoked.some(([id]) => id === "away-id"),
+    false,
+    "an offline computer isn't woken to ask for room",
+  );
   assert.equal(invoked.find(([, method]) => method === "orchestrator:start-here")[2][0].outcome, "pull-request");
   await orchestrator.move(task.id, "needs");
   assert.deepEqual(invoked.at(-1), ["studio-id", "orchestrator:task:move", ["remote-task", "needs"]]);
@@ -601,6 +772,18 @@ test("without a router model a task still starts at once and the conversation sa
   );
 });
 
+test("a router model that can't answer still starts the task at once, and the reply says why it has no brief", async (t) => {
+  const failing = async () => {
+    throw new Error("no account is signed in");
+  };
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => failing } });
+  const task = await orchestrator.send("rdfood: the order list paginates twice");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "started");
+  const reply = messagesOf(store).find((message) => message.role === "bot");
+  assert.match(reply.text, /^On it: .+\. Claude couldn't read it \(no account is signed in\), so I matched the Project by keywords\.$/);
+});
+
 test("a model that names the intent under another key still gets a question answered as chat", async () => {
   const { routeTask } = require("./router.cjs");
   const roles = normalizeOrchestratorSettings(null).roles;
@@ -769,6 +952,24 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     [{ lines: ["Two need you."], voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en" } }],
     "the host starts the reply's voice",
   );
+});
+
+test("typing to Angelo starts the router's model but reads no task statuses ahead", async (t) => {
+  const statusReads = [];
+  const prepared = [];
+  const call = async () => JSON.stringify({ intent: "chat", reply: "Hi." });
+  call.prepare = (system) => prepared.push(system);
+  const { orchestrator, store } = setup(t, {
+    extraPorts: { routerCall: () => call, taskStatus: (task) => (statusReads.push(task.id), "working") },
+  });
+  store.update((current) => ({ ...current, tasks: [{ id: "t1", prompt: "x", title: "x", state: "started", projectPath: "/p/milagre", sessionId: 1 }] }));
+  orchestrator.warmCall({ routerOnly: true });
+  assert.equal(prepared.length, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(statusReads, []);
+  const task = await orchestrator.send("what needs me?");
+  await settled(orchestrator, task.id);
+  assert.deepEqual(statusReads, ["t1"], "the route reads statuses when the message is sent");
 });
 
 test("on a call the host starts the voice on the reply's first clause, then says only the rest", async (t) => {

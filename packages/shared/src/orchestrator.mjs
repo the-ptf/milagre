@@ -41,6 +41,8 @@ export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
+/** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
+export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -296,6 +298,7 @@ export function normalizeOrchestratorTask(raw) {
       computer: text(reason.computer, 200),
     },
     state: oneOf(raw.state, TASK_STATES, "routing"),
+    step: oneOf(raw.state, TASK_STATES, "routing") === "routing" ? oneOf(raw.step, START_STEPS, null) : null,
     error: text(raw.error, 300),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
@@ -751,13 +754,20 @@ export function recordTrust(trust, kind, outcome) {
   return { ...trust, [kind]: outcome === "corrected" ? { ...entry, corrected: entry.corrected + 1 } : { ...entry, answered: entry.answered + 1 } };
 }
 
-/** Picks among a provider's saved accounts: the least used one under its limit, else the Project's. */
+const knownUse = (account) => (Number.isFinite(account.usedPercent) ? account.usedPercent : Infinity);
+
+/** Picks among a provider's saved accounts: the least used one with room, accounts with a usage reading first; in project mode the Project's unless it is at its limit. */
 export function pickAccount({ mode, accounts, projectAccountId }) {
   const usable = accounts.filter((account) => !account.limited);
-  if (mode === "project" || usable.length === 0) return { accountId: projectAccountId ?? null, reason: "The Project's account" };
-  const sorted = [...usable].sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0));
-  const pick = sorted[0];
-  return { accountId: pick.id, reason: Number.isFinite(pick.usedPercent) ? `Least used today (${Math.round(pick.usedPercent)}%)` : "Least used today" };
+  const projectLimited = accounts.some((account) => account.id === projectAccountId && account.limited);
+  if (usable.length === 0 || (mode === "project" && !projectLimited)) return { accountId: projectAccountId ?? null, reason: "The Project's account" };
+  const [least] = usable.sort((a, b) => knownUse(a) - knownUse(b));
+  const pick = Number.isFinite(least.usedPercent) ? least : (usable.find((account) => account.id === projectAccountId) ?? least);
+  const use = Number.isFinite(pick.usedPercent) ? `Least used today (${Math.round(pick.usedPercent)}%)` : "No usage reading yet";
+  return {
+    accountId: pick.id,
+    reason: mode === "project" ? `The Project's account is at its usage limit, so ${use.charAt(0).toLowerCase()}${use.slice(1)}` : use,
+  };
 }
 
 const PREFERENCE_WEIGHT = { prefer: 1.25, normal: 1, less: 0.6, manual: 0, never: 0 };

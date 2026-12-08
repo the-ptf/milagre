@@ -1,5 +1,7 @@
 const { hostAccept, RelayAuthError } = require("@milagre/shared/relay-crypto");
-const { splitBody, createAssembler, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
+const { splitBody, splitBodyBytes, createAssembler, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
+const { promisify } = require("node:util");
+const zlib = require("node:zlib");
 const { openPeerChannel } = require("./peer-channel.cjs");
 
 const OPEN = 1,
@@ -21,7 +23,12 @@ const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
 const BLOCKED_HEADERS = new Set(["host", "origin", "authorization", "connection", "content-length", "transfer-encoding", "upgrade", "cookie", SEALED_HEADER]);
 const FORWARDED_HEADERS = ["content-type", "etag"];
 const encoder = new TextEncoder();
+const deflateRaw = promisify(zlib.deflateRaw);
 const BATCH_CAP = "batch";
+const FRAME_DEFLATE_CAP = "zframe";
+const DEFLATE_CAP = "deflate";
+const BIN_CAP = "bin";
+const MIN_DEFLATE = 1024;
 const BATCH_MS = 50;
 const BATCH_BYTES = 512 * 1024;
 const BATCH_HEAD = encoder.encode('{"t":"batch","items":[');
@@ -45,6 +52,31 @@ function joinBatch(items) {
   put(BATCH_TAIL);
   return out;
 }
+async function deflateFrame(plain) {
+  const compressed = await deflateRaw(plain, { level: 6 });
+  const framed = new Uint8Array(1 + compressed.length);
+  framed[0] = 0x02;
+  framed.set(compressed, 1);
+  return framed;
+}
+function sendSealed({ current, conn, record, plain, sendFrame, drop }) {
+  if (!record.zframe) return sendFrame(current, DATA, conn, record.channel.sealEncoded(plain));
+  record.sendingBytes += plain.length;
+  record.sending = record.sending.then(async () => {
+    try {
+      if (current.conns.get(conn) !== record || !record.channel) return;
+      const encoded = plain.length >= MIN_DEFLATE ? await deflateFrame(plain) : plain;
+      if (current.conns.get(conn) === record && record.channel) sendFrame(current, DATA, conn, record.channel.sealEncoded(encoded));
+    } catch {
+      try {
+        drop();
+      } catch {}
+    } finally {
+      record.sendingBytes -= plain.length;
+    }
+  });
+  return record.sending;
+}
 const PENDING_NOTICE = new Uint8Array([PENDING_MARK, ...encoder.encode('{"t":"pending"}')]);
 const NOT_ALLOWED = { denied: { reason: "denied" }, busy: { reason: "busy" } };
 
@@ -59,6 +91,55 @@ function frame(type, conn, payload = new Uint8Array()) {
 const tooLarge = encoder.encode(JSON.stringify({ v: 1, error: { message: "Upload too large" } }));
 const tooManyRequests = encoder.encode(JSON.stringify({ v: 1, error: { message: "Too many requests" } }));
 const routeOk = (path) => typeof path === "string" && path.startsWith("/") && !path.startsWith("//");
+
+function sendResponse({ current, conn, record, id, status, headers, body, z, sendMessage, flushBatch, sendFrame, diagnostics }) {
+  if (record.bin) {
+    const parts = splitBodyBytes(body);
+    parts.forEach((chunk, index) => {
+      flushBatch(current, conn, record);
+      if (current.conns.get(conn) !== record || !record.channel) return;
+      const header = encoder.encode(JSON.stringify({ t: "res", id, status, headers, more: index < parts.length - 1, ...(z ? { z: 1 } : {}) }));
+      const plain = new Uint8Array(5 + header.length + chunk.length);
+      plain[0] = 0x01;
+      new DataView(plain.buffer).setUint32(1, header.length);
+      plain.set(header, 5);
+      plain.set(chunk, 5 + header.length);
+      diagnostics?.message("out", "res");
+      sendFrame(current, DATA, conn, record.channel.sealEncoded(plain));
+    });
+    return;
+  }
+  const parts = splitBody(body);
+  parts.forEach((chunk, index) =>
+    sendMessage(current, conn, record, { t: "res", id, status, headers, chunk, more: index < parts.length - 1, ...(z ? { z: 1 } : {}) }),
+  );
+}
+
+function connectionRecord() {
+  return {
+    state: "hello",
+    channel: null,
+    lives: new Map(),
+    inflight: 0,
+    queue: [],
+    queuedBytes: 0,
+    uploads: new Map(),
+    rejected: new Set(),
+    assembler: createAssembler(),
+    helloTimer: null,
+    key: null,
+    kind: null,
+    peer: null,
+    abort: null,
+    pendingTimer: null,
+    batch: false,
+    batched: [],
+    batchedBytes: 0,
+    batchTimer: null,
+    sending: Promise.resolve(),
+    sendingBytes: 0,
+  };
+}
 
 function createPhoneChannels({
   identity,
@@ -79,6 +160,7 @@ function createPhoneChannels({
   diagnostics = null,
 }) {
   const sendFrame = (current, type, conn, payload) => current.send(frame(type, conn, payload));
+  const seal = (current, conn, record, plain) => sendSealed({ current, conn, record, plain, sendFrame, drop: () => dropOwn(current, conn, record, true) });
   function sendMessage(current, conn, record, message) {
     const urgent = (message.t === "res" && message.more === false) || message.t === "live-close";
     diagnostics?.message("out", message.t);
@@ -86,7 +168,7 @@ function createPhoneChannels({
   }
   function sendEncoded(current, conn, record, encoded, urgent = false) {
     if (current.conns.get(conn) !== record || !record.channel) return;
-    if (!record.batch) return sendFrame(current, DATA, conn, record.channel.sealEncoded(encoded));
+    if (!record.batch) return seal(current, conn, record, encoded);
     if (record.batched.length && record.batchedBytes + encoded.length > BATCH_BYTES) flushBatch(current, conn, record);
     record.batched.push(encoded);
     record.batchedBytes += encoded.length;
@@ -99,7 +181,7 @@ function createPhoneChannels({
     const items = record.batched.splice(0);
     record.batchedBytes = 0;
     if (!items.length || current.conns.get(conn) !== record || !record.channel) return;
-    sendFrame(current, DATA, conn, record.channel.sealEncoded(items.length === 1 ? items[0] : joinBatch(items)));
+    seal(current, conn, record, items.length === 1 ? items[0] : joinBatch(items));
   }
 
   function closeLives(record) {
@@ -206,7 +288,12 @@ function createPhoneChannels({
     record.state = "open";
     clearTimeout(record.helloTimer);
     record.kind = kind;
-    record.batch = accepted.caps.includes(BATCH_CAP);
+    Object.assign(record, {
+      batch: accepted.caps.includes(BATCH_CAP),
+      deflate: accepted.caps.includes(DEFLATE_CAP),
+      bin: accepted.caps.includes(BIN_CAP),
+      zframe: kind === "computer" && accepted.caps.includes(FRAME_DEFLATE_CAP),
+    });
     diagnostics?.message("out", "hello");
     sendFrame(current, DATA, conn, accepted.reply);
     if (kind === "computer") {
@@ -217,7 +304,7 @@ function createPhoneChannels({
             diagnostics?.message("out", "peer");
             sendEncoded(current, conn, record, encoded);
           },
-          queued: () => current.queued?.(conn) ?? 0,
+          queued: () => (current.queued?.(conn) ?? 0) + record.sendingBytes,
           budget: current.peerBudget,
           isOpen: () => current.conns.get(conn) === record,
           drop: () => dropOwn(current, conn, record, true),
@@ -239,10 +326,8 @@ function createPhoneChannels({
     for (const [conn, record] of Array.from(current.conns)) if (record.key === key) dropConn(current, conn, true);
   }
 
-  function respond(current, conn, record, id, status, headers, body) {
-    const parts = splitBody(body);
-    parts.forEach((chunk, index) => sendMessage(current, conn, record, { t: "res", id, status, headers, chunk, more: index < parts.length - 1 }));
-  }
+  const respond = (current, conn, record, id, status, headers, body, z = false) =>
+    sendResponse({ current, conn, record, id, status, headers, body, z, sendMessage, flushBatch, sendFrame, diagnostics });
   const JSON_HEADERS = { "content-type": "application/json" };
 
   async function forward(current, conn, record, { id, method, path, headers: phoneHeaders }, body) {
@@ -266,8 +351,10 @@ function createPhoneChannels({
         if (value !== null) forwarded[name] = value;
       }
       if (bytes.length > MAX_RESPONSE)
-        respond(current, conn, record, id, 502, JSON_HEADERS, encoder.encode(JSON.stringify({ v: 1, error: { message: "Response too large" } })));
-      else respond(current, conn, record, id, response.status, forwarded, bytes);
+        return respond(current, conn, record, id, 502, JSON_HEADERS, encoder.encode(JSON.stringify({ v: 1, error: { message: "Response too large" } })));
+      const compressible = record.deflate && bytes.length >= MIN_DEFLATE && /json|text|xml|javascript|svg/i.test(response.headers.get("content-type") ?? "");
+      const forwardedBody = compressible ? await deflateRaw(bytes, { level: 6 }) : bytes;
+      respond(current, conn, record, id, response.status, forwarded, forwardedBody, compressible);
     } catch (error) {
       const timedOut = error?.name === "TimeoutError";
       respond(
@@ -410,27 +497,7 @@ function createPhoneChannels({
         current.conns.delete(conn);
         release(superseded);
       }
-      const record = {
-        state: "hello",
-        channel: null,
-        lives: new Map(),
-        inflight: 0,
-        queue: [],
-        queuedBytes: 0,
-        uploads: new Map(),
-        rejected: new Set(),
-        assembler: createAssembler(),
-        helloTimer: null,
-        key: null,
-        kind: null,
-        peer: null,
-        abort: null,
-        pendingTimer: null,
-        batch: false,
-        batched: [],
-        batchedBytes: 0,
-        batchTimer: null,
-      };
+      const record = connectionRecord();
       current.conns.set(conn, record);
       record.helloTimer = setTimeout(() => {
         if (record.state !== "open") dropOwn(current, conn, record, true);

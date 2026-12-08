@@ -118,6 +118,8 @@ export interface OrchestratorTask {
   /** Times Angelo sent the agent back because a rule check failed after its turn. */
   fixRounds: number;
   state: OrchestratorTaskState;
+  /** While `state` is "routing" after the route is decided: what starting it is doing now. */
+  step?: OrchestratorStartStep | null;
   error: string | null;
   createdAt: number;
   permissionMode: "ask" | "auto" | "full";
@@ -128,6 +130,8 @@ export interface OrchestratorTask {
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
+export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 
 export interface OrchestratorTaskQuestion {
@@ -351,7 +355,7 @@ export function recordTrust(
 ): Record<string, { answered: number; corrected: number }>;
 export function pickAccount(input: {
   mode: "least-used" | "project";
-  accounts: readonly { id: string; usedPercent?: number; limited?: boolean }[];
+  accounts: readonly { id: string; usedPercent?: number | null; limited?: boolean }[];
   projectAccountId: string | null;
 }): { accountId: string | null; reason: string };
 export function pickComputer<T extends { id: string; online: boolean; local: boolean; cpu?: number; memoryFree?: number; agents?: number }>(input: {

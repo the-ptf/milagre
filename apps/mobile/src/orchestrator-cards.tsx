@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Alert02Icon, CheckmarkCircle02Icon, GitMergeIcon, GitPullRequestIcon, HourglassIcon, Image01Icon } from "./icon-data";
 import { roleById, type OrchestratorRole, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import type { AgentModels } from "@milagre/shared/model";
 import { PR_TONE } from "@milagre/shared/pr-blockers";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -179,7 +180,7 @@ export function DecidingCard({
         }}
       />
       <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
-        {merged ? "Starting the Chat…" : "Picking the Project, model and account…"}
+        {merged ? "Starting the Chat…" : (startingStatus(task) ?? WORKING_ROUTING)}
       </Text>
     </View>
   );

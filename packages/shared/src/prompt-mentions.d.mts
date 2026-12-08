@@ -31,6 +31,7 @@ export function mentionedProject<T extends MentionProject>(prompt: string | null
 
 export type ShownSpan = { start: number; end: number; shownStart: number; shownEnd: number };
 export type ShownPrompt = { text: string; spans: ShownSpan[] };
+export function shownQuoteMention(index: number): string;
 export function shownPrompt(parts: readonly import("./prompt-parts.d.mts").PromptPart[], title: (id: number) => string | undefined): ShownPrompt;
 export function shownOffset(spans: readonly ShownSpan[], offset: number): number;
 export function draftOffset(spans: readonly ShownSpan[], offset: number, edge?: "start" | "end"): number;

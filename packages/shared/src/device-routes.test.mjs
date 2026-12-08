@@ -25,6 +25,28 @@ test("device connections prefer LAN, then Tailscale, then the saved remote fallb
   assert.equal(fallback.connection, "remote");
 });
 
+test("unanswered private probes release the primary dial after the LAN head start", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dialed = [];
+  const selected = connectDeviceRoutes({
+    primary: "remote",
+    direct: ["lan", "tailscale"],
+    probe: () => new Promise(() => {}),
+    connect: async (endpoint) => {
+      dialed.push(endpoint);
+      return endpoint;
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(dialed, []);
+  t.mock.timers.tick(174);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(dialed, []);
+  t.mock.timers.tick(1);
+  assert.equal((await selected).endpoint, "remote");
+  assert.deepEqual(dialed, ["remote"]);
+});
+
 test("a rejected pinned identity never retries another route", async () => {
   const refusal = new Error("wrong key");
   const dialed = [];

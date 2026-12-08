@@ -1298,7 +1298,7 @@ test("a Chat the host unloaded reads back whole, and no client hears its message
     page.messages.map((message) => message.body),
     ["First note", "A needle in here"],
   );
-  assert.equal(ids().length, 2, "reading its page loads it");
+  assert.deepEqual(ids(), [], "reading its page reads chats.db without loading it");
 
   // A message into the Chat once it left memory again: clients hear only that message.
   await daemon.unloadIdle();
