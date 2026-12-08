@@ -74,11 +74,15 @@ export function secretHint(value) {
   return typeof value === "string" && value.length >= HINT_MIN_CHARS ? value.slice(-4) : null;
 }
 
-/** Whether a secret reaches a Chat: its Project's origin (`originId`) is in scope, and an unattended run needs the secret's consent. */
-export function secretReaches(secret, { origin, unattended = false }) {
+/**
+ * Whether a secret reaches a Chat: its Project's origin (`originId`), or for a Link Chat one of its member Projects'
+ * (`origins`), is in scope, and an unattended run needs the secret's consent.
+ */
+export function secretReaches(secret, { origin, origins = [], unattended = false }) {
   if (unattended && !secret.unattended) return false;
   if (secret.projects === "all") return true;
-  return Boolean(origin) && Array.isArray(secret.projects) && secret.projects.includes(origin);
+  const reached = origin ? [origin, ...origins] : origins;
+  return Array.isArray(secret.projects) && reached.some((id) => secret.projects.includes(id));
 }
 
 /** KEY=value lines of a .env file. Comments, blanks and `export ` are skipped; quotes are removed; double quotes keep \n. */

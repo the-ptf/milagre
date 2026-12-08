@@ -20,6 +20,8 @@ function memoryStore(data = { delegations: [], negotiations: [], grants: [] }) {
   };
 }
 
+const SHARED = "milagre-link:12345678-1234-1234-1234-123456789abc#1";
+
 function pair({ deskData, studioData, mode = "full", studioMode = "full", decision = "allow" } = {}) {
   const net = { online: true, enabled: true, calls: [], lose: () => false };
   const deskNotes = [];
@@ -34,7 +36,11 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
     store: studioStore,
     ports: {
       target: async () => null,
-      hostTarget: async (worktree) => (worktree === "/web" ? { projectPath: "/web", projectName: "web", branch: "main" } : null),
+      hostTarget: async (worktree) =>
+        ({
+          "/web": { projectPath: "/web", projectName: "web", branch: "main" },
+          "/shared": { projectPath: "/web", projectName: "web", branch: "shop", linkChat: SHARED },
+        })[worktree] ?? null,
       chat: async (key) => (key.startsWith("/web#") ? { label: `web / main / Chat ${key.split("#")[1]}`, worktreePath: "/web", archived: false } : null),
       openChat: async (_projectPath, worktree) => (worktree === "/web" ? "/web#9" : `${worktree}#1`),
       hostProject: async (projectPath) => (projectPath === "/web" ? { projectPath: "/web", projectName: "web" } : null),
@@ -359,6 +365,13 @@ test("a restart keeps a Delegation whose send was never confirmed", async () => 
   assert.equal(fake.desk.snapshot().delegations.length, 1);
   await fake.desk.catchUp(STUDIO);
   assert.equal(fake.deskNotes[0].body, "studio never got this Delegation, so nothing ran there.");
+});
+
+test("a new Chat in a Worktree a Link Chat owns is refused before anything starts, naming that Chat", async () => {
+  const fake = pair();
+  await assert.rejects(fake.studio.prepareHosted({ worktree: "/shared", chat: "new", mode: "ask" }), /belongs to the Link Chat .*#1\. Delegate to that Chat\./);
+  await assert.rejects(fake.studio.receiveHosted({ id: "d-link", worktree: "/shared", chat: "new", message: "Fix", mode: "ask" }), /Delegate to that Chat/);
+  assert.equal(fake.delivered.length, 0);
 });
 
 test("the same id twice starts one turn on studio", async () => {

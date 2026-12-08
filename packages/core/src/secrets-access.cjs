@@ -117,7 +117,12 @@ function createSecretsAccess({
       if (!(await approve(chatId, { names: before.asking, command })))
         throw Object.assign(new Error(`The person didn't allow ${before.asking.join(", ")} for this command.`), { status: 403 });
       release = await policy(await target(chatId));
-      if (release.at.origin !== where.origin || release.at.unattended !== where.unattended || JSON.stringify(release.expect) !== JSON.stringify(before.expect))
+      if (
+        release.at.origin !== where.origin ||
+        String(release.at.origins ?? []) !== String(where.origins ?? []) ||
+        release.at.unattended !== where.unattended ||
+        JSON.stringify(release.expect) !== JSON.stringify(before.expect)
+      )
         throw Object.assign(new Error("These secrets or this Chat's Project changed while waiting for approval. Run the command again."), { status: 409 });
     }
     try {

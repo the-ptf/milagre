@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Platform } from "react-native";
 import { chatMenu } from "./chat-actions";
 import { linkMenuSection } from "./chat-links";
-import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { useRenderValues } from "./render-values";
 import type { RowProps } from "./navigation-row";
 
@@ -26,7 +25,7 @@ export function useNavigationChatMenu(row: MenuRow) {
     doneable,
     snoozeMinutes,
     snoozePresets,
-    library: project && !isLinkScopeKey(item.path),
+    library: project,
     now: Platform.OS === "android" ? undefined : now || undefined,
   });
   return useMemo(() => {

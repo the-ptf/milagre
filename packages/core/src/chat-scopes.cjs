@@ -38,6 +38,10 @@ function createChatScopes({ projects, links, validateLink }) {
       const [store, id] = target(key);
       return store.get(id);
     },
+    loaded(key) {
+      const [store, id] = target(key);
+      return store === links ? links.cached(id) : projects.loaded(id);
+    },
     update(key, change, options) {
       const [store, id] = target(key);
       return store.update(id, change, options);

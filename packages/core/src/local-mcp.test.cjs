@@ -337,7 +337,7 @@ test("starting a Chat with no live agent takes the calling Chat's mode, and Ask 
   const host = createLocalMcpHost({
     projects: async () => [{ path: projectPath }],
     readProject: async () => ({ state: { sessions: { 1: { id: 1 } } } }),
-    scopeStates: { chatMessages: async () => [] },
+    scopeStates: { chatMessages: async () => [], loaded: () => null },
     permissionMode: (chatId, fallback = "ask") => live[chatId] ?? fallback,
     chats: {
       turnSettings: () => ({ model: "fixture" }),
@@ -450,7 +450,7 @@ function steeringHost(t, overrides = {}) {
         },
       };
     },
-    scopeStates: { chatMessages: async () => [] },
+    scopeStates: { chatMessages: async () => [], loaded: (root) => state(root) },
     permissionMode: (chatId, fallback = "ask") => (chatId in modes ? modes[chatId] : fallback),
     chats: {
       runs: overrides.run ? { [`${projectPath}#1`]: { approvals: [], questions: [], ...overrides.run } } : {},
@@ -483,6 +483,7 @@ function steeringHost(t, overrides = {}) {
           },
           note: (picked) => {
             saved.permissionMode = picked;
+            if (overrides.session) overrides.session.permissionMode = picked;
             if (turns[chatId]) turns[chatId].permissionMode = picked;
           },
         });
@@ -505,6 +506,7 @@ function steeringHost(t, overrides = {}) {
     },
     activeWorktrees: async (root) => [root],
     models: async () => ({
+      ...overrides.models?.(),
       claude: [{ id: "old", efforts: ["low", "high"], defaultEffort: "low" }],
       codex: [{ id: "new", efforts: ["medium", "high"], defaultEffort: "medium" }],
     }),
@@ -524,6 +526,49 @@ test("chat_start switches provider, model and effort when given, and keeps the C
   assert.deepEqual((({ provider, model, effort }) => ({ provider, model, effort }))(calls.at(-1)[1]), { provider: "codex", model: "new", effort: "high" });
   await host.startChat({ projectPath, chatId, prompt: "Go" }, "b", () => {});
   assert.deepEqual((({ provider, model, effort }) => ({ provider, model, effort }))(calls.at(-1)[1]), { provider: "claude", model: "old", effort: "low" });
+});
+
+test("chat_start into a canvas Shared Chat runs in its saved mode and won't change it", async (t) => {
+  const { host, projectPath, chatId, caller, calls } = steeringHost(t, {
+    session: { permissionMode: "ask", worktrees: [{ worktreePath: "/w", adopted: true }] },
+    modes: (root) => ({ [`${root}#2`]: "full" }),
+  });
+  await host.setMode({ projectPath, chatId, permissionMode: "auto" }, caller);
+  assert.deepEqual(calls.at(-1), ["mode", chatId, "auto"]);
+  await assert.rejects(
+    host.startChat({ projectPath, chatId, prompt: "Go", permissionMode: "full" }, "a", () => {}, caller),
+    /chat_set_mode/,
+  );
+  await host.startChat({ projectPath, chatId, prompt: "Go" }, "b", () => {}, caller);
+  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "auto");
+  assert.equal(calls.filter(([kind]) => kind === "mode").length, 1);
+});
+
+test("chat_start into a Shared Chat whose saved mode changes while it prepares won't start the turn", async (t) => {
+  const session = { permissionMode: "ask", worktrees: [{ worktreePath: "/w", adopted: true }] };
+  const { host, projectPath, chatId, caller, calls } = steeringHost(t, {
+    session,
+    models: () => void (session.permissionMode = "full"),
+    modes: (root) => ({ [`${root}#2`]: "full" }),
+    onSend: (request) => assert.throws(request.canStart, /permission mode changed/),
+  });
+  await host.startChat({ projectPath, chatId, prompt: "Go" }, "a", () => {}, caller);
+  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "ask");
+});
+
+test("chat_start into a Shared Chat won't start the turn when its saved mode drops while the send waits", async (t) => {
+  const session = { permissionMode: "full", worktrees: [{ worktreePath: "/w", adopted: true }] };
+  const { host, projectPath, chatId, caller, calls } = steeringHost(t, {
+    session,
+    modes: (root) => ({ [`${root}#2`]: "full" }),
+    onSend: ({ canStart }) => {
+      assert.equal(canStart(), true);
+      session.permissionMode = "ask";
+      assert.throws(canStart, /permission mode changed/);
+    },
+  });
+  await host.startChat({ projectPath, chatId, prompt: "Go" }, "a", () => {}, caller);
+  assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, "full");
 });
 
 test("a permission mode above the caller's needs the user's approval, and an outside client can't raise it", async (t) => {

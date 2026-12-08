@@ -37,7 +37,7 @@ export declare const SECRET_LIMITS: Readonly<{ count: number; valueBytes: number
 export declare const REDACT_MIN_CHARS: number;
 export function secretNameProblem(name: unknown): string | null;
 export function secretHint(value: unknown): string | null;
-export function secretReaches(secret: SecretScopeTarget, target: { origin: string | null; unattended?: boolean }): boolean;
+export function secretReaches(secret: SecretScopeTarget, target: { origin: string | null; origins?: string[]; unattended?: boolean }): boolean;
 export function parseDotenv(text: string): { name: string; value: string }[];
 export function secretRedactor(
   secrets: { name: string; kind?: SecretKind; value: string }[],

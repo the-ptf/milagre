@@ -3,20 +3,32 @@ import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIc
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
 import { GithubLogo, Icon, LinearLogo } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
-import { space } from "./design-tokens";
+import { minTarget, space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
 
-export function IssueButton({
-  source,
-  labelled,
+export function LinkIssueButtons({
+  linear,
+  github,
   disabled,
-  onPress,
+  onLinear,
+  onGithub,
 }: {
-  source: "linear" | "github";
-  labelled: boolean;
+  linear: boolean;
+  github: boolean;
   disabled: boolean;
-  onPress: () => void;
+  onLinear: () => void;
+  onGithub: () => void;
 }) {
+  if (!linear && !github) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {linear && <IssueButton source="linear" labelled={!github} disabled={disabled} onPress={onLinear} />}
+      {github && <IssueButton source="github" labelled={!linear} disabled={disabled} onPress={onGithub} />}
+    </View>
+  );
+}
+
+function IssueButton({ source, labelled, disabled, onPress }: { source: "linear" | "github"; labelled: boolean; disabled: boolean; onPress: () => void }) {
   const styles = useStyles();
   const name = source === "github" ? "GitHub" : "Linear";
   return (
@@ -28,9 +40,11 @@ export function IssueButton({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 6,
         paddingHorizontal: space.md,
-        paddingVertical: 6,
+        minHeight: minTarget,
+        minWidth: minTarget,
         ...pressStyle({ pressed, disabled }),
       })}
     >

@@ -16,7 +16,9 @@ export function editImageMentions(
 ): { value: string; caret: number | null };
 
 export type MentionChat = { id: number; title: string; branch: string; at: number; lastAt?: number; available: boolean };
-export function chatMentionChoices(state: Pick<import("./model.ts").CoordinatorState, "sessions" | "worktrees">): MentionChat[];
+export function chatMentionChoices(
+  state: Pick<import("./model.ts").CoordinatorState, "sessions" | "worktrees"> | Pick<import("./model.ts").LinkState, "sessions">,
+): MentionChat[];
 export function matchingMentionChats(chats: readonly MentionChat[], query: string, currentId?: number): MentionChat[];
 
 export type MentionComputer = { id: string; name: string; online: boolean; self?: boolean };

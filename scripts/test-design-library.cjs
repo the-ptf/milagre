@@ -28,7 +28,7 @@ import { createRoot } from "react-dom/client";
 import { designHtml } from "@milagre/shared/design";
 import { ScopeHeader } from "/src/components/sidebar/ScopeHeader";
 import { projectMenu } from "/src/components/sidebar/project-menu";
-import { DesignLibraryView } from "/src/components/design-library/DesignLibraryView";
+import { DesignLibraryView, useDesignLibraryTarget } from "/src/components/design-library/DesignLibraryView";
 import { leavesOnEscape } from "/src/lib/run-pane";
 import { isModalOpen } from "/src/lib/modal";
 import "/src/styles.css";
@@ -118,6 +118,7 @@ window.milagre = {
 // Escape leaves it as the app's shortcut does.
 function Fixture() {
   const [view, setView] = useState("chat");
+  const target = useDesignLibraryTarget(setView);
   window.appView = view;
   useEffect(() => {
     const onKey = (event) => {
@@ -133,7 +134,7 @@ function Fixture() {
       <button data-fixture-chat onClick={() => setView("chat")}>Login screens</button>
     </aside>
     <main data-workspace-main style={{ display: "flex", flex: 1, minWidth: 0, position: "relative" }}>
-      <DesignLibraryView view={view} onShow={setView} />
+      <DesignLibraryView view={view} target={target} />
       {view === "chat" && <div data-fixture-chat-pane style={{ flex: 1 }}>Chat</div>}
     </main>
   </div>;

@@ -322,7 +322,7 @@ const ChatTile = memo(function ChatTile({
     () => (focused || !state ? NO_MESSAGES : lean ? page.messages : state.messages.filter((message) => message.session_id === id)),
     [focused, state, lean, page.messages, id],
   );
-  const mentionKey = JSON.stringify(state && !isLinkScopeKey(scope) ? chatMentionChoices(state as CoordinatorState) : []);
+  const mentionKey = JSON.stringify(state ? chatMentionChoices(state as CoordinatorState) : []);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const mentionContext = useMemo(() => ({ chats: mentionChats, project: scope, currentId: id, onOpen: onFocus }), [mentionChats, scope, id, onFocus]);
   const activity = chatActivity(session, run);

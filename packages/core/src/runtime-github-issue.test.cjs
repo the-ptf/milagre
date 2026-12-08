@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
 const { createRuntime } = require("./runtime.cjs");
 const { GithubIssueError } = require("./github-issues.cjs");
 const { waitUntil, fakeTurnSession } = require("./agents/test-helpers.cjs");
@@ -70,7 +71,7 @@ async function fixture(t, { reachable = true } = {}) {
       },
     ]);
   const messages = async () => (await runtime.invoke("project:snapshot", [project])).state.messages.filter((m) => m.role === "user");
-  return { send, turns, reads, messages, runtime, project, dir };
+  return { send, turns, reads, messages, runtime, project, dir, githubIssues };
 }
 
 test("a Chat started from a GitHub issue stores the host's fresh copy as a card and gives the agent the thread as data", async (t) => {
@@ -134,4 +135,49 @@ test("a Worktree isn't created when gh can't read the issue, and the reason reac
   );
   const state = (await f.runtime.invoke("project:snapshot", [f.project])).state;
   assert.equal(Object.keys(state.worktrees).length, 1, "only the main checkout");
+});
+
+test("a Link Chat lists its member Projects' issues once each and starts from one with the card", async (t) => {
+  const f = await fixture(t);
+  const folders = [];
+  for (const name of ["api", "web"]) {
+    const folder = path.join(f.dir, name);
+    await fs.mkdir(folder);
+    execFileSync("git", ["init", "-qb", "main", folder]);
+    execFileSync("git", ["-C", folder, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "Initial"]);
+    await f.runtime.openProject(folder);
+    folders.push(folder);
+  }
+  const projects = (await f.runtime.invoke("project:registry")).filter((project) => folders.includes(project.path));
+  const link = await f.runtime.invoke("link:create", [{ name: "Food", projectIds: projects.map((project) => project.id) }]);
+  const linkKey = `milagre-link:${link.id}`;
+  await assert.rejects(f.runtime.invoke("github:issues", [{ projectPath: linkKey }]), /Open the Project/);
+  await f.runtime.invoke("link:open", [link.id]);
+  const listed = await f.runtime.invoke("github:issues", [{ projectPath: linkKey, query: "login" }]);
+  assert.deepEqual(listed, { repo: "acme/web", issues: [issue] });
+  const list = f.githubIssues.list;
+  f.githubIssues.list = async (projectPath) =>
+    projectPath === folders[0] ? { error: "No remote.", code: "no-github" } : { error: "gh timed out.", code: "gh-failed" };
+  assert.equal((await f.runtime.invoke("github:issues", [{ projectPath: linkKey, fresh: true }])).code, "gh-failed");
+  f.githubIssues.list = list;
+  const sent = await f.runtime.invoke("link:send", [
+    {
+      linkId: link.id,
+      sessionId: null,
+      operationId: randomUUID(),
+      body: "Work on GitHub issue acme/web#12: stale title",
+      prompt: "Work on GitHub issue acme/web#12: stale title",
+      provider: "codex",
+      model: "test",
+      permissionMode: "full",
+      githubIssue: { repo: "acme/web", number: 12 },
+    },
+  ]);
+  await waitUntil(() => f.turns.length === 1);
+  const state = (await f.runtime.invoke("link:snapshot", [link.id])).state;
+  const message = state.messages.find((item) => item.role === "user" && item.session_id === sent.sessionId);
+  assert.equal(message.context.kind, "github-issue");
+  assert.equal(message.context.title, issue.title);
+  assert.ok(folders.includes(f.reads.at(-1).projectPath), "gh runs in a member Project");
+  assert.match(f.turns[0].prompt, /<github_issue repo="acme\/web" number="12">/);
 });

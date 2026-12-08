@@ -249,7 +249,7 @@ export function ChatComposer({
     projectCopies,
     newChatChange,
     changeComputer,
-  } = useNewChatSetup({ isNewChat, scopeKind, offlineName, linearActive, onStartFromIssue, newChatProject, projectPath });
+  } = useNewChatSetup({ isNewChat, scopeKind, offlineName, onStartFromIssue, newChatProject, projectPath });
   const workingModelName = runModelName ?? selectedModel.name;
   const { steps: streamingSteps, phase } = useLiveSteps(givenSteps, streamingKey, statusLabel);
   const [jumpToBottom, setJumpToBottom] = useState<{ key: string | null | undefined; jump: () => void } | null>(null);
@@ -613,7 +613,7 @@ export function ChatComposer({
                     onComputerChange={changeComputer}
                   />
                 </NewChatLedge>
-                {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} />}
+                {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} linkKey={messageScope} />}
                 {review.view !== "closed" && !isNewChat && (
                   <UndoPanel
                     readOnly={readOnlyHistory}
