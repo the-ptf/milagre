@@ -189,6 +189,14 @@ export function matchingMentionChats(chats, query, currentId) {
  * The computers an `@` menu offers: this one first, then the paired ones, online before offline, by name. A query
  * matches a name case-insensitively; one name shows once.
  */
+/**
+ * A composer's rule for computer mentions: a computer this viewer knows is a chip at once; any other name becomes one as
+ * soon as something follows it, so the draft reads as the sent message will (the viewer may not know every computer its
+ * host is paired with).
+ */
+export const draftComputerMentions = (draft, computers) => (name, token) =>
+  token.end < draft.length || computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase());
+
 export function matchingMentionComputers(computers, query) {
   const needle = query.toLowerCase();
   const seen = new Set();

@@ -29,7 +29,15 @@ import {
   skillLabel,
   splitQuotes,
 } from "./prompt-parts.mjs";
-import { editImageMentions, mentionedImages, mentionedQuotes, remapImageMentions, shiftImageMentions, shiftQuoteMentions } from "./prompt-mentions.mjs";
+import {
+  draftComputerMentions,
+  editImageMentions,
+  mentionedImages,
+  mentionedQuotes,
+  remapImageMentions,
+  shiftImageMentions,
+  shiftQuoteMentions,
+} from "./prompt-mentions.mjs";
 
 test("splits skills, files and images out of prose and keeps the text verbatim", () => {
   const prompt = "Use /frontend-design to fix @src/surface.test.ts like [Image #1] and [Image #2] now";
@@ -229,6 +237,25 @@ test("a sent prompt or typed answer shows every computer and Project mention as 
     ],
   );
   assert.equal(parts.map((part) => part.text).join(""), answer);
+});
+
+test("a draft shows a computer mention this viewer can't resolve as a chip once something follows it, as it reads after sending", () => {
+  const known = [{ name: "Santo" }];
+  const computerChips = (draft: string) =>
+    promptParts(draft, { skills: [], files: () => false, computers: draftComputerMentions(draft, known) })
+      .filter((part) => part.kind === "computer")
+      .map((part) => part.text);
+  assert.deepEqual(computerChips("Send to my @computer:Arketa computer"), ["@computer:Arketa"]);
+  assert.deepEqual(computerChips("Send to my @computer:Arketa"), [], "the name being typed at the end stays text");
+  assert.deepEqual(computerChips("Send to my @computer:Arketa."), ["@computer:Arketa"]);
+  assert.deepEqual(computerChips("Run it on @computer:Santo"), ["@computer:Santo"], "a known computer is a chip at once");
+  const answer = "Send to my @computer:Arketa computer";
+  assert.deepEqual(
+    computerChips(answer),
+    sentPromptParts(answer, { skills: [], files: () => false })
+      .filter((part) => part.kind === "computer")
+      .map((part) => part.text),
+  );
 });
 
 test("Project mentions read like computer mentions and stay apart from them and from files", () => {
