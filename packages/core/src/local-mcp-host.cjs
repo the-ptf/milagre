@@ -153,7 +153,14 @@ async function sendTurn(chats, request) {
 function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted }) {
   const read = () => [liveMode(chatId, null), chats.turnSettings(chatId)?.permissionMode];
   const before = read();
-  const keep = () => Boolean(caller) || !raisesMode(asked, granted());
+  const keep = () => {
+    if (caller) return true;
+    try {
+      return !raisesMode(asked, granted());
+    } catch {
+      return false;
+    }
+  };
   const owned = async (result) => {
     const saved = result.queued
       ? asked
@@ -164,10 +171,19 @@ function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked
     const [live, turn] = read();
     return (live === before[0] || live === asked) && (turn === asked || (result.queued && turn === before[1])) && saved === asked;
   };
-  const settle = (result) =>
-    asked && setPermissionMode(chatId, async () => ((await owned(result)) ? (keep() ? asked : (result.permissionModeBefore ?? "ask")) : null));
+  let revision;
+  const settle = async (result) => {
+    revision ??= result.modeRevision;
+    let seen;
+    const picked = await setPermissionMode(chatId, async (current) => {
+      if (current !== revision || !(await owned(result))) return null;
+      seen = current;
+      return keep() ? asked : (result.permissionModeBefore ?? "ask");
+    });
+    if (picked != null) revision = seen + 1;
+  };
   return async (result) => {
-    await settle(result);
+    if (asked) await settle(result);
     if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});
   };
 }

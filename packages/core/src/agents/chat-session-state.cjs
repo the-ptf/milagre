@@ -79,4 +79,23 @@ const SEND_ROLLBACK_FIELDS = Object.freeze([
   "queueHeld",
 ]);
 
-module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, SEND_ROLLBACK_FIELDS };
+function sentTwin(state, clientMessageId, request) {
+  if (!clientMessageId) return null;
+  const twin = state.messages.find((item) => item.clientMessageId === clientMessageId);
+  if (twin) return twin;
+  if (request.fromQueue !== undefined) return null;
+  const queued = Object.values(state.sessions).find((item) => item.queued?.some((entry) => entry.clientMessageId === clientMessageId));
+  return queued ? { session_id: queued.id } : null;
+}
+
+function sendRolledBack(session, staged, original, kept) {
+  const next = { ...session };
+  for (const field of SEND_ROLLBACK_FIELDS) {
+    if (next[field] !== staged[field] || kept[field]) continue;
+    if (Object.hasOwn(original, field)) next[field] = original[field];
+    else delete next[field];
+  }
+  return next;
+}
+
+module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack };

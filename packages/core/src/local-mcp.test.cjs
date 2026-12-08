@@ -412,6 +412,7 @@ test("revocation, expiry, OFF and resource edits invalidate awaiting reads and q
 // A host over one Project with one Worktree and Chats 1 (the target) and 2 (the caller), and every port recorded.
 function steeringHost(t, overrides = {}) {
   const { createLocalMcpHost } = require("./local-mcp-host.cjs");
+  const writeMode = require("./agents/mode-writes.cjs").createModeWrites();
   const projectPath = fs.realpathSync(fixture(t));
   const otherPath = fs.realpathSync(fixture(t));
   const calls = [];
@@ -461,22 +462,33 @@ function steeringHost(t, overrides = {}) {
           request.canStart?.();
         } catch {}
         if (overrides.busy && request.noQueue) throw Object.assign(Error("queue refused"), { queueRefused: true });
-        if (overrides.busy) return { sessionId: 1, queued: true };
+        const chatId = `${request.projectPath}#${request.sessionId}`;
+        if (overrides.busy) return { sessionId: 1, queued: true, modeRevision: writeMode.revision(chatId) };
         const permissionModeBefore = saved.permissionMode ?? overrides.session?.permissionMode ?? "ask";
         saved.permissionMode = request.permissionMode;
-        const turn = (turns[`${request.projectPath}#${request.sessionId}`] = { permissionMode: request.permissionMode });
+        const modeRevision = writeMode.bump(chatId);
+        const turn = (turns[chatId] = { permissionMode: request.permissionMode });
         await overrides.afterSend?.({ turn, saved });
-        return { sessionId: 1, permissionModeBefore, ...(overrides.started ? { started: overrides.started() } : {}) };
+        return { sessionId: 1, permissionModeBefore, modeRevision, ...(overrides.started ? { started: overrides.started() } : {}) };
       },
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
     stopChat: async (chatId) => calls.push(["stop", chatId]),
     setPermissionMode: async (chatId, mode) => {
-      const picked = typeof mode === "function" ? await mode() : mode;
-      if (picked == null) return null;
-      calls.push(["mode", chatId, picked]);
-      overrides.onMode?.(picked);
-      return picked;
+      try {
+        return await writeMode(chatId, mode, {
+          live: (picked) => {
+            calls.push(["mode", chatId, picked]);
+            overrides.onMode?.(picked);
+          },
+          note: (picked) => {
+            saved.permissionMode = picked;
+            if (turns[chatId]) turns[chatId].permissionMode = picked;
+          },
+        });
+      } finally {
+        overrides.onModeSettled?.();
+      }
     },
     respondPermission: async (...args) => (calls.push(["respond", ...args]), true),
     answerQuestion: async (...args) => (calls.push(["answer", ...args]), true),
@@ -822,6 +834,59 @@ test("an outside app's mode above Ask can't queue and reverts to the mode it rep
   await outside(steady.host, steady.projectPath, steady.chatId, () => "full");
   assert.deepEqual(modesWritten(steady.calls), ["full"]);
 });
+
+test(
+  "an outside app never puts back the mode it replaced over a mode written after its send, and a grant it can't read counts as dropped",
+  { timeout: 10_000 },
+  async (t) => {
+    const outside = (host, projectPath, chatId, granted, permissionMode = "full") =>
+      host.startChat({ projectPath, chatId, prompt: "Go", permissionMode }, "op", () => {}, undefined, "Claude Code", granted);
+    const modesWritten = (calls) => calls.filter(([kind]) => kind === "mode").map(([, , mode]) => mode);
+    const setMode = (fake, permissionMode, granted) =>
+      fake.host.setMode({ projectPath: fake.projectPath, chatId: fake.chatId, permissionMode }, undefined, granted);
+
+    let grant = "auto";
+    const raced = steeringHost(t, {
+      session: { permissionMode: "full" },
+      modes: (root) => ({ [`${root}#1`]: "full" }),
+      afterSend: async () => {
+        for (const mode of ["ask", "auto"]) await setMode(raced, mode, () => "auto");
+        grant = "ask";
+      },
+    });
+    await outside(raced.host, raced.projectPath, raced.chatId, () => grant, "auto");
+    assert.deepEqual(modesWritten(raced.calls), ["ask", "auto"]);
+
+    let launch;
+    let settled;
+    const racedLaunch = steeringHost(t, {
+      modes: (root) => ({ [`${root}#1`]: "ask" }),
+      started: () => new Promise((resolve) => (launch = resolve)),
+      onModeSettled: () => settled?.(),
+    });
+    grant = "full";
+    await outside(racedLaunch.host, racedLaunch.projectPath, racedLaunch.chatId, () => grant);
+    for (const mode of ["ask", "full"]) await setMode(racedLaunch, mode, () => "full");
+    grant = "ask";
+    const secondSettle = new Promise((resolve) => (settled = resolve));
+    launch(null);
+    await secondSettle;
+    assert.deepEqual(modesWritten(racedLaunch.calls), ["full", "ask", "full"]);
+
+    let revoked = false;
+    let undone;
+    const restored = new Promise((resolve) => (undone = resolve));
+    const lapsed = steeringHost(t, { started: () => new Promise((resolve) => (launch = resolve)), onMode: (mode) => mode === "ask" && undone() });
+    await outside(lapsed.host, lapsed.projectPath, lapsed.chatId, () => {
+      if (revoked) throw Error("This connection was revoked.");
+      return "full";
+    });
+    revoked = true;
+    launch(null);
+    await restored;
+    assert.deepEqual(modesWritten(lapsed.calls), ["full", "ask"]);
+  },
+);
 
 test("a stored permission mode stays out of the grants an older Milagre validates, and lapses to Ask after any edit it makes", (t) => {
   const { createLocalMcpStore } = require("./local-mcp-store.cjs");

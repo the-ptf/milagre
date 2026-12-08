@@ -484,9 +484,11 @@ const framed = (brief) =>
 
 test("a send reports the saved permission mode it replaced, and a send that fails before its turn starts leaves it as it was", async (t) => {
   let fail = false;
+  let meanwhile = null;
   const { host, manager } = harness({
     hooks: {
       beforeTask: async () => {
+        await meanwhile?.();
         if (fail) throw new Error("launch refused");
       },
     },
@@ -502,6 +504,12 @@ test("a send reports the saved permission mode it replaced, and a send that fail
   await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
   fail = true;
   await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "full" })), /launch refused/);
+  assert.equal((await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode, "ask");
+
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  await host.setPermissionMode(chatId, "full", async () => {});
+  meanwhile = () => host.setPermissionMode(chatId, "ask", async () => {});
+  await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "ask" })), /launch refused/);
   assert.equal((await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode, "ask");
 });
 
@@ -1864,7 +1872,7 @@ test("a mode change saves the mode whatever the live agent says, and reports the
   );
 });
 
-test("permission mode writes save in the order they start, and a guarded write steps aside for one in flight", async (t) => {
+test("permission mode writes save in the order they start, and a guarded write steps aside for one in flight or a send that staged a mode", async (t) => {
   const { host, manager } = harness();
   t.after(() => manager.closeAll());
   const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
@@ -1898,6 +1906,19 @@ test("permission mode writes save in the order they start, and a guarded write s
   finish();
   await inFlight;
   assert.equal(await saved(), "ask");
+
+  await host.receive(chatId, { type: "turn-completed" });
+  let decide;
+  const guarded = host.setPermissionMode(
+    chatId,
+    () => new Promise((resolve) => (decide = resolve)),
+    async () => {},
+  );
+  const second = await host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "auto" }));
+  await second.started;
+  decide("full");
+  assert.equal(await guarded, null);
+  assert.equal(await saved(), "auto");
 });
 
 test("a chat a quit stopped continues once on its saved session when its project opens", async (t) => {

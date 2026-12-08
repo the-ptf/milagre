@@ -1,4 +1,4 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, SEND_ROLLBACK_FIELDS } = require("./chat-session-state.cjs");
+const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -859,23 +859,13 @@ class ChatHost {
     let queuedEntry = null;
     let duplicate = null;
     let recoveryToken;
+    let modeRevision;
     const saving = this.states.update(
       projectPath,
       (latest) => {
         if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
-        const twin = clientMessageId && latest.messages.find((item) => item.clientMessageId === clientMessageId);
-        if (twin) {
-          duplicate = twin;
-          return latest;
-        }
-        const queuedTwin =
-          clientMessageId && request.fromQueue === undefined
-            ? Object.values(latest.sessions).find((item) => item.queued?.some((entry) => entry.clientMessageId === clientMessageId))
-            : undefined;
-        if (queuedTwin) {
-          duplicate = { session_id: queuedTwin.id };
-          return latest;
-        }
+        duplicate = sentTwin(latest, clientMessageId, request);
+        if (duplicate) return latest;
         let session = request.sessionId == null ? undefined : latest.sessions[request.sessionId];
         if (request.sessionId != null && !session) throw new Error("That chat is no longer in the project.");
         if (request.limitResumeId) {
@@ -962,6 +952,7 @@ class ChatHost {
         ) {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
+          modeRevision = this.writeMode.revision(chatId);
           return { ...withSession, sessions: { ...withSession.sessions, [session.id]: { ...session, queued: [...(session.queued ?? []), queuedEntry] } } };
         }
         const steering = Boolean(this.runs[chatId]) || Boolean(waitFor);
@@ -992,12 +983,14 @@ class ChatHost {
           const usage = this.runs[chatId]?.contextUsage ?? session.contextUsage;
           message.context = { ...message.context, ...(usage && usage.size > 0 ? { before: usage.used, size: usage.size } : {}) };
         }
+        const choosesMode = PERMISSION_MODES.has(request.permissionMode) && !routine;
         stagedSession = {
           ...(compaction ? session : withoutDraft(session)),
           provider: runProvider,
-          ...(PERMISSION_MODES.has(request.permissionMode) && !routine ? { permissionMode: request.permissionMode } : {}),
+          ...(choosesMode ? { permissionMode: request.permissionMode } : {}),
           ...(firstMessage && body?.trim() && !session.title && !session.generatedTitle ? { titlePending: true } : {}),
         };
+        modeRevision = choosesMode ? this.writeMode.bump(chatId) : this.writeMode.revision(chatId);
         if (handoff === "switch") {
           handoffFrom = lastTurnProvider(withSession, session.id);
           catchUp = catchUpStart(withSession, session.id, provider);
@@ -1046,7 +1039,7 @@ class ChatHost {
         const { interrupt } = await this.sendQueuedNow(target.chatId, queuedEntry.id, { ifPresent: true });
         if (interrupt) await this.interrupt(target.chatId);
       }
-      return saved;
+      return { ...saved, modeRevision };
     }
     try {
       await this.states.flush(projectPath);
@@ -1060,13 +1053,12 @@ class ChatHost {
       const { state } = await this.states.update(
         projectPath,
         (latest) => {
-          const session = { ...latest.sessions[target.sessionId] };
-          for (const field of SEND_ROLLBACK_FIELDS) {
-            if (["limitResume", "limitTurn"].includes(field) && recoveryToken && !recoveryToken.valid()) continue;
-            if (session[field] !== stagedSession[field]) continue;
-            if (Object.hasOwn(originalSession, field)) session[field] = originalSession[field];
-            else delete session[field];
-          }
+          const stale = Boolean(recoveryToken) && !recoveryToken.valid();
+          const session = sendRolledBack(latest.sessions[target.sessionId], stagedSession, originalSession, {
+            limitResume: stale,
+            limitTurn: stale,
+            permissionMode: this.writeMode.revision(target.chatId) !== modeRevision,
+          });
           return {
             ...latest,
             sessions: { ...latest.sessions, [target.sessionId]: session },
@@ -1169,7 +1161,7 @@ class ChatHost {
       });
     if (preparation) void started.then((result) => preparation.settle(result));
     await this.captureImages(projectPath, state, added);
-    return { sessionId: target.sessionId, started, permissionModeBefore: originalSession.permissionMode ?? "ask" };
+    return { sessionId: target.sessionId, started, permissionModeBefore: originalSession.permissionMode ?? "ask", modeRevision };
   }
 
   doneStarting(chatId) {

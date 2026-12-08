@@ -200,7 +200,7 @@ function registerChatControls({
     const state = await scopeStates.get(scope);
     const session = state.sessions[sessionIdFromKey(chatId)];
     canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
-    await chats.setPermissionMode(chatId, mode, (id, picked) => Promise.all([agents.setPermissionMode(id, picked), advisors()?.setMode(id, picked)]));
+    return chats.setPermissionMode(chatId, mode, (id, picked) => Promise.all([agents.setPermissionMode(id, picked), advisors()?.setMode(id, picked)]));
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));
   return { stopChat, respondPermission, noteHumanActed, answerQuestion, setPermissionMode };
