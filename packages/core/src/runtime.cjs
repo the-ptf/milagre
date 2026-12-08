@@ -1,6 +1,5 @@
 const { hold } = require("./runtime/tracked-work.cjs");
-const { chatMentionsContext } = require("./chat-mentions.cjs");
-const { computerMentionsContext } = require("./computer-mentions.cjs");
+const { registerTurnContext } = require("./runtime/turn-context.cjs");
 const { createLinkStore } = require("./link-store.cjs");
 const { createLinkWorkspaces } = require("./link-workspaces.cjs");
 const { createChatScopes } = require("./chat-scopes.cjs");
@@ -161,12 +160,7 @@ function createRuntime(options) {
   const { simulatorToolDefinitions } = require("./chat-simulators.cjs");
   const { artifactToolDefinitions, htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
   const { pageCommentToolDefinitions } = require("./chat-page-comments.cjs");
-  const existingChat = (action) => async (chatId) => {
-    const scope = projectOfKey(chatId),
-      id = sessionIdFromKey(chatId);
-    if (!scope || !Number.isSafeInteger(id) || id < 1 || !scopeStates.has(scope) || !(await scopeStates.get(scope)).sessions[id])
-      throw new Error(`Open an existing Chat before ${action}.`);
-  };
+  const existingChat = require("./runtime/existing-chat.cjs").createExistingChat(() => scopeStates);
   const toolServices = createToolServices({
     options,
     dataDir,
@@ -564,13 +558,9 @@ function createRuntime(options) {
     const reports = agents.isTurnActive(request.chatId) ? null : await linked.reportsForTurn(request.chatId);
     const milagreNotes = agentNotes.get(request.chatId) ?? [];
     agentNotes.delete(request.chatId);
-    const mentions = await chatMentionsContext(request, (key) => scopeStates.get(key)).catch(() => "");
-    const computerMentions = await computerMentionsContext(request, {
-      remote,
-      thisMac: options.hostNetwork?.().name ?? remoteComputers?.thisMac(),
-    }).catch(() => "");
+    const extras = await turnContext.build(request, { accountId: cli.accountId, active: agents.isTurnActive(request.chatId) });
     const branchNotes = await branchPolicyNotes(request.projectRoots ?? [projectOfKey(request.chatId)], readProjectGit);
-    const text = [prompt, ...branchNotes, ...setupNotes, ...milagreNotes, context, mentions, computerMentions, reports?.text].filter(Boolean).join("\n\n");
+    const text = [prompt, ...branchNotes, ...setupNotes, ...milagreNotes, context, extras.text, reports?.text].filter(Boolean).join("\n\n");
     try {
       if (cancelled()) {
         if (request.canStart) return { turnId: null, steered: false, cancelled: true };
@@ -588,7 +578,7 @@ function createRuntime(options) {
         accountId: cli.accountId,
         ...(request.expectedAccountId !== undefined ? { canStart: () => !cancelled() } : {}),
       });
-      if (started?.turnId) await reports?.delivered();
+      if (started?.turnId) await Promise.all([extras.commit(), reports?.delivered()]);
       else if (milagreNotes.length) agentNotes.set(request.chatId, [...milagreNotes, ...(agentNotes.get(request.chatId) ?? [])]);
       return started;
     } catch (error) {
@@ -619,6 +609,7 @@ function createRuntime(options) {
             if (agent.source !== "milagre-advisor" && ["running", "initializing", "waiting"].includes(agent.status))
               await chats.receive(chatId, { type: "subagent-update", agent: { ...agent, status: "cancelled", endedAt: Date.now(), updatedAt: Date.now() } });
           }
+          turnContext.documents.reset(chatId);
           agentNotes.set(chatId, [
             ...(agentNotes.get(chatId) ?? []),
             "The previous account hit its usage limit. Its background tasks were stopped to switch accounts or providers. Check their saved progress and restart unfinished work as needed.",
@@ -1071,6 +1062,7 @@ function createRuntime(options) {
     bugReports: () => bugReports,
     canvasChatModes: () => canvasChatModes,
     chatSecrets: () => secrets?.chatSecrets,
+    chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
     needsUserCount: () => needsUserCount,
@@ -1155,22 +1147,18 @@ function createRuntime(options) {
     secretValues: () => secrets.values(),
     remoteComputers: () => remoteComputers,
   });
-  const remoteDelegation = require("./design-settings.cjs").createDesignSettings(path.join(dataDir, "remote-delegation.json"), {
-    name: "Delegating to other computers",
-    missing: false,
-  });
   const remoteComputers = options.remoteComputers ?? null;
-  const remote = remoteComputers && {
-    enabled: () => remoteDelegation.enabled(),
-    list: () => remoteComputers.list(),
-    computer: (name) => {
-      const wanted = String(name ?? "").trim();
-      const computers = remoteComputers.list();
-      return computers.find((item) => item.id === wanted) ?? computers.find((item) => item.name.toLowerCase() === wanted.toLowerCase()) ?? null;
-    },
-    invoke: (id, method, args) => remoteComputers.invoke(id, method, args),
-    thisMac: () => remoteComputers.thisMac(),
-  };
+  const { settings: remoteDelegation, remote } = require("./runtime/remote-delegation.cjs").createRemoteDelegation({ dataDir, remoteComputers });
+  const turnContext = registerTurnContext({
+    commands,
+    dataDir,
+    connectors: integrations.connectors,
+    existingChat,
+    chats,
+    scopeStates: () => scopeStates,
+    hostName: () => options.hostNetwork?.().name ?? remoteComputers?.thisMac(),
+    remote: () => remote,
+  });
   const linked = createLinkedWorktrees({
     dataDir,
     remote,
@@ -1212,6 +1200,7 @@ function createRuntime(options) {
       ...secrets.tools(chatId),
       ...bugReports.definitions(chatId),
       ...simulatorToolDefinitions(chatId, simulators),
+      ...turnContext.documents.tools(chatId),
       ...(simlockSettings.read().enabled
         ? require("./chat-simulators.cjs").simlockToolDefinitions(chatId, {
             models: () => simlock.models(),

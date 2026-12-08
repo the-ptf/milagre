@@ -13,6 +13,7 @@ import { FIELD, FIELD_LABEL } from "./primitives/Field";
 import { InlineError } from "./primitives/InlineError";
 import { ProjectAvatarStack } from "./ProjectAvatarStack";
 import { bridgeForKey } from "../lib/computer-bridge";
+import { DocumentsList } from "./documents/DocumentsList";
 type Project = { id: string; name: string; path: string };
 export function LinkProjectDialog({
   link,
@@ -173,6 +174,15 @@ export function LinkProjectDialog({
             onChange={setPicked}
           />
         </div>
+      )}
+      {link && (
+        <section aria-labelledby="link-documents" className="mt-4 mb-1">
+          <span id="link-documents" className={`block ${FIELD_LABEL}`}>
+            Documents
+          </span>
+          <span className="mb-2 block text-12 text-ink-3">Notion pages every Chat in this Link knows about, old and new.</span>
+          <DocumentsList api={bridge.chatDocuments} target={{ linkId: link.id }} readOnly={saving} />
+        </section>
       )}
       <InlineError size={12} className="mt-3 whitespace-pre-wrap">
         {error}

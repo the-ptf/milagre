@@ -3,6 +3,8 @@ import { messageSender } from "@milagre/shared/advisor-result";
 import { babysitStoppedText, isBabysitStopped } from "@milagre/shared/babysit";
 import { isCheckpointRestore } from "@milagre/shared/checkpoint-restore";
 import { RELOAD_TEXT, isChatReload } from "@milagre/shared/chat-reload";
+import { isDocumentsNote } from "@milagre/shared/chat-documents";
+import { documentChangeText } from "./chat-documents";
 import { compactionText, isCompaction } from "@milagre/shared/compaction";
 import { isHandoff } from "@milagre/shared/handoff";
 import { mergedRoutineRunText, routineRunOf, routineRunText } from "@milagre/shared/routines";
@@ -31,11 +33,13 @@ export function navigationLabel(
             ? `Go to ${limitResetText()}, ${position}.`
             : isChatReload(message)
               ? `Go to ${RELOAD_TEXT}, ${position}.`
-              : isBabysitStopped(message)
-                ? `Go to ${babysitStoppedText(message.context).replace(/\.$/, "")}, ${position}.`
-                : run
-                  ? `Go to ${merged ? mergedRoutineRunText(merged) : routineRunText(run)}, ${position}.`
-                  : isCheckpointRestore(message) || isValidation(message)
-                    ? `Go to ${message.body}, ${position}.`
-                    : `Go to ${messageSender(message)} message ${position}. ${message.body.slice(0, 88)}`;
+              : isDocumentsNote(message)
+                ? `Go to ${documentChangeText(message.context)}, ${position}.`
+                : isBabysitStopped(message)
+                  ? `Go to ${babysitStoppedText(message.context).replace(/\.$/, "")}, ${position}.`
+                  : run
+                    ? `Go to ${merged ? mergedRoutineRunText(merged) : routineRunText(run)}, ${position}.`
+                    : isCheckpointRestore(message) || isValidation(message)
+                      ? `Go to ${message.body}, ${position}.`
+                      : `Go to ${messageSender(message)} message ${position}. ${message.body.slice(0, 88)}`;
 }

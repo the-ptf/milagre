@@ -31,6 +31,7 @@ import { PlanPill, type PlanPanelState } from "./plan-pill";
 import { PullRequestAction, PullRequestMerge, PullRequestReview } from "./status-indicators";
 import { TerminalChip, terminalPlaces } from "./terminal";
 import { PortsChip } from "./ports";
+import { DocumentPasteChip, DocumentsChip } from "./chat-documents-chip";
 import { SimulatorChip } from "./simulator";
 import { QueuedMessages } from "./queued-messages";
 import { SubchatWaitingNote } from "./subchat-note";
@@ -101,6 +102,7 @@ function DockChips(props: DockChipsProps) {
           liveCount={props.terminalCount}
         />
       )}
+      {saved && <DocumentsChip key={`documents-${chatId}`} chatId={chatId} chat={chat} />}
       {saved && <PortsChip key={`ports-${chatId}`} chatId={chatId} ports={props.ports} />}
       <PlanPill panel={props.planPanel} />
       {saved && <SimulatorChip key={chatId} chatId={chatId} />}
@@ -307,6 +309,7 @@ type DraftComposerProps = {
   onBlur: () => void;
   onTouchStart: () => void;
   controls: ReactNode;
+  documentChat?: { archived?: boolean; readOnlyReason?: string } | null;
 };
 
 const NO_QUOTES: ComposerQuote[] = [];
@@ -365,6 +368,7 @@ function DraftComposer(props: DraftComposerProps) {
             composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
           }}
         />
+        {props.documentChat && <DocumentPasteChip chatId={chatId} chat={props.documentChat} draft={draft} />}
         {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
         {content}
       </View>,
@@ -606,6 +610,7 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
                 chatId={chatId}
                 start={props.start}
                 controls={<ComposerControls {...props.controls} />}
+                documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
                 renderTray={renderTray}
               />
             )}

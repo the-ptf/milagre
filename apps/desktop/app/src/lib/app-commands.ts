@@ -18,6 +18,7 @@ import { getSettings, updateSettings } from "./settings";
 import { settingsCommands, settingsPageCommands } from "./settings-commands";
 import { orchestratorEnabled } from "./orchestrator-store";
 import { openDesignLibrary } from "./design-library-page";
+import { requestDocumentsPanel } from "./documents-requests";
 import type { AppView } from "./run-pane";
 
 type Run = void | Promise<unknown>;
@@ -385,6 +386,15 @@ function currentChatCommands(ctx: AppCommandContext, session: AgentSession): Com
       hint: RELOAD_HINT,
       keywords: "restart agent mcp skills login refresh",
       run: () => void actions.reloadChat(sessionId),
+    },
+    {
+      id: "attach-document",
+      label: "Attach Document",
+      group: UI_COPY.currentChat,
+      icon: "add",
+      hint: "Attach a Notion page the agent should know about",
+      keywords: "notion page link doc document connector reference",
+      run: () => requestDocumentsPanel(),
     },
     ...linkIssueCommands(ctx, session),
     {

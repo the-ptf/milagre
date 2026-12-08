@@ -1647,6 +1647,78 @@
         }
       ]
     },
+    "chat-documents:list": {
+      "parameters": [
+        {
+          "name": "request",
+          "optional": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/T109"
+              },
+              {
+                "$ref": "#/$defs/T110"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "chat-documents:attach": {
+      "parameters": [
+        {
+          "name": "request",
+          "optional": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/T111"
+              },
+              {
+                "$ref": "#/$defs/T112"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "chat-documents:detach": {
+      "parameters": [
+        {
+          "name": "request",
+          "optional": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/T113"
+              },
+              {
+                "$ref": "#/$defs/T114"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "chat-documents:set-note": {
+      "parameters": [
+        {
+          "name": "request",
+          "optional": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/T115"
+              },
+              {
+                "$ref": "#/$defs/T116"
+              }
+            ]
+          }
+        }
+      ]
+    },
     "computer-use:settings:read": {
       "parameters": []
     },
@@ -1656,7 +1728,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T109"
+            "$ref": "#/$defs/T117"
           }
         }
       ]
@@ -1673,7 +1745,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T110"
+            "$ref": "#/$defs/T118"
           }
         }
       ]
@@ -1687,7 +1759,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T111"
+            "$ref": "#/$defs/T119"
           }
         }
       ]
@@ -1698,7 +1770,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T112"
+            "$ref": "#/$defs/T120"
           }
         }
       ]
@@ -1712,7 +1784,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T113"
+            "$ref": "#/$defs/T121"
           }
         }
       ]
@@ -1723,7 +1795,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T114"
+            "$ref": "#/$defs/T122"
           }
         }
       ]
@@ -1734,7 +1806,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T115"
+            "$ref": "#/$defs/T123"
           }
         }
       ]
@@ -1745,7 +1817,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T121"
+            "$ref": "#/$defs/T129"
           }
         }
       ]
@@ -1756,7 +1828,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T122"
+            "$ref": "#/$defs/T130"
           }
         }
       ]
@@ -1767,7 +1839,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T123"
+            "$ref": "#/$defs/T131"
           }
         }
       ]
@@ -1778,7 +1850,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T124"
+            "$ref": "#/$defs/T132"
           }
         }
       ]
@@ -1789,7 +1861,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T125"
+            "$ref": "#/$defs/T133"
           }
         }
       ]
@@ -1800,7 +1872,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T126"
+            "$ref": "#/$defs/T134"
           }
         }
       ]
@@ -1811,7 +1883,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T127"
+            "$ref": "#/$defs/T135"
           }
         }
       ]
@@ -1822,7 +1894,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T128"
+            "$ref": "#/$defs/T136"
           }
         }
       ]
@@ -1833,7 +1905,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T129"
+            "$ref": "#/$defs/T137"
           }
         }
       ]
@@ -1844,7 +1916,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T130"
+            "$ref": "#/$defs/T138"
           }
         }
       ]
@@ -1855,7 +1927,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T137"
+            "$ref": "#/$defs/T145"
           }
         }
       ]
@@ -1869,7 +1941,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T138"
+            "$ref": "#/$defs/T146"
           }
         }
       ]
@@ -1880,7 +1952,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T139"
+            "$ref": "#/$defs/T147"
           }
         }
       ]
@@ -1891,7 +1963,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T140"
+            "$ref": "#/$defs/T148"
           }
         }
       ]
@@ -1902,7 +1974,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T141"
+            "$ref": "#/$defs/T149"
           }
         }
       ]
@@ -1913,7 +1985,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T142"
+            "$ref": "#/$defs/T150"
           }
         }
       ]
@@ -1924,7 +1996,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T143"
+            "$ref": "#/$defs/T151"
           }
         }
       ]
@@ -1935,7 +2007,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T144"
+            "$ref": "#/$defs/T152"
           }
         }
       ]
@@ -1953,7 +2025,7 @@
           "name": "source",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T145"
+            "$ref": "#/$defs/T153"
           }
         }
       ]
@@ -2035,7 +2107,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T147"
+            "$ref": "#/$defs/T155"
           }
         }
       ]
@@ -2046,7 +2118,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T148"
+            "$ref": "#/$defs/T156"
           }
         }
       ]
@@ -2057,7 +2129,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T149"
+            "$ref": "#/$defs/T157"
           }
         }
       ]
@@ -2147,7 +2219,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T150"
+            "$ref": "#/$defs/T158"
           }
         }
       ]
@@ -2158,7 +2230,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T152"
+            "$ref": "#/$defs/T160"
           }
         }
       ]
@@ -2169,7 +2241,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T153"
+            "$ref": "#/$defs/T161"
           }
         }
       ]
@@ -2208,7 +2280,7 @@
           "name": "options",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T154"
+            "$ref": "#/$defs/T162"
           }
         }
       ]
@@ -2319,7 +2391,7 @@
           "name": "value",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T156"
+            "$ref": "#/$defs/T164"
           }
         }
       ]
@@ -2386,7 +2458,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T157"
+            "$ref": "#/$defs/T165"
           }
         }
       ]
@@ -2397,7 +2469,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T158"
+            "$ref": "#/$defs/T166"
           }
         }
       ]
@@ -2484,7 +2556,7 @@
           "name": "options",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T159"
+            "$ref": "#/$defs/T167"
           }
         }
       ]
@@ -2498,7 +2570,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T160"
+            "$ref": "#/$defs/T168"
           }
         }
       ]
@@ -2512,7 +2584,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T163"
+            "$ref": "#/$defs/T171"
           }
         }
       ]
@@ -2573,7 +2645,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T164"
+              "$ref": "#/$defs/T172"
             }
           }
         }
@@ -2643,7 +2715,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T165"
+            "$ref": "#/$defs/T173"
           }
         }
       ]
@@ -2667,7 +2739,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T166"
+            "$ref": "#/$defs/T174"
           }
         }
       ]
@@ -2721,7 +2793,7 @@
           "name": "options",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T184"
+            "$ref": "#/$defs/T192"
           }
         }
       ]
@@ -2743,7 +2815,7 @@
           "name": "input",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T185"
+            "$ref": "#/$defs/T193"
           }
         }
       ]
@@ -2757,7 +2829,7 @@
           "name": "args",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T187"
+            "$ref": "#/$defs/T195"
           }
         }
       ]
@@ -2852,7 +2924,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T188"
+              "$ref": "#/$defs/T196"
             }
           }
         }
@@ -2878,7 +2950,7 @@
           "name": "input",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T189"
+            "$ref": "#/$defs/T197"
           }
         }
       ]
@@ -2896,7 +2968,7 @@
           "name": "input",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T189"
+            "$ref": "#/$defs/T197"
           }
         }
       ]
@@ -2936,7 +3008,7 @@
           "name": "input",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T189"
+            "$ref": "#/$defs/T197"
           }
         }
       ]
@@ -3026,7 +3098,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T196"
+            "$ref": "#/$defs/T204"
           }
         }
       ]
@@ -3037,7 +3109,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T197"
+            "$ref": "#/$defs/T205"
           }
         }
       ]
@@ -3048,7 +3120,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T198"
+            "$ref": "#/$defs/T206"
           }
         }
       ]
@@ -3059,7 +3131,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T199"
+            "$ref": "#/$defs/T207"
           }
         }
       ]
@@ -3070,7 +3142,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T200"
+            "$ref": "#/$defs/T208"
           }
         }
       ]
@@ -3081,7 +3153,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T203"
+            "$ref": "#/$defs/T211"
           }
         }
       ]
@@ -3092,7 +3164,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T204"
+            "$ref": "#/$defs/T212"
           }
         }
       ]
@@ -3103,7 +3175,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T205"
+            "$ref": "#/$defs/T213"
           }
         }
       ]
@@ -3114,7 +3186,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T206"
+            "$ref": "#/$defs/T214"
           }
         }
       ]
@@ -3125,7 +3197,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T207"
+            "$ref": "#/$defs/T215"
           }
         }
       ]
@@ -3136,7 +3208,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T208"
+            "$ref": "#/$defs/T216"
           }
         }
       ]
@@ -3147,7 +3219,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T209"
+            "$ref": "#/$defs/T217"
           }
         }
       ]
@@ -3158,7 +3230,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T210"
+            "$ref": "#/$defs/T218"
           }
         }
       ]
@@ -3169,7 +3241,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T211"
+            "$ref": "#/$defs/T219"
           }
         }
       ]
@@ -3180,7 +3252,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T212"
+            "$ref": "#/$defs/T220"
           }
         }
       ]
@@ -3191,7 +3263,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T213"
+            "$ref": "#/$defs/T221"
           }
         }
       ]
@@ -3202,7 +3274,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T214"
+            "$ref": "#/$defs/T222"
           }
         }
       ]
@@ -3213,7 +3285,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T215"
+            "$ref": "#/$defs/T223"
           }
         }
       ]
@@ -3224,7 +3296,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T216"
+            "$ref": "#/$defs/T224"
           }
         }
       ]
@@ -3235,7 +3307,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T217"
+            "$ref": "#/$defs/T225"
           }
         }
       ]
@@ -3246,7 +3318,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T218"
+            "$ref": "#/$defs/T226"
           }
         }
       ]
@@ -3257,7 +3329,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T219"
+            "$ref": "#/$defs/T227"
           }
         }
       ]
@@ -3268,7 +3340,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T220"
+            "$ref": "#/$defs/T228"
           }
         }
       ]
@@ -3282,7 +3354,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T221"
+            "$ref": "#/$defs/T229"
           }
         }
       ]
@@ -3320,7 +3392,7 @@
             "takeNotice": true
           },
           "schema": {
-            "$ref": "#/$defs/T222"
+            "$ref": "#/$defs/T230"
           }
         }
       ]
@@ -3331,7 +3403,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T223"
+            "$ref": "#/$defs/T231"
           }
         }
       ]
@@ -3342,7 +3414,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T224"
+            "$ref": "#/$defs/T232"
           }
         }
       ]
@@ -3463,7 +3535,7 @@
           "name": "options",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T225"
+            "$ref": "#/$defs/T233"
           }
         }
       ]
@@ -3483,7 +3555,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T226"
+            "$ref": "#/$defs/T234"
           }
         }
       ]
@@ -3494,7 +3566,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T227"
+            "$ref": "#/$defs/T235"
           }
         }
       ]
@@ -3549,7 +3621,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T228"
+            "$ref": "#/$defs/T236"
           }
         }
       ]
@@ -3570,7 +3642,7 @@
           "name": "position",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T233"
+            "$ref": "#/$defs/T241"
           }
         }
       ]
@@ -3584,14 +3656,14 @@
           "name": "a",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T234"
+            "$ref": "#/$defs/T242"
           }
         },
         {
           "name": "b",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T234"
+            "$ref": "#/$defs/T242"
           }
         }
       ]
@@ -3631,7 +3703,7 @@
           "name": "link",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T235"
+            "$ref": "#/$defs/T243"
           }
         }
       ]
@@ -3677,7 +3749,7 @@
           "name": "position",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T238"
+            "$ref": "#/$defs/T246"
           }
         }
       ]
@@ -3766,7 +3838,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T239"
+            "$ref": "#/$defs/T247"
           }
         }
       ]
@@ -3777,7 +3849,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T240"
+            "$ref": "#/$defs/T248"
           }
         }
       ]
@@ -3967,7 +4039,7 @@
           "name": "patch",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T243"
+            "$ref": "#/$defs/T251"
           }
         }
       ]
@@ -4128,7 +4200,7 @@
           "name": "options",
           "optional": true,
           "schema": {
-            "$ref": "#/$defs/T244"
+            "$ref": "#/$defs/T252"
           }
         }
       ]
@@ -4268,7 +4340,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T245"
+            "$ref": "#/$defs/T253"
           }
         }
       ]
@@ -4279,7 +4351,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T246"
+            "$ref": "#/$defs/T254"
           }
         }
       ]
@@ -4290,7 +4362,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T249"
+            "$ref": "#/$defs/T257"
           }
         }
       ]
@@ -4301,7 +4373,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T250"
+            "$ref": "#/$defs/T258"
           }
         }
       ]
@@ -4504,7 +4576,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T251"
+            "$ref": "#/$defs/T259"
           }
         }
       ]
@@ -4542,7 +4614,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/$defs/T253"
+                "$ref": "#/$defs/T261"
               }
             ]
           }
@@ -4566,7 +4638,7 @@
           "name": "state",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T254"
+            "$ref": "#/$defs/T262"
           }
         }
       ]
@@ -4734,7 +4806,7 @@
           "name": "notice",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T255"
+            "$ref": "#/$defs/T263"
           }
         }
       ]
@@ -4745,7 +4817,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T256"
+            "$ref": "#/$defs/T264"
           }
         }
       ]
@@ -4806,7 +4878,7 @@
           "name": "options",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T257"
+            "$ref": "#/$defs/T265"
           }
         }
       ]
@@ -4869,10 +4941,10 @@
           "schema": {
             "anyOf": [
               {
-                "$ref": "#/$defs/T258"
+                "$ref": "#/$defs/T266"
               },
               {
-                "$ref": "#/$defs/T259"
+                "$ref": "#/$defs/T267"
               }
             ]
           }
@@ -4892,7 +4964,7 @@
           "name": "entry",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T261"
+            "$ref": "#/$defs/T269"
           }
         }
       ]
@@ -4921,7 +4993,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T262"
+            "$ref": "#/$defs/T270"
           }
         }
       ]
@@ -4979,7 +5051,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T263"
+            "$ref": "#/$defs/T271"
           }
         }
       ]
@@ -4998,7 +5070,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T269"
+              "$ref": "#/$defs/T277"
             }
           }
         }
@@ -5013,7 +5085,7 @@
           "name": "audio",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T269"
+            "$ref": "#/$defs/T277"
           }
         }
       ]
@@ -5026,7 +5098,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T305"
+              "$ref": "#/$defs/T313"
             }
           }
         }
@@ -5045,7 +5117,7 @@
           "name": "rect",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T306"
+            "$ref": "#/$defs/T314"
           }
         }
       ]
@@ -7204,6 +7276,146 @@
     "T109": {
       "type": "object",
       "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "null"
+        }
+      },
+      "required": ["chatId"],
+      "additionalProperties": false
+    },
+    "T110": {
+      "type": "object",
+      "properties": {
+        "linkId": {
+          "type": "string"
+        },
+        "chatId": {
+          "type": "null"
+        }
+      },
+      "required": ["linkId"],
+      "additionalProperties": false
+    },
+    "T111": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "connectorId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "url"],
+      "additionalProperties": false
+    },
+    "T112": {
+      "type": "object",
+      "properties": {
+        "linkId": {
+          "type": "string"
+        },
+        "chatId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "connectorId": {
+          "type": "string"
+        }
+      },
+      "required": ["linkId", "url"],
+      "additionalProperties": false
+    },
+    "T113": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "url"],
+      "additionalProperties": false
+    },
+    "T114": {
+      "type": "object",
+      "properties": {
+        "linkId": {
+          "type": "string"
+        },
+        "chatId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": ["linkId", "url"],
+      "additionalProperties": false
+    },
+    "T115": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "linkId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "url", "note"],
+      "additionalProperties": false
+    },
+    "T116": {
+      "type": "object",
+      "properties": {
+        "linkId": {
+          "type": "string"
+        },
+        "chatId": {
+          "type": "null"
+        },
+        "url": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": ["linkId", "url", "note"],
+      "additionalProperties": false
+    },
+    "T117": {
+      "type": "object",
+      "properties": {
         "enabled": {
           "enum": [false, true]
         },
@@ -7214,7 +7426,7 @@
       },
       "additionalProperties": false
     },
-    "T110": {
+    "T118": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7227,7 +7439,7 @@
       "required": ["chatId"],
       "additionalProperties": false
     },
-    "T111": {
+    "T119": {
       "type": "object",
       "properties": {
         "enabled": {
@@ -7249,7 +7461,7 @@
       },
       "additionalProperties": false
     },
-    "T112": {
+    "T120": {
       "type": "object",
       "properties": {
         "gatewayUrl": {
@@ -7261,7 +7473,7 @@
       },
       "additionalProperties": false
     },
-    "T113": {
+    "T121": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7277,7 +7489,7 @@
       "required": ["chatId", "platform"],
       "additionalProperties": false
     },
-    "T114": {
+    "T122": {
       "type": "object",
       "properties": {
         "deviceId": {
@@ -7287,7 +7499,7 @@
       "required": ["deviceId"],
       "additionalProperties": false
     },
-    "T115": {
+    "T123": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7296,14 +7508,14 @@
         "comments": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T116"
+            "$ref": "#/$defs/T124"
           }
         }
       },
       "required": ["chatId", "comments"],
       "additionalProperties": false
     },
-    "T116": {
+    "T124": {
       "type": "object",
       "properties": {
         "id": {
@@ -7316,7 +7528,7 @@
           "type": "string"
         },
         "element": {
-          "$ref": "#/$defs/T117"
+          "$ref": "#/$defs/T125"
         },
         "text": {
           "type": "string"
@@ -7325,7 +7537,7 @@
       "required": ["url", "title", "element", "text"],
       "additionalProperties": false
     },
-    "T117": {
+    "T125": {
       "type": "object",
       "properties": {
         "selector": {
@@ -7357,11 +7569,11 @@
           "description": "The computed styles that matter for layout and look."
         },
         "box": {
-          "$ref": "#/$defs/T118",
+          "$ref": "#/$defs/T126",
           "description": "Where it sits in the viewport, in CSS pixels, and the viewport's size."
         },
         "viewport": {
-          "$ref": "#/$defs/T119"
+          "$ref": "#/$defs/T127"
         },
         "components": {
           "type": "array",
@@ -7375,14 +7587,14 @@
           "description": "Its component's source location (`src/Checkout.tsx:88`), when the page exposes it."
         },
         "point": {
-          "$ref": "#/$defs/T120",
+          "$ref": "#/$defs/T128",
           "description": "Where on it the user clicked, as fractions of its box: the comment's pin goes there."
         }
       },
       "required": ["selector", "tag", "label", "box", "viewport"],
       "additionalProperties": false
     },
-    "T118": {
+    "T126": {
       "type": "object",
       "properties": {
         "x": {
@@ -7401,7 +7613,7 @@
       "required": ["x", "y", "width", "height"],
       "additionalProperties": false
     },
-    "T119": {
+    "T127": {
       "type": "object",
       "properties": {
         "width": {
@@ -7414,7 +7626,7 @@
       "required": ["width", "height"],
       "additionalProperties": false
     },
-    "T120": {
+    "T128": {
       "type": "object",
       "properties": {
         "x": {
@@ -7427,7 +7639,7 @@
       "required": ["x", "y"],
       "additionalProperties": false
     },
-    "T121": {
+    "T129": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7437,7 +7649,7 @@
       "required": ["chatId"],
       "additionalProperties": false
     },
-    "T122": {
+    "T130": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7459,7 +7671,7 @@
       "required": ["chatId", "targetId", "x", "y", "text"],
       "additionalProperties": false
     },
-    "T123": {
+    "T131": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7469,7 +7681,7 @@
       "required": ["chatId"],
       "additionalProperties": false
     },
-    "T124": {
+    "T132": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7482,7 +7694,7 @@
       "required": ["chatId", "browserId"],
       "additionalProperties": false
     },
-    "T125": {
+    "T133": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7495,7 +7707,7 @@
       "required": ["chatId", "browserId"],
       "additionalProperties": false
     },
-    "T126": {
+    "T134": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7508,7 +7720,7 @@
       "required": ["chatId", "targetId"],
       "additionalProperties": false
     },
-    "T127": {
+    "T135": {
       "type": "object",
       "properties": {
         "viewerId": {
@@ -7521,7 +7733,7 @@
       "required": ["viewerId", "after"],
       "additionalProperties": false
     },
-    "T128": {
+    "T136": {
       "type": "object",
       "properties": {
         "viewerId": {
@@ -7531,7 +7743,7 @@
       "required": ["viewerId"],
       "additionalProperties": false
     },
-    "T129": {
+    "T137": {
       "type": "object",
       "properties": {
         "viewerId": {
@@ -7544,7 +7756,7 @@
       "required": ["viewerId", "takeOver"],
       "additionalProperties": false
     },
-    "T130": {
+    "T138": {
       "type": "object",
       "properties": {
         "viewerId": {
@@ -7559,22 +7771,22 @@
         "event": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T131"
+              "$ref": "#/$defs/T139"
             },
             {
-              "$ref": "#/$defs/T132"
+              "$ref": "#/$defs/T140"
             },
             {
-              "$ref": "#/$defs/T133"
+              "$ref": "#/$defs/T141"
             },
             {
-              "$ref": "#/$defs/T134"
+              "$ref": "#/$defs/T142"
             },
             {
-              "$ref": "#/$defs/T135"
+              "$ref": "#/$defs/T143"
             },
             {
-              "$ref": "#/$defs/T136"
+              "$ref": "#/$defs/T144"
             }
           ]
         }
@@ -7582,7 +7794,7 @@
       "required": ["viewerId", "sequence", "generation", "event"],
       "additionalProperties": false
     },
-    "T131": {
+    "T139": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7610,7 +7822,7 @@
       "required": ["kind", "phase", "x", "y"],
       "additionalProperties": false
     },
-    "T132": {
+    "T140": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7635,7 +7847,7 @@
       "required": ["kind", "x", "y", "deltaX", "deltaY"],
       "additionalProperties": false
     },
-    "T133": {
+    "T141": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7669,7 +7881,7 @@
       "required": ["kind", "phase", "key", "code", "keyCode"],
       "additionalProperties": false
     },
-    "T134": {
+    "T142": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7682,7 +7894,7 @@
       "required": ["kind", "text"],
       "additionalProperties": false
     },
-    "T135": {
+    "T143": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7695,7 +7907,7 @@
       "required": ["kind", "action"],
       "additionalProperties": false
     },
-    "T136": {
+    "T144": {
       "type": "object",
       "properties": {
         "kind": {
@@ -7711,7 +7923,7 @@
       "required": ["kind", "width", "height"],
       "additionalProperties": false
     },
-    "T137": {
+    "T145": {
       "type": "object",
       "properties": {
         "viewerId": {
@@ -7721,7 +7933,7 @@
       "required": ["viewerId"],
       "additionalProperties": false
     },
-    "T138": {
+    "T146": {
       "type": "object",
       "properties": {
         "shell": {
@@ -7738,7 +7950,7 @@
       "required": ["shell"],
       "additionalProperties": false
     },
-    "T139": {
+    "T147": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7748,7 +7960,7 @@
       "required": ["chatId"],
       "additionalProperties": false
     },
-    "T140": {
+    "T148": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7770,7 +7982,7 @@
       "required": ["chatId"],
       "additionalProperties": false
     },
-    "T141": {
+    "T149": {
       "type": "object",
       "properties": {
         "terminalId": {
@@ -7786,7 +7998,7 @@
       "required": ["terminalId", "after"],
       "additionalProperties": false
     },
-    "T142": {
+    "T150": {
       "type": "object",
       "properties": {
         "terminalId": {
@@ -7799,7 +8011,7 @@
       "required": ["terminalId", "data"],
       "additionalProperties": false
     },
-    "T143": {
+    "T151": {
       "type": "object",
       "properties": {
         "terminalId": {
@@ -7815,7 +8027,7 @@
       "required": ["terminalId", "cols", "rows"],
       "additionalProperties": false
     },
-    "T144": {
+    "T152": {
       "type": "object",
       "properties": {
         "terminalId": {
@@ -7825,7 +8037,7 @@
       "required": ["terminalId"],
       "additionalProperties": false
     },
-    "T145": {
+    "T153": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -7834,7 +8046,7 @@
         "assets": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T146"
+            "$ref": "#/$defs/T154"
           }
         },
         "inline": {
@@ -7846,7 +8058,7 @@
       },
       "additionalProperties": false
     },
-    "T146": {
+    "T154": {
       "type": "object",
       "properties": {
         "name": {
@@ -7865,7 +8077,7 @@
       "required": ["name", "hash", "size", "type"],
       "additionalProperties": false
     },
-    "T147": {
+    "T155": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -7884,7 +8096,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T148": {
+    "T156": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -7913,7 +8125,7 @@
       "required": ["cwd", "text"],
       "additionalProperties": false
     },
-    "T149": {
+    "T157": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -7929,7 +8141,7 @@
       "required": ["projectPath", "file"],
       "additionalProperties": false
     },
-    "T150": {
+    "T158": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -7954,14 +8166,14 @@
           "description": "The Linear workspace the issue was picked from."
         },
         "githubIssue": {
-          "$ref": "#/$defs/T151",
+          "$ref": "#/$defs/T159",
           "description": "A GitHub issue to name the branch after; the host reads it with its own `gh`."
         }
       },
       "required": ["projectPath", "prompt"],
       "additionalProperties": false
     },
-    "T151": {
+    "T159": {
       "type": "object",
       "properties": {
         "repo": {
@@ -7974,7 +8186,7 @@
       "required": ["repo", "number"],
       "additionalProperties": false
     },
-    "T152": {
+    "T160": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -7993,7 +8205,7 @@
       "required": ["projectPath", "worktreeId", "key"],
       "additionalProperties": false
     },
-    "T153": {
+    "T161": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -8006,7 +8218,7 @@
       "required": ["projectPath", "worktreeId"],
       "additionalProperties": false
     },
-    "T154": {
+    "T162": {
       "type": "object",
       "properties": {
         "force": {
@@ -8022,13 +8234,13 @@
           "type": "string"
         },
         "seen": {
-          "$ref": "#/$defs/T155"
+          "$ref": "#/$defs/T163"
         }
       },
       "required": ["force", "base", "projectPath", "chatId", "seen"],
       "additionalProperties": false
     },
-    "T155": {
+    "T163": {
       "type": "object",
       "properties": {
         "uncommitted": {
@@ -8057,7 +8269,7 @@
       "required": ["uncommitted", "unpushed", "branch", "head", "removable"],
       "additionalProperties": false
     },
-    "T156": {
+    "T164": {
       "type": "object",
       "properties": {
         "template": {
@@ -8081,7 +8293,7 @@
       },
       "additionalProperties": false
     },
-    "T157": {
+    "T165": {
       "type": "object",
       "properties": {
         "window": {
@@ -8091,7 +8303,7 @@
       "required": ["window"],
       "additionalProperties": false
     },
-    "T158": {
+    "T166": {
       "type": "object",
       "properties": {
         "workspace": {
@@ -8101,7 +8313,7 @@
       "required": ["workspace"],
       "additionalProperties": false
     },
-    "T159": {
+    "T167": {
       "type": "object",
       "properties": {
         "fresh": {
@@ -8110,7 +8322,7 @@
       },
       "additionalProperties": false
     },
-    "T160": {
+    "T168": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -8120,13 +8332,13 @@
           "type": "string"
         },
         "seen": {
-          "$ref": "#/$defs/T155"
+          "$ref": "#/$defs/T163"
         },
         "force": {
           "enum": [false, true]
         },
         "activity": {
-          "$ref": "#/$defs/T161"
+          "$ref": "#/$defs/T169"
         },
         "idleBefore": {
           "type": "number"
@@ -8138,7 +8350,7 @@
       "required": ["projectPath", "path", "seen", "force", "activity", "idleBefore", "lastAt"],
       "additionalProperties": false
     },
-    "T161": {
+    "T169": {
       "type": "object",
       "properties": {
         "worktreeId": {
@@ -8147,14 +8359,14 @@
         "chats": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T162"
+            "$ref": "#/$defs/T170"
           }
         }
       },
       "required": ["worktreeId", "chats"],
       "additionalProperties": false
     },
-    "T162": {
+    "T170": {
       "type": "object",
       "properties": {
         "id": {
@@ -8187,7 +8399,7 @@
       "required": ["id", "lastAt", "lastId", "count"],
       "additionalProperties": false
     },
-    "T163": {
+    "T171": {
       "type": "object",
       "properties": {
         "projects": {
@@ -8206,7 +8418,7 @@
       "required": ["projects", "threads"],
       "additionalProperties": false
     },
-    "T164": {
+    "T172": {
       "type": "object",
       "properties": {
         "key": {
@@ -8219,7 +8431,7 @@
       "required": ["key"],
       "additionalProperties": false
     },
-    "T165": {
+    "T173": {
       "type": "object",
       "properties": {
         "buttonThreshold": {
@@ -8249,7 +8461,7 @@
       },
       "additionalProperties": false
     },
-    "T166": {
+    "T174": {
       "type": "object",
       "properties": {
         "enabled": {
@@ -8341,7 +8553,7 @@
               "type": "null"
             },
             {
-              "$ref": "#/$defs/T167"
+              "$ref": "#/$defs/T175"
             }
           ],
           "description": "The model a Run retries on after a provider-side failure; null goes back to the automatic pick."
@@ -8349,26 +8561,26 @@
         "trigger": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T168"
+              "$ref": "#/$defs/T176"
             },
             {
-              "$ref": "#/$defs/T169"
+              "$ref": "#/$defs/T177"
             },
             {
-              "$ref": "#/$defs/T170"
+              "$ref": "#/$defs/T178"
             }
           ]
         },
         "target": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T171"
+              "$ref": "#/$defs/T179"
             },
             {
-              "$ref": "#/$defs/T172"
+              "$ref": "#/$defs/T180"
             },
             {
-              "$ref": "#/$defs/T173"
+              "$ref": "#/$defs/T181"
             }
           ]
         },
@@ -8396,22 +8608,22 @@
               "items": {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/T174"
-                  },
-                  {
-                    "$ref": "#/$defs/T176"
-                  },
-                  {
-                    "$ref": "#/$defs/T177"
-                  },
-                  {
-                    "$ref": "#/$defs/T178"
-                  },
-                  {
                     "$ref": "#/$defs/T182"
                   },
                   {
-                    "$ref": "#/$defs/T183"
+                    "$ref": "#/$defs/T184"
+                  },
+                  {
+                    "$ref": "#/$defs/T185"
+                  },
+                  {
+                    "$ref": "#/$defs/T186"
+                  },
+                  {
+                    "$ref": "#/$defs/T190"
+                  },
+                  {
+                    "$ref": "#/$defs/T191"
                   }
                 ]
               }
@@ -8426,7 +8638,7 @@
       },
       "additionalProperties": false
     },
-    "T167": {
+    "T175": {
       "type": "object",
       "properties": {
         "provider": {
@@ -8442,7 +8654,7 @@
       "required": ["provider", "model"],
       "additionalProperties": false
     },
-    "T168": {
+    "T176": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8458,7 +8670,7 @@
       "required": ["kind", "cron", "timezone"],
       "additionalProperties": false
     },
-    "T169": {
+    "T177": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8483,7 +8695,7 @@
       "required": ["kind", "workspace", "event"],
       "additionalProperties": false
     },
-    "T170": {
+    "T178": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8499,7 +8711,7 @@
       "required": ["kind", "hookId", "signed"],
       "additionalProperties": false
     },
-    "T171": {
+    "T179": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8512,7 +8724,7 @@
       "required": ["kind", "chatId"],
       "additionalProperties": false
     },
-    "T172": {
+    "T180": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8528,7 +8740,7 @@
       "required": ["kind", "projectPath", "workspace"],
       "additionalProperties": false
     },
-    "T173": {
+    "T181": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8538,7 +8750,7 @@
       "required": ["kind"],
       "additionalProperties": false
     },
-    "T174": {
+    "T182": {
       "type": "object",
       "properties": {
         "id": {
@@ -8571,7 +8783,7 @@
         "output": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T175"
+            "$ref": "#/$defs/T183"
           }
         },
         "retries": {
@@ -8584,7 +8796,7 @@
       "required": ["id", "name", "kind", "prompt", "chat", "output", "retries", "onInvalid"],
       "additionalProperties": false
     },
-    "T175": {
+    "T183": {
       "type": "object",
       "properties": {
         "name": {
@@ -8606,7 +8818,7 @@
       "required": ["name", "type"],
       "additionalProperties": false
     },
-    "T176": {
+    "T184": {
       "type": "object",
       "properties": {
         "id": {
@@ -8633,22 +8845,22 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/T174"
-              },
-              {
-                "$ref": "#/$defs/T176"
-              },
-              {
-                "$ref": "#/$defs/T177"
-              },
-              {
-                "$ref": "#/$defs/T178"
-              },
-              {
                 "$ref": "#/$defs/T182"
               },
               {
-                "$ref": "#/$defs/T183"
+                "$ref": "#/$defs/T184"
+              },
+              {
+                "$ref": "#/$defs/T185"
+              },
+              {
+                "$ref": "#/$defs/T186"
+              },
+              {
+                "$ref": "#/$defs/T190"
+              },
+              {
+                "$ref": "#/$defs/T191"
               }
             ]
           }
@@ -8658,22 +8870,22 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/T174"
-              },
-              {
-                "$ref": "#/$defs/T176"
-              },
-              {
-                "$ref": "#/$defs/T177"
-              },
-              {
-                "$ref": "#/$defs/T178"
-              },
-              {
                 "$ref": "#/$defs/T182"
               },
               {
-                "$ref": "#/$defs/T183"
+                "$ref": "#/$defs/T184"
+              },
+              {
+                "$ref": "#/$defs/T185"
+              },
+              {
+                "$ref": "#/$defs/T186"
+              },
+              {
+                "$ref": "#/$defs/T190"
+              },
+              {
+                "$ref": "#/$defs/T191"
               }
             ]
           }
@@ -8682,7 +8894,7 @@
       "required": ["id", "name", "kind", "field", "test", "yes", "otherwise"],
       "additionalProperties": false
     },
-    "T177": {
+    "T185": {
       "type": "object",
       "properties": {
         "id": {
@@ -8704,7 +8916,7 @@
       "required": ["id", "name", "kind", "message", "expiresInHours"],
       "additionalProperties": false
     },
-    "T178": {
+    "T186": {
       "type": "object",
       "properties": {
         "id": {
@@ -8719,13 +8931,13 @@
         "until": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T179"
+              "$ref": "#/$defs/T187"
             },
             {
-              "$ref": "#/$defs/T180"
+              "$ref": "#/$defs/T188"
             },
             {
-              "$ref": "#/$defs/T181"
+              "$ref": "#/$defs/T189"
             }
           ]
         },
@@ -8737,7 +8949,7 @@
       "required": ["id", "name", "kind", "until", "timeoutHours"],
       "additionalProperties": false
     },
-    "T179": {
+    "T187": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8750,7 +8962,7 @@
       "required": ["kind", "minutes"],
       "additionalProperties": false
     },
-    "T180": {
+    "T188": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8763,7 +8975,7 @@
       "required": ["kind", "state"],
       "additionalProperties": false
     },
-    "T181": {
+    "T189": {
       "type": "object",
       "properties": {
         "kind": {
@@ -8773,7 +8985,7 @@
       "required": ["kind"],
       "additionalProperties": false
     },
-    "T182": {
+    "T190": {
       "type": "object",
       "properties": {
         "id": {
@@ -8804,7 +9016,7 @@
       "required": ["id", "name", "kind", "title", "body", "draft", "askFirst"],
       "additionalProperties": false
     },
-    "T183": {
+    "T191": {
       "type": "object",
       "properties": {
         "id": {
@@ -8823,7 +9035,7 @@
       "required": ["id", "name", "kind", "body"],
       "additionalProperties": false
     },
-    "T184": {
+    "T192": {
       "type": "object",
       "properties": {
         "reason": {
@@ -8835,7 +9047,7 @@
       },
       "additionalProperties": false
     },
-    "T185": {
+    "T193": {
       "type": "object",
       "properties": {
         "name": {
@@ -8847,26 +9059,26 @@
         "trigger": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T168"
+              "$ref": "#/$defs/T176"
             },
             {
-              "$ref": "#/$defs/T169"
+              "$ref": "#/$defs/T177"
             },
             {
-              "$ref": "#/$defs/T170"
+              "$ref": "#/$defs/T178"
             }
           ]
         },
         "target": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T171"
+              "$ref": "#/$defs/T179"
             },
             {
-              "$ref": "#/$defs/T172"
+              "$ref": "#/$defs/T180"
             },
             {
-              "$ref": "#/$defs/T173"
+              "$ref": "#/$defs/T181"
             }
           ]
         },
@@ -8880,7 +9092,7 @@
           "type": "string"
         },
         "fallback": {
-          "$ref": "#/$defs/T167",
+          "$ref": "#/$defs/T175",
           "description": "What a Run retries on after a provider-side failure; unset, another installed provider's recommended model."
         },
         "maxRuns": {
@@ -8897,14 +9109,14 @@
           "type": "string"
         },
         "flow": {
-          "$ref": "#/$defs/T186",
+          "$ref": "#/$defs/T194",
           "description": "A flow: its steps, published at revision 1, or with `publish: false` kept as a draft (the Routine stays off)."
         }
       },
       "required": ["name", "prompt", "trigger", "target"],
       "additionalProperties": false
     },
-    "T186": {
+    "T194": {
       "type": "object",
       "properties": {
         "steps": {
@@ -8912,22 +9124,22 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/T174"
-              },
-              {
-                "$ref": "#/$defs/T176"
-              },
-              {
-                "$ref": "#/$defs/T177"
-              },
-              {
-                "$ref": "#/$defs/T178"
-              },
-              {
                 "$ref": "#/$defs/T182"
               },
               {
-                "$ref": "#/$defs/T183"
+                "$ref": "#/$defs/T184"
+              },
+              {
+                "$ref": "#/$defs/T185"
+              },
+              {
+                "$ref": "#/$defs/T186"
+              },
+              {
+                "$ref": "#/$defs/T190"
+              },
+              {
+                "$ref": "#/$defs/T191"
               }
             ]
           }
@@ -8939,7 +9151,7 @@
       "required": ["steps"],
       "additionalProperties": false
     },
-    "T187": {
+    "T195": {
       "type": "object",
       "properties": {
         "workspace": {
@@ -8951,7 +9163,7 @@
       },
       "additionalProperties": false
     },
-    "T188": {
+    "T196": {
       "type": "object",
       "properties": {
         "provider": {
@@ -8964,14 +9176,14 @@
       "required": ["provider", "accountId"],
       "additionalProperties": false
     },
-    "T189": {
+    "T197": {
       "type": "object",
       "properties": {
         "label": {
           "type": "string"
         },
         "grants": {
-          "$ref": "#/$defs/T190"
+          "$ref": "#/$defs/T198"
         },
         "expiresAt": {
           "type": "string"
@@ -8980,30 +9192,30 @@
       "required": ["label", "grants"],
       "additionalProperties": false
     },
-    "T190": {
+    "T198": {
       "type": "object",
       "properties": {
         "projects": {
-          "$ref": "#/$defs/T191"
+          "$ref": "#/$defs/T199"
         },
         "worktrees": {
-          "$ref": "#/$defs/T192"
+          "$ref": "#/$defs/T200"
         },
         "chats": {
-          "$ref": "#/$defs/T193",
+          "$ref": "#/$defs/T201",
           "description": "`permissionMode` is the highest mode this client may start or switch Chats in; omitted is Ask."
         },
         "designs": {
-          "$ref": "#/$defs/T194"
+          "$ref": "#/$defs/T202"
         },
         "connectors": {
-          "$ref": "#/$defs/T195",
+          "$ref": "#/$defs/T203",
           "description": "The computer's Connectors whose tools this client may use, by id (`linear` for Milagre's Linear); omitted gives none."
         }
       },
       "additionalProperties": false
     },
-    "T191": {
+    "T199": {
       "type": "object",
       "properties": {
         "projectPaths": {
@@ -9029,7 +9241,7 @@
       "required": ["projectPaths", "capabilities"],
       "additionalProperties": false
     },
-    "T192": {
+    "T200": {
       "type": "object",
       "properties": {
         "projectPaths": {
@@ -9055,7 +9267,7 @@
       "required": ["projectPaths", "capabilities"],
       "additionalProperties": false
     },
-    "T193": {
+    "T201": {
       "type": "object",
       "properties": {
         "projectPaths": {
@@ -9084,7 +9296,7 @@
       "required": ["projectPaths", "capabilities"],
       "additionalProperties": false
     },
-    "T194": {
+    "T202": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -9113,7 +9325,7 @@
       "required": ["chatId", "designIds", "capabilities"],
       "additionalProperties": false
     },
-    "T195": {
+    "T203": {
       "type": "object",
       "properties": {
         "ids": {
@@ -9139,7 +9351,7 @@
       "required": ["ids", "capabilities"],
       "additionalProperties": false
     },
-    "T196": {
+    "T204": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9152,7 +9364,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T197": {
+    "T205": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9174,7 +9386,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T198": {
+    "T206": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9200,7 +9412,7 @@
       "required": ["cwd", "mode"],
       "additionalProperties": false
     },
-    "T199": {
+    "T207": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9235,7 +9447,7 @@
       "required": ["cwd", "mode", "path"],
       "additionalProperties": false
     },
-    "T200": {
+    "T208": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9248,13 +9460,13 @@
           "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "chat": {
-          "$ref": "#/$defs/T201"
+          "$ref": "#/$defs/T209"
         }
       },
       "required": ["cwd", "chat"],
       "additionalProperties": false
     },
-    "T201": {
+    "T209": {
       "type": "object",
       "properties": {
         "chatTitle": {
@@ -9272,14 +9484,14 @@
         "testCommands": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T202"
+            "$ref": "#/$defs/T210"
           }
         }
       },
       "required": ["chatTitle", "firstMessage", "recentMessages", "testCommands"],
       "additionalProperties": false
     },
-    "T202": {
+    "T210": {
       "type": "object",
       "properties": {
         "command": {
@@ -9292,7 +9504,7 @@
       "required": ["command", "status"],
       "additionalProperties": false
     },
-    "T203": {
+    "T211": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9305,7 +9517,7 @@
       "required": ["cwd", "message"],
       "additionalProperties": false
     },
-    "T204": {
+    "T212": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9315,7 +9527,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T205": {
+    "T213": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9334,7 +9546,7 @@
       "required": ["cwd", "title", "body"],
       "additionalProperties": false
     },
-    "T206": {
+    "T214": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9347,7 +9559,7 @@
       "required": ["cwd", "number"],
       "additionalProperties": false
     },
-    "T207": {
+    "T215": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9363,7 +9575,7 @@
       "required": ["cwd", "base", "head"],
       "additionalProperties": false
     },
-    "T208": {
+    "T216": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9385,7 +9597,7 @@
       "required": ["cwd", "base", "head", "path"],
       "additionalProperties": false
     },
-    "T209": {
+    "T217": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9413,7 +9625,7 @@
       "required": ["cwd", "number", "path", "line", "body"],
       "additionalProperties": false
     },
-    "T210": {
+    "T218": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9432,7 +9644,7 @@
       "required": ["cwd", "number", "threadId", "body"],
       "additionalProperties": false
     },
-    "T211": {
+    "T219": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9445,7 +9657,7 @@
       "required": ["cwd", "commentId"],
       "additionalProperties": false
     },
-    "T212": {
+    "T220": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9464,7 +9676,7 @@
       "required": ["cwd", "number", "event", "body"],
       "additionalProperties": false
     },
-    "T213": {
+    "T221": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9480,7 +9692,7 @@
       "required": ["cwd", "threadId", "resolved"],
       "additionalProperties": false
     },
-    "T214": {
+    "T222": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9505,7 +9717,7 @@
       "required": ["cwd", "number", "method"],
       "additionalProperties": false
     },
-    "T215": {
+    "T223": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9521,7 +9733,7 @@
       "required": ["cwd", "number"],
       "additionalProperties": false
     },
-    "T216": {
+    "T224": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9534,7 +9746,7 @@
       "required": ["cwd", "url"],
       "additionalProperties": false
     },
-    "T217": {
+    "T225": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9544,7 +9756,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T218": {
+    "T226": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9569,7 +9781,7 @@
       "required": ["cwd", "number", "add", "remove"],
       "additionalProperties": false
     },
-    "T219": {
+    "T227": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9579,7 +9791,7 @@
       "required": ["cwd"],
       "additionalProperties": false
     },
-    "T220": {
+    "T228": {
       "type": "object",
       "properties": {
         "cwd": {
@@ -9604,7 +9816,7 @@
       "required": ["cwd", "number", "add", "remove"],
       "additionalProperties": false
     },
-    "T221": {
+    "T229": {
       "type": "object",
       "properties": {
         "root": {
@@ -9629,7 +9841,7 @@
       "required": ["root"],
       "additionalProperties": false
     },
-    "T222": {
+    "T230": {
       "type": "object",
       "properties": {
         "takeNotice": {
@@ -9639,7 +9851,7 @@
       "required": ["takeNotice"],
       "additionalProperties": false
     },
-    "T223": {
+    "T231": {
       "type": "object",
       "properties": {
         "path": {
@@ -9648,7 +9860,7 @@
       },
       "additionalProperties": false
     },
-    "T224": {
+    "T232": {
       "type": "object",
       "properties": {
         "scope": {
@@ -9661,7 +9873,7 @@
       "required": ["scope", "path"],
       "additionalProperties": false
     },
-    "T225": {
+    "T233": {
       "type": "object",
       "properties": {
         "state": {
@@ -9670,7 +9882,7 @@
       },
       "additionalProperties": false
     },
-    "T226": {
+    "T234": {
       "type": "object",
       "properties": {
         "name": {
@@ -9692,7 +9904,7 @@
       "required": ["name", "projectIds"],
       "additionalProperties": false
     },
-    "T227": {
+    "T235": {
       "type": "object",
       "properties": {
         "id": {
@@ -9717,7 +9929,7 @@
       "required": ["id", "name", "projectIds"],
       "additionalProperties": false
     },
-    "T228": {
+    "T236": {
       "type": "object",
       "properties": {
         "delivery": {
@@ -9758,7 +9970,7 @@
         "images": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T229"
+            "$ref": "#/$defs/T237"
           }
         },
         "files": {
@@ -9787,15 +9999,15 @@
           "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "prAction": {
-          "$ref": "#/$defs/T230",
+          "$ref": "#/$defs/T238",
           "description": "A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent."
         },
         "linearIssue": {
-          "$ref": "#/$defs/T231",
+          "$ref": "#/$defs/T239",
           "description": "The first message of a Chat started from an issue. Milagre reads the issue and writes the body, prompt and context itself."
         },
         "githubIssue": {
-          "$ref": "#/$defs/T232",
+          "$ref": "#/$defs/T240",
           "description": "The first message of a Chat started from a GitHub issue. The host reads it with its own `gh` and writes the body, prompt and context itself."
         },
         "compact": {
@@ -9816,7 +10028,7 @@
       "required": ["permissionMode", "prompt", "provider", "model", "sessionId", "body", "images", "files", "linkId", "operationId"],
       "additionalProperties": false
     },
-    "T229": {
+    "T237": {
       "type": "object",
       "properties": {
         "path": {
@@ -9840,7 +10052,7 @@
       "required": ["id", "name"],
       "additionalProperties": false
     },
-    "T230": {
+    "T238": {
       "type": "object",
       "properties": {
         "action": {
@@ -9859,7 +10071,7 @@
       "required": ["action", "pr", "url"],
       "additionalProperties": false
     },
-    "T231": {
+    "T239": {
       "type": "object",
       "properties": {
         "key": {
@@ -9875,7 +10087,7 @@
       "required": ["key"],
       "additionalProperties": false
     },
-    "T232": {
+    "T240": {
       "type": "object",
       "properties": {
         "repo": {
@@ -9891,7 +10103,7 @@
       "required": ["repo", "number"],
       "additionalProperties": false
     },
-    "T233": {
+    "T241": {
       "type": "object",
       "properties": {
         "x": {
@@ -9904,7 +10116,7 @@
       "required": ["x", "y"],
       "additionalProperties": false
     },
-    "T234": {
+    "T242": {
       "type": "object",
       "properties": {
         "project_id": {
@@ -9917,23 +10129,23 @@
       "required": ["project_id"],
       "additionalProperties": false
     },
-    "T235": {
+    "T243": {
       "type": "object",
       "properties": {
         "id": {
           "type": "string"
         },
         "a": {
-          "$ref": "#/$defs/T236"
+          "$ref": "#/$defs/T244"
         },
         "b": {
-          "$ref": "#/$defs/T236"
+          "$ref": "#/$defs/T244"
         },
         "created_at": {
           "type": "string"
         },
         "sharedChat": {
-          "$ref": "#/$defs/T237"
+          "$ref": "#/$defs/T245"
         },
         "chatModeTransition": {
           "enum": ["separate", "shared"]
@@ -9942,7 +10154,7 @@
       "required": ["id", "a", "b", "created_at"],
       "additionalProperties": false
     },
-    "T236": {
+    "T244": {
       "type": "object",
       "properties": {
         "project_id": {
@@ -9955,7 +10167,7 @@
       "required": ["project_id"],
       "additionalProperties": false
     },
-    "T237": {
+    "T245": {
       "type": "object",
       "properties": {
         "linkId": {
@@ -9968,7 +10180,7 @@
       "required": ["linkId", "sessionId"],
       "additionalProperties": false
     },
-    "T238": {
+    "T246": {
       "type": "object",
       "properties": {
         "x": {
@@ -9981,7 +10193,7 @@
       "required": ["x", "y"],
       "additionalProperties": false
     },
-    "T239": {
+    "T247": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -10015,7 +10227,7 @@
         "images": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T229"
+            "$ref": "#/$defs/T237"
           }
         },
         "files": {
@@ -10057,15 +10269,15 @@
           "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "prAction": {
-          "$ref": "#/$defs/T230",
+          "$ref": "#/$defs/T238",
           "description": "A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent."
         },
         "linearIssue": {
-          "$ref": "#/$defs/T231",
+          "$ref": "#/$defs/T239",
           "description": "The first message of a Chat started from an issue. Milagre reads the issue and writes the body, prompt and context itself."
         },
         "githubIssue": {
-          "$ref": "#/$defs/T232",
+          "$ref": "#/$defs/T240",
           "description": "The first message of a Chat started from a GitHub issue. The host reads it with its own `gh` and writes the body, prompt and context itself."
         },
         "compact": {
@@ -10080,7 +10292,7 @@
       "required": ["projectPath", "sessionId", "worktreeId", "body", "images", "files", "prompt", "provider", "model", "permissionMode"],
       "additionalProperties": false
     },
-    "T240": {
+    "T248": {
       "type": "object",
       "properties": {
         "sessionId": {
@@ -10095,7 +10307,7 @@
               "type": "null"
             },
             {
-              "$ref": "#/$defs/T241"
+              "$ref": "#/$defs/T249"
             }
           ],
           "description": "Also put back the files the removed turns changed. Files without a decision are undone, except ones edited after those turns, which are kept."
@@ -10133,7 +10345,7 @@
         "images": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/T229"
+            "$ref": "#/$defs/T237"
           }
         },
         "files": {
@@ -10169,26 +10381,26 @@
       "required": ["sessionId", "messageId", "permissionMode", "prompt", "provider", "model", "projectPath", "worktreeId", "body", "images", "files"],
       "additionalProperties": false
     },
-    "T241": {
+    "T249": {
       "type": "object",
       "properties": {
         "revision": {
           "type": "string"
         },
         "decisions": {
-          "$ref": "#/$defs/T242"
+          "$ref": "#/$defs/T250"
         }
       },
       "additionalProperties": false
     },
-    "T242": {
+    "T250": {
       "type": "object",
       "properties": {},
       "additionalProperties": {
         "enum": ["keep", "restore"]
       }
     },
-    "T243": {
+    "T251": {
       "type": "object",
       "properties": {
         "title": {
@@ -10233,7 +10445,7 @@
       },
       "additionalProperties": false
     },
-    "T244": {
+    "T252": {
       "type": "object",
       "properties": {
         "before": {
@@ -10248,7 +10460,7 @@
       },
       "additionalProperties": false
     },
-    "T245": {
+    "T253": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10264,7 +10476,7 @@
       "required": ["chatId", "requestId", "decision"],
       "additionalProperties": false
     },
-    "T246": {
+    "T254": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10279,7 +10491,7 @@
               "type": "null"
             },
             {
-              "$ref": "#/$defs/T247"
+              "$ref": "#/$defs/T255"
             }
           ]
         },
@@ -10287,7 +10499,7 @@
           "type": "string"
         },
         "images": {
-          "$ref": "#/$defs/T248"
+          "$ref": "#/$defs/T256"
         },
         "suggestionId": {
           "type": "string"
@@ -10296,7 +10508,7 @@
       "required": ["chatId", "requestId", "answers"],
       "additionalProperties": false
     },
-    "T247": {
+    "T255": {
       "type": "object",
       "properties": {},
       "additionalProperties": {
@@ -10306,17 +10518,17 @@
         }
       }
     },
-    "T248": {
+    "T256": {
       "type": "object",
       "properties": {},
       "additionalProperties": {
         "type": "array",
         "items": {
-          "$ref": "#/$defs/T229"
+          "$ref": "#/$defs/T237"
         }
       }
     },
-    "T249": {
+    "T257": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10329,7 +10541,7 @@
       "required": ["chatId", "id"],
       "additionalProperties": false
     },
-    "T250": {
+    "T258": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10342,7 +10554,7 @@
       "required": ["chatId", "mode"],
       "additionalProperties": false
     },
-    "T251": {
+    "T259": {
       "type": "object",
       "properties": {
         "range": {
@@ -10353,14 +10565,14 @@
           "description": "IANA time zone the days are cut in; the host's own when absent or unknown."
         },
         "days": {
-          "$ref": "#/$defs/T252",
+          "$ref": "#/$defs/T260",
           "description": "Days picked on the calendar (\"2026-10-16\"), both included; they replace `range`. One day reads by the hour."
         }
       },
       "required": ["range"],
       "additionalProperties": false
     },
-    "T252": {
+    "T260": {
       "type": "object",
       "properties": {
         "from": {
@@ -10373,7 +10585,7 @@
       "required": ["from", "to"],
       "additionalProperties": false
     },
-    "T253": {
+    "T261": {
       "type": "object",
       "properties": {
         "days": {
@@ -10395,7 +10607,7 @@
       "required": ["days", "start", "end", "timeZone"],
       "additionalProperties": false
     },
-    "T254": {
+    "T262": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -10434,7 +10646,7 @@
       "required": ["projectPath", "activeChatId", "unread", "notifyOnCompletion", "showDockBadge"],
       "additionalProperties": false
     },
-    "T255": {
+    "T263": {
       "type": "object",
       "properties": {
         "chatId": {
@@ -10447,7 +10659,7 @@
       "required": ["chatId", "title"],
       "additionalProperties": false
     },
-    "T256": {
+    "T264": {
       "type": "object",
       "properties": {
         "projectPath": {
@@ -10475,7 +10687,7 @@
       "required": ["projectPath"],
       "additionalProperties": false
     },
-    "T257": {
+    "T265": {
       "type": "object",
       "properties": {
         "name": {
@@ -10484,7 +10696,7 @@
       },
       "additionalProperties": false
     },
-    "T258": {
+    "T266": {
       "type": "object",
       "properties": {
         "kind": {
@@ -10498,7 +10710,7 @@
       "required": ["kind", "scope", "state"],
       "additionalProperties": false
     },
-    "T259": {
+    "T267": {
       "type": "object",
       "properties": {
         "kind": {
@@ -10511,13 +10723,13 @@
           "type": "number"
         },
         "window": {
-          "$ref": "#/$defs/T260"
+          "$ref": "#/$defs/T268"
         }
       },
       "required": ["kind", "scope", "chatId", "window"],
       "additionalProperties": false
     },
-    "T260": {
+    "T268": {
       "type": "object",
       "properties": {
         "messages": {
@@ -10534,7 +10746,7 @@
       "required": ["messages", "hasMore", "total"],
       "additionalProperties": false
     },
-    "T261": {
+    "T269": {
       "type": "object",
       "properties": {
         "kind": {
@@ -10550,7 +10762,7 @@
       "required": ["kind", "scope", "chatId"],
       "additionalProperties": false
     },
-    "T262": {
+    "T270": {
       "type": "object",
       "properties": {
         "path": {
@@ -10563,11 +10775,11 @@
       "required": ["path", "sessionId"],
       "additionalProperties": false
     },
-    "T263": {
+    "T271": {
       "type": "object",
       "properties": {
         "audio": {
-          "$ref": "#/$defs/T264"
+          "$ref": "#/$defs/T272"
         },
         "language": {
           "type": "string"
@@ -10582,7 +10794,7 @@
       "required": ["audio", "language", "prompt", "model"],
       "additionalProperties": false
     },
-    "T264": {
+    "T272": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -10590,7 +10802,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T265",
+          "$ref": "#/$defs/T273",
           "description": "Returns a section of an ArrayBuffer."
         },
         "maxByteLength": {
@@ -10602,7 +10814,7 @@
           "description": "Returns true if this ArrayBuffer can be resized.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resizable)"
         },
         "resize": {
-          "$ref": "#/$defs/T266",
+          "$ref": "#/$defs/T274",
           "description": "Resizes the ArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resize)"
         },
         "detached": {
@@ -10610,38 +10822,38 @@
           "description": "Returns a boolean indicating whether or not this buffer has been detached (transferred).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/detached)"
         },
         "transfer": {
-          "$ref": "#/$defs/T267",
+          "$ref": "#/$defs/T275",
           "description": "Creates a new ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transfer)"
         },
         "transferToFixedLength": {
-          "$ref": "#/$defs/T268",
+          "$ref": "#/$defs/T276",
           "description": "Creates a new non-resizable ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transferToFixedLength)"
         }
       },
       "required": ["byteLength", "slice", "maxByteLength", "resizable", "resize", "detached", "transfer", "transferToFixedLength"],
       "additionalProperties": false
     },
-    "T265": {
+    "T273": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "T266": {
+    "T274": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "T267": {
+    "T275": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "T268": {
+    "T276": {
       "type": "object",
       "properties": {},
       "additionalProperties": false
     },
-    "T269": {
+    "T277": {
       "type": "object",
       "properties": {
         "BYTES_PER_ELEMENT": {
@@ -10651,10 +10863,10 @@
         "buffer": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T264"
+              "$ref": "#/$defs/T272"
             },
             {
-              "$ref": "#/$defs/T270"
+              "$ref": "#/$defs/T278"
             }
           ],
           "description": "The ArrayBuffer instance referenced by the array."
@@ -10668,43 +10880,43 @@
           "description": "The offset in bytes of the array."
         },
         "copyWithin": {
-          "$ref": "#/$defs/T273",
+          "$ref": "#/$defs/T281",
           "description": "Returns the this object after copying a section of the array identified by start and end\nto the same array starting at position target"
         },
         "every": {
-          "$ref": "#/$defs/T274",
+          "$ref": "#/$defs/T282",
           "description": "Determines whether all the members of an array satisfy the specified test."
         },
         "fill": {
-          "$ref": "#/$defs/T275",
+          "$ref": "#/$defs/T283",
           "description": "Changes all array elements from `start` to `end` index to a static `value` and returns the modified array"
         },
         "filter": {
-          "$ref": "#/$defs/T276",
+          "$ref": "#/$defs/T284",
           "description": "Returns the elements of an array that meet the condition specified in a callback function."
         },
         "find": {
-          "$ref": "#/$defs/T277",
+          "$ref": "#/$defs/T285",
           "description": "Returns the value of the first element in the array where predicate is true, and undefined\notherwise."
         },
         "findIndex": {
-          "$ref": "#/$defs/T278",
+          "$ref": "#/$defs/T286",
           "description": "Returns the index of the first element in the array where predicate is true, and -1\notherwise."
         },
         "forEach": {
-          "$ref": "#/$defs/T279",
+          "$ref": "#/$defs/T287",
           "description": "Performs the specified action for each element in an array."
         },
         "indexOf": {
-          "$ref": "#/$defs/T280",
+          "$ref": "#/$defs/T288",
           "description": "Returns the index of the first occurrence of a value in an array, or -1 if it is not present."
         },
         "join": {
-          "$ref": "#/$defs/T281",
+          "$ref": "#/$defs/T289",
           "description": "Adds all the elements of an array separated by the specified separator string."
         },
         "lastIndexOf": {
-          "$ref": "#/$defs/T282",
+          "$ref": "#/$defs/T290",
           "description": "Returns the index of the last occurrence of a value in an array, or -1 if it is not present."
         },
         "length": {
@@ -10712,91 +10924,91 @@
           "description": "The length of the array."
         },
         "map": {
-          "$ref": "#/$defs/T283",
+          "$ref": "#/$defs/T291",
           "description": "Calls a defined callback function on each element of an array, and returns an array that\ncontains the results."
         },
         "reduce": {
-          "$ref": "#/$defs/T284",
+          "$ref": "#/$defs/T292",
           "description": "Calls the specified callback function for all the elements in an array. The return value of\nthe callback function is the accumulated result, and is provided as an argument in the next\ncall to the callback function."
         },
         "reduceRight": {
-          "$ref": "#/$defs/T285",
+          "$ref": "#/$defs/T293",
           "description": "Calls the specified callback function for all the elements in an array, in descending order.\nThe return value of the callback function is the accumulated result, and is provided as an\nargument in the next call to the callback function."
         },
         "reverse": {
-          "$ref": "#/$defs/T286",
+          "$ref": "#/$defs/T294",
           "description": "Reverses the elements in an Array."
         },
         "set": {
-          "$ref": "#/$defs/T287",
+          "$ref": "#/$defs/T295",
           "description": "Sets a value or an array of values."
         },
         "slice": {
-          "$ref": "#/$defs/T288",
+          "$ref": "#/$defs/T296",
           "description": "Returns a section of an array."
         },
         "some": {
-          "$ref": "#/$defs/T289",
+          "$ref": "#/$defs/T297",
           "description": "Determines whether the specified callback function returns true for any element of an array."
         },
         "sort": {
-          "$ref": "#/$defs/T290",
+          "$ref": "#/$defs/T298",
           "description": "Sorts an array."
         },
         "subarray": {
-          "$ref": "#/$defs/T291",
+          "$ref": "#/$defs/T299",
           "description": "Gets a new Float32Array view of the ArrayBuffer store for this array, referencing the elements\nat begin, inclusive, up to end, exclusive."
         },
         "toLocaleString": {
-          "$ref": "#/$defs/T292",
+          "$ref": "#/$defs/T300",
           "description": "Converts a number to a string by using the current locale."
         },
         "toString": {
-          "$ref": "#/$defs/T293",
+          "$ref": "#/$defs/T301",
           "description": "Returns a string representation of an array."
         },
         "valueOf": {
-          "$ref": "#/$defs/T294",
+          "$ref": "#/$defs/T302",
           "description": "Returns the primitive value of the specified object."
         },
         "entries": {
-          "$ref": "#/$defs/T295",
+          "$ref": "#/$defs/T303",
           "description": "Returns an array of key, value pairs for every entry in the array"
         },
         "keys": {
-          "$ref": "#/$defs/T296",
+          "$ref": "#/$defs/T304",
           "description": "Returns an list of keys in the array"
         },
         "values": {
-          "$ref": "#/$defs/T297",
+          "$ref": "#/$defs/T305",
           "description": "Returns an list of values in the array"
         },
         "includes": {
-          "$ref": "#/$defs/T298",
+          "$ref": "#/$defs/T306",
           "description": "Determines whether an array includes a certain element, returning true or false as appropriate."
         },
         "at": {
-          "$ref": "#/$defs/T299",
+          "$ref": "#/$defs/T307",
           "description": "Returns the item located at the specified index."
         },
         "findLast": {
-          "$ref": "#/$defs/T300",
+          "$ref": "#/$defs/T308",
           "description": "Returns the value of the last element in the array where predicate is true, and undefined\notherwise."
         },
         "findLastIndex": {
-          "$ref": "#/$defs/T301",
+          "$ref": "#/$defs/T309",
           "description": "Returns the index of the last element in the array where predicate is true, and -1\notherwise."
         },
         "toReversed": {
-          "$ref": "#/$defs/T302",
+          "$ref": "#/$defs/T310",
           "description": "Copies the array and returns the copy with the elements in reverse order."
         },
         "toSorted": {
-          "$ref": "#/$defs/T303",
+          "$ref": "#/$defs/T311",
           "description": "Copies and sorts the array."
         },
         "with": {
-          "$ref": "#/$defs/T304",
+          "$ref": "#/$defs/T312",
           "description": "Copies the array and inserts the given number at the provided index."
         }
       },
@@ -10841,7 +11053,7 @@
       ],
       "additionalProperties": false
     },
-    "T270": {
+    "T278": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -10849,7 +11061,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T271",
+          "$ref": "#/$defs/T279",
           "description": "Returns a section of an SharedArrayBuffer."
         },
         "growable": {
@@ -10861,51 +11073,11 @@
           "description": "If this SharedArrayBuffer is growable, returns the maximum byte length given during construction; returns the byte length if not.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/maxByteLength)"
         },
         "grow": {
-          "$ref": "#/$defs/T272",
+          "$ref": "#/$defs/T280",
           "description": "Grows the SharedArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/grow)"
         }
       },
       "required": ["byteLength", "slice", "growable", "maxByteLength", "grow"],
-      "additionalProperties": false
-    },
-    "T271": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T272": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T273": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T274": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T275": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T276": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T277": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
-    "T278": {
-      "type": "object",
-      "properties": {},
       "additionalProperties": false
     },
     "T279": {
@@ -11040,6 +11212,46 @@
     },
     "T305": {
       "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T306": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T307": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T308": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T309": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T310": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T311": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T312": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T313": {
+      "type": "object",
       "properties": {
         "contentsId": {
           "type": "number"
@@ -11051,7 +11263,7 @@
       "required": ["contentsId", "chatKey"],
       "additionalProperties": false
     },
-    "T306": {
+    "T314": {
       "type": "object",
       "properties": {
         "x": {

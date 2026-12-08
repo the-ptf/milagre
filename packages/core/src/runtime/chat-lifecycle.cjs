@@ -313,6 +313,7 @@ function createChatRetirement({
   btw = () => null,
   bugReports,
   chatSecrets,
+  chatDocuments = () => null,
   linked,
   routines,
   stopChat,
@@ -361,6 +362,9 @@ function createChatRetirement({
     computerUseScreen.forget(chatId);
     await artifacts.removeChat(chatId).catch(() => {});
     await pageComments.removeChat(chatId).catch(() => {});
+    await chatDocuments()
+      ?.forget(chatId)
+      .catch(() => {});
   }
   async function retireChat(chatId, { mode, edit = async () => {} }) {
     if (!RETIRE_MODES.has(mode)) throw new Error(`Unknown way to retire a Chat: ${mode}`);
@@ -397,6 +401,7 @@ function registerChatRetire({
   needsUserCount,
   routines,
   retirement,
+  chatDocuments = () => null,
 }) {
   const { retireChat } = retirement;
   async function archiveChat(projectPath, sessionId, patch = { archived: true }) {
@@ -522,7 +527,9 @@ function registerChatRetire({
   commands.handle("chat:fork", async (_event, projectPath, sessionId, options) => {
     if (!Number.isSafeInteger(sessionId) || sessionId < 1) throw new Error("Choose an existing Chat to fork.");
     await existingChat("forking it")(`${projectPath}#${sessionId}`);
-    return chats.forkChat(projectPath, sessionId, options ?? {});
+    const forked = await chats.forkChat(projectPath, sessionId, options ?? {});
+    await chatDocuments()?.copy(`${projectPath}#${sessionId}`, `${projectPath}#${forked.sessionId}`);
+    return forked;
   });
   commands.handle("chat:delete", async (_event, projectPath, sessionId) => {
     if (!Number.isSafeInteger(sessionId) || sessionId < 1) throw new Error("Choose an existing Chat to delete.");
@@ -676,6 +683,7 @@ function registerChatLifecycle({
   bugReports,
   canvasChatModes,
   chatSecrets,
+  chatDocuments,
   linkRuntime,
   linked,
   needsUserCount,
@@ -738,6 +746,7 @@ function registerChatLifecycle({
     btw,
     bugReports,
     chatSecrets,
+    chatDocuments,
     linked,
     routines,
     stopChat,
@@ -759,6 +768,7 @@ function registerChatLifecycle({
     needsUserCount,
     routines,
     retirement,
+    chatDocuments,
   });
   const { readOpenChat, agentCliStatus } = registerChatStatus({
     options,

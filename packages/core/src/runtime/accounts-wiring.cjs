@@ -113,6 +113,7 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
   connectorsWiring = createConnectorsWiring({ options, dataDir, emit, commands, version, mcp, mcpStore, linear, linearIssues, linearTools });
   const integrations = {
     linearTools,
+    connectors: connectorsWiring.connectors,
     tools: connectorsWiring.tools,
     connectorToolGroup: connectorsWiring.toolGroup,
     dispose: () => Promise.all([linear.dispose(), connectorsWiring.dispose()]),

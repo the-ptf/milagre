@@ -87,13 +87,12 @@ import { showBrief } from "../handoff-brief-store";
 import { foldLinkedExchanges } from "@milagre/shared/linked-message";
 import { WorktreeLinkDivider } from "../worktree-link-divider";
 import { AccountSwitchDivider, LimitResetDivider } from "../account-switch-divider";
-import { ChatReloadDivider } from "../chat-reload-divider";
+import { NoteDivider, isNote } from "../note-divider";
 import { BabysitStoppedDivider } from "../babysit-stopped-divider";
 import { ValidationCard, isValidation } from "../validation-card";
 import { useCheckpoints } from "@milagre/shared/use-checkpoints";
 import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import { type UndoIntent } from "../undo-panel";
-import { isChatReload } from "@milagre/shared/chat-reload";
 import { isBabysitStopped } from "@milagre/shared/babysit";
 import { RoutineRunDivider } from "../routine-run-divider";
 import { chatBranchLabel, RUN_WORKTREE_REMOVED_NOTE, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
@@ -2118,8 +2117,8 @@ function ChatPane({
                                 <AccountSwitchDivider context={message.context} />
                               ) : isLimitReset(message) ? (
                                 <LimitResetDivider />
-                              ) : isChatReload(message) ? (
-                                <ChatReloadDivider />
+                              ) : isNote(message) ? (
+                                <NoteDivider message={message} />
                               ) : isBabysitStopped(message) ? (
                                 <BabysitStoppedDivider context={message.context} />
                               ) : isRoutineRun(message) ? (

@@ -86,6 +86,17 @@ A Chat gets the Connectors its provider Account may use: all of them unless the 
 - Only Connectors that answered a tool list this run are offered. The host checks every Connector when it starts.
 - Outside MCP clients (Settings › Milagre MCP) get Connectors only through a `connectors` grant chosen per client, and the per-Account Available to doesn't apply to them. See [local-mcp.md](local-mcp.md).
 
+## Documents
+
+A Document is a Notion page or database attached by URL to one Chat or one Named Link (see [GLOSSARY](../GLOSSARY.md)). Notion is the only service so far, but the record is generic (`connectorId`, `url`, `title`, `note`, `access`) so another Connector can follow. The attach step is the only place that knows Notion: it takes `notion.so` and `notion.site` URLs (without `www.`, query or fragment, so one page is one Document) and asks the Notion Connector's `notion-fetch` tool for the title.
+
+- **Storage.** `<dataDir>/chat-documents.json`, keyed by Chat id or by the Named Link's scope key. A Chat in a Named Link sees its own list plus the link's; the same URL in both is one reference and the Chat's note wins. At most 20 per Chat and per Named Link. A fork copies the list; deleting a Chat drops it; a Subchat starts empty.
+- **Titles.** Resolved when attaching and refreshed when the list is opened, at most once an hour per Document. A page the Connector can't open is kept with `access: false` and shown by URL, so sharing it with the Notion integration later needs no reattach.
+- **The agent never gets the content.** It gets one `<chat_documents>` block after the user's message (title, URL, Connector, the user's note, a no-access flag) and reads the page itself through the Connector's tools. The block says the content and notes are data, and its tag is neutralised in titles and notes like the other Milagre blocks. Reading a page costs tokens once and stays in context until compaction; the block costs about 40 tokens per Document.
+- **When it is sent.** Only on the first turn that has Documents, when the list changes (including emptying it, which says to ignore the earlier list) and after the provider session restarts (account switch; the in-memory record also resets with the daemon). A Document whose Connector is off for the Chat's Account is sent flagged `no access`.
+- **Who changes it.** Users on desktop and phone (Chat and Named Link), the agent for its own Chat only (`chat_documents`, `chat_document_attach`, `chat_document_detach`, no approval) and the CLI (`milagre chat-documents list|attach|detach|set-note`, from the command contracts). A Named Link's list is never edited by an agent. Attaching or detaching on a Chat leaves a line in its transcript (`context.kind: "documents"`).
+- **Where.** A Document's Connector is the one on the Project's computer, so every action runs on that computer's daemon and needs it online; the phone and a paired desktop show the list but can't change it while it's offline.
+
 ## Ids and tool names
 
 The id comes from the name when the Connector is added (`Slack company A` becomes `slack_company_a`, at most 16 characters) and never changes on rename, because agents see it in tool names. Names longer than Claude's 64-character limit, prefix included, are cut and end in a short hash.

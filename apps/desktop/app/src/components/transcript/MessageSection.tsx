@@ -46,12 +46,11 @@ import { CopyButton } from "../primitives/CopyButton";
 import { HandoffDivider } from "../Handover";
 import { WorktreeLinkDivider } from "../WorktreeLinkDivider";
 import { AccountSwitchDivider } from "../AccountSwitchDivider";
-import { ChatReloadDivider } from "../ChatReloadDivider";
+import { noteDivider } from "../NoteDivider";
 import { BabysitStoppedDivider } from "../BabysitStoppedDivider";
 import { isBabysitStopped } from "@milagre/shared/babysit";
 import { isOrchestratorAnswer } from "@milagre/shared/orchestrator";
 import { OrchestratorAnswerLine } from "../orchestrator/OrchestratorAnswerLine";
-import { isChatReload } from "@milagre/shared/chat-reload";
 import { isRoutineRun } from "@milagre/shared/routines";
 import { RoutineRunDivider } from "../RoutineRunDivider";
 import { CompactionDivider } from "../CompactionDivider";
@@ -392,7 +391,8 @@ function dividerFor(
         <span className="h-px flex-1 bg-line" />
       </div>
     );
-  if (isChatReload(message)) return <ChatReloadDivider />;
+  const note = noteDivider(message);
+  if (note) return note;
   if (isBabysitStopped(message)) return <BabysitStoppedDivider context={message.context} />;
   if (isOrchestratorAnswer(message)) return <OrchestratorAnswerLine summaries={message.context.summaries ?? [message.context.summary]} />;
   if (isRoutineRun(message)) return <RoutineRunDivider context={message.context} merged={merged} />;
