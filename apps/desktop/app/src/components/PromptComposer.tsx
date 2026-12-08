@@ -23,7 +23,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
+import { draftComputerMentions, mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -260,7 +260,7 @@ export function PromptComposer({
         images: imageCount,
         quotes: quotes.length,
         chats: (id) => mentions.chats.some((chat) => chat.id === id && chat.available),
-        computers: (name) => mentionComputers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
+        computers: draftComputerMentions(draft, mentionComputers),
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `knownVersion` counts its growth.
     [draft, skillKey, known, knownVersion, imageCount, quotes.length, mentions.chats, mentionComputers],

@@ -368,7 +368,7 @@ export function promptParts(prompt, { skills, files, images = 0, quotes = 0, cha
     if (chats(token.id) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "chat", ...token });
   }
   for (const token of computerMentionTokens(prompt)) {
-    if (computers(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "computer", ...token });
+    if (computers(token.name, token) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "computer", ...token });
   }
   for (const token of projectMentionTokens(prompt)) {
     if (projects(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "project", ...token });

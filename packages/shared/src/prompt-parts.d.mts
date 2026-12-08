@@ -16,7 +16,7 @@ export function promptParts(
     images?: number | ((index: number) => boolean);
     quotes?: number | ((index: number) => boolean);
     chats?: (id: number) => boolean;
-    computers?: (name: string) => boolean;
+    computers?: (name: string, token: { start: number; end: number }) => boolean;
     projects?: (name: string) => boolean;
   },
 ): PromptPart[];

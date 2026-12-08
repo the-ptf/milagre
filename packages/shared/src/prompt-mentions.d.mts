@@ -22,6 +22,10 @@ export function chatMentionChoices(
 export function matchingMentionChats(chats: readonly MentionChat[], query: string, currentId?: number): MentionChat[];
 
 export type MentionComputer = { id: string; name: string; online: boolean; self?: boolean };
+export function draftComputerMentions(
+  draft: string,
+  computers: readonly Pick<MentionComputer, "name">[],
+): (name: string, token: { start: number; end: number }) => boolean;
 export function matchingMentionComputers(computers: readonly MentionComputer[], query: string): MentionComputer[];
 
 export type MentionProject = { path: string; name: string };

@@ -489,6 +489,21 @@ async function browserChecks() {
     );
     console.log("PASS: an @ pick of a computer makes a computer chip and sends @computer:Name");
 
+    await typeText("send to my @computer:Arketa");
+    await draftIs("send to my @computer:Arketa");
+    assert.deepEqual(await chips("computer"), [], "a computer name still being typed stays text");
+    await typeText(" computer");
+    await draftIs("send to my @computer:Arketa computer");
+    assert.deepEqual(await chips("computer"), ["Arketa"], "a typed computer this window doesn't know is a chip, as it reads once sent");
+    await screenshot("composer-unpaired-computer-chip");
+    const sentUnpaired = await sendNow();
+    assert.equal(sentUnpaired.body, "send to my @computer:Arketa computer");
+    await waitFor(
+      `[...document.querySelectorAll('[aria-label="Conversation"] [data-chip="computer"]')].some(chip => chip.textContent.includes('Arketa'))`,
+      "the sent unpaired computer chip",
+    );
+    console.log("PASS: a typed @computer:Name for a computer this window doesn't list is a chip in the draft and once sent");
+
     // A recalled prompt that starts with a chip and wraps: Down from before the chip moves to the next row.
     await evaluate(`${editor}.value = ${JSON.stringify(`@src/model.ts ${"wrapped words ".repeat(60).trim()}`)}`);
     await waitFor(`!!${editor}.querySelector('[data-chip="file"]')`, "the wrapped draft's chip");
