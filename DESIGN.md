@@ -643,14 +643,14 @@ Replaces "no Subchats pill on desktop" (2026-11-13). Designs: the Agents pill gr
 
 Designs: the Subagents in the Chat group (`agent-lanes-*`). Alt A (a card) over Alt B (an inline rail without a card).
 
-A subagent used to be one 24px step row folded inside the activity summary ("Running 3 calls"), and a Codex or
-Antigravity subagent had no row at all, so only the Agents pill showed who was working. The transcript now shows them
-where they were sent.
+Today a subagent can appear as one 24px step row folded inside the activity summary ("Running 3 calls"). Codex and
+Antigravity can start agents without a matching row. The planned card shows those agents where the turn dispatched them.
 
 - The subagents, advisors and Subchats a turn dispatches leave the activity fold for one dispatch card, placed after the
   step that started them. Codex and Antigravity start theirs without a matching call: their lanes join the card at the
-  first step after the subagent's `startedAt`. Agents started in the same turn join the open card; a new card starts
-  only after the agent writes text between them.
+  first step after the subagent's `startedAt`. If no later step exists, place the lane at the end of its owning turn,
+  even when the turn has no steps or the parent has finished. Keep the lane live there while the agent needs input.
+  Agents started in the same turn share a card until the parent writes text between dispatches.
 - Header (44 desktop, 48 phone): up to four faces at 20 (22 phone), "Dispatched N agents", at most two counts loudest
   first in the Agents pill's vocabulary, the card's elapsed time and a fold chevron. When every lane is finished the card
   folds itself and reads "N agents finished in 4m 12s"; a failed lane keeps it open.
@@ -660,8 +660,9 @@ where they were sent.
   and "3 of 5 · 9 reads · 2 searches". Done shows the outcome's first line in `ink-2` instead. The right column is the
   state word (Needs you `orange-ink`, Failed `red-ink`, else `ink-3`) over the elapsed time; on desktop hover it turns
   into Open (opens the Agents pill on that lane) and Stop.
-- Needs you is answered in the lane: an `orange-tint` well under it, "Wants to run `gh pr view 1411`", Deny and Allow
-  (full-width 36pt buttons on the phone). It is the same request the Agents pill answers.
+- A Needs you lane shows the pending request in an `orange-tint` well. An approval shows the command and Deny and Allow
+  (full-width 36pt buttons on the phone). A Subchat question shows its prompt and an Answer question button that opens
+  the question form in that Subchat. Submitting that form sends the answers for the original request.
 - Nested subagents keep the subagent tree's indent and elbow; the phone folds them into a "+1 ›" chip that opens the
   pill's panel on them.
 - The footer names what started them ("`Agent` ×3 and `create_advisor`"), then Stop all N and Open in Agents.
