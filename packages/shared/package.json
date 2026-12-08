@@ -33,6 +33,7 @@
     "src/markdown-fence.ts",
     "src/terminal-command.ts",
     "src/ordered-list.ts",
+    "src/sidebar-folders.ts",
     "src/github-markdown.ts",
     "src/pr-blockers.ts",
     "src/diff-parse.ts",
@@ -422,6 +423,7 @@
     "./streaming-blocks": "./src/streaming-blocks.ts",
     "./markdown-fence": "./src/markdown-fence.ts",
     "./terminal-command": "./src/terminal-command.ts",
+    "./sidebar-folders": "./src/sidebar-folders.ts",
     "./ordered-list": "./src/ordered-list.ts",
     "./github-markdown": "./src/github-markdown.ts",
     "./github-image": {

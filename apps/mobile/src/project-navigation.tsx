@@ -44,6 +44,7 @@ import type { ProjectCopy } from "./all-computers-store";
 import { ChatListControls, useControlsBottomInset, useControlsVisibility } from "./chat-list-controls";
 import { chatFamily } from "@milagre/shared/subchats";
 import { sameDeps, buildHost, type Destination, type Row, type HostBuild, type Show } from "./navigation-build";
+import { useNavigationFolders } from "./navigation-folders";
 import { computeRows, searchRows } from "./navigation-rows";
 import { ROW_FIELDS, useNavigationActions } from "./navigation-actions";
 import { usePhoneMessageSearch } from "./host-search";
@@ -77,6 +78,32 @@ function filterMenu(show: Show, rowShow: ReturnType<typeof useChatRowShow>) {
       items: ROW_FIELDS.map((field) => ({ id: `field:${field.id}`, title: field.label, systemImage: FIELD_SYMBOLS[field.id], checked: rowShow[field.id] })),
     },
   ];
+}
+
+function NavigationRefresh({
+  refreshing,
+  setRefreshing,
+  refreshLinks,
+  setError,
+}: {
+  refreshing: boolean;
+  setRefreshing: (value: boolean) => void;
+  refreshLinks: () => unknown;
+  setError: (value: string) => void;
+}) {
+  return (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        void refreshLinks();
+        void allComputers
+          .refreshAll()
+          .catch((e) => setError(e.message))
+          .finally(() => setRefreshing(false));
+      }}
+    />
+  );
 }
 
 const LIST_OPTIONS = {
@@ -409,6 +436,7 @@ const NavigationBody = memo(function NavigationBody({
     [listRows, currentHostId, prStatus, linearIssues, links.links, worktreeForLinks, endNames],
   );
 
+  const folders = useNavigationFolders(displayedRows, chatList === "list", !searching && chatList !== "tree");
   const { registerHeader, reorderProjects } = useProjectReorder({ views, currentHostId, session });
   const { actions, enter, startNewChat, addProject, menuChoice, filterChoice } = useNavigationActions({
     busy,
@@ -443,7 +471,7 @@ const NavigationBody = memo(function NavigationBody({
     setSnoozedOpen,
     setSubchatOpen,
     registerHeader,
-    reorderProjects,
+    reorderProjects: folders.reorderProjects ?? reorderProjects,
     rowShow,
     setShow,
   });
@@ -509,9 +537,9 @@ const NavigationBody = memo(function NavigationBody({
     ({ item }: { item: Row }) => {
       const copy = "hostId" in item ? copyOf(item.hostId, item.path) : undefined;
       const props = rowCache.pick(item, rowView, copy);
-      return <NavigationRow {...props} />;
+      return <>{folders.wrap(item, <NavigationRow {...props} />)}</>;
     },
-    [rowCache, rowView, copyOf],
+    [rowCache, rowView, copyOf, folders],
   );
 
   const runCommand = useRef<(command: NavigationCommand) => void>(() => {});
@@ -523,7 +551,7 @@ const NavigationBody = memo(function NavigationBody({
         controls.reveal();
         searchInput.current?.focus();
       } else {
-        const row = displayedRows.filter((item) => item.kind === "chat")[command.index];
+        const row = folders.rows.filter((item) => item.kind === "chat")[command.index];
         if (row?.kind === "chat") void enter(row.hostId, row.path, rowChat(tabSet, row.hostId, row.path, row.chat.id, row.folded), row.pending);
       }
     };
@@ -646,32 +674,29 @@ const NavigationBody = memo(function NavigationBody({
         {error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null}
       </View>
       <FlatList
-        data={displayedRows}
+        data={folders.rows}
+        scrollEnabled={!folders.moving}
         CellRendererComponent={HeaderOverCell}
-        ListHeaderComponent={needle ? undefined : <OrchestratorRow onNavigate={onNavigate} />}
+        ListHeaderComponent={
+          needle ? undefined : (
+            <>
+              <OrchestratorRow onNavigate={onNavigate} />
+              {folders.toolbar}
+            </>
+          )
+        }
         keyExtractor={(row) => row.key}
         {...LIST_OPTIONS}
         onScrollBeginDrag={hideRevealed}
         onScroll={controls.onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: bottomInset }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void links.refresh();
-              void allComputers
-                .refreshAll()
-                .catch((e) => setError(e.message))
-                .finally(() => setRefreshing(false));
-            }}
-          />
-        }
+        refreshControl={<NavigationRefresh refreshing={refreshing} setRefreshing={setRefreshing} refreshLinks={links.refresh} setError={setError} />}
         ListEmptyComponent={<Text style={[styles.muted, { padding: 20 }]}>{emptyText}</Text>}
         extraData={rowView}
         renderItem={renderItem}
       />
+      {folders.root}
       <ChatListControls
         hidden={controls.hidden}
         query={query}

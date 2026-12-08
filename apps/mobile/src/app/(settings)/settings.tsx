@@ -36,7 +36,7 @@ import { Icon, type IconData } from "../../icons";
 import { useSession } from "../../session";
 import { ProjectIcon } from "../../project-icon";
 import { useInternalBrowser } from "../../browser-setting";
-import { useChatList } from "../../chat-display-setting";
+import { useChatList, useTitleFirst } from "../../chat-display-setting";
 import { useArchivedCount } from "../../all-computers";
 import { useComputerStatus } from "../../use-computer-status";
 import { useRoutines, useRoutinesAvailable } from "../../use-routines";
@@ -225,6 +225,7 @@ export function SettingsView({
   const session = useSession();
   const [internalBrowser] = useInternalBrowser();
   const [chatList] = useChatList();
+  const [titleFirst] = useTitleFirst();
   const archived = useArchivedCount();
   const client = session.client;
   const host = client ? session.hosts.find((saved) => saved.id === client.url) : undefined;
@@ -271,7 +272,13 @@ export function SettingsView({
           selected={selected === "appearance"}
           onPress={() => onOpen("appearance")}
         />
-        <Row title="Chat" icon={BubbleChatIcon} value={chatListLabel(chatList)} selected={selected === "chat-display"} onPress={() => onOpen("chat-display")} />
+        <Row
+          title="Chat"
+          icon={BubbleChatIcon}
+          value={chatList === "list" && titleFirst ? "Title first" : chatListLabel(chatList)}
+          selected={selected === "chat-display"}
+          onPress={() => onOpen("chat-display")}
+        />
         <Row title="Voice" icon={Mic01Icon} selected={selected === "voice"} onPress={() => onOpen("voice")} />
         <Row
           title="Notifications"

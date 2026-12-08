@@ -6,7 +6,7 @@ import { FOLLOW_UP_OPTIONS, type FollowUps } from "@milagre/shared/queued-messag
 import { Text, View } from "react-native";
 import { CHAT_LIST_TITLE, type ChatList, type ToolCallDisplay } from "@milagre/shared/chat-display";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
-import { useChatList, useExpandReasoning, useToolCallDisplay } from "./chat-display-setting";
+import { useChatList, useTitleFirst, useExpandReasoning, useToolCallDisplay } from "./chat-display-setting";
 import { saveChatRowShow, useChatRowShow } from "./chat-row-store";
 import {
   ByProjectPreview,
@@ -30,6 +30,7 @@ export function ChatDisplaySection() {
   const [expandReasoning, setExpandReasoning] = useExpandReasoning();
   const [toolCallDisplay, setToolCallDisplay] = useToolCallDisplay();
   const [chatList, setChatList] = useChatList();
+  const [titleFirst, setTitleFirst] = useTitleFirst();
   const rowShow = useChatRowShow();
   return (
     <View style={{ gap: space.md }}>
@@ -51,6 +52,7 @@ export function ChatDisplaySection() {
           },
         ]}
       />
+      {chatList === "list" && <Toggle title="Title first" selected={titleFirst} onPress={() => setTitleFirst(!titleFirst)} />}
       <Text style={[styles.section, { marginTop: space.xl }]}>Rows show</Text>
       <View style={[styles.card, { gap: 4 }]}>
         <SampleChatRow show={rowShow} />

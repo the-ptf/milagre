@@ -1,3 +1,4 @@
+import { useTitleFirst } from "./chat-display-setting";
 import { radius, space } from "./design-tokens";
 import { ChatSwipeRow } from "./chat-swipe-row";
 import { type ReactNode } from "react";
@@ -271,9 +272,10 @@ export function NavigationChatRow(props: RowProps<"chat">) {
   const { colors } = useTheme();
   const now = useActivityClock(props.view.rowShow.lastActivity || !!props.item.home);
   const row = chatRowParts({ ...props, s, colors, now });
+  const [titleFirst] = useTitleFirst();
   const parts = { ...row, menu: useNavigationChatMenu(row) };
   if (props.item.home && parts.chatList !== "list") return homeChatRow(parts);
-  if (!parts.grouped) return inboxChatRow(parts);
+  if (!parts.grouped) return inboxChatRow(parts, titleFirst);
   return groupedChatRow(parts);
 }
 
@@ -395,7 +397,7 @@ function homeChatRow(p: ChatRowParts) {
   );
 }
 
-function inboxChatRow(p: ChatRowParts) {
+function inboxChatRow(p: ChatRowParts, titleFirst: boolean) {
   const {
     item,
     copy,
@@ -507,7 +509,7 @@ function inboxChatRow(p: ChatRowParts) {
         accessibilityElementsHidden={archiving}
         importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
-        {rowProjectIcon}
+        {titleFirst && !item.family ? <ChatMarkIcon mark={item.mark} background={item.background} /> : rowProjectIcon}
         <View pointerEvents="box-none" style={{ flex: 1, gap: space.xs }}>
           <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.inboxLine}>
             {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}

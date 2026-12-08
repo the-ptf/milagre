@@ -376,6 +376,7 @@ async function browserChecks() {
     await screenshot("one-list-classic");
     assert.equal(JSON.parse(await evaluate(`localStorage.getItem("milagre-settings")`)).chatList, "list");
 
+    await require("./sidebar-folder-check.cjs").checkSidebarFolders({ choose, evaluate, waitFor, window });
     assert.deepEqual(errors, []);
     console.log(
       "PASS: the One list sidebar leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back",

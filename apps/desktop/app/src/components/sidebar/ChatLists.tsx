@@ -1,3 +1,4 @@
+import { FolderList } from "./FolderList";
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link04Icon } from "@hugeicons/core-free-icons";
@@ -180,38 +181,44 @@ export function FlatChatList({
   const activeFlat = chats.find(isFlatActive);
   const standIn = standInRow(shownFlat, chats, flatKeys, isFlatActive);
   useUnfoldActiveFamily(activeFamilyRoot(chats, flatKeys, isFlatActive), activeFlat && flatKeys.key(activeFlat));
+  const rendered = shownFlat.map(({ item: { scopeKey, row, offline }, subchat, depth, family }) => {
+    const scope = scopes.get(scopeKey)!;
+    const { list } = scope;
+    const position = list.showHints ? (hintPositions.get(row) ?? -1) : -1;
+    const key = `${scopeKey}#${row.id}`;
+    return (
+      <div key={key} data-chat-key={key} data-offline={offline || undefined} className="contents">
+        <ChatRow
+          item={row}
+          active={list.isActive(row) || key === standIn}
+          collapsed={false}
+          actions={actionsOf(scopeKey, scope)}
+          shortcutHint={position >= 0 && position < 9 ? keys.jump(position) : undefined}
+          onPick={list.onPick}
+          onHover={list.onHover}
+          computer={list.computer}
+          show={list.show}
+          dimOffline
+          linked={list.linkProjectId ? sidebarLinks.endsFor(scopeKey, row) : undefined}
+          chatKey={key}
+          subchat={subchat}
+          depth={depth}
+          family={titleFirst ? undefined : family}
+          project={inbox ? scope.name : undefined}
+          dragging={dragging === key}
+          {...scope.badge}
+        />
+      </div>
+    );
+  });
+  const families: { key: string; body: typeof rendered }[] = [];
+  shownFlat.forEach(({ item, subchat }, index) => {
+    if (!subchat || !families.length) families.push({ key: flatKeys.key(item), body: [] });
+    families[families.length - 1]!.body.push(rendered[index]!);
+  });
   return (
     <div ref={listRef} data-chat-list-flat className="flex flex-col gap-px" onPointerDown={startDrag}>
-      {shownFlat.map(({ item: { scopeKey, row, offline }, subchat, depth, family }) => {
-        const scope = scopes.get(scopeKey)!;
-        const { list } = scope;
-        const position = list.showHints ? (hintPositions.get(row) ?? -1) : -1;
-        const key = `${scopeKey}#${row.id}`;
-        return (
-          <div key={key} data-chat-key={key} data-offline={offline || undefined} className="contents">
-            <ChatRow
-              item={row}
-              active={list.isActive(row) || key === standIn}
-              collapsed={false}
-              actions={actionsOf(scopeKey, scope)}
-              shortcutHint={position >= 0 && position < 9 ? keys.jump(position) : undefined}
-              onPick={list.onPick}
-              onHover={list.onHover}
-              computer={list.computer}
-              show={list.show}
-              dimOffline
-              linked={list.linkProjectId ? sidebarLinks.endsFor(scopeKey, row) : undefined}
-              chatKey={key}
-              subchat={subchat}
-              depth={depth}
-              family={titleFirst ? undefined : family}
-              project={inbox ? scope.name : undefined}
-              dragging={dragging === key}
-              {...scope.badge}
-            />
-          </div>
-        );
-      })}
+      {inbox ? <FolderList mode="chats" entries={families} /> : rendered}
     </div>
   );
 }

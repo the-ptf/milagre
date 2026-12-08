@@ -1,7 +1,8 @@
 import { preferenceStorage as localStorage } from "../lib/preference-storage.ts";
 import type { NamedProjectLink } from "@milagre/shared/model";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
-import { ProjectAvatarStack } from "./ProjectAvatarStack";
+import { CLOSED_SCOPES_KEY, readClosedScopes } from "./sidebar/closed-scopes";
+import { LinkAvatarStack } from "./ProjectAvatarStack";
 import { setBarControlsWidth, useWindowChrome } from "../lib/window-chrome";
 import { ResizeHandle } from "./primitives/ResizeHandle";
 import { useProjectImages } from "../lib/project-images";
@@ -87,6 +88,7 @@ import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
 import { sidebarModes, splitGroupRows } from "../lib/sidebar-modes";
 import { ScopeMenuItem, ScopeHeader, ScopeBody } from "./sidebar/ScopeHeader";
+import { FolderList } from "./sidebar/FolderList";
 import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, PinnedArea } from "./sidebar/ChatLists";
 import { dragScopeHeader } from "./sidebar/scope-drag";
 import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
@@ -143,16 +145,6 @@ type SidebarNavProps = {
 
 const NO_CHAT_ACTIONS: ChatRowActions = {};
 const NEVER_ACTIVE = () => false;
-
-const CLOSED_SCOPES_KEY = "milagre.sidebarClosedScopes";
-function readClosedScopes(): string[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CLOSED_SCOPES_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((item) => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
 
 const SCOPE_ORDER_KEY = "milagre.sidebarScopeOrder";
 let syncedScopeOrder = "";
@@ -868,6 +860,8 @@ export default memo(function SidebarNav({
       </div>
     </section>
   );
+  const renderProjectFolders = (sections: React.ReactNode[]) =>
+    tree ? sections : <FolderList mode="projects" entries={sections.map((body, index) => ({ key: sectionTree[index]!.item.scope.key, body }))} />;
   const flatBody = (
     <>
       {groups.map(({ scope, current, pinned, list }) =>
@@ -1190,58 +1184,56 @@ export default memo(function SidebarNav({
                   {!oneList && chatsGroup}
                   {oneList
                     ? flatBody
-                    : sectionTree.map(({ item: section, children: members }, index) => {
-                        if (section.copies.length > 1) return mergedSection(section);
-                        const { scope, current, list, dimmed } = section;
-                        const open = !closedScopes.includes(scope.key);
-                        return (
-                          <section
-                            key={scope.key}
-                            data-sidebar-scope={scope.key}
-                            data-current={current || undefined}
-                            aria-label={scope.name}
-                            data-offline={dimmed || undefined}
-                            className={`mb-2 ${dimmed ? "opacity-60" : ""}`}
-                          >
-                            {scope.link && !sectionTree[index - 1]?.item.scope.link && (
-                              <p className="mx-2 mt-1 mb-1 flex h-6 items-center pl-2 text-[length:calc(12px+var(--sidebar-delta))] font-medium text-ink-3">
-                                Links
-                              </p>
-                            )}
-                            <ScopeHeader
-                              name={scope.name}
-                              icon={
-                                scope.link ? (
-                                  <ProjectAvatarStack
-                                    projects={scope.link.projectIds.map(
-                                      (id) => registeredProjects.find((project) => project.id === id) ?? { path: "", name: "Project" },
-                                    )}
-                                  />
-                                ) : (
-                                  <ProjectAvatar
-                                    name={scope.name}
-                                    src={current && !selectedLink ? workspace.image : scopeImage(scope.key)}
-                                    initial={scope.initial}
-                                  />
-                                )
-                              }
-                              open={open}
-                              current={current}
-                              attention={!current && attentionPaths.includes(scope.key)}
-                              computer={list.show.computer ? list.computer : undefined}
-                              onToggle={() => toggleScope(scope.key)}
-                              onDragStart={canDragScope(scope.key) ? (event) => startScopeDrag(event, scope.key) : undefined}
-                              dragging={draggingScope === scope.key}
-                              onNewChat={current ? newCurrentScopeChat : () => onNewChatInScope?.(scope.key)}
-                              menu={scopeMenu(scope)}
-                            />
-                            <ScopeBody open={open}>
-                              {scopeChatsBody(section, members.length > 0)}
-                              {members.map(linkMember)}
-                            </ScopeBody>
-                          </section>
-                        );
-                      })}
+                    : renderProjectFolders(
+                        sectionTree.map(({ item: section, children: members }, index) => {
+                          if (section.copies.length > 1) return mergedSection(section);
+                          const { scope, current, list, dimmed } = section;
+                          const open = !closedScopes.includes(scope.key);
+                          return (
+                            <section
+                              key={scope.key}
+                              data-sidebar-scope={scope.key}
+                              data-current={current || undefined}
+                              aria-label={scope.name}
+                              data-offline={dimmed || undefined}
+                              className={`mb-2 ${dimmed ? "opacity-60" : ""}`}
+                            >
+                              {scope.link && !sectionTree[index - 1]?.item.scope.link && (
+                                <p className="mx-2 mt-1 mb-1 flex h-6 items-center pl-2 text-[length:calc(12px+var(--sidebar-delta))] font-medium text-ink-3">
+                                  Links
+                                </p>
+                              )}
+                              <ScopeHeader
+                                name={scope.name}
+                                icon={
+                                  scope.link ? (
+                                    <LinkAvatarStack ids={scope.link.projectIds} projects={registeredProjects} />
+                                  ) : (
+                                    <ProjectAvatar
+                                      name={scope.name}
+                                      src={current && !selectedLink ? workspace.image : scopeImage(scope.key)}
+                                      initial={scope.initial}
+                                    />
+                                  )
+                                }
+                                open={open}
+                                current={current}
+                                attention={!current && attentionPaths.includes(scope.key)}
+                                computer={list.show.computer ? list.computer : undefined}
+                                onToggle={() => toggleScope(scope.key)}
+                                onDragStart={canDragScope(scope.key) ? (event) => startScopeDrag(event, scope.key) : undefined}
+                                dragging={draggingScope === scope.key}
+                                onNewChat={current ? newCurrentScopeChat : () => onNewChatInScope?.(scope.key)}
+                                menu={scopeMenu(scope)}
+                              />
+                              <ScopeBody open={open}>
+                                {scopeChatsBody(section, members.length > 0)}
+                                {members.map(linkMember)}
+                              </ScopeBody>
+                            </section>
+                          );
+                        }),
+                      )}
                 </>
               ) : railItems ? (
                 <>

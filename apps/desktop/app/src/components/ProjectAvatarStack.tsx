@@ -13,3 +13,7 @@ export function ProjectAvatarStack({ projects }: { projects: Array<{ path: strin
     </span>
   );
 }
+
+export function LinkAvatarStack({ ids, projects }: { ids: string[]; projects: { id: string; path: string; name: string }[] }) {
+  return <ProjectAvatarStack projects={ids.map((id) => projects.find((project) => project.id === id) ?? { path: "", name: "Project" })} />;
+}

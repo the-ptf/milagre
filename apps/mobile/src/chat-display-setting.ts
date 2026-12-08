@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { phoneSetting } from "./device-setting";
+import { deviceSetting, phoneSetting } from "./device-setting";
 import type { ChatList, CompactButtonDisplay, ToolCallDisplay } from "@milagre/shared/chat-display";
 import { speechModelFor, type DictationFixModel } from "@milagre/shared/dictation";
 import type { DictationActionPreference } from "@milagre/shared/voice-dictation";
@@ -31,6 +31,8 @@ export const useToolCallDisplay = phoneSetting<ToolCallDisplay>("compact", readT
 export const useExpandReasoning = phoneSetting(false, readExpandReasoning, saveExpandReasoning);
 export const useShowContextSize = phoneSetting(true, readShowContextSize, saveShowContextSize);
 export const useCompactButtonDisplay = phoneSetting<CompactButtonDisplay>("threshold", readCompactButtonDisplay, saveCompactButtonDisplay);
+
+export const useTitleFirst = deviceSetting("milagre.sidebar.title-first", false, (value) => value === "true", String);
 
 export const useChatList = phoneSetting<ChatList>("list", readChatList, saveChatList);
 
