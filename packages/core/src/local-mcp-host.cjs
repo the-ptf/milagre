@@ -164,9 +164,8 @@ function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked
     const [live, turn] = read();
     return (live === before[0] || live === asked) && (turn === asked || (result.queued && turn === before[1])) && saved === asked;
   };
-  const settle = async (result) => {
-    if (asked && (await owned(result))) await setPermissionMode(chatId, keep() ? asked : (result.permissionModeBefore ?? "ask"));
-  };
+  const settle = (result) =>
+    asked && setPermissionMode(chatId, async () => ((await owned(result)) ? (keep() ? asked : (result.permissionModeBefore ?? "ask")) : null));
   return async (result) => {
     await settle(result);
     if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});

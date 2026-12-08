@@ -471,7 +471,13 @@ function steeringHost(t, overrides = {}) {
       ...(overrides.runs ? { runs: overrides.runs(projectPath) } : {}),
     },
     stopChat: async (chatId) => calls.push(["stop", chatId]),
-    setPermissionMode: async (chatId, mode) => (calls.push(["mode", chatId, mode]), overrides.onMode?.(mode)),
+    setPermissionMode: async (chatId, mode) => {
+      const picked = typeof mode === "function" ? await mode() : mode;
+      if (picked == null) return null;
+      calls.push(["mode", chatId, picked]);
+      overrides.onMode?.(picked);
+      return picked;
+    },
     respondPermission: async (...args) => (calls.push(["respond", ...args]), true),
     answerQuestion: async (...args) => (calls.push(["answer", ...args]), true),
     suggestAnswer: async (...args) => calls.push(["suggest", ...args]),

@@ -27,6 +27,7 @@ const { providerName } = require("@milagre/shared/providers");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
 const { eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
+const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
 const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context-settings");
 const { routineRunOf } = require("@milagre/shared/routines");
@@ -170,6 +171,7 @@ class ChatHost {
     this.openChat = null;
     this.notes = new Map();
     this.turns = new Map();
+    this.writeMode = createModeWrites();
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
@@ -282,19 +284,8 @@ class ChatHost {
     return detached;
   }
 
-  async setPermissionMode(chatId, mode, live) {
-    let failure = null;
-    try {
-      await live(chatId, mode);
-    } catch (error) {
-      failure = error;
-    }
-    try {
-      await this.notePermissionMode(chatId, mode);
-    } catch (error) {
-      failure ??= error;
-    }
-    if (failure) throw failure;
+  setPermissionMode(chatId, mode, live) {
+    return this.writeMode(chatId, mode, { live: (picked) => live(chatId, picked), note: (picked) => this.notePermissionMode(chatId, picked) });
   }
 
   forget(chatId) {

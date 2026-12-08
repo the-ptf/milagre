@@ -1864,6 +1864,42 @@ test("a mode change saves the mode whatever the live agent says, and reports the
   );
 });
 
+test("permission mode writes save in the order they start, and a guarded write steps aside for one in flight", async (t) => {
+  const { host, manager } = harness();
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
+  await chat.started;
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  const saved = async () => (await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode;
+  let release;
+  let entered = false;
+  const slow = new Promise((resolve) => (release = resolve));
+  const earlier = host.setPermissionMode(
+    chatId,
+    async () => "full",
+    () => ((entered = true), slow),
+  );
+  await waitUntil(() => entered);
+  await host.setPermissionMode(chatId, "auto", async () => {});
+  release();
+  await earlier;
+  assert.equal(await saved(), "auto");
+
+  let finish;
+  const inFlight = host.setPermissionMode(chatId, "ask", () => new Promise((resolve) => (finish = resolve)));
+  assert.equal(
+    await host.setPermissionMode(
+      chatId,
+      async () => "full",
+      async () => {},
+    ),
+    null,
+  );
+  finish();
+  await inFlight;
+  assert.equal(await saved(), "ask");
+});
+
 test("a chat a quit stopped continues once on its saved session when its project opens", async (t) => {
   const { host, manager, states, saved, session } = harness();
   t.after(() => manager.closeAll());
