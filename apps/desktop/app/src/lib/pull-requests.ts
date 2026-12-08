@@ -28,6 +28,8 @@ export type PullRequestsSnapshot = {
   reading: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  /** Pages that landed, so a list whose end is in view asks for more again even when a page adds no new rows. */
+  pagesRead: number;
   errors: string[];
   state: PullRequestListState;
   byComputer: Readonly<Record<string, ComputerPullRequests>>;
@@ -63,7 +65,18 @@ const AWAY: ReadonlySet<ComputerState | "local"> = new Set(["offline", "refused"
 
 let byComputer: Record<string, ComputerPullRequests> = {};
 let listState: PullRequestListState = "open";
-let snapshot: PullRequestsSnapshot = { rows: [], loading: false, reading: false, hasMore: false, loadingMore: false, errors: [], state: listState, byComputer };
+let pagesRead = 0;
+let snapshot: PullRequestsSnapshot = {
+  rows: [],
+  loading: false,
+  reading: false,
+  hasMore: false,
+  loadingMore: false,
+  pagesRead,
+  errors: [],
+  state: listState,
+  byComputer,
+};
 const listeners = new Set<() => void>();
 const latestRead = new Map<string, number>();
 const tracked = new Map<string, ComputerState | "local">();
@@ -90,6 +103,7 @@ function merge(): PullRequestsSnapshot {
     reading: reads.some(([, entry]) => entry.reading),
     hasMore: reads.some(([id, entry]) => entry.list?.hasMore === true && !AWAY.has(tracked.get(id) ?? "local")),
     loadingMore: reads.some(([, entry]) => entry.more === true),
+    pagesRead,
     errors: reads.flatMap(([, entry]) => [...(entry.error ? [entry.error] : []), ...(entry.list?.errors ?? [])]).map(firstLine),
     state: listState,
     byComputer: Object.fromEntries(reads),
@@ -116,13 +130,15 @@ function read(computerId: string, { force = false, more = false }: { force?: boo
     computerId,
     current,
     Promise.resolve().then(() => bridgeFor(computerId).listPullRequests({ state, ...(force ? { force: true } : {}), ...(more ? { more: true } : {}) })),
+    more,
   );
 }
 
-async function settle(computerId: string, current: () => boolean, request: Promise<PullRequestList>) {
+async function settle(computerId: string, current: () => boolean, request: Promise<PullRequestList>, more = false) {
   try {
     const list = await request;
     if (!current()) return;
+    if (more) pagesRead++;
     publish(computerId, { list, error: null, reading: false, unsupported: false });
     saveList(listState, computerId, list);
   } catch (failure) {

@@ -259,6 +259,53 @@ test("a failed read of another state shows and saves nothing from the state befo
   );
 });
 
+test("a saved list that lands while the computer fails stays on screen", async () => {
+  let restore!: (value: PullRequestList | null) => void;
+  const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (restore = resolve)), write: () => {} };
+  const store = createPullRequestsStore(disk);
+  let fail!: (error: Error) => void;
+  const here = host("here", () => new Promise((_resolve, reject) => (fail = reject)));
+  const reading = store.read([here], "merged");
+  restore(list([item(9)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  fail(new Error("socket closed"));
+  await reading;
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => row.number),
+    [9],
+  );
+});
+
+test("an older page never replaces a list read after it asked, and only landed reads count as settled", async () => {
+  let answer: (more: boolean) => Promise<unknown> = async () => ({ ...list([item(1)]), hasMore: true });
+  const here = host("here", () => answer(false));
+  here.client!.call = async <T>(_method: string, args: unknown[]) => (await answer((args[0] as { more?: boolean }).more === true)) as T;
+  const store = createPullRequestsStore();
+  await store.read([here], "merged");
+  const settled = store.view(["here"], "merged").settled;
+  let releasePage!: () => void;
+  answer = (more) =>
+    more
+      ? new Promise((resolve) => (releasePage = () => resolve({ ...list([item(1), item(2)]), hasMore: true })))
+      : Promise.resolve({ ...list([item(5)]), hasMore: true });
+  const paging = store.more([here], "merged");
+  await store.read([here], "merged");
+  releasePage();
+  await paging;
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => row.number),
+    [5],
+  );
+  assert.equal(store.view(["here"], "merged").settled, settled + 1, "the dropped page doesn't count");
+  answer = async (more) => {
+    if (more) throw new Error("socket closed");
+    return list([item(5)]);
+  };
+  const before = store.view(["here"], "merged").settled;
+  await store.more([here], "merged");
+  assert.equal(store.view(["here"], "merged").settled, before, "a failed page doesn't ask again");
+});
+
 test("a saved list never overwrites a fresher answer and is capped at 300 rows", async () => {
   const written: PullRequestList[] = [];
   let release!: (value: PullRequestList | null) => void;

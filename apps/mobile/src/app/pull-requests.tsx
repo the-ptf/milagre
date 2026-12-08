@@ -1,5 +1,5 @@
 import { useReviewAgent } from "../review-agent";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Platform, RefreshControl, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -70,6 +70,13 @@ export default function PullRequestsScreen() {
   const paneWidth = usePrPaneWidth();
   const { enabled: report } = useReviewAgent(session.client);
   const data = usePullRequests(settings.filters.state, !!report);
+  const scrolled = useRef({ offset: 0, height: 0, content: 0 });
+  const nearEnd = () => scrolled.current.offset + scrolled.current.height > scrolled.current.content - 600;
+  const { hasMore, more, settled } = data;
+  useEffect(() => {
+    if (hasMore && nearEnd()) void more();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asks again only when a read or page settles.
+  }, [settled]);
   const now = useActivityClock(true);
   const bottomInset = useSearchBottomInset();
   const home = useOrchestratorClient();
@@ -128,9 +135,12 @@ export default function PullRequestsScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{ gap: space.lg, paddingBottom: bottomInset }}
           scrollEventThrottle={100}
+          onLayout={({ nativeEvent }) => void (scrolled.current.height = nativeEvent.layout.height)}
+          onContentSizeChange={(_width, height) => void (scrolled.current.content = height)}
           onScroll={({ nativeEvent }) => {
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-            if (data.hasMore && contentOffset.y + layoutMeasurement.height > contentSize.height - 600) void data.more();
+            scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height, content: contentSize.height };
+            if (data.hasMore && nearEnd()) void data.more();
           }}
           refreshControl={
             <RefreshControl

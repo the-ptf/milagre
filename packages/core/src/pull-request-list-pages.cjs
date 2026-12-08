@@ -15,6 +15,27 @@ const REPO_QUERY = `query($owner:String!,$name:String!,$states:[PullRequestState
 pullRequests(states:$states,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE_FIELDS}}}}`;
 
 /**
+ * The rows of an older read that a new first page leaves out and that still belong further down the list: older than
+ * the oldest row the new page holds for their source, in a source that has more pages. Everything newer moved, or left
+ * the list (a closed PR reopened).
+ */
+function stillOlder(older, rows, sources) {
+  const byRepo = sources.some((source) => source.owner);
+  const sourceOf = (node) => (byRepo ? (node.repository?.nameWithOwner?.toLowerCase() ?? "") : "");
+  const floors = new Map();
+  for (const node of rows.values()) {
+    const key = sourceOf(node);
+    const at = node.updatedAt ?? "";
+    if (!floors.has(key) || at < floors.get(key)) floors.set(key, at);
+  }
+  const paging = new Set(sources.filter((source) => source.hasNext).map((source) => (source.owner ? `${source.owner}/${source.name}`.toLowerCase() : "")));
+  return [...older].filter(([url, node]) => {
+    const key = sourceOf(node);
+    return !rows.has(url) && paging.has(key) && floors.has(key) && (node.updatedAt ?? "") < floors.get(key);
+  });
+}
+
+/**
  * Pages of a PR list query: a search, or one repository's PRs when the search matches more than the 1000 rows GitHub
  * returns. `graphql(query, variables)` runs one read.
  */
@@ -46,26 +67,33 @@ function createPullRequestPages({ graphql, now }) {
 
   const fresh = (source) => ({ ...(source.owner ? { owner: source.owner, name: source.name } : {}), cursor: null, hasNext: false, pages: 0 });
 
-  /** A query's first page again. Merged, closed and all keep the older pages already read, and where they stopped. */
+  /**
+   * A query's first page again. Merged, closed and all keep the older pages already read, and where they stopped. A
+   * failure after some pages carries what they read as `error.partial`.
+   */
   async function readQuery(state, q, previous) {
     const rows = new Map();
     let viewer = null;
     let sources = previous?.sources.some((source) => source.owner) ? previous.sources.map(fresh) : null;
-    if (!sources) {
-      const first = await page(state, q, {}, null);
-      viewer = first.viewer;
-      if (state === "open" && first.count > 1000)
-        sources = [...q.matchAll(/(?:^| )repo:([^/ ]+)\/([^ ]+)/g)].map((match) => fresh({ owner: match[1], name: match[2] }));
-      else {
-        sources = [fresh({})];
-        await fill(state, q, rows, sources[0], first.connection);
+    try {
+      if (!sources) {
+        const first = await page(state, q, {}, null);
+        viewer = first.viewer;
+        if (first.count > 1000) sources = [...q.matchAll(/(?:^| )repo:([^/ ]+)\/([^ ]+)/g)].map((match) => fresh({ owner: match[1], name: match[2] }));
+        else {
+          sources = [fresh({})];
+          await fill(state, q, rows, sources[0], first.connection);
+        }
       }
+      await Promise.all(
+        sources.filter((source) => source.owner).map(async (source) => fill(state, q, rows, source, (await page(state, q, source, null)).connection)),
+      );
+    } catch (error) {
+      if (rows.size) error.partial = { at: now(), rows, sources: sources ?? [], viewer };
+      throw error;
     }
-    await Promise.all(
-      sources.filter((source) => source.owner).map(async (source) => fill(state, q, rows, source, (await page(state, q, source, null)).connection)),
-    );
     if (state !== "open" && previous) {
-      for (const [url, node] of previous.rows) if (!rows.has(url)) rows.set(url, node);
+      for (const [url, node] of stillOlder(previous.rows, rows, sources)) rows.set(url, node);
       sources = sources.map((source) => {
         const before = previous.sources.find((old) => old.owner === source.owner && old.name === source.name);
         return before && before.pages > source.pages ? before : source;

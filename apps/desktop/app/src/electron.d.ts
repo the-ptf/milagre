@@ -708,7 +708,10 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     /** A draft reply in a thread, added to the viewer's pending review. */
     reply: (request: { cwd: string; number: number; threadId: string; body: string }) => Promise<PullRequestWriteResult>;
     deleteComment: (request: { cwd: string; commentId: string }) => Promise<PullRequestWriteResult>;
-    /** `head` is the commit the viewer reviewed: GitHub refuses the review once the PR moved past it. */
+    /**
+     * `head` is the commit the viewer reviewed: the review is refused when the PR or its pending review is on another
+     * commit, and a new review is recorded on `head` even if a push lands while it is sent.
+     */
     submitReview: (request: { cwd: string; number: number; event: ReviewEvent; body: string; head?: string }) => Promise<PullRequestWriteResult>;
     resolveThread: (request: { cwd: string; threadId: string; resolved: boolean }) => Promise<PullRequestWriteResult>;
     /**

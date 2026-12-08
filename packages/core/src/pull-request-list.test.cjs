@@ -1,5 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createPullRequestList, githubRepo, searchQueries, toChecks } = require("./pull-request-list.cjs");
 
 const node = (number, change = {}) => ({
@@ -166,9 +169,7 @@ test("answers at once from the last read, and reads again behind it when stale o
 });
 
 test("the last read survives a restart and paints before GitHub answers", async () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const file = path.join(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pr-list-")), "pull-request-list.json");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pr-list-")), "pull-request-list.json");
   let at = 0;
   const { exec, calls } = fakeGh((query) => {
     if (isStats(query)) return statsAnswer(query);
@@ -346,15 +347,18 @@ test("all open PRs are read across cursors and above GitHub's search result limi
   }
 });
 
-test("merged PRs read their newest 99 from one search however many there are, and the next 99 when asked for more", async () => {
+test("merged PRs read their newest 99 from one search, and the next 99 when asked for more", async () => {
   let at = 0;
   let newest = 0;
   const { exec, calls } = fakeGh((query, q, args) => {
     if (isStats(query)) return statsAnswer(query);
     if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
     const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
-    const nodes = Array.from({ length: 99 }, (_, index) => slim(newest + page * 99 + index + 1, { state: "MERGED" }));
-    return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, nodes, pageInfo: { hasNextPage: page < 9, endCursor: String(page + 1) } } } };
+    const nodes = Array.from({ length: 99 }, (_, index) => {
+      const number = newest + page * 99 + index + 1;
+      return slim(number, { state: "MERGED", updatedAt: minutes(number > 1000 ? 10_000 - number : 5000 - number) });
+    });
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 900, nodes, pageInfo: { hasNextPage: page < 9, endCursor: String(page + 1) } } } };
   });
   const list = createPullRequestList({ exec, now: () => at });
   const only = [projects[0]];
@@ -374,6 +378,152 @@ test("merged PRs read their newest 99 from one search however many there are, an
   assert.equal(calls.findLast((call) => call.q).args.includes("after=2"), true, "and goes on from where they stopped");
 });
 
+const minutes = (count) => new Date(Date.UTC(2026, 10, 1) + count * 60_000).toISOString();
+
+test("merged PRs past GitHub's 1000 search results page through each repository instead", async () => {
+  const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    const nodes = Array.from({ length: 99 }, (_, index) => slim(page * 99 + index + 1, { state: "MERGED" }));
+    const connection = { nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } };
+    if (q) return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, ...connection } } };
+    assert.ok(args.includes("states[]=MERGED"));
+    return { data: { repository: { pullRequests: connection } } };
+  });
+  const list = createPullRequestList({ exec });
+  const only = [projects[0]];
+  assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 99);
+  for (let page = 0; page < 11; page++) await list.list({ projects: only, state: "merged", more: true });
+  assert.equal((await list.list({ projects: only, state: "merged" })).items.length, 1188);
+  assert.equal(calls.filter((call) => call.q).length, 1, "the search only says how many there are");
+});
+
+test("a closed PR reopened leaves the Closed list, and older pages stay", async () => {
+  let reopened = false;
+  let at = 0;
+  const { exec } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
+    const numbers = page ? [3] : reopened ? [2] : [1, 2];
+    const nodes = numbers.map((number) => slim(number, { state: "CLOSED", updatedAt: minutes(100 - number) }));
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 3, nodes, pageInfo: { hasNextPage: !page, endCursor: "1" } } } };
+  });
+  const list = createPullRequestList({ exec, now: () => at });
+  const only = [projects[0]];
+  await list.list({ projects: only, state: "closed" });
+  await list.list({ projects: only, state: "closed", more: true });
+  reopened = true;
+  at = 31_000;
+  const after = await list.list({ projects: only, state: "closed", force: true });
+  assert.deepEqual(after.items.map((item) => item.number).toSorted(), [2, 3]);
+});
+
+test("open PRs read before a later page failed are kept, and read again behind them", async () => {
+  let failing = true;
+  const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    const last = args.includes("after=next");
+    if (last && failing) return new Error("gh: Something went wrong");
+    const page = { nodes: [slim(last ? 2 : 1)], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 2, ...page } } };
+  });
+  const list = createPullRequestList({ exec, retry: noWait });
+  const first = await list.list({ projects: [projects[0]] });
+  assert.deepEqual(
+    first.items.map((item) => item.number),
+    [1],
+  );
+  assert.equal(first.errors.length, 1);
+  failing = false;
+  const searches = calls.filter((call) => call.q).length;
+  await list.list({ projects: [projects[0]] });
+  await until(() => calls.filter((call) => call.q).length > searches + 1, "the read behind an incomplete list");
+});
+
+test("a read started under one GitHub sign-in never lands after gh signs in as someone else", async () => {
+  let token = "one";
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const { exec: answer } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return {
+      data: {
+        viewer: { login: token === "one" ? "dana" : "eve" },
+        search: { issueCount: 1, nodes: [slim(token === "one" ? 1 : 2)], pageInfo: { hasNextPage: false } },
+      },
+    };
+  });
+  let first = true;
+  const exec = async (command, args, options) => {
+    if (args[0] === "auth") return { stdout: `${token}\n` };
+    if (first && args.some((arg) => arg.startsWith("q="))) {
+      first = false;
+      const result = await answer(command, args, options);
+      await held;
+      return result;
+    }
+    return answer(command, args, options);
+  };
+  const changes = [];
+  const list = createPullRequestList({ exec, now: () => 0, onChange: (state) => changes.push(state), signature: () => token });
+  const late = list.list({ projects: [projects[0]] });
+  await until(() => !first, "the first search");
+  token = "two";
+  const fresh = await list.list({ projects: [projects[0]] });
+  release();
+  assert.deepEqual(
+    fresh.items.map((item) => item.number),
+    [2],
+  );
+  assert.deepEqual(
+    (await late).items.map((item) => item.number),
+    [2],
+    "the late answer reads again as the new sign-in",
+  );
+  assert.deepEqual(
+    (await list.list({ projects: [projects[0]] })).items.map((item) => item.number),
+    [2],
+  );
+});
+
+test("a closed list writes nothing a read still running brings back", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-list-close-"));
+  const file = path.join(dir, "pull-requests.json");
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const { exec: answer } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 1, nodes: [slim(1)], pageInfo: { hasNextPage: false } } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.some((arg) => arg.startsWith("q="))) await held;
+    return answer(command, args, options);
+  };
+  const changed = [];
+  const list = createPullRequestList({ exec, file, onChange: (state) => changed.push(state) });
+  const reading = list.list({ projects: [projects[0]] });
+  list.close();
+  release();
+  await assert.rejects(reading);
+  assert.deepEqual(changed, []);
+  assert.ok(!fs.existsSync(file) || JSON.parse(fs.readFileSync(file, "utf8")).lists.length === 0, "only what landed before closing is saved");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a broken saved list starts empty instead of failing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-list-broken-"));
+  const file = path.join(dir, "pull-requests.json");
+  fs.writeFileSync(file, JSON.stringify({ v: 2, lists: [["open", {}]] }));
+  const list = createPullRequestList({ exec: async () => new Promise(() => {}), file });
+  list.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 const badGateway = () =>
   Object.assign(new Error("Command failed: gh api graphql"), { code: 1, stderr: "gh: HTTP 502\n", stdout: "<!DOCTYPE html><title>Unicorn! · GitHub</title>" });
 const noWait = { sleep: async () => {} };
@@ -386,7 +536,7 @@ test("a page asked for while the list is read again lands in the new read", asyn
     if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
     const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
     const nodes = Array.from({ length: 99 }, (_, index) => slim(page * 99 + index + 1, { state: "MERGED" }));
-    return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } } } };
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 900, nodes, pageInfo: { hasNextPage: true, endCursor: String(page + 1) } } } };
   });
   const exec = async (command, args, options) => {
     if (args.includes("after=1")) await held;

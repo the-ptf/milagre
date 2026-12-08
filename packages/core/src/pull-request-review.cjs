@@ -75,7 +75,7 @@ const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:Str
 }`;
 
 const ID_QUERY = `query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid pending: reviews(states:PENDING,first:1){nodes{id}}}}
+  repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid pending: reviews(states:PENDING,first:1){nodes{id commit{oid}}}}}
 }`;
 
 class ReviewError extends Error {}
@@ -326,6 +326,7 @@ async function guard(task) {
 }
 
 const MOVED = "This PR has new commits since you opened it. Look them over, then try again.";
+const PENDING_MOVED = "Your pending comments are on an older commit than the one on screen. Submit or discard them on GitHub, then try again.";
 
 function seenHead(head) {
   if (!OID.test(head)) throw new ReviewError(MOVED);
@@ -381,6 +382,14 @@ function repositoriesOf(git) {
 }
 
 /** One revision's detail: parts read while the PR moved are read again, so files, checks and head always agree. */
+/** The commit a review is sent for: the one the viewer saw, refused when the PR or its pending review is on another. */
+function reviewedHead(found, head) {
+  const seen = head === undefined ? found.head : seenHead(head);
+  if (found.head !== seen) throw new ReviewError(MOVED);
+  if (found.pending && head !== undefined && found.pendingHead !== seen) throw new ReviewError(PENDING_MOVED);
+  return seen;
+}
+
 async function readDetail(graphql, cwd, prNumber) {
   for (let attempt = 0; attempt < REVISION_READS; attempt++) {
     const detail = await readRevision(graphql, cwd, prNumber);
@@ -449,7 +458,8 @@ function createPullRequestReview({
   async function ids(cwd, prNumber) {
     const pr = (await graphql(cwd, ID_QUERY, { number: prNumber }))?.repository?.pullRequest;
     if (!pr?.id) throw new ReviewError(`PR #${prNumber} isn't in this repository.`);
-    return { id: pr.id, head: text(pr.headRefOid), pending: pr.pending?.nodes?.[0]?.id ?? null };
+    const [pending] = pr.pending?.nodes ?? [];
+    return { id: pr.id, head: text(pr.headRefOid), pending: pending?.id ?? null, pendingHead: text(pending?.commit?.oid) };
   }
 
   async function pendingReview(cwd, prNumber) {
@@ -593,7 +603,7 @@ function createPullRequestReview({
       guard(async () => {
         if (!EVENTS.has(event)) throw new ReviewError("Choose Comment, Approve or Request changes.");
         const found = await ids(cwd, number(n));
-        if (head !== undefined && found.head !== seenHead(head)) throw new ReviewError(MOVED);
+        const seen = reviewedHead(found, head);
         const summary = body(written, { required: false });
         if (!found.pending && event !== "APPROVE" && !summary) throw new ReviewError("Write a comment or add one to a line first.");
         if (found.pending) {
@@ -606,7 +616,7 @@ function createPullRequestReview({
           await mutate(
             cwd,
             "mutation($pr:ID!,$commit:GitObjectID!,$event:PullRequestReviewEvent!,$body:String!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$commit,event:$event,body:$body}){pullRequestReview{id}}}",
-            { pr: found.id, commit: found.head, event, body: summary },
+            { pr: found.id, commit: seen, event, body: summary },
           );
         }
         return { ok: true };

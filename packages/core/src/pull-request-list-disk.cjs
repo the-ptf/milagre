@@ -18,11 +18,15 @@ function createPullRequestListDisk({ file = null, delay = 500 } = {}) {
       if (file) saved = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch {}
     if (saved?.v !== VERSION) saved = null;
-    const lists = (saved?.lists ?? []).map(([key, entry]) => {
-      const queries = entry.queries.map(([q, query]) => [q, { ...query, rows: new Map(query.rows.map((node) => [node.url, node])) }]);
-      return [key, { ...entry, errors: [], queries: new Map(queries) }];
-    });
-    return { account: saved?.account ?? null, repoCache: new Map(saved?.repos ?? []), lists: new Map(lists), stats: new Map(saved?.stats ?? []) };
+    try {
+      const lists = (saved?.lists ?? []).map(([key, entry]) => {
+        const queries = entry.queries.map(([q, query]) => [q, { ...query, rows: new Map(query.rows.map((node) => [node.url, node])) }]);
+        return [key, { ...entry, errors: [], queries: new Map(queries) }];
+      });
+      return { account: saved?.account ?? null, repoCache: new Map(saved?.repos ?? []), lists: new Map(lists), stats: new Map(saved?.stats ?? []) };
+    } catch {
+      return { account: null, repoCache: new Map(), lists: new Map(), stats: new Map() };
+    }
   }
 
   function serialize({ account, repoCache, lists, stats }) {

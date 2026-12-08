@@ -216,7 +216,7 @@ test("detail reads a PR once while a read is running, and a write starts the nex
   await until(() => reads() === 3);
   release();
   const [first, second] = await Promise.all([hover, click, other, afterWrite]);
-  assert.equal(first, second);
+  assert.equal(first.pr, second.pr, "both share one read");
   assert.equal(first.ok, true);
 });
 
@@ -237,6 +237,9 @@ test("a PR read before answers at once from the last read, in any folder of its 
   assert.equal(calls.length, 6, "the fresh read joins the one the held answer started");
   await review.ready({ cwd: "/repo", number: 7 });
   assert.equal((await review.detail({ cwd: "/repo", number: 7 })).held, undefined, "a write drops the held copy");
+  assert.equal((await review.detail({ cwd: "/repo/worktree", number: 7 })).held, true);
+  await review.resolve({ cwd: "/repo/worktree", threadId: "T_1" });
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).held, undefined, "a write naming no PR drops the repository's copies");
   review.close();
   const restarted = createPullRequestReview({ exec, git, file });
   assert.equal((await restarted.detail({ cwd: "/repo", number: 7 })).held, true, "the held copies survive a restart");
@@ -469,6 +472,15 @@ test("submit sends the pending review, or a bare review when nothing is pending"
     message: "This PR has new commits since you opened it. Look them over, then try again.",
   });
   assert.equal(calls.length, callsBefore + 1, "nothing is sent once the PR moved past what the viewer saw");
+  pending = [{ id: "R_2", commit: { oid: BASE } }];
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), {
+    ok: false,
+    message: "Your pending comments are on an older commit than the one on screen. Submit or discard them on GitHub, then try again.",
+  });
+  assert.ok(!calls.at(-1).some((arg) => arg.includes("submitPullRequestReview")), "a pending review on another commit is never sent");
+  pending = [{ id: "R_3", commit: { oid: HEAD } }];
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), { ok: true });
+  assert.ok(calls.at(-1).includes("review=R_3"));
   assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "MERGE", body: "" }), {
     ok: false,
     message: "Choose Comment, Approve or Request changes.",

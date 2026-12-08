@@ -22,8 +22,8 @@ function createPullRequestSizes({ graphql, partialData, now, stats }) {
     return (rollup === "PENDING" || rollup === "EXPECTED") && now() - known.at >= RUNNING_STATS_MS;
   }
 
-  /** Reads the sizes and check counts of the rows in `entry` that lack them or changed since, 25 PRs a query. */
-  async function size(entry) {
+  /** Reads the sizes and check counts of the rows in `entry` that lack them or changed since, 25 PRs a query, while `live()`. */
+  async function size(entry, live = () => true) {
     const wanted = [];
     for (const query of entry.queries.values())
       for (const node of query.rows.values()) {
@@ -45,7 +45,7 @@ function createPullRequestSizes({ graphql, partialData, now, stats }) {
             const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => ({ data: partialData(error) ?? {} }));
             batch.forEach(({ node }, index) => {
               const pr = result?.data?.[`p${index}`]?.pullRequest;
-              if (!pr) return;
+              if (!pr || !live()) return;
               const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup;
               const sized = { additions: pr.additions, deletions: pr.deletions, rollup: rollup?.state ?? null, contexts: rollup?.contexts ?? null };
               const { at: _at, updatedAt: _updatedAt, ...before } = stats.get(node.url) ?? {};

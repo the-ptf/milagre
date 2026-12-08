@@ -285,7 +285,7 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
               </div>
             </section>
           ))}
-          {data.hasMore && !data.loading && <MoreRows key={data.rows.length} loading={data.loadingMore} settled={!data.reading} />}
+          {data.hasMore && !data.loading && <MoreRows key={`${data.rows.length}:${data.pagesRead}`} loading={data.loadingMore} settled={!data.reading} />}
         </div>
       </ScrollArea>
       {open && (

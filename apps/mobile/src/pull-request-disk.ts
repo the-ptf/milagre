@@ -62,11 +62,11 @@ export const pullRequestListDisk: PullRequestsDisk = {
   },
 };
 
-type SavedDetail = { key: string; pr: PullRequestDetail };
+type SavedDetail = { key: string; pr: PullRequestDetail; account?: string | null };
 
-export function rememberDetail(saved: SavedDetail[], key: string, pr: PullRequestDetail): SavedDetail[] | null {
+export function rememberDetail(saved: SavedDetail[], key: string, pr: PullRequestDetail, account?: string | null): SavedDetail[] | null {
   if (JSON.stringify(pr).length > DETAIL_BYTES) return null;
-  return [{ key, pr }, ...saved.filter((entry) => entry.key !== key)].slice(0, DETAILS);
+  return [{ key, pr, ...(account === undefined ? {} : { account }) }, ...saved.filter((entry) => entry.key !== key)].slice(0, DETAILS);
 }
 
 export const pullRequestDetailDisk = {

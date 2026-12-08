@@ -22,7 +22,7 @@ function load(file) {
 /**
  * Keeps the last read of each PR, by GitHub account, repository and number, so opening it again answers at once with
  * `held: true` while a fresh read runs behind it (`fresh: true` waits for that read). Two reads of one PR share one
- * GitHub read; a write or a failed read drops the PR's copy, and a change of account (`account()`, null when signed
+ * GitHub read; a write or a failed read drops the PR's copy (every PR of the repository for a write that names none), and a change of account (`account()`, null when signed
  * out) drops every other account's. `warm` reads ahead the open PRs a list shows as the viewer's.
  */
 function holdDetails(methods, { file = null, repoOf = async () => null, account = async () => null, now = Date.now, delay = 1000 } = {}) {
@@ -55,11 +55,12 @@ function holdDetails(methods, { file = null, repoOf = async () => null, account 
     save();
   }
 
-  async function keyOf(cwd, number) {
+  async function repoKey(cwd) {
     const [current, repo] = await Promise.all([account().catch(() => null), repoOf(cwd).catch(() => null)]);
     forgetOthers(current);
-    return `${current}\0${repo ?? cwd}\0${Number(number)}`;
+    return `${current}\0${repo ?? cwd}\0`;
   }
+  const keyOf = async (cwd, number) => `${await repoKey(cwd)}${Number(number)}`;
 
   function read(key, request) {
     const running = reading.get(key);
@@ -81,10 +82,11 @@ function holdDetails(methods, { file = null, repoOf = async () => null, account 
   const shared = { ...methods };
   shared.detail = async (request = {}) => {
     const key = await keyOf(request.cwd, request.number);
+    const signed = signedIn ?? null;
     const hit = request.fresh ? null : held.get(key);
-    if (!hit) return read(key, request);
-    void read(key, request).catch(() => {});
-    return { ok: true, pr: hit.pr, held: true };
+    if (hit) void read(key, request).catch(() => {});
+    const result = hit ? { ok: true, pr: hit.pr, held: true } : await read(key, request);
+    return result?.ok ? { ...result, account: signed } : result;
   };
   for (const [name, method] of Object.entries(methods)) {
     if (READS.has(name)) continue;
@@ -92,9 +94,10 @@ function holdDetails(methods, { file = null, repoOf = async () => null, account 
       try {
         return await method(request);
       } finally {
-        const key = await keyOf(request.cwd, request.number);
-        held.delete(key);
-        reading.delete(key);
+        const repo = await repoKey(request.cwd);
+        const number = Number(request.number);
+        const one = request.number != null && Number.isSafeInteger(number) && number > 0;
+        for (const kept of [held, reading]) for (const key of kept.keys()) if (one ? key === `${repo}${number}` : key.startsWith(repo)) kept.delete(key);
         save();
       }
     };

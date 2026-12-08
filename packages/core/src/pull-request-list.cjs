@@ -157,14 +157,61 @@ function carryPage(entry, q, query, source) {
   into.sources = into.sources.map((old) => (old.owner === source.owner && old.name === source.name && source.pages > old.pages ? source : old));
 }
 
-/** Empties `caches` when gh signs in as someone else, or out, before anything answers from them. */
-function forgetOtherAccounts(account, signedIn, caches, saved) {
+/** Calls `forget` when gh signs in as someone else, or out, before anything answers from what it read before. */
+function forgetOtherAccounts(account, signedIn, forget) {
   return async () => {
     const current = await account();
     if (current === signedIn.value) return;
     signedIn.value = current;
-    for (const cache of caches) cache.clear();
-    saved();
+    forget();
+  };
+}
+
+/**
+ * Canonical repository names for git origins, kept an hour. `stale` answers from names past that hour, when every
+ * origin has one, and checks them behind the answer.
+ */
+function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
+  let checking = null;
+  async function canonical(origins, stale = false) {
+    const at = now();
+    const missing = origins.filter((origin) => !(repoCache.get(origin)?.until > at));
+    if (stale && missing.length && origins.every((origin) => repoCache.has(origin))) {
+      checking ??= background(() => canonical(origins)).finally(() => (checking = null));
+      checking.catch(() => {});
+      return new Map(origins.map((origin) => [origin, repoCache.get(origin).repo]));
+    }
+    const generation = live.generation();
+    const targets = missing.map((origin) => ({ origin, repo: githubRepo(origin) }));
+    for (const { origin, repo } of targets) if (!repo) repoCache.set(origin, { repo: null, until: at + REPO_TTL_MS });
+    const asked = targets.filter((target) => target.repo);
+    if (asked.length) {
+      const fields = asked.map(({ repo }, index) => `r${index}:repository(owner:"${repo.owner}",name:"${repo.name}"){nameWithOwner}`);
+      const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => {
+        const partial = partialData(error);
+        if (partial) return { data: partial };
+        if (ghTimeout(error) && asked.every(({ origin }) => repoCache.has(origin))) return null;
+        throw error;
+      });
+      if (result && live(generation))
+        asked.forEach(({ origin }, index) => repoCache.set(origin, { repo: result?.data?.[`r${index}`]?.nameWithOwner ?? null, until: at + REPO_TTL_MS }));
+      persist();
+    }
+    return new Map(origins.map((origin) => [origin, repoCache.get(origin)?.repo ?? null]));
+  }
+
+  /** The canonical repositories of `projects`, each with the Projects in it. */
+  return async function repositories(projects, stale = false) {
+    const repoOf = await canonical([...new Set(projects.map((project) => project.origin).filter(Boolean))], stale);
+    const byRepo = new Map();
+    for (const project of projects) {
+      const repo = repoOf.get(project.origin);
+      if (!repo) continue;
+      const key = repo.toLowerCase();
+      if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
+      byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
+    }
+    return byRepo;
   };
 }
 
@@ -180,12 +227,15 @@ function createPullRequestList({
   onChange = () => {},
   onRead = () => {},
   sweepEvery = 0,
+  signature,
 } = {}) {
   const run = scheduled(exec);
   const disk = createPullRequestListDisk({ file });
   const saved = disk.load();
   const { repoCache, lists, stats } = saved;
   const signedIn = { value: saved.account };
+  const life = { generation: 0, closed: false };
+  const live = Object.assign((generation) => !life.closed && life.generation === generation, { generation: () => life.generation });
   const checks = new Map();
   const reading = new Map();
   const loadingMore = new Map();
@@ -216,61 +266,38 @@ function createPullRequestList({
   const sizes = createPullRequestSizes({ graphql, partialData, now, stats });
 
   async function size(state, entry) {
-    const landed = await sizes.size(entry);
-    if (landed === null) return;
+    const generation = life.generation;
+    const landed = await sizes.size(entry, () => live(generation));
+    if (landed === null || !live(generation)) return;
     persist();
     if (landed) onChange(state);
   }
 
-  const persist = () => disk.save({ account: signedIn.value, repoCache, lists, stats });
-  const account = githubAccount(() => run("gh", ["auth", "token", "--hostname", "github.com"], ghOptions(cwd, env)).then((out) => out.stdout), { now });
-  const sameAccount = forgetOtherAccounts(account, signedIn, [repoCache, lists, stats, reading, loadingMore], persist);
-
-  async function canonical(origins) {
-    const at = now();
-    const missing = origins.filter((origin) => !(repoCache.get(origin)?.until > at));
-    const targets = missing.map((origin) => ({ origin, repo: githubRepo(origin) }));
-    for (const { origin, repo } of targets) if (!repo) repoCache.set(origin, { repo: null, until: at + REPO_TTL_MS });
-    const asked = targets.filter((target) => target.repo);
-    if (asked.length) {
-      const fields = asked.map(({ repo }, index) => `r${index}:repository(owner:"${repo.owner}",name:"${repo.name}"){nameWithOwner}`);
-      const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => {
-        const partial = partialData(error);
-        if (partial) return { data: partial };
-        if (ghTimeout(error) && asked.every(({ origin }) => repoCache.has(origin))) return null;
-        throw error;
-      });
-      if (result)
-        asked.forEach(({ origin }, index) => repoCache.set(origin, { repo: result?.data?.[`r${index}`]?.nameWithOwner ?? null, until: at + REPO_TTL_MS }));
-      persist();
-    }
-    return new Map(origins.map((origin) => [origin, repoCache.get(origin)?.repo ?? null]));
-  }
-
-  /** The canonical repositories of `projects`, each with the Projects in it. */
-  async function repositories(projects) {
-    const repoOf = await canonical([...new Set(projects.map((project) => project.origin).filter(Boolean))]);
-    const byRepo = new Map();
-    for (const project of projects) {
-      const repo = repoOf.get(project.origin);
-      if (!repo) continue;
-      const key = repo.toLowerCase();
-      if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
-      byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
-    }
-    return byRepo;
-  }
+  const persist = () => life.closed || disk.save({ account: signedIn.value, repoCache, lists, stats });
+  const account = githubAccount(() => run("gh", ["auth", "token", "--hostname", "github.com"], ghOptions(cwd, env)).then((out) => out.stdout), {
+    now,
+    env,
+    ...(signature ? { signature } : {}),
+  });
+  const sameAccount = forgetOtherAccounts(account, signedIn, () => {
+    life.generation++;
+    for (const cache of [repoCache, lists, stats, reading, loadingMore]) cache.clear();
+    persist();
+  });
+  const repositories = createRepositoryNames({ graphql, repoCache, now, persist, live });
 
   /** Reads `state` from GitHub again; one read at a time per state. */
   function refresh(state, projects) {
     const running = reading.get(state);
     if (running) return running;
     const work = (async () => {
+      const generation = life.generation;
       const repos = [...(await repositories(projects)).values()].map((entry) => entry.repo);
       const before = lists.get(state);
       const queries = new Map();
       const errors = [];
       let viewer = null;
+      let incomplete = false;
       await Promise.all(
         searchQueries(repos, state).map(async (q) => {
           const previous = before?.queries.get(q);
@@ -279,7 +306,11 @@ function createPullRequestList({
             viewer ??= read.viewer;
             queries.set(q, { at: read.at, rows: read.rows, sources: read.sources });
           } catch (error) {
-            if (!previous) return void errors.push(error.message);
+            if (!previous) {
+              if (error.partial) queries.set(q, error.partial);
+              incomplete ||= Boolean(error.partial);
+              return void errors.push(error.message);
+            }
             queries.set(q, previous);
             const timeout = ghTimeout(error);
             if (!timeout) errors.push(error.message);
@@ -287,7 +318,9 @@ function createPullRequestList({
           }
         }),
       );
-      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors };
+      if (life.closed) throw new Error("The pull request list closed.");
+      if (!live(generation)) return refresh(state, projects);
+      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, ...(incomplete ? { incomplete } : {}) };
       lists.set(state, entry);
       persist();
       if (fingerprint(before) !== fingerprint(entry)) onChange(state);
@@ -297,7 +330,7 @@ function createPullRequestList({
         () => {},
       );
       return entry;
-    })().finally(() => reading.delete(state));
+    })().finally(() => reading.get(state) === work && reading.delete(state));
     reading.set(state, work);
     return work;
   }
@@ -307,6 +340,7 @@ function createPullRequestList({
     const running = loadingMore.get(state);
     if (running) return running;
     const work = (async () => {
+      const generation = life.generation;
       const entry = lists.get(state);
       if (!entry) return;
       const failed = [];
@@ -317,18 +351,19 @@ function createPullRequestList({
             .map(async (source) => {
               try {
                 await pages.nextPage(state, q, query.rows, source);
-                carryPage(lists.get(state), q, query, source);
+                if (live(generation)) carryPage(lists.get(state), q, query, source);
               } catch (error) {
                 failed.push(error.message);
               }
             }),
         ),
       );
+      if (!live(generation)) return;
       const current = lists.get(state) ?? entry;
       current.errors = [...new Set([...current.errors, ...failed])];
       persist();
       void size(state, current);
-    })().finally(() => loadingMore.delete(state));
+    })().finally(() => loadingMore.get(state) === work && loadingMore.delete(state));
     loadingMore.set(state, work);
     return work;
   }
@@ -344,10 +379,10 @@ function createPullRequestList({
     let entry = lists.get(key);
     if (entry && more) await loadMore(key);
     else if (force || !entry) entry = await refresh(key, projects);
-    const byRepo = await repositories(projects);
+    const byRepo = await repositories(projects, !force);
     entry = lists.get(key) ?? entry;
     const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
-    if (missing || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
+    if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
     return answer(key, entry, byRepo, stats, chatsFor);
   }
 
@@ -424,6 +459,7 @@ function createPullRequestList({
     close: () => {
       clearInterval(sweeping);
       disk.flush();
+      life.closed = true;
     },
   };
 }

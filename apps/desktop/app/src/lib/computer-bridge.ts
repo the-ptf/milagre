@@ -6,6 +6,9 @@ type AgentEventPayload = Parameters<Parameters<MilagreBridge["onAgentEvent"]>[0]
 
 const remotes = new Map<string, MilagreBridge>();
 
+/** The computer a bridge from `bridgeFor` talks to; this computer for any other. */
+export const computerOfBridge = (bridge: MilagreBridge) => [...remotes].find(([, remote]) => remote === bridge)?.[0] ?? LOCAL_COMPUTER;
+
 export function bridgeFor(computerId: string | null | undefined): MilagreBridge {
   if (!computerId || computerId === LOCAL_COMPUTER) return window.milagre;
   let bridge = remotes.get(computerId);
