@@ -10,7 +10,13 @@ const grantsSchema = z
   .strictObject({
     projects: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create"]) }).optional(),
     worktrees: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create"]) }).optional(),
-    chats: z.strictObject({ projectPaths: paths, capabilities: capabilities(["read", "create", "start"]) }).optional(),
+    chats: z
+      .strictObject({
+        projectPaths: paths,
+        capabilities: capabilities(["read", "create", "start"]),
+        permissionMode: z.enum(["ask", "auto", "full"]).optional(),
+      })
+      .optional(),
     designs: z
       .strictObject({
         chatId: z.string().min(1).max(8192),
@@ -34,6 +40,20 @@ const grantsSchema = z
   .refine((value) => Object.keys(value).length > 0, "Select at least one tool group");
 const configurationSchema = z.strictObject({ label: z.string().trim().min(1).max(120), grants: grantsSchema, expiresAt: z.iso.datetime().optional() });
 const hash = (text) => createHash("sha256").update(text).digest("hex");
+const stored = ({ grants, ...config }) => {
+  const { permissionMode, ...chats } = grants.chats ?? {};
+  return {
+    ...config,
+    grants: grants.chats ? { ...grants, chats } : grants,
+    chatPermission: grants.chats && permissionMode && permissionMode !== "ask" ? { mode: permissionMode } : undefined,
+  };
+};
+const granted = ({ chatPermission, ...record }) =>
+  chatPermission?.revision === record.revision && record.grants.chats
+    ? { ...record, grants: { ...record.grants, chats: { ...record.grants.chats, permissionMode: chatPermission.mode } } }
+    : record;
+const current = (record) => (record.chatPermission?.revision === record.revision ? record.chatPermission : undefined);
+const bound = (permission, revision) => permission && { mode: permission.mode, revision };
 
 function privateJson(directory, name, fallback) {
   preparePrivateDirectory(directory);
@@ -81,7 +101,7 @@ function createLocalMcpStore({ directory, now = Date.now }) {
   if (state.version !== 1 || !Array.isArray(state.connections)) throw Error("Invalid local MCP connection store");
   for (const connection of state.connections)
     configurationSchema.parse({ label: connection.label, grants: connection.grants, ...(connection.expiresAt ? { expiresAt: connection.expiresAt } : {}) });
-  const publicRecord = ({ tokenHash: _tokenHash, ...record }) => structuredClone(record);
+  const publicRecord = ({ tokenHash: _tokenHash, ...record }) => structuredClone(granted(record));
   const active = (record) => record && !record.revokedAt && (!record.expiresAt || Date.parse(record.expiresAt) > now());
   const get = (id) => {
     const record = state.connections.find((item) => item.id === id);
@@ -96,7 +116,9 @@ function createLocalMcpStore({ directory, now = Date.now }) {
   const replace = (id, update) => {
     get(id);
     const record = state.connections.find((item) => item.id === id);
-    const next = { ...record, ...update, revision: record.revision + 1 };
+    const revision = record.revision + 1;
+    const permission = "chatPermission" in update ? update.chatPermission : current(record);
+    const next = { ...record, ...update, revision, chatPermission: bound(permission, revision) };
     save(state.connections.map((item) => (item.id === id ? next : item)));
     return publicRecord(next);
   };
@@ -107,11 +129,13 @@ function createLocalMcpStore({ directory, now = Date.now }) {
       const config = configurationSchema.parse(input);
       if (config.expiresAt && Date.parse(config.expiresAt) <= now()) throw Error("Expiration must be in the future");
       const token = randomBytes(32).toString("base64url");
+      const saved = stored(config);
       const record = {
-        ...config,
+        ...saved,
         ...(clientId ? { clientId } : {}),
         id: randomUUID(),
         revision: 1,
+        chatPermission: bound(saved.chatPermission, 1),
         createdAt: new Date(now()).toISOString(),
         tokenHash: hash(token),
       };
@@ -120,7 +144,7 @@ function createLocalMcpStore({ directory, now = Date.now }) {
     },
     update(id, input) {
       const config = configurationSchema.parse(input);
-      return replace(id, { ...config, expiresAt: config.expiresAt });
+      return replace(id, { ...stored(config), expiresAt: config.expiresAt });
     },
     rotate(id) {
       const token = randomBytes(32).toString("base64url");

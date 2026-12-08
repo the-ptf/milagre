@@ -200,6 +200,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
           ),
         ];
       const chatInput = { ...projectInput, chatId: z.string().min(1).max(8192) };
+      const granted = () => currentScope().permissionMode;
       return [
         ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller }),
         read(
@@ -229,7 +230,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
         ),
         mutate(
           "chat_start",
-          "Send a task to an existing Chat through Milagre. Nothing comes back from it: an agent that wants the result uses delegate, which reports back. A Chat whose agent can't take a message mid-turn starts it after its running turn (the answer's note says so). provider, model and effort switch the Chat as its pickers do (a new provider hands off). permissionMode sets its mode; otherwise the prompt runs in the Chat's own mode, and a Chat with no running agent takes the calling Chat's. If that mode is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. files and images are absolute paths inside the Chat's Worktree. Reuse requestId on retry.",
+          "Send a task to an existing Chat through Milagre. Nothing comes back from it: an agent that wants the result uses delegate, which reports back. A busy Chat that can't take the message now, such as one whose agent can't take a message mid-turn, queues it and starts it after its running turn (the answer's note says so); an outside app can't queue one above Ask. provider, model and effort switch the Chat as its pickers do (a new provider hands off). permissionMode sets its mode; otherwise the prompt runs in the Chat's own mode, and a Chat with no running agent takes the calling Chat's. If that mode is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. An outside app may use up to the mode the user allowed it in Milagre. files and images are absolute paths inside the Chat's Worktree. Reuse requestId on retry.",
           "start",
           {
             ...chatInput,
@@ -241,15 +242,15 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
             files: z.array(z.string().min(1).max(4096)).max(20).default([]),
             images: z.array(z.string().min(1).max(4096)).max(10).default([]),
           },
-          (args, operationId, assertActive) => host.startChat(args, operationId, assertActive, callerOf(connectionId), connectionLabel),
+          (args, operationId, assertActive) => host.startChat(args, operationId, assertActive, caller, connectionLabel, granted),
         ),
         act("chat_stop", "Stop a Chat's running turn, as its Stop button does.", "start", chatInput, (args) => host.stopChat(args, callerOf(connectionId))),
         act(
           "chat_set_mode",
-          "Switch a running Chat's permission mode. More than the caller's own needs the user's approval. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
+          "Switch a running Chat's permission mode. More than the caller's own needs the user's approval; an outside app may go up to the mode the user allowed it in Milagre. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
           "start",
           { ...chatInput, permissionMode },
-          (args) => host.setMode(args, callerOf(connectionId)),
+          (args) => host.setMode(args, caller, granted, assertActive),
         ),
         act(
           "chat_respond",
@@ -265,7 +266,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
               .optional(),
             suggest: z.boolean().optional(),
           },
-          (args) => host.respond(args, callerOf(connectionId)),
+          (args) => host.respond(args, caller, granted, assertActive),
         ),
         act(
           "chat_update",

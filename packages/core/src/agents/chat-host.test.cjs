@@ -482,6 +482,37 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
+test("a send reports the saved permission mode it replaced, and a send that fails before its turn starts leaves it as it was", async (t) => {
+  let fail = false;
+  let meanwhile = null;
+  const { host, manager } = harness({
+    hooks: {
+      beforeTask: async () => {
+        await meanwhile?.();
+        if (fail) throw new Error("launch refused");
+      },
+    },
+  });
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
+  await chat.started;
+  await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
+  await host.notePermissionMode(`${ALPHA}#${chat.sessionId}`, "auto");
+  const second = await host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "ask" }));
+  assert.equal(second.permissionModeBefore, "auto");
+  await second.started;
+  await host.receive(`${ALPHA}#${chat.sessionId}`, { type: "turn-completed" });
+  fail = true;
+  await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "full" })), /launch refused/);
+  assert.equal((await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode, "ask");
+
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  await host.setPermissionMode(chatId, "full", async () => {});
+  meanwhile = () => host.setPermissionMode(chatId, "ask", async () => {});
+  await assert.rejects(host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "ask" })), /launch refused/);
+  assert.equal((await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode, "ask");
+});
+
 test("send receipts wait for persistence and never acknowledge a rolled-back message", async (t) => {
   const { host, manager } = harness();
   t.after(() => manager.closeAll());
@@ -1841,6 +1872,64 @@ test("a mode change saves the mode whatever the live agent says, and reports the
   );
 });
 
+test("permission mode writes save in the order they start, and none saves over a send that chose a mode after it started", async (t) => {
+  const { host, manager } = harness();
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "first", { permissionMode: "ask" }));
+  await chat.started;
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  const saved = async () => (await host.states.get(ALPHA)).sessions[chat.sessionId].permissionMode;
+  let release;
+  let entered = false;
+  const slow = new Promise((resolve) => (release = resolve));
+  const earlier = host.setPermissionMode(
+    chatId,
+    async () => "full",
+    () => ((entered = true), slow),
+  );
+  await waitUntil(() => entered);
+  await host.setPermissionMode(chatId, "auto", async () => {});
+  release();
+  await earlier;
+  assert.equal(await saved(), "auto");
+
+  let finish;
+  const inFlight = host.setPermissionMode(chatId, "ask", () => new Promise((resolve) => (finish = resolve)));
+  assert.equal(
+    await host.setPermissionMode(
+      chatId,
+      async () => "full",
+      async () => {},
+    ),
+    null,
+  );
+  finish();
+  await inFlight;
+  assert.equal(await saved(), "ask");
+
+  await host.receive(chatId, { type: "turn-completed" });
+  let decide;
+  const guarded = host.setPermissionMode(
+    chatId,
+    () => new Promise((resolve) => (decide = resolve)),
+    async () => {},
+  );
+  const second = await host.send(message(ALPHA, "second", { sessionId: chat.sessionId, permissionMode: "auto" }));
+  await second.started;
+  decide("full");
+  assert.equal(await guarded, null);
+  assert.equal(await saved(), "auto");
+
+  await host.receive(chatId, { type: "turn-completed" });
+  let switched;
+  const waiting = host.setPermissionMode(chatId, "full", () => new Promise((resolve) => (switched = resolve)));
+  const third = await host.send(message(ALPHA, "third", { sessionId: chat.sessionId, permissionMode: "ask" }));
+  await third.started;
+  switched();
+  assert.equal(await waiting, null);
+  assert.equal(await saved(), "ask");
+});
+
 test("a chat a quit stopped continues once on its saved session when its project opens", async (t) => {
   const { host, manager, states, saved, session } = harness();
   t.after(() => manager.closeAll());
@@ -2482,6 +2571,37 @@ async function runningAgyChat(t, options) {
   await waitUntil(() => h.host.runs[`${ALPHA}#${chat.sessionId}`]?.text === "Building.");
   return { ...h, chat, chatId: `${ALPHA}#${chat.sessionId}` };
 }
+
+test("a message sent with noQueue is refused instead of waiting in a busy Chat's queue", async (t) => {
+  const { host, saved, session, chat } = await runningAgyChat(t);
+  await assert.rejects(host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true })), (error) => error.queueRefused === true);
+  assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+  assert.equal(session(ALPHA).turns.length, 1);
+  assert.equal((await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId }))).queued, true);
+});
+
+test("a noQueue message is refused when its Chat starts a turn while the message is on its way", async (t) => {
+  const { host, saved, session, chat, chatId } = await runningAgyChat(t);
+  session(ALPHA).emit({ type: "turn-completed" });
+  await waitUntil(() => !host.runs[chatId]);
+  let release;
+  let held = false;
+  const gate = new Promise((resolve) => (release = resolve));
+  host.states.executionContext = async () => {
+    if (held) return null;
+    held = true;
+    await gate;
+    return null;
+  };
+  const late = host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true }));
+  await waitUntil(() => held);
+  await host.send(agy(ALPHA, "keep going", { sessionId: chat.sessionId }));
+  await waitUntil(() => session(ALPHA).turns.length === 2 && host.runs[chatId]);
+  release();
+  await assert.rejects(late, (error) => error.queueRefused === true);
+  assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+  assert.equal(session(ALPHA).turns.length, 2);
+});
 
 test("a message for a running turn that can't be steered is queued, then starts its own turn when that one completes", async (t) => {
   const { host, saved, session, chat, chatId, broadcasts } = await runningAgyChat(t);

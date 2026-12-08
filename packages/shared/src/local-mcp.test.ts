@@ -125,3 +125,19 @@ test("Connectors are opt-in per client, round-trip, and never count as Project w
   assert.equal(localMcpWritable(mixed), true);
   assert.equal(localMcpReadOnly(mixed).grants.connectors, undefined);
 });
+test("a client's highest permission mode rides on its Chat grant, round-trips, and goes with Restrict to read", () => {
+  const draft = { ...emptyLocalMcpDraft(), label: "Claude Code", kind: "all-projects" as const, write: true, permissionMode: "full" as const };
+  const config = localMcpConfiguration(draft);
+  assert.deepEqual(config.grants.chats, { projectPaths: "*", capabilities: ["read", "create", "start"], permissionMode: "full" });
+  assert.equal(localMcpDraftFor(config).permissionMode, "full");
+  assert.equal(localMcpConfiguration({ ...draft, permissionMode: "ask" }).grants.chats?.permissionMode, undefined);
+  assert.deepEqual(localMcpConfiguration({ ...draft, write: false }).grants.chats, { projectPaths: "*", capabilities: ["read"] });
+  const connection = { ...config, id: "c-full", revision: 1, createdAt: "now" };
+  assert.equal(
+    localMcpClientDetail({ id: "claude-code", label: "Claude Code", configPath: "/tmp/.claude.json", enabled: true, state: "configured", connection }),
+    "All Projects · Read and write · Up to Full permission",
+  );
+  assert.match(localMcpDescription(connection), /chats: read, create, start \(all Projects\), up to full/);
+  assert.deepEqual(localMcpReadOnly(connection).grants.chats, { projectPaths: "*", capabilities: ["read"] });
+  assert.equal(localMcpDraftFor({ label: "Old", grants: { chats: { projectPaths: "*", capabilities: ["read", "start"] } } }).permissionMode, "ask");
+});

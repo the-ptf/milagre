@@ -1,4 +1,4 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions } = require("./chat-session-state.cjs");
+const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -27,6 +27,7 @@ const { providerName } = require("@milagre/shared/providers");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
 const { eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
+const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
 const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context-settings");
 const { routineRunOf } = require("@milagre/shared/routines");
@@ -88,15 +89,6 @@ function failHandoff(latest, divider, sessionId, from, to) {
     messages: latest.messages.map((item) => (item === divider ? { ...item, context: { ...item.context, status: "failed" } } : item)),
   };
 }
-
-const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tldrEnabled }) => ({
-  permissionMode,
-  effort,
-  ultracode,
-  fastMode,
-  replies,
-  tldrEnabled,
-});
 
 const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || state.messages.some((message) => message.session_id === session.id);
 
@@ -179,6 +171,7 @@ class ChatHost {
     this.openChat = null;
     this.notes = new Map();
     this.turns = new Map();
+    this.writeMode = createModeWrites();
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
@@ -228,15 +221,15 @@ class ChatHost {
     return this.activeTurn(chatId)?.guard?.level === ESCALATION_LEVEL;
   }
 
-  async notePermissionMode(chatId, mode) {
+  async notePermissionMode(chatId, mode, current = () => true) {
     if (!PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
-    const turn = this.turns.get(chatId);
-    if (turn) this.turns.set(chatId, { ...turn, permissionMode: mode });
     const projectPath = projectOfKey(chatId);
     const sessionId = sessionIdFromKey(chatId);
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
+        if (!current()) return latest;
+        if (this.turns.has(chatId)) this.turns.set(chatId, { ...this.turns.get(chatId), permissionMode: mode });
         const session = latest.sessions[sessionId];
         if (!session || session.permissionMode === mode) return latest;
         return { ...latest, sessions: { ...latest.sessions, [sessionId]: { ...session, permissionMode: mode } } };
@@ -291,19 +284,8 @@ class ChatHost {
     return detached;
   }
 
-  async setPermissionMode(chatId, mode, live) {
-    let failure = null;
-    try {
-      await live(chatId, mode);
-    } catch (error) {
-      failure = error;
-    }
-    try {
-      await this.notePermissionMode(chatId, mode);
-    } catch (error) {
-      failure ??= error;
-    }
-    if (failure) throw failure;
+  setPermissionMode(chatId, mode, live) {
+    return this.writeMode(chatId, mode, { live: (picked) => live(chatId, picked), note: (...args) => this.notePermissionMode(chatId, ...args) });
   }
 
   forget(chatId) {
@@ -877,23 +859,13 @@ class ChatHost {
     let queuedEntry = null;
     let duplicate = null;
     let recoveryToken;
+    let modeRevision;
     const saving = this.states.update(
       projectPath,
       (latest) => {
         if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
-        const twin = clientMessageId && latest.messages.find((item) => item.clientMessageId === clientMessageId);
-        if (twin) {
-          duplicate = twin;
-          return latest;
-        }
-        const queuedTwin =
-          clientMessageId && request.fromQueue === undefined
-            ? Object.values(latest.sessions).find((item) => item.queued?.some((entry) => entry.clientMessageId === clientMessageId))
-            : undefined;
-        if (queuedTwin) {
-          duplicate = { session_id: queuedTwin.id };
-          return latest;
-        }
+        duplicate = sentTwin(latest, clientMessageId, request);
+        if (duplicate) return latest;
         let session = request.sessionId == null ? undefined : latest.sessions[request.sessionId];
         if (request.sessionId != null && !session) throw new Error("That chat is no longer in the project.");
         if (request.limitResumeId) {
@@ -978,21 +950,9 @@ class ChatHost {
           request.fromQueue === undefined &&
           (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
         ) {
-          queuedEntry = {
-            id: randomUUID(),
-            body,
-            ...(storedImages.length ? { images: storedImages } : {}),
-            ...(files.length ? { files } : {}),
-            ...(request.context ? { context: request.context } : {}),
-            model,
-            provider: runProvider,
-            queuedAt: this.now(),
-            ...(typeof request.clientMessageId === "string" ? { clientMessageId: request.clientMessageId } : {}),
-            ...(request.operationId ? { operationId: request.operationId } : {}),
-            ...(request.prompt !== undefined && request.prompt !== body ? { prompt: request.prompt } : {}),
-            turn: turnOptions(request),
-          };
+          queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
+          modeRevision = this.writeMode.revision(chatId);
           return { ...withSession, sessions: { ...withSession.sessions, [session.id]: { ...session, queued: [...(session.queued ?? []), queuedEntry] } } };
         }
         const steering = Boolean(this.runs[chatId]) || Boolean(waitFor);
@@ -1023,12 +983,14 @@ class ChatHost {
           const usage = this.runs[chatId]?.contextUsage ?? session.contextUsage;
           message.context = { ...message.context, ...(usage && usage.size > 0 ? { before: usage.used, size: usage.size } : {}) };
         }
+        const choosesMode = PERMISSION_MODES.has(request.permissionMode) && !routine;
         stagedSession = {
           ...(compaction ? session : withoutDraft(session)),
           provider: runProvider,
-          ...(PERMISSION_MODES.has(request.permissionMode) && !routine ? { permissionMode: request.permissionMode } : {}),
+          ...(choosesMode ? { permissionMode: request.permissionMode } : {}),
           ...(firstMessage && body?.trim() && !session.title && !session.generatedTitle ? { titlePending: true } : {}),
         };
+        modeRevision = choosesMode ? this.writeMode.bump(chatId) : this.writeMode.revision(chatId);
         if (handoff === "switch") {
           handoffFrom = lastTurnProvider(withSession, session.id);
           catchUp = catchUpStart(withSession, session.id, provider);
@@ -1077,7 +1039,7 @@ class ChatHost {
         const { interrupt } = await this.sendQueuedNow(target.chatId, queuedEntry.id, { ifPresent: true });
         if (interrupt) await this.interrupt(target.chatId);
       }
-      return saved;
+      return { ...saved, modeRevision };
     }
     try {
       await this.states.flush(projectPath);
@@ -1091,24 +1053,12 @@ class ChatHost {
       const { state } = await this.states.update(
         projectPath,
         (latest) => {
-          const session = { ...latest.sessions[target.sessionId] };
-          for (const field of [
-            "provider",
-            "titlePending",
-            "handoverDraft",
-            "resumeTurn",
-            "limitResume",
-            "limitTurn",
-            "native_session_id",
-            "native_sessions",
-            "queued",
-            "queueHeld",
-          ]) {
-            if (["limitResume", "limitTurn"].includes(field) && recoveryToken && !recoveryToken.valid()) continue;
-            if (session[field] !== stagedSession[field]) continue;
-            if (Object.hasOwn(originalSession, field)) session[field] = originalSession[field];
-            else delete session[field];
-          }
+          const stale = Boolean(recoveryToken) && !recoveryToken.valid();
+          const session = sendRolledBack(latest.sessions[target.sessionId], stagedSession, originalSession, {
+            limitResume: stale,
+            limitTurn: stale,
+            permissionMode: this.writeMode.revision(target.chatId) !== modeRevision,
+          });
           return {
             ...latest,
             sessions: { ...latest.sessions, [target.sessionId]: session },
@@ -1211,7 +1161,7 @@ class ChatHost {
       });
     if (preparation) void started.then((result) => preparation.settle(result));
     await this.captureImages(projectPath, state, added);
-    return { sessionId: target.sessionId, started };
+    return { sessionId: target.sessionId, started, permissionModeBefore: originalSession.permissionMode ?? "ask", modeRevision };
   }
 
   doneStarting(chatId) {

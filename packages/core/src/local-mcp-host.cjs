@@ -6,7 +6,6 @@ const { projectOfKey, sessionIdFromKey, lastUserModel } = require("@milagre/shar
 const { IMAGE_TYPES } = require("@milagre/shared/limits");
 const { chatActivity } = require("@milagre/shared/chat-activity");
 const { queue } = require("./chat-branch-tools.cjs");
-const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { callerMode: asCaller, raisesMode } = require("./agents/permissions.cjs");
 const { inspectProject } = require("./project-identity.cjs");
 const { ancestorChats } = require("@milagre/shared/subchat-escalation");
@@ -75,6 +74,119 @@ function onlyTheUserAnswers(requestId, question) {
   return null;
 }
 
+function raiseRequest(caller, mode, session, { prompt, asked }) {
+  const name = session?.title || session?.generatedTitle;
+  const chatName = name ? `"${name}"` : "another Chat";
+  const modeName = mode === "full" ? "Full permission" : "Auto mode";
+  if (!caller)
+    throw Object.assign(
+      Error(
+        `Running ${chatName} in ${modeName} needs more than this app may use, and an outside client can't ask for approval. Let this app use ${modeName} in Milagre: Settings › Connectors › MCP servers › Milagre MCP.`,
+      ),
+      { unwritten: true },
+    );
+  return {
+    ...(asked
+      ? { title: `Run ${chatName} in ${modeName}?`, description: "This Chat's agent asks to give it more permission than it has itself." }
+      : {
+          title: `Run a prompt in ${chatName} in ${modeName}?`,
+          description: `That Chat runs in ${modeName}, more than this Chat's agent has, and the prompt would run there with it.`,
+        }),
+    ...(prompt ? { detail: JSON.stringify({ permissionMode: mode, prompt }, null, 2) } : {}),
+  };
+}
+
+function pendingOf(run) {
+  return {
+    approvals: (run?.approvals ?? []).map(({ requestId, kind, tool, title, description, command, cwd, files, reason }) => ({
+      requestId,
+      kind,
+      tool,
+      title,
+      ...(description ? { description } : {}),
+      ...(command ? { command } : {}),
+      ...(cwd ? { cwd } : {}),
+      ...(files?.length ? { files } : {}),
+      ...(reason ? { reason } : {}),
+    })),
+    questions: run?.questions ?? [],
+  };
+}
+
+function assertStillAllowed(caller, mode, granted, assertActive) {
+  assertActive?.();
+  if (!caller && raisesMode(mode, granted?.())) throw Error("This app's permission mode was lowered in Milagre; nothing was changed.");
+}
+
+async function attachment(root, file) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) throw Error("Attach files by absolute path inside the Chat's Worktree.");
+  const real = await fs.realpath(file).catch(() => {
+    throw Error(`No such file: ${file}`);
+  });
+  const from = path.relative(await fs.realpath(root), real);
+  if (!from || from.startsWith("..") || path.isAbsolute(from)) throw Error(`${file} is outside the Chat's Worktree.`);
+  return real;
+}
+
+async function attachedImage(root, file, index) {
+  const real = await attachment(root, file);
+  const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
+  if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
+  return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
+}
+
+async function sendTurn(chats, request) {
+  try {
+    return await chats.send(request);
+  } catch (error) {
+    if (!error?.queueRefused) throw error;
+    throw Object.assign(
+      Error(
+        "This Chat is busy, so this message would wait in its queue, and an outside app can't queue a turn above Ask: a queued turn starts later without rechecking the app's grant. Retry when its turn ends.",
+        { cause: error },
+      ),
+      { queueRefused: true, unwritten: true },
+    );
+  }
+}
+
+function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted }) {
+  const read = () => [liveMode(chatId, null), chats.turnSettings(chatId)?.permissionMode];
+  const before = read();
+  const keep = () => {
+    if (caller) return true;
+    try {
+      return !raisesMode(asked, granted());
+    } catch {
+      return false;
+    }
+  };
+  const owned = async (result) => {
+    const saved = result.queued
+      ? asked
+      : await chat(projectOfKey(chatId), chatId).then(
+          ({ session }) => session.permissionMode,
+          () => null,
+        );
+    const [live, turn] = read();
+    return (live === before[0] || live === asked) && (turn === asked || (result.queued && turn === before[1])) && saved === asked;
+  };
+  let revision;
+  const settle = async (result) => {
+    revision ??= result.modeRevision;
+    let seen;
+    const picked = await setPermissionMode(chatId, async (current) => {
+      if (current !== revision || !(await owned(result))) return null;
+      seen = current;
+      return keep() ? asked : (result.permissionModeBefore ?? "ask");
+    });
+    if (picked != null) revision = seen + 1;
+  };
+  return async (result) => {
+    if (asked) await settle(result);
+    if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});
+  };
+}
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -144,8 +256,9 @@ function createLocalMcpHost({
       queued: session.queued?.length ?? 0,
     };
   };
-  const callerModeWith = (caller, saved) => (caller ? asCaller(permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : "ask");
-  const callerMode = async (caller) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask");
+  const callerModeWith = (caller, saved, granted) =>
+    asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+  const callerMode = async (caller, granted) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask", granted);
   const confirm = async (caller, request) => {
     const action = request.title.replace(/\?$/, "");
     if (!caller) throw Error(`${action} needs approval in Milagre, which an outside client can't ask for. Do it in Milagre instead.`);
@@ -160,18 +273,7 @@ function createLocalMcpHost({
   };
   const checkMode = async (caller, chatId, mode, session, { prompt, asked = true, fromCaller } = {}) => {
     if (!raisesMode(mode, fromCaller ?? (await callerMode(caller)))) return false;
-    const name = session?.title || session?.generatedTitle;
-    const chatName = name ? `"${name}"` : "another Chat";
-    const modeName = mode === "full" ? "Full permission" : "Auto mode";
-    await confirm(caller, {
-      ...(asked
-        ? { title: `Run ${chatName} in ${modeName}?`, description: "This Chat's agent asks to give it more permission than it has itself." }
-        : {
-            title: `Run a prompt in ${chatName} in ${modeName}?`,
-            description: `That Chat runs in ${modeName}, more than this Chat's agent has, and the prompt would run there with it.`,
-          }),
-      ...(prompt ? { detail: JSON.stringify({ permissionMode: mode, prompt }, null, 2) } : {}),
-    });
+    await confirm(caller, raiseRequest(caller, mode, session, { prompt, asked }));
     return true;
   };
   const callerName = async (caller) => {
@@ -189,23 +291,7 @@ function createLocalMcpHost({
     const { approvals, questions } = pending(chatId);
     if (approvals.length || questions.length) throw Error(`${WAITS_ON_THE_USER} ${action} it. Tell them instead.`);
   };
-  const pending = (chatId) => {
-    const run = runOf(chatId);
-    return {
-      approvals: (run?.approvals ?? []).map(({ requestId, kind, tool, title, description, command, cwd, files, reason }) => ({
-        requestId,
-        kind,
-        tool,
-        title,
-        ...(description ? { description } : {}),
-        ...(command ? { command } : {}),
-        ...(cwd ? { cwd } : {}),
-        ...(files?.length ? { files } : {}),
-        ...(reason ? { reason } : {}),
-      })),
-      questions: run?.questions ?? [],
-    };
-  };
+  const pending = (chatId) => pendingOf(runOf(chatId));
   const familyResponse = async ({ chatId, requestId, state, approval, question, answers, suggest }, caller) => {
     if (approval) throw Error(`${WAITS_ON_THE_USER} answer this approval. Tell them what it wants and what you recommend.`);
     if (isSecretRequest(requestId) || question.questions.some((item) => item.secret)) throw Error(`${WAITS_ON_THE_USER} give this secret.`);
@@ -225,15 +311,6 @@ function createLocalMcpHost({
       requestId,
       accepted: Boolean(await answerQuestion(chatId, requestId, given, undefined, { agent: caller, question: asked, answerLabel, answers: given })),
     };
-  };
-  const attachment = async (root, file) => {
-    if (typeof file !== "string" || !path.isAbsolute(file)) throw Error("Attach files by absolute path inside the Chat's Worktree.");
-    const real = await fs.realpath(file).catch(() => {
-      throw Error(`No such file: ${file}`);
-    });
-    const from = path.relative(await fs.realpath(root), real);
-    if (!from || from.startsWith("..") || path.isAbsolute(from)) throw Error(`${file} is outside the Chat's Worktree.`);
-    return real;
   };
   const endpoint = async (projectPath, worktreeId) => {
     const state = await project(projectPath);
@@ -368,6 +445,7 @@ function createLocalMcpHost({
       assertActive,
       caller,
       client,
+      granted = () => "ask",
     ) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "send");
@@ -381,25 +459,18 @@ function createLocalMcpHost({
       if (effort && entry && !entry.efforts.includes(effort)) throw Error(`${chosenModel} takes effort ${entry.efforts.join(", ") || "none"}, not ${effort}.`);
       const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
       const saved = caller ? await savedCallerMode(chat, caller) : "ask";
-      const callerNow = () => callerModeWith(caller, saved);
-      const modeNow = () => asked ?? permissionMode(chatId, callerNow());
+      const callerNow = () => callerModeWith(caller, saved, granted());
+      const modeNow = () => asked ?? permissionMode(chatId, caller ? callerNow() : "ask");
       const mode = modeNow();
       const approved = await checkMode(caller, chatId, mode, session, { prompt, asked: Boolean(asked), fromCaller: callerNow() });
       const root = session.workspacePath ?? state.worktrees?.[session.worktree_id]?.path;
       if ((files.length || images.length) && !root) throw Error("This Chat has no Worktree to attach files from.");
       const attached = await Promise.all(files.map((file) => attachment(root, file)));
-      const pictures = await Promise.all(
-        images.map(async (file, index) => {
-          const real = await attachment(root, file);
-          const mime = IMAGE_MIME[path.extname(real).toLowerCase()];
-          if (!mime || !IMAGE_TYPES.includes(mime)) throw Error(`${file} isn't a PNG, JPEG, GIF or WebP image.`);
-          return { id: `mcp-${index}`, name: path.basename(real), dataUrl: `data:${mime};base64,${(await fs.readFile(real)).toString("base64")}`, path: real };
-        }),
-      );
+      const pictures = await Promise.all(images.map((file, index) => attachedImage(root, file, index)));
       assertActive();
-      const waits = Boolean(chats.runs?.[chatId]) && !providerCapabilities(session.provider ?? chosenProvider).steer;
+      const settle = modeWatch({ liveMode: permissionMode, chats, chat, setPermissionMode }, chatId, { asked, caller, granted });
       const senderName = caller ? await callerName(caller) : null;
-      const result = await chats.send({
+      const result = await sendTurn(chats, {
         ...latest,
         projectPath,
         sessionId: session.id,
@@ -413,6 +484,7 @@ function createLocalMcpHost({
         effort: chosenEffort,
         permissionMode: mode,
         operationId,
+        noQueue: !caller && raisesMode(mode, "ask"),
         canStart: () => {
           assertActive();
           assertNotWaiting(state, caller, chatId, "send");
@@ -422,11 +494,11 @@ function createLocalMcpHost({
           return true;
         },
       });
-      if (asked) await setPermissionMode(chatId, asked);
+      await settle(result);
       return {
         chatId: `${projectPath}#${result.sessionId}`,
         accepted: true,
-        ...(waits ? { note: "This Chat's agent can't take a message mid-turn: it starts this one after its running turn ends." } : {}),
+        ...(result.queued ? { note: "This Chat is busy: this message waits in its queue and starts after its running turn ends." } : {}),
       };
     },
     async stopChat({ projectPath, chatId }, caller) {
@@ -436,16 +508,17 @@ function createLocalMcpHost({
       await stopChat(chatId);
       return { chatId, stopped: running };
     },
-    async setMode({ projectPath, chatId, permissionMode: mode }, caller) {
+    async setMode({ projectPath, chatId, permissionMode: mode }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       assertNotWaiting(state, caller, chatId, "change the mode of");
       if (!runOf(chatId) && permissionMode(chatId, null) === null)
         throw Error("This Chat has no running agent. Pass permissionMode to chat_start to start it in that mode.");
-      await checkMode(caller, chatId, mode, session);
+      await checkMode(caller, chatId, mode, session, { fromCaller: await callerMode(caller, granted?.()) });
+      assertStillAllowed(caller, mode, granted, assertActive);
       await setPermissionMode(chatId, mode);
       return { chatId, permissionMode: mode };
     },
-    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller) {
+    async respond({ projectPath, chatId, requestId, decision, answers, suggest = false }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       if (caller === chatId) throw Error("A Chat can't answer its own approvals or questions.");
       const { approvals, questions } = pending(chatId);
@@ -459,7 +532,7 @@ function createLocalMcpHost({
       const asking = `"${session.title || session.generatedTitle || "Another Chat"}"`;
       if (approval) {
         if (!decision) throw Error("Give a decision: allow, allow-for-chat or deny.");
-        if (decision !== "deny" && (await callerMode(caller)) !== "full")
+        if (decision !== "deny" && (await callerMode(caller, granted?.())) !== "full")
           await confirm(caller, {
             title: decision === "allow-for-chat" ? `Always allow this in ${asking}?` : `Allow this in ${asking}?`,
             description: `That Chat asks: ${approval.title.replace(/\?$/, "")}. This Chat's agent wants to answer for you.`,
@@ -469,16 +542,18 @@ function createLocalMcpHost({
             ...(approval.reason ? { reason: approval.reason } : {}),
             ...(!approval.command && !approval.files ? { detail: JSON.stringify(approval, null, 2) } : {}),
           });
+        assertStillAllowed(caller, decision === "deny" ? "ask" : "full", granted, assertActive);
         return { chatId, requestId, accepted: Boolean(await respondPermission(chatId, requestId, decision)) };
       }
       if (answers === undefined) throw Error("Give answers: the picked labels or typed text per question id, or null to dismiss.");
       const summary = answers ? answerSummary(question.questions, answers) : undefined;
-      if (answers && (await callerMode(caller)) !== "full")
+      if (answers && (await callerMode(caller, granted?.())) !== "full")
         await confirm(caller, {
           title: `Answer ${asking}'s questions?`,
           description: "This Chat's agent wants to answer them for you.",
           reason: summary,
         });
+      assertStillAllowed(caller, answers ? "full" : "ask", granted, assertActive);
       return { chatId, requestId, accepted: Boolean(await answerQuestion(chatId, requestId, answers, summary)) };
     },
     async updateChat({ projectPath, chatId, title, archived }) {
