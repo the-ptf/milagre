@@ -116,7 +116,7 @@ export function ImportSignInsDialog({ onClose, onImported }: { onClose: () => vo
       </Dialog>
     );
 
-  const unlock = source?.kind === "chromium" ? ` ${COPY.keychain(source.browser)}` : source?.kind === "safari" ? ` ${COPY.safari}` : "";
+  const unlock = source?.prompt === "keychain" ? ` ${COPY.keychain(source.browser)}` : source?.kind === "safari" ? ` ${COPY.safari}` : "";
   return (
     <Dialog
       as="form"
