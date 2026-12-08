@@ -77,8 +77,9 @@ const TITLES = {
 };
 const TRIGGERS = { task: "after this task", user: "run by you", agent: "run by the agent" };
 
+/** "Validation failed", or "Validation failed in api" for one member Project of a Link Chat. */
 export function validationTitle(context) {
-  return TITLES[context.status] ?? TITLES["not-run"];
+  return `${TITLES[context.status] ?? TITLES["not-run"]}${context.project ? ` in ${context.project}` : ""}`;
 }
 
 /** The line beside the title: "1 of 3 failed · after this task · 1m 04s". */
@@ -139,5 +140,5 @@ export function validationFixPrompt(context) {
     (result) =>
       `\`${result.command}\`${result.cwd ? ` in ${result.cwd}` : ""} ${validationExit(result) || "failed"}.${result.tail ? `\n\n\`\`\`\n${result.tail}\n\`\`\`` : ""}`,
   );
-  return `Validation failed. Fix it:\n\n${parts.join("\n\n")}`;
+  return `Validation failed${context.project ? ` in ${context.project} (${context.worktreePath})` : ""}. Fix it:\n\n${parts.join("\n\n")}`;
 }

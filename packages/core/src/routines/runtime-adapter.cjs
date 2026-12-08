@@ -710,8 +710,8 @@ function createRoutines({
   }
 
   return {
-    definitions: (chatId, reachProject) =>
-      [...tools.definitions(chatId, { reachProject }), ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : [])]
+    definitions: (chatId, reach) =>
+      [...tools.definitions(chatId, reach), ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : [])]
         .filter((tool) => !startedByRoutine(chatId) || !WITHHELD.has(tool.name))
         .map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
     observe(chatId, event) {

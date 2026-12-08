@@ -6,7 +6,7 @@ const KNOWN_MS = 5 * 60_000;
 const known = new Map<string, { at: number; available: boolean }>();
 
 /**
- * Whether New Chat offers "GitHub issue" for the open Project: only before its Chat exists, not for a Link or No project,
+ * Whether New Chat offers "GitHub issue" for the open Project: only before its Chat exists, not for No project,
  * nor one without a GitHub remote or with issues off, or on a computer whose Milagre predates it. Asking lists the
  * issues, so the sheet opens on the computer's cache.
  */
@@ -16,7 +16,7 @@ export function useGithubIssuesAvailable(
   { chatOpen, chatsHome }: { chatOpen: string | undefined; chatsHome: boolean },
 ): boolean {
   const projectPath = snapshot?.project.path;
-  const enabled = !chatOpen && !snapshot?.project.link && !chatsHome;
+  const enabled = !chatOpen && !chatsHome;
   const key = client && projectPath ? `${client.url}\n${projectPath}` : "";
   const cached = () => {
     const hit = key ? known.get(key) : undefined;

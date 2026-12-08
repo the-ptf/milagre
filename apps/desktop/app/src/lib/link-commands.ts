@@ -13,12 +13,14 @@ export function linkCommands(
     editLink: (id: string) => void;
     switchProject: (path: string) => void;
     openOrchestrator: () => void;
+    chatCommands?: Command[];
   },
 ): Command[] {
   return [
     { id: "new", label: "New Chat", group: "Actions", icon: "chat", run: actions.newChat },
     { id: "link", label: "Link Projects…", group: "Actions", icon: "link", run: actions.linkProjects },
     { id: "edit-link", label: "Edit Link…", group: "Actions", icon: "link", run: () => actions.editLink(opened.link.id) },
+    ...(actions.chatCommands ?? []),
     ...(orchestratorEnabled() ? [{ id: "orchestrator", label: "Angelo", group: "Actions", icon: "orchestrator" as const, run: actions.openOrchestrator }] : []),
     ...chats.map((row) => ({ id: row.id, label: row.label, group: "Chats", icon: "chat" as const, run: () => actions.pick(Number(row.id)) })),
     ...opened.projects.map((project) => ({

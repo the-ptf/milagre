@@ -74,7 +74,12 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
       ],
     }),
   };
-  const states = { executionContext: async () => ({ cwd: project }), chatMessages: async () => notes };
+  let readOnlyReason;
+  const states = {
+    get: async () => ({ sessions: { 1: { id: 1, readOnlyReason } } }),
+    executionContext: async () => ({ cwd: project }),
+    chatMessages: async () => notes,
+  };
   const told = [];
   const validations = createValidations({
     directory: path.join(dir, "data"),
@@ -84,7 +89,7 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
     git: createGit().read,
     tell: (id, text) => told.push(text),
   });
-  const { runId, done } = await validations.start(chatId, { trigger: "user" });
+  const { runId, done } = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   await waitUntil(() => notes[0]?.context.results[0]?.status === "running");
   assert.equal(await validations.stop(chatId, runId), true);
   const final = await done;
@@ -125,6 +130,8 @@ test("Stop interrupts the running command and leaves the rest not run; a host th
     notes[1].context.results.map((result) => result.status),
     ["interrupted", "not-run"],
   );
+  readOnlyReason = "This Chat is read-only. Choose a current Chat from the canvas.";
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
 });
 
 test("overlapping starts join the same run while settings are loading", async (t) => {
@@ -140,6 +147,7 @@ test("overlapping starts join the same run while settings are loading", async (t
     directory: dir,
     settings: () => ({ getValidation: () => settings.promise }),
     states: {
+      get: async () => ({ sessions: {} }),
       executionContext: async () => {
         if (++requests === 2) contexts.resolve();
         return { cwd: project };
@@ -152,8 +160,8 @@ test("overlapping starts join the same run while settings are loading", async (t
       return { status: "done", exitCode: 0 };
     },
   });
-  const first = validations.start(chatId, { trigger: "user" });
-  const second = validations.start(`${project}#2`, { trigger: "agent" });
+  const first = validations.start(chatId, { trigger: "user" }).then(([run]) => run);
+  const second = validations.start(`${project}#2`, { trigger: "agent" }).then(([run]) => run);
   await contexts.promise;
   settings.resolve({ commands: [{ name: "Check", command: "true", cwd: "" }] });
   const [owner, joined] = await Promise.all([first, second]);
@@ -175,7 +183,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
     directory: dir,
     chats,
     git: createGit().read,
-    states: { executionContext: async () => ({ cwd: project }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: project }) },
     settings: () => ({ getValidation: async () => ({ commands }) }),
     run: async ({ command, onOutput }) => {
       onOutput(command);
@@ -183,7 +191,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
       return { status: "done", exitCode: 0 };
     },
   });
-  const { done, runId } = await validations.start(chatId, { trigger: "user" });
+  const { done, runId } = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   const result = await done;
   assert.equal(result.status, "interrupted");
   assert.match(result.reason, /command runner unavailable/);
@@ -210,7 +218,7 @@ test("a host error interrupts the card, closes its log and leaves later commands
       },
     };
   });
-  const retry = await validations.start(chatId, { trigger: "user" });
+  const retry = await validations.start(chatId, { trigger: "user" }).then(([run]) => run);
   await failedWrite.promise;
   const failedLog = await retry.done;
   assert.equal(closed, true);
@@ -370,7 +378,7 @@ test("a Chat that joins a running validation gets the same notes and result as t
   const validations = createValidations({
     directory: dir,
     settings: () => ({ getValidation: async () => ({ commands: [{ name: "Check", command: "true", cwd: "" }] }) }),
-    states: { executionContext: async () => ({ cwd: project }) },
+    states: { get: async () => ({ sessions: {} }), executionContext: async () => ({ cwd: project }) },
     chats,
     git: createGit().read,
     run: async () => {
@@ -378,8 +386,8 @@ test("a Chat that joins a running validation gets the same notes and result as t
       return { status: "done", exitCode: 0 };
     },
   });
-  const owner = await validations.start(first, { trigger: "user" });
-  const joined = await validations.start(second, { trigger: "agent" });
+  const owner = await validations.start(first, { trigger: "user" }).then(([run]) => run);
+  const joined = await validations.start(second, { trigger: "agent" }).then(([run]) => run);
   assert.equal(joined.runId, owner.runId);
   release.resolve();
   assert.equal((await joined.done).status, "passed");
@@ -389,4 +397,126 @@ test("a Chat that joins a running validation gets the same notes and result as t
     assert.equal(own[0].context.runId, owner.runId);
     assert.equal(own[0].context.status, "passed");
   }
+});
+
+test("a Link Chat validates each member Worktree it owns with that member's commands, names the member, skips borrowed members and members without commands, after a task only members that ask for it, no member after the Chat closes, and nothing once read-only", async (t) => {
+  const web = await repository("validation-link-web-");
+  const api = await repository("validation-link-api-");
+  const docs = await repository("validation-link-docs-");
+  t.after(() => Promise.all([web, api, docs].map(({ dir }) => fs.rm(dir, { recursive: true, force: true }))));
+  const link = "milagre-link:12345678-1234-1234-1234-123456789abc";
+  const chatId = `${link}#4`;
+  const { notes, chats } = fakeChats();
+  const commands = {
+    "/web": [{ name: "Web", command: "web", cwd: "" }],
+    "/api": [{ name: "Api", command: "api", cwd: "" }],
+    "/docs": [],
+  };
+  const ran = [];
+  let readOnlyReason;
+  let adoptionPending = false;
+  let hold = null;
+  let lookups = null;
+  let changingPath = null;
+  const validations = createValidations({
+    changing: (cwd) => cwd === changingPath,
+    directory: path.join(web.dir, "data"),
+    settings: () => ({ getValidation: async (projectPath) => ({ commands: commands[projectPath], afterTask: projectPath === "/api" }) }),
+    states: {
+      get: async (scope) => ({
+        adoptionPending,
+        sessions: {
+          4: {
+            readOnlyReason,
+            worktrees:
+              scope === link
+                ? [
+                    { projectPath: "/web", worktreePath: web.project },
+                    { projectPath: "/api", worktreePath: api.project },
+                    { projectPath: "/docs", worktreePath: docs.project },
+                    { projectPath: "/api", worktreePath: "/parent-owned", borrowed: true },
+                  ]
+                : [],
+          },
+        },
+      }),
+      chatMessages: async () => notes.map((note) => ({ context: note.context })),
+    },
+    chats,
+    git: createGit().read,
+    taskCommands: async (_chat, given) => {
+      if (lookups && given.length) return (lookups.calls++, new Promise(() => {}));
+      return hold && !given.length && hold.calls++ ? hold.gate : [];
+    },
+    run: async ({ command, cwd }) => {
+      ran.push([command, cwd]);
+      return { status: "done", exitCode: 0 };
+    },
+  });
+  const runs = await validations.start(chatId, { trigger: "agent" });
+  const finals = await Promise.all(runs.map((run) => run.done));
+  assert.deepEqual(ran.toSorted(), [
+    ["api", api.project],
+    ["web", web.project],
+  ]);
+  assert.deepEqual(
+    finals.map((final) => [final.worktreePath, final.status, final.project]),
+    [
+      [web.project, "passed", "web"],
+      [api.project, "passed", "api"],
+    ],
+  );
+  assert.deepEqual((await validations.latest(chatId)).map((context) => context.worktreePath).toSorted(), [api.project, web.project]);
+
+  ran.length = 0;
+  await Promise.all((await validations.start(chatId, { trigger: "task" })).map((run) => run.done));
+  assert.deepEqual(ran, [["api", api.project]]);
+
+  ran.length = 0;
+  let open;
+  hold = { calls: 0, gate: new Promise((resolve) => (open = resolve)).then(() => []) };
+  let settled = false;
+  const closing = validations.start(chatId, { trigger: "user" }).finally(() => (settled = true));
+  while (hold.calls < 2) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(validations.busy(chatId), true);
+  await validations.cancelChat(chatId);
+  assert.equal(validations.busy(chatId), false);
+  assert.equal(settled, true);
+  await Promise.all((await closing).map((run) => run.done));
+  assert.equal(hold.calls, 2);
+  assert.ok(!ran.some(([command]) => command === "api"));
+  hold = null;
+  open();
+  await Promise.all((await validations.start(chatId, { trigger: "user" })).map((run) => run.done));
+  lookups = { calls: 0 };
+  ran.length = 0;
+  const looking = validations.start(chatId, { trigger: "user" });
+  while (!lookups.calls) await new Promise((resolve) => setImmediate(resolve));
+  await validations.cancelChat(chatId);
+  const cut = await Promise.all((await looking).map((run) => run.done));
+  assert.deepEqual([cut.map((final) => final.status), ran, validations.busy(chatId)], [["interrupted"], [], false]);
+  lookups = null;
+  await Promise.all((await validations.start(chatId, { trigger: "user" })).map((run) => run.done));
+  assert.deepEqual(
+    ran.filter(([command]) => command === "api"),
+    [["api", api.project]],
+  );
+
+  changingPath = api.project;
+  const refused = validations.start(chatId, { trigger: "user" });
+  assert.equal(validations.busy(chatId), true);
+  await assert.rejects(refused, /changing Chat mode/);
+  assert.equal(validations.busy(chatId), false);
+  changingPath = null;
+
+  commands["/web"] = [];
+  commands["/api"] = [];
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /No Project of this Chat has validation commands/);
+
+  adoptionPending = true;
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
+  adoptionPending = false;
+  readOnlyReason = "This shared Chat is read-only.";
+  await assert.rejects(validations.start(chatId, { trigger: "user" }), /read-only/);
+  assert.equal((await validations.latest(chatId)).length, 2);
 });

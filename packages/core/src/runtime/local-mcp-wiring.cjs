@@ -117,7 +117,7 @@ function createLocalMcpWiring({
         ...designGrant,
         projects: { projectPaths, capabilities: ["read", "create"] },
         worktrees: { projectPaths, capabilities: ["read", "create"] },
-        chats: { projectPaths, capabilities: ["read", "create", "start"] },
+        chats: { projectPaths: isLinkScopeKey(projectPath) ? [...projectPaths, projectPath] : projectPaths, capabilities: ["read", "create", "start"] },
       };
     },
     host: localMcpHost,

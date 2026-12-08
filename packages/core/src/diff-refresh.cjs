@@ -1,13 +1,14 @@
 const { isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { withDiffStats } = require("@milagre/shared/project-edits");
+const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 
 const EDIT_DEBOUNCE = 1200;
 const FOCUS_THROTTLE = 5000;
 const FILE_STEP_KINDS = new Set(["edit", "shell", "other"]);
 
 class DiffRefresher {
-  constructor({ states, readDiffStat, update, debounceMs = EDIT_DEBOUNCE, throttleMs = FOCUS_THROTTLE, now = Date.now }) {
-    Object.assign(this, { states, readDiffStat, update, debounceMs, throttleMs, now });
+  constructor({ states, scopeStates = states, readDiffStat, update, debounceMs = EDIT_DEBOUNCE, throttleMs = FOCUS_THROTTLE, now = Date.now }) {
+    Object.assign(this, { states, scopeStates, readDiffStat, update, debounceMs, throttleMs, now });
     this.timers = new Map();
     this.lastFocus = new Map();
     this.stepKinds = new Map();
@@ -95,9 +96,40 @@ class DiffRefresher {
 
   async refreshChat(chatId) {
     const projectPath = projectOfKey(chatId);
+    if (isLinkScopeKey(projectPath)) return this.refreshMembers(await this.linkWorktrees(chatId));
     if (!this.states.has(projectPath)) return;
     const worktreeId = (await this.states.get(projectPath)).sessions[sessionIdFromKey(chatId)]?.worktree_id;
     if (worktreeId !== undefined) await this.refresh(projectPath, [worktreeId]);
+  }
+
+  async linkWorktrees(chatId) {
+    return (await this.scopeStates.get(projectOfKey(chatId)))?.sessions[sessionIdFromKey(chatId)]?.worktrees ?? [];
+  }
+
+  /** The Worktree folders a Chat works in: its own, or each member Worktree a Link Chat owns. */
+  async chatWorktreePaths(chatId) {
+    const projectPath = projectOfKey(chatId);
+    if (isLinkScopeKey(projectPath)) return (await this.linkWorktrees(chatId)).map((member) => member.worktreePath);
+    const folder = this.states.chatWorktreePath(projectPath, sessionIdFromKey(chatId));
+    return folder ? [folder] : [];
+  }
+
+  /** Calls `visit` with each Worktree folder the Chat works in, once they are known. */
+  eachWorktree(chatId, visit) {
+    void this.chatWorktreePaths(chatId).then(
+      (paths) => paths.forEach((folder) => visit(folder)),
+      () => {},
+    );
+  }
+
+  async refreshMembers(members) {
+    const byProject = new Map();
+    for (const { projectPath, worktreePath } of members) {
+      const state = await this.states.get(projectPath).catch(() => null);
+      const id = Object.values(state?.worktrees ?? {}).find((worktree) => worktree.path === worktreePath)?.id;
+      if (id !== undefined) byProject.set(projectPath, [...(byProject.get(projectPath) ?? []), id]);
+    }
+    await Promise.all([...byProject].map(([projectPath, ids]) => this.refresh(projectPath, ids)));
   }
 
   async refresh(projectPath, worktreeIds) {

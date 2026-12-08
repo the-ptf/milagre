@@ -67,7 +67,7 @@ function groupMembersByProject(members) {
 }
 
 async function releaseMember(member, { isReady, root, removeWorktree, changedCopied }) {
-  if (member.adopted) return { kind: "kept", member };
+  if (member.adopted || member.borrowed) return { kind: "kept", member };
   const exists = await fs.lstat(member.worktreePath).then(
     () => true,
     () => false,
@@ -83,6 +83,65 @@ async function releaseMember(member, { isReady, root, removeWorktree, changedCop
   } catch {
     return { kind: "kept", member: { ...member, checkedBase } };
   }
+}
+
+function releaseOutcomes(outcomes) {
+  const present = outcomes.filter(Boolean);
+  return {
+    removed: present.filter((outcome) => outcome.kind === "removed").map((outcome) => outcome.member),
+    kept: present.filter((outcome) => outcome.kind !== "removed").map((outcome) => outcome.member),
+  };
+}
+
+async function dropAliases(prep, gone) {
+  const dropped = prep.members.filter((member) => gone.has(member.worktreePath));
+  if (!dropped.length) return;
+  for (const member of dropped) await fs.rm(path.join(prep.workspacePath, member.alias), { force: true });
+  const manifest = path.join(prep.workspacePath, "milagre-workspace.json");
+  const written = JSON.parse(await fs.readFile(manifest, "utf8").catch(() => "null"));
+  if (written)
+    await fs.writeFile(manifest, JSON.stringify({ ...written, projects: written.projects.filter((member) => !gone.has(member.worktreePath)) }, null, 2));
+}
+
+async function releaseChat(store, linkId, chatId, release, { borrowedOnly = false, running = () => false } = {}) {
+  const state = await store.get(linkId);
+  if (!state.sessions[chatId]?.archived || running(chatId)) return { removed: [], kept: [] };
+  const shared = new Set(
+    Object.values(state.sessions)
+      .filter((session) => session.id !== chatId && (!session.archived || running(session.id)))
+      .flatMap((session) => (session.worktrees ?? []).map((member) => member.worktreePath)),
+  );
+  const owners = new Map(
+    Object.values(state.sessions).flatMap((session) =>
+      (session.worktrees ?? []).filter((member) => !member.borrowed).map((member) => [member.worktreePath, { session, member }]),
+    ),
+  );
+  const outcomes = [];
+  for (const member of state.sessions[chatId]?.worktrees ?? []) {
+    if (shared.has(member.worktreePath) || (borrowedOnly && !member.borrowed)) continue;
+    const owner = member.borrowed ? owners.get(member.worktreePath) : null;
+    if (member.borrowed && !owner?.session.archived) continue;
+    if (!(await store.get(linkId)).sessions[chatId]?.archived) break;
+    outcomes.push(await releaseMember(owner?.member ?? member, release));
+  }
+  const { removed, kept } = releaseOutcomes(outcomes);
+  if (!removed.length) return { removed, kept };
+  const gone = new Set(removed.map((member) => member.worktreePath));
+  const keep = (members) => (members ?? []).filter((member) => !gone.has(member.worktreePath));
+  await store.update(
+    linkId,
+    (latest) => ({
+      ...latest,
+      sessions: Object.fromEntries(
+        Object.entries(latest.sessions).map(([id, session]) => [id, session.archived ? { ...session, worktrees: keep(session.worktrees) } : session]),
+      ),
+      preparations: Object.fromEntries(Object.entries(latest.preparations).map(([id, prep]) => [id, { ...prep, members: keep(prep.members) }])),
+    }),
+    { chats: [] },
+  );
+  for (const prep of Object.values(state.preparations)) await dropAliases(prep, gone);
+  await store.flush(linkId);
+  return { removed, kept };
 }
 
 function createLinkWorkspaces({
@@ -236,7 +295,7 @@ function createLinkWorkspaces({
       await materialize(link, prep, member);
     }
   }
-  async function prepare({ link, chatId, prompt = "", operationId, issue }) {
+  async function prepare({ link, chatId, prompt = "", operationId, issue, borrow = [] }) {
     if (!validLinkId(operationId) || !Number.isSafeInteger(chatId) || chatId < 1) throw new Error("Invalid Link preparation request");
     const state = await store.get(link.id);
     refuseReleased(link.id, state);
@@ -254,7 +313,7 @@ function createLinkWorkspaces({
       chatId,
       prompt,
       workspacePath: path.join(store.directory(link.id), "workspaces", String(chatId)),
-      members: [],
+      members: borrow.filter(isReady).map((member) => ({ ...member, borrowed: true })),
       ...(issue ? { issue: { key: issue.key, title: issue.title, branchName: issue.branchName } } : {}),
     };
     await finishMembers(link, prep);
@@ -302,8 +361,9 @@ function createLinkWorkspaces({
   async function release(linkId) {
     const state = await store.get(linkId);
     const members = new Map();
-    for (const prep of Object.values(state.preparations)) for (const member of prep.members) members.set(member.worktreePath, member);
-    for (const session of Object.values(state.sessions)) for (const member of session.worktrees ?? []) members.set(member.worktreePath, member);
+    for (const prep of Object.values(state.preparations)) for (const member of prep.members) if (!member.borrowed) members.set(member.worktreePath, member);
+    for (const session of Object.values(state.sessions))
+      for (const member of session.worktrees ?? []) if (!member.borrowed) members.set(member.worktreePath, member);
     released.add(linkId);
     const groups = groupMembersByProject([...members.values()]);
     const outcomes = [];
@@ -315,18 +375,13 @@ function createLinkWorkspaces({
         }
       }),
     );
-    const removed = [],
-      kept = [];
-    for (const outcome of outcomes) {
-      if (!outcome) continue;
-      if (outcome.kind === "removed") removed.push(outcome.member);
-      else kept.push(outcome.member);
-    }
-    return { removed, kept };
+    return releaseOutcomes(outcomes);
   }
   return {
     membersAvailable,
     releaseLinkWorktrees: (linkId) => queued(linkId, () => release(linkId)),
+    releaseChatWorktrees: (linkId, chatId, options) =>
+      queued(linkId, () => releaseChat(store, linkId, chatId, { isReady, root, removeWorktree, changedCopied }, options)),
     prepareLinkChat: (request) => queued(request.link.id, () => prepare(request)),
     addLinkWorktree: (request) => queued(request.link.id, () => addMember(request)),
     async recoverLinkPreparations(linkId) {

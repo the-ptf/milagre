@@ -3252,3 +3252,23 @@ test("a rewind plan falls back to a new session when the provider can't rewind t
     claude: { prompt: "p1", dropsTurn: true },
   });
 });
+
+test("a send whose permission mode drops while beforeSend waits commits nothing when canStart reads the loaded Chat", async (t) => {
+  let chatId;
+  const h = harness({
+    hooks: { beforeSend: async (request) => request.body === "go" && (await h.host.notePermissionMode(chatId, "ask")) },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const first = await h.host.send(message(ALPHA, "setup"));
+  await first.started;
+  chatId = `${ALPHA}#${first.sessionId}`;
+  await h.host.notePermissionMode(chatId, "full");
+  const before = (await h.states.allMessages(ALPHA)).length;
+  const canStart = () => {
+    if (h.states.loaded(ALPHA).sessions[first.sessionId].permissionMode !== "full") throw new Error("Chat permission mode changed");
+    return true;
+  };
+  await assert.rejects(h.host.send(message(ALPHA, "go", { sessionId: first.sessionId, permissionMode: "full", canStart })), /permission mode changed/);
+  assert.equal((await h.states.allMessages(ALPHA)).length, before);
+  assert.equal((await h.states.get(ALPHA)).sessions[first.sessionId].permissionMode, "ask");
+});

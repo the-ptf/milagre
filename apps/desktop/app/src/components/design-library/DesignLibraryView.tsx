@@ -5,10 +5,10 @@ import type { AppView } from "../../lib/run-pane";
 const DesignLibraryPage = lazy(() => import("./DesignLibraryPage").then((module) => ({ default: module.DesignLibraryPage })));
 
 /**
- * The window's Design library view: `openDesignLibrary` from any entry point shows it (through `onShow`) for that
- * Project, and it draws while `view` is "design-library". Leaving it is like leaving any other view.
+ * The Project whose Design library `openDesignLibrary` last asked for, calling `onShow` with that view. Call it where it
+ * stays mounted while a Link is shown, so a Link Chat's Designs action reaches it.
  */
-export function DesignLibraryView({ view, onShow }: { view: AppView; onShow: (view: AppView) => void }) {
+export function useDesignLibraryTarget(onShow: (view: AppView) => void) {
   const [target, setTarget] = useState<DesignLibraryTarget | null>(null);
   useEffect(
     () =>
@@ -18,6 +18,11 @@ export function DesignLibraryView({ view, onShow }: { view: AppView; onShow: (vi
       }),
     [onShow],
   );
+  return target;
+}
+
+/** The window's Design library view: it draws `target` while `view` is "design-library". Leaving it is like leaving any other view. */
+export function DesignLibraryView({ view, target }: { view: AppView; target: DesignLibraryTarget | null }) {
   if (view !== "design-library" || !target) return null;
   return (
     <Suspense fallback={null}>

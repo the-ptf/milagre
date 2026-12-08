@@ -98,7 +98,7 @@ test("the context names a chat's worktree, title and agent, or only its project 
   assert.deepEqual(attentionContext(state, "shop", 9), { projectName: "shop" });
 });
 
-test("waiting Chats need attention, including the same Project; the open Chat and Links do not", () => {
+test("waiting Chats need attention, including the same Project and Link Chats; the open Chat does not", () => {
   const run = (approvals: number, questions: number) => ({
     approvals: Array.from({ length: approvals }, () => ({})),
     questions: Array.from({ length: questions }, () => ({})),
@@ -111,7 +111,7 @@ test("waiting Chats need attention, including the same Project; the open Chat an
     "/c#4": run(1, 0),
     "milagre-link:12345678-1234-1234-1234-123456789abc#5": run(1, 0),
   } as never;
-  assert.deepEqual(chatsNeedingAttention(runs, "/a#1"), ["/a#6", "/ab#2", "/c#4"]);
+  assert.deepEqual(chatsNeedingAttention(runs, "/a#1"), ["/a#6", "/ab#2", "/c#4", "milagre-link:12345678-1234-1234-1234-123456789abc#5"]);
   assert.deepEqual(chatsNeedingAttention(undefined), []);
 });
 

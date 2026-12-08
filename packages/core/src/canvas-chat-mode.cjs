@@ -9,7 +9,40 @@ const { sharedChatEligibility } = require("@milagre/shared/chat-links");
 const HISTORY = "This Chat is read-only. Choose a current Chat from the canvas.";
 const SEPARATED = "This shared Chat is read-only. Continue in a new Chat in either Worktree.";
 
-function createCanvasChatModes({ registry, store, states, readProject, ownProject, chats, agents, broadcast, changed, git, scheduled = () => [] }) {
+function assertIdle({ chats, agents, scheduled, validating }, scope, sessions) {
+  const busy = chats.busyChats();
+  for (const session of sessions) {
+    const key = `${scope}#${session.id}`;
+    if (scheduled().some((routine) => !routine.completedAt && routine.target.kind === "chat" && routine.target.chatId === key))
+      throw new Error("End this Chat's Heartbeats (including Babysit PR) before changing Chat mode.");
+    if (
+      busy.has(key) ||
+      agents.backgroundWork(key) ||
+      validating(key) ||
+      processWork(session).length ||
+      session.queued?.length ||
+      session.resumeTurn ||
+      session.limitResume
+    )
+      throw new Error(`${session.title || session.agent_name || "A Chat"} has work pending. Finish or stop it before changing Chat mode.`);
+  }
+}
+
+function createCanvasChatModes({
+  registry,
+  store,
+  states,
+  readProject,
+  ownProject,
+  chats,
+  agents,
+  broadcast,
+  changed,
+  git,
+  scheduled = () => [],
+  validating = () => false,
+  stopValidation = async () => {},
+}) {
   let queue = Promise.resolve();
   const changing = new Set();
   function assertWritable(scope, state, session, worktree) {
@@ -24,16 +57,8 @@ function createCanvasChatModes({ registry, store, states, readProject, ownProjec
         throw new Error("This Worktree belongs to a shared Chat. Open it from the canvas.");
     }
   }
-  function idle(scope, sessions) {
-    const busy = chats.busyChats();
-    for (const session of sessions) {
-      const key = `${scope}#${session.id}`;
-      if (scheduled().some((routine) => !routine.completedAt && routine.target.kind === "chat" && routine.target.chatId === key))
-        throw new Error("End this Chat's Heartbeats (including Babysit PR) before changing Chat mode.");
-      if (busy.has(key) || agents.backgroundWork(key) || processWork(session).length || session.queued?.length || session.resumeTurn || session.limitResume)
-        throw new Error(`${session.title || session.agent_name || "A Chat"} has work pending. Finish or stop it before changing Chat mode.`);
-    }
-  }
+  const idle = (scope, sessions) => assertIdle({ chats, agents, scheduled, validating }, scope, sessions);
+
   async function groupFor(linkId) {
     for (const group of await registry.listProjectGroups()) {
       if (group.canvasLinkId !== linkId) continue;
@@ -59,7 +84,10 @@ function createCanvasChatModes({ registry, store, states, readProject, ownProjec
       { chats: [] },
     );
     await store.flush(group.id);
-    for (const session of Object.values(saved.sessions)) await agents.closeChat(`${scope}#${session.id}`);
+    for (const session of Object.values(saved.sessions)) {
+      await stopValidation(`${scope}#${session.id}`);
+      await agents.closeChat(`${scope}#${session.id}`);
+    }
     await store.update(
       group.id,
       (state) => ({
@@ -168,8 +196,10 @@ function createCanvasChatModes({ registry, store, states, readProject, ownProjec
       await states.flush(member.projectPath);
       const state = await states.get(member.projectPath);
       const worktree = Object.values(state.worktrees).find((item) => item.path === member.worktreePath);
-      for (const session of Object.values(state.sessions).filter((item) => item.worktree_id === worktree.id))
+      for (const session of Object.values(state.sessions).filter((item) => item.worktree_id === worktree.id)) {
+        await stopValidation(`${member.projectPath}#${session.id}`);
         await agents.closeChat(`${member.projectPath}#${session.id}`);
+      }
       await readProject(member.projectPath);
     }
     await registry.setLinkChat(link.id, { linkId: group.id, sessionId: 1 });
@@ -213,6 +243,7 @@ function createCanvasChatModes({ registry, store, states, readProject, ownProjec
   }
   return {
     assertWritable,
+    changing: (folder) => changing.has(folder),
     async describe(links) {
       return Promise.all(
         links.map(async (link) => {

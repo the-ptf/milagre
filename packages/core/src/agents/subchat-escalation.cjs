@@ -1,7 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { attentionContext, attentionTitle } = require("@milagre/shared/attention");
-const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const {
   ESCALATION_BATCH_MS,
   ESCALATION_COOLDOWN_MS,
@@ -34,7 +33,7 @@ class SubchatEscalation {
   }
 
   observe(chatId, event) {
-    if (this.closed || isLinkScopeKey(projectOfKey(chatId))) return;
+    if (this.closed) return;
     if (event.type === "turn-started") this.stopped.delete(chatId);
     if (event.type === "permission-request" || event.type === "question-request") this.track(chatId, event);
     else if (event.type === "permission-resolved") this.resolved(chatId, event.requestId, event.decision === "cancelled" ? "cancelled" : "answered");
@@ -119,7 +118,6 @@ class SubchatEscalation {
 
   async humanActed(chatId) {
     const scope = projectOfKey(chatId);
-    if (isLinkScopeKey(scope)) return;
     const { sessions } = await this.ports.read(scope, []);
     this.family(chatKey(scope, ancestorChats(sessions, sessionIdFromKey(chatId)).at(-1) ?? sessionIdFromKey(chatId))).wakes = 0;
   }

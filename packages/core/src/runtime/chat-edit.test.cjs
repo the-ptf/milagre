@@ -120,6 +120,10 @@ test("an edit leaves files alone when asked, tells the agent, puts the messages 
   );
   await assert.rejects(g.handlers["chat:edit"]({}, g.request({ messageId: 14 })), /can't be edited/);
   await assert.rejects(g.handlers["chat:edit"]({}, g.request({ messageId: 11 })), /can't be edited/);
+
+  const link = fixture({ running: true });
+  await assert.rejects(link.handlers["chat:edit"]({}, link.request({ projectPath: "milagre-link:00000000-0000-4000-8000-000000000000" })), /Link Chat/);
+  assert.equal(link.calls.stopped, 0);
 });
 
 test("a provider that can't rewind continues in a new session, replacing the edit's divider and failed reply", async () => {

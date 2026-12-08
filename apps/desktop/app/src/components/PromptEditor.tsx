@@ -171,7 +171,7 @@ export function PromptEditor({
   function readSelection(): Selection {
     const root = rootRef.current;
     const current = window.getSelection();
-    if (!root || !current || current.rangeCount === 0 || !current.anchorNode || !root.contains(current.anchorNode)) return selection.current;
+    if (!root || !focused() || !current || current.rangeCount === 0 || !current.anchorNode || !root.contains(current.anchorNode)) return selection.current;
     const anchor = domOffsetToText(root, current.anchorNode, current.anchorOffset);
     const focus = current.focusNode ? domOffsetToText(root, current.focusNode, current.focusOffset) : anchor;
     return { start: Math.min(anchor, focus), end: Math.max(anchor, focus) };

@@ -49,6 +49,8 @@ const { createShutdown } = require("./runtime/shutdown.cjs");
 const { registerChatLifecycle } = require("./runtime/chat-lifecycle.cjs");
 const { registerProjects } = require("./runtime/projects.cjs");
 const { createWorktrees } = require("./runtime/worktrees.cjs");
+const { githubIssueMessage } = require("./runtime/github-issue-start.cjs");
+const { resumeRecentProjects } = require("./runtime/resume-projects.cjs");
 const { createAdvisorsWiring } = require("./runtime/advisors-wiring.cjs");
 const { createFiles } = require("./runtime/files.cjs");
 const { registerNotionPages } = require("./connectors/notion-pages.cjs");
@@ -66,7 +68,7 @@ const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre
 const { attentionContext, attentionNotice } = require("@milagre/shared/attention");
 const { saveProjectState, readProjectState, compactProjectState, stateFile, isMissingState, missingState } = require("./project-store.cjs");
 const { createRecentProjects, launchProject, rememberProject } = require("./recent-projects.cjs");
-const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit, resolveProject } = require("./project-identity.cjs");
+const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit } = require("./project-identity.cjs");
 const { createProjectRegistry } = require("./project-registry.cjs");
 const { createLinkedWorktrees } = require("./linked-worktrees.cjs");
 const { createRoutines, withRunChatsHidden } = require("./routines/runtime-adapter.cjs");
@@ -213,9 +215,8 @@ function createRuntime(options) {
       },
       (error) => console.warn("Milagre couldn't read your login shell's environment:", error.message),
     );
-  async function discoverWorktrees(projectPath) {
-    return (projectsWithGit.get(projectPath) && (await mainCheckoutWorktrees(projectPath))) || activeWorktrees(projectPath);
-  }
+  const discoverWorktrees = async (projectPath) =>
+    (projectsWithGit.get(projectPath) && (await mainCheckoutWorktrees(projectPath))) || activeWorktrees(projectPath);
 
   async function readStoredState(projectPath, options) {
     await ownProject(projectPath);
@@ -324,7 +325,7 @@ function createRuntime(options) {
     await scopeStates.flush(projectPath);
   }
 
-  const diffs = new DiffRefresher({ states, readDiffStat: (...args) => inBackgroundLane(() => readDiffStat(...args)), update: updateProject });
+  const diffs = new DiffRefresher({ states, scopeStates, readDiffStat: (...args) => inBackgroundLane(() => readDiffStat(...args)), update: updateProject });
 
   const projectsWithGit = new Map();
   const readOnce = new Set();
@@ -403,6 +404,7 @@ function createRuntime(options) {
     environmentReady,
     knownFolder,
     linkStore,
+    linkMembers: async (id) => (await linkWorkspaces.membersAvailable(await linkRuntime.usable(id))).map((member) => member.path),
     ownProject,
     readProject,
     states,
@@ -470,13 +472,9 @@ function createRuntime(options) {
       );
     }
     void notifyIfWaiting(chatId, event).catch(() => {});
-    if (!isLinkScopeKey(projectOfKey(chatId))) diffs.observe(chatId, event);
-    if (pullRequests.watching && isTurnEnd(event) && !isLinkScopeKey(projectOfKey(chatId))) {
-      const folder = states.chatWorktreePath(projectOfKey(chatId), sessionIdFromKey(chatId));
-      if (folder) pullRequests.poke(folder);
-    }
-    if (!isLinkScopeKey(projectOfKey(chatId)))
-      void track(() => linked.observe(chatId, event), background).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
+    diffs.observe(chatId, event);
+    if (pullRequests.watching && isTurnEnd(event)) diffs.eachWorktree(chatId, pullRequests.poke);
+    void track(() => linked.observe(chatId, event), background).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     if (event.type === "turn-failed" && event.login) {
       for (const name of PROVIDERS) if (event.message === loginMessage(name)) agentCliStatus.invalidate(name);
     }
@@ -632,11 +630,11 @@ function createRuntime(options) {
       void advisorDelivery?.drain(chatId).catch((error) => console.warn("Advisor delivery failed:", error.message));
     },
     onQueuedStart: (chatId, entry, started) => {
-      if (!["delegation", "delegation-report"].includes(entry.context?.kind) || isLinkScopeKey(projectOfKey(chatId))) return;
+      if (!["delegation", "delegation-report"].includes(entry.context?.kind)) return;
       void linked.queuedStarted(chatId, entry.context, started).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },
     onQueuedRemoved: (chatId, entry) => {
-      if (!["delegation", "delegation-report"].includes(entry?.context?.kind) || isLinkScopeKey(projectOfKey(chatId))) return;
+      if (!["delegation", "delegation-report"].includes(entry?.context?.kind)) return;
       void linked.queuedRemoved(chatId, entry.context).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },
     states: scopeStates,
@@ -1011,6 +1009,7 @@ function createRuntime(options) {
     dataDir,
     knownFolder,
     tell: (chatId, text) => agentNotes.set(chatId, [...(agentNotes.get(chatId) ?? []), text]),
+    changing: (folder) => canvasChatModes.changing(folder),
   });
 
   const {
@@ -1102,12 +1101,8 @@ function createRuntime(options) {
   let registryStore = null;
   const projectRegistry = () =>
     (registryStore ??= createProjectRegistry(path.join(dataDir, "project-registry.json"), options.registryRoots ? { roots: options.registryRoots } : {}));
-  async function canvasActiveWorktrees() {
-    const projects = await projectRegistry().list();
-    return Object.fromEntries(
-      await Promise.all(projects.map(async (project) => [project.id, (await registeredWorktrees(project)).map((worktree) => worktree.path)])),
-    );
-  }
+  const projectWorktreePaths = async (project) => [project.id, (await registeredWorktrees(project)).map((worktree) => worktree.path)];
+  const canvasActiveWorktrees = async () => Object.fromEntries(await Promise.all((await projectRegistry().list()).map(projectWorktreePaths)));
   async function pruneLinks(active) {
     const removed = await projectRegistry().pruneLinks(active ?? (await canvasActiveWorktrees()));
     for (const link of removed) await linked.linkRemoved(link.id);
@@ -1245,7 +1240,7 @@ function createRuntime(options) {
       ...require("./artifact-comments.cjs").artifactCommentToolDefinitions(chatId, artifacts),
       ...require("./advisor-tools.cjs").advisorToolDefinitions(chatId, advisors),
       ...require("./link-worktree-tools.cjs").linkWorktreeToolDefinitions(chatId, createLinkWorktree),
-      ...routines.definitions(chatId, (projectPath) => localMcp.reachProject(chatId, projectPath)),
+      ...routines.definitions(chatId, localMcp.routineReach(chatId)),
       ...integrations.tools(context ?? agents.sessions.get(chatId)),
     ],
     createMcpServer: ({ toolsFor }) => ({ url: (chatId) => localMcp.chatUrl(chatId, toolsFor), close: async () => {} }),
@@ -1314,7 +1309,7 @@ function createRuntime(options) {
     rememberTurnDefaults: (request) => turnDefaults.remember(request),
     broadcast: broadcastProjectState,
     titles: chatTitles,
-    issues: { message: linearIssueMessage, started: markIssueStarted },
+    issues: { message: linearIssueMessage, started: markIssueStarted, github: (...args) => githubIssueMessage(options, ...args) },
     retire: (scope, sessionId) => archiveChat(scope, sessionId).then(({ stopped }) => stopped),
     released: async ({ removed, kept }) => {
       for (const member of removed) await worktreeSetups.forget(member.worktreePath);
@@ -1382,23 +1377,6 @@ function createRuntime(options) {
     return (await chatsHome.exists()) ? openProject(chatsHome.path, { remember: false, register: false }) : null;
   });
 
-  async function resumeRecentProjects() {
-    const resolved = new Set();
-    const homes = (await chatsHome.exists()) ? [chatsHome.path] : [];
-    for (const recentPath of [...(await recentProjects().list()).map((entry) => entry.path), ...homes]) {
-      let projectPath = recentPath;
-      try {
-        projectPath = (await resolveProject(recentPath)).path;
-        if (resolved.has(projectPath)) continue;
-        resolved.add(projectPath);
-        const stored = states.has(projectPath) ? null : await readRawState(projectPath);
-        if (!Object.values(stored?.sessions ?? {}).some((session) => session.resumeTurn || (session.queued?.length && !session.queueHeld))) continue;
-        await readProject(projectPath);
-      } catch (error) {
-        console.warn(`Milagre couldn't resume the chats of ${projectPath}:`, error.message);
-      }
-    }
-  }
   const { validateAccountScope, accountScopeForFolder, assignAccount, ...limits } = registerAccountScopes({
     options,
     dataDir,
@@ -1447,6 +1425,7 @@ function createRuntime(options) {
     withKind,
     git,
     routines: () => routines,
+    validations: () => validation?.validations,
     localMcp: () => localMcp,
   });
   const { localMcp } = createLocalMcpWiring({
@@ -1591,7 +1570,7 @@ function createRuntime(options) {
     sweepDone: () => doneSweep.sweep(),
     sweepSnoozed: () => snoozeSweep.sweep(),
     openProject: (projectPath, options) => accept(() => openProject(projectPath, options)),
-    resumeRecentProjects: () => accept(resumeRecentProjects),
+    resumeRecentProjects: () => accept(() => resumeRecentProjects({ chatsHome, recentProjects, states, readRawState, readProject })),
     environmentReady,
     isClosing: () => closing,
     routines: {

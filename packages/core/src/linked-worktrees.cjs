@@ -1,4 +1,4 @@
-const { isLinkScopeKey, scopeFromKey, computerOfKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
+const { isLinkScopeKey, scopeFromKey, scopeKey, computerOfKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
 const path = require("node:path");
 const { chatKey, projectOfKey, runStatus, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { activeWorktrees } = require("./project-identity.cjs");
@@ -88,6 +88,9 @@ function createLinkedWorktrees({
     return [...found.values()];
   }
 
+  const ownerChat = (worktree) =>
+    worktree?.sharedChat ? { linkChat: chatKey(scopeKey({ kind: "link", linkId: worktree.sharedChat.linkId }), worktree.sharedChat.sessionId) } : {};
+
   async function ownWorktree(chatId, worktreePath) {
     const scope = projectOfKey(chatId);
     const { projects } = await registry().snapshot();
@@ -102,10 +105,10 @@ function createLinkedWorktrees({
       const state = await project(candidate.path);
       const worktree = Object.values(state.worktrees).find((item) => item.path === worktreePath);
       if (!worktree || !(await active(candidate.path)).includes(worktreePath)) continue;
-      if (worktree.sharedChat) throw new Error("Delegation into a shared Link Chat is not supported. Read its canonical transcript instead.");
       return {
         link_id: null,
         link_ids: [],
+        ...ownerChat(worktree),
         projectPath: candidate.path,
         projectName: candidate.name ?? path.basename(candidate.path),
         branch: worktree.name ?? path.basename(worktreePath),
@@ -122,8 +125,8 @@ function createLinkedWorktrees({
       const state = await project(candidate.path);
       const worktree = Object.values(state.worktrees).find((item) => item.path === worktreePath);
       if (!worktree) continue;
-      if (worktree.sharedChat) throw new Error("Delegation into a shared Link Chat is not supported.");
       return {
+        ...ownerChat(worktree),
         projectPath: candidate.path,
         projectName: candidate.name ?? path.basename(candidate.path),
         branch: worktree.name ?? path.basename(worktreePath),
@@ -226,8 +229,8 @@ function createLinkedWorktrees({
         if (!side) return null;
         const state = await project(side.projectPath);
         const worktree = Object.values(state.worktrees).find((item) => item.path === worktreePath);
-        if (worktree?.sharedChat) throw new Error("Delegation into a shared Link Chat is not supported. Read its canonical transcript instead.");
         return {
+          ...ownerChat(worktree),
           link_id: side.link_id,
           link_ids: side.link_ids ?? [side.link_id],
           projectPath: side.projectPath,
@@ -322,18 +325,7 @@ function createLinkedWorktrees({
             ...reads,
             overview: async (key) => [await reads.overview(key), await remoteOverview()].filter(Boolean).join("\n\n"),
           },
-          delegations: isLinkScopeKey(projectOfKey(chatId))
-            ? {
-                delegate: async (fromChat, args) => {
-                  if (args.negotiation) throw new Error("Shared Link Chats do not host Negotiations. Send a Delegation instead.");
-                  return delegations.delegate(fromChat, args);
-                },
-                conclude: async () => {
-                  throw new Error("Shared Link Chats do not host Negotiations.");
-                },
-                detach: (chat, by) => delegations.detach(chat, by),
-              }
-            : delegations,
+          delegations,
         }),
       );
     return chatTools(chatId, [...tools.get(chatId), ...extraTools(chatId, context)]);
@@ -360,7 +352,6 @@ function createLinkedWorktrees({
     async grant(chatId, linkId) {
       if (typeof chatId !== "string" || !chatId.includes("#")) throw new Error("Choose a Chat and a Link.");
       if (!(await registry().snapshot()).links.some((link) => link.id === linkId)) throw new Error("That Link no longer exists.");
-      if (isLinkScopeKey(projectOfKey(chatId))) throw new Error("A shared Link Chat makes no Delegations.");
       await delegations.grant(chatId, linkId);
     },
     stop: (target) => delegations.stop(target),
