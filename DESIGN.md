@@ -639,6 +639,38 @@ Replaces "no Subchats pill on desktop" (2026-11-13). Designs: the Agents pill gr
   Worktree and its first message is the person's own, not a Delegation. In a Chat with no agents yet, the desktop
   palette (⌘K) and the phone's ⋯ menu open the pill on the same form.
 
+### Subagents in the transcript (2026-12-08)
+
+Designs: the Subagents in the Chat group (`agent-lanes-*`). Alt A (a card) over Alt B (an inline rail without a card).
+
+A subagent used to be one 24px step row folded inside the activity summary ("Running 3 calls"), and a Codex or
+Antigravity subagent had no row at all, so only the Agents pill showed who was working. The transcript now shows them
+where they were sent.
+
+- The subagents, advisors and Subchats a turn dispatches leave the activity fold for one dispatch card, placed after the
+  step that started them. Codex and Antigravity start theirs without a matching call: their lanes join the card at the
+  first step after the subagent's `startedAt`. Agents started in the same turn join the open card; a new card starts
+  only after the agent writes text between them.
+- Header (44 desktop, 48 phone): up to four faces at 20 (22 phone), "Dispatched N agents", at most two counts loudest
+  first in the Agents pill's vocabulary, the card's elapsed time and a fold chevron. When every lane is finished the card
+  folds itself and reads "N agents finished in 4m 12s"; a failed lane keeps it open.
+- A lane: the `SubagentFace` (28 desktop, 32 phone) with its corner mark; the provider's name in semibold, the role chip
+  (Explore, Advisor, Subchat) and the task in `ink-2`. Under it, while working, the latest line in the agent's own words
+  with the step sweep, then a to-do bar (one 12px segment per to-do, done `ink-3`, the current one `ink` and pulsing)
+  and "3 of 5 · 9 reads · 2 searches". Done shows the outcome's first line in `ink-2` instead. The right column is the
+  state word (Needs you `orange-ink`, Failed `red-ink`, else `ink-3`) over the elapsed time; on desktop hover it turns
+  into Open (opens the Agents pill on that lane) and Stop.
+- Needs you is answered in the lane: an `orange-tint` well under it, "Wants to run `gh pr view 1411`", Deny and Allow
+  (full-width 36pt buttons on the phone). It is the same request the Agents pill answers.
+- Nested subagents keep the subagent tree's indent and elbow; the phone folds them into a "+1 ›" chip that opens the
+  pill's panel on them.
+- The footer names what started them ("`Agent` ×3 and `create_advisor`"), then Stop all N and Open in Agents.
+- In Angelo's thread, each task card lists its task Chat's top-level agents under a hairline as 28px rows: the face at
+  18 without a corner mark, the name and role chip, the live line or outcome, the time. A task with none yet says
+  "No agents dispatched yet". A question or approval reads in `orange-ink` and is answered in the task's Chat or pill.
+- The Agents pill stays as it is; the card and the pill read the same `@milagre/shared/agents-pill` entries, so a lane
+  and its pill row never disagree.
+
 ### Routines page (2026-11-10)
 
 - The header is the title and New Routine only, on both platforms; the lid note shows in the empty state.
@@ -683,6 +715,7 @@ Each lands in its own PR, desktop and phone together:
 - The phone Chat list rows and model sheet kept on 2026-11-10.
 - The running Milagre logo on main: the restore (commit `9099b01b`) missed the #985 merge.
 - The Agents pill (2026-12-03): archiving a finished Subchat from it. The pill, Stop, Stop all N, archiving a finished subagent and the + menu are built.
+- Subagents in the transcript (2026-12-08): the dispatch card, its lanes and Angelo's task-card rows, desktop and phone.
 
 ## Primitives
 
