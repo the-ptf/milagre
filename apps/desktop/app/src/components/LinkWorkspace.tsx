@@ -886,7 +886,7 @@ export function LinkWorkspace({
                     changes.selectFile(path, mode);
                   }}
                   selectedProjectId={memberId}
-                  activePath={changes.activePath}
+                  active={changes}
                   commentCounts={comments.counts}
                   onCommit={(member) => setGitDialog({ sessionId: session.id, member: memberWorktreeForAction(state, session.id, member.projectId) })}
                   onOpenEditor={isRemoteKey(owner) ? undefined : (member) => void openInEditor(member.worktreePath)}
@@ -904,7 +904,7 @@ export function LinkWorkspace({
                               review={prReview}
                               source={prEntry ? { bridge: bridge.pr, cwd: prEntry.member.worktreePath } : undefined}
                               actions={prActions.actions}
-                              activePath={changes.activePath}
+                              active={changes}
                               local={{ count: prLocal.count, onOpen: () => changes.setMode("uncommitted") }}
                               project={prEntry ? { name: prEntry.name, path: prEntry.member.projectPath } : undefined}
                             />

@@ -12,6 +12,9 @@ import { useOrchestratorClient } from "../use-orchestrator-client";
 import { useOrchestratorBoard } from "../use-orchestrator-board";
 import { useActivityClock } from "../chat-row-store";
 import { openPullRequest } from "../pr-nav";
+import { prefetchDetail } from "../pr-store";
+import { allComputers } from "../all-computers";
+import type { Client } from "../client";
 import { PullRequestRowSkeleton, PullRequestRowView } from "../pull-request-row";
 import { PullRequestPane, prRouteOf, usePrPaneWidth } from "../pull-request-pane";
 import { PullRequestSearch, useSearchBottomInset } from "../pull-request-search";
@@ -41,6 +44,11 @@ const EMPTY_TEXT = {
   closed: "No closed pull requests in your Projects' repositories",
   all: "No pull requests in your Projects' repositories",
 };
+
+function prefetch(row: PullRequestRow, connected: Client | null) {
+  const route = prRouteOf(row);
+  if (route?.cwd) prefetchDetail(!route.host || route.host === connected?.url ? connected : allComputers.clientFor(route.host), route.cwd, row.number);
+}
 
 function open(row: PullRequestRow, reviewHost?: string) {
   const route = prRouteOf(row, reviewHost);
@@ -119,6 +127,11 @@ export default function PullRequestsScreen() {
         <PageScroll
           style={{ flex: 1 }}
           contentContainerStyle={{ gap: space.lg, paddingBottom: bottomInset }}
+          scrollEventThrottle={100}
+          onScroll={({ nativeEvent }) => {
+            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+            if (data.hasMore && contentOffset.y + layoutMeasurement.height > contentSize.height - 600) void data.more();
+          }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -180,6 +193,7 @@ export default function PullRequestsScreen() {
                     }
                     findings={row.state === "OPEN" ? data.counts?.get(row.url) : undefined}
                     selected={!!picked && row.url === picked.url}
+                    onPressIn={() => prefetch(row, session.client)}
                     onOpen={() => (paneWidth !== null && prRouteOf(row) ? setSelected(row.url) : open(row, data.counts?.get(row.url)?.source))}
                   />
                 ))}

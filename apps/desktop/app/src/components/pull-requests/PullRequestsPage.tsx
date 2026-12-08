@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDownIcon, GitPullRequestIcon, LaptopIcon, RefreshIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -12,7 +12,9 @@ import {
 } from "@milagre/shared/pull-request-list";
 import { isDimmed, useComputers } from "../../lib/computers";
 import { flyToOrchestrator, sendOrchestratorTask } from "../../lib/orchestrator-store";
+import { bridgeFor } from "../../lib/computer-bridge";
 import {
+  loadMorePullRequests,
   readPullRequestPrefs,
   refreshPullRequests,
   savePullRequestPrefs,
@@ -24,6 +26,7 @@ import { useReviewAgent, usePrReviewCounts } from "../../lib/review-agent";
 import { reviewPrompt, reviewingUrls } from "../../lib/review-for-me";
 import { undoHistory } from "../../lib/undo-history";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
+import { prefetchPullRequest } from "../changes/usePullRequest";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
 import { IconButton } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
@@ -96,6 +99,28 @@ function LoadingRows() {
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function prefetch(row: PullRequestRow) {
+  const project = row.projects[0];
+  if (project) prefetchPullRequest({ cwd: project.cwd, number: row.number, bridge: bridgeFor(project.computerId ?? row.computerId) });
+}
+
+/** Asks for older PRs when the end of the list scrolls into view. */
+function MoreRows({ loading }: { loading: boolean }) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = end.current;
+    if (!target) return;
+    const seen = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && loadMorePullRequests(), { rootMargin: "400px" });
+    seen.observe(target);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div ref={end} data-pr-more className="min-h-12">
+      {loading && <LoadingRows />}
     </div>
   );
 }
@@ -253,12 +278,14 @@ export function PullRequestsPage({ onOpenChat }: { onOpenChat: OpenPullRequestCh
                     review={orchestrator.enabled && group.id === "review" && row.state === "OPEN" ? orchestrator.review(row) : null}
                     now={now}
                     onSelect={() => setSelected(row.url)}
+                    onIntent={() => prefetch(row)}
                     onOpenChat={(chat) => onOpenChat(chat.computerId, chat.projectPath, chat.chatId)}
                   />
                 ))}
               </div>
             </section>
           ))}
+          {data.hasMore && !data.loading && <MoreRows key={data.rows.length} loading={data.loadingMore} />}
         </div>
       </ScrollArea>
       {open && (

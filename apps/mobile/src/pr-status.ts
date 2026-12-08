@@ -81,3 +81,16 @@ export function onPullRequestsChanged(client: Client, listener: () => void): () 
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+const listListeners = new WeakMap<Client, Set<() => void>>();
+export function pullRequestListChanged(client: Client) {
+  for (const listener of listListeners.get(client) ?? []) listener();
+}
+export function onPullRequestListChanged(client: Client, listener: () => void): () => void {
+  let listeners = listListeners.get(client);
+  if (!listeners) listListeners.set(client, (listeners = new Set()));
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export const pullRequestSignals = (client: Client) => ({ pulls: () => pullRequestsChanged(client), prList: () => pullRequestListChanged(client) });

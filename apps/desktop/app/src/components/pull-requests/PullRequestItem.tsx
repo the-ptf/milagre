@@ -8,6 +8,9 @@ import { Counts } from "../changes/DiffIndicators";
 import { Icon } from "../primitives/Icon";
 import { Mascot } from "../orchestrator/Mascot";
 import { ChecksHover } from "./ChecksHover";
+import { useEffect, useRef } from "react";
+
+const INTENT_MS = 120;
 
 export function stateGlyph(row: Pick<PullRequestRow, "state" | "isDraft">): { icon: IconSvgElement; className: string; label: string } {
   if (row.state === "MERGED") return { icon: GitMergeIcon, className: "text-purple", label: "Merged" };
@@ -65,6 +68,7 @@ export function PullRequestItem({
   review,
   now,
   onSelect,
+  onIntent,
   onOpenChat,
 }: {
   row: PullRequestRow;
@@ -75,8 +79,16 @@ export function PullRequestItem({
   review: ReviewForMe | null;
   now: number;
   onSelect: () => void;
+  onIntent?: () => void;
   onOpenChat: (chat: PullRequestRow["chats"][number]) => void;
 }) {
+  const intent = useRef<number | undefined>(undefined);
+  const rest = () => {
+    window.clearTimeout(intent.current);
+    if (onIntent) intent.current = window.setTimeout(onIntent, INTENT_MS);
+  };
+  const leave = () => window.clearTimeout(intent.current);
+  useEffect(() => leave, []);
   const glyph = stateGlyph(row);
   const badge = pullRequestReviewBadge(row);
   const chat = row.chats[0];
@@ -87,6 +99,10 @@ export function PullRequestItem({
       data-selected={selected || undefined}
       data-offline={row.offline || undefined}
       onClick={onSelect}
+      onPointerEnter={rest}
+      onPointerLeave={leave}
+      onFocus={rest}
+      onBlur={leave}
       className={`flex h-12 cursor-pointer items-center gap-3 px-4 transition-colors ${selected ? "bg-hover-2" : "hover:bg-hover"} ${row.offline ? "opacity-60" : ""}`}
     >
       <span className={`flex shrink-0 ${glyph.className}`} title={glyph.label}>
@@ -156,7 +172,11 @@ export function PullRequestItem({
         )}
         {!narrow && (
           <>
-            <Counts added={row.additions} removed={row.deletions} className="w-20 justify-end" />
+            {row.statsPending ? (
+              <span data-pr-row-sizes-pending className="w-20" />
+            ) : (
+              <Counts added={row.additions} removed={row.deletions} className="w-20 justify-end" />
+            )}
             <span className="w-8 text-right text-11 text-ink-3 tabular-nums">{updated}</span>
           </>
         )}

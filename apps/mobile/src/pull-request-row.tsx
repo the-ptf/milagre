@@ -44,6 +44,7 @@ export function PullRequestRowView({
   review,
   selected = false,
   onOpen,
+  onPressIn,
 }: {
   row: PullRequestRow;
   /** The PR shown beside the list on an iPad. */
@@ -53,12 +54,14 @@ export function PullRequestRowView({
   computer: string;
   review: ReviewForMe;
   onOpen: () => void;
+  onPressIn?: () => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const state = stateIcon(row);
   const checks = CHECKS[row.checks.state];
-  const checksLabel = pullRequestChecksLabel(row.checks);
+  const counted = pullRequestChecksLabel(row.checks);
+  const checksLabel = row.statsPending ? "" : counted;
   const badge = pullRequestReviewBadge(row);
   const chat = row.chats[0];
   const when = ago(row.updatedAt, now);
@@ -81,6 +84,7 @@ export function PullRequestRowView({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
+      onPressIn={onPressIn}
       onPress={() => {
         tap();
         onOpen();
@@ -103,10 +107,12 @@ export function PullRequestRowView({
           {where}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.xs, minHeight: 24 }}>
-          {checks && checksLabel ? (
+          {checks && (counted || row.statsPending) ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, flexShrink: 0 }}>
               <Icon icon={checks.icon} tone={checks.tone} size={12} strokeWidth={2} />
-              <Text style={{ color: colors[checks.tone], fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "600" }}>{checksLabel}</Text>
+              {checksLabel ? (
+                <Text style={{ color: colors[checks.tone], fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "600" }}>{checksLabel}</Text>
+              ) : null}
             </View>
           ) : null}
           {review ? <ReviewButton {...review} /> : <Tag label={badge.label} tone={badge.tone} square style={{ flexShrink: 0 }} />}

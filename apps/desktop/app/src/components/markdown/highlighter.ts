@@ -120,10 +120,8 @@ export type CodeToken = { content: string; className: string };
 const tokenClasses = new Map<string, string>();
 let tokenSheet: CSSStyleSheet | null | undefined;
 
-function tokenClass(style: ThemedToken["htmlStyle"]) {
-  if (!style) return "code-token";
-  let declarations = "";
-  for (const property in style) declarations += `${property}:${style[property]};`;
+function tokenClass(declarations: string) {
+  if (!declarations) return "code-token";
   let name = tokenClasses.get(declarations);
   if (name) return name;
   tokenSheet ??= typeof document === "undefined" ? null : document.head.appendChild(document.createElement("style")).sheet;
@@ -140,26 +138,31 @@ const HIGHLIGHT_CACHE_CHARS = 200_000;
 const highlighted = new Map<string, CodeToken[][]>();
 let highlightedChars = 0;
 
-function tokenize(code: string, language: CodeLanguage, core: HighlighterCore): CodeToken[][] | undefined {
+/** A token as the worker sends it: its text and its CSS declarations. */
+export type RawToken = [content: string, declarations: string];
+
+function declarationsOf(style: ThemedToken["htmlStyle"]) {
+  let declarations = "";
+  for (const property in style) declarations += `${property}:${style[property]};`;
+  return declarations;
+}
+
+/** Tokens for code in a language already loaded here, without touching the page. */
+export function rawTokens(code: string, language: CodeLanguage): RawToken[][] | undefined {
+  if (!ready || !loaded.has(language)) return undefined;
   try {
-    const { tokens } = core.codeToTokens(code, { lang: language, themes: { light: "milagre", dark: "milagre" }, defaultColor: false });
-    return tokens.map((line) => line.map((token) => ({ content: token.content, className: tokenClass(token.htmlStyle) })));
+    const { tokens } = ready.codeToTokens(code, { lang: language, themes: { light: "milagre", dark: "milagre" }, defaultColor: false });
+    return tokens.map((line) => line.map((token): RawToken => [token.content, token.htmlStyle ? declarationsOf(token.htmlStyle) : ""]));
   } catch {
     return undefined;
   }
 }
 
-export function highlight(code: string, language: CodeLanguage): CodeToken[][] | undefined {
-  if (!ready || !loaded.has(language) || code.length > MAX_HIGHLIGHT_CHARS) return undefined;
-  const key = `${language}\0${code}`;
-  const hit = highlighted.get(key);
-  if (hit) {
-    highlighted.delete(key);
-    highlighted.set(key, hit);
-    return hit;
-  }
-  const lines = tokenize(code, language, ready);
-  if (!lines) return undefined;
+const withClasses = (lines: RawToken[][]) => lines.map((line) => line.map(([content, declarations]) => ({ content, className: tokenClass(declarations) })));
+
+const keyOf = (code: string, language: CodeLanguage) => `${language}\0${code}`;
+
+function remember(key: string, lines: CodeToken[][]) {
   highlighted.set(key, lines);
   highlightedChars += key.length;
   for (const oldest of highlighted.keys()) {
@@ -168,4 +171,76 @@ export function highlight(code: string, language: CodeLanguage): CodeToken[][] |
     highlightedChars -= oldest.length;
   }
   return lines;
+}
+
+/** Code highlighted earlier, from the cache only. */
+export function cachedHighlight(code: string, language: CodeLanguage): CodeToken[][] | undefined {
+  const key = keyOf(code, language);
+  const hit = highlighted.get(key);
+  if (!hit) return undefined;
+  highlighted.delete(key);
+  highlighted.set(key, hit);
+  return hit;
+}
+
+export function highlight(code: string, language: CodeLanguage): CodeToken[][] | undefined {
+  if (code.length > MAX_HIGHLIGHT_CHARS) return undefined;
+  const hit = cachedHighlight(code, language);
+  if (hit) return hit;
+  const lines = rawTokens(code, language);
+  return lines && remember(keyOf(code, language), withClasses(lines));
+}
+
+type Reply = { id: number; lines: RawToken[][] | null };
+let worker: Worker | null | undefined;
+let lastRequest = 0;
+const waiting = new Map<number, (lines: RawToken[][] | null) => void>();
+const asked = new Map<string, Promise<CodeToken[][] | undefined>>();
+
+function highlightWorker() {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(new URL("./highlight-worker.ts", import.meta.url), { type: "module" });
+    worker.addEventListener("message", ({ data }: MessageEvent<Reply>) => {
+      waiting.get(data.id)?.(data.lines);
+      waiting.delete(data.id);
+    });
+    worker.addEventListener("error", () => {
+      worker?.terminate();
+      worker = null;
+      for (const resolve of waiting.values()) resolve(null);
+      waiting.clear();
+    });
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+async function onMainThread(code: string, language: CodeLanguage) {
+  await loadLanguage(language);
+  return highlight(code, language);
+}
+
+/** Highlights code in a worker, so long diffs don't hold the page; falls back to this thread when workers can't run. */
+export function highlightLater(code: string, language: CodeLanguage): Promise<CodeToken[][] | undefined> {
+  if (code.length > MAX_HIGHLIGHT_CHARS) return Promise.resolve(undefined);
+  const hit = cachedHighlight(code, language);
+  if (hit) return Promise.resolve(hit);
+  const key = keyOf(code, language);
+  let pending = asked.get(key);
+  if (pending) return pending;
+  const target = highlightWorker();
+  pending = (
+    target
+      ? new Promise<RawToken[][] | null>((resolve) => {
+          const id = ++lastRequest;
+          waiting.set(id, resolve);
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker, not a window
+          target.postMessage({ id, code, language });
+        }).then((lines) => (lines ? remember(key, withClasses(lines)) : worker === null ? onMainThread(code, language) : undefined))
+      : onMainThread(code, language)
+  ).finally(() => asked.delete(key));
+  asked.set(key, pending);
+  return pending;
 }

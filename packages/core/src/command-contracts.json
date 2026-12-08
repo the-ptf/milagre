@@ -6977,6 +6977,9 @@
         },
         "force": {
           "enum": [false, true]
+        },
+        "more": {
+          "enum": [false, true]
         }
       },
       "additionalProperties": false
@@ -9342,6 +9345,9 @@
         },
         "number": {
           "type": "number"
+        },
+        "fresh": {
+          "enum": [false, true]
         }
       },
       "required": ["cwd", "number"],

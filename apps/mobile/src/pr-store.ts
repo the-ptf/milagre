@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import type { PullRequestDetail, PullRequestDetailResult, PullRequestWriteResult } from "@milagre/shared/pull-request-review";
 import type { Client } from "./client";
+import { pullRequestDetailDisk, rememberDetail } from "./pull-request-disk";
 
 // One PR's detail, shared by every page of the PR sheet and the iPad panel, so going from the overview
 
@@ -30,9 +31,27 @@ function subscribe(key: string, listener: () => void) {
   };
 }
 
+let saved: { key: string; pr: PullRequestDetail }[] = [];
+let saving: ReturnType<typeof setTimeout> | undefined;
+void pullRequestDetailDisk.read().then((entries) => {
+  const fresh = saved;
+  saved = [...fresh, ...entries.filter((entry) => !fresh.some((now) => now.key === entry.key))].slice(0, 20);
+  for (const { key, pr } of entries) {
+    if (details.has(key)) continue;
+    details.set(key, { pr, error: "", loading: false });
+    emit(key);
+  }
+});
+
 function setEntry(key: string, entry: Entry) {
   details.set(key, entry);
   emit(key);
+  if (!entry.pr) return;
+  const next = rememberDetail(saved, key, entry.pr);
+  if (!next) return;
+  saved = next;
+  clearTimeout(saving);
+  saving = setTimeout(() => pullRequestDetailDisk.write(saved), 1000);
 }
 
 const bump = (key: string) => generations.set(key, (generations.get(key) ?? 0) + 1);
@@ -47,7 +66,11 @@ function loadDetail(client: Client, cwd: string, number: number, fresh = false) 
     if (!current.pr) setEntry(key, { ...current, loading: true });
     let next: Entry;
     try {
-      const result = await client.call<PullRequestDetailResult>("pr:detail", [{ cwd, number }]);
+      let result = await client.call<PullRequestDetailResult>("pr:detail", [{ cwd, number, fresh: Boolean(current.pr) }]);
+      if (result.ok && result.held && (generations.get(key) ?? 0) === generation) {
+        setEntry(key, { pr: result.pr, error: "", loading: false });
+        result = await client.call<PullRequestDetailResult>("pr:detail", [{ cwd, number, fresh: true }]);
+      }
       next = result.ok ? { pr: result.pr, error: "", loading: false } : { pr: (details.get(key) ?? current).pr, error: result.message, loading: false };
     } catch (error) {
       next = { pr: (details.get(key) ?? current).pr, error: error instanceof Error ? error.message : String(error), loading: false };
@@ -63,6 +86,12 @@ function loadDetail(client: Client, cwd: string, number: number, fresh = false) 
     if (inflight.get(key) === task) inflight.delete(key);
   });
   return task;
+}
+
+/** Starts a PR's read when a finger lands on its row, so the page it opens has it or has it on the way. */
+export function prefetchDetail(client: Client | null | undefined, cwd: string, number: number) {
+  if (!client || Date.now() - (readAt.get(prKey(cwd, number)) ?? 0) < POLL_MS - 5000) return;
+  void loadDetail(client, cwd, number);
 }
 
 export function patchDetail(cwd: string, number: number, change: (pr: PullRequestDetail) => PullRequestDetail) {

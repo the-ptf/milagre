@@ -1,5 +1,4 @@
 import type { BrowserPanelBridge } from "./browser-panel-bridge";
-import type { PullRequestList, PullRequestListCheck, PullRequestListState } from "@milagre/shared/pull-request-list";
 import type { PrReview, ReviewCounts, ReviewFindingStatus } from "@milagre/shared/pr-review";
 import type { BranchPolicy, BranchPolicySettings } from "@milagre/shared/branch-policy";
 import type { IdleWorktrees, RemoveWorktree } from "@milagre/shared/storage";
@@ -312,7 +311,7 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBridge & {
+export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
   createArtifactPreview: (
     html: string,
@@ -633,10 +632,6 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   readPullRequestSnapshot: (projectPath: string) => Promise<PullRequestSnapshot>;
   /** The repository's open PRs, newest first, read at most once a minute; [] when gh can't answer. */
   listOpenPullRequests: (projectPath: string) => Promise<Array<PullRequest & { updatedAt?: string }>>;
-  /** Every PR in the repositories of this computer's Projects, from one batched GitHub search; cached a minute unless `force`. */
-  listPullRequests: (request?: { state?: PullRequestListState; force?: boolean }) => Promise<PullRequestList>;
-  /** Every check on a PR's head commit, failures first; cached 30 s. */
-  readPullRequestChecks: (request: { repo: string; number: number }) => Promise<PullRequestListCheck[]>;
   /** The review agent's latest report on a PR, or null. */
   readPrReview: (url: string) => Promise<PrReview | null>;
   /** Open findings per reviewed PR URL, for the list's badges. */
@@ -690,7 +685,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   };
   /** The PR a Chat's branch opened, read and reviewed through gh in the Chat's folder (`cwd`). Writes never reject: `ok: false` carries GitHub's reason. */
   pr: {
-    detail: (request: { cwd: string; number: number }) => Promise<PullRequestDetailResult>;
+    detail: (request: { cwd: string; number: number; fresh?: boolean }) => Promise<PullRequestDetailResult>;
     /** The PR's files as GitHub diffs them, merge-base(base, head)..head; both are commit ids from the detail. */
     diffFiles: (request: { cwd: string; base: string; head: string }) => Promise<DiffFilesResult | { ok: false; message: string }>;
     diffFile: (request: {

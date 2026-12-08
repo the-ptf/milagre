@@ -1,22 +1,25 @@
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { resolveCodeLanguage } from "../../lib/code-languages";
 import { splitRows, wordChanges, type Range } from "@milagre/shared/diff-layout";
 import { extensionOf } from "../../lib/diff-comments";
 import type { DiffHunk, DiffLine } from "@milagre/shared/diff-parse";
-import { highlight, type CodeToken } from "../markdown/highlighter";
+import { cachedHighlight, highlightLater, type CodeToken } from "../markdown/highlighter";
 
 export type Decorated = { tokens?: CodeToken[]; words?: Range[] };
 
-export function decorate(hunks: DiffHunk[], path: string, languageReady: boolean): Map<DiffLine, Decorated> {
+const sides = ["remove", "add"] as const;
+
+const sideLines = (hunk: DiffHunk, side: (typeof sides)[number]) => hunk.lines.filter((line) => line.kind === "context" || line.kind === side);
+
+const codeOf = (lines: DiffLine[]) => lines.map((line) => line.text).join("\n");
+
+function decorate(hunks: DiffHunk[], tokensOf: (code: string) => CodeToken[][] | undefined): Map<DiffLine, Decorated> {
   const result = new Map<DiffLine, Decorated>();
-  const language = resolveCodeLanguage(extensionOf(path));
   for (const hunk of hunks) {
-    if (language && languageReady) {
-      for (const side of ["remove", "add"] as const) {
-        const lines = hunk.lines.filter((line) => line.kind === "context" || line.kind === side);
-        const tokens = highlight(lines.map((line) => line.text).join("\n"), language);
-        if (tokens) lines.forEach((line, index) => result.set(line, { ...result.get(line), tokens: tokens[index] }));
-      }
+    for (const side of sides) {
+      const lines = sideLines(hunk, side);
+      const tokens = tokensOf(codeOf(lines));
+      if (tokens) lines.forEach((line, index) => result.set(line, { ...result.get(line), tokens: tokens[index] }));
     }
     for (const { left, right } of splitRows(hunk)) {
       if (left?.kind !== "remove" || right?.kind !== "add") continue;
@@ -26,6 +29,27 @@ export function decorate(hunks: DiffHunk[], path: string, languageReady: boolean
     }
   }
   return result;
+}
+
+/** Word changes at once, syntax colors once the highlight worker has them. */
+export function useDecorations(hunks: DiffHunk[], path: string): Map<DiffLine, Decorated> {
+  const language = resolveCodeLanguage(extensionOf(path));
+  const codes = useMemo(() => (language ? hunks.flatMap((hunk) => sides.map((side) => codeOf(sideLines(hunk, side)))) : []), [hunks, language]);
+  const [colors, setColors] = useState<{ codes: string[]; tokens: Map<string, CodeToken[][] | undefined> } | null>(null);
+  useEffect(() => {
+    if (!language || codes.every((code) => cachedHighlight(code, language))) return;
+    let live = true;
+    void Promise.all(codes.map((code) => highlightLater(code, language))).then(
+      (tokens) => live && setColors({ codes, tokens: new Map(codes.map((code, index) => [code, tokens[index]])) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [codes, language]);
+  return useMemo(() => {
+    const found = colors?.codes === codes ? colors.tokens : undefined;
+    return decorate(hunks, (code) => found?.get(code) ?? (language ? cachedHighlight(code, language) : undefined));
+  }, [hunks, codes, language, colors]);
 }
 
 export function Content({ line, decoration }: { line: DiffLine; decoration?: Decorated }) {

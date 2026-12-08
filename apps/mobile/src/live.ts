@@ -10,6 +10,7 @@ export type LiveSignal =
   | "token-usage"
   | "keybindings"
   | "pulls"
+  | "pr-list"
   | "library"
   | "orchestrator"
   | "provider-updates"
@@ -26,6 +27,7 @@ export const isLiveSignal = (type: unknown): type is LiveSignal =>
   type === "token-usage" ||
   type === "keybindings" ||
   type === "pulls" ||
+  type === "pr-list" ||
   type === "library" ||
   type === "orchestrator" ||
   type === "provider-updates" ||
@@ -150,6 +152,7 @@ export type SyncOptions = {
   accounts?: () => void;
   links?: () => void;
   pulls?: () => void;
+  prList?: () => void;
   library?: () => void;
   onError: (error: Error) => void;
   active: () => boolean;
@@ -167,6 +170,7 @@ export function syncProject({
   accounts,
   links,
   pulls,
+  prList,
   library,
   onError,
   active,
@@ -243,6 +247,7 @@ export function syncProject({
         if (signal === "accounts") accounts?.();
         else if (signal === "links") links?.();
         else if (signal === "pulls") pulls?.();
+        else if (signal === "pr-list") prList?.();
         else if (signal === "library") library?.();
         else if (signal === "runs" || signal === "project") void pull(signal);
       },

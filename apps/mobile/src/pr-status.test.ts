@@ -79,3 +79,15 @@ test("a pulls signal reaches the screens listening on that client only", async (
   pullRequestsChanged(mine);
   assert.equal(heard, 1);
 });
+
+test("a pr-list signal reaches the Pull requests page listening on that client only", async () => {
+  const { onPullRequestListChanged, pullRequestListChanged } = await import("./pr-status.ts");
+  const mine = {} as Client;
+  let heard = 0;
+  const stop = onPullRequestListChanged(mine, () => heard++);
+  pullRequestListChanged({} as Client);
+  pullRequestListChanged(mine);
+  stop();
+  pullRequestListChanged(mine);
+  assert.equal(heard, 1);
+});

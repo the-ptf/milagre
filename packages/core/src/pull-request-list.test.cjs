@@ -56,6 +56,23 @@ function fakeGh(answers) {
   return { exec, calls };
 }
 
+const slim = (number, change = {}) => {
+  const { additions: _additions, deletions: _deletions, commits, ...row } = node(number, change);
+  return { ...row, commits: { nodes: [{ commit: { statusCheckRollup: { state: commits.nodes[0].commit.statusCheckRollup.state } } }] } };
+};
+const sized = (number) => ({ pullRequest: { additions: number * 10, deletions: number, commits: node(number).commits } });
+const isStats = (query) => query.startsWith("query{p0:");
+const statsAnswer = (query) => ({
+  data: Object.fromEntries([...query.matchAll(/(p\d+):repository\([^)]*\)\{pullRequest\(number:(\d+)\)/g)].map(([, alias, n]) => [alias, sized(Number(n))])),
+});
+async function until(condition, what) {
+  for (let turn = 0; turn < 1000; turn++) {
+    if (condition()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`Timed out waiting for ${what}`);
+}
+
 const projects = [
   { path: "/code/web", name: "web", origin: "github.com/acme/web-old" },
   { path: "/code/web-2", name: "web 2", origin: "github.com/acme/web-old" },
@@ -64,25 +81,29 @@ const projects = [
   { path: "/code/plain", name: "plain", origin: null },
 ];
 
-test("resolves renamed repositories, drops unknown ones and searches once", async () => {
-  const { exec, calls } = fakeGh((query) =>
-    query.startsWith("query{")
-      ? { data: { r0: { nameWithOwner: "acme/web" }, r1: null } }
-      : { data: { viewer: { login: "dana" }, search: { nodes: [node(7), node(8, { author: { login: "dana", avatarUrl: null } })] } } },
-  );
-  const list = createPullRequestList({ exec, now: () => 1000 });
-  const result = await list.list({ projects, chatsFor: (url) => (url.endsWith("/8") ? [{ projectPath: "/code/web", chatId: 3, title: "Login" }] : []) });
+test("resolves renamed repositories, drops unknown ones and searches once, then reads sizes and counts 25 PRs a query", async () => {
+  const changed = [];
+  const { exec, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" }, r1: null } };
+    const nodes = Array.from({ length: 30 }, (_, index) => slim(index + 1, index === 1 ? { author: { login: "dana", avatarUrl: null } } : {}));
+    return { data: { viewer: { login: "dana" }, search: { nodes } } };
+  });
+  const list = createPullRequestList({ exec, now: () => 1000, onChange: (state) => changed.push(state) });
+  const chatsFor = (url) => (url.endsWith("/2") ? [{ projectPath: "/code/web", chatId: 3, title: "Login" }] : []);
+  const result = await list.list({ projects, chatsFor });
   assert.deepEqual(result.repos, ["acme/web"]);
-  assert.equal(calls.length, 2);
   assert.match(calls[0].query, /r0:repository\(owner:"acme",name:"web-old"\)/);
   assert.match(calls[0].query, /r1:repository\(owner:"acme",name:"gone"\)/);
   assert.equal(calls[1].q, "repo:acme/web is:pr is:open sort:updated-desc");
+  assert.ok(calls[1].args.includes("first=99"));
+  assert.doesNotMatch(calls[1].query, /additions|checkRunCountsByState/);
   assert.equal(result.viewer, "dana");
   assert.deepEqual(result.errors, []);
   const [first, second] = result.items;
+  assert.equal(first.statsPending, true);
+  assert.deepEqual(first.checks, { state: "running", passed: 0, failed: 0, running: 0, skipped: 0, total: 0 });
   assert.equal(first.reviewRequested, true);
-  assert.equal(first.authored, false);
-  assert.deepEqual(first.checks, { state: "running", passed: 6, failed: 0, running: 2, skipped: 1, total: 9 });
   assert.deepEqual(first.labels, [{ name: "bug", color: "d73a4a" }]);
   assert.deepEqual(
     first.projects.map((project) => project.path),
@@ -91,35 +112,129 @@ test("resolves renamed repositories, drops unknown ones and searches once", asyn
   assert.equal(first.projects[0].cwd, "/code/web");
   assert.equal(second.authored, true);
   assert.deepEqual(second.chats, [{ projectPath: "/code/web", chatId: 3, title: "Login" }]);
+
+  await until(() => changed.length === 2, "the sizes");
+  assert.deepEqual(changed, ["open", "open"]);
+  assert.deepEqual(
+    calls.filter((call) => isStats(call.query)).map((call) => call.query.match(/pullRequest\(/g).length),
+    [25, 5],
+  );
+  const filled = (await list.list({ projects, chatsFor })).items[0];
+  assert.equal(filled.statsPending, undefined);
+  assert.equal(filled.additions, 10);
+  assert.deepEqual(filled.checks, { state: "running", passed: 6, failed: 0, running: 2, skipped: 1, total: 9 });
+  assert.equal(calls.filter((call) => call.q).length, 1);
 });
 
-test("answers from a minute's cache, and reads again when forced or stale", async () => {
+test("answers at once from the last read, and reads again behind it when stale or waits when forced", async () => {
   let at = 0;
-  const { exec, calls } = fakeGh((query) =>
-    query.startsWith("query{") ? { data: { r0: { nameWithOwner: "acme/web" } } } : { data: { viewer: { login: "dana" }, search: { nodes: [node(1)] } } },
-  );
-  const list = createPullRequestList({ exec, now: () => at });
+  let title = "First";
+  const changed = [];
+  const read = [];
+  const { exec, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return { data: { viewer: { login: "dana" }, search: { nodes: [node(1, { title })] } } };
+  });
+  const list = createPullRequestList({ exec, now: () => at, onChange: (state) => changed.push(state), onRead: (state, answer) => read.push([state, answer]) });
   const only = [projects[0]];
+  const searches = () => calls.filter((call) => call.q).length;
   await list.list({ projects: only });
+  await until(() => read.length === 1, "the rows handed on after a read");
+  assert.equal(read[0][0], "open");
+  assert.deepEqual(
+    read[0][1].items.map((item) => [item.number, item.projects[0]?.cwd]),
+    [[1, projects[0].path]],
+    "each row names a folder its PR can be read in",
+  );
   await list.list({ projects: only });
-  assert.equal(calls.filter((call) => call.q).length, 1);
+  assert.equal(searches(), 1);
   await list.list({ projects: only, force: true });
-  assert.equal(calls.filter((call) => call.q).length, 2);
-  at = 61_000;
-  await list.list({ projects: only });
-  assert.equal(calls.filter((call) => call.q).length, 3);
-  assert.equal(calls.filter((call) => !call.q).length, 1, "repositories stay resolved for an hour");
+  assert.equal(searches(), 2);
+  at = 31_000;
+  title = "Second";
+  const seen = changed.length;
+  const stale = await list.list({ projects: only });
+  assert.equal(stale.items[0].title, "First");
+  await until(() => changed.length > seen, "the read behind the answer");
+  assert.equal(searches(), 3);
+  assert.equal((await list.list({ projects: only })).items[0].title, "Second");
+  assert.equal(calls.filter((call) => !call.q && !isStats(call.query)).length, 1, "repositories stay resolved for an hour");
   await list.list({ projects: only, state: "merged" });
   assert.equal(calls.at(-1).q, "repo:acme/web is:pr is:merged sort:updated-desc");
+});
+
+test("the last read survives a restart and paints before GitHub answers", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const file = path.join(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pr-list-")), "pull-request-list.json");
+  let at = 0;
+  const { exec, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(4)] } } };
+  });
+  const changed = [];
+  const before = createPullRequestList({ exec, now: () => at, file, onChange: (state) => changed.push(state) });
+  await before.list({ projects: [projects[0]] });
+  await until(() => changed.length === 2, "the sizes");
+  before.close();
+  const reads = calls.length;
+
+  at = 60_000;
+  const after = createPullRequestList({ exec: async () => new Promise(() => {}), now: () => at, file });
+  const painted = await after.list({ projects: [projects[0]] });
+  assert.equal(calls.length, reads);
+  assert.deepEqual(
+    painted.items.map((item) => [item.number, item.additions, item.checks.total]),
+    [[4, 40, 9]],
+  );
+  assert.equal(painted.viewer, "dana");
+  after.close();
+});
+
+test("the sweep reads again the lists asked for in the last ten minutes and says when one changed", async () => {
+  let at = 0;
+  let title = "First";
+  const changed = [];
+  const { exec, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
+    return { data: { viewer: { login: "dana" }, search: { nodes: [node(1, { title })] } } };
+  });
+  const list = createPullRequestList({ exec, now: () => at, onChange: (state) => changed.push(state) });
+  const searches = () => calls.filter((call) => call.q).length;
+  await list.list({ projects: [projects[0]] });
+  await until(() => changed.length === 2, "the sizes");
+
+  at = 60_000;
+  list.sweep();
+  await until(() => searches() === 2, "the sweep");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(changed.length, 2, "nothing changed, so nothing is said");
+
+  title = "Renamed";
+  at = 120_000;
+  list.sweep();
+  await until(() => changed.length === 3, "the change");
+  assert.equal((await list.list({ projects: [projects[0]] })).items[0].title, "Renamed");
+
+  at += 10 * 60_000;
+  const before = searches();
+  list.sweep();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(searches(), before, "a list nobody asked for in ten minutes stops being read");
 });
 
 test("a failed search reports gh's words and keeps the other chunks", async () => {
   const many = Array.from({ length: 30 }, (_, index) => ({ path: `/code/p${index}`, name: `p${index}`, origin: `github.com/acme/project-number-${index}` }));
   const { exec, calls } = fakeGh((query, q) => {
+    if (isStats(query)) return { data: {} };
     if (query.startsWith("query{"))
       return { data: Object.fromEntries(many.map((_, index) => [`r${index}`, { nameWithOwner: `acme/project-number-${index}` }])) };
     if (q.includes("project-number-0 ")) return Object.assign(new Error("gh failed"), { stderr: "GraphQL: API rate limit exceeded" });
-    return { data: { viewer: { login: "dana" }, search: { nodes: [node(Number(/number-(\d+)/.exec(q)[1]) + 100)] } } };
+    const number = Number(/number-(\d+)/.exec(q)[1]);
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(number + 100, { repository: { nameWithOwner: `acme/project-number-${number}` } })] } } };
   });
   const result = await createPullRequestList({ exec }).list({ projects: many });
   const searches = calls.filter((call) => call.q);
@@ -204,35 +319,54 @@ test("an empty checks answer is not kept: a new head commit gets its checks on t
 test("all open PRs are read across cursors and above GitHub's search result limit", async () => {
   for (const count of [101, 1001]) {
     const { exec, calls } = fakeGh((query, q, args) => {
+      if (isStats(query)) return statsAnswer(query);
       if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
       const last = args.includes("after=next");
-      const page = { nodes: [node(last ? 2 : 1)], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+      const page = { nodes: [slim(last ? 2 : 1)], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
       if (q) return { data: { viewer: { login: "dana" }, search: { issueCount: count, ...page } } };
       assert.ok(args.includes("states[]=OPEN"));
       return { data: { repository: { pullRequests: page } } };
     });
-    const result = await createPullRequestList({ exec }).list({ projects: [projects[0]] });
+    const list = createPullRequestList({ exec });
+    const result = await list.list({ projects: [projects[0]] });
     assert.deepEqual(
       result.items.map((item) => item.number),
       [1, 2],
     );
-    assert.equal(calls.length, count > 1000 ? 4 : 3);
+    assert.equal(result.hasMore, undefined);
+    const reads = () => calls.filter((call) => call.q || call.query.includes("pullRequests(states")).length;
+    assert.equal(reads(), count > 1000 ? 3 : 2);
+    await list.list({ projects: [projects[0]], force: true });
+    assert.equal(reads(), count > 1000 ? 5 : 4, count > 1000 ? "a repository past the search limit is read directly next time" : "");
   }
 });
 
-test("merged PRs stop at a search's newest 300 rows, in pages of fifty", async () => {
+test("merged PRs read their newest 99 from one search however many there are, and the next 99 when asked for more", async () => {
+  let at = 0;
+  let newest = 0;
   const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
     if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
     const page = Number(args.find((arg) => arg.startsWith("after="))?.slice(6) ?? 0);
-    const nodes = Array.from({ length: 50 }, (_, index) => node(page * 50 + index + 1));
-    return { data: { viewer: { login: "dana" }, search: { issueCount: 1000, nodes, pageInfo: { hasNextPage: page < 19, endCursor: String(page + 1) } } } };
+    const nodes = Array.from({ length: 99 }, (_, index) => slim(newest + page * 99 + index + 1, { state: "MERGED" }));
+    return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, nodes, pageInfo: { hasNextPage: page < 9, endCursor: String(page + 1) } } } };
   });
-  const result = await createPullRequestList({ exec }).list({ projects: [projects[0]], state: "merged" });
-  const searches = calls.filter((call) => call.q);
-  assert.equal(searches.length, 6);
-  assert.ok(searches.every((call) => call.args.includes("first=50")));
-  assert.equal(result.items.length, 300);
-  assert.deepEqual(result.errors, []);
+  const list = createPullRequestList({ exec, now: () => at });
+  const only = [projects[0]];
+  const first = await list.list({ projects: only, state: "merged" });
+  assert.equal(first.items.length, 99);
+  assert.equal(first.hasMore, true);
+  const more = await list.list({ projects: only, state: "merged", more: true });
+  assert.equal(more.items.length, 198);
+  assert.equal(calls.findLast((call) => call.q).args.includes("after=1"), true);
+
+  newest = 1000;
+  at = 31_000;
+  await list.list({ projects: only, state: "merged", force: true });
+  const kept = await list.list({ projects: only, state: "merged" });
+  assert.equal(kept.items.length, 297, "a new first page keeps the older pages already read");
+  await list.list({ projects: only, state: "merged", more: true });
+  assert.equal(calls.findLast((call) => call.q).args.includes("after=2"), true, "and goes on from where they stopped");
 });
 
 const badGateway = () =>
@@ -243,17 +377,18 @@ test("GitHub's 5xx asks again with half the page, then keeps the last rows quiet
   let at = 0;
   let down = () => false;
   const { exec, calls } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
     if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" } } };
     if (down(args)) return badGateway();
-    return { data: { viewer: { login: "dana" }, search: { nodes: [node(1)] } } };
+    return { data: { viewer: { login: "dana" }, search: { nodes: [slim(1)] } } };
   });
   const list = createPullRequestList({ exec, now: () => at, retry: noWait });
   const only = [projects[0]];
   const pages = () => calls.filter((call) => call.q).map((call) => call.args.find((arg) => arg.startsWith("first=")));
 
-  down = (args) => args.includes("first=50");
+  down = (args) => args.includes("first=99");
   const retried = await list.list({ projects: only });
-  assert.deepEqual(pages(), ["first=50", "first=25"]);
+  assert.deepEqual(pages(), ["first=99", "first=49"]);
   assert.deepEqual(retried.errors, []);
   assert.deepEqual(
     retried.items.map((item) => item.number),
@@ -262,8 +397,8 @@ test("GitHub's 5xx asks again with half the page, then keeps the last rows quiet
 
   down = () => true;
   at = 61_000;
-  const quiet = await list.list({ projects: only });
-  assert.deepEqual(pages().slice(2), ["first=50", "first=25", "first=12"]);
+  const quiet = await list.list({ projects: only, force: true });
+  assert.deepEqual(pages().slice(2), ["first=99", "first=49", "first=24"]);
   assert.deepEqual(quiet.errors, []);
   assert.equal(quiet.viewer, "dana");
   assert.deepEqual(
@@ -285,6 +420,7 @@ test("a 5xx resolving repositories keeps last hour's names, and says GitHub time
   let at = 0;
   let down = false;
   const { exec, calls } = fakeGh((query) => {
+    if (isStats(query)) return statsAnswer(query);
     if (query.startsWith("query{")) return down ? badGateway() : { data: { r0: { nameWithOwner: "acme/web" } } };
     return { data: { viewer: { login: "dana" }, search: { nodes: [node(1)] } } };
   });
@@ -292,9 +428,9 @@ test("a 5xx resolving repositories keeps last hour's names, and says GitHub time
   await list.list({ projects: [projects[0]] });
   down = true;
   at = 2 * 60 * 60_000;
-  const stale = await list.list({ projects: [projects[0]] });
+  const stale = await list.list({ projects: [projects[0]], force: true });
   assert.deepEqual(stale.repos, ["acme/web"]);
-  assert.equal(calls.at(-1).q, "repo:acme/web is:pr is:open sort:updated-desc");
+  assert.equal(calls.findLast((call) => call.q).q, "repo:acme/web is:pr is:open sort:updated-desc");
   await assert.rejects(createPullRequestList({ exec, retry: noWait }).list({ projects: [projects[0]] }), {
     message: "GitHub didn't answer in time (HTTP 502). Try again in a moment.",
   });

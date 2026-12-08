@@ -1,5 +1,6 @@
 import { isTurnEnd } from "@milagre/shared/agent-runs";
 import { useCallback, useEffect, useState } from "react";
+import { visibleFile } from "./active-file";
 import type { DiffMode } from "../../electron";
 import type { ChangesMode, PrRange } from "../../lib/pull-request-view";
 import { useComparison } from "./useComparison";
@@ -31,7 +32,8 @@ export function useChanges({
   const [chosenMode, setMode] = useState<ChangesMode>("uncommitted");
   const mode: ChangesMode = chosenMode === "pr" && !pullRequest ? "uncommitted" : chosenMode;
   const [scrollTarget, setScrollTarget] = useState<{ path: string; nonce: number } | null>(null);
-  const [visiblePath, setVisiblePath] = useState<string | null>(null);
+  const [visible] = useState(visibleFile);
+  const setVisiblePath = visible.set;
   const shown = open && available;
   const bridge = bridgeForKey(chatId);
   const comparison = useComparison(cwd ?? "", base, bridge, shown && panelLists);
@@ -83,7 +85,7 @@ export function useChanges({
       setScrollTarget((previous) => ({ path, nonce: (previous?.nonce ?? 0) + 1 }));
       setVisiblePath(path);
     },
-    [chatId],
+    [chatId, setVisiblePath],
   );
   const [placing, setPlacing] = useState<string | null>(null);
   const lists = { uncommitted: uncommitted.list, committed: committed.list };
@@ -116,7 +118,7 @@ export function useChanges({
     showPullRequest,
     pullRequestNumber: pullRequest?.number,
     scrollTarget,
-    activePath: diffOpen ? (visiblePath ?? scrollTarget?.path) : undefined,
+    visible,
     setVisiblePath,
     selectFile,
     openFile,

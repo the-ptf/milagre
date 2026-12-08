@@ -42,7 +42,7 @@ export function ProjectChangesPanel({
           return Promise.all([changes.refresh(), prReview.refresh()]);
         }}
         onSelectFile={changes.selectFile}
-        activePath={changes.activePath}
+        active={changes}
         commentCounts={commentCounts}
         pullRequest={
           prNumber
@@ -56,7 +56,7 @@ export function ProjectChangesPanel({
                     review={prReview}
                     source={source}
                     actions={actions}
-                    activePath={changes.activePath}
+                    active={changes}
                     local={{ count: localChanges.count, onOpen: () => changes.setMode(firstSection(changes.lists)) }}
                   />
                 ),

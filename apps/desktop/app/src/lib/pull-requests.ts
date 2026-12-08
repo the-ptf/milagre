@@ -17,28 +17,57 @@ import { bridgeFor } from "./computer-bridge.ts";
 import { computersSnapshot, subscribeComputers } from "./computers-store.ts";
 import { preferenceStorage as localStorage } from "./preference-storage.ts";
 
-const PULL_REQUESTS_POLL_MS = 60_000;
+const PULL_REQUESTS_POLL_MS = 5 * 60_000;
+const SAVED_LISTS_KEY = "milagre.pullRequests.lists.v1";
+const SAVED_ROWS = 300;
 
-type ComputerPullRequests = { list: PullRequestList | null; error: string | null; reading: boolean; unsupported: boolean };
+type ComputerPullRequests = { list: PullRequestList | null; error: string | null; reading: boolean; unsupported: boolean; more?: boolean };
 export type PullRequestsSnapshot = {
   rows: PullRequestRow[];
   loading: boolean;
   reading: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
   errors: string[];
   state: PullRequestListState;
   byComputer: Readonly<Record<string, ComputerPullRequests>>;
 };
 
 const NOT_READ: ComputerPullRequests = { list: null, error: null, reading: false, unsupported: false };
+
+type SavedLists = Partial<Record<PullRequestListState, Record<string, PullRequestList>>>;
+
+function readSavedLists(): SavedLists {
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem(SAVED_LISTS_KEY) ?? "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveList(state: PullRequestListState, computerId: string, list: PullRequestList) {
+  try {
+    const saved = readSavedLists();
+    saved[state] = { ...saved[state], [computerId]: { ...list, items: list.items.slice(0, SAVED_ROWS) } };
+    globalThis.localStorage?.setItem(SAVED_LISTS_KEY, JSON.stringify(saved));
+  } catch {}
+}
+
+const savedEntry = (state: PullRequestListState, computerId: string): ComputerPullRequests => {
+  const list = readSavedLists()[state]?.[computerId];
+  return list && Array.isArray(list.items) ? { ...NOT_READ, list } : NOT_READ;
+};
 const OLDER_HOST = /not available|unknown (command|method)|no handler/i;
 const AWAY: ReadonlySet<ComputerState | "local"> = new Set(["offline", "refused"]);
 
 let byComputer: Record<string, ComputerPullRequests> = {};
 let listState: PullRequestListState = "open";
-let snapshot: PullRequestsSnapshot = { rows: [], loading: false, reading: false, errors: [], state: listState, byComputer };
+let snapshot: PullRequestsSnapshot = { rows: [], loading: false, reading: false, hasMore: false, loadingMore: false, errors: [], state: listState, byComputer };
 const listeners = new Set<() => void>();
 const latestRead = new Map<string, number>();
 const tracked = new Map<string, ComputerState | "local">();
+const pushes = new Map<string, () => void>();
 let stopComputers: (() => void) | undefined;
 let poll: ReturnType<typeof setInterval> | undefined;
 
@@ -59,6 +88,8 @@ function merge(): PullRequestsSnapshot {
     rows,
     loading: rows.length === 0 && reads.some(([, entry]) => entry.reading && !entry.list),
     reading: reads.some(([, entry]) => entry.reading),
+    hasMore: reads.some(([id, entry]) => entry.list?.hasMore === true && !AWAY.has(tracked.get(id) ?? "local")),
+    loadingMore: reads.some(([, entry]) => entry.more === true),
     errors: reads.flatMap(([, entry]) => [...(entry.error ? [entry.error] : []), ...(entry.list?.errors ?? [])]).map(firstLine),
     state: listState,
     byComputer: Object.fromEntries(reads),
@@ -75,27 +106,30 @@ function publish(computerId: string, next: ComputerPullRequests | null) {
   for (const listener of listeners) listener();
 }
 
-function read(computerId: string, force = false) {
+function read(computerId: string, { force = false, more = false }: { force?: boolean; more?: boolean } = {}) {
   const id = (latestRead.get(computerId) ?? 0) + 1;
   latestRead.set(computerId, id);
-  const current = () => latestRead.get(computerId) === id && tracked.has(computerId);
-  publish(computerId, { ...(byComputer[computerId] ?? NOT_READ), reading: true });
+  const state = listState;
+  const current = () => latestRead.get(computerId) === id && tracked.has(computerId) && listState === state;
+  publish(computerId, { ...(byComputer[computerId] ?? NOT_READ), ...(more ? { more: true } : { reading: true }) });
   void settle(
     computerId,
     current,
-    Promise.resolve().then(() => bridgeFor(computerId).listPullRequests({ state: listState, ...(force ? { force: true } : {}) })),
+    Promise.resolve().then(() => bridgeFor(computerId).listPullRequests({ state, ...(force ? { force: true } : {}), ...(more ? { more: true } : {}) })),
   );
 }
 
 async function settle(computerId: string, current: () => boolean, request: Promise<PullRequestList>) {
   try {
     const list = await request;
-    if (current()) publish(computerId, { list, error: null, reading: false, unsupported: false });
+    if (!current()) return;
+    publish(computerId, { list, error: null, reading: false, unsupported: false });
+    saveList(listState, computerId, list);
   } catch (failure) {
     if (!current()) return;
     const message = ipcErrorMessage(failure);
     if (OLDER_HOST.test(message)) publish(computerId, { ...NOT_READ, unsupported: true });
-    else publish(computerId, { ...(byComputer[computerId] ?? NOT_READ), error: message, reading: false });
+    else publish(computerId, { ...(byComputer[computerId] ?? NOT_READ), error: message, reading: false, more: false });
   }
 }
 
@@ -104,25 +138,43 @@ function readable(computerId: string) {
   return state !== undefined && !AWAY.has(state) && byComputer[computerId]?.unsupported !== true;
 }
 
-/** Reads every computer again; `force` skips the hosts' one-minute cache. */
+/** Reads every computer again; `force` waits for GitHub instead of the hosts' last read. */
 export function refreshPullRequests({ force = false }: { force?: boolean } = {}) {
-  for (const id of tracked.keys()) if (readable(id)) read(id, force);
+  for (const id of tracked.keys()) if (readable(id)) read(id, { force });
+}
+
+/** The next page of merged, closed or all PRs from every computer that has more. */
+export function loadMorePullRequests() {
+  for (const id of tracked.keys()) {
+    const entry = byComputer[id];
+    if (readable(id) && entry?.list?.hasMore && !entry.more && !entry.reading) read(id, { more: true });
+  }
 }
 
 /** The PR state the hosts read (open, merged, closed or all); the other filters apply here. */
 export function setPullRequestListState(next: PullRequestListState) {
   if (next === listState) return;
   listState = next;
-  byComputer = Object.fromEntries(Object.entries(byComputer).map(([id, entry]) => [id, { ...entry, list: null }]));
+  byComputer = Object.fromEntries(Object.entries(byComputer).map(([id, entry]) => [id, { ...entry, list: savedEntry(next, id).list, more: false }]));
   snapshot = merge();
   for (const listener of listeners) listener();
   for (const id of tracked.keys()) if (readable(id)) read(id);
+}
+
+function listenForChanges(computerId: string) {
+  pushes.get(computerId)?.();
+  const off = bridgeFor(computerId).onPullRequestListChanged?.((change) => {
+    if (change?.state === listState && readable(computerId)) read(computerId);
+  });
+  if (off) pushes.set(computerId, off);
 }
 
 function track(computerId: string, state: ComputerState | "local") {
   const before = tracked.get(computerId);
   tracked.set(computerId, state);
   if (before === undefined) {
+    listenForChanges(computerId);
+    if (!byComputer[computerId]?.list) publish(computerId, savedEntry(listState, computerId));
     if (!AWAY.has(state)) read(computerId);
     else publish(computerId, byComputer[computerId] ?? NOT_READ);
   } else if (state === "online" && before !== "online") read(computerId);
@@ -131,6 +183,8 @@ function track(computerId: string, state: ComputerState | "local") {
 
 function untrack(computerId: string) {
   tracked.delete(computerId);
+  pushes.get(computerId)?.();
+  pushes.delete(computerId);
   latestRead.set(computerId, (latestRead.get(computerId) ?? 0) + 1);
   if (byComputer[computerId]) publish(computerId, null);
 }
@@ -166,7 +220,9 @@ export function subscribePullRequests(listener: () => void) {
       tracked.delete(id);
       latestRead.set(id, (latestRead.get(id) ?? 0) + 1);
     }
-    byComputer = Object.fromEntries(Object.entries(byComputer).map(([id, entry]) => [id, { ...entry, reading: false }]));
+    for (const off of pushes.values()) off();
+    pushes.clear();
+    byComputer = Object.fromEntries(Object.entries(byComputer).map(([id, entry]) => [id, { ...entry, reading: false, more: false }]));
     snapshot = merge();
   };
 }

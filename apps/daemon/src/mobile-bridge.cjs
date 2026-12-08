@@ -61,6 +61,7 @@ const SIGNAL_ORDER = [
   "orchestrator",
   "provider-updates",
   "pulls",
+  "pr-list",
   "secrets",
   "btw",
 ];
@@ -75,6 +76,7 @@ const OWNER_SIGNALS = {
   "orchestrator:changed": "orchestrator",
   "provider-updates:changed": "provider-updates",
   "secrets:changed": "secrets",
+  "pull-requests:list-changed": "pr-list",
 };
 
 async function startMobileBridge({

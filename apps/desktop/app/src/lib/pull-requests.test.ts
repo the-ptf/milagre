@@ -33,20 +33,33 @@ function item(number: number, patch: Partial<PullRequestListItem> = {}): PullReq
 }
 const list = (items: PullRequestListItem[], errors: string[] = []): PullRequestList => ({ viewer: "ana", fetchedAt: 1, repos: ["acme/app"], items, errors });
 
-type Pending = { state?: string; force?: boolean; resolve: (value: PullRequestList) => void; reject: (error: Error) => void };
+type Pending = { state?: string; force?: boolean; more?: boolean; resolve: (value: PullRequestList) => void; reject: (error: Error) => void };
 const local: Pending[] = [];
 const studio: Pending[] = [];
 const old: Array<{ state?: string }> = [];
 let computersChanged: (snapshot: { thisMac: string; computers: Array<{ id: string; state: string }> }) => void = () => {};
+type ListChanged = (change: { state: string }) => void;
+const pushes: { local: Set<ListChanged>; studio: Set<ListChanged> } = { local: new Set(), studio: new Set() };
+const pushFrom = (set: Set<ListChanged>) => (callback: ListChanged) => {
+  set.add(callback);
+  return () => set.delete(callback);
+};
+const stored = new Map<string, string>();
+(globalThis as unknown as { localStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> }).localStorage = {
+  getItem: (key) => stored.get(key) ?? null,
+  setItem: (key, value) => void stored.set(key, value),
+  removeItem: (key) => void stored.delete(key),
+};
 const reader =
   (queue: Pending[]) =>
-  (request: { state?: string; force?: boolean } = {}) =>
+  (request: { state?: string; force?: boolean; more?: boolean } = {}) =>
     new Promise<PullRequestList>((resolve, reject) => queue.push({ ...request, resolve, reject }));
 
 (globalThis as unknown as { window: unknown }).window = {
   addEventListener: () => {},
   milagre: {
     listPullRequests: reader(local),
+    onPullRequestListChanged: pushFrom(pushes.local),
     computers: {
       list: async () => ({
         thisMac: "here",
@@ -68,11 +81,12 @@ const reader =
               throw new Error("Error invoking remote method 'pull-requests:list': Error: Not available on a remote computer");
             },
           }
-        : { listPullRequests: reader(studio) },
+        : { listPullRequests: reader(studio), onPullRequestListChanged: pushFrom(pushes.studio) },
   },
 };
 
-const { parsePullRequestPrefs, pullRequestsSnapshot, refreshPullRequests, setPullRequestListState, subscribePullRequests } = await import("./pull-requests.ts");
+const { loadMorePullRequests, parsePullRequestPrefs, pullRequestsSnapshot, refreshPullRequests, setPullRequestListState, subscribePullRequests } =
+  await import("./pull-requests.ts");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("every computer's PRs merge into one list, this computer first; stale and older hosts' answers drop out", async () => {
@@ -169,6 +183,68 @@ test("an offline computer keeps its last rows, dimmed, and is read again when it
     assert.deepEqual(pullRequestsSnapshot().rows, [], "A computer switched off drops out");
   } finally {
     stop();
+  }
+});
+
+test("the last lists paint before any host answers, a host's change reads it again, and more pages come only from hosts that have them", async () => {
+  const stop = subscribePullRequests(() => {});
+  try {
+    await settle();
+    computersChanged({ thisMac: "here", computers: [{ id: STUDIO, state: "online" }] });
+    await settle();
+    local.at(-1)!.resolve(list([item(7)]));
+    studio.at(-1)!.resolve(list([item(8)]));
+    await settle();
+  } finally {
+    stop();
+  }
+
+  setPullRequestListState("merged");
+  setPullRequestListState("open");
+  const again = subscribePullRequests(() => {});
+  try {
+    await settle();
+    computersChanged({ thisMac: "here", computers: [{ id: STUDIO, state: "online" }] });
+    await settle();
+    const painted = pullRequestsSnapshot();
+    assert.equal(painted.loading, false);
+    assert.deepEqual(
+      painted.rows.map((row) => row.number),
+      [7, 8],
+      "Saved lists show while the hosts read again",
+    );
+
+    const reads = studio.length;
+    for (const push of pushes.studio) push({ state: "merged" });
+    assert.equal(studio.length, reads, "A change to another state's list isn't read");
+    for (const push of pushes.studio) push({ state: "open" });
+    await settle();
+    assert.equal(studio.length, reads + 1);
+    assert.equal(studio.at(-1)!.force, undefined);
+
+    setPullRequestListState("merged");
+    await settle();
+    local.at(-1)!.resolve({ ...list([item(20, { state: "MERGED" })]), hasMore: true });
+    studio.at(-1)!.resolve(list([item(21, { state: "MERGED" })]));
+    await settle();
+    assert.equal(pullRequestsSnapshot().hasMore, true);
+    const studioReads = studio.length;
+    loadMorePullRequests();
+    loadMorePullRequests();
+    await settle();
+    assert.equal(local.at(-1)!.more, true);
+    assert.equal(local.filter((read) => read.more).length, 1, "One page at a time");
+    assert.equal(studio.length, studioReads, "A host with no more pages isn't asked");
+    assert.equal(pullRequestsSnapshot().loadingMore, true);
+    local.at(-1)!.resolve(list([item(20, { state: "MERGED" }), item(19, { state: "MERGED" })]));
+    await settle();
+    const more = pullRequestsSnapshot();
+    assert.equal(more.loadingMore, false);
+    assert.equal(more.hasMore, false);
+    assert.deepEqual(more.rows.map((row) => row.number).sort(), [19, 20, 21]);
+  } finally {
+    again();
+    setPullRequestListState("open");
   }
 });
 

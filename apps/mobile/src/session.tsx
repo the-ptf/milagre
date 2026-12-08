@@ -23,7 +23,7 @@ import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-re
 import { noteChatProjectOpening, prefetchChatPage, recallChatPage } from "./chat-pages";
 import { compactProject, computerChatDisk, usePhoneChatCache, type UnconfirmedProject } from "./computer-chat-disk";
 import { applyHiddenProjects } from "./hidden-projects-store.ts";
-import { pullRequestsChanged } from "./pr-status";
+import { pullRequestSignals } from "./pr-status";
 import { designLibraryChanged } from "./design-library";
 import { ComposerProvider } from "./composer";
 
@@ -688,7 +688,7 @@ function useSessionState() {
         void refreshProviders();
       },
       links: () => void refreshLinks(client),
-      pulls: () => pullRequestsChanged(client),
+      ...pullRequestSignals(client),
       library: () => designLibraryChanged(client),
       onError: (error) => setError(error.message),
       active: () => AppState.currentState === "active",

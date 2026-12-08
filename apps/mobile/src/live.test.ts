@@ -482,3 +482,30 @@ test("an already opened Project skips the first snapshot pulls but still refresh
   assert.equal(reads, 2);
   stop();
 });
+
+test("a pr-list signal passes through the socket to the Pull requests page without fetching the Project", () => {
+  const { timers } = clock();
+  const { made, create } = sockets();
+  let changes = 0;
+  const stop = syncProject({
+    connect: (options) => openLive("ws://mac/live", {}, { ...options, create, timers }),
+    snapshot: async () => {},
+    runs: async () => {
+      throw new Error("pr-list must not fetch runs");
+    },
+    prList: () => {
+      changes++;
+    },
+    onError: (error) => {
+      throw error;
+    },
+    active: () => true,
+    watchActive: () => () => {},
+    pollDelay: () => 1000,
+    timers,
+  });
+  made[0]!.emit("open");
+  made[0]!.emit("message", { data: '{"type":"pr-list"}' });
+  assert.equal(changes, 1);
+  stop();
+});

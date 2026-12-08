@@ -308,7 +308,7 @@ function revealBridges(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (...args: any[]) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readPullRequest" | "readPullRequests" | "readPullRequestSnapshot" | "listOpenPullRequests" | "listPullRequests" | "readPullRequestChecks" | "onPullRequestsChanged" | "readPrReview" | "readPrReviewCounts" | "fixPrReviewFinding" | "setPrReviewStatus" | "readPrReviewSettings" | "savePrReviewSettings" | "onPrReviewsChanged" | "onPrReviewSettings">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readPullRequest" | "readPullRequests" | "readPullRequestSnapshot" | "listOpenPullRequests" | "listPullRequests" | "readPullRequestChecks" | "onPullRequestsChanged" | "onPullRequestListChanged" | "readPrReview" | "readPrReviewCounts" | "fixPrReviewFinding" | "setPrReviewStatus" | "readPrReviewSettings" | "savePrReviewSettings" | "onPrReviewsChanged" | "onPrReviewSettings">}
  */
 function pullRequestBridges(invoke, listen) {
   return {
@@ -319,6 +319,7 @@ function pullRequestBridges(invoke, listen) {
     listPullRequests: (request) => invoke("pull-requests:list", request),
     readPullRequestChecks: (request) => invoke("pull-requests:checks", request),
     onPullRequestsChanged: (callback) => listen("pull-requests:changed", callback),
+    onPullRequestListChanged: (callback) => listen("pull-requests:list-changed", callback),
     readPrReview: (url) => invoke("pr-reviews:read", url),
     readPrReviewCounts: () => invoke("pr-reviews:counts"),
     fixPrReviewFinding: (request) => invoke("pr-reviews:fix", request),

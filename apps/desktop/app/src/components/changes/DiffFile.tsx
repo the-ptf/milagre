@@ -2,14 +2,12 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject, ReactNode } from "react";
 import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import type { DiffFileEntry } from "../../electron";
-import { resolveCodeLanguage } from "../../lib/code-languages";
 import { splitRows } from "@milagre/shared/diff-layout";
-import { extensionOf, locateComment, onSide, selectionFromRows, type DiffSide } from "../../lib/diff-comments";
+import { locateComment, onSide, selectionFromRows, type DiffSide } from "../../lib/diff-comments";
 import type { DiffHunk, DiffLine } from "@milagre/shared/diff-parse";
 import type { PullRequestThread } from "@milagre/shared/pull-request-review";
 import { threadsOnLine, unplacedThreads } from "../../lib/pull-request-view";
-import { isLanguageReady, loadLanguage } from "../markdown/highlighter";
-import { Content, decorate, MARKER, MARKER_COLOR, TINT, type Decorated } from "./diff-lines";
+import { Content, useDecorations, MARKER, MARKER_COLOR, TINT, type Decorated } from "./diff-lines";
 import { Counts, StatusBox } from "./DiffIndicators";
 import { CommentCard, CommentEditor, CommentSlot } from "./DiffComments";
 import type { CommentActions, CommentView, Draft } from "./useDiffComments";
@@ -250,15 +248,10 @@ export const DiffFile = memo(function DiffFile({
   renderThreads?: (threads: PullRequestThread[]) => ReactNode;
 } & CommentProps) {
   const ref = useRef<HTMLElement>(null);
-  const [, setLoadedCount] = useState(0);
-  const language = resolveCodeLanguage(extensionOf(file.path));
-  const languageReady = language !== undefined && isLanguageReady(language);
   const ready = patch?.status === "ready" ? patch : undefined;
   const hunks = useMemo(() => hunksOf(ready), [ready]);
 
   const [near, setNear] = useState(false);
-  const onVisibleRef = useRef(onVisible);
-  onVisibleRef.current = onVisible;
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -273,24 +266,10 @@ export const DiffFile = memo(function DiffFile({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (near && !patch) onVisibleRef.current(file);
-  }, [near, patch, file]);
+    if (near && !patch) onVisible(file);
+  }, [near, patch, file, onVisible]);
 
-  useEffect(() => {
-    if (!language || languageReady || hunks.length === 0) return;
-    let live = true;
-    loadLanguage(language).then(
-      () => {
-        if (live) setLoadedCount((count) => count + 1);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [language, languageReady, hunks.length]);
-
-  const decorations = useMemo(() => decorate(hunks, file.path, languageReady), [hunks, file.path, languageReady]);
+  const decorations = useDecorations(hunks, file.path);
   const slash = file.path.lastIndexOf("/");
   const name = file.path.slice(slash + 1);
   const folder = slash >= 0 ? file.path.slice(0, slash) : "";
