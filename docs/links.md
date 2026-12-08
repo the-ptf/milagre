@@ -36,6 +36,7 @@ A Named Link is an ordered set of two or more Projects. Its Chats have one trans
 - Named Link metadata is stored apart from canvas edges, and neither creates the other. A shared Chat uses an explicit Link scope, never an arbitrary member as owner. Git operations always target an explicitly chosen member Worktree.
 - PR actions verify that the selected member Worktree's current branch still has the requested open PR, including when a device sends a queued action after reconnecting. The action starts in an idle Chat and identifies the Worktree in the agent's prompt. Babysit PRs uses the same setting as standalone Chats. Before a Run can fix or push, the host must match the watched PR URL to exactly one member Worktree on the PR's branch. Otherwise the Run reports only.
 - Project reconciliation must never create a second editable Chat in a shared Chat's Worktree.
+- A Named Link can carry Documents (Notion pages). Every Chat of the link, old and new, gets them from its next turn on top of its own, and removing one removes it everywhere. Canvas Links don't carry Documents, and a Delegation doesn't pass them: the sender cites the URL in its message. See [connectors](connectors.md#documents).
 
 ## Shared Chat on existing Worktrees
 

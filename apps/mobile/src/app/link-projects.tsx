@@ -16,6 +16,7 @@ import { useTheme } from "../theme";
 import { showArchiveNotice } from "../archive";
 import { confirmLinkDelete, linkDeleteError } from "../link-delete";
 import { ChoiceRow } from "../primitives/choice-row";
+import { ChatDocumentsList } from "../chat-documents-list";
 
 export default function LinkProjects() {
   const { colors } = useTheme();
@@ -197,6 +198,15 @@ export default function LinkProjects() {
                 onPress={() => setPicked(id)}
               />
             ))}
+          </View>
+        ) : null}
+        {linkId && editing ? (
+          <View style={{ gap: 8 }}>
+            <Text accessibilityRole="header" style={styles.subtitle}>
+              Documents
+            </Text>
+            <Text style={styles.muted}>Every Chat of this Link, old and new, gets these.</Text>
+            <ChatDocumentsList client={session.client} target={{ linkId }} />
           </View>
         ) : null}
         {failure ? <ErrorNotice message={failure} /> : null}

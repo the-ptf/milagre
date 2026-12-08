@@ -1,5 +1,6 @@
 const MILAGRE_TAGS = [
   "chat_mentions",
+  "chat_documents",
   "computer_mentions",
   "linked_worktrees",
   "delegation_reports",

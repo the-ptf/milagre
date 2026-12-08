@@ -371,6 +371,35 @@ function validationBridge(invoke) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
+ * @returns {import("../app/src/electron.d.ts").MilagreBridge["chatDocuments"]}
+ */
+function chatDocumentsBridge(invoke) {
+  return {
+    list: (request) => invoke("chat-documents:list", request),
+    attach: (request) => invoke("chat-documents:attach", request),
+    detach: (request) => invoke("chat-documents:detach", request),
+    setNote: (request) => invoke("chat-documents:set-note", request),
+  };
+}
+
+/**
+ * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {import("../app/src/electron.d.ts").MilagreBridge["computerUse"]}
+ */
+function computerUseBridge(invoke, listen) {
+  return {
+    readSettings: () => invoke("computer-use:settings:read"),
+    saveSettings: (patch) => invoke("computer-use:settings:save", patch),
+    onSettings: (callback) => listen("computer-use:settings", callback),
+    status: () => invoke("computer-use:status"),
+    guide: () => invoke("computer-use:guide"),
+    frame: (request) => invoke("computer-use:frame", request),
+  };
+}
+
+/**
+ * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
  * @param {(channel: string, ...args: any[]) => void} send
  * @returns {import("../app/src/electron.d.ts").MilagreBridge}
@@ -378,14 +407,8 @@ function validationBridge(invoke) {
 function makeBridge(invoke, listen, send) {
   return {
     ...simulatorBridges(invoke),
-    computerUse: {
-      readSettings: () => invoke("computer-use:settings:read"),
-      saveSettings: (patch) => invoke("computer-use:settings:save", patch),
-      onSettings: (callback) => listen("computer-use:settings", callback),
-      status: () => invoke("computer-use:status"),
-      guide: () => invoke("computer-use:guide"),
-      frame: (request) => invoke("computer-use:frame", request),
-    },
+    chatDocuments: chatDocumentsBridge(invoke),
+    computerUse: computerUseBridge(invoke, listen),
     simlock: {
       readSettings: () => invoke("simlock:settings:read"),
       saveSettings: (patch) => invoke("simlock:settings:save", patch),

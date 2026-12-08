@@ -401,8 +401,6 @@ export type WorktreeLinkedContext = {
   summary?: string;
 };
 
-export type ChatReloadContext = { kind: "reload" };
-
 /**
  * What starts a Routine: the clock, a change in a Linear workspace, or a POST to its webhook URL. A webhook's `hookId` is
  * the hex sha256 of the secret in the URL, so the Routine never holds the secret itself; `signed` says an HMAC is checked.
@@ -709,7 +707,8 @@ export type ChatContext =
   | UsageLimitContext
   | AccountSwitchContext
   | { kind: "limit-reset" | "git-action" }
-  | ChatReloadContext
+  | { kind: "reload" }
+  | { kind: "documents"; change: "attached" | "updated" | "detached"; url: string; title: string }
   | RoutineRunContext
   | BabysitStoppedContext
   | CheckpointRestoreContext

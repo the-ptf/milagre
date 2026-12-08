@@ -156,6 +156,7 @@ export default function Layout() {
                               }
                             />
                             <Stack.Screen name="ports-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
+                            <Stack.Screen name="documents-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
                             {/* A full-screen page, not a sheet: a downward drag on the simulator must reach the device, not dismiss the viewer. */}
                             <Stack.Screen
                               name="simulator-sheet"

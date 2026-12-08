@@ -111,6 +111,10 @@
       "types": "./src/usage-limit.d.mts",
       "default": "./src/usage-limit.mjs"
     },
+    "./chat-documents": {
+      "types": "./src/chat-documents.d.mts",
+      "default": "./src/chat-documents.mjs"
+    },
     "./linear-issue": {
       "types": "./src/linear-issue.d.mts",
       "default": "./src/linear-issue.mjs"

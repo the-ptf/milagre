@@ -4447,12 +4447,15 @@ function chatHost({
     "../worktree-link-divider": { WorktreeLinkDivider: "WorktreeLinkDivider" },
     "../compaction-divider": { CompactionDivider: "CompactionDivider" },
     "../account-switch-divider": { AccountSwitchDivider: "AccountSwitchDivider" },
-    "../chat-reload-divider": { ChatReloadDivider: "ChatReloadDivider" },
+    "../note-divider": { NoteDivider: "NoteDivider", isNote: () => false },
+    "./chat-documents-chip": { DocumentsChip: "DocumentsChip", DocumentPasteChip: "DocumentPasteChip" },
     "../babysit-stopped-divider": { BabysitStoppedDivider: "BabysitStoppedDivider" },
     "@milagre/shared/babysit": require("@milagre/shared/babysit"),
     "../routine-run-divider": { RoutineRunDivider: "RoutineRunDivider" },
     "@milagre/shared/routines": require("@milagre/shared/routines"),
     "@milagre/shared/chat-reload": require("@milagre/shared/chat-reload"),
+    "@milagre/shared/chat-documents": require("@milagre/shared/chat-documents"),
+    "./chat-documents": require("../apps/mobile/src/chat-documents.ts"),
     "../message-edit-divider": {
       checkpointLine: (message, onPreview) =>
         ({ "checkpoint-restore": "CheckpointRestoreDivider", "message-edit": "MessageEditDivider" })[message?.context?.kind] &&

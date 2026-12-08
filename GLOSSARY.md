@@ -100,6 +100,10 @@ Where a **Chat**'s work is (Start, Plan, Build, Test, Review, Merge, Release, Do
 A remote MCP server Milagre signed in to once on a computer, such as one Slack workspace. Several can reach the same service (Slack company A and Slack company B). Every Account's **Chats** can use its tools unless the user turned it off for that Account. The sign-in never leaves the computer. See [connectors](docs/connectors.md).
 _Avoid_: Connection (spec 001), integration, MCP server (an Account's own configuration)
 
+**Document**:
+A page or database in a service a **Connector** reaches (Notion first), attached by its URL to one **Chat** or to one **Named Link**, with an optional note saying when it matters. The agent is told the Document exists and reads it through the **Connector** when the work depends on it; Milagre keeps no copy of its content. A **Named Link**'s Documents reach every one of its **Chats**, old and new, on top of each **Chat**'s own. A **Chat** in any **Project** or in the **Chats home** can have Documents.
+_Avoid_: link, linked doc (a **Link** joins Projects or Worktrees), vínculo, attachment (a file or image sent with one message)
+
 ### Linking
 
 **Named Link**:
@@ -177,6 +181,7 @@ _Avoid_: client (any connection to the daemon, this Mac's own window included)
 - A **Project** has one or more **Worktrees**; an ordinary **Worktree** has one or more **Chats**. A named Link's shared **Chat** owns one **Worktree** per member **Project**.
 - A **Computer** has one **Chats home**, which holds one **Worktree** per project-less **Chat**.
 - A **Chat** has zero or more **Terminals**; each **Terminal** belongs to exactly one **Chat**.
+- A **Chat** or a **Named Link** has zero or more **Documents**; each **Document** names the one **Connector** that reads it.
 - A **Link** joins exactly two endpoints; each endpoint is a **Project** or a **Worktree**.
 - A **Delegation** goes from one **Chat** to one other **Chat**, along exactly one **Link**, or along none inside one **Project**.
 - A **Negotiation** involves exactly two **Chats** and is made of **Delegations** along one **Link**, or inside one **Project**.

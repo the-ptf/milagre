@@ -15,6 +15,7 @@ import { chatHistory } from "@milagre/shared/chat-history";
 import type { QueuedMessage, Subagent } from "../model";
 import { PortTrack } from "./agents/PortTrack";
 import { TaskTrack } from "./agents/TaskTrack";
+import { DocumentsTrack } from "./documents/DocumentsTrack";
 import { useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
@@ -229,7 +230,6 @@ export function ChatComposer({
 }: ChatComposerProps) {
   const loopbackPorts = useMemo(() => loopbackOnlyPorts(ports), [ports]);
   const { appearance } = useSettings();
-  const chatWidth = appearance.chatWidth;
   const root = useRef<HTMLDivElement>(null);
   const chatId = messages[0]?.session_id ?? "new";
   const isNewChat = messages.length === 0 && !loading && !loadError;
@@ -424,7 +424,7 @@ export function ChatComposer({
                     }
                   >
                     <div
-                      data-chat-width={chatWidth}
+                      data-chat-width={appearance.chatWidth}
                       className="chat-column mx-auto flex min-h-full w-full max-w-[var(--chat-width)] flex-col gap-3 px-3 pt-12 pb-4"
                     >
                       <LoopbackPortsContext.Provider value={loopbackPorts}>
@@ -498,7 +498,7 @@ export function ChatComposer({
             className={isNewChat ? "contents" : "pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col pb-[var(--chat-edge-pad,0px)]"}
           >
             <div
-              data-chat-width={chatWidth}
+              data-chat-width={appearance.chatWidth}
               className={`chat-gutter mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 items-center justify-end gap-2 px-3 transition-[opacity,visibility] duration-fast empty:hidden [&:has(+[data-composer-wrap]_[data-picker-panel])]:invisible [&:has(+[data-composer-wrap]_[data-picker-panel])]:opacity-0 ${isNewChat ? "mb-2" : "pointer-events-none relative z-20 mb-3 has-[[data-expanded]]:z-[70] [&>*]:pointer-events-auto"}`}
             >
               <LayoutGroup>
@@ -538,6 +538,7 @@ export function ChatComposer({
                   onStop={onStopPort}
                   onOpen={browserChat ? (url) => openBrowserTab(browserChat, url) : undefined}
                 />
+                <DocumentsTrack chatId={runtimeChat} hidden={isNewChat} readOnly={readOnlyHistory} />
                 <TaskTrack key={`tasks-${messages[0]?.session_id ?? "new"}`} plan={plan} />
                 {!isNewChat && runtimeChat && <SimulatorTrack key={`simulator-${runtimeChat}`} chatId={runtimeChat} />}
                 {browserShown && (
@@ -566,7 +567,7 @@ export function ChatComposer({
             </div>
 
             <div
-              data-chat-width={chatWidth}
+              data-chat-width={appearance.chatWidth}
               data-composer-wrap
               className={`chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
             >

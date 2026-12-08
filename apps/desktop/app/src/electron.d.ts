@@ -71,7 +71,6 @@ export type MessageChanges = { changed: Array<{ message: ChatMessage; after: num
 /** Where a search match is and what matched. */
 export type ChatSearchMatch = { message: { id: number; session_id: number }; score: number; snippet: string; highlight: [number, number]; term: string };
 import type { ChatSearchOptions, ChatSearchResult } from "@milagre/shared/message-search";
-import type { SimulatorApi } from "@milagre/shared/simulator";
 import type { BrowserApi } from "@milagre/shared/browser";
 import type { TerminalApi } from "@milagre/shared/terminal";
 import type { ArtifactApi } from "@milagre/shared/artifact";
@@ -319,7 +318,8 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
     source?: { chatId?: string; assets?: import("@milagre/shared/artifact").ArtifactAsset[]; inline?: true; code?: true },
   ) => Promise<string>;
   releaseArtifactPreview: (url: string) => Promise<void>;
-  simulators: SimulatorApi;
+  simulators: import("@milagre/shared/simulator").SimulatorApi;
+  chatDocuments: import("@milagre/shared/chat-documents").ChatDocumentsApi;
   /** Experimental: agents operate desktop apps on this computer (Settings › This Mac). */
   computerUse: import("@milagre/shared/computer-use").ComputerUseApi;
   /** Whether this computer found Baguette, which lists and streams its iPhones on a cable. */

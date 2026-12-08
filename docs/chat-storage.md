@@ -45,6 +45,10 @@ A subagent's transcript lives in a sidecar under `.milagre/subagents/` (`project
 
 Rejected: stubbing each message's payload while keeping it in the array (every reader would see an empty body, and a save could write the stub over the row); a full message store behind every reader at once (dozens more call sites changed in one step).
 
+## Documents
+
+A Chat's Documents (Notion pages the user or agent attached) live in `chat-documents.json` beside `chats.db`, keyed by Chat id, not in the Chat's rows. A fork copies them and deleting the Chat removes them; archiving keeps them read-only. A Named Link's list is keyed by its scope key. See [connectors](connectors.md#documents).
+
 ## Search
 
 `chats:search` (`chat-search.cjs`) searches one scope, or every Project the computer knows (the recent list, the registry and the Chats home), with the same word matching as `@milagre/shared/message-search`. Archived Chats are searched only when asked and come back marked; a deleted Chat's leftover rows never match. Each match names its Project, Chat title, archive state and last activity, at most three per Chat. Projects that can't be read are listed in `failed`, so a client tells "no matches" from "couldn't search"; a paired computer that is offline fails the whole call with "<name> is offline.". `chat:search` stays for older clients and takes `archived` too.
