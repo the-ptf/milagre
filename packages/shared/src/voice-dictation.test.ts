@@ -95,9 +95,8 @@ test("a take whose model is missing downloads it before it records", () => {
 });
 
 test("a fix-up rewrites a finished take only while the draft is exactly what the take left", async () => {
-  const { correctTake, startTake, takeRange, writeTake } = await import("./voice-dictation.ts");
+  const { correctTake, startTake, writeTake } = await import("./voice-dictation.ts");
   const written = writeTake(startTake("Hi ", { start: 3, end: 3 }), "Hi ", "ask code X", 10)!;
-  assert.deepEqual(takeRange(written.take), { start: 3, end: 13 });
   const fixed = correctTake(written.take, written.value, "ask Codex")!;
   assert.equal(fixed.value, "Hi ask Codex");
   assert.equal(fixed.caret, fixed.value.length);

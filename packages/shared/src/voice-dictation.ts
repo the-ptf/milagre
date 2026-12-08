@@ -164,10 +164,6 @@ export function correctTake(take: DictationTake, draft: string, fixed: string): 
   return writeTake(take, draft, words, words.length);
 }
 
-export function takeRange(take: DictationTake): Selection {
-  return { start: take.start, end: take.end };
-}
-
 /** The part of the draft the recognizer may still rewrite, or null once every dictated word has settled. */
 export function provisionalRange(take: DictationTake | null): Selection | null {
   return take && take.settled < take.end ? { start: take.settled, end: take.end } : null;

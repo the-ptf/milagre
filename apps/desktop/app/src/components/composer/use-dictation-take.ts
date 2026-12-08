@@ -12,7 +12,6 @@ import {
   NOTICE_SECONDS,
   provisionalRange,
   correctTake,
-  takeRange,
   revertTake,
   startTake,
   writeTake,
@@ -83,7 +82,6 @@ export function useDictationTake({
   const endCorrection = useCallback(() => {
     correcting.current = null;
     setFixing(null);
-    if (!take.current) setProvisional(null);
   }, []);
   useEffect(() => {
     endCorrection();
@@ -111,7 +109,6 @@ export function useDictationTake({
       }
       const id = (corrections.current += 1);
       correcting.current = { id, take: written.take };
-      setProvisional(takeRange(written.take));
       setFixing(correction.model);
       void correction.text.then((fixed) => {
         const pending = correcting.current;
