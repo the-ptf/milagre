@@ -544,6 +544,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "split-context" && !(id in modules))
         return { useSplit: () => phoneSplit, useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
+      // The frame (safe-frame.tsx) is the test's whole window, with no side safe area and so no side rail (side-rail.tsx).
+      if (base === "safe-frame" && !(id in modules))
+        return {
+          useFrame: () => ({ width: 390, height: 844, ...modules["react-native"]?.useWindowDimensions?.(), left: 0, right: 0 }),
+          FrameShell: ({ children }) => children,
+          SheetSides: ({ children }) => children,
+        };
+      if (base === "side-rail" && !(id in modules)) return { useRailItems: () => false, useRailTaken: () => false, SideRail: () => null };
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
@@ -20310,7 +20318,7 @@ function splitShellHost() {
     },
     "react-native-worklets": { scheduleOnRN: (fn, ...args) => fn(...args) },
     "./motion": { scaledTiming: (config) => config, useMotionScale: () => 1 },
-    "./split-context": { useSplit: () => split, useCardTop: () => ({ top: 24, controls: 0, content: {} }) },
+    "./split-context": { useSplit: () => split, useCardMargins: () => ({ top: 24, bottom: 20, controls: 0, content: {}, below: {} }) },
     "./session": { useSession: () => ({ client: { url: "http://mac" }, snapshot: { project: { path: "/p" } } }) },
     "./keybindings-store": { useHostKeybindings: () => ({ state: null, error: "", store: null }), rulesOf: () => [] },
   });

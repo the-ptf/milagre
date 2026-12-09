@@ -24,7 +24,7 @@ function publish(next: Entry[]) {
 }
 
 /** Whether the window has a side rail: a safe-area column beside the screens wide enough for buttons. */
-export function useHasRail() {
+function useHasRail() {
   return useFrame().right >= RAIL_MIN_WIDTH;
 }
 
