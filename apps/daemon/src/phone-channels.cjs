@@ -20,7 +20,19 @@ const MAX_UPLOAD = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT = 340_000;
 const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
 
-const BLOCKED_HEADERS = new Set(["host", "origin", "authorization", "connection", "content-length", "transfer-encoding", "upgrade", "cookie", SEALED_HEADER]);
+const { HEADER: FLEET_HEADER } = require("./fleet-policy.cjs");
+const BLOCKED_HEADERS = new Set([
+  "host",
+  "origin",
+  "authorization",
+  "connection",
+  "content-length",
+  "transfer-encoding",
+  "upgrade",
+  "cookie",
+  FLEET_HEADER,
+  SEALED_HEADER,
+]);
 const FORWARDED_HEADERS = ["content-type", "etag"];
 const encoder = new TextEncoder();
 const deflateRaw = promisify(zlib.deflateRaw);
@@ -141,6 +153,60 @@ function connectionRecord() {
   };
 }
 
+function closeLives(record) {
+  for (const live of record.lives.values()) {
+    try {
+      live.close(1001);
+    } catch {}
+  }
+  record.lives.clear();
+}
+function release(record) {
+  clearTimeout(record.helloTimer);
+  clearTimeout(record.batchTimer);
+  record.batched.length = 0;
+  record.abort?.abort();
+  clearInterval(record.pendingTimer);
+  closeLives(record);
+  record.peer?.close();
+  for (const queued of record.queue.splice(0)) clearTimeout(queued.expiry);
+  record.queuedBytes = 0;
+}
+
+async function waitForAllow(current, conn, record, accepted, { allowComputer, diagnostics, sendFrame, pendingRepeatMs }) {
+  if (!allowComputer) return "expired";
+  record.state = "pending";
+  clearTimeout(record.helloTimer);
+  const abort = new AbortController();
+  record.abort = abort;
+  const notice = () => {
+    if (current.conns.get(conn) !== record) return;
+    diagnostics?.mark("pending");
+    sendFrame(current, DATA, conn, PENDING_NOTICE);
+  };
+  try {
+    return await allowComputer({
+      key: accepted.phoneKey,
+      name: accepted.name,
+      signal: abort.signal,
+      waiting() {
+        if (record.pendingTimer || record.abort !== abort || abort.signal.aborted) return;
+        notice();
+        record.pendingTimer = setInterval(notice, pendingRepeatMs);
+      },
+    });
+  } catch {
+    abort.abort();
+    return "dropped";
+  } finally {
+    if (record.abort === abort) {
+      clearInterval(record.pendingTimer);
+      record.pendingTimer = null;
+      record.abort = null;
+    }
+  }
+}
+
 function createPhoneChannels({
   identity,
   phones,
@@ -184,25 +250,6 @@ function createPhoneChannels({
     seal(current, conn, record, items.length === 1 ? items[0] : joinBatch(items));
   }
 
-  function closeLives(record) {
-    for (const live of record.lives.values()) {
-      try {
-        live.close(1001);
-      } catch {}
-    }
-    record.lives.clear();
-  }
-  function release(record) {
-    clearTimeout(record.helloTimer);
-    clearTimeout(record.batchTimer);
-    record.batched.length = 0;
-    record.abort?.abort();
-    clearInterval(record.pendingTimer);
-    closeLives(record);
-    record.peer?.close();
-    for (const queued of record.queue.splice(0)) clearTimeout(queued.expiry);
-    record.queuedBytes = 0;
-  }
   function dropConn(current, conn, notify) {
     const record = current.conns.get(conn);
     if (!record) return;
@@ -220,57 +267,42 @@ function createPhoneChannels({
     dropConn(current, conn, true);
   }
 
-  async function waitForAllow(current, conn, record, accepted) {
-    if (!allowComputer) return "expired";
-    record.state = "pending";
-    clearTimeout(record.helloTimer);
-    const abort = new AbortController();
-    record.abort = abort;
-    const notice = () => {
-      if (current.conns.get(conn) !== record) return;
-      diagnostics?.mark("pending");
-      sendFrame(current, DATA, conn, PENDING_NOTICE);
-    };
-    try {
-      return await allowComputer({
-        key: accepted.phoneKey,
-        name: accepted.name,
-        signal: abort.signal,
-        waiting() {
-          if (record.pendingTimer || record.abort !== abort || abort.signal.aborted) return;
-          notice();
-          record.pendingTimer = setInterval(notice, pendingRepeatMs);
-        },
-      });
-    } catch {
-      abort.abort();
-      return "dropped";
-    } finally {
-      if (record.abort === abort) {
-        clearInterval(record.pendingTimer);
-        record.pendingTimer = null;
-        record.abort = null;
-      }
-    }
-  }
-
   async function hello(current, conn, record, bytes) {
     record.state = "accepting";
     if (retired) return refuse(current, conn, "bad-token", { reason: "reset" });
     let accepted;
     try {
-      accepted = hostAccept({ host: identity.box, hello: bytes, isKnown: (id) => phones.isKnown(id), canPair: (id) => !!canPair(id), token, random });
+      accepted = hostAccept({
+        host: identity.box,
+        hello: bytes,
+        isKnown: (id) => phones.isKnown(id),
+        fleetAccess: phones.fleetAccess,
+        canPair: (id) => !!canPair(id),
+        token,
+        random,
+      });
     } catch (error) {
       if (error instanceof RelayAuthError) return refuse(current, conn, error.code);
       return refuse(current, conn, "bad-hello");
     }
     const kind = accepted.kind === "desktop" ? "computer" : "phone";
     if (kind === "computer" && !openPeer) return refuse(current, conn, "bad-hello", { reason: "kind" });
-    const stored = accepted.firstPairing ? null : phones.kindOf(accepted.phoneKey);
+    if (!accepted.fleet && phones.migrated?.(accepted.phoneKey)) {
+      if (!phones.fleetAccess?.(accepted.phoneKey, kind)) return refuse(current, conn, "bad-token");
+      accepted.fleet = true;
+      accepted.firstPairing = false;
+    }
+    record.fleet = accepted.fleet;
+    const stored = accepted.firstPairing || accepted.fleet ? null : phones.kindOf(accepted.phoneKey);
     if (stored && stored !== kind) return refuse(current, conn, "bad-hello", { reason: "kind" });
     record.key = accepted.phoneKey;
     if (accepted.firstPairing && kind === "computer") {
-      const verdict = await waitForAllow(current, conn, record, accepted);
+      const verdict = await waitForAllow(current, conn, record, accepted, {
+        allowComputer,
+        diagnostics,
+        sendFrame,
+        pendingRepeatMs,
+      });
       if (current.conns.get(conn) !== record) return;
       if (verdict !== "allowed") return refuse(current, conn, "unknown-phone", NOT_ALLOWED[verdict]);
     }
@@ -280,7 +312,7 @@ function createPhoneChannels({
       } catch {
         return dropOwn(current, conn, record, true);
       }
-    } else {
+    } else if (!accepted.fleet) {
       void Promise.resolve(phones.seen?.(accepted.phoneKey, { name: accepted.name })).catch(() => {});
     }
     if (current.conns.get(conn) !== record) return;
@@ -299,7 +331,8 @@ function createPhoneChannels({
     if (kind === "computer") {
       try {
         record.peer = openPeerChannel({
-          openPeer: (carrier) => openPeer({ ...carrier, peerKey: record.key }),
+          streamsAllowed: !record.fleet,
+          openPeer: (carrier) => openPeer({ ...carrier, peerKey: record.key, ...(record.fleet ? { fleet: true } : {}) }),
           deliver: (encoded) => {
             diagnostics?.message("out", "peer");
             sendEncoded(current, conn, record, encoded);
@@ -337,6 +370,7 @@ function createPhoneChannels({
       for (const [name, value] of Object.entries(phoneHeaders ?? {})) {
         if (typeof value === "string" && !BLOCKED_HEADERS.has(name.toLowerCase())) headers[name] = value;
       }
+      if (record.fleet) headers[FLEET_HEADER] = record.key;
       headers.Authorization = `Bearer ${token}`;
       const response = await fetchBridge(bridgeUrl + path, {
         method,
@@ -436,7 +470,13 @@ function createPhoneChannels({
     const refuseLive = (code) => sendMessage(current, conn, record, { t: "live-close", id, code });
     if (!Number.isSafeInteger(id) || record.lives.has(id) || !routeOk(message.path)) return refuseLive(1008);
     if (record.lives.size >= MAX_LIVE) return refuseLive(1013);
-    const live = new WebSocket(bridgeUrl.replace(/^http/, "ws") + message.path, { headers: { Authorization: `Bearer ${token}`, Origin: LIVE_ORIGIN } });
+    const live = new WebSocket(bridgeUrl.replace(/^http/, "ws") + message.path, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Origin: LIVE_ORIGIN,
+        ...(record.fleet ? { [FLEET_HEADER]: record.key, [SEALED_HEADER]: SEALED_VALUE } : {}),
+      },
+    });
     record.lives.set(id, live);
     live.on("message", (data) => {
       if (record.lives.get(id) === live) sendMessage(current, conn, record, { t: "live", id, data: data.toString() });
@@ -451,6 +491,7 @@ function createPhoneChannels({
   }
 
   function handleMessage(current, conn, record, message) {
+    if (record.fleet && !phones.fleetAccess?.(record.key, record.kind)) return dropOwn(current, conn, record, true);
     if (!message || typeof message !== "object") throw new Error("Not a message");
     if (record.kind === "computer") {
       if (!record.peer) throw new Error("No peer");

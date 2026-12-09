@@ -1,3 +1,4 @@
+import { useRefreshFleet } from "./fleet-native";
 import { isChatsHomeProject } from "@milagre/shared/chats-home";
 import { reconcileState } from "@milagre/shared/reconcile";
 import { keepOrder } from "@milagre/shared/stable-order";
@@ -12,7 +13,7 @@ import { RunsStore } from "./session-runs-store.ts";
 import { RunShapeReader, type RunShape } from "./run-shape";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { refreshLinks } from "./use-links";
-import { savedHiddenProjects, savedHosts, savedNavigation, savedProjectOrder } from "./hosts-native";
+import { saveComputer, savedHiddenProjects, savedHosts, savedNavigation, savedProjectOrder } from "./hosts-native";
 import type { ChatLocation } from "./navigation-store";
 import type { SavedHost } from "./hosts-store";
 import type { AgentCliStatus, AgentModels, ModelProvider, NamedLinkDeleted } from "@milagre/shared/model";
@@ -129,14 +130,6 @@ function openForChat(client: Client, path: string, chatId?: number) {
   return opened;
 }
 
-async function saveComputer(host: HostLink, address: string, name: string) {
-  try {
-    await savedHosts.save({ name, address, token: host.token.trim(), access: host.access, relay: host.relay });
-  } catch {
-    throw new Error("Could not save this computer on your device. Try pairing again.");
-  }
-}
-
 function useSavedHosts() {
   const [hosts, setHosts] = useState<SavedHost[]>([]);
   const [booted, setBooted] = useState(false);
@@ -147,6 +140,7 @@ function useSavedHosts() {
     for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
     return list;
   }, []);
+  useRefreshFleet(loadHosts);
   // Saved computers are read once at launch; the startup splash waits for them.
   useEffect(() => {
     void Promise.all([

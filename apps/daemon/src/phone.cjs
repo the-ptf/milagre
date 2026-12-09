@@ -26,6 +26,28 @@ const MAX_PENDING_COMPUTERS = 4;
 const NOT_WAITING = "That computer is no longer waiting. Ask it to pair again.";
 const message = (error) => (error instanceof Error ? error.message : String(error));
 
+async function cloudflareOrNull(dataDir) {
+  try {
+    await fs.access(path.join(dataDir, "cloudflare.json"));
+  } catch {
+    return null;
+  }
+  return readCloudflare(dataDir);
+}
+
+async function closeLive(old) {
+  await old?.lan?.close().catch(() => {});
+  await old?.tunnel?.close().catch(() => {});
+  await old?.relay?.close().catch(() => {});
+  await Promise.all(
+    (old?.retired ?? []).map(({ host, timer }) => {
+      clearTimeout(timer);
+      return host.close().catch(() => {});
+    }),
+  );
+  await old?.bridge?.close().catch(() => {});
+}
+
 /**
  * The Phone setting, run by the daemon: the HTTP bridge and its tunnel, started and stopped on request. State lives in
  * `<dataDir>/mobile.json` ({ enabled, token, lan }, 0600). Transitions run one at a time. `setEnabled`, `reset` and `start`
@@ -76,6 +98,8 @@ function createPhone({
   addresses = lanAddresses,
   openPeer,
   hooks,
+  fleetAccess,
+  fleetMigrated,
 }) {
   const file = path.join(dataDir, "mobile.json");
   let config;
@@ -237,19 +261,6 @@ function createPhone({
     return removedAt === null || removedAt < pairingOpenedAt;
   }
 
-  async function closeLive(old) {
-    await old?.lan?.close().catch(() => {});
-    await old?.tunnel?.close().catch(() => {});
-    await old?.relay?.close().catch(() => {});
-    await Promise.all(
-      (old?.retired ?? []).map(({ host, timer }) => {
-        clearTimeout(timer);
-        return host.close().catch(() => {});
-      }),
-    );
-    await old?.bridge?.close().catch(() => {});
-  }
-
   async function holdRetired(current) {
     const held = [];
     const draining = new Set((await readDraining(dataDir, now())).map((entry) => entry.hostId));
@@ -383,11 +394,11 @@ function createPhone({
     }
   }
 
-  async function routes(phoneKey) {
+  async function routes(phoneKey, fleet = false) {
     if (typeof phoneKey !== "string" || !PHONE_KEY.test(phoneKey)) throw Object.assign(new Error("Expected this phone's key"), { status: 400 });
     const current = live;
     if (!current) throw Object.assign(new Error("Phone access is starting. Try again."), { status: 409 });
-    if (!current.phones.isKnown(phoneKey) && relayPhones.removedAt(phoneKey) === null) await relayPhones.add(phoneKey);
+    if (!fleet && !current.phones.isKnown(phoneKey) && relayPhones.removedAt(phoneKey) === null) await relayPhones.add(phoneKey);
     return routesOf(current);
   }
 
@@ -432,28 +443,20 @@ function createPhone({
     }
   }
 
-  async function cloudflareOrNull() {
-    try {
-      await fs.access(path.join(dataDir, "cloudflare.json"));
-    } catch {
-      return null;
-    }
-    return readCloudflare(dataDir);
-  }
-
   async function launch({ retrying = false } = {}) {
     const mine = generation;
     set("starting");
     let bridge, tunnel, relay, retired;
     try {
-      const cloudflare = await cloudflareOrNull();
+      const cloudflare = await cloudflareOrNull(dataDir);
       remote = cloudflare ? "cloudflare" : "relay";
       relayStatus = "connecting";
       bridge = await startBridge({
         dataDir,
         port: cloudflare ? cloudflare.port : localPort,
         token: config.token,
-        phoneRoutes: (phoneKey) => routes(phoneKey),
+        fleetAccess,
+        phoneRoutes: routes,
         ...(allowedRoot ? { allowedRoot } : {}),
       });
       const identity = await readIdentity(dataDir);
@@ -461,7 +464,9 @@ function createPhone({
       await relayPhones.load();
       const known = relayPhones;
       const phones = {
-        isKnown: (id) => known.isKnown(id),
+        fleetAccess,
+        migrated: fleetMigrated,
+        isKnown: (id) => known.isKnown(id) || Boolean(fleetMigrated?.(id)),
         kindOf: (id) => known.kindOf(id),
         seen: (id, info) => known.seen(id, info),
         async add(id, info) {
@@ -565,6 +570,16 @@ function createPhone({
   return {
     status,
     routes,
+    dropFleetDevice(key) {
+      live?.bridge?.dropFleetDevice?.(key);
+      live?.relay?.drop?.(key);
+      live?.lan?.drop?.(key);
+    },
+    fleetRoute() {
+      if (!live) return null;
+      const { hostId, key, lan } = routesOf(live);
+      return { url: relayUrl, hostId, key, direct: lan.slice(0, 4) };
+    },
     peerRoutes() {
       if (!live) throw Object.assign(new Error("Phone access is starting. Try again."), { status: 409 });
       return routesOf(live);
@@ -600,14 +615,14 @@ function createPhone({
       });
       return devices();
     },
-    async setEnabled(enabled) {
+    async setEnabled(enabled, { pairing = true } = {}) {
       if (typeof enabled !== "boolean") throw new Error("Expected enabled to be true or false");
       await enqueue(async () => {
         await load();
         if (enabled && config.enabled && state !== "error") return;
         config.enabled = enabled;
         if (enabled && !config.token) config.token = randomBytes(32).toString("hex");
-        if (enabled) openPairing();
+        if (enabled && pairing) openPairing();
         await save();
         attempts = 0;
         if (enabled) set("starting");

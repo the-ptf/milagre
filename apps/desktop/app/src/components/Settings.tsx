@@ -48,6 +48,7 @@ import { computerNoun } from "../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON } from "./settings/settings-parts";
 import { AboutSettings } from "./settings/AboutSettings";
 import { updatePending, useAppUpdates } from "./UpdateNotice";
+import { FleetSettings } from "./settings/FleetSettings";
 import { PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
 import { ComputerSettings } from "./settings/ComputerSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
@@ -78,6 +79,7 @@ export type SettingsSection =
   | "browser"
   | "worktrees"
   | "devices"
+  | "fleet"
   | "this-mac"
   | "experimental"
   | "about"
@@ -112,11 +114,12 @@ const SECTIONS: Array<{
 ];
 
 // Phone & sharing heads the Computers group, above This Mac's row and one row per paired computer.
+const FLEET_SECTION = { key: "fleet" as const, label: SECTION_TITLES.fleet, icon: <Icon icon={ComputerIcon} /> };
 const DEVICES_SECTION = { key: "devices" as const, label: SECTION_TITLES.devices, icon: <Icon icon={SmartphoneIcon} /> };
 // This Mac's page; the nav names it after the computer, the search as This Mac.
 const THIS_MAC_SECTION = { key: "this-mac" as const, label: SECTION_TITLES["this-mac"], icon: <Icon icon={LaptopIcon} /> };
 
-const ALL_SECTIONS = [...SECTIONS, DEVICES_SECTION, THIS_MAC_SECTION];
+const ALL_SECTIONS = [...SECTIONS, FLEET_SECTION, DEVICES_SECTION, THIS_MAC_SECTION];
 const SELF_TITLED = new Set<SettingsSection>(["accounts", "mcp", "worktrees", "devices", "this-mac", "experimental"]);
 const sectionTitle = (page: string) => ALL_SECTIONS.find((item) => item.key === page)?.label ?? page;
 
@@ -229,6 +232,7 @@ export function SettingsNav({
             <div data-settings-computers>
               <NavHeading>Computers & devices</NavHeading>
               <GlideGroup>
+                <NavRow icon={FLEET_SECTION.icon} label={FLEET_SECTION.label} active={section === "fleet"} onClick={() => onSelect("fleet")} />
                 <NavRow icon={DEVICES_SECTION.icon} label={DEVICES_SECTION.label} active={section === "devices"} onClick={() => onSelect("devices")} />
                 <NavRow
                   icon={<ComputerDot tone="online" />}
@@ -438,6 +442,7 @@ export function SettingsPanel({
         {section === "secrets" && <SecretsSettings />}
         {section === "browser" && <BrowserSettings />}
         {section === "worktrees" && <WorktreesSettings title={title} />}
+        {section === "fleet" && <FleetSettings />}
         {section === "devices" && <PhoneSharingPage title={title} />}
         {section === "this-mac" && <ThisMacPage title={title} onAddComputer={onAddComputer} />}
         {section === "experimental" && (

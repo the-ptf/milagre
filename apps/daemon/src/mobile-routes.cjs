@@ -131,6 +131,7 @@ async function carriesSecret(request, hostRuns) {
 }
 
 function createMobileRoutes({
+  fleetPolicy,
   readScope,
   hostRuns,
   withMessages,
@@ -174,7 +175,9 @@ function createMobileRoutes({
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
     const visibleArgs = withoutHiddenArgs(request);
     let result;
-    if (confine) {
+    const fleet = fleetPolicy?.(req);
+    if (fleet) result = await fleet.call(method, visibleArgs, (name, values) => client.call(name, values));
+    else if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await client.call(method, decided.args));
     } else result = await client.call(method, visibleArgs);
@@ -325,7 +328,7 @@ function createMobileRoutes({
         throw failure(400, "Expected version 1, method and args array");
       if (request.method === "phone:routes") {
         if (!phoneRoutes || confine) throw failure(403, "Command is not available from mobile");
-        result = await phoneRoutes(request.args[0]?.phoneKey);
+        result = await phoneRoutes(request.args[0]?.phoneKey, Boolean(fleetPolicy?.(req)));
       } else result = await dispatch(req, request.method, request.args);
     }
     return result;

@@ -4,6 +4,18 @@ How a Chat on another computer reaches the device the person is using: its Brows
 
 The Chat's computer always owns the Project, Worktrees, transcript and pages. The viewing device draws and queues; it never becomes a second owner.
 
+## Fleet membership
+
+A Fleet invitation pairs a device once. Settings on desktop, iPad and phone show one card per member and one line per permission. A computer shares only the Projects selected on that computer. A phone can reach Studio while the Mac that approved it sleeps. The destination computer owns the encrypted connection and checks the device's transport public key.
+
+The Fleet directory is a Durable Object served by the relay. It holds member names, public transport keys, advertised routes, access levels and pending requests. The client keeps a private directory credential separate from every computer's pairing token. A one-use QR or link expires after ten minutes. Both devices show a matching code before an approver selects the computers and access level. “All computers” includes computers added later. An approver can delegate only their own access. Administrators appoint approvers, change access and remove members. A second administrator can manage the Fleet when the first is unavailable.
+
+Each sharing computer refreshes the directory independently and closes affected sessions when access changes. Its last successful check permits up to 24 hours of disconnected operation. The directory is required to accept new members. “Chats only” lets a device read and reply to existing Chats in shared Projects. Terminals, Browser access, files and permission decisions require full control. A local reset discards this device’s Fleet credentials. An administrator can remove its old membership from another device.
+
+Existing pairings keep their previous scope. A computer can review its previously paired encrypted devices and move selected devices to Fleet permissions after they join. Separate tunnel credentials remain governed by the computer’s Phone & sharing settings.
+
+For an isolated development directory, run Wrangler locally and point the daemon’s `MILAGRE_FLEET_DIRECTORY_URL` and the mobile development client’s `EXPO_PUBLIC_FLEET_DIRECTORY_URL` at its HTTP loopback origin.
+
 ## Computer map
 
 Settings › This Mac and the phone's Computers screen show a Map beside the List (`@milagre/shared/computer-map` lays out both). Desktop puts the phones and computers that drive this Mac on the left, the ones it drives on the right; the phone stacks its computers under itself so the map fits the width without zooming.

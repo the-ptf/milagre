@@ -6,6 +6,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
 import { ArrowLeft01Icon, Cancel01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
 import { parsePairing, type Pairing } from "../pairing";
+import { parseFleetInvite } from "@milagre/shared/fleet";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
 import { useSession } from "../session";
 import { Icon } from "../icons";
@@ -44,6 +45,12 @@ export default function AddComputer() {
   }
   function fromLink(text: string) {
     try {
+      if (text.trim().startsWith("milagre://fleet?")) {
+        if (privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
+        const { fleet: id, invite } = parseFleetInvite(text);
+        router.push({ pathname: "/fleet", params: { id, invite } });
+        return;
+      }
       void pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
     } catch (e) {
       setError((e as Error).message);
@@ -164,6 +171,9 @@ export default function AddComputer() {
               <Text style={styles.label}>On your computer</Text>
               <Text style={styles.text}>Open Milagre, go to Settings → Phone & sharing, turn on Allow devices to connect and scan the QR code it shows.</Text>
             </View>
+            <Group>
+              <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
+            </Group>
             <Group footer="Automatic tries LAN and Tailscale before the remote connection. Private pairing needs both devices on the same network or tailnet.">
               <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
             </Group>

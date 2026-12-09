@@ -40,6 +40,9 @@ export default function ComputersScreen() {
         )}
       </Stack.Toolbar>
       <PageScroll>
+        <Group>
+          <ListRow title="Fleet" onPress={() => router.push("/fleet")} />
+        </Group>
         {hosts.length > 0 && (
           <Segmented
             label="Show computers as"

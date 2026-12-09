@@ -86,6 +86,7 @@ function daemonStatus(request, { policy }, { runtime, desktopCommands, computers
       "desktop:register",
       "desktop:respond",
       "desktop:invoke",
+      ...(policy ? [] : ["fleet:command", "fleet:connect"]),
       ...PHONE_METHODS,
       ...DEVICE_METHODS,
       ...PUSH_METHODS,
@@ -114,8 +115,16 @@ async function desktopMethod(request, { policy, key, connection }, { desktopComm
   throw new Error(`Unknown command: ${request.method}`);
 }
 
-function phoneMethods({ phone, push, liveActivity }) {
+function phoneMethods({ phone, push, liveActivity, fleet }) {
   return {
+    "fleet:command": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.command(request.args[0]);
+    },
+    "fleet:connect": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.connect(request.args[0]);
+    },
     "phone:status": (request) => {
       let result = phone.status();
       if (transportDiagnostics) {
@@ -201,8 +210,9 @@ function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignI
 
 function hostMethods({ runtime, computers, patchClients, readState, windowFocused, sentNumber, formOf, leanResult, prepareResult, eventSeq, epoch }) {
   return {
-    "daemon:snapshot": async (request, { key, capturePages }) => {
-      const whole = { ...runtime.snapshot(), eventSeq: eventSeq() };
+    "daemon:snapshot": async (request, { key, capturePages, policy }) => {
+      const source = { ...runtime.snapshot(), eventSeq: eventSeq() };
+      const whole = policy?.snapshot ? policy.snapshot(source) : source;
       if (request.args[0]?.paged !== true) return whole;
       await prepareResult?.(whole, patchClients.get(key));
       const snapshot = leanResult(whole, patchClients.get(key));

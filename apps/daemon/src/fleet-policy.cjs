@@ -1,0 +1,265 @@
+const { projectOfKey } = require("@milagre/shared/agent-runs");
+const { isSecretRequest } = require("@milagre/core/chat-secrets");
+const HEADER = "x-milagre-fleet-device";
+const refused = () => {
+  throw Object.assign(new Error("Outside this device's Fleet access."), {
+    status: 403,
+  });
+};
+const lists = new Set(["project:recent", "project:known", "project:registry"]);
+const reads = new Set([
+  "project:read",
+  "project:snapshot",
+  "project:switch",
+  "project:open",
+  "state:read",
+  "chat:messages",
+  "chat:all-messages",
+  "chat:search",
+  "chat:send-status",
+]);
+const owned = new Set(["terminal:list", "terminal:open", "browser:list", "agent:answer-question", "agent:respond-permission", "browser:open"]);
+const emptyLists = new Set(["link:list", "canvas:links", "agent:ports"]);
+const filePath = require("node:path");
+const fs = require("node:fs/promises");
+async function sharedRoots(projects, invoke) {
+  const worktrees = await Promise.all(projects.map((p) => invoke("project:worktree-paths", [p])));
+  return [...new Set([...projects, ...worktrees.flat()])];
+}
+async function projectFile(method, args, invoke, projects) {
+  const roots = await sharedRoots(projects, invoke);
+  if (method === "project:files") {
+    if (!roots.includes(args[0])) refused();
+    return invoke(method, args);
+  }
+  if (typeof args[0] !== "string" || !filePath.isAbsolute(args[0])) refused();
+  const data = await fs.realpath(args[0]);
+  const canonical = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
+  if (!canonical.some((root) => root && (data === root || data.startsWith(root + filePath.sep)))) refused();
+  return invoke(method, [data, ...args.slice(1)]);
+}
+function fleetPageLeases(grant, requireProject) {
+  const leases = new Map();
+  let closed = false;
+  async function open(args, invoke) {
+    const { chatId, url } = args[0] ?? {};
+    const project = projectOfKey(String(chatId ?? ""));
+    requireProject(project);
+    const target = new URL(url);
+    const [pages, ports] = await Promise.all([invoke("browser:list", [{ chatId }]), invoke("chat:ports", [chatId])]);
+    const page = pages.targets.some((p) => p.url === target.href);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) && ports.ports.some((p) => p.port === Number(target.port));
+    if (!page && !local) refused();
+    const result = await invoke("browser:page-url", [{ url: target.href }]);
+    const release = () => invoke("browser:release-page-url", [{ id: result.id }]);
+    if (closed || !grant()?.projects.includes(project)) {
+      await release();
+      refused();
+    }
+    leases.set(result.id, { project, release });
+    return result;
+  }
+  async function change(method, args, invoke) {
+    const id = args[0]?.id;
+    requireProject(leases.get(id)?.project);
+    const result = await invoke(method, args);
+    if (method === "browser:release-page-url" || !result) leases.delete(id);
+    return result;
+  }
+  function close() {
+    closed = true;
+    for (const lease of leases.values()) void lease.release().catch(() => {});
+    leases.clear();
+  }
+  return { open, change, close };
+}
+function createFleetPolicy(access) {
+  const terminals = new Map();
+  const viewers = new Map();
+  const pages = fleetPageLeases(access, requireProject);
+  function grant() {
+    return access() || refused();
+  }
+  function requireProject(path) {
+    if (!grant().projects.includes(path)) refused();
+  }
+  function scopedRuns(value) {
+    return {
+      ...value,
+      runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => grant().projects.includes(projectOfKey(key)))),
+    };
+  }
+  async function send(args, invoke, permission) {
+    const { projectPath, sessionId, worktreeId, body, clientMessageId, provider, model } = args[0] ?? {};
+    requireProject(projectPath);
+    if (
+      (permission.access === "chats" && sessionId == null) ||
+      (sessionId != null && (!Number.isSafeInteger(sessionId) || sessionId < 1)) ||
+      (sessionId == null && !Number.isSafeInteger(worktreeId)) ||
+      typeof body !== "string" ||
+      !body.trim()
+    )
+      refused();
+    return invoke("chat:send", [
+      {
+        projectPath,
+        sessionId,
+        worktreeId,
+        body,
+        prompt: body,
+        files: [],
+        images: [],
+        clientMessageId,
+        provider,
+        model,
+        permissionMode: "ask",
+      },
+    ]);
+  }
+  async function call(method, args, invoke) {
+    const permission = grant();
+    if (lists.has(method)) return (await invoke(method, [])).filter((p) => permission.projects.includes(p.path));
+    if (emptyLists.has(method)) return method === "agent:ports" ? {} : [];
+    if (method === "chats:home") return null;
+    if (method === "daemon:status")
+      return {
+        protocolVersion: 1,
+        capabilities: ["desktop-peer-v1", "chat-pages-v1", "result-pages-v1", "snapshot-pages-v1"],
+        methods: [
+          ...reads,
+          ...lists,
+          "chat:send",
+          "chat:runs",
+          "daemon:snapshot",
+          "daemon:snapshot-page",
+          "daemon:result-page",
+          ...(permission.access === "full"
+            ? [
+                ...owned,
+                "project:files",
+                "attachment:preview",
+                "attachment:read",
+                "terminal:profiles",
+                "chat:ports",
+                "browser:page-url",
+                "browser:keep-page-url",
+                "browser:release-page-url",
+                "media:read",
+                "git:diff-file",
+                "git:diff-files",
+                "git:changes",
+                "terminal:read",
+                "terminal:input",
+                "terminal:resize",
+                "terminal:close",
+                "browser:frame",
+                "browser:status",
+                "browser:input",
+                "browser:control",
+                "browser:close",
+              ]
+            : []),
+        ],
+      };
+    if (method === "daemon:state-patches") return invoke(method, args);
+    if (method === "chat:set-open" || method === "daemon:focus") return null;
+    if (["daemon:snapshot", "daemon:snapshot-page", "daemon:result-page"].includes(method)) return invoke(method, args);
+    if (method === "chat:runs") return scopedRuns(await invoke(method, []));
+    if (reads.has(method)) {
+      requireProject(args[0]);
+      return invoke(method, method.startsWith("project:") ? [args[0]] : args);
+    }
+    if (method === "chat:send") return send(args, invoke, permission);
+    if (permission.access === "full") return fullControl(method, args, invoke, permission);
+    return refused();
+  }
+  async function fullControl(method, args, invoke, permission) {
+    if (["project:files", "attachment:preview", "attachment:read"].includes(method)) return projectFile(method, args, invoke, permission.projects);
+    if (method === "terminal:profiles") return invoke(method, []);
+    if (method === "chat:ports") {
+      requireProject(projectOfKey(String(args[0])));
+      return invoke(method, args);
+    }
+    if (method === "browser:page-url") return pages.open(args, invoke);
+    if (["browser:keep-page-url", "browser:release-page-url"].includes(method)) return pages.change(method, args, invoke);
+    if (method === "media:read") {
+      requireProject(args[0]?.scope);
+      return invoke(method, args);
+    }
+    if (
+      [
+        "terminal:read",
+        "terminal:input",
+        "terminal:resize",
+        "terminal:close",
+        "browser:frame",
+        "browser:status",
+        "browser:close",
+        "browser:input",
+        "browser:control",
+      ].includes(method)
+    ) {
+      const terminal = method.startsWith("terminal:");
+      const table = terminal ? terminals : viewers;
+      const id = terminal ? args[0]?.terminalId : args[0]?.viewerId;
+      requireProject(table.get(id));
+      const result = await invoke(method, args);
+      if (method.endsWith(":close")) table.delete(id);
+      return result;
+    }
+    if (["git:diff-file", "git:diff-files", "git:changes"].includes(method)) {
+      const roots = await sharedRoots(permission.projects, invoke);
+      if (!roots.includes(args[0]?.cwd)) refused();
+      return invoke(method, args);
+    }
+    if (owned.has(method)) {
+      requireProject(projectOfKey(String(args[0]?.chatId ?? "")));
+      if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) refused();
+      const result = await invoke(method, args);
+      const owner = projectOfKey(args[0].chatId);
+      if (method === "terminal:list") for (const t of result.terminals) terminals.set(t.id, owner);
+      if (method === "terminal:open") terminals.set(result.id, owner);
+      if (method === "browser:open") viewers.set(result.viewerId, owner);
+      if (method === "browser:list") return { ...result, others: [] };
+      return result;
+    }
+    throw Object.assign(new Error(method + " is unavailable with this Fleet access."), { status: 403 });
+  }
+  function snapshot(value) {
+    const allowed = grant().projects;
+    return {
+      projects: value.projects.filter((p) => allowed.includes(p.path)),
+      links: [],
+      ports: {},
+      runs: scopedRuns(value.runs),
+      eventSeq: value.eventSeq,
+    };
+  }
+  function route(method, url) {
+    grant();
+    if (method === "POST" && url.pathname === "/rpc") return;
+    if (method !== "GET") refused();
+    if (url.pathname === "/chat-lists") {
+      const paths = JSON.parse(url.searchParams.get("paths") ?? "null");
+      if (!Array.isArray(paths)) refused();
+      for (const path of paths) requireProject(path);
+      return;
+    }
+    if (
+      !["/snapshot", "/chat-messages", "/message", "/runs", "/search", "/live"].includes(url.pathname) &&
+      !(url.pathname === "/media" && grant().access === "full")
+    )
+      refused();
+    requireProject(url.searchParams.get("projectPath"));
+  }
+  function event(channel, payload) {
+    const permission = access();
+    if (!permission) return false;
+    if (channel === "project:state") return permission.projects.includes(payload?.path);
+    return (
+      ["agent:event", "chat:btw-event"].includes(channel) && typeof payload?.chatId === "string" && permission.projects.includes(projectOfKey(payload.chatId))
+    );
+  }
+  return { call, route, event, snapshot, close: pages.close, denies: () => false };
+}
+module.exports = { createFleetPolicy, HEADER };

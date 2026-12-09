@@ -16,6 +16,7 @@ import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue
  * a page of the connected Mac's settings (hidden with none connected), "ipad" for one only an iPad shows.
  */
 export const SETTINGS_PAGES = {
+  fleet: { title: "Fleet" },
   computers: { title: "Computers" },
   routines: { title: "Routines", needs: "computer" },
   appearance: { title: "Appearance" },

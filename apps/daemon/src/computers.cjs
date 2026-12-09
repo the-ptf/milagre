@@ -80,6 +80,50 @@ function released(entry) {
   for (const done of [...entry.waiting]) done();
 }
 
+async function syncFleet(members, { ready, store, keys, entries, removeComputer, enabled, start, entryFor, changed }) {
+  await ready;
+  const hosts = new Set(members.map((m) => m.host.hostId));
+  const removed = [];
+  for (const saved of store.list())
+    if (saved.fleet && !hosts.has(saved.hostId)) {
+      await removeComputer(saved.id);
+      removed.push(saved.id);
+    }
+  let updated = removed.length > 0;
+  for (const member of members) {
+    const { hostId, key: hostKey, url: relay, direct: lanRoutes = [] } = member.host;
+    const saved = store.list().find((c) => c.hostId === hostId);
+    if (saved && !saved.fleet) continue;
+    const id = saved?.id ?? randomUUID();
+    if (
+      saved?.relay === relay &&
+      saved.name === member.name &&
+      JSON.stringify(saved.lanRoutes) === JSON.stringify(lanRoutes) &&
+      (await keys.secretsOf(id))?.hostKey === hostKey &&
+      !entries.get(id)?.refused
+    )
+      continue;
+    const entry = entries.get(id);
+    if (entry) {
+      await stop(entry);
+      entries.delete(id);
+    }
+    await keys.save(id, { hostKey, token: require("@milagre/shared/fleet").FLEET_CHANNEL_TOKEN });
+    await store.add({ id, hostId, name: member.name, relay, lanRoutes, fleet: true });
+    if (enabled) void start(entryFor(id));
+    updated = true;
+  }
+  if (updated) changed();
+  return removed;
+}
+
+async function redialFor(entry, reconnectWaitMs) {
+  if (entry.state === "offline" && entry.wake) {
+    entry.wake();
+    await whenOnline(entry, reconnectWaitMs);
+  } else if (entry.state === "connecting" || entry.state === "reconnecting") await whenOnline(entry, reconnectWaitMs);
+}
+
 function whenOnline(entry, ms) {
   return new Promise((/** @type {(value?: any) => void} */ resolve) => {
     const done = () => {
@@ -513,13 +557,6 @@ function createComputers({
     return entry.starting;
   }
 
-  async function redialFor(entry) {
-    if (entry.state === "offline" && entry.wake) {
-      entry.wake();
-      await whenOnline(entry, reconnectWaitMs);
-    } else if (entry.state === "connecting" || entry.state === "reconnecting") await whenOnline(entry, reconnectWaitMs);
-  }
-
   function checkRoutes() {
     for (const entry of entries.values()) if (!entry.stopped && !entry.refused) void entry.supervisor.check().catch(() => {});
   }
@@ -573,6 +610,7 @@ function createComputers({
   return {
     loaded: ready.then(() => undefined),
     list,
+    syncFleet: (members) => syncFleet(members, { ready, store, keys, entries, removeComputer, enabled, start, entryFor, changed }),
     async preview(link) {
       await ready;
       const { pairing, relay } = await read(link);
@@ -675,13 +713,13 @@ function createComputers({
         await Promise.race([entry.recovery.promise, new Promise((resolve) => (timer = setTimeout(resolve, switchWaitMs)))]);
         clearTimeout(timer);
       }
-      if (entry) await redialFor(entry);
+      if (entry) await redialFor(entry, reconnectWaitMs);
       if (!entry?.runtime || entry.state !== "online") throw new Error(`${store.get(id)?.name ?? "That computer"} is offline.`);
       return entry.runtime.invoke(method, args);
     },
     async openStream(id, target, port) {
       const entry = entries.get(id);
-      if (entry) await redialFor(entry);
+      if (entry) await redialFor(entry, reconnectWaitMs);
       if (!entry?.runtime || entry.state !== "online")
         throw Object.assign(new Error(`${store.get(id)?.name ?? "That computer"} is offline.`), { code: "offline" });
       return entry.runtime.openStream(target, port);

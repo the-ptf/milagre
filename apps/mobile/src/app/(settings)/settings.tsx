@@ -262,6 +262,9 @@ export function SettingsView({
         />
         <Tile title="Routines" icon={RepeatIcon} value={routinesValue} disabled={!routinesAvailable} onPress={() => onOpen("routines")} />
       </View>
+      <Group>
+        <Row title="Fleet" icon={ComputerIcon} selected={selected === "fleet"} onPress={() => onOpen("fleet")} />
+      </Group>
       {updateOnTop ? <Group>{updateRow}</Group> : null}
       <Group title={Platform.OS === "ios" && Platform.isPad ? "On this iPad" : Platform.OS === "ios" ? "On this iPhone" : "On this device"}>
         <Row

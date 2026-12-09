@@ -11,6 +11,7 @@ const shared = (name: string) => `../../../packages/shared/src/${name}`;
  * the shared modules its row titles, groups and hints come from. A section a route starts to render must be added here.
  */
 const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
+  fleet: ["app/(settings)/fleet.tsx", shared("use-fleet.ts")],
   computers: ["app/(settings)/computers.tsx"],
   routines: ["app/routines.tsx"],
   appearance: ["app/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
@@ -73,6 +74,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
  */
 const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
+  "computers: Fleet": "opens the Fleet page",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",

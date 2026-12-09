@@ -247,11 +247,69 @@ function remoteComputersPort(computers, listeners, thisMac) {
   };
 }
 
+function relayHooksFor(runtime) {
+  return {
+    ids: () => runtime.routines.hookIds(),
+    receive: (deliveries) => runtime.routines.receiveHooks(deliveries),
+    refused: (ids) => runtime.routines.hooksRefused(ids),
+    owners: (ids) => runtime.routines.hookOwners(ids),
+  };
+}
+
+function createBrowserServices(desktopCommands, computers) {
+  const browserSignIns = createHostBrowserSignIns({
+    desktop: desktopCommands,
+    computers: () => computers.remote.list(),
+  });
+  const browserPages = require("./browser-page-proxy.cjs").createBrowserPageProxy();
+  return { browserSignIns, browserPages };
+}
+
+function daemonComputers(dataDir, computerOptions, broadcast, remoteListeners) {
+  return require("./computer-service.cjs").createComputerService({
+    dataDir,
+    ...computerOptions,
+    emit: (channel, payload) => broadcast(channel, payload),
+    onRemoteEvent: (id, channel, payload) => {
+      for (const listener of remoteListeners.event) listener(id, channel, payload);
+    },
+    onOnline: (id) => {
+      for (const listener of remoteListeners.online) listener(id);
+    },
+    onRemoved: (id) => {
+      for (const listener of remoteListeners.removed) listener(id);
+    },
+  });
+}
+function createDaemonPush({ pushOptions, dataDir, isChatFocused, onError, runtime }) {
+  const sender = createExpoPush({
+    ...pushOptions,
+    onError,
+    onInvalid: (token) => push.invalidate(token),
+  });
+  const push = createMobilePush({
+    dataDir,
+    send: sender.send,
+    isChatFocused,
+    onError,
+    context: async (chatId) => {
+      const owner = projectOfKey(chatId);
+      if (!isLinkScopeKey(owner) && (await runtime().invoke("project:recent", [])).some((project) => project.path === owner && project.hidden)) return null;
+      const project = await runtime().invoke(isLinkScopeKey(owner) ? "link:snapshot" : "project:snapshot", [
+        isLinkScopeKey(owner) ? scopeFromKey(owner).linkId : owner,
+      ]);
+      return attentionContext(project.state, project.link?.name || project.name || require("node:path").basename(project.path), sessionIdFromKey(chatId));
+    },
+  });
+  return { push, sender };
+}
+
 async function startDaemon({
   dataDir,
   version,
   runtimeOptions = {},
   computerOptions = {},
+  fleetOptions = {},
   phoneOptions = {},
   pushOptions = {},
   homeDir = os.homedir(),
@@ -280,24 +338,20 @@ async function startDaemon({
   const snapshotRest = new Map();
   let stopping;
   let listening = false;
-  const sender = createExpoPush({ ...pushOptions, onError, onInvalid: (token) => push.invalidate(token) });
   const isChatFocused = (chatId) => [...views.values()].some((view) => view.focused && view.chatId === chatId);
   const windowFocused = () => [...views.values()].some((view) => view.focused && !view.peer);
-  const push = createMobilePush({
+  const { push, sender } = createDaemonPush({
+    pushOptions,
     dataDir,
-    send: sender.send,
     isChatFocused,
     onError,
-    context: async (chatId) => {
-      const owner = projectOfKey(chatId);
-      if (!isLinkScopeKey(owner) && (await runtime.invoke("project:recent", [])).some((project) => project.path === owner && project.hidden)) return null;
-      const project = await runtime.invoke(isLinkScopeKey(owner) ? "link:snapshot" : "project:snapshot", [
-        isLinkScopeKey(owner) ? scopeFromKey(owner).linkId : owner,
-      ]);
-      return attentionContext(project.state, project.link?.name || project.name || require("node:path").basename(project.path), sessionIdFromKey(chatId));
-    },
+    runtime: () => runtime,
   });
-  const remoteListeners = { event: new Set(), online: new Set(), removed: new Set() };
+  const remoteListeners = {
+    event: new Set(),
+    online: new Set(),
+    removed: new Set(),
+  };
   let macName;
   const remoteComputers = remoteComputersPort(
     () => computers,
@@ -348,6 +402,7 @@ async function startDaemon({
     };
     const states = hasState(payload) ? [payload.state, patched?.previous].filter(Boolean) : [];
     for (const [key, connection] of clients) {
+      if (connection.policy?.event && !connection.policy.event(channel, payload)) continue;
       if (connection.policy?.denies(channel)) continue;
       const taker = patchClients.get(key);
       order.inOrder(key, taker, states, () => {
@@ -394,32 +449,27 @@ async function startDaemon({
     onChange: (status) => broadcast("phone:status", status),
     onPaired: (info) => broadcast("phone:paired", info),
     onPending: (requests) => broadcast("devices:pending", { requests }),
-    openPeer: (carrier) => acceptConnection({ ...carrier, policy: peerPolicy }),
-    hooks: {
-      ids: () => runtime.routines.hookIds(),
-      receive: (deliveries) => runtime.routines.receiveHooks(deliveries),
-      refused: (ids) => runtime.routines.hooksRefused(ids),
-      owners: (ids) => runtime.routines.hookOwners(ids),
-    },
+    fleetAccess: (key, kind) => fleet.access(key, kind),
+    fleetMigrated: (key) => fleet.migrated(key),
+    openPeer: (carrier) =>
+      acceptConnection({
+        ...carrier,
+        policy: carrier.fleet ? require("./fleet-policy.cjs").createFleetPolicy(() => fleet.access(carrier.peerKey, "computer")) : peerPolicy,
+      }),
+    hooks: relayHooksFor(runtime),
     ...phoneOptions,
   });
-  const computers = require("./computer-service.cjs").createComputerService({
+  const computers = daemonComputers(dataDir, computerOptions, broadcast, remoteListeners);
+  const fleet = require("./fleet-host.cjs").createFleetHost({
+    ...fleetOptions,
     dataDir,
-    ...computerOptions,
-    emit: (channel, payload) => broadcast(channel, payload),
-    onRemoteEvent: (id, channel, payload) => {
-      for (const listener of remoteListeners.event) listener(id, channel, payload);
-    },
-    onOnline: (id) => {
-      for (const listener of remoteListeners.online) listener(id);
-    },
-    onRemoved: (id) => {
-      for (const listener of remoteListeners.removed) listener(id);
-    },
+    phone,
+    computers,
+    projects: () => runtime.invoke("project:registry", []),
   });
-  const browserSignIns = createHostBrowserSignIns({ desktop: desktopCommands, computers: () => computers.remote.list() });
-  const browserPages = require("./browser-page-proxy.cjs").createBrowserPageProxy();
+  const { browserSignIns, browserPages } = createBrowserServices(desktopCommands, computers);
   const methods = createDaemonMethods({
+    fleet,
     runtime,
     phone,
     push,
@@ -499,6 +549,7 @@ async function startDaemon({
   let socketPath;
   async function close() {
     stopping ??= (async () => {
+      fleet.close();
       await phone.close();
       await browserPages.close();
       await push.close();

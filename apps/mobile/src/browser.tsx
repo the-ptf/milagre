@@ -1,7 +1,8 @@
+import { useBrowserBack } from "./browser-back";
 import { confirmSheet } from "./confirm-store";
 import { commentActivity } from "./comment-activity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CommentBox } from "./viewer-chrome";
@@ -182,16 +183,7 @@ export function BrowserSheet({
   const reachableHost = useReachableHost(source?.url) ?? pairedPageHost(source?.url);
   const [externalUrl, setExternalUrl] = useState<string | null>(null);
   const [controls, setControls] = useState<PageControls | null>(null);
-  // Android: the system back steps back through the page first, as a browser does, and closes the sheet only at the
-  // first page. Docked beside the Chat (an iPad) there is no system back.
-  useEffect(() => {
-    if (Platform.OS !== "android" || docked || !visible || !controls) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      controls.backOrLeave(onClose);
-      return true;
-    });
-    return () => back.remove();
-  }, [controls, docked, visible, onClose]);
+  useBrowserBack(docked, visible, controls, onClose);
   const [loaded, setLoaded] = useState(false);
 
   const chatKey = `${source?.url}|${chatId}`;
@@ -422,6 +414,7 @@ export function BrowserSheet({
           <View style={{ flex: 1, minHeight: 0 }} onLayout={(event) => setRoom(event.nativeEvent.layout)}>
             <BrowserWebView
               key={`page:${selected.id}`}
+              chatId={chatId}
               client={source}
               url={selected.url}
               host={reachableHost}
@@ -583,6 +576,7 @@ function CommentHint({ bottom, count, onDone }: { bottom: number; count: number;
 type Route = { uri: string; origin: string; external: string; via: "direct" | "mac" };
 
 function BrowserWebView({
+  chatId,
   client,
   url,
   host,
@@ -597,6 +591,7 @@ function BrowserWebView({
   onPin,
   onPositions,
 }: {
+  chatId?: string;
   client: Client;
   url: string;
   host: string | null;
@@ -674,7 +669,7 @@ function BrowserWebView({
     const open = async (): Promise<Route | null> => {
       if (!/^https?:\/\//i.test(url)) throw new Error("Only HTTP and HTTPS pages open in Browser.");
       if (direct) return { uri: direct, origin: new URL(direct).origin, external: direct, via: "direct" };
-      const result = await client.call<{ id: string; url: string; origin: string }>("browser:page-url", [{ url }]);
+      const result = await client.call<{ id: string; url: string; origin: string }>("browser:page-url", [{ url, chatId }]);
       lease = result.id;
       if (disposed) {
         void client.call("browser:release-page-url", [{ id: lease }]).catch(() => {});
@@ -707,7 +702,7 @@ function BrowserWebView({
       latest.current.onExternalUrl(null);
       if (lease) void client.call("browser:release-page-url", [{ id: lease }]).catch(() => {});
     };
-  }, [client, url, forceProxy, attempt]);
+  }, [chatId, client, url, forceProxy, attempt]);
   useEffect(() => {
     if (!route) return;
     const timer = setTimeout(() => {
