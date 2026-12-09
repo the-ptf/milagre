@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, use, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { GlassSurface } from "./glass-surface";
 import { radius } from "../design-tokens";
@@ -6,10 +6,13 @@ import { Icon, type IconData } from "../icons";
 import { useTheme } from "../theme";
 import { tap } from "./tap";
 
-/** One glass surface for the Chat's Browser, PR and menu, in native and split headers. */
+/** Which way the header's actions line up: across a header, or down a side rail. */
+export const HeaderActionAxis = createContext<"row" | "column">("row");
+
+/** One glass surface for the Chat's Browser, PR and menu, in native and split headers and on a side rail. */
 export function HeaderActionGroup({ children }: { children: ReactNode }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", borderRadius: radius.full, borderCurve: "continuous" }}>
+    <View style={{ flexDirection: use(HeaderActionAxis), alignItems: "center", borderRadius: radius.full, borderCurve: "continuous" }}>
       <GlassSurface />
       {children}
     </View>

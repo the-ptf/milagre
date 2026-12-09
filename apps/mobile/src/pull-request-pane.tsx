@@ -1,4 +1,4 @@
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { PullRequestRow } from "@milagre/shared/pull-request-list";
 import { allComputers } from "./all-computers";
@@ -8,6 +8,7 @@ import { usePanelWidth } from "./panel-width";
 import { useSession } from "./session";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth, widthClass } from "./split-width";
+import { useFrame } from "./safe-frame";
 import { chrome, radius, space } from "./design-tokens";
 import { useTheme } from "./theme";
 
@@ -21,11 +22,11 @@ export function prRouteOf(row: PullRequestRow, reviewHost?: string): PrRoute | n
 
 /** How wide the PR beside the Pull requests list is on an iPad, the docked panel's width; null where the list has the window (a phone, a narrow window). */
 export function usePrPaneWidth(): number | null {
-  const window = useWindowDimensions();
+  const frame = useFrame();
   const { pinned } = useSplit();
   const saved = usePanelWidth();
-  if (widthClass(window.width) === "compact") return null;
-  const area = chatAreaWidth(window.width, pinned);
+  if (widthClass(frame.width) === "compact") return null;
+  const area = chatAreaWidth(frame.width, pinned);
   const width = clampPanelWidth(area, saved);
   return area - width - DOCK_GUTTER - CARD_MARGIN >= MIN_LIST ? width : null;
 }

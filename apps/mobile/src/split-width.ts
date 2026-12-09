@@ -4,6 +4,8 @@ export type WidthClass = "compact" | "regular" | "wide";
 const REGULAR_WIDTH = 700;
 /** From here (iPad landscape) the sidebar stays pinned beside the Chat; between the two it slides over as a card. */
 const WIDE_WIDTH = 1080;
+/** A landscape frame this tall (an unfolded iPhone Duo, not a phone on its side) pins the sidebar once the Chat keeps MIN_CHAT_BETWEEN beside it. */
+const PINNED_MIN_HEIGHT = 600;
 export const SIDEBAR_WIDTH = 320;
 export const CARD_MARGIN = 12;
 /** The toolbar row at the top of a resizable iPad window, which holds its window controls. */
@@ -19,8 +21,9 @@ const MIN_DOCKED_CHAT = 360;
 const MIN_CHAT_BETWEEN = 500;
 export const READING_WIDTH = 760;
 
-export function widthClass(width: number): WidthClass {
-  return width >= WIDE_WIDTH ? "wide" : width >= REGULAR_WIDTH ? "regular" : "compact";
+export function widthClass(width: number, height = 0): WidthClass {
+  if (width >= WIDE_WIDTH || (width > height && height >= PINNED_MIN_HEIGHT && width - SIDEBAR_WIDTH - CARD_MARGIN >= MIN_CHAT_BETWEEN)) return "wide";
+  return width >= REGULAR_WIDTH ? "regular" : "compact";
 }
 
 export function rightDocks(width: number) {
@@ -43,4 +46,10 @@ export function chatAreaWidth(width: number, pinned: boolean) {
 export function cardTop(safeTop: number, windowed: boolean) {
   const top = Math.max(safeTop, CARD_MARGIN);
   return { top, controls: windowed ? Math.max(0, CONTROLS_ROW - top) : 0 };
+}
+
+/** A card's bottom margin is no deeper than its top one; what it holds keeps clear of the home indicator below it. */
+export function cardBottom(safeBottom: number, top: number) {
+  const bottom = Math.min(Math.max(safeBottom, CARD_MARGIN), top);
+  return { bottom, inset: Math.max(0, safeBottom - bottom) };
 }

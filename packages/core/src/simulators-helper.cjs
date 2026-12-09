@@ -59,7 +59,7 @@ function bootedDevices(parsed) {
     families = new Map((parsed.devicetypes ?? []).map((type) => [type?.identifier, FAMILIES[type?.productFamily] ?? null])),
     runtimeVersions = new Map((parsed.runtimes ?? []).map((item) => [item?.identifier, typeof item?.version === "string" ? item.version.slice(0, 40) : null]));
   for (const [runtime, devices] of Object.entries(parsed.devices ?? {})) {
-    const version = /\.iOS-([\d-]+)$/.exec(runtime)?.[1]?.replaceAll("-", ".");
+    const version = /\.iOS-(\d+(?:-\d+)*)(?:-|$)/.exec(runtime)?.[1]?.replaceAll("-", ".");
     if (!version || !Array.isArray(devices)) continue;
     for (const device of devices)
       if (device.state === "Booted" && device.isAvailable !== false && UUID.test(device.udid))

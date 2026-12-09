@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, G, Path, RadialGradient, Stop, Circle } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFrame } from "./safe-frame";
 import { LEFT, RIGHT, STAR, STAR_BOX } from "./logo";
 import { pressStyle } from "./primitives/press-style";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -64,7 +65,7 @@ function runLoop(leg: Animated.Value, delay: number) {
 }
 
 export function OnboardingIntro({ onDone }: { onDone: () => void }) {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useFrame();
   const insets = useSafeAreaInsets();
   const dawn = useStep(500, 1500, Easing.inOut(Easing.ease));
   const day = useStep(1900, 1700, Easing.inOut(Easing.ease));

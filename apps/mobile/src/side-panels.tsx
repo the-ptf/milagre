@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { afterPaint } from "@milagre/shared/after-paint";
-import { BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useNavigation, type Href } from "expo-router";
-import { SafeAreaInsetsContext, useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -34,8 +34,9 @@ import { prChoiceKey, type PrChoice } from "./pr-chat";
 import { springTo, scaledTiming, useMotionScale } from "./motion";
 import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
-import { useCardTop, useSplitLayout } from "./split-context";
+import { useCardMargins, useSplitLayout } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, SIDEBAR_WIDTH, rightDocks, widthClass } from "./split-width";
+import { useFrame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
 import type { BrowserTab, ChatTab, DesignsTab, PageTab, SimulatorTab } from "./panel-tabs";
@@ -105,7 +106,7 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   const [screen, setScreen] = useState<Screen | null>(null);
   const [open, setOpen] = useState<Side | null>(null);
   const [tab, setTab] = useState<RightTab>("pr");
-  const { width } = useWindowDimensions();
+  const { width } = useFrame();
   const docks = rightDocks(width);
   const docking = useRef(docks);
   const [docked, setDocked] = useState(false);
@@ -423,9 +424,6 @@ function rightTabs(screen: Screen, chatTabs: ChatTabs | null, phone = false): Ri
 function panelTravel(width: number) {
   return widthClass(width) === "compact" ? width : SIDEBAR_WIDTH + CARD_MARGIN * 2;
 }
-/** A card's own safe area: it sits clear of the status bar and home indicator already. */
-const NO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
-
 /**
  * Offers the panels while this screen is focused. A rightward drag opens the left one, a leftward drag Changes.
  * `passive` (the Chat open beside the routed one on a wide iPad) offers nothing and leaves the panels to the screen.
@@ -472,7 +470,7 @@ export function useSidePanels({
     () => (passive ? undefined : navigation.addListener("transitionEnd", (event) => !event.data.closing && arrived(token))),
     [passive, navigation, arrived, token],
   );
-  const { width } = useWindowDimensions();
+  const { width } = useFrame();
   const travel = panelTravel(width);
   const { dockable } = useSplitLayout();
   // Android: the system back from a Chat at the root of the stack slides the Chats list over it (iOS has the sidebar
@@ -596,9 +594,10 @@ export function SidePanelsHost() {
   const { colors } = useTheme();
   const session = useSession();
   const { screen, open, mounted, progress, from, show, settled, navigate, docks, chatTabs, covered } = usePanels();
-  const { width } = useWindowDimensions();
+  const room = useFrame();
+  const { width } = room;
   const insets = useSafeAreaInsets();
-  const cardTop = useCardTop();
+  const cardTop = useCardMargins();
   const scale = useMotionScale();
   const card = widthClass(width) !== "compact";
   const travel = panelTravel(width);
@@ -643,7 +642,7 @@ export function SidePanelsHost() {
       ? ({
           position: "absolute",
           top: cardTop.top,
-          bottom: Math.max(insets.bottom, CARD_MARGIN),
+          bottom: cardTop.bottom,
           [side]: CARD_MARGIN,
           width: side === "left" ? SIDEBAR_WIDTH : CHANGES_WIDTH,
           borderRadius: radius.sheet,
@@ -664,7 +663,10 @@ export function SidePanelsHost() {
       style={[StyleSheet.absoluteFill, covered === screen.token && { display: "none" }]}
     >
       {/* Outside a card (an iPad's panels), a tap on the dimmed screen closes the panel, as a sheet's backdrop does. */}
-      <Animated.View pointerEvents={open && card ? "auto" : "none"} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, shade]}>
+      <Animated.View
+        pointerEvents={open && card ? "auto" : "none"}
+        style={[{ position: "absolute", top: 0, bottom: 0, left: card ? -room.left : 0, right: card ? -room.right : 0, backgroundColor: colors.scrim }, shade]}
+      >
         <Pressable
           accessibilityLabel="Close panel"
           accessibilityRole="button"
@@ -675,10 +677,10 @@ export function SidePanelsHost() {
         />
       </Animated.View>
       <GestureDetector gesture={close}>
-        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
           {/* A card sits clear of the status bar already, so what it holds lays out with no safe area of its own, but for
           the window controls over the left card's corner. */}
-          <SafeAreaInsetsContext.Provider value={card ? NO_INSETS : insets}>
+          <SafeAreaInsetsContext.Provider value={card ? cardTop.below : insets}>
             {mounted.left && (
               <Animated.View {...hidden("left")} style={[frame("left"), left]}>
                 <SafeAreaInsetsContext.Provider value={card ? cardTop.content : insets}>

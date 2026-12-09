@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
   BubbleChatIcon,
@@ -44,6 +44,7 @@ import { closeTabIntoDone } from "./chat-done";
 import { useHeaderStripWidth } from "./chat-header";
 import type { ChatTab, DesignsTab } from "./panel-tabs";
 import { rightDocks, widthClass } from "./split-width";
+import { useFrame } from "./safe-frame";
 import { confirm } from "./confirm-store";
 import { chrome, lineHeight, radius, space, type } from "./design-tokens";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -353,7 +354,7 @@ function WorkspaceTabsList({
   onArtifact?: (tab: ChatTab) => void;
 }) {
   const { colors } = useTheme();
-  const docks = rightDocks(useWindowDimensions().width);
+  const docks = rightDocks(useFrame().width);
   const tabs = useTabs(where, activeChatId, onDone, docks && onArtifact ? (target) => onArtifact({ kind: "designs", target }) : undefined);
   return (
     <ScrollView contentContainerStyle={{ padding: space.gutter, gap: space.md }}>
@@ -562,7 +563,7 @@ const LAUNCH_HINTS: Record<string, string> = {
  * one row each. A pick closes the New tab and opens there.
  */
 export function NewTabPage({ where, ...props }: NewTabProps & { where: Where | null }) {
-  const compact = widthClass(useWindowDimensions().width) === "compact";
+  const compact = widthClass(useFrame().width) === "compact";
   return where && !compact ? <NewTabFront where={where} {...props} /> : null;
 }
 

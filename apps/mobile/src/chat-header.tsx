@@ -1,6 +1,6 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Platform, Text, View, useWindowDimensions } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
@@ -8,6 +8,8 @@ import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
+import { useFrame } from "./safe-frame";
+import { useRailItems, useRailTaken } from "./side-rail";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
@@ -28,25 +30,27 @@ function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
+  const shown = useRailTaken() ? 0 : actionCount;
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
+  const right = HEADER_EDGE + HEADER_BUTTON + (shown - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
   return Math.max(0, useChatWidth() - left - right);
 }
 
 /** The Chat's own width: the window less the pinned sidebar and the right panel docked beside it. */
 function useChatWidth() {
-  const window = useWindowDimensions();
+  const { width } = useFrame();
   const { pinned } = useSplit();
-  const panel = clampPanelWidth(window.width, usePanelWidth());
+  const panel = clampPanelWidth(width, usePanelWidth());
   const docked = useRightPanelScreen().shown;
-  return chatAreaWidth(window.width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
+  return chatAreaWidth(width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
 
 /** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount) }}>{children}</View>;
+  const shown = useRailTaken() ? 0 : actionCount;
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
 }
 
 /**
@@ -100,8 +104,10 @@ export function HiddenHeaderOptions({ title }: { title: string }) {
   return <Stack.Screen options={options} />;
 }
 
+/** The Chat's actions: in the native header's right toolbar, or down the side rail where the window has one. */
 export function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
   const slot = useHeaderSlot(children);
+  const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
   const items = useMemo(
     () => (
       <Stack.Toolbar.View key={shape} hidesSharedBackground>
@@ -110,7 +116,7 @@ export function ChatToolbar({ shape, children }: { shape: string; children: Reac
     ),
     [shape, slot],
   );
-  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+  return onRail ? null : <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
 const NO_SECTIONS: MenuSection[] = [];

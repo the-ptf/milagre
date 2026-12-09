@@ -10,6 +10,7 @@ import { mergeRunsReply } from "./runs-reply";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { relayRuntime } from "./relay-native";
 import { SessionScope, useMainSession, useRetireCaughtUp, type Session } from "./session";
+import { SheetSides } from "./safe-frame";
 import { closeBeside, openBeside, type BesideChat } from "./split-chats";
 
 export function BesideSession({ chat, children }: { chat: BesideChat; children: React.ReactNode }) {
@@ -252,6 +253,18 @@ function PaneScreen({ name, children }: { name: string; children: React.ReactEle
   return <SessionScope session={beside ? session : null}>{children}</SessionScope>;
 }
 
-export function paneScreenLayout({ route, children }: { route: { name: string }; children: React.ReactElement }) {
-  return <PaneScreen name={route.name}>{children}</PaneScreen>;
+export function paneScreenLayout({
+  route,
+  options,
+  children,
+}: {
+  route: { name: string };
+  options: { presentation?: string; sheetAllowedDetents?: unknown };
+  children: React.ReactElement;
+}) {
+  return (
+    <SheetSides sheet={options.presentation === "formSheet"} fit={options.sheetAllowedDetents === "fitToContents"}>
+      <PaneScreen name={route.name}>{children}</PaneScreen>
+    </SheetSides>
+  );
 }

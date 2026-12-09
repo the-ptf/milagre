@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Text, useWindowDimensions, View } from "react-native";
+import { Text, View } from "react-native";
+import { useFrame } from "./safe-frame";
 import { SvgXml } from "react-native-svg";
 import { router } from "expo-router";
 import { BubbleChatIcon, PaintBoardIcon } from "./icon-data";
@@ -54,7 +55,7 @@ export function DesignSystemSection({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = useFrame();
   const { value, error } = useDesignsRead<DesignSystemView>(source, path, "system", reads);
   if (!value && error) return <EmptyState title={DESIGNS_COPY.failed} action={{ title: "Try again", onPress: onRetry }} />;
   if (!value) return null;
