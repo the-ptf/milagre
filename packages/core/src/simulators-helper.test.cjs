@@ -355,8 +355,12 @@ test("discovery filters running iOS devices and never spawns the helper", async 
           devicetypes: [
             { identifier: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro", productFamily: "iPhone" },
             { identifier: "com.apple.CoreSimulator.SimDeviceType.iPad-A16", productFamily: "iPad" },
+            { identifier: "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo", productFamily: "iPhone" },
           ],
-          runtimes: [{ identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0", version: "27.0.1" }],
+          runtimes: [
+            { identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-0", version: "27.0.1" },
+            { identifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4", version: "27.2" },
+          ],
           devices: {
             "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
               { udid: "11111111-1111-1111-1111-111111111111", name: "Renamed", state: "Booted", isAvailable: true },
@@ -368,6 +372,15 @@ test("discovery filters running iOS devices and never spawns the helper", async 
                 isAvailable: true,
               },
               { udid: "off", name: "Off", state: "Shutdown", isAvailable: true },
+            ],
+            "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4": [
+              {
+                udid: "22222222-2222-2222-2222-222222222222",
+                name: "Duo",
+                deviceTypeIdentifier: "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+                state: "Booted",
+                isAvailable: true,
+              },
             ],
             "com.apple.CoreSimulator.SimRuntime.watchOS-27-0": [{ udid: "watch", name: "Watch", state: "Booted", isAvailable: true }],
           },
@@ -400,6 +413,16 @@ test("discovery filters running iOS devices and never spawns the helper", async 
       runtimeVersion: "27.0.1",
       platform: "ios",
       version: "27.0",
+    },
+    {
+      id: "22222222-2222-2222-2222-222222222222",
+      name: "Duo",
+      deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo",
+      productFamily: "iPhone",
+      runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4",
+      runtimeVersion: "27.2",
+      platform: "ios",
+      version: "27.2",
     },
   ]);
   await helper.list();
