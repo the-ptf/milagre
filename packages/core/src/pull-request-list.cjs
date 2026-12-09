@@ -127,6 +127,7 @@ function partialData(error) {
 function answer(state, entry, byRepo, stats, chatsFor = () => []) {
   const items = new Map();
   let hasMore = false;
+  let pages = 0;
   for (const query of entry.queries.values()) {
     for (const node of query.rows.values()) {
       const owner = byRepo.get(node.repository?.nameWithOwner?.toLowerCase() ?? "");
@@ -137,6 +138,7 @@ function answer(state, entry, byRepo, stats, chatsFor = () => []) {
       items.set(item.url, item);
     }
     hasMore ||= query.sources.some((source) => source.hasNext);
+    for (const source of query.sources) pages += source.pages;
   }
   const repos = [...byRepo.values()].map((repo) => repo.repo);
   return {
@@ -145,7 +147,7 @@ function answer(state, entry, byRepo, stats, chatsFor = () => []) {
     repos,
     items: [...items.values()],
     errors: entry.errors,
-    ...(state !== "open" && hasMore ? { hasMore } : {}),
+    ...(state !== "open" ? { pages, ...(hasMore ? { hasMore } : {}) } : {}),
   };
 }
 
@@ -307,7 +309,11 @@ function createPullRequestList({
             queries.set(q, { at: read.at, rows: read.rows, sources: read.sources });
           } catch (error) {
             if (!previous) {
-              if (error.partial) queries.set(q, error.partial);
+              if (error.partial) {
+                const { viewer: seen, ...query } = error.partial;
+                queries.set(q, query);
+                viewer ??= seen;
+              }
               incomplete ||= Boolean(error.partial);
               return void errors.push(error.message);
             }

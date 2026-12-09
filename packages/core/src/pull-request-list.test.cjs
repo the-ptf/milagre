@@ -399,6 +399,39 @@ test("merged PRs past GitHub's 1000 search results page through each repository 
   assert.equal(calls.filter((call) => call.q).length, 1, "the search only says how many there are");
 });
 
+test("a repository that fails past the search limit keeps the others' PRs, and a failed page is not progress", async () => {
+  let pageFails = false;
+  const { exec: answer } = fakeGh((query, q, args) => {
+    if (isStats(query)) return statsAnswer(query);
+    if (query.startsWith("query{")) return { data: { r0: { nameWithOwner: "acme/web" }, r1: { nameWithOwner: "acme/api" } } };
+    const connection = { nodes: [slim(1, { state: "MERGED" })], pageInfo: { hasNextPage: true, endCursor: "1" } };
+    if (q) return { data: { viewer: { login: "dana" }, search: { issueCount: 5000, ...connection } } };
+    if (args.includes("name=api")) return new Error("gh: Something went wrong");
+    if (pageFails && args.includes("after=1")) return new Error("gh: Something went wrong");
+    return { data: { repository: { pullRequests: connection } } };
+  });
+  const exec = async (command, args, options) => {
+    if (args.includes("name=web")) await new Promise((resolve) => setTimeout(resolve, 20));
+    return answer(command, args, options);
+  };
+  const list = createPullRequestList({ exec, retry: noWait });
+  const two = [
+    { path: "/web", name: "web", origin: "github.com/acme/web" },
+    { path: "/api", name: "api", origin: "github.com/acme/api" },
+  ];
+  const first = await list.list({ projects: two, state: "merged" });
+  assert.deepEqual(
+    first.items.map((item) => item.number),
+    [1],
+  );
+  assert.equal(first.errors.length, 1);
+  pageFails = true;
+  const failed = await list.list({ projects: two, state: "merged", more: true });
+  assert.equal(failed.pages, first.pages, "a page GitHub failed doesn't count as getting further");
+  pageFails = false;
+  assert.ok((await list.list({ projects: two, state: "merged", more: true })).pages > first.pages);
+});
+
 test("a closed PR reopened leaves the Closed list, and older pages stay", async () => {
   let reopened = false;
   let at = 0;
@@ -437,6 +470,8 @@ test("open PRs read before a later page failed are kept, and read again behind t
     [1],
   );
   assert.equal(first.errors.length, 1);
+  assert.equal(first.viewer, "dana");
+  assert.equal(first.items[0].reviewRequested, true, "the viewer read with the first page still marks their PRs");
   failing = false;
   const searches = calls.filter((call) => call.q).length;
   await list.list({ projects: [projects[0]] });

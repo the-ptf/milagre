@@ -85,9 +85,11 @@ function createPullRequestPages({ graphql, now }) {
           await fill(state, q, rows, sources[0], first.connection);
         }
       }
-      await Promise.all(
+      const read = await Promise.allSettled(
         sources.filter((source) => source.owner).map(async (source) => fill(state, q, rows, source, (await page(state, q, source, null)).connection)),
       );
+      const failed = read.find((outcome) => outcome.status === "rejected");
+      if (failed) throw failed.reason;
     } catch (error) {
       if (rows.size) error.partial = { at: now(), rows, sources: sources ?? [], viewer };
       throw error;

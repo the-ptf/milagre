@@ -28,7 +28,7 @@ export type PullRequestsSnapshot = {
   reading: boolean;
   hasMore: boolean;
   loadingMore: boolean;
-  /** Pages that landed, so a list whose end is in view asks for more again even when a page adds no new rows. */
+  /** Pages that got further, so a list whose end is in view asks for more again even when a page adds no new rows. */
   pagesRead: number;
   errors: string[];
   state: PullRequestListState;
@@ -138,7 +138,7 @@ async function settle(computerId: string, current: () => boolean, request: Promi
   try {
     const list = await request;
     if (!current()) return;
-    if (more) pagesRead++;
+    if (more && (list.pages ?? 0) > (byComputer[computerId]?.list?.pages ?? 0)) pagesRead++;
     publish(computerId, { list, error: null, reading: false, unsupported: false });
     saveList(listState, computerId, list);
   } catch (failure) {

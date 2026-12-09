@@ -19,7 +19,7 @@ export type PullRequestsView = {
   error: string;
   older: boolean;
   hasMore: boolean;
-  /** Counts reads that settled and pages that landed, so a list whose end is in view asks for more again. */
+  /** Counts reads that settled and pages that got further, so a list whose end is in view asks for more again. */
   settled: number;
 };
 
@@ -36,7 +36,6 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
   const latest = new Map<string, number>();
   const listeners = new Set<() => void>();
   const paging = new Set<string>();
-  const landed = new Set<string>();
   let reading = 0;
   let settled = 0;
   let serial = 0;
@@ -49,14 +48,13 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
   async function readHost(host: PullRequestsHost, state: PullRequestListState, force: boolean) {
     const ticket = ++serial;
     latest.set(host.hostId, ticket);
-    const slot = `${host.hostId}|${state}`;
-    landed.delete(slot);
     if (disk && entries.get(host.hostId)?.state !== state) {
       void disk.read(host, state).then((saved) => {
-        if (!saved || !isList(saved) || landed.has(slot) || latest.get(host.hostId) !== ticket) return;
+        if (!saved || !isList(saved) || latest.get(host.hostId) !== ticket) return;
         const now = entries.get(host.hostId);
-        if (now?.state === state && now.list) return;
-        entries.set(host.hostId, { list: saved, offline: !host.client || !host.online, older: false, failure: "", state });
+        if (now?.state === state && (now.list || now.older)) return;
+        const kept = now?.state === state ? now : { offline: !host.client || !host.online, older: false, failure: "" };
+        entries.set(host.hostId, { ...kept, list: saved, state });
         emit();
       });
     }
@@ -81,7 +79,6 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
         : { list: now?.state === state ? now.list : null, offline: true, older: false, failure: message(failure), state };
     }
     if (latest.get(host.hostId) !== ticket) return;
-    landed.add(slot);
     entries.set(host.hostId, next);
     if (read && next.list) save(host, state, next.list);
     emit();
@@ -132,7 +129,7 @@ export function createPullRequestsStore(disk?: PullRequestsDisk) {
               if (!isList(list) || entry?.state !== state || latest.get(host.hostId) !== ticket) return;
               entries.set(host.hostId, { ...entry, list, offline: false, failure: "" });
               save(host, state, list);
-              settled++;
+              if ((list.pages ?? 0) > (entry.list?.pages ?? 0)) settled++;
               emit();
             } catch {
             } finally {

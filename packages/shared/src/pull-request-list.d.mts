@@ -53,6 +53,8 @@ export type PullRequestList = {
   errors: string[];
   /** Merged, closed or all have older PRs than the ones read: ask with `more: true`. */
   hasMore?: boolean;
+  /** Pages read so far for merged, closed or all; it grows only when a `more` read got further. */
+  pages?: number;
 };
 
 /** One check on the PR's head commit, for the checks hover card. */

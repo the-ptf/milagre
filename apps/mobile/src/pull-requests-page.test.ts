@@ -259,6 +259,19 @@ test("a failed read of another state shows and saves nothing from the state befo
   );
 });
 
+test("a saved list that lands after the computer failed still shows", async () => {
+  let restore!: (value: PullRequestList | null) => void;
+  const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (restore = resolve)), write: () => {} };
+  const store = createPullRequestsStore(disk);
+  await store.read([host("here", async () => Promise.reject(new Error("socket closed")))], "merged");
+  restore(list([item(9)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => [row.number, row.offline]),
+    [[9, true]],
+  );
+});
+
 test("a saved list that lands while the computer fails stays on screen", async () => {
   let restore!: (value: PullRequestList | null) => void;
   const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (restore = resolve)), write: () => {} };
@@ -297,13 +310,20 @@ test("an older page never replaces a list read after it asked, and only landed r
     [5],
   );
   assert.equal(store.view(["here"], "merged").settled, settled + 1, "the dropped page doesn't count");
+  answer = async () => ({ ...list([item(5)]), hasMore: true, pages: 1 });
+  await store.read([here], "merged");
+  const before = store.view(["here"], "merged").settled;
   answer = async (more) => {
     if (more) throw new Error("socket closed");
     return list([item(5)]);
   };
-  const before = store.view(["here"], "merged").settled;
+  await store.more([here], "merged");
+  answer = async () => ({ ...list([item(5)], ["GitHub didn't answer"]), hasMore: true, pages: 1 });
   await store.more([here], "merged");
   assert.equal(store.view(["here"], "merged").settled, before, "a failed page doesn't ask again");
+  answer = async () => ({ ...list([item(5)]), hasMore: true, pages: 2 });
+  await store.more([here], "merged");
+  assert.equal(store.view(["here"], "merged").settled, before + 1, "a page that got further asks again, even with no new rows");
 });
 
 test("a saved list never overwrites a fresher answer and is capped at 300 rows", async () => {
