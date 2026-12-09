@@ -109,7 +109,7 @@ export function DiagramSheet() {
   return (
     <View
       onLayout={(event) => setBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
-      style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}
+      style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.surface }}
     >
       {!inPanel && (
         <SheetHeader

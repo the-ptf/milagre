@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
@@ -374,11 +374,13 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
   );
 }
 
-const pageStyle = (fullscreen: boolean, backgroundColor: string, insets: { top: number; bottom: number }) => ({
+const pageStyle = (fullscreen: boolean, backgroundColor: string, insets: EdgeInsets) => ({
   flex: 1,
   backgroundColor,
   paddingTop: fullscreen ? 0 : insets.top,
   paddingBottom: fullscreen ? 0 : insets.bottom,
+  paddingLeft: fullscreen ? 0 : insets.left,
+  paddingRight: fullscreen ? 0 : insets.right,
 });
 
 function deviceHeader({

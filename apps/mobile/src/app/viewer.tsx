@@ -92,6 +92,7 @@ function Figure({
       minimumZoomScale={1}
       bouncesZoom
       centerContent
+      contentContainerStyle={fitted}
       alwaysBounceHorizontal={false}
       alwaysBounceVertical={false}
       showsHorizontalScrollIndicator={false}
@@ -264,7 +265,15 @@ export default function Viewer() {
       </Animated.View>
       <Animated.View
         style={[
-          { position: "absolute", top: insets.top + 6, left: 16, right: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+          {
+            position: "absolute",
+            top: insets.top + 6,
+            left: insets.left + 16,
+            right: insets.right + 16,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          },
           chrome,
         ]}
       >

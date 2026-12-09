@@ -76,9 +76,7 @@ export function ChoiceCards<T extends string>({
                 ) : (
                   <View style={[s.mark, { borderWidth: 1.5, borderColor: colors.ink3 }]} />
                 )}
-                <Text numberOfLines={compact ? undefined : 1} style={s.title}>
-                  {option.title}
-                </Text>
+                <Text style={s.title}>{option.title}</Text>
               </View>
               <Text style={[s.description, compact && { fontSize: type.footnote, lineHeight: lineHeight.footnote }]}>{option.description}</Text>
             </Pressable>

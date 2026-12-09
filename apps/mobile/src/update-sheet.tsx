@@ -183,7 +183,16 @@ export function UpdateSheet({ state, onUpdate, onRetry, onDismiss }: { state: Up
   const retry = state.status === "error" || state.status === "check-error";
   useAnnounce(state.error ? `${title}. ${state.error}` : title);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: insets.top + 48, paddingBottom: insets.bottom + 16, paddingHorizontal: 24 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: colors.page,
+        paddingTop: insets.top + 48,
+        paddingBottom: insets.bottom + 16,
+        paddingLeft: insets.left + 24,
+        paddingRight: insets.right + 24,
+      }}
+    >
       <View style={{ alignItems: "center", gap: 8 }}>
         <Text
           accessibilityRole="header"
