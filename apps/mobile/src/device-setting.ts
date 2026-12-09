@@ -3,38 +3,39 @@ import * as SecureStore from "expo-secure-store";
 
 export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value: T) => Promise<void>) {
   let value = initial;
-  let started = false;
+  let loading: Promise<void> | undefined;
   let changed = false;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
+  const load = () => {
+    if (changed) return Promise.resolve(value);
+    loading ??= read()
+      .then((saved) => {
+        if (changed || Object.is(value, saved)) return;
+        value = saved;
+        notify();
+      })
+      .catch(() => {
+        loading = undefined;
+      });
+    return loading.then(() => value);
+  };
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
-    if (!started) {
-      started = true;
-      void read()
-        .then((saved) => {
-          if (changed || Object.is(value, saved)) return;
-          value = saved;
-          notify();
-        })
-        .catch(() => {
-          started = false;
-        });
-    }
+    void load();
     return () => {
       listeners.delete(listener);
     };
   };
   const set = (next: T) => {
     changed = true;
-    started = true;
     value = next;
     notify();
     void save(next);
   };
   const get = () => value;
   const useSetting = (): [T, (next: T) => void] => [useSyncExternalStore(subscribe, get), set];
-  return Object.assign(useSetting, { get });
+  return Object.assign(useSetting, { get, load });
 }
 
 /** A value kept on this device only, loaded on first subscription. */

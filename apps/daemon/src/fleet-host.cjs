@@ -7,8 +7,16 @@ const { b64url } = require("@milagre/shared/relay-crypto");
 const { writePrivate } = require("./relay-identity.cjs");
 const { computerName } = require("./mobile-pairing.cjs");
 
-function createFleetHost({ dataDir, phone, computers, projects, request, now = Date.now }) {
+function createFleetHost({ dataDir, phone, computers, projects, onSetting, request, now = Date.now }) {
   const file = path.join(dataDir, "fleet.json");
+  const settingsFile = path.join(dataDir, "fleet-enabled.json");
+  let enabled = false;
+  try {
+    enabled = JSON.parse(require("node:fs").readFileSync(settingsFile, "utf8")) === true;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  let timer;
   let previous = new Map();
   let refreshing = false;
   let closed = false;
@@ -34,7 +42,7 @@ function createFleetHost({ dataDir, phone, computers, projects, request, now = D
       host: null,
     }),
     changed() {
-      if (closed) return;
+      if (closed || !enabled) return;
       const snapshot = client.view().snapshot;
       const current = new Map();
       for (const member of snapshot?.members ?? []) {
@@ -95,11 +103,11 @@ function createFleetHost({ dataDir, phone, computers, projects, request, now = D
     return next;
   }
   const refresh = async () => {
-    if (closed || refreshing) return;
+    if (closed || !enabled || refreshing) return;
     refreshing = true;
     try {
       await serial(async () => {
-        if (closed) return;
+        if (closed || !enabled) return;
         const state = await client.command({ op: "local" });
         if (state.fleet) {
           try {
@@ -118,9 +126,40 @@ function createFleetHost({ dataDir, phone, computers, projects, request, now = D
       refreshing = false;
     }
   };
-  const timer = setInterval(() => void refresh().catch(() => {}), 15000);
-  timer.unref();
-  void refresh().catch(() => {});
+  function startRefresh() {
+    timer = setInterval(() => void refresh().catch(() => {}), 15000);
+    timer.unref();
+    void refresh().catch(() => {});
+  }
+  if (enabled) startRefresh();
+  else
+    void serial(async () => {
+      await client.command({ op: "local" });
+      await computers.syncFleet([]);
+    }).catch(() => {});
+
+  async function setting(next) {
+    if (next == null || next === enabled) return enabled;
+    if (typeof next !== "boolean") throw new Error("Choose whether to enable Fleet.");
+    await writePrivate(settingsFile, next);
+    enabled = next;
+    onSetting?.(enabled);
+    if (enabled) startRefresh();
+    else {
+      clearInterval(timer);
+      clearTimeout(expiry);
+      for (const key of previous.keys()) phone.dropFleetDevice(key);
+      previous.clear();
+      await computers.syncFleet([]);
+    }
+    return enabled;
+  }
+  function requireEnabled(work) {
+    return serial(() => {
+      if (!enabled) throw new Error("Turn on Fleet in Settings › Church on this device.");
+      return work();
+    });
+  }
   async function connect(id) {
     let state;
     try {
@@ -139,9 +178,11 @@ function createFleetHost({ dataDir, phone, computers, projects, request, now = D
     return saved;
   }
   return {
-    command: (input) => serial(() => command(input)),
-    connect: (id) => serial(() => connect(id)),
-    access: client.access,
+    enabled: () => enabled,
+    setting: (next) => serial(() => setting(next)),
+    command: (input) => requireEnabled(() => command(input)),
+    connect: (id) => requireEnabled(() => connect(id)),
+    access: (key, kind) => (enabled ? client.access(key, kind) : null),
     migrated: (key) => client.view().migrated.includes(key),
     close: () => {
       closed = true;

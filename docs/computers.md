@@ -6,6 +6,8 @@ The Chat's computer always owns the Project, Worktrees, transcript and pages. Th
 
 ## Fleet membership
 
+Fleet is an opt-in experiment. Turn on Settings › Church › Fleet on each participating device. Turning it off pauses Fleet access on that device and keeps its membership for later. Independently paired devices keep their own access.
+
 A Fleet invitation pairs a device once. Settings on desktop, iPad and phone show one card per member and one line per permission. A computer shares only the Projects selected on that computer. A phone can reach Studio while the Mac that approved it sleeps. The destination computer owns the encrypted connection and checks the device's transport public key.
 
 The Fleet directory is a Durable Object served by the relay. It holds member names, public transport keys, advertised routes, access levels and pending requests. The client keeps a private directory credential separate from every computer's pairing token. A one-use QR or link expires after ten minutes. Both devices show a matching code before an approver selects the computers and access level. “All computers” includes computers added later. An approver can delegate only their own access. Administrators appoint approvers, change access and remove members. A second administrator can manage the Fleet when the first is unavailable.

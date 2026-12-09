@@ -48,6 +48,7 @@ import { computerNoun } from "../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON } from "./settings/settings-parts";
 import { AboutSettings } from "./settings/AboutSettings";
 import { updatePending, useAppUpdates } from "./UpdateNotice";
+import { useFleetSetting } from "../lib/fleet-setting";
 import { FleetSettings } from "./settings/FleetSettings";
 import { PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
 import { ComputerSettings } from "./settings/ComputerSettings";
@@ -144,6 +145,7 @@ export function SettingsNav({
   onSelect: (section: SettingsSection) => void;
   onSelectProject: (project: SettingsProject) => void;
 }) {
+  const fleetEnabled = useFleetSetting();
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const { thisMac, computers } = useComputers();
   const updateWaiting = updatePending(useAppUpdates());
@@ -161,7 +163,7 @@ export function SettingsNav({
   // Everything the search can open: the sections, each row in them, then the computers and Projects this nav lists.
   const items = useMemo<SettingsSearchItem[]>(
     () => [
-      ...ALL_SECTIONS.map((item) => ({
+      ...ALL_SECTIONS.filter((item) => item.key !== "fleet" || fleetEnabled).map((item) => ({
         key: `section:${item.key}`,
         page: item.key,
         title: item.label,
@@ -198,7 +200,7 @@ export function SettingsNav({
         open: () => onSelectProject({ path: row.path, name: row.name }),
       })),
     ],
-    [onSelect, onSelectComputer, onSelectProject, computers, rows, showProjectSettings, imageOf],
+    [fleetEnabled, onSelect, onSelectComputer, onSelectProject, computers, rows, showProjectSettings, imageOf],
   );
   const pageTitle = useCallback((page: string) => (page === "computer" ? "Computers" : page === "project" ? "Projects" : sectionTitle(page)), []);
   const search = useSettingsSearch(items, query, pageTitle);
@@ -232,7 +234,9 @@ export function SettingsNav({
             <div data-settings-computers>
               <NavHeading>Computers & devices</NavHeading>
               <GlideGroup>
-                <NavRow icon={FLEET_SECTION.icon} label={FLEET_SECTION.label} active={section === "fleet"} onClick={() => onSelect("fleet")} />
+                {fleetEnabled && (
+                  <NavRow icon={FLEET_SECTION.icon} label={FLEET_SECTION.label} active={section === "fleet"} onClick={() => onSelect("fleet")} />
+                )}
                 <NavRow icon={DEVICES_SECTION.icon} label={DEVICES_SECTION.label} active={section === "devices"} onClick={() => onSelect("devices")} />
                 <NavRow
                   icon={<ComputerDot tone="online" />}
@@ -399,6 +403,7 @@ export function SettingsPanel({
   models: ModelOption[];
   update: UpdateState | null;
 }) {
+  const fleetEnabled = useFleetSetting();
   const { computers, thisMac } = useComputers();
   const title =
     section === "project"
@@ -442,7 +447,7 @@ export function SettingsPanel({
         {section === "secrets" && <SecretsSettings />}
         {section === "browser" && <BrowserSettings />}
         {section === "worktrees" && <WorktreesSettings title={title} />}
-        {section === "fleet" && <FleetSettings />}
+        {section === "fleet" && (fleetEnabled ? <FleetSettings /> : <p>Turn on Fleet in Settings › Church on this device.</p>)}
         {section === "devices" && <PhoneSharingPage title={title} />}
         {section === "this-mac" && <ThisMacPage title={title} onAddComputer={onAddComputer} />}
         {section === "experimental" && (

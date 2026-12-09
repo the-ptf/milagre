@@ -86,7 +86,7 @@ function daemonStatus(request, { policy }, { runtime, desktopCommands, computers
       "desktop:register",
       "desktop:respond",
       "desktop:invoke",
-      ...(policy ? [] : ["fleet:command", "fleet:connect"]),
+      ...(policy ? [] : ["fleet:command", "fleet:connect", "fleet:setting"]),
       ...PHONE_METHODS,
       ...DEVICE_METHODS,
       ...PUSH_METHODS,
@@ -117,6 +117,10 @@ async function desktopMethod(request, { policy, key, connection }, { desktopComm
 
 function phoneMethods({ phone, push, liveActivity, fleet }) {
   return {
+    "fleet:setting": (request, { policy }) => {
+      if (policy) throw new Error("Manage Fleet on this device.");
+      return fleet.setting(request.args[0]);
+    },
     "fleet:command": (request, { policy }) => {
       if (policy) throw new Error("Manage Fleet on this device.");
       return fleet.command(request.args[0]);

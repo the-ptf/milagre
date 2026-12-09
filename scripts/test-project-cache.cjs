@@ -113,7 +113,9 @@ export const useAnnounce = () => {};
 const stubs = {
   "react-native": native,
   "./client": "export const createClient = host => window.makeClient(host);",
-  "./relay-native": "export const relayRuntime = {};",
+  "./fleet-setting": "export const useFleetSetting = () => [false, () => {}];",
+  "./fleet-native": "export const useRefreshFleet = () => {};",
+  "./relay-native": "export const relayRuntime = {}; export const pauseFleetTransports = () => {};",
   "./routes-native":
     'export const lanRoutes = { set() {}, forget() {}, checkAll() {}, subscribe: () => () => {}, kind: () => "remote", view: () => ({ current: () => null, subscribe: () => () => {} }) }; export const learnRoutes = async () => {};',
   "./hosts-native":

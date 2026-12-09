@@ -1,3 +1,4 @@
+export const FLEET_SETTING_DESCRIPTION = "Pair this device once to reach computers in your Fleet. Turning this off pauses Fleet connections on this device.";
 import nacl from "tweetnacl";
 import { b64url, helloName } from "./relay-crypto.mjs";
 import { validRelay } from "./pairing-link.mjs";

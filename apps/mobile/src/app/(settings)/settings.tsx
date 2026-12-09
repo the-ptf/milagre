@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../../fleet-setting";
 import React, { useMemo, useState } from "react";
 import { Alert, Linking, Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
@@ -109,7 +110,8 @@ export function SettingsResults({ query, onOpen }: { query: string; onOpen: (pag
   const { colors } = useTheme();
   const styles = useStyles();
   const connected = Boolean(useSession().client);
-  const hits = useMemo(() => searchPhoneSettings(query, { connected, ipad: Platform.OS === "ios" && Platform.isPad }), [query, connected]);
+  const [fleet] = useFleetSetting();
+  const hits = useMemo(() => searchPhoneSettings(query, { fleet, connected, ipad: Platform.OS === "ios" && Platform.isPad }), [query, connected, fleet]);
   if (!hits.length) {
     return (
       <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center", marginTop: space.xxxl }}>
@@ -223,6 +225,7 @@ export function SettingsView({
   const push = usePush();
   const updates = useAppUpdates();
   const session = useSession();
+  const [fleet] = useFleetSetting();
   const [internalBrowser] = useInternalBrowser();
   const [chatList] = useChatList();
   const archived = useArchivedCount();
@@ -262,9 +265,11 @@ export function SettingsView({
         />
         <Tile title="Routines" icon={RepeatIcon} value={routinesValue} disabled={!routinesAvailable} onPress={() => onOpen("routines")} />
       </View>
-      <Group>
-        <Row title="Fleet" icon={ComputerIcon} selected={selected === "fleet"} onPress={() => onOpen("fleet")} />
-      </Group>
+      {fleet && (
+        <Group>
+          <Row title="Fleet" icon={ComputerIcon} selected={selected === "fleet"} onPress={() => onOpen("fleet")} />
+        </Group>
+      )}
       {updateOnTop ? <Group>{updateRow}</Group> : null}
       <Group title={Platform.OS === "ios" && Platform.isPad ? "On this iPad" : Platform.OS === "ios" ? "On this iPhone" : "On this device"}>
         <Row

@@ -304,6 +304,19 @@ function createDaemonPush({ pushOptions, dataDir, isChatFocused, onError, runtim
   return { push, sender };
 }
 
+function fleetComputers({ dataDir, computerOptions, fleetOptions, broadcast, remoteListeners, phone, runtime }) {
+  const computers = daemonComputers(dataDir, { ...computerOptions, fleetEnabled: () => fleet.enabled() }, broadcast, remoteListeners);
+  const fleet = require("./fleet-host.cjs").createFleetHost({
+    ...fleetOptions,
+    onSetting: (value) => broadcast("fleet:setting", value),
+    dataDir,
+    phone,
+    computers,
+    projects: () => runtime.invoke("project:registry", []),
+  });
+  return { computers, fleet };
+}
+
 async function startDaemon({
   dataDir,
   version,
@@ -459,14 +472,7 @@ async function startDaemon({
     hooks: relayHooksFor(runtime),
     ...phoneOptions,
   });
-  const computers = daemonComputers(dataDir, computerOptions, broadcast, remoteListeners);
-  const fleet = require("./fleet-host.cjs").createFleetHost({
-    ...fleetOptions,
-    dataDir,
-    phone,
-    computers,
-    projects: () => runtime.invoke("project:registry", []),
-  });
+  const { computers, fleet } = fleetComputers({ dataDir, computerOptions, fleetOptions, broadcast, remoteListeners, phone, runtime });
   const { browserSignIns, browserPages } = createBrowserServices(desktopCommands, computers);
   const methods = createDaemonMethods({
     fleet,

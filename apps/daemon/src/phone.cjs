@@ -572,8 +572,8 @@ function createPhone({
     routes,
     dropFleetDevice(key) {
       live?.bridge?.dropFleetDevice?.(key);
-      live?.relay?.drop?.(key);
-      live?.lan?.drop?.(key);
+      live?.relay?.drop?.(key, true);
+      live?.lan?.drop?.(key, true);
     },
     fleetRoute() {
       if (!live) return null;

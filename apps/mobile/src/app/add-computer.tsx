@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../fleet-setting";
 import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
@@ -15,6 +16,7 @@ import { lineHeight, radius, type } from "../design-tokens";
 import { useTheme } from "../theme";
 
 export default function AddComputer() {
+  const [fleet] = useFleetSetting();
   const { colors } = useTheme();
   const styles = useStyles();
   const session = useSession();
@@ -46,6 +48,7 @@ export default function AddComputer() {
   function fromLink(text: string) {
     try {
       if (text.trim().startsWith("milagre://fleet?")) {
+        if (!fleet) throw new Error("Turn on Fleet in Settings › Church on this device.");
         if (privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
         const { fleet: id, invite } = parseFleetInvite(text);
         router.push({ pathname: "/fleet", params: { id, invite } });
@@ -171,9 +174,11 @@ export default function AddComputer() {
               <Text style={styles.label}>On your computer</Text>
               <Text style={styles.text}>Open Milagre, go to Settings → Phone & sharing, turn on Allow devices to connect and scan the QR code it shows.</Text>
             </View>
-            <Group>
-              <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
-            </Group>
+            {fleet && (
+              <Group>
+                <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
+              </Group>
+            )}
             <Group footer="Automatic tries LAN and Tailscale before the remote connection. Private pairing needs both devices on the same network or tailnet.">
               <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
             </Group>

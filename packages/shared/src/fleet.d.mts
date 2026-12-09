@@ -1,3 +1,4 @@
+export const FLEET_SETTING_DESCRIPTION: string;
 import type { RelayLink } from "./pairing-link.mjs";
 export const FLEET_LEASE_MS: number, FLEET_INVITE_MS: number, FLEET_CHANNEL_TOKEN: string, FLEET_ORIGIN: string;
 export type FleetPermission = {
@@ -59,6 +60,8 @@ export function createFleetClient(options: {
 }): FleetClient;
 export function fleetDestinations(state: FleetState, now?: number): FleetMember[];
 export type FleetBridge = {
+  fleetSetting(enabled?: boolean): Promise<boolean>;
+  onFleetSetting(callback: (enabled: boolean) => void): () => void;
   fleetCommand(input: FleetCommand): Promise<FleetState>;
   fleetConnect(id: string): Promise<unknown>;
 };

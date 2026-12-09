@@ -28,6 +28,10 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
     studio = await startTestMac(t, { ...options, runtime: require("./demo-agent.cjs").demoRuntimeOptions() });
   for (const mac of [owner, studio]) await mac.client.call("computers:setup-key", [{ file: path.join(mac.home, "key") }]);
   const action = (mac, input) => mac.client.call("fleet:command", [input]);
+  assert.equal(await owner.client.call("fleet:setting", []), false);
+  await assert.rejects(action(owner, { op: "create" }), /Settings › Church/);
+  await assert.rejects(owner.client.call("fleet:connect", ["studio"]), /Settings › Church/);
+  for (const mac of [owner, studio]) assert.equal(await mac.client.call("fleet:setting", [true]), true);
   await action(owner, { op: "create" });
   const macInvite = await action(owner, { op: "invite" });
   const joining = await action(studio, { op: "join", link: macInvite.link });
@@ -83,6 +87,11 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   await owner.stop();
   await action(studio, { op: "read" });
   assert.ok((await studio.client.call("devices:list")).some((d) => d.key === b64url(key.publicKey)));
+  await studio.client.call("fleet:setting", [false]);
+  independent.request(91, { path: "/snapshot?projectPath=" + encodeURIComponent(studio.project) });
+  assert.equal((await independent.response(91)).status, 200);
+  await studio.client.call("fleet:setting", [true]);
+  await action(studio, { op: "read" });
   await action(studio, { op: "migrate", keys: [b64url(key.publicKey)] });
   await independent.closed;
   const dial = () => studio.dial(connectPhone, { key, token: FLEET_CHANNEL_TOKEN });
@@ -119,10 +128,17 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   const sent = await rpc(device, "chat:send", [reply]);
   assert.equal(sent.status, 200, sent.body.error?.message);
   assert.equal((await rpc(device, "chat:send", [{ ...reply, sessionId: null }])).status, 403);
-  for (const method of ["terminal:list", "browser:list", "media:read", "fleet:command"]) assert.ok((await rpc(device, method, [{}])).status >= 400, method);
+  for (const method of ["terminal:list", "browser:list", "media:read", "fleet:command", "fleet:setting"])
+    assert.ok((await rpc(device, method, [{}])).status >= 400, method);
   const routes = await rpc(device, "phone:routes", [{ phoneKey: b64url(boxKeyPair(random).publicKey) }]);
   assert.equal(routes.status, 200);
   assert.deepEqual(await studio.client.call("devices:list"), []);
+  assert.equal(await studio.client.call("fleet:setting", [false]), false);
+  await device.closed;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  assert.equal(await studio.client.call("fleet:setting", [true]), true);
+  await action(studio, { op: "read" });
+  assert.ok((await dial().hello()).channel);
   time += FLEET_LEASE_MS;
   assert.equal((await dial().hello()).error.code, "bad-token");
   await action(studio, { op: "read" });

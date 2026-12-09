@@ -121,9 +121,6 @@
         }
       ]
     },
-    "baguette:status": {
-      "parameters": []
-    },
     "chat:search": {
       "parameters": [
         {
@@ -576,6 +573,17 @@
           "optional": false,
           "schema": {
             "$ref": "#/$defs/T35"
+          }
+        }
+      ]
+    },
+    "fleet:setting": {
+      "parameters": [
+        {
+          "name": "enabled",
+          "optional": true,
+          "schema": {
+            "enum": [false, true]
           }
         }
       ]
@@ -5167,6 +5175,9 @@
       ]
     },
     "browser-panel:imported-sites": {
+      "parameters": []
+    },
+    "baguette:status": {
       "parameters": []
     },
     "dictation:corrections": {

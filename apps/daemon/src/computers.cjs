@@ -80,6 +80,24 @@ function released(entry) {
   for (const done of [...entry.waiting]) done();
 }
 
+function computerView(computer, entry, enabled) {
+  const state = enabled ? (entry?.state ?? "connecting") : "off";
+  return {
+    id: computer.id,
+    name: computer.name,
+    hostId: computer.hostId,
+    relayHost: hostOf(computer.relay),
+    state,
+    route: state === "online" ? (entry?.route ?? null) : null,
+    address: state === "online" && entry?.route === "lan" ? (entry.address ?? null) : null,
+    lastSeen: computer.lastSeen,
+    message: enabled ? (entry?.message ?? null) : null,
+    lan: computer.lanRoutes.length > 0,
+    lanRoutes: [...computer.lanRoutes],
+    addedAt: computer.addedAt,
+  };
+}
+
 async function syncFleet(members, { ready, store, keys, entries, removeComputer, enabled, start, entryFor, changed }) {
   await ready;
   const hosts = new Set(members.map((m) => m.host.hostId));
@@ -175,7 +193,7 @@ async function stop(entry) {
  * @param {{
  *   dataDir: string; safeStorage?: any; credentials?: any; name?: () => string; onChange?: (computers: any[]) => void;
  *   emit?: (id: string, channel: string, payload: unknown) => void; ownHostId?: () => Promise<string | null>;
- *   allowLocalRelay?: boolean; createSocket?: (url: string) => any; fetch?: typeof globalThis.fetch;
+ *   allowLocalRelay?: boolean; fleetEnabled?: () => boolean; createSocket?: (url: string) => any; fetch?: typeof globalThis.fetch;
  *   now?: () => number; random?: (n: number) => Uint8Array; reconnectMs?: number; switchWaitMs?: number;
  *   offlineAfterMs?: number; checkEveryMs?: number; networkMs?: number; backoffMs?: number[]; offlineBackoffMs?: number[];
  *   lanWaitMs?: number;
@@ -191,6 +209,7 @@ function createComputers({
   emit = () => {},
   ownHostId = async () => null,
   allowLocalRelay = false,
+  fleetEnabled = () => false,
   createSocket,
   fetch = globalThis.fetch,
   now = Date.now,
@@ -224,24 +243,7 @@ function createComputers({
   let networkTimer = null;
   const socketOption = { ...(createSocket ? { createSocket } : {}), ...(acceptStream ? { acceptStream } : {}) };
 
-  function view(computer) {
-    const entry = entries.get(computer.id);
-    const state = enabled ? (entry?.state ?? "connecting") : "off";
-    return {
-      id: computer.id,
-      name: computer.name,
-      hostId: computer.hostId,
-      relayHost: hostOf(computer.relay),
-      state,
-      route: state === "online" ? (entry?.route ?? null) : null,
-      address: state === "online" && entry?.route === "lan" ? (entry.address ?? null) : null,
-      lastSeen: computer.lastSeen,
-      message: enabled ? (entry?.message ?? null) : null,
-      lan: computer.lanRoutes.length > 0,
-      lanRoutes: [...computer.lanRoutes],
-      addedAt: computer.addedAt,
-    };
-  }
+  const view = (computer) => computerView(computer, entries.get(computer.id), enabled);
   const list = () => store.list().map(view);
   function changed() {
     try {
@@ -504,7 +506,7 @@ function createComputers({
   }
 
   function start(entry, first = /** @type {any} */ (null)) {
-    if (!enabled || closed || entry.stopped || entry.refused || entry.runtime || entry.starting) {
+    if (!enabled || closed || (store.get(entry.id)?.fleet && !fleetEnabled()) || entry.stopped || entry.refused || entry.runtime || entry.starting) {
       first?.close();
       return entry.starting;
     }

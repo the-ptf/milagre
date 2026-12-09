@@ -1,3 +1,4 @@
+import { useFleetSetting, requireFleetSetting } from "./fleet-setting";
 import { useEffect } from "react";
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
@@ -45,6 +46,7 @@ const client = createFleetClient({
   },
 });
 export async function fleetCommand(input: FleetCommand) {
+  requireFleetSetting(FLEET_CHANNEL_TOKEN);
   const next = await client.command(input);
   if (input.op !== "local") await publishHosts();
   return next;
@@ -52,14 +54,16 @@ export async function fleetCommand(input: FleetCommand) {
 
 const listeners = new Set<() => void>();
 let hostSignature = "";
-export function onFleetHosts(listener: () => void) {
+function onFleetHosts(listener: () => void) {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
 }
 export async function fleetHosts() {
+  if (!(await useFleetSetting.load())) return [];
   const state = await client.command({ op: "local" });
+  if (!useFleetSetting.get()) return [];
   return fleetDestinations(state).flatMap((m) =>
     m.host
       ? [
@@ -81,9 +85,9 @@ async function publishHosts() {
   hostSignature = signature;
   for (const listener of listeners) listener();
 }
-export async function refreshFleet() {
+async function refreshFleet() {
   const local = await client.command({ op: "local" });
-  if (local.fleet)
+  if (local.fleet && useFleetSetting.get())
     try {
       await client.command({ op: "read" });
     } finally {
@@ -92,7 +96,10 @@ export async function refreshFleet() {
 }
 
 export function useRefreshFleet(loadHosts: () => Promise<unknown>) {
+  const [enabled] = useFleetSetting();
   useEffect(() => {
+    void loadHosts().catch(() => {});
+    if (!enabled) return;
     const off = onFleetHosts(() => {
       void loadHosts().catch(() => {});
     });
@@ -103,5 +110,5 @@ export function useRefreshFleet(loadHosts: () => Promise<unknown>) {
       off();
       clearInterval(timer);
     };
-  }, [loadHosts]);
+  }, [loadHosts, enabled]);
 }

@@ -355,8 +355,8 @@ function createPhoneChannels({
     return [...keys];
   }
 
-  function dropKey(current, key) {
-    for (const [conn, record] of Array.from(current.conns)) if (record.key === key) dropConn(current, conn, true);
+  function dropKey(current, key, fleetOnly = false) {
+    for (const [conn, record] of Array.from(current.conns)) if (record.key === key && (!fleetOnly || record.fleet)) dropConn(current, conn, true);
   }
 
   const respond = (current, conn, record, id, status, headers, body, z = false) =>

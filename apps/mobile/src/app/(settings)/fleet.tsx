@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../../fleet-setting";
 import { routeName } from "@milagre/shared/computer-map";
 import { useComputerStatus, useRouteChanges } from "../../use-computer-status";
 import { lanRoutes } from "../../routes-native";
@@ -17,6 +18,17 @@ import { ErrorNotice, Field, Group, ListRow, PageScroll, PillButton, useStyles }
 import { useTheme } from "../../theme";
 import { radius } from "../../design-tokens";
 export default function Fleet() {
+  const [enabled] = useFleetSetting();
+  if (enabled) return <FleetPage />;
+  return (
+    <PageScroll>
+      <Group footer="Turn on Fleet in Settings › Church on this device.">
+        <ListRow title="Open Church" onPress={() => router.push("/experimental")} />
+      </Group>
+    </PageScroll>
+  );
+}
+function FleetPage() {
   const session = useSession(),
     styles = useStyles(),
     { colors } = useTheme();

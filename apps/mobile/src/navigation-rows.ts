@@ -423,6 +423,7 @@ export type SearchInput = {
   manyHosts: boolean;
   connected: boolean;
   ipad: boolean;
+  fleet?: boolean;
 };
 
 function hostRows({ hostHits, hosts = [], needle, archived = false, manyHosts, now = Date.now() }: SearchInput, found: Row[], notices: Row[]) {
@@ -516,7 +517,7 @@ export function searchRows(input: SearchInput): Row[] {
       },
       ...projectHits,
     );
-  const settings: Row[] = searchPhoneSettings(query, { connected, ipad })
+  const settings: Row[] = searchPhoneSettings(query, { connected, ipad, fleet: input.fleet })
     .slice(0, SETTINGS_SHOWN)
     .map(({ entry }) => ({
       key: `setting:${entry.row ? "row" : "page"}:${entry.page}:${entry.group ?? ""}:${entry.title}`,

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ChatLocation } from "@milagre/shared/chat-link";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { openChatLink, type ChatLinkBridge } from "./chat-link-open.ts";
+import { readFleetSetting } from "./fleet-setting";
 import { openFleetInvitation } from "./fleet-invitation";
 import { useComputers } from "./computers.ts";
 import { onOpenRequests } from "./design-library-page.ts";
@@ -33,9 +34,10 @@ export function useOpenRequests(
   );
   useEffect(
     () =>
-      linkBridge().onOpenChatLink((url) => {
+      linkBridge().onOpenChatLink(async (url) => {
         if (url.startsWith("milagre://fleet?")) {
           try {
+            if (!(await readFleetSetting())) throw new Error("Turn on Fleet in Settings › Church on this device.");
             openFleetInvitation(url);
             latest.current.showFleet();
           } catch (e) {
