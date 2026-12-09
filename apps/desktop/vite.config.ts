@@ -19,6 +19,8 @@ export default defineConfig({
   // Packaged builds load dist/index.html over file://, so asset URLs must be relative.
   base: "./",
   plugins: [react(), contentSecurityPolicy],
+  // The diff's highlight worker loads each grammar on demand, which needs module workers.
+  worker: { format: "es" },
   // Canvas is lazy-loaded. Prebundle it before first paint so its React runtime
   // stays shared with the renderer when the user first opens it in development.
   optimizeDeps: { include: ["@xyflow/react"] },

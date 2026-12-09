@@ -3,15 +3,18 @@ import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore
 import { useFocusEffect } from "expo-router";
 import type { PullRequestListState } from "@milagre/shared/pull-request-list";
 import { allComputers, useComputerViews } from "./all-computers";
+import { onPullRequestListChanged } from "./pr-status";
+import { pullRequestListDisk } from "./pull-request-disk";
 import { createPullRequestsStore, type PullRequestsHost } from "./pull-requests-store";
 import { useSession } from "./session";
 
-const store = createPullRequestsStore();
-const EVERY = 60 * 1000;
+const store = createPullRequestsStore(pullRequestListDisk);
+const FALLBACK_EVERY = 5 * 60 * 1000;
 
 /**
  * Every computer's open (or merged, closed, all) PRs as one list, the connected computer's copy first. Read when the
- * page shows and every minute while it does; `refresh` asks the computers to skip their cache.
+ * page shows, whenever the connected computer says a list changed, and every five minutes for the other computers;
+ * `refresh` asks the computers to skip their cache.
  */
 export function usePullRequests(state: PullRequestListState, reviews = false) {
   const session = useSession();
@@ -29,8 +32,9 @@ export function usePullRequests(state: PullRequestListState, reviews = false) {
       hostId: computer.hostId,
       online: computer.online,
       client: computer.hostId === current ? session.client : allComputers.clientFor(computer.hostId),
+      saved: session.hosts.find((saved) => saved.id === computer.hostId),
     }));
-  }, [computers, current, session.client]);
+  }, [computers, current, session.client, session.hosts]);
   const ids = computers.map((computer) => computer.hostId).join("\n");
   const [counts, setCounts] = useState(new Map<string, ReviewCounts & { source: string }>());
   const generation = useRef(0);
@@ -54,12 +58,14 @@ export function usePullRequests(state: PullRequestListState, reviews = false) {
     useCallback(() => {
       if (!ids) return;
       void read(false);
-      const timer = setInterval(() => void read(false), EVERY);
+      const stop = session.client ? onPullRequestListChanged(session.client, () => void read(false)) : undefined;
+      const timer = setInterval(() => void read(false), FALLBACK_EVERY);
       return () => {
+        stop?.();
         clearInterval(timer);
         generation.current++;
       };
-    }, [read, ids]),
+    }, [read, ids, session.client]),
   );
   const version = useSyncExternalStore(store.subscribe, store.version);
   const view = useMemo(
@@ -68,5 +74,12 @@ export function usePullRequests(state: PullRequestListState, reviews = false) {
     [version, ids, state],
   );
   const names = useMemo(() => new Map(computers.map((computer) => [computer.hostId, computer.name])), [computers]);
-  return { ...view, counts: reviews ? counts : null, names, computers: computers.length, refresh: () => read(true) };
+  return {
+    ...view,
+    counts: reviews ? counts : null,
+    names,
+    computers: computers.length,
+    more: () => store.more(hosts.current, state),
+    refresh: () => read(true),
+  };
 }

@@ -1,33 +1,16 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { resolveCodeLanguage } from "../../lib/code-languages";
-import { extensionOf } from "../../lib/diff-comments";
 import type { DiffHunk } from "@milagre/shared/diff-parse";
 import { useCopied } from "../../lib/use-copied";
-import { isLanguageReady, loadLanguage } from "../markdown/highlighter";
-import { Content, decorate, MARKER, MARKER_COLOR, TINT } from "../changes/diff-lines";
+import { Content, useDecorations, MARKER, MARKER_COLOR, TINT } from "../changes/diff-lines";
 import { Button, IconButton } from "../primitives/Button";
 
 const STEP_DIFF_ROWS = 14;
 
 export function StepDiff({ hunks, path, copyText }: { hunks: DiffHunk[]; path: string; copyText: string }) {
   const [all, setAll] = useState(false);
-  const [, setLoaded] = useState(0);
   const { copied, copy } = useCopied(copyText);
-  const language = resolveCodeLanguage(extensionOf(path));
-  const languageReady = language !== undefined && isLanguageReady(language);
-  useEffect(() => {
-    if (!language || languageReady) return;
-    let live = true;
-    loadLanguage(language).then(
-      () => live && setLoaded((count) => count + 1),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [language, languageReady]);
-  const decorations = useMemo(() => decorate(hunks, path, languageReady), [hunks, path, languageReady]);
+  const decorations = useDecorations(hunks, path);
   const total = hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
   const clamped = !all && total > STEP_DIFF_ROWS;
   const digits = String(Math.max(0, ...hunks.map((hunk) => Math.max(hunk.oldStart + hunk.oldLines, hunk.newStart + hunk.newLines)))).length;

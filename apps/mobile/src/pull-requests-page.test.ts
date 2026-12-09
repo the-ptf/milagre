@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PULL_REQUEST_FILTER_DEFAULTS, type PullRequestList, type PullRequestListItem, type PullRequestRow } from "@milagre/shared/pull-request-list";
-import { createPullRequestsStore, type PullRequestsHost } from "./pull-requests-store.ts";
+import { createPullRequestsStore, type PullRequestsDisk, type PullRequestsHost } from "./pull-requests-store.ts";
 import {
   PULL_REQUESTS_DEFAULTS,
   RESET_FILTERS,
@@ -213,4 +213,157 @@ test("an open task reviewing a PR marks only that PR", () => {
     { task: { prompt: `Review ${other}.` }, column: "needs", kind: "failed" },
   ];
   assert.deepEqual([...reviewingUrls([url, other], items)], [url]);
+});
+
+test("a saved list paints before the computer answers and the fresh answer replaces and saves it", async () => {
+  const written: PullRequestList[] = [];
+  const disk: PullRequestsDisk = { read: async () => list([item(9)]), write: (_host, _state, saved) => void written.push(saved) };
+  const store = createPullRequestsStore(disk);
+  let answer!: (value: unknown) => void;
+  const here = host("here", () => new Promise((resolve) => (answer = resolve)));
+  const reading = store.read([here], "open");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    store.view(["here"], "open").rows.map((row) => row.number),
+    [9],
+  );
+  assert.equal(store.view(["here"], "open").loaded, true);
+  answer(list([item(1)]));
+  await reading;
+  assert.deepEqual(
+    store.view(["here"], "open").rows.map((row) => row.number),
+    [1],
+  );
+  assert.deepEqual(
+    written.map((saved) => saved.items.map((entry) => entry.number)),
+    [[1]],
+  );
+});
+
+test("a failed read of another state shows and saves nothing from the state before it", async () => {
+  const written: [string, PullRequestList][] = [];
+  const disk: PullRequestsDisk = { read: async () => null, write: (_host, state, saved) => void written.push([state, saved]) };
+  const store = createPullRequestsStore(disk);
+  let fail = false;
+  const here = host("here", async () => {
+    if (fail) throw new Error("socket closed");
+    return list([item(1)]);
+  });
+  await store.read([here], "open");
+  fail = true;
+  await store.read([here], "merged");
+  assert.deepEqual(store.view(["here"], "merged").rows, []);
+  assert.deepEqual(
+    written.map(([state]) => state),
+    ["open"],
+  );
+});
+
+test("a saved list that lands after the computer failed still shows", async () => {
+  let restore!: (value: PullRequestList | null) => void;
+  const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (restore = resolve)), write: () => {} };
+  const store = createPullRequestsStore(disk);
+  await store.read([host("here", async () => Promise.reject(new Error("socket closed")))], "merged");
+  restore(list([item(9)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => [row.number, row.offline]),
+    [[9, true]],
+  );
+});
+
+test("a saved list that lands while the computer fails stays on screen", async () => {
+  let restore!: (value: PullRequestList | null) => void;
+  const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (restore = resolve)), write: () => {} };
+  const store = createPullRequestsStore(disk);
+  let fail!: (error: Error) => void;
+  const here = host("here", () => new Promise((_resolve, reject) => (fail = reject)));
+  const reading = store.read([here], "merged");
+  restore(list([item(9)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  fail(new Error("socket closed"));
+  await reading;
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => row.number),
+    [9],
+  );
+});
+
+test("an older page never replaces a list read after it asked, and only landed reads count as settled", async () => {
+  let answer: (more: boolean) => Promise<unknown> = async () => ({ ...list([item(1)]), hasMore: true });
+  const here = host("here", () => answer(false));
+  here.client!.call = async <T>(_method: string, args: unknown[]) => (await answer((args[0] as { more?: boolean }).more === true)) as T;
+  const store = createPullRequestsStore();
+  await store.read([here], "merged");
+  const settled = store.view(["here"], "merged").settled;
+  let releasePage!: () => void;
+  answer = (more) =>
+    more
+      ? new Promise((resolve) => (releasePage = () => resolve({ ...list([item(1), item(2)]), hasMore: true })))
+      : Promise.resolve({ ...list([item(5)]), hasMore: true });
+  const paging = store.more([here], "merged");
+  await store.read([here], "merged");
+  releasePage();
+  await paging;
+  assert.deepEqual(
+    store.view(["here"], "merged").rows.map((row) => row.number),
+    [5],
+  );
+  assert.equal(store.view(["here"], "merged").settled, settled + 1, "the dropped page doesn't count");
+  answer = async () => ({ ...list([item(5)]), hasMore: true, pages: 1 });
+  await store.read([here], "merged");
+  const before = store.view(["here"], "merged").settled;
+  answer = async (more) => {
+    if (more) throw new Error("socket closed");
+    return list([item(5)]);
+  };
+  await store.more([here], "merged");
+  answer = async () => ({ ...list([item(5)], ["GitHub didn't answer"]), hasMore: true, pages: 1 });
+  await store.more([here], "merged");
+  assert.equal(store.view(["here"], "merged").settled, before, "a failed page doesn't ask again");
+  answer = async () => ({ ...list([item(5)]), hasMore: true, pages: 2 });
+  await store.more([here], "merged");
+  assert.equal(store.view(["here"], "merged").settled, before + 1, "a page that got further asks again, even with no new rows");
+});
+
+test("a saved list never overwrites a fresher answer and is capped at 300 rows", async () => {
+  const written: PullRequestList[] = [];
+  let release!: (value: PullRequestList | null) => void;
+  const disk: PullRequestsDisk = { read: () => new Promise((resolve) => (release = resolve)), write: (_host, _state, saved) => void written.push(saved) };
+  const store = createPullRequestsStore(disk);
+  const many = Array.from({ length: 305 }, (_, index) => item(index + 1));
+  await store.read([host("here", async () => list(many))], "merged");
+  release(list([item(9)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.view(["here"], "merged").rows.length, 305);
+  assert.equal(written[0]?.items.length, 300);
+  assert.equal(written[0]?.hasMore, true);
+});
+
+test("more asks each computer with older rows once at a time and keeps the whole list", async () => {
+  const store = createPullRequestsStore();
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const here = host("here", async () => {
+    calls++;
+    if (calls === 1) return { ...list([item(1)]), hasMore: true };
+    await gate;
+    return list([item(1), item(2)]);
+  });
+  const there = host("there", async () => list([item(3)]));
+  await store.read([here, there], "merged");
+  assert.equal(store.view(["here", "there"], "merged").hasMore, true);
+  const first = store.more([here, there], "merged");
+  await store.more([here, there], "merged");
+  release();
+  await first;
+  assert.deepEqual(here.calls[1], ["pull-requests:list", { state: "merged", more: true }]);
+  assert.equal(here.calls.length, 2);
+  assert.equal(there.calls.length, 1);
+  assert.deepEqual(
+    store.view(["here", "there"], "merged").rows.map((row) => row.number),
+    [1, 2, 3],
+  );
+  assert.equal(store.view(["here", "there"], "merged").hasMore, false);
 });

@@ -973,7 +973,7 @@ function createRuntime(options) {
     ready: () => environmentReady,
     clientVersion: version,
     knownFolders: async () => [...scopeStates.worktreePaths(), ...(await recentProjects().list()).map((entry) => entry.path)],
-    pullRequestChanged: (folder) => pullRequests.poke(folder),
+    ...pullRequests.gitHandlers,
   });
 
   const checkpoints = registerCheckpoints(commands, {

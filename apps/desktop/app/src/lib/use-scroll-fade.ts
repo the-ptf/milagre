@@ -18,7 +18,7 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>) {
       for (const child of Array.from(element.children)) observer.observe(child);
       update();
     });
-    mutations.observe(element, { childList: true, subtree: true });
+    mutations.observe(element, { childList: true });
     return () => {
       element.removeEventListener("scroll", update);
       observer.disconnect();

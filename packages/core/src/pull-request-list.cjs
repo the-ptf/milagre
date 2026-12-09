@@ -1,31 +1,22 @@
 const os = require("node:os");
 const { z } = require("zod");
 const { background, scheduled } = require("./process-lanes.cjs");
+const { createPullRequestListDisk } = require("./pull-request-list-disk.cjs");
+const { createPullRequestPages, FULL_ROW } = require("./pull-request-list-pages.cjs");
+const { createPullRequestSizes, rollupOf, NAME, PR_URL } = require("./pull-request-list-sizes.cjs");
+const { githubAccount } = require("./github-account.cjs");
 const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, latestRuns, retryTransient, toCheck } = require("./pull-request-review.cjs");
 
 // GitHub rejects search queries over 256 characters, and a whole search when one repo in it is unknown, so repos are
 // resolved first (that also follows renames) and searched in chunks that fit.
 const QUERY_LIMIT = 256;
-// GitHub answers 502 when a query runs past its time limit; 100 rows with check counts each did. A retry asks for half.
-const PAGE = 50;
-// Merged, closed and all stop at a search's newest MAX_ROWS: paging a repository's whole history every minute is what
-// kept GitHub timing out. Open PRs are always read in full.
-const MAX_ROWS = 300;
-const LIST_TTL_MS = 60_000;
+const LIST_TTL_MS = 30_000;
 const QUIET_STALE_MS = 5 * 60_000;
 const REPO_TTL_MS = 60 * 60_000;
 const CHECKS_TTL_MS = 30_000;
-const NAME = /^[A-Za-z0-9_.-]+$/;
+const WATCHED_MS = 10 * 60_000;
 const STATE_QUALIFIER = { open: "is:open", merged: "is:merged", closed: "is:closed is:unmerged", all: "" };
 
-const ROW = `... on PullRequest{number title url state isDraft createdAt updatedAt additions deletions mergeable reviewDecision headRefName baseRefName
-author{login avatarUrl} repository{nameWithOwner} labels(first:10){nodes{name color}}
-reviewRequests(first:20){nodes{requestedReviewer{__typename ... on User{login}}}}
-commits(last:1){nodes{commit{statusCheckRollup{state contexts{checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}`;
-const PAGE_FIELDS = `pageInfo{endCursor hasNextPage} nodes{${ROW}}`;
-const SEARCH_QUERY = `query($q:String!,$first:Int!,$after:String){viewer{login} search(query:$q,type:ISSUE,first:$first,after:$after){issueCount ${PAGE_FIELDS}}}`;
-const REPO_QUERY = `query($owner:String!,$name:String!,$states:[PullRequestState!],$first:Int!,$after:String){repository(owner:$owner,name:$name){
-pullRequests(states:$states,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE_FIELDS}}}}`;
 const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
 commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{kind:__typename
 ... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
@@ -52,10 +43,21 @@ function toChecks(rollup) {
 }
 
 const enumOr = (value, allowed) => (allowed.includes(value) ? value : null);
+const ROLLUP_STATE = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "running", EXPECTED: "running" };
 
-function toItem(node, viewer) {
+/** A row's sizes and check counts: read with the row (`FULL_ROW`) or after it, from `sized`. */
+function sizesOf(node, sized) {
+  if (sized) return sized;
+  if (node.additions === undefined) return null;
+  const rollup = node.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+  return { additions: node.additions, deletions: node.deletions, rollup: rollup?.state ?? null, contexts: rollup?.contexts ?? null };
+}
+
+function toItem(node, viewer, sized) {
   const reviewers = (node.reviewRequests?.nodes ?? []).map((request) => request?.requestedReviewer?.login).filter(Boolean);
   const author = node.author?.login ? { login: node.author.login, avatarUrl: node.author.avatarUrl || null } : null;
+  const sizes = sizesOf(node, sized);
+  const rollup = rollupOf(node);
   return {
     url: node.url,
     repo: node.repository?.nameWithOwner ?? "",
@@ -66,8 +68,8 @@ function toItem(node, viewer) {
     author,
     headRefName: node.headRefName ?? "",
     baseRefName: node.baseRefName ?? "",
-    additions: Number(node.additions) || 0,
-    deletions: Number(node.deletions) || 0,
+    additions: Number(sizes?.additions) || 0,
+    deletions: Number(sizes?.deletions) || 0,
     createdAt: node.createdAt ?? "",
     updatedAt: node.updatedAt ?? "",
     mergeable: enumOr(node.mergeable, ["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
@@ -75,7 +77,8 @@ function toItem(node, viewer) {
     reviewRequested: Boolean(viewer) && reviewers.includes(viewer),
     authored: Boolean(viewer) && author?.login === viewer,
     labels: (node.labels?.nodes ?? []).filter((label) => label?.name).map((label) => ({ name: label.name, color: label.color ?? "" })),
-    checks: toChecks(node.commits?.nodes?.[0]?.commit?.statusCheckRollup),
+    checks: sizes?.contexts && sizes.rollup === rollup ? toChecks({ contexts: sizes.contexts }) : { ...toChecks(null), state: ROLLUP_STATE[rollup] ?? "none" },
+    ...(sizes ? {} : { statsPending: true }),
     projects: [],
     chats: [],
   };
@@ -106,13 +109,139 @@ function searchQueries(repos, state) {
 /**
  * Reads the PRs of every Project's GitHub repository through `gh`, on this computer's account. `projects` gives
  * `{ path, name, origin }`; `chatsFor(url)` the Chats that opened or pushed to a PR.
+ *
+ * Answers come from the last read, kept on disk in `file`, and a read older than half a minute is redone behind them;
+ * `onChange(state)` says when a read or the sizes that follow it changed what a list shows. Every `sweepEvery` ms the
+ * lists someone asked for in the last ten minutes are read again.
  */
-function createPullRequestList({ exec = defaultExec, env = process.env, now = Date.now, cwd = os.homedir(), retry } = {}) {
+/** What GitHub answered before a query failed part way: gh puts the body it got in the error. */
+function partialData(error) {
+  try {
+    return JSON.parse(String(error.cause?.stdout || "null"))?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a list read answers: one item per PR URL in the repositories of `byRepo`, with its size and Chats. */
+function answer(state, entry, byRepo, stats, chatsFor = () => []) {
+  const items = new Map();
+  let hasMore = false;
+  let pages = 0;
+  for (const query of entry.queries.values()) {
+    for (const node of query.rows.values()) {
+      const owner = byRepo.get(node.repository?.nameWithOwner?.toLowerCase() ?? "");
+      if (!owner || items.has(node.url)) continue;
+      const item = toItem(node, entry.viewer, stats.get(node.url));
+      item.projects = owner.projects;
+      item.chats = chatsFor(item.url);
+      items.set(item.url, item);
+    }
+    hasMore ||= query.sources.some((source) => source.hasNext);
+    for (const source of query.sources) pages += source.pages;
+  }
+  const repos = [...byRepo.values()].map((repo) => repo.repo);
+  return {
+    viewer: entry.viewer,
+    fetchedAt: entry.at,
+    repos,
+    items: [...items.values()],
+    errors: entry.errors,
+    ...(state !== "open" ? { pages, ...(hasMore ? { hasMore } : {}) } : {}),
+  };
+}
+
+/** A page read for an entry a refresh replaced goes into `entry`, the one that replaced it. */
+function carryPage(entry, q, query, source) {
+  const into = entry?.queries.get(q);
+  if (!into || into === query) return;
+  for (const [url, node] of query.rows) if (!into.rows.has(url)) into.rows.set(url, node);
+  into.sources = into.sources.map((old) => (old.owner === source.owner && old.name === source.name && source.pages > old.pages ? source : old));
+}
+
+/** Calls `forget` when gh signs in as someone else, or out, before anything answers from what it read before. */
+function forgetOtherAccounts(account, signedIn, forget) {
+  return async () => {
+    const current = await account();
+    if (current === signedIn.value) return;
+    signedIn.value = current;
+    forget();
+  };
+}
+
+/**
+ * Canonical repository names for git origins, kept an hour. `stale` answers from names past that hour, when every
+ * origin has one, and checks them behind the answer.
+ */
+function createRepositoryNames({ graphql, repoCache, now, persist, live }) {
+  let checking = null;
+  async function canonical(origins, stale = false) {
+    const at = now();
+    const missing = origins.filter((origin) => !(repoCache.get(origin)?.until > at));
+    if (stale && missing.length && origins.every((origin) => repoCache.has(origin))) {
+      checking ??= background(() => canonical(origins)).finally(() => (checking = null));
+      checking.catch(() => {});
+      return new Map(origins.map((origin) => [origin, repoCache.get(origin).repo]));
+    }
+    const generation = live.generation();
+    const targets = missing.map((origin) => ({ origin, repo: githubRepo(origin) }));
+    for (const { origin, repo } of targets) if (!repo) repoCache.set(origin, { repo: null, until: at + REPO_TTL_MS });
+    const asked = targets.filter((target) => target.repo);
+    if (asked.length) {
+      const fields = asked.map(({ repo }, index) => `r${index}:repository(owner:"${repo.owner}",name:"${repo.name}"){nameWithOwner}`);
+      const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => {
+        const partial = partialData(error);
+        if (partial) return { data: partial };
+        if (ghTimeout(error) && asked.every(({ origin }) => repoCache.has(origin))) return null;
+        throw error;
+      });
+      if (result && live(generation))
+        asked.forEach(({ origin }, index) => repoCache.set(origin, { repo: result?.data?.[`r${index}`]?.nameWithOwner ?? null, until: at + REPO_TTL_MS }));
+      persist();
+    }
+    return new Map(origins.map((origin) => [origin, repoCache.get(origin)?.repo ?? null]));
+  }
+
+  /** The canonical repositories of `projects`, each with the Projects in it. */
+  return async function repositories(projects, stale = false) {
+    const repoOf = await canonical([...new Set(projects.map((project) => project.origin).filter(Boolean))], stale);
+    const byRepo = new Map();
+    for (const project of projects) {
+      const repo = repoOf.get(project.origin);
+      if (!repo) continue;
+      const key = repo.toLowerCase();
+      if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
+      byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
+    }
+    return byRepo;
+  };
+}
+
+const fingerprint = (entry) => JSON.stringify([entry?.errors ?? [], [...(entry?.queries.values() ?? [])].flatMap((query) => [...query.rows.values()])]);
+
+function createPullRequestList({
+  exec = defaultExec,
+  env = process.env,
+  now = Date.now,
+  cwd = os.homedir(),
+  retry,
+  file = null,
+  onChange = () => {},
+  onRead = () => {},
+  sweepEvery = 0,
+  signature,
+} = {}) {
   const run = scheduled(exec);
-  const repoCache = new Map();
-  const lists = new Map();
+  const disk = createPullRequestListDisk({ file });
+  const saved = disk.load();
+  const { repoCache, lists, stats } = saved;
+  const signedIn = { value: saved.account };
+  const life = { generation: 0, closed: false };
+  const live = Object.assign((generation) => !life.closed && life.generation === generation, { generation: () => life.generation });
   const checks = new Map();
-  const lastRows = new Map();
+  const reading = new Map();
+  const loadingMore = new Map();
+  const watched = new Map();
 
   /** One GraphQL read, asked again with half the page (`first`) each time GitHub fails it on its side. */
   async function graphql(query, variables) {
@@ -135,115 +264,142 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     }
   }
 
-  function partialData(error) {
-    try {
-      return JSON.parse(String(error.cause?.stdout || "null"))?.data ?? null;
-    } catch {
-      return null;
-    }
+  const pages = createPullRequestPages({ graphql, now });
+  const sizes = createPullRequestSizes({ graphql, partialData, now, stats });
+
+  async function size(state, entry) {
+    const generation = life.generation;
+    const landed = await sizes.size(entry, () => live(generation));
+    if (landed === null || !live(generation)) return;
+    persist();
+    if (landed) onChange(state);
   }
 
-  async function canonical(origins) {
-    const at = now();
-    const missing = origins.filter((origin) => !(repoCache.get(origin)?.until > at));
-    const targets = missing.map((origin) => ({ origin, repo: githubRepo(origin) }));
-    for (const { origin, repo } of targets) if (!repo) repoCache.set(origin, { repo: null, until: at + REPO_TTL_MS });
-    const asked = targets.filter((target) => target.repo);
-    if (asked.length) {
-      const fields = asked.map(({ repo }, index) => `r${index}:repository(owner:"${repo.owner}",name:"${repo.name}"){nameWithOwner}`);
-      const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => {
-        const partial = partialData(error);
-        if (partial) return { data: partial };
-        if (ghTimeout(error) && asked.every(({ origin }) => repoCache.has(origin))) return null;
-        throw error;
-      });
-      if (result)
-        asked.forEach(({ origin }, index) => repoCache.set(origin, { repo: result?.data?.[`r${index}`]?.nameWithOwner ?? null, until: at + REPO_TTL_MS }));
-    }
-    return new Map(origins.map((origin) => [origin, repoCache.get(origin)?.repo ?? null]));
-  }
+  const persist = () => life.closed || disk.save({ account: signedIn.value, repoCache, lists, stats });
+  const account = githubAccount(() => run("gh", ["auth", "token", "--hostname", "github.com"], ghOptions(cwd, env)).then((out) => out.stdout), {
+    now,
+    env,
+    ...(signature ? { signature } : {}),
+  });
+  const sameAccount = forgetOtherAccounts(account, signedIn, () => {
+    life.generation++;
+    for (const cache of [repoCache, lists, stats, reading, loadingMore]) cache.clear();
+    persist();
+  });
+  const repositories = createRepositoryNames({ graphql, repoCache, now, persist, live });
 
-  async function read(projects, state, chatsFor) {
-    const origins = [...new Set(projects.map((project) => project.origin).filter(Boolean))];
-    const repoOf = await canonical(origins);
-    const byRepo = new Map();
-    for (const project of projects) {
-      const repo = repoOf.get(project.origin);
-      if (!repo) continue;
-      const key = repo.toLowerCase();
-      if (!byRepo.has(key)) byRepo.set(key, { repo, projects: [] });
-      byRepo.get(key).projects.push({ path: project.path, name: project.name, cwd: project.cwd ?? project.path });
-    }
-    const repos = [...byRepo.values()].map((entry) => entry.repo);
-    const errors = [];
-    let viewer = null;
-    const items = new Map();
-    async function collect(rows, connection, next) {
-      const cursors = new Set();
-      let seen = 0;
-      while (connection) {
-        for (const node of connection.nodes ?? []) if (node?.url) rows.set(node.url, node);
-        seen += connection.nodes?.length ?? 0;
-        if (!connection.pageInfo?.hasNextPage || (state !== "open" && seen >= MAX_ROWS)) break;
-        const cursor = connection.pageInfo.endCursor;
-        if (!cursor || cursors.has(cursor)) throw new Error("GitHub did not return the next page of pull requests.");
-        cursors.add(cursor);
-        connection = await next(cursor);
-      }
-    }
-    const queries = searchQueries(repos, state);
-    const keys = new Set(queries.map((q) => `${state} ${q}`));
-    for (const key of lastRows.keys()) if (key.startsWith(`${state} `) && !keys.has(key)) lastRows.delete(key);
-    await Promise.all(
-      queries.map(async (q) => {
-        const key = `${state} ${q}`;
-        const rows = new Map();
-        try {
-          const result = await graphql(SEARCH_QUERY, { q, first: PAGE });
-          viewer ??= result?.data?.viewer?.login ?? null;
-          const search = result?.data?.search;
-          if (search?.issueCount > 1000) {
-            for (const match of q.matchAll(/(?:^| )repo:([^/ ]+)\/([^ ]+)/g)) {
-              const variables = { owner: match[1], name: match[2], ...(state === "all" ? {} : { states: [state.toUpperCase()] }), first: PAGE };
-              const page = async (after) => (await graphql(REPO_QUERY, { ...variables, ...(after ? { after } : {}) })).data.repository.pullRequests;
-              await collect(rows, await page(), page);
+  /** Reads `state` from GitHub again; one read at a time per state. */
+  function refresh(state, projects) {
+    const running = reading.get(state);
+    if (running) return running;
+    const work = (async () => {
+      const generation = life.generation;
+      const repos = [...(await repositories(projects)).values()].map((entry) => entry.repo);
+      const before = lists.get(state);
+      const queries = new Map();
+      const errors = [];
+      let viewer = null;
+      let incomplete = false;
+      await Promise.all(
+        searchQueries(repos, state).map(async (q) => {
+          const previous = before?.queries.get(q);
+          try {
+            const read = await pages.readQuery(state, q, previous);
+            viewer ??= read.viewer;
+            queries.set(q, { at: read.at, rows: read.rows, sources: read.sources });
+          } catch (error) {
+            if (!previous) {
+              if (error.partial) {
+                const { viewer: seen, ...query } = error.partial;
+                queries.set(q, query);
+                viewer ??= seen;
+              }
+              incomplete ||= Boolean(error.partial);
+              return void errors.push(error.message);
             }
-          } else await collect(rows, search, async (after) => (await graphql(SEARCH_QUERY, { q, first: PAGE, after })).data.search);
-          lastRows.set(key, { at: now(), viewer, rows });
-        } catch (error) {
-          const timeout = ghTimeout(error);
-          const last = timeout ? lastRows.get(key) : undefined;
-          if (!last) {
-            errors.push(error.message);
-            return;
+            queries.set(q, previous);
+            const timeout = ghTimeout(error);
+            if (!timeout) errors.push(error.message);
+            else if (now() - previous.at >= QUIET_STALE_MS) errors.push(`${timeout} Showing the last pull requests loaded.`);
           }
-          viewer ??= last.viewer;
-          for (const [url, node] of last.rows) if (!rows.has(url)) rows.set(url, node);
-          if (now() - last.at >= QUIET_STALE_MS) errors.push(`${timeout} Showing the last pull requests loaded.`);
-        } finally {
-          for (const [url, node] of rows) items.set(url, node);
-        }
-      }),
-    );
-    const found = [...items.values()].map((node) => {
-      const item = toItem(node, viewer);
-      item.projects = byRepo.get(item.repo.toLowerCase())?.projects ?? [];
-      item.chats = chatsFor(item.url);
-      return item;
-    });
-    return { viewer, fetchedAt: now(), repos, items: found, errors };
+        }),
+      );
+      if (life.closed) throw new Error("The pull request list closed.");
+      if (!live(generation)) return refresh(state, projects);
+      const entry = { at: now(), viewer: viewer ?? before?.viewer ?? null, repos, queries, errors, ...(incomplete ? { incomplete } : {}) };
+      lists.set(state, entry);
+      persist();
+      if (fingerprint(before) !== fingerprint(entry)) onChange(state);
+      void size(state, entry);
+      void repositories(projects).then(
+        (byRepo) => onRead(state, answer(state, entry, byRepo, stats)),
+        () => {},
+      );
+      return entry;
+    })().finally(() => reading.get(state) === work && reading.delete(state));
+    reading.set(state, work);
+    return work;
   }
 
-  /** The list for `state`; a cached answer under a minute old unless `force`. Runs in the background lane. */
-  function list({ projects, state = "open", force = false, chatsFor = () => [] }) {
-    const key = state in STATE_QUALIFIER ? state : "open";
-    const hit = lists.get(key);
-    if (!force && hit && now() - hit.at < LIST_TTL_MS) return hit.read;
-    const fresh = background(() => read(projects, key, chatsFor));
-    lists.set(key, { at: now(), read: fresh });
-    fresh.catch(() => lists.get(key)?.read === fresh && lists.delete(key));
-    return fresh;
+  /** The next page of every query in `state` that has one. */
+  function loadMore(state) {
+    const running = loadingMore.get(state);
+    if (running) return running;
+    const work = (async () => {
+      const generation = life.generation;
+      const entry = lists.get(state);
+      if (!entry) return;
+      const failed = [];
+      await Promise.all(
+        [...entry.queries].flatMap(([q, query]) =>
+          query.sources
+            .filter((source) => source.hasNext)
+            .map(async (source) => {
+              try {
+                await pages.nextPage(state, q, query.rows, source);
+                if (live(generation)) carryPage(lists.get(state), q, query, source);
+              } catch (error) {
+                failed.push(error.message);
+              }
+            }),
+        ),
+      );
+      if (!live(generation)) return;
+      const current = lists.get(state) ?? entry;
+      current.errors = [...new Set([...current.errors, ...failed])];
+      persist();
+      void size(state, current);
+    })().finally(() => loadingMore.get(state) === work && loadingMore.delete(state));
+    loadingMore.set(state, work);
+    return work;
   }
+
+  /**
+   * The list for `state`, at once from the last read when there is one (read again behind it when stale or missing a
+   * repository). `force` waits for GitHub; `more` adds the next page of merged, closed or all.
+   */
+  async function list({ projects, state = "open", force = false, more = false, chatsFor = () => [] }) {
+    const key = state in STATE_QUALIFIER ? state : "open";
+    watched.set(key, { at: now(), projects });
+    await sameAccount();
+    let entry = lists.get(key);
+    if (entry && more) await loadMore(key);
+    else if (force || !entry) entry = await refresh(key, projects);
+    const byRepo = await repositories(projects, !force);
+    entry = lists.get(key) ?? entry;
+    const missing = [...byRepo.values()].some(({ repo }) => !entry.repos.includes(repo));
+    if (missing || entry.incomplete || now() - entry.at >= LIST_TTL_MS) void background(() => refresh(key, projects)).catch(() => {});
+    return answer(key, entry, byRepo, stats, chatsFor);
+  }
+
+  function sweep() {
+    for (const [key, { at, projects }] of watched) {
+      if (now() - at >= WATCHED_MS) watched.delete(key);
+      else void background(() => refresh(key, projects)).catch(() => {});
+    }
+  }
+  const sweeping = sweepEvery > 0 ? setInterval(sweep, sweepEvery) : null;
+  sweeping?.unref?.();
 
   /** Every check on a PR's head commit, failures first, for the checks hover card. */
   function checksOf({ repo, number }) {
@@ -276,7 +432,6 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
   }
 
   const byUrl = new Map();
-  const PR_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
 
   /**
    * The PRs at these URLs, read in one GraphQL query and kept a minute: what the Orchestrator asks about its own tasks,
@@ -291,7 +446,7 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     const stale = wanted.filter(({ url }) => !(byUrl.get(url)?.until > at));
     if (stale.length) {
       const fields = stale.map(
-        ({ match }, index) => `p${index}:repository(owner:"${match[1]}",name:"${match[2]}"){pullRequest(number:${Number(match[3])}){${ROW}}}`,
+        ({ match }, index) => `p${index}:repository(owner:"${match[1]}",name:"${match[2]}"){pullRequest(number:${Number(match[3])}){${FULL_ROW}}}`,
       );
       const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => ({ data: partialData(error) ?? {} }));
       stale.forEach(({ url }, index) => {
@@ -302,7 +457,17 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     return wanted.map(({ url }) => byUrl.get(url)?.item).filter(Boolean);
   }
 
-  return { list, checksOf, byUrls };
+  return {
+    list,
+    checksOf,
+    byUrls,
+    sweep,
+    close: () => {
+      clearInterval(sweeping);
+      disk.flush();
+      life.closed = true;
+    },
+  };
 }
 
 /** The `pull_requests_list` agent tool. A connection scoped to some Projects sees only their PRs. */

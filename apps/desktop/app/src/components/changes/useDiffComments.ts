@@ -1,5 +1,5 @@
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isOutdated, type DiffComment, type DiffSelection, type DiffSide } from "../../lib/diff-comments";
 import type { ChangesMode } from "../../lib/pull-request-view";
 import type { CommentCounts } from "./ChangesPanel";
@@ -39,6 +39,15 @@ export type CommentStore = ReturnType<typeof useDiffComments>;
 
 const modeOf = (comment: DiffComment): ChangesMode => comment.mode ?? "uncommitted";
 
+const patchIds = new WeakMap<object, number>();
+let lastPatchId = 0;
+function idOf(patch: object | undefined) {
+  if (!patch) return 0;
+  let id = patchIds.get(patch);
+  if (!id) patchIds.set(patch, (id = ++lastPatchId));
+  return id;
+}
+
 export function useDiffComments(chatKey: string | null, changes: Changes) {
   const [store, setStore] = useState(() => ({ key: chatKey, comments: read(chatKey) }));
   if (store.key !== chatKey) setStore({ key: chatKey, comments: read(chatKey) });
@@ -66,6 +75,11 @@ export function useDiffComments(chatKey: string | null, changes: Changes) {
 
   const files = list.state === "ready" && list.isRepo ? list.files : undefined;
   const shown = comments.filter((comment) => modeOf(comment) === mode);
+  const patchOf = (path: string) => {
+    const file = files?.find((entry) => entry.path === path);
+    return file && patchFor(file);
+  };
+  useSyncExternalStore(changes.subscribePatches, () => shown.map((comment) => idOf(patchOf(comment.path))).join());
 
   useEffect(() => {
     if (!diffOpen || !files) return;

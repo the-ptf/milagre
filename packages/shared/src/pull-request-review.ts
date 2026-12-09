@@ -87,7 +87,9 @@ export type PullRequestDetail = {
   localCommits?: number;
 };
 
-export type PullRequestDetailResult = { ok: true; pr: PullRequestDetail } | { ok: false; message: string };
+/** `held`: the computer's last read of this PR, sent at once while it reads GitHub again; ask with `fresh: true` for that read. */
+/** `account` stands for the GitHub sign-in the detail was read with (null when signed out), so a copy kept under another is dropped. */
+export type PullRequestDetailResult = { ok: true; pr: PullRequestDetail; held?: boolean; account?: string | null } | { ok: false; message: string };
 
 /** A write to GitHub; `message` says why it failed (signed out of gh, no permission, merge blocked). */
 export type PullRequestWriteResult = { ok: true } | { ok: false; message: string };

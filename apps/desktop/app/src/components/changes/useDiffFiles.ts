@@ -6,6 +6,7 @@ import { parsePatch, type DiffHunk } from "@milagre/shared/diff-parse";
 import { LARGE_DIFF_LINES } from "@milagre/shared/diff-layout";
 
 const MAX_IN_FLIGHT = 4;
+const PATCH_BATCH_MS = 16;
 
 export type PatchState = { status: "loading" } | { status: "error"; message: string } | ({ status: "ready" } & DiffFileResult);
 
@@ -78,7 +79,6 @@ export function useDiffFiles({
   const scope = JSON.stringify([cwd, base, mode, mode === "pr" ? range : null]);
   const [snapshot, setSnapshot] = useState<{ scope: string; list: DiffList }>({ scope, list: { state: "idle" } });
   const list: DiffList = snapshot.scope === scope ? snapshot.list : { state: "idle" };
-  const [, setVersion] = useState(0);
   const cache = useRef(new Map<string, PatchState>());
   const queue = useRef<(() => void)[]>([]);
   const inFlight = useRef(0);
@@ -88,7 +88,28 @@ export function useDiffFiles({
   const reload = useRef<(file: DiffFileEntry) => void>(() => {});
   const request = useRef({ cwd, base, mode, bridge, range, patches });
   request.current = { cwd, base, mode, bridge, range, patches };
-  const bump = useCallback(() => setVersion((version) => version + 1), []);
+  const batch = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const version = useRef(0);
+  const listeners = useRef(new Set<() => void>());
+  const bump = useCallback(() => {
+    batch.current ??= setTimeout(() => {
+      batch.current = undefined;
+      version.current++;
+      for (const listener of listeners.current) listener();
+    }, PATCH_BATCH_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(batch.current);
+      batch.current = undefined;
+    },
+    [],
+  );
+  const subscribePatches = useCallback((listener: () => void) => {
+    listeners.current.add(listener);
+    return () => void listeners.current.delete(listener);
+  }, []);
+  const patchesVersion = useCallback(() => version.current, []);
 
   const dropPatches = useCallback(() => {
     epoch.current++;
@@ -184,5 +205,5 @@ export function useDiffFiles({
 
   const patchFor = (file: DiffFileEntry) => cache.current.get(patchKey(cwd, mode, file, range));
 
-  return { list, refresh, load, patchFor };
+  return { list, refresh, load, patchFor, subscribePatches, patchesVersion };
 }

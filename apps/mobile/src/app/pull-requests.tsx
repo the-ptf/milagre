@@ -1,5 +1,5 @@
 import { useReviewAgent } from "../review-agent";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Platform, RefreshControl, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -12,6 +12,9 @@ import { useOrchestratorClient } from "../use-orchestrator-client";
 import { useOrchestratorBoard } from "../use-orchestrator-board";
 import { useActivityClock } from "../chat-row-store";
 import { openPullRequest } from "../pr-nav";
+import { prefetchDetail } from "../pr-store";
+import { allComputers } from "../all-computers";
+import type { Client } from "../client";
 import { PullRequestRowSkeleton, PullRequestRowView } from "../pull-request-row";
 import { PullRequestPane, prRouteOf, usePrPaneWidth } from "../pull-request-pane";
 import { PullRequestSearch, useSearchBottomInset } from "../pull-request-search";
@@ -42,6 +45,11 @@ const EMPTY_TEXT = {
   all: "No pull requests in your Projects' repositories",
 };
 
+function prefetch(row: PullRequestRow, connected: Client | null) {
+  const route = prRouteOf(row);
+  if (route?.cwd) prefetchDetail(!route.host || route.host === connected?.url ? connected : allComputers.clientFor(route.host), route.cwd, row.number);
+}
+
 function open(row: PullRequestRow, reviewHost?: string) {
   const route = prRouteOf(row, reviewHost);
   if (route) openPullRequest(route);
@@ -62,6 +70,13 @@ export default function PullRequestsScreen() {
   const paneWidth = usePrPaneWidth();
   const { enabled: report } = useReviewAgent(session.client);
   const data = usePullRequests(settings.filters.state, !!report);
+  const scrolled = useRef({ offset: 0, height: 0, content: 0 });
+  const nearEnd = () => scrolled.current.offset + scrolled.current.height > scrolled.current.content - 600;
+  const { hasMore, more, settled } = data;
+  useEffect(() => {
+    if (hasMore && nearEnd()) void more();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asks again only when a read or page settles.
+  }, [settled]);
   const now = useActivityClock(true);
   const bottomInset = useSearchBottomInset();
   const home = useOrchestratorClient();
@@ -119,6 +134,14 @@ export default function PullRequestsScreen() {
         <PageScroll
           style={{ flex: 1 }}
           contentContainerStyle={{ gap: space.lg, paddingBottom: bottomInset }}
+          scrollEventThrottle={100}
+          onLayout={({ nativeEvent }) => void (scrolled.current.height = nativeEvent.layout.height)}
+          onContentSizeChange={(_width, height) => void (scrolled.current.content = height)}
+          onScroll={({ nativeEvent }) => {
+            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+            scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height, content: contentSize.height };
+            if (data.hasMore && nearEnd()) void data.more();
+          }}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -180,6 +203,7 @@ export default function PullRequestsScreen() {
                     }
                     findings={row.state === "OPEN" ? data.counts?.get(row.url) : undefined}
                     selected={!!picked && row.url === picked.url}
+                    onPressIn={() => prefetch(row, session.client)}
                     onOpen={() => (paneWidth !== null && prRouteOf(row) ? setSelected(row.url) : open(row, data.counts?.get(row.url)?.source))}
                   />
                 ))}

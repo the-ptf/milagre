@@ -100,7 +100,7 @@ function registerGitHandlers(
     diff.readDiffFile({ cwd: await folder(cwd), base, mode, commit, path: file, oldPath, untracked }),
   );
   // The PR a Chat's branch opened: its detail, its diff, and every review write, all through gh in the Chat's folder.
-  ipcMain.handle("pr:detail", async (_event, { cwd, number } = {}) => review.detail({ cwd: await folder(cwd), number }));
+  ipcMain.handle("pr:detail", async (_event, { cwd, number, fresh } = {}) => review.detail({ cwd: await folder(cwd), number, fresh: fresh === true }));
   ipcMain.handle("pr:diff-files", async (_event, { cwd, base, head } = {}) => review.diffFiles({ cwd: await folder(cwd), base, head }));
   ipcMain.handle("pr:diff-file", async (_event, { cwd, base, head, path: file, oldPath } = {}) =>
     review.diffFile({ cwd: await folder(cwd), base, head, path: file, oldPath }),
@@ -112,12 +112,12 @@ function registerGitHandlers(
   ipcMain.handle("pr:delete-comment", async (_event, { cwd, commentId } = {}) => review.deleteComment({ cwd: await folder(cwd), commentId }));
   ipcMain.handle(
     "pr:submit-review",
-    changing((cwd, { number, event, body }) => review.submit({ cwd, number, event, body })),
+    changing((cwd, { number, event, body, head }) => review.submit({ cwd, number, event, body, head })),
   );
   ipcMain.handle("pr:resolve-thread", async (_event, { cwd, threadId, resolved } = {}) => review.resolve({ cwd: await folder(cwd), threadId, resolved }));
   ipcMain.handle(
     "pr:merge",
-    changing((cwd, { number, method, auto, admin, disableAuto }) => review.merge({ cwd, number, method, auto, admin, disableAuto })),
+    changing((cwd, { number, method, auto, admin, disableAuto, head }) => review.merge({ cwd, number, method, auto, admin, disableAuto, head })),
   );
   ipcMain.handle(
     "pr:ready",

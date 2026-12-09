@@ -1,6 +1,16 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { createPullRequestReview, GH_LOGIN, GH_MISSING } = require("./pull-request-review.cjs");
+
+const noGit = { read: { run: async () => ({ ok: false, stdout: "" }) } };
+
+async function until(condition) {
+  for (let i = 0; i < 200 && !condition(); i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(condition());
+}
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
@@ -94,7 +104,8 @@ function prNode(overrides = {}) {
 /** A fake gh: answers queries by name, records every call. */
 function fakeGh(answer) {
   const calls = [];
-  const exec = async (command, args) => {
+  const exec = async (command, args, options) => {
+    if (args[0] === "auth" && !options?.cwd) return { stdout: "token\n" };
     calls.push(args);
     const query = args.find((arg) => arg.startsWith("query="))?.slice(6) ?? "";
     const result = await answer(args, query);
@@ -186,10 +197,117 @@ test("detail turns GitHub's PR into the panel's shape", async () => {
   assert.deepEqual(pr.pendingReview, { id: "R_9", count: 2 });
 });
 
+test("detail reads a PR once while a read is running, and a write starts the next read afresh", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const { exec, calls } = fakeGh(async (args) => {
+    if (args[0] === "pr") return "";
+    await gate;
+    return { data: { repository: { pullRequest: prNode() } } };
+  });
+  const review = createPullRequestReview({ exec, git: noGit });
+  const reads = () => calls.filter((args) => args[0] === "api").length / 3;
+  const hover = review.detail({ cwd: "/w", number: 7 });
+  const click = review.detail({ cwd: "/w", number: 7 });
+  const other = review.detail({ cwd: "/w", number: 8 });
+  await until(() => reads() === 2);
+  await review.ready({ cwd: "/w", number: 7 });
+  const afterWrite = review.detail({ cwd: "/w", number: 7 });
+  await until(() => reads() === 3);
+  release();
+  const [first, second] = await Promise.all([hover, click, other, afterWrite]);
+  assert.equal(first.pr, second.pr, "both share one read");
+  assert.equal(first.ok, true);
+});
+
+test("a PR read before answers at once from the last read, in any folder of its repository, and reads GitHub behind it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-details-"));
+  const file = path.join(dir, "pull-request-details.json");
+  let title = "first";
+  const { exec, calls } = fakeGh(() => ({ data: { repository: { pullRequest: prNode({ title }) } } }));
+  const git = { read: { run: async (cwd, args) => (args[0] === "rev-parse" ? { ok: true, stdout: "/repo/.git\n" } : { ok: true, stdout: "0" }) } };
+  const review = createPullRequestReview({ exec, git, file });
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).held, undefined);
+  title = "second";
+  const held = await review.detail({ cwd: "/repo/worktree", number: 7 });
+  assert.equal(held.held, true);
+  assert.equal(held.pr.title, "first");
+  const fresh = await review.detail({ cwd: "/repo/worktree", number: 7, fresh: true });
+  assert.equal(fresh.pr.title, "second");
+  assert.equal(calls.length, 6, "the fresh read joins the one the held answer started");
+  await review.ready({ cwd: "/repo", number: 7 });
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).held, undefined, "a write drops the held copy");
+  assert.equal((await review.detail({ cwd: "/repo/worktree", number: 7 })).held, true);
+  await review.resolve({ cwd: "/repo/worktree", threadId: "T_1" });
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).held, undefined, "a write naming no PR drops the repository's copies");
+  review.close();
+  const restarted = createPullRequestReview({ exec, git, file });
+  assert.equal((await restarted.detail({ cwd: "/repo", number: 7 })).held, true, "the held copies survive a restart");
+  restarted.close();
+  const otherAccount = (command, args, options) => (args[0] === "auth" && !options?.cwd ? { stdout: "another\n" } : exec(command, args, options));
+  const switched = createPullRequestReview({ exec: otherAccount, git, file });
+  assert.equal((await switched.detail({ cwd: "/repo", number: 7 })).held, undefined, "another GitHub sign-in never sees them");
+  switched.close();
+  const signedOut = (command, args, options) =>
+    args[0] === "auth" && !options?.cwd ? Promise.reject(new Error("not logged in")) : exec(command, args, options);
+  const out = createPullRequestReview({ exec: signedOut, git, file });
+  await out.detail({ cwd: "/repo", number: 7 });
+  assert.equal((await out.detail({ cwd: "/repo", number: 7 })).held, undefined, "signed out, nothing is held");
+  out.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("detail reads again when the PR moved between its parts, and counts local commits for each folder", async () => {
+  let reads = 0;
+  const { exec } = fakeGh((_args, query) => {
+    reads++;
+    const moved = reads === 2 ? { headRefOid: "c".repeat(40) } : {};
+    return { data: { repository: { pullRequest: prNode({ files: { nodes: [{ path: query.includes("mergeStateStatus") ? "b.ts" : "a.ts" }] }, ...moved }) } } };
+  });
+  const git = {
+    read: {
+      run: async (cwd, args) => (args[0] === "rev-parse" ? { ok: true, stdout: "/repo/.git\n" } : { ok: true, stdout: cwd === "/repo/ahead" ? "2" : "0" }),
+    },
+  };
+  const review = createPullRequestReview({ exec, git });
+  const first = await review.detail({ cwd: "/repo", number: 7 });
+  assert.equal(reads, 6, "the read that saw two heads is thrown away");
+  assert.equal(first.pr.headRefOid, HEAD);
+  assert.equal(first.pr.localCommits, undefined);
+  assert.equal((await review.detail({ cwd: "/repo/ahead", number: 7 })).pr.localCommits, 2);
+  assert.equal((await review.detail({ cwd: "/repo", number: 7 })).pr.localCommits, undefined, "one folder's count never reaches another");
+  review.close();
+});
+
+test("warm reads ahead the newest open PRs the viewer wrote or reviews, skipping ones already read at that update", async () => {
+  const { exec, calls } = fakeGh((args) => {
+    const number = Number(args.find((arg) => arg.startsWith("number="))?.slice(7));
+    return { data: { repository: { pullRequest: prNode({ number, updatedAt: `u${number}` }) } } };
+  });
+  const review = createPullRequestReview({ exec, git: noGit });
+  const item = (number, extra) => ({ number, state: "OPEN", updatedAt: `u${number}`, authored: true, projects: [{ cwd: "/w" }], ...extra });
+  const items = [
+    item(1),
+    item(2, { authored: false }),
+    item(3, { authored: false, reviewRequested: true }),
+    item(4, { state: "MERGED" }),
+    item(5, { projects: [] }),
+    ...Array.from({ length: 25 }, (_, index) => item(100 + index)),
+  ];
+  await review.warm(items);
+  const read = () => [...new Set(calls.map((args) => Number(args.find((arg) => arg.startsWith("number="))?.slice(7))))];
+  assert.equal(read().length, 20);
+  assert.ok(!read().includes(2) && !read().includes(4) && !read().includes(5));
+  const before = calls.length;
+  await review.warm(items);
+  assert.equal(calls.length, before, "nothing new to read");
+  assert.equal((await review.detail({ cwd: "/w", number: 124 })).held, true);
+});
+
 test("detail counts the folder's commits an open PR doesn't have yet", async () => {
   const { exec } = fakeGh(() => ({ data: { repository: { pullRequest: prNode() } } }));
   const runs = [];
-  const git = { read: { run: async (cwd, args) => (runs.push(args), { ok: true, stdout: "2\n" }) } };
+  const git = { read: { run: async (cwd, args) => (args[0] === "rev-list" && runs.push(args), { ok: true, stdout: "2\n" }) } };
   const result = await createPullRequestReview({ exec, git }).detail({ cwd: "/w", number: 7 });
   assert.equal(result.pr.localCommits, 2);
   assert.deepEqual(runs, [["rev-list", "--count", `${HEAD}..HEAD`]]);
@@ -204,7 +322,11 @@ test("detail pages through more than 100 files", async () => {
       ? {
           data: {
             repository: {
-              pullRequest: { files: { nodes: [{ path: "c.ts", additions: 1, deletions: 0, changeType: "ADDED" }], pageInfo: { hasNextPage: false } } },
+              pullRequest: {
+                headRefOid: HEAD,
+                baseRefOid: BASE,
+                files: { nodes: [{ path: "c.ts", additions: 1, deletions: 0, changeType: "ADDED" }], pageInfo: { hasNextPage: false } },
+              },
             },
           },
         }
@@ -221,7 +343,7 @@ test("detail pages through more than 100 files", async () => {
     result.pr.files.map((file) => file.path),
     ["a.ts", "c.ts"],
   );
-  assert.ok(calls[1].includes("after=CUR"));
+  assert.ok(calls.some((call) => call.includes("after=CUR")));
 });
 
 test("detail pages through more than 100 review threads and 100 checks", async () => {
@@ -233,7 +355,7 @@ test("detail pages through more than 100 review threads and 100 checks", async (
       return { data: { repository: { pullRequest: { reviewThreads: { nodes: [thread("T_2")], pageInfo: { hasNextPage: false } } } } } };
     }
     if (query.includes("after:$after") && query.includes("contexts")) {
-      return { data: { repository: { pullRequest: { checks: { nodes: rollup([run("late")], { hasNextPage: false }) } } } } };
+      return { data: { repository: { pullRequest: { headRefOid: HEAD, checks: { nodes: rollup([run("late")], { hasNextPage: false }) } } } } };
     }
     return {
       data: {
@@ -274,17 +396,17 @@ test("GitHub's 5xx: reads ask again, writes don't, and GitHub's error page reads
   const badGateway = Object.assign(new Error("exit 1"), { code: 1, stderr: "gh: HTTP 502\n", stdout: "<!DOCTYPE html><title>Unicorn!</title>" });
   let failures = 1;
   const flaky = fakeGh(() => (failures-- > 0 ? badGateway : { data: { repository: { pullRequest: prNode() } } }));
-  assert.equal((await createPullRequestReview({ exec: flaky.exec, retry: noWait }).detail({ cwd: "/w", number: 7 })).ok, true);
-  assert.equal(flaky.calls.length, 2);
+  assert.equal((await createPullRequestReview({ exec: flaky.exec, retry: noWait, git: noGit }).detail({ cwd: "/w", number: 7 })).ok, true);
+  assert.equal(flaky.calls.length, 4, "the one failed query of the three is asked again");
 
   const page = `non-200 OK status code: 504 Gateway Timeout body: "<!DOCTYPE html>\\r\\n<html>\\r\\n <head>\\r\\n <title>Unicorn! &middot; GitHub</title>"`;
   const timedOut = Object.assign(new Error("exit 1"), { code: 1, stderr: page });
   const down = fakeGh(() => timedOut);
   const review = createPullRequestReview({ exec: down.exec, retry: noWait });
   assert.deepEqual(await review.detail({ cwd: "/w", number: 7 }), { ok: false, message: "GitHub didn't answer in time (HTTP 504). Try again in a moment." });
-  assert.equal(down.calls.length, 3);
+  await until(() => down.calls.length === 9);
   assert.deepEqual(await review.ready({ cwd: "/w", number: 7 }), { ok: false, message: "GitHub didn't answer in time (HTTP 504). Try again in a moment." });
-  assert.equal(down.calls.length, 4);
+  assert.equal(down.calls.length, 10);
 
   const slowQuery = {
     errors: [{ message: "Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug." }],
@@ -341,8 +463,24 @@ test("submit sends the pending review, or a bare review when nothing is pending"
     ok: false,
     message: "Write a comment or add one to a line first.",
   });
-  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "" }), { ok: true });
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), { ok: true });
   assert.ok(calls.at(-1).some((arg) => arg.includes("addPullRequestReview(")));
+  assert.ok(calls.at(-1).includes(`commit=${HEAD}`), "the review is of the commit the viewer saw");
+  const callsBefore = calls.length;
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: BASE }), {
+    ok: false,
+    message: "This PR has new commits since you opened it. Look them over, then try again.",
+  });
+  assert.equal(calls.length, callsBefore + 1, "nothing is sent once the PR moved past what the viewer saw");
+  pending = [{ id: "R_2", commit: { oid: BASE } }];
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), {
+    ok: false,
+    message: "Your pending comments are on an older commit than the one on screen. Submit or discard them on GitHub, then try again.",
+  });
+  assert.ok(!calls.at(-1).some((arg) => arg.includes("submitPullRequestReview")), "a pending review on another commit is never sent");
+  pending = [{ id: "R_3", commit: { oid: HEAD } }];
+  assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "APPROVE", body: "", head: HEAD }), { ok: true });
+  assert.ok(calls.at(-1).includes("review=R_3"));
   assert.deepEqual(await review.submit({ cwd: "/w", number: 7, event: "MERGE", body: "" }), {
     ok: false,
     message: "Choose Comment, Approve or Request changes.",
@@ -355,11 +493,13 @@ test("merge and ready run gh pr with only known flags", async () => {
   await review.merge({ cwd: "/w", number: 7, method: "squash" });
   await review.merge({ cwd: "/w", number: 7, method: "rebase", auto: true, admin: true });
   await review.merge({ cwd: "/w", number: 7, disableAuto: true });
+  await review.merge({ cwd: "/w", number: 7, method: "merge", head: HEAD });
   await review.ready({ cwd: "/w", number: 7, draft: true });
   assert.deepEqual(calls, [
     ["pr", "merge", "7", "--squash"],
     ["pr", "merge", "7", "--rebase", "--auto"],
     ["pr", "merge", "7", "--disable-auto"],
+    ["pr", "merge", "7", "--merge", "--match-head-commit", HEAD],
     ["pr", "ready", "7", "--undo"],
   ]);
   assert.deepEqual(await review.merge({ cwd: "/w", number: 7, method: "--admin" }), { ok: false, message: "Choose squash, merge or rebase." });

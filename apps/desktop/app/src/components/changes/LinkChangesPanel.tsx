@@ -1,3 +1,4 @@
+import type { ActiveFile } from "./active-file";
 import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown01Icon,
@@ -44,7 +45,7 @@ export function LinkChangesPanel({
   onRefresh,
   onSelectFile,
   selectedProjectId,
-  activePath,
+  active,
   commentCounts,
   onCommit,
   onOpenEditor,
@@ -62,7 +63,7 @@ export function LinkChangesPanel({
   onRefresh: () => void | Promise<unknown>;
   onSelectFile: (member: WorktreeBinding, path: string, mode: DiffMode) => void;
   selectedProjectId?: string;
-  activePath?: string;
+  active?: ActiveFile;
   commentCounts?: CommentCounts;
   onCommit: (member: WorktreeBinding) => void;
   onOpenEditor?: (member: WorktreeBinding) => void;
@@ -109,7 +110,7 @@ export function LinkChangesPanel({
               lists={listsOf(member.projectId)}
               mode={mode}
               onSelectFile={(path, fileMode) => onSelectFile(member, path, fileMode)}
-              activePath={selectedProjectId === member.projectId ? activePath : undefined}
+              active={selectedProjectId === member.projectId ? active : undefined}
               commentCounts={selectedProjectId === member.projectId ? commentCounts : undefined}
               onCommit={() => onCommit(member)}
               onOpenEditor={onOpenEditor && (() => onOpenEditor(member))}
@@ -148,7 +149,7 @@ function ProjectChanges({
   lists,
   mode,
   onSelectFile,
-  activePath,
+  active,
   commentCounts,
   onCommit,
   onOpenEditor,
@@ -161,7 +162,7 @@ function ProjectChanges({
   lists: ChangesLists;
   mode: DiffMode;
   onSelectFile: (path: string, mode: DiffMode) => void;
-  activePath?: string;
+  active?: ActiveFile;
   commentCounts?: CommentCounts;
   onCommit: () => void;
   onOpenEditor?: () => void;
@@ -209,7 +210,7 @@ function ProjectChanges({
           {comparison.view === "commits" ? (
             <CommitHistory comparison={comparison} />
           ) : (
-            <ChangesSections lists={lists} mode={mode} onSelectFile={onSelectFile} activePath={activePath} commentCounts={commentCounts} />
+            <ChangesSections lists={lists} mode={mode} onSelectFile={onSelectFile} active={active} commentCounts={commentCounts} />
           )}
         </div>
       )}

@@ -4,6 +4,9 @@ const { createGitDiff } = require("./git-diff.cjs");
 const { thisComputer } = require("@milagre/shared/host-computer");
 const { scheduled } = require("./process-lanes.cjs");
 const { githubImageSource } = require("@milagre/shared/github-image");
+const { holdDetails } = require("./pull-request-details.cjs");
+const { githubAccount } = require("./github-account.cjs");
+const path = require("node:path");
 
 // The PR a Chat's branch opened, read and reviewed through gh: one GraphQL query for everything the PR panel
 // shows, and GraphQL mutations (or `gh pr merge` / `gh pr ready`) for every write. Draft comments live in the
@@ -14,38 +17,42 @@ const OID = /^[0-9a-f]{40}$/;
 const MAX_BODY = 65_000;
 const FILE_PAGES = 30;
 const LIST_PAGES = 10;
+const REVISION_READS = 3;
+const TOKEN_ARGS = ["auth", "token", "--hostname", "github.com"];
 const METHODS = new Set(["squash", "merge", "rebase"]);
 const EVENTS = new Set(["COMMENT", "APPROVE", "REQUEST_CHANGES"]);
 const MAX_IMAGE = 15 * 1024 * 1024;
 
-const DETAIL_QUERY = `query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){
-    pullRequest(number:$number){
-      id number url title body state isDraft createdAt updatedAt
+const DETAIL = (fields) => `query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){${fields}}}
+}`;
+
+// GitHub answers three smaller queries side by side about a quarter sooner than one with every field.
+const DETAIL_QUERIES = [
+  DETAIL(`id number url title body state isDraft createdAt updatedAt
       author{login}
       baseRefName headRefName headRefOid baseRefOid additions deletions changedFiles
-      mergeStateStatus reviewDecision viewerCanMergeAsAdmin viewerDidAuthor
+      reviewDecision viewerCanMergeAsAdmin viewerDidAuthor
       autoMergeRequest{mergeMethod}
       labels(first:20){nodes{name color}}
-      commits(last:100){nodes{commit{oid messageHeadline}}}
       checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
         kind: __typename
         ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
         ... on StatusContext{context state targetUrl}
       } pageInfo{hasNextPage endCursor}}}}}}
-      files(first:100){nodes{path additions deletions changeType} pageInfo{hasNextPage endCursor}}
       reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{combinedSlug}}}}
       latestReviews(first:30){nodes{author{login} state commit{oid}}}
-      reviewThreads(first:100){nodes{id path line originalLine diffSide isResolved isOutdated
+      pending: reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}`),
+  DETAIL(`headRefOid baseRefOid mergeStateStatus
+      commits(last:100){nodes{commit{oid messageHeadline}}}
+      files(first:100){nodes{path additions deletions changeType} pageInfo{hasNextPage endCursor}}`),
+  DETAIL(`headRefOid baseRefOid reviewThreads(first:100){nodes{id path line originalLine diffSide isResolved isOutdated
         comments(first:50){nodes{id body createdAt author{login} pullRequestReview{state}}}} pageInfo{hasNextPage endCursor}}
-      comments(last:50){nodes{id body createdAt author{login}}}
-      pending: reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}
-    }
-  }
-}`;
+      comments(last:50){nodes{id body createdAt author{login}}}`),
+];
 
 const FILES_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid
     files(first:100,after:$after){nodes{path additions deletions changeType} pageInfo{hasNextPage endCursor}}
   }}
 }`;
@@ -58,7 +65,7 @@ const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:St
 }`;
 
 const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid
     checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){nodes{
       kind: __typename
       ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
@@ -68,7 +75,7 @@ const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:Str
 }`;
 
 const ID_QUERY = `query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid pending: reviews(states:PENDING,first:1){nodes{id}}}}
+  repository(owner:$owner,name:$name){pullRequest(number:$number){id headRefOid pending: reviews(states:PENDING,first:1){nodes{id commit{oid}}}}}
 }`;
 
 class ReviewError extends Error {}
@@ -318,12 +325,20 @@ async function guard(task) {
   }
 }
 
+const MOVED = "This PR has new commits since you opened it. Look them over, then try again.";
+const PENDING_MOVED = "Your pending comments are on an older commit than the one on screen. Submit or discard them on GitHub, then try again.";
+
+function seenHead(head) {
+  if (!OID.test(head)) throw new ReviewError(MOVED);
+  return head;
+}
+
 function range(base, head) {
   if (!OID.test(base) || !OID.test(head)) throw new ReviewError("This PR's commits aren't known yet. Refresh and try again.");
   return { base, head };
 }
 
-/** The PR with every review thread and check past the first 100 pulled in, as files are. */
+/** The PR with every review thread and check past the first 100 pulled in, as files are; null once its head moved. */
 async function pageLists(graphql, cwd, prNumber, pr) {
   const more = { ...pr, reviewThreads: { nodes: [...(pr.reviewThreads?.nodes ?? [])] } };
   let page = pr.reviewThreads?.pageInfo;
@@ -337,12 +352,78 @@ async function pageLists(graphql, cwd, prNumber, pr) {
   const contexts = { nodes: [...(rollup.contexts.nodes ?? [])] };
   page = rollup.contexts.pageInfo;
   for (let i = 1; page?.hasNextPage && page.endCursor && i < LIST_PAGES; i++) {
-    const next = (await graphql(cwd, CHECKS_QUERY, { number: prNumber, after: page.endCursor }))?.repository?.pullRequest?.checks?.nodes?.[0]?.commit
-      ?.statusCheckRollup?.contexts;
+    const read = (await graphql(cwd, CHECKS_QUERY, { number: prNumber, after: page.endCursor }))?.repository?.pullRequest;
+    if (read?.headRefOid !== pr.headRefOid) return null;
+    const next = read.checks?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
     contexts.nodes.push(...(next?.nodes ?? []));
     page = next?.pageInfo;
   }
   return { ...more, checks: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } };
+}
+
+async function localCommits(git, cwd, head) {
+  if (!/^[0-9a-f]{40}$/.test(head)) return 0;
+  const counted = await git.read.run(cwd, ["rev-list", "--count", `${head}..HEAD`]);
+  const count = counted.ok ? Number(counted.stdout.trim()) : 0;
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+
+/** Folders of one repository share its Git directory, and so its held PRs. */
+function repositoriesOf(git) {
+  const found = new Map();
+  return (cwd) => {
+    if (!found.has(cwd))
+      found.set(
+        cwd,
+        git.read.run(cwd, ["rev-parse", "--git-common-dir"]).then((result) => (result.ok ? path.resolve(cwd, result.stdout.trim()) : null)),
+      );
+    return found.get(cwd);
+  };
+}
+
+/** One revision's detail: parts read while the PR moved are read again, so files, checks and head always agree. */
+/** The commit a review is sent for: the one the viewer saw, refused when the PR or its pending review is on another. */
+function reviewedHead(found, head) {
+  const seen = head === undefined ? found.head : seenHead(head);
+  if (found.head !== seen) throw new ReviewError(MOVED);
+  if (found.pending && head !== undefined && found.pendingHead !== seen) throw new ReviewError(PENDING_MOVED);
+  return seen;
+}
+
+async function readDetail(graphql, cwd, prNumber) {
+  for (let attempt = 0; attempt < REVISION_READS; attempt++) {
+    const detail = await readRevision(graphql, cwd, prNumber);
+    if (detail) return detail;
+  }
+  throw new ReviewError("This PR keeps changing. Refresh in a moment.");
+}
+
+async function readRevision(graphql, cwd, prNumber) {
+  const parts = await Promise.all(DETAIL_QUERIES.map(async (query) => (await graphql(cwd, query, { number: prNumber }))?.repository?.pullRequest));
+  const pr = parts.every(Boolean) ? Object.assign({}, ...parts) : null;
+  if (!pr) throw new ReviewError(`PR #${prNumber} isn't in this repository.`);
+  const same = (part) => part?.headRefOid === parts[0].headRefOid && part?.baseRefOid === parts[0].baseRefOid;
+  if (!parts.every(same)) return null;
+  const files = (pr.files?.nodes ?? []).filter(Boolean).map(toFile);
+  let page = pr.files?.pageInfo;
+  for (let i = 1; page?.hasNextPage && page.endCursor && i < FILE_PAGES; i++) {
+    const next = (await graphql(cwd, FILES_QUERY, { number: prNumber, after: page.endCursor }))?.repository?.pullRequest;
+    if (!same(next)) return null;
+    files.push(...(next.files?.nodes ?? []).filter(Boolean).map(toFile));
+    page = next.files?.pageInfo;
+  }
+  const listed = await pageLists(graphql, cwd, prNumber, pr);
+  return listed && toDetail(listed, files);
+}
+
+/** Commits ahead of the PR count from each asking folder's HEAD, so they stay out of the copy every folder shares. */
+function withLocalCommits(detail, git) {
+  return async (request = {}) => {
+    const result = await detail(request);
+    if (!result?.ok || result.pr?.state !== "OPEN") return result;
+    const commits = await localCommits(git, request.cwd, result.pr.headRefOid);
+    return commits ? { ...result, pr: { ...result.pr, localCommits: commits } } : result;
+  };
 }
 
 function createPullRequestReview({
@@ -352,6 +433,7 @@ function createPullRequestReview({
   git = createGit({ env }),
   fetch = globalThis.fetch,
   retry,
+  file = null,
 } = {}) {
   const gh = async (cwd, args) => (await exec("gh", args, ghOptions(cwd, env))).stdout;
 
@@ -373,33 +455,11 @@ function createPullRequestReview({
     return parsed.data;
   }
 
-  async function read(cwd, prNumber) {
-    const data = await graphql(cwd, DETAIL_QUERY, { number: prNumber });
-    const pr = data?.repository?.pullRequest;
-    if (!pr) throw new ReviewError(`PR #${prNumber} isn't in this repository.`);
-    const files = (pr.files?.nodes ?? []).filter(Boolean).map(toFile);
-    let page = pr.files?.pageInfo;
-    for (let i = 1; page?.hasNextPage && page.endCursor && i < FILE_PAGES; i++) {
-      const next = (await graphql(cwd, FILES_QUERY, { number: prNumber, after: page.endCursor }))?.repository?.pullRequest?.files;
-      files.push(...(next?.nodes ?? []).filter(Boolean).map(toFile));
-      page = next?.pageInfo;
-    }
-    const detail = toDetail(await pageLists(graphql, cwd, prNumber, pr), files);
-    const commits = detail.state === "OPEN" ? await localCommits(cwd, detail.headRefOid) : 0;
-    return commits ? { ...detail, localCommits: commits } : detail;
-  }
-
-  async function localCommits(cwd, head) {
-    if (!/^[0-9a-f]{40}$/.test(head)) return 0;
-    const counted = await git.read.run(cwd, ["rev-list", "--count", `${head}..HEAD`]);
-    const count = counted.ok ? Number(counted.stdout.trim()) : 0;
-    return Number.isSafeInteger(count) && count > 0 ? count : 0;
-  }
-
   async function ids(cwd, prNumber) {
     const pr = (await graphql(cwd, ID_QUERY, { number: prNumber }))?.repository?.pullRequest;
     if (!pr?.id) throw new ReviewError(`PR #${prNumber} isn't in this repository.`);
-    return { id: pr.id, head: text(pr.headRefOid), pending: pr.pending?.nodes?.[0]?.id ?? null };
+    const [pending] = pr.pending?.nodes ?? [];
+    return { id: pr.id, head: text(pr.headRefOid), pending: pending?.id ?? null, pendingHead: text(pending?.commit?.oid) };
   }
 
   async function pendingReview(cwd, prNumber) {
@@ -446,7 +506,7 @@ function createPullRequestReview({
       }
       if (!resolved && (namespace || !/^[0-9a-f]{4,39}$/i.test(parts[0]))) throw new ReviewError("GitHub didn't send this image.");
     }
-    const token = (await gh(cwd, ["auth", "token", "--hostname", "github.com"])).trim();
+    const token = (await gh(cwd, TOKEN_ARGS)).trim();
     const headers = token ? { Authorization: `token ${token}` } : {};
     if (source.kind === "repository") headers.Accept = "application/vnd.github.raw+json";
     try {
@@ -485,8 +545,8 @@ function createPullRequestReview({
     }
   }
 
-  return {
-    detail: ({ cwd, number: n } = {}) => guard(async () => ({ ok: true, pr: await read(cwd, number(n)) })),
+  const methods = {
+    detail: ({ cwd, number: n } = {}) => guard(async () => ({ ok: true, pr: await readDetail(graphql, cwd, number(n)) })),
 
     image: ({ cwd, url } = {}) => guard(async () => ({ ok: true, dataUrl: await attachment(cwd, url) })),
 
@@ -539,10 +599,11 @@ function createPullRequestReview({
         return { ok: true };
       }),
 
-    submit: ({ cwd, number: n, event, body: written } = {}) =>
+    submit: ({ cwd, number: n, event, body: written, head } = {}) =>
       guard(async () => {
         if (!EVENTS.has(event)) throw new ReviewError("Choose Comment, Approve or Request changes.");
         const found = await ids(cwd, number(n));
+        const seen = reviewedHead(found, head);
         const summary = body(written, { required: false });
         if (!found.pending && event !== "APPROVE" && !summary) throw new ReviewError("Write a comment or add one to a line first.");
         if (found.pending) {
@@ -554,8 +615,8 @@ function createPullRequestReview({
         } else {
           await mutate(
             cwd,
-            "mutation($pr:ID!,$event:PullRequestReviewEvent!,$body:String!){addPullRequestReview(input:{pullRequestId:$pr,event:$event,body:$body}){pullRequestReview{id}}}",
-            { pr: found.id, event, body: summary },
+            "mutation($pr:ID!,$commit:GitObjectID!,$event:PullRequestReviewEvent!,$body:String!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$commit,event:$event,body:$body}){pullRequestReview{id}}}",
+            { pr: found.id, commit: seen, event, body: summary },
           );
         }
         return { ok: true };
@@ -611,13 +672,19 @@ function createPullRequestReview({
         return { ok: true };
       }),
 
-    merge: ({ cwd, number: n, method = "squash", auto = false, admin = false, disableAuto = false } = {}) =>
+    merge: ({ cwd, number: n, method = "squash", auto = false, admin = false, disableAuto = false, head } = {}) =>
       guard(async () => {
         const ref = String(number(n));
         if (disableAuto) await gh(cwd, ["pr", "merge", ref, "--disable-auto"]);
         else {
           if (!METHODS.has(method)) throw new ReviewError("Choose squash, merge or rebase.");
-          await gh(cwd, ["pr", "merge", ref, `--${method}`, ...(auto ? ["--auto"] : []), ...(admin && !auto ? ["--admin"] : [])]);
+          const bound = head === undefined ? [] : ["--match-head-commit", seenHead(head)];
+          try {
+            await gh(cwd, ["pr", "merge", ref, `--${method}`, ...bound, ...(auto ? ["--auto"] : []), ...(admin && !auto ? ["--admin"] : [])]);
+          } catch (error) {
+            if (bound.length && /head (branch|commit|sha)|not match|was modified/i.test(ghMessage(error))) throw new ReviewError(MOVED);
+            throw error;
+          }
         }
         return { ok: true };
       }),
@@ -628,6 +695,8 @@ function createPullRequestReview({
         return { ok: true };
       }),
   };
+  const held = holdDetails(methods, { file, repoOf: repositoriesOf(git), account: githubAccount(() => gh(undefined, TOKEN_ARGS)) });
+  return { ...held, detail: withLocalCommits(held.detail, git) };
 }
 
 module.exports = {

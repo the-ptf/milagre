@@ -55,7 +55,12 @@ const record = (name) => async (request) => { window.calls.push({ name, ...reque
 window.milagre = {
   git: { diffFiles: async () => ({ isRepo: true, base: null, files: [] }), diffFile: async () => ({ patch: "", binary: false, tooLarge: false }) },
   pr: {
-    detail: async () => { await window.heldDetail; return { ok: true, pr: window.prDetail ?? pr }; },
+    detail: async (request) => {
+      if (window.freshGate && !request?.fresh) return { ok: true, pr: window.prDetail ?? pr, held: true };
+      await window.freshGate;
+      await window.heldDetail;
+      return { ok: true, pr: window.prDetail ?? pr };
+    },
     diffFiles: async (request) => { window.calls.push({ name: "diffFiles", ...request }); return { isRepo: true, base: null, files: [
       { path: "src/save.ts", status: "modified", added: 2, removed: 1, binary: false },
       { path: "src/toast.tsx", status: "added", added: 1, removed: 0, binary: false },
@@ -102,6 +107,7 @@ function Fixture() {
   </div>;
 }
 localStorage.clear();
+window.freshGate = new Promise((resolve) => (window.releaseFresh = resolve));
 createRoot(document.getElementById("root")).render(<Fixture />);
 `;
 
@@ -140,6 +146,9 @@ async function browserChecks() {
     assert.equal(await selected("changes"), "false");
     assert.match(await text("[data-pr-link]"), /the-ptf\/milagre\s*#673/);
     assert.equal(await text("[data-pr-merge]"), "Merge", "A ready PR gets the Merge button");
+    assert.equal(await evaluate('document.querySelector("[data-pr-merge]").disabled'), true, "A held copy can't merge before GitHub confirms it");
+    await evaluate("window.releaseFresh(); window.freshGate = null");
+    await waitFor('document.querySelector("[data-pr-merge]")?.disabled === false');
 
     assert.equal(await evaluate('document.querySelector("[data-pr-tab=summary]").getAttribute("aria-checked")'), "true");
     assert.match(await text("[data-pr-tab=files]"), /Files\s*2/);
@@ -238,6 +247,7 @@ async function browserChecks() {
     await click("[data-pr-merge]");
     await waitFor('window.calls.some((call) => call.name === "merge")');
     assert.equal((await calls("merge"))[0].method, "squash");
+    assert.equal((await calls("merge"))[0].head, "a".repeat(40), "The merge is bound to the head on screen");
 
     await evaluate('document.querySelector("[data-pr-tab=summary]").focus()');
     await evaluate('document.querySelector("[data-pr-tab=summary]").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))');

@@ -1,3 +1,4 @@
+import { useActivePath, type ActiveFile } from "./active-file";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -89,7 +90,7 @@ export function PullRequestPanelBody({
   review,
   source,
   actions,
-  activePath,
+  active,
   local,
   project,
   properties,
@@ -97,7 +98,7 @@ export function PullRequestPanelBody({
   review: PullRequestReview;
   source?: PrSource;
   actions: PullRequestPanelActions;
-  activePath?: string;
+  active?: ActiveFile;
   local?: { count: number; onOpen: () => void };
   project?: { name: string; path: string };
   /** More rows for the Summary's properties, after Labels. */
@@ -120,7 +121,7 @@ export function PullRequestPanelBody({
       {tab === "summary" ? (
         <Summary key={`${pr.url}\0${source?.cwd ?? ""}`} pr={pr} review={review} source={source} onOpenFile={actions.openFile} properties={properties} />
       ) : (
-        <Files pr={pr} activePath={activePath} onOpenFile={actions.openFile} />
+        <Files pr={pr} active={active} onOpenFile={actions.openFile} />
       )}
     </ScrollArea>
   );
@@ -145,7 +146,7 @@ function Header({
     return () => window.clearTimeout(timer);
   }, [confirming]);
   const open = pr.state === "OPEN";
-  const busy = review.busy !== null;
+  const busy = review.busy !== null || !review.verified;
   const pill = pr.state !== "OPEN" ? STATE_PILL[pr.state] : pr.isDraft ? STATE_PILL.draft : null;
   const notInPr = local && open ? notInPrLabel(local.count, pr.localCommits ?? 0) : "";
   const status = mergeStatus(pr);
@@ -155,10 +156,12 @@ function Header({
     const step = admin ? "admin" : "merge";
     if (confirming !== step) return setConfirming(step);
     setConfirming(null);
-    void review.write("merge", (bridge, cwd, number) => bridge.merge({ cwd, number, method, admin }));
+    void review.write("merge", (bridge, cwd, number) => bridge.merge({ cwd, number, method, admin, head: pr.headRefOid }));
   };
   const auto = (on: boolean) =>
-    void review.write("auto", (bridge, cwd, number) => bridge.merge({ cwd, number, method, ...(on ? { auto: true } : { disableAuto: true }) }));
+    void review.write("auto", (bridge, cwd, number) =>
+      bridge.merge({ cwd, number, method, ...(on ? { auto: true, head: pr.headRefOid } : { disableAuto: true }) }),
+    );
 
   let primary: ReactNode = null;
   if (open && pr.isDraft) {
@@ -590,7 +593,8 @@ function CommentCard({
 
 type Entry = PullRequestFile & { added: number; removed: number };
 
-function Files({ pr, activePath, onOpenFile }: { pr: PullRequestDetail; activePath?: string; onOpenFile: (path: string) => void }) {
+function Files({ pr, active, onOpenFile }: { pr: PullRequestDetail; active?: ActiveFile; onOpenFile: (path: string) => void }) {
+  const activePath = useActivePath(active);
   const tree = useMemo(() => buildDiffTree<Entry>(pr.files.map((file) => ({ ...file, added: file.additions, removed: file.deletions }))), [pr.files]);
   const threads = useMemo(() => {
     const counts = new Map<string, number>();

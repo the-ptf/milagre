@@ -57,7 +57,8 @@ export function usePrReviewActions({ review, changes, send }: { review: PullRequ
       ),
   );
   const submit = useEvent(
-    async (event: ReviewEvent, body: string) => (await review.write("submit", (pr, cwd, number) => pr.submitReview({ cwd, number, event, body }))).ok,
+    async (event: ReviewEvent, body: string) =>
+      (await review.write("submit", (pr, cwd, number) => pr.submitReview({ cwd, number, event, body, head: review.pr?.headRefOid }))).ok,
   );
   const diffReview: PrDiffReview | undefined =
     changes.mode === "pr" && review.pr ? { pr: review.pr, threadActions, addToReview, submit, error: review.writeError } : undefined;

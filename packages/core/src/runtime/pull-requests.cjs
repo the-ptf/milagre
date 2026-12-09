@@ -2,6 +2,10 @@ const { createPullRequestReader, listOpenPullRequests, readPullRequests } = requ
 const { createPullRequestWatch } = require("../pull-request-watch.cjs");
 const { createPullRequestList } = require("../pull-request-list.cjs");
 const { registerPrReviews } = require("../pr-reviews.cjs");
+const { createPullRequestReview } = require("../pull-request-review.cjs");
+const path = require("node:path");
+
+const PULL_REQUEST_SWEEP_MS = 60_000;
 
 /** The recent Projects the sidebar shows, with their `origin` remotes: the repositories the Pull requests page lists. */
 async function pullRequestProjects(commands) {
@@ -75,7 +79,17 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     openPullRequests.set(projectPath, { at: Date.now(), read });
     return read;
   });
-  const pullRequestList = options.pullRequestList ?? createPullRequestList({ exec: options.pullRequestListExec });
+  const review =
+    options.pullRequestReview ?? createPullRequestReview({ file: options.dataDir ? path.join(options.dataDir, "pull-request-details.json") : null });
+  const pullRequestList =
+    options.pullRequestList ??
+    createPullRequestList({
+      exec: options.pullRequestListExec,
+      onRead: (state, list) => state === "open" && void review.warm?.(list.items).catch(() => {}),
+      file: options.dataDir ? path.join(options.dataDir, "pull-request-list.json") : null,
+      onChange: (state) => emit("pull-requests:list-changed", { state }),
+      sweepEvery: PULL_REQUEST_SWEEP_MS,
+    });
   function chatsByUrl() {
     const byUrl = new Map();
     for (const projectPath of states.projects()) {
@@ -99,6 +113,7 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       projects: await pullRequestProjects(commands),
       state: typeof request?.state === "string" ? request.state : "open",
       force: request?.force === true,
+      more: request?.more === true,
       chatsFor: (url) => byUrl.get(url) ?? [],
     });
   });
@@ -152,7 +167,13 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     },
     watching: Boolean(pullRequestWatch),
     poke: (folder) => pullRequestWatch?.poke(folder),
-    close: () => pullRequestWatch?.close(),
+    /** What the `git:*` and `pr:*` handlers share with this module: the held PR details and the poke after a write. */
+    gitHandlers: { review, pullRequestChanged: (folder) => pullRequestWatch?.poke(folder) },
+    close: () => {
+      pullRequestWatch?.close();
+      pullRequestList.close?.();
+      review.close?.();
+    },
   };
 }
 

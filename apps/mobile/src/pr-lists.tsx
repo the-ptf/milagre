@@ -596,7 +596,7 @@ export function PrReviewForm({ client, cwd, number, onDone }: Base & { onDone: (
     const result = await writePr(client, cwd, number, "pr:submit-review", { event, body });
     setBusy(false);
     if (result.ok) {
-      patchDetail(cwd, number, (current) => ({ ...current, pendingReview: null }));
+      patchDetail(client, cwd, number, (current) => ({ ...current, pendingReview: null }));
       onDone();
     } else setError(result.message);
   }

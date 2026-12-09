@@ -1,3 +1,4 @@
+import { useActivePath, type ActiveFile } from "./active-file";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -51,7 +52,7 @@ export function ChangesPanel({
   onModeChange,
   onRefresh,
   onSelectFile,
-  activePath,
+  active,
   commentCounts,
   pullRequest,
 }: {
@@ -61,7 +62,7 @@ export function ChangesPanel({
   onModeChange: (mode: ChangesMode) => void;
   onRefresh: () => void | Promise<unknown>;
   onSelectFile: (path: string, mode: DiffMode) => void;
-  activePath?: string;
+  active?: ActiveFile;
   commentCounts?: CommentCounts;
   pullRequest?: {
     number: number;
@@ -102,7 +103,7 @@ export function ChangesPanel({
             {comparison?.view === "commits" ? (
               <CommitHistory comparison={comparison} />
             ) : (
-              <ChangesSections lists={lists} mode={mode} onSelectFile={onSelectFile} activePath={activePath} commentCounts={commentCounts} />
+              <ChangesSections lists={lists} mode={mode} onSelectFile={onSelectFile} active={active} commentCounts={commentCounts} />
             )}
           </ScrollArea>
         </>
@@ -423,15 +424,16 @@ export function ChangesSections({
   lists,
   mode,
   onSelectFile,
-  activePath,
+  active,
   commentCounts,
 }: {
   lists: ChangesLists;
   mode: ChangesMode;
   onSelectFile: (path: string, mode: DiffMode) => void;
-  activePath?: string;
+  active?: ActiveFile;
   commentCounts?: CommentCounts;
 }) {
+  const activePath = useActivePath(active);
   const sections = SECTIONS.filter((section) => filesOf(lists[section.mode]).length > 0);
   const all = [lists.uncommitted, lists.committed];
   const problem = all.find((list): list is Extract<DiffList, { message: string }> => list.state === "error" || (list.state === "ready" && !list.isRepo));

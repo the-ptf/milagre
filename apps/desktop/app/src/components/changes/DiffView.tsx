@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { DURATION, EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -28,6 +28,19 @@ export { useDiffPreferences } from "./DiffPrefs";
 const NO_COMMENTS: CommentView[] = [];
 
 const fileNodes = (root: HTMLElement | null) => [...(root?.querySelectorAll<HTMLElement>("[data-diff-file]") ?? [])];
+
+/** The file whose top has passed the top of the view, found by halving: one layout read per step, not one per file. */
+function pinnedFile(root: HTMLElement, nodes: HTMLElement[]) {
+  const top = root.getBoundingClientRect().top + 8;
+  let low = 0;
+  let high = nodes.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (nodes[middle]!.getBoundingClientRect().top <= top) low = middle;
+    else high = middle - 1;
+  }
+  return nodes[low];
+}
 
 function scrollToFile(root: HTMLElement, node: HTMLElement) {
   node.scrollIntoView({ block: "start" });
@@ -60,6 +73,7 @@ export function DiffView({
 }) {
   const reduced = useReducedMotion();
   const { list, load, patchFor, scrollTarget } = changes;
+  useSyncExternalStore(changes.subscribePatches, changes.patchesVersion);
   const scroller = useRef<HTMLDivElement>(null);
   const scrolledTarget = useRef<typeof scrollTarget>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -105,13 +119,12 @@ export function DiffView({
   useEffect(() => {
     const element = scroller.current;
     if (!element || !setVisiblePath) return;
+    const nodes = fileNodes(element);
     let frame = 0;
     const measure = () => {
       frame = 0;
       if (holding.current) return setVisiblePath(holding.current);
-      const top = element.getBoundingClientRect().top + 8;
-      const nodes = fileNodes(scroller.current);
-      const pinned = nodes.findLast((node) => node.getBoundingClientRect().top <= top) ?? nodes[0];
+      const pinned = pinnedFile(element, nodes);
       if (pinned?.dataset.diffFile) setVisiblePath(pinned.dataset.diffFile);
     };
     const onScroll = () => {
