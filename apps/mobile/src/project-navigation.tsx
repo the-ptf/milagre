@@ -7,7 +7,7 @@ import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
 import { memo, use, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useRailItems } from "./side-rail";
+import { useRailItems, useScopedRailOn } from "./side-rail";
 import { HeaderActionAxis } from "./primitives/header-action-group";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, type TextInputInstance } from "react-native";
 import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "./icon-data";
@@ -711,6 +711,7 @@ const NavigationBody = memo(function NavigationBody({
 });
 
 function PageActions({ asPage, children }: { asPage?: boolean; children: ReactNode }) {
-  const railed = useRailItems(asPage ? children : null) && !!asPage;
+  const own = useScopedRailOn() || !!asPage;
+  const railed = useRailItems(own ? children : null) && own;
   return railed ? null : children;
 }

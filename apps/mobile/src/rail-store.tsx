@@ -1,4 +1,4 @@
-import { createContext, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 /**
  * A side rail's buttons, as the iPhone Duo's system bars place them in its sensor column: navigation (Back, Close) on
@@ -17,6 +17,8 @@ export type RailStore = {
 
 export const RAIL_NAVIGATION = 0;
 export const RAIL_ACTIONS = 1;
+/** The narrowest side safe area that holds a button: the iPhone Duo's sensor column. */
+export const RAIL_MIN_WIDTH = 44;
 
 export function createRailStore(): RailStore {
   let entries: RailEntry[] = [];
@@ -44,6 +46,15 @@ export function shownRailEntries(entries: RailEntry[]) {
 
 /** The rail a sheet or full-screen page draws in its own side column; none outside one. */
 export const RailContext = createContext<{ store: RailStore; on: boolean } | null>(null);
+
+/** The open side panel's buttons, which the window rail shows under the panel's Close in place of the Chat's. */
+export const panelRail = createRailStore();
+
+/** A side panel's contents: its rail buttons go on the window rail while it is `open` on a window with a rail. */
+export function PanelRail({ open, children }: { open: boolean; children: ReactNode }) {
+  const value = useMemo(() => ({ store: panelRail, on: open }), [open]);
+  return <RailContext value={value}>{children}</RailContext>;
+}
 
 /** The screen the buttons belong to, numbered as screens open, so the newest one wins the rail. */
 export const RailOwner = createContext(0);

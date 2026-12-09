@@ -1,12 +1,15 @@
 import { useIsFocused, useNavigation } from "expo-router";
 import { Fragment, use, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { View, useWindowDimensions, type ViewInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft01Icon, Cancel01Icon } from "./icon-data";
 import type { IconData } from "./icons";
 import { HeaderAction, HeaderActionAxis, HeaderActionGroup } from "./primitives/header-action-group";
 import {
   createRailStore,
+  panelRail,
   RAIL_ACTIONS,
+  RAIL_MIN_WIDTH,
   RAIL_NAVIGATION,
   RailContext,
   RailOwner,
@@ -20,11 +23,10 @@ import { useFrame } from "./safe-frame";
 import { usePanelScreen } from "./side-panels";
 import { widthClass } from "./split-width";
 
-/** The narrowest side safe area that holds a button: the iPhone Duo's sensor column. */
-const RAIL_MIN_WIDTH = 44;
 /** Where the rail's buttons start, below the status items in the column: under the camera on the cover, without it unfolded. */
 const RAIL_TOP = { cover: 164, unfolded: 112 };
 const RAIL_GAP = 8;
+const RAIL_BUTTON = 44;
 
 const root = createRailStore();
 
@@ -36,6 +38,16 @@ export function useHasRail() {
 function useRailTop() {
   const window = useWindowDimensions();
   return window.height > window.width ? RAIL_TOP.cover : RAIL_TOP.unfolded;
+}
+
+/** How many buttons fit in the actions group under one navigation group on the window rail; 0 without a rail or when not `used`. */
+export function useRailRoom(used = true) {
+  const rail = useHasRail();
+  const top = useRailTop();
+  const { height } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  if (!rail || !used) return 0;
+  return Math.max(0, Math.floor((height - top - bottom - RAIL_BUTTON - 2 * RAIL_GAP) / RAIL_BUTTON));
 }
 
 /** Whether a screen's actions sit on the rail, so its header keeps no room for them. */
@@ -77,12 +89,13 @@ export function RailToolbar({ buttons, rail, order, children }: { buttons?: Rail
   return useRailItems(node, order) ? null : children;
 }
 
-function RailColumn({ store, top }: { store: RailStore; top: number }) {
+function RailColumn({ store, top, lead }: { store: RailStore; top: number; lead?: ReactNode }) {
   const shown = shownRailEntries(useSyncExternalStore(store.subscribe, store.entries));
-  if (!shown.length) return null;
+  if (!shown.length && !lead) return null;
   return (
     <View style={{ marginTop: top, alignItems: "center", gap: RAIL_GAP }}>
       <HeaderActionAxis value="column">
+        {lead}
         {shown.map((entry) => (
           <Fragment key={entry.id}>{entry.node}</Fragment>
         ))}
@@ -91,11 +104,11 @@ function RailColumn({ store, top }: { store: RailStore; top: number }) {
   );
 }
 
-/** The window rail: the top screen's navigation and actions, down the column; hidden while a side panel covers the screen. */
+/** The window rail: the top screen's navigation and actions down the column, or an open side panel's Close and buttons. */
 export function SideRail() {
   const top = useRailTop();
-  const { open } = usePanelScreen();
-  if (open) return null;
+  const { open, show } = usePanelScreen();
+  if (open) return <RailColumn store={panelRail} top={top} lead={<RailNavButton kind="close" onPress={() => show(null)} />} />;
   return <RailColumn store={root} top={top} />;
 }
 

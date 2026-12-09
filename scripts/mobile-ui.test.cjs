@@ -556,6 +556,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           useRailItems: () => false,
           useRailTaken: () => false,
           useHasRail: () => false,
+          useRailRoom: () => 0,
           useScopedRailOn: () => false,
           SideRail: () => null,
           RailNavButton: "RailNavButton",
