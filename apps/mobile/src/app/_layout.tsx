@@ -27,8 +27,8 @@ import { setLinkPresenter } from "../link-chat-store";
 import { SplitProvider } from "../split-context";
 import { HardwareShortcuts, SplitShell } from "../split-layout";
 import { FrameShell } from "../safe-frame";
-import { SideRail } from "../side-rail";
-import { paneScreenLayout } from "../beside-session";
+import { SideRail, useHasRail } from "../side-rail";
+import { rootScreenLayout } from "../screen-layout";
 import { popoverPresentation, usePopover } from "../popover-frame";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
@@ -42,6 +42,7 @@ export const unstable_settings = { anchor: "index" };
 export default function Layout() {
   const { colors: palette, scheme } = useTheme();
   const insets = useSafeAreaInsets();
+  const rail = useHasRail();
   const popover = usePopover();
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
@@ -57,7 +58,6 @@ export default function Layout() {
   } as const;
   // Android: react-native-screens 4.30 learns the status bar height only from a later insets change, so a full-height
   // reach the top and keep their content below the status bar themselves: a page with a native header (Settings, the
-  const sides = { paddingLeft: insets.left, paddingRight: insets.right };
   const fullStackSheet = {
     ...sheet,
     sheetAllowedDetents: [1],
@@ -84,7 +84,10 @@ export default function Layout() {
                         {/* On a wide iPad the Chats list is pinned beside the screen; narrower, it slides over it. */}
                         <FrameShell rail={<SideRail />}>
                           <SplitShell>
-                            <Stack screenOptions={stackScreenOptions(palette)} screenLayout={paneScreenLayout}>
+                            <Stack
+                              screenOptions={{ ...stackScreenOptions(palette), ...(rail ? { headerBackVisible: false } : {}) }}
+                              screenLayout={rootScreenLayout}
+                            >
                               <Stack.Screen name="index" options={{ title: "Computers" }} />
                               {/* Settings: one sheet holding a Stack of its own (app/(settings)/_layout.tsx), so its pages open inside it; a card on an iPad. */}
                               <Stack.Screen
@@ -169,11 +172,11 @@ export default function Layout() {
                               <Stack.Screen name="browser-sheet" options={fullSheet} />
                               <Stack.Screen
                                 name="terminal-sheet"
-                                options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page, ...sides } }}
+                                options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page } }}
                               />
                               <Stack.Screen
                                 name="artifact-sheet"
-                                options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page, ...sides } }}
+                                options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page } }}
                               />
                               <Stack.Screen name="design-share-sheet" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
                               <Stack.Screen

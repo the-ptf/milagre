@@ -12,6 +12,7 @@ import { saveAttachment } from "../save-attachment";
 import { Toast } from "../primitives/toast";
 import { Markdown } from "../markdown";
 import { ErrorNotice, HeaderButton, PageScroll, PillButton, useStyles } from "../ui";
+import { RailToolbar } from "../side-rail";
 
 function previewPaths(path: string | undefined, fallbacks: string | undefined): string[] {
   if (!path) return [];
@@ -139,17 +140,19 @@ function PreviewHeader({ name, markdown, formatted, onToggle }: { name: string; 
     <>
       <Stack.Screen options={{ title: name }} />
       {markdown && (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={onToggle}>
-              {formatted ? "Source" : "Formatted"}
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={onToggle} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
+        <RailToolbar buttons={[{ label: formatted ? "Source" : "Formatted", icon: formatted ? SourceCodeIcon : TextIcon, onPress: onToggle }]}>
+          <Stack.Toolbar placement="right">
+            {Platform.OS === "ios" ? (
+              <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={onToggle}>
+                {formatted ? "Source" : "Formatted"}
+              </Stack.Toolbar.Button>
+            ) : (
+              <Stack.Toolbar.View>
+                <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={onToggle} />
+              </Stack.Toolbar.View>
+            )}
+          </Stack.Toolbar>
+        </RailToolbar>
       )}
     </>
   );

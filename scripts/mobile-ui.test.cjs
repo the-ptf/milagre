@@ -551,7 +551,17 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };
-      if (base === "side-rail" && !(id in modules)) return { useRailItems: () => false, useRailTaken: () => false, SideRail: () => null };
+      if (base === "side-rail" && !(id in modules))
+        return {
+          useRailItems: () => false,
+          useRailTaken: () => false,
+          useHasRail: () => false,
+          useScopedRailOn: () => false,
+          SideRail: () => null,
+          RailNavButton: "RailNavButton",
+          RailToolbar: ({ children }) => children,
+        };
+      if (base === "rail-store" && !(id in modules)) return { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, useScopedRail: () => false };
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
@@ -898,6 +908,7 @@ const primitiveModules = {
     useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   },
   "expo-haptics": { selectionAsync: async () => {} },
+  "../rail-store": { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, useScopedRail: () => false },
   "@expo/ui": { Host: "Host", Switch: "Switch" },
   "@expo/ui/swift-ui/modifiers": new Proxy(
     {},

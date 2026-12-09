@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -9,7 +9,6 @@ import {
   Copy01Icon,
   Invoice01Icon,
   LinkSquare02Icon,
-  MoreHorizontalIcon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
@@ -24,7 +23,7 @@ import { useSession } from "../session";
 import { useRoutines, type RoutineWithRuns } from "../use-routines";
 import { useFlowDraft } from "../flow-draft";
 import { openStep } from "../flow-editor";
-import { startTestRun } from "../flow-routine";
+import { MoreToolbar, startTestRun } from "../flow-routine";
 import { FlowCanvas } from "../flow-canvas";
 import { useRunCanvas } from "../flow-canvas-views";
 import { flowRunState, flowRunTitle, outputChips, runName, stepRunLine, stepStateLook, triggerRunLine, triggerTitle } from "../flow-looks";
@@ -32,7 +31,7 @@ import { useActivityClock } from "../chat-row-store";
 import { confirm } from "../confirm-store";
 import { Icon, SpinnerRing } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
-import { ErrorNotice, Field, HeaderButton, InlineError, PageScroll, PillButton, Tag, pressStyle, showActions, tap, useStyles } from "../ui";
+import { ErrorNotice, Field, InlineError, PageScroll, PillButton, Tag, pressStyle, showActions, tap, useStyles } from "../ui";
 import { useTheme } from "../theme";
 
 type Act = (action: string, options?: { reason?: string; note?: string }, fallback?: string) => Promise<boolean>;
@@ -158,15 +157,7 @@ export default function FlowRunScreen() {
   return (
     <>
       <Stack.Screen options={{ title: name }} />
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={menu} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="More" icon={MoreHorizontalIcon} onPress={menu} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <MoreToolbar onPress={menu} />
       <PageScroll scrollEnabled={!panning} style={{ flex: 1 }} contentContainerStyle={{ gap: space.xl }}>
         {routines.error ? <ErrorNotice message={routines.error} retry={() => void routines.refresh()} retryTitle="Reload" /> : null}
         {error ? <ErrorNotice message={error} /> : null}

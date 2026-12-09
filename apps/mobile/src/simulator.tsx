@@ -46,6 +46,9 @@ import { StatusPill } from "./status-pill";
 import { CircleButton, ErrorNotice, PageScroll, PillButton, pressStyle, SheetHeader, useStyles } from "./ui";
 import { usePanelTabs } from "./panel-tabs";
 import { HandheldControls, HandheldStage, useHandheldMode } from "./simulator-handheld";
+import { RailNavButton, useRailItems } from "./side-rail";
+import { RAIL_NAVIGATION } from "./rail-store";
+import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 
 const KIND_ICONS: Record<SimulatorKind, typeof SmartphoneIcon> = {
   iPhone: SmartphoneIcon,
@@ -252,6 +255,7 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
       onPick: () => (attaching ? void mutate("attach", device) : setSelected(device)),
       onDetach: () => void mutate("detach", device),
     });
+  const header = useSimulatorRail({ device: selected, fullscreen: mode.fullscreen, docked, onHandheld: mode.enter, onClose });
   return (
     <View style={pageStyle(mode.fullscreen, mode.fullscreen ? colors.media : background, insets)}>
       {/* One header view, kept by Fabric, sizes the native sheet. In the panel docked beside the Chat (an iPad), the panel's
@@ -266,8 +270,8 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
               setChoosing(true);
               setSelected(null);
             },
-            onHandheld: mode.enter,
-            onClose: onClose === goBack ? onClose : undefined,
+            onHandheld: header.onHandheld,
+            onClose: header.onClose,
           })
         ) : (
           <SheetHeader
@@ -290,7 +294,7 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
                 </View>
               )
             }
-            trailing={onClose === goBack ? <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={onClose} /> : undefined}
+            trailing={header.onClose && <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={header.onClose} />}
           />
         )}
       </View>
@@ -374,6 +378,34 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
   );
 }
 
+/**
+ * The device's Handheld button and the sheet's Close, down the side rail where the window has one; returns the ones its
+ * header keeps.
+ */
+function useSimulatorRail({
+  device,
+  fullscreen,
+  docked,
+  onHandheld,
+  onClose,
+}: {
+  device?: SimulatorDevice | null;
+  fullscreen: boolean;
+  docked: boolean;
+  onHandheld: () => void;
+  onClose: () => void;
+}) {
+  const railed = useRailItems(
+    device && !fullscreen ? (
+      <HeaderActionGroup>
+        <HeaderAction label="Handheld" icon={MaximizeScreenIcon} onPress={onHandheld} />
+      </HeaderActionGroup>
+    ) : null,
+  );
+  useRailItems(docked ? null : <RailNavButton kind="close" onPress={onClose} />, RAIL_NAVIGATION);
+  return railed ? {} : { onHandheld, onClose: docked ? undefined : onClose };
+}
+
 const pageStyle = (fullscreen: boolean, backgroundColor: string, insets: EdgeInsets) => ({
   flex: 1,
   backgroundColor,
@@ -395,7 +427,7 @@ function deviceHeader({
   device: SimulatorDevice;
   state: SimulatorConnectionState;
   onChoose: () => void;
-  onHandheld: () => void;
+  onHandheld?: () => void;
   onClose?: () => void;
 }) {
   const caption = { color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 };
@@ -430,7 +462,7 @@ function deviceHeader({
         />
         <Text style={caption}>{SIMULATOR_CONNECTION_LABELS[state]}</Text>
       </View>
-      <CircleButton label="Handheld" icon={MaximizeScreenIcon} onPress={onHandheld} />
+      {onHandheld && <CircleButton label="Handheld" icon={MaximizeScreenIcon} onPress={onHandheld} />}
       {onClose && <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={onClose} />}
     </View>
   );

@@ -8,6 +8,8 @@ import { currentChoice, type ChoiceItem } from "../choice-store";
 import { Icon } from "../icons";
 import { CheckRow, Chip, EmptyState, HeaderButton, InlineError, SectionLabel, useStyles } from "../ui";
 import { useTheme } from "../theme";
+import { RailNavButton, RailToolbar } from "../side-rail";
+import { RAIL_NAVIGATION } from "../rail-store";
 
 const SHEET_HEADER_HEIGHT = 76;
 
@@ -169,17 +171,19 @@ export default function ChoiceSheet() {
         onChangeText={(event) => setQuery(event.nativeEvent.text)}
         onCancelButtonPress={() => setQuery("")}
       />
-      <Stack.Toolbar placement="left">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="xmark" onPress={() => close(null)}>
-            Close
-          </Stack.Toolbar.Button>
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="Close" icon={Cancel01Icon} onPress={() => close(null)} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <RailToolbar rail={<RailNavButton kind="close" onPress={() => close(null)} />} order={RAIL_NAVIGATION}>
+        <Stack.Toolbar placement="left">
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon="xmark" onPress={() => close(null)}>
+              Close
+            </Stack.Toolbar.Button>
+          ) : (
+            <Stack.Toolbar.View>
+              <HeaderButton label="Close" icon={Cancel01Icon} onPress={() => close(null)} />
+            </Stack.Toolbar.View>
+          )}
+        </Stack.Toolbar>
+      </RailToolbar>
       <Stack.Toolbar placement="bottom">
         <Stack.Toolbar.SearchBarSlot />
       </Stack.Toolbar>

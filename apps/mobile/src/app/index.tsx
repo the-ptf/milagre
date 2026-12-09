@@ -14,6 +14,7 @@ import { EmptyState, ErrorNotice, Group, HeaderButton, IconButton, ListRow, Page
 import { useTheme } from "../theme";
 import { radius } from "../design-tokens";
 import { presenceTone } from "@milagre/shared/chat-scopes";
+import { RailToolbar, useHasRail } from "../side-rail";
 import { UpdateSettingsBadge, updatePending, useAppUpdates } from "../update-sheet";
 import { OnboardingIntro } from "../onboarding-intro";
 import { useFirstLaunchIntro } from "../onboarding-intro-seen";
@@ -30,6 +31,7 @@ export default function ComputersScreen() {
   const { loadHosts } = session;
   const push = usePush();
   const insets = useSafeAreaInsets();
+  const rail = useHasRail();
   const [status, setStatus] = useState<Record<string, Reachability>>({});
   const outboxItems = useOutbox().items;
   const waitingFor = (hostId: string) => outboxItems.filter((item) => item.computerId === hostId && item.status !== "sent").length;
@@ -116,30 +118,42 @@ export default function ComputersScreen() {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: unpaired ? "" : "Computers", headerShown: !intro.show, headerTransparent: unpaired }} />
       {!intro.show && (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button
-              icon="gearshape"
-              accessibilityLabel={updateAvailable ? "Settings, update available" : "Settings"}
-              onPress={() => router.push("/settings")}
-            >
-              {updateAvailable && <Stack.Toolbar.Badge style={{ backgroundColor: colors.green }} />}
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <View>
-                <HeaderButton label="Settings" icon={Settings01Icon} onPress={() => router.push("/settings")} />
-                <UpdateSettingsBadge />
-              </View>
-            </Stack.Toolbar.View>
+        <RailToolbar
+          buttons={[
+            {
+              label: updateAvailable ? "Settings, update available" : "Settings",
+              icon: Settings01Icon,
+              onPress: () => router.push("/settings"),
+              badge: <UpdateSettingsBadge />,
+            },
+            ...(unpaired ? [] : [{ label: "Add computer", icon: Add01Icon, onPress: () => router.push("/add-computer") }]),
+          ]}
+        >
+          <Stack.Toolbar placement="right">
+            {Platform.OS === "ios" ? (
+              <Stack.Toolbar.Button
+                icon="gearshape"
+                accessibilityLabel={updateAvailable ? "Settings, update available" : "Settings"}
+                onPress={() => router.push("/settings")}
+              >
+                {updateAvailable && <Stack.Toolbar.Badge style={{ backgroundColor: colors.green }} />}
+              </Stack.Toolbar.Button>
+            ) : (
+              <Stack.Toolbar.View>
+                <View>
+                  <HeaderButton label="Settings" icon={Settings01Icon} onPress={() => router.push("/settings")} />
+                  <UpdateSettingsBadge />
+                </View>
+              </Stack.Toolbar.View>
+            )}
+          </Stack.Toolbar>
+          {Platform.OS === "ios" && !unpaired && (
+            <Stack.Toolbar placement="bottom">
+              <Stack.Toolbar.Spacer />
+              <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={() => router.push("/add-computer")} />
+            </Stack.Toolbar>
           )}
-        </Stack.Toolbar>
-      )}
-      {Platform.OS === "ios" && !unpaired && (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={() => router.push("/add-computer")} />
-        </Stack.Toolbar>
+        </RailToolbar>
       )}
       {unpaired ? (
         <PairWalkthrough topInset={insets.top + 44}>{error ? <ErrorNotice message={error} /> : null}</PairWalkthrough>
@@ -219,7 +233,7 @@ export default function ComputersScreen() {
           {error ? <ErrorNotice message={error} /> : null}
         </PageScroll>
       )}
-      {Platform.OS !== "ios" && !unpaired && (
+      {Platform.OS !== "ios" && !unpaired && !rail && (
         <View style={{ alignItems: "flex-end", paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 16) }}>
           <IconButton label="Add computer" icon={Add01Icon} filled size={48} onPress={() => router.push("/add-computer")} />
         </View>

@@ -45,6 +45,7 @@ import { Group, Row } from "../../settings-list";
 import { searchTrail } from "@milagre/shared/settings-search";
 import { SETTINGS_PAGES, searchPhoneSettings, type SettingsRoute } from "../../settings-index";
 import { useTheme } from "../../theme";
+import { useScopedRailOn } from "../../side-rail";
 import { HeaderButton, PageScroll, pressStyle, useStyles } from "../../ui";
 import { lineHeight, radius, space, type } from "../../design-tokens";
 
@@ -53,6 +54,7 @@ type SettingsPage = SettingsRoute;
 const MODE_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
 
 export default function SettingsScreen() {
+  const rail = useScopedRailOn();
   const [query, setQuery] = useState("");
   const open = (page: SettingsPage, find?: string) => {
     if (page === "routines") router.back();
@@ -62,15 +64,17 @@ export default function SettingsScreen() {
   return (
     <>
       <Stack.Screen options={{ title: "Settings" }} />
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close Settings" onPress={() => router.back()} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="Close Settings" icon={Cancel01Icon} onPress={() => router.back()} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      {!rail && (
+        <Stack.Toolbar placement="right">
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close Settings" onPress={() => router.back()} />
+          ) : (
+            <Stack.Toolbar.View>
+              <HeaderButton label="Close Settings" icon={Cancel01Icon} onPress={() => router.back()} />
+            </Stack.Toolbar.View>
+          )}
+        </Stack.Toolbar>
+      )}
       <Stack.SearchBar
         placeholder="Search settings"
         placement="stacked"
