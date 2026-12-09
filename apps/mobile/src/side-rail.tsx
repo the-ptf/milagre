@@ -25,6 +25,8 @@ import { widthClass } from "./split-width";
 
 /** Where the rail's buttons start, below the status items in the column: under the camera on the cover, without it unfolded. */
 const RAIL_TOP = { cover: 164, unfolded: 112 };
+/** How far left of the safe-area column's middle the system centres the status items, which the rail's buttons line up under. */
+const RAIL_SHIFT = 6;
 const RAIL_GAP = 8;
 const RAIL_BUTTON = 44;
 
@@ -93,7 +95,7 @@ function RailColumn({ store, top, lead }: { store: RailStore; top: number; lead?
   const shown = shownRailEntries(useSyncExternalStore(store.subscribe, store.entries));
   if (!shown.length && !lead) return null;
   return (
-    <View style={{ marginTop: top, alignItems: "center", gap: RAIL_GAP }}>
+    <View style={{ marginTop: top, marginRight: RAIL_SHIFT * 2, alignItems: "center", gap: RAIL_GAP }}>
       <HeaderActionAxis value="column">
         {lead}
         {shown.map((entry) => (
