@@ -2,7 +2,7 @@ import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
+import { ArrowLeft01Icon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
@@ -11,12 +11,11 @@ import { useSession } from "./session";
 import { useFrame } from "./safe-frame";
 import { RailNavButton, useRailItems, useRailTaken } from "./side-rail";
 import { RAIL_NAVIGATION } from "./rail-store";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
-import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
+import { HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
 
 const HEADER_EDGE = 16;
@@ -25,15 +24,15 @@ const HEADER_BUTTON_PITCH = 44;
 const HEADER_GAP = 12;
 const HEADER_TITLE_MAX = 230;
 function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER_TITLE_MAX) {
-  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
+  const left = HEADER_EDGE;
   const right = HEADER_EDGE + (HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH) + HEADER_GAP;
   return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
-/** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
+/** The room the iPad's Workspace tabs get in the header: everything left of the actions. */
 export function useHeaderStripWidth(actionCount: number) {
   const shown = useRailTaken() ? 0 : actionCount;
-  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
+  const left = HEADER_EDGE;
   const right = HEADER_EDGE + HEADER_BUTTON + (shown - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
   return Math.max(0, useChatWidth() - left - right);
 }
@@ -47,7 +46,7 @@ function useChatWidth() {
   return chatAreaWidth(width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
 
-/** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
+/** The header's title; `leading` fills the room left of the actions and starts at its left edge. */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
   const shown = useRailTaken() ? 0 : actionCount;
@@ -213,37 +212,9 @@ export function chatHeaderTitle({
   );
 }
 
-function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
-  const { dockable, pinned, toggle } = useSplit();
-  const label = dockable ? (pinned ? "Hide sidebar" : "Show sidebar") : "Open navigation";
-  const press = useCallback(() => (dockable ? toggle() : onOpenNavigation("left")), [dockable, toggle, onOpenNavigation]);
-  // Stack.Toolbar.Button takes SF Symbols only on iOS; Android needs a React child. The same children keep the toolbar's
-  // options from being published again on every Chat render.
-  const items = useMemo(
-    () =>
-      Platform.OS === "ios" ? (
-        <Stack.Toolbar.Button icon="sidebar.left" accessibilityLabel={label} onPress={press} />
-      ) : (
-        <Stack.Toolbar.View>
-          <HeaderButton label={label} icon={SidebarLeftIcon} onPress={press} />
-        </Stack.Toolbar.View>
-      ),
-    [label, press],
-  );
-  const rail = useMemo(
-    () => (
-      <HeaderActionGroup>
-        <HeaderAction label={label} icon={SidebarLeftIcon} onPress={press} />
-      </HeaderActionGroup>
-    ),
-    [label, press],
-  );
-  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
-}
-
-/** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
-export function ChatLeftToolbar({ back, onOpenNavigation }: { back: boolean; onOpenNavigation: (side: "left") => void }) {
-  return back ? <BackToolbar /> : <SidebarToolbar onOpenNavigation={onOpenNavigation} />;
+/** A Chat opened from another screen, such as the Orchestrator, goes back there. */
+export function ChatLeftToolbar({ back }: { back: boolean }) {
+  return back ? <BackToolbar /> : null;
 }
 
 function BackToolbar() {
@@ -261,11 +232,6 @@ function BackToolbar() {
   const back = useCallback(() => router.back(), []);
   const rail = useMemo(() => <RailNavButton kind="back" onPress={back} />, [back]);
   return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
-}
-
-export function SidebarButton() {
-  const { pinned, toggle } = useSplit();
-  return <GlassIconButton label={pinned ? "Hide sidebar" : "Show sidebar"} systemImage="sidebar.left" icon={SidebarLeftIcon} onPress={toggle} />;
 }
 
 export function chatPaneMenu({

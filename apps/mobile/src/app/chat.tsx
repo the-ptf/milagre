@@ -153,16 +153,7 @@ import { promptText } from "../text-prompt";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import {
-  ChatStackOptions,
-  ChatToolbar,
-  chatHeaderTitle,
-  HeaderTitleBox,
-  HiddenHeaderOptions,
-  SidebarButton,
-  ChatLeftToolbar,
-  chatPaneMenu,
-} from "../chat-header";
+import { ChatStackOptions, ChatToolbar, chatHeaderTitle, HeaderTitleBox, HiddenHeaderOptions, ChatLeftToolbar, chatPaneMenu } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -722,7 +713,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <ChatLeftToolbar back={!!params.back} onOpenNavigation={panels.show} />;
+  const sidebar = <ChatLeftToolbar back={!!params.back} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);
@@ -1721,7 +1712,6 @@ function ChatPane({
         paddingHorizontal: 12,
       }}
     >
-      {!secondary && <SidebarButton />}
       <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
         {startingChat ? null : header}
       </View>
