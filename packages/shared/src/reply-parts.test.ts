@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ChatStep } from "./model.ts";
+import type { ChatStep, Subagent } from "./model.ts";
+import { agentEntries } from "./agents-pill.ts";
+import { dispatchGroups } from "./dispatch-groups.ts";
 import { desktopStepApps, desktopStepLabel } from "./desktop-steps.ts";
 import {
   activitySummary,
@@ -435,4 +437,93 @@ test("the live row shows the latest thought's first sentence, after its last hea
   assert.equal(liveThoughtLine([said("**Comparing versions**", 0), step("a", 0), step("b", 0)]), "Comparing versions", "calls after it take the title");
   assert.equal(liveThoughtLine([said("**Old heading**\n\nEarlier sentence.\n\n**New heading**", 0), step("a", 0)]), "New heading");
   assert.equal(liveThoughtLine([said("- see [the docs](https://x.y) for it", 0)]), "see the docs for it");
+});
+
+const spawned = (id: string, startedAt: number, extra: Partial<Subagent> = {}): Subagent => ({
+  id,
+  title: id,
+  startedAt,
+  updatedAt: startedAt,
+  status: "running",
+  transcript: [],
+  ...extra,
+});
+
+test("a card replaces launch calls together until the parent writes again, keeping later children with their parent", () => {
+  const entries = agentEntries([], [spawned("one", 10), spawned("advisor:2", 20), spawned("three", 30), spawned("child", 40, { parentId: "one" })]);
+  const parts = replyParts("Then", [
+    step("one", 0),
+    { ...step("call", 0), source: { server: "milagre", name: "create_advisor" }, detail: '{"id":"advisor:2"}' },
+    step("three", 4),
+  ]);
+  assert.deepEqual(dispatchGroups(parts, entries), [
+    { afterStepId: "one", launchStepIds: ["one", "call"], entries: [entries[0], entries[3], entries[1]] },
+    { afterStepId: "three", launchStepIds: ["three"], entries: [entries[2]] },
+  ]);
+});
+
+test("agents without a launch call use the first later timed step or stay at the end of their own turn", () => {
+  const entries = agentEntries([], [spawned("codex", 10), spawned("antigravity", 30, { status: "waiting" })]);
+  const steps = [step("legacy", 0), { ...step("same", 0), startedAt: 10 }, { ...step("read", 0), startedAt: 20 }];
+  const parts = replyParts("Finished.", steps);
+  assert.deepEqual(dispatchGroups(parts, entries), [
+    { afterStepId: "read", launchStepIds: [], entries: [entries[0]] },
+    { afterStepId: null, launchStepIds: [], entries: [entries[1]] },
+  ]);
+  assert.deepEqual(dispatchGroups(replyParts("Finished."), entries), [{ afterStepId: null, launchStepIds: [], entries }]);
+  assert.deepEqual(dispatchGroups([], entries), [{ afterStepId: null, launchStepIds: [], entries }]);
+  assert.deepEqual(dispatchGroups(replyParts("", steps), entries), [
+    { afterStepId: "read", launchStepIds: [], entries: [entries[0]] },
+    { afterStepId: null, launchStepIds: [], entries: [entries[1]] },
+  ]);
+});
+
+test("agents starting after the last step stay at the turn end when earlier launches share a card", () => {
+  const entries = agentEntries([], [spawned("one", 15), spawned("two", 20), spawned("late", 30)]);
+  const steps = ["one", "two", "read"].map((id, index) => ({ ...step(id, 0), startedAt: 15 + index * 5 }));
+  assert.deepEqual(dispatchGroups(replyParts("", steps), entries), [
+    { afterStepId: "one", launchStepIds: ["one", "two"], entries: entries.slice(0, 2) },
+    { afterStepId: null, launchStepIds: [], entries: [entries[2]] },
+  ]);
+});
+
+test("a Subchat question follows its Delegation even when the launch result is missing", () => {
+  const key = "/folder (work)#7";
+  const entries = agentEntries(
+    [{ key, title: "Review", kind: "needs-you", label: "Needs you", detail: "Which branch?", request: { kind: "question", requestId: "q", questions: [] } }],
+    [],
+  );
+  const launch = {
+    ...step("send", 0),
+    source: { server: "milagre", name: "delegate" },
+    detail: `Delegation sent to Review (Chat /previous#2). (Chat ${key}). Its agent carries it out.`,
+  };
+  const later = { ...step("read", 4), startedAt: 30 };
+  assert.deepEqual(dispatchGroups(replyParts("Then", [launch, later]), entries), [{ afterStepId: "send", launchStepIds: ["send"], entries }]);
+  assert.deepEqual(dispatchGroups(replyParts("Then", [{ ...launch, detail: undefined }, later]), entries, new Map([[key, 20]])), [
+    { afterStepId: "read", launchStepIds: [], entries },
+  ]);
+});
+
+test("dispatches at one step follow root start times and keep each family together", () => {
+  const key = "/repo#4";
+  const entries = agentEntries(
+    [{ key, title: "Review", kind: "working", label: "Working", detail: "" }],
+    [spawned("second", 20), spawned("first", 10), spawned("child", 50, { parentId: "first" })],
+  );
+  const launch = {
+    ...step("delegate", 0),
+    startedAt: 30,
+    source: { server: "milagre", name: "delegate" },
+    detail: `Delegation sent to Review (Chat ${key}). Its agent carries it out on studio.`,
+  };
+  const parts = replyParts("", [launch]);
+  assert.deepEqual(
+    dispatchGroups(parts, entries)[0]?.entries.map((entry) => entry.key),
+    ["first", "child", "second", key],
+  );
+  assert.deepEqual(
+    dispatchGroups(parts, entries, new Map([[key, 15]]))[0]?.entries.map((entry) => entry.key),
+    ["first", "child", key, "second"],
+  );
 });
