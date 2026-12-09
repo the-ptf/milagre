@@ -1,15 +1,16 @@
 import { toggleDictationShortcut } from "./dictation-shortcut";
 import { sendStayShortcut } from "./send-stay-shortcut";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, usePathname, type Href } from "expo-router";
-import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { ProjectNavigation } from "./project-navigation";
 import { RightPanel, usePanelScreen, useRightPanelScreen } from "./side-panels";
-import { useCardTop, useSplit } from "./split-context";
+import { useCardMargins, useSplit } from "./split-context";
+import { useFrame } from "./safe-frame";
 import { CARD_MARGIN, CHANGES_WIDTH, DOCK_GUTTER, PANEL_MIN_WIDTH, SIDEBAR_WIDTH, clampPanelWidth } from "./split-width";
 import { setPanelWidth, usePanelWidth } from "./panel-width";
 import type { KeybindingCommandId } from "@milagre/shared/keybindings";
@@ -41,7 +42,7 @@ export function SplitShell({ children }: { children: React.ReactNode }) {
     if (dockable && open === "left") show(null);
   }, [dockable, open, show]);
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.page }}>
+    <View style={{ flex: 1, flexDirection: "row", overflow: "hidden", backgroundColor: colors.page }}>
       {(pinned || kept) && <PinnedSidebar shown={pinned} />}
       <View style={{ flex: 1 }}>{children}</View>
       <RightDock />
@@ -55,8 +56,7 @@ const SLIDE = { duration: duration.slow, easing: Easing.bezier(...easing.slide),
 
 function PinnedSidebar({ shown }: { shown: boolean }) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const top = useCardTop();
+  const card = useCardMargins();
   const scale = useMotionScale();
   const progress = useSharedValue(shown ? 1 : 0);
   const [awake, setAwake] = useState(shown);
@@ -98,15 +98,15 @@ function PinnedSidebar({ shown }: { shown: boolean }) {
         style={[
           s.card,
           {
-            marginTop: top.top,
-            marginBottom: Math.max(insets.bottom, CARD_MARGIN),
+            marginTop: card.top,
+            marginBottom: card.bottom,
             backgroundColor: colors.surface,
             borderColor: colors.line,
           },
           slide,
         ]}
       >
-        <SafeAreaInsetsContext.Provider value={top.content}>{list}</SafeAreaInsetsContext.Provider>
+        <SafeAreaInsetsContext.Provider value={card.content}>{list}</SafeAreaInsetsContext.Provider>
       </Animated.View>
     </Animated.View>
   );
@@ -114,9 +114,8 @@ function PinnedSidebar({ shown }: { shown: boolean }) {
 
 function RightDock() {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
-  const top = useCardTop();
+  const window = useFrame();
+  const card = useCardMargins();
   const scale = useMotionScale();
   const { screen, shown } = useRightPanelScreen();
   const [kept, setKept] = useState(screen);
@@ -167,8 +166,8 @@ function RightDock() {
           s.card,
           {
             marginLeft: DOCK_GUTTER,
-            marginTop: top.top,
-            marginBottom: Math.max(insets.bottom, CARD_MARGIN),
+            marginTop: card.top,
+            marginBottom: card.bottom,
             backgroundColor: colors.surface,
             borderColor: colors.line,
           },
@@ -176,8 +175,8 @@ function RightDock() {
           real,
         ]}
       >
-        {/* The card sits clear of the status bar already: what it holds lays out with no safe area of its own. */}
-        <SafeAreaInsetsContext.Provider value={NO_INSETS}>
+        {/* The card sits clear of the status bar already: what it holds lays out with no safe area of its own, but the home indicator's. */}
+        <SafeAreaInsetsContext.Provider value={card.below}>
           <RightPanel screen={kept} card visible={shown} />
         </SafeAreaInsetsContext.Provider>
       </Animated.View>
@@ -186,8 +185,8 @@ function RightDock() {
         style={[
           s.standIn,
           {
-            top: top.top,
-            bottom: Math.max(insets.bottom, CARD_MARGIN),
+            top: card.top,
+            bottom: card.bottom,
             backgroundColor: colors.surface,
             borderColor: "transparent",
             boxShadow: colors.shadowRaised,
@@ -209,7 +208,7 @@ function RightDock() {
           accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
           onAccessibilityAction={({ nativeEvent }) => step(nativeEvent.actionName === "increment" ? 40 : -40)}
           hitSlop={{ left: 0, right: 12, top: 0, bottom: 0 }}
-          style={[s.grabber, { top: top.top, bottom: Math.max(insets.bottom, CARD_MARGIN) }, divider]}
+          style={[s.grabber, { top: card.top, bottom: card.bottom }, divider]}
         >
           <Animated.View style={[s.grip, { backgroundColor: colors.lineStrong }, grip]}>
             <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: radius.full, backgroundColor: colors.ink2 }, held]} />
@@ -268,8 +267,6 @@ function tick() {
 function pickUp() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
-
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /** The connected Mac's keybindings on an iPad's keyboard; renders nothing. Mount it once, inside the split and panel providers. */
 export function HardwareShortcuts() {

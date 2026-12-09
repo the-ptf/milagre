@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFrame } from "./safe-frame";
 import { GestureDetector, usePanGesture, useTapGesture, useCompetingGestures } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -55,10 +56,10 @@ function StatusBadge({ status, small = false }: { status?: InboxStatus; small?: 
 
 export function FloatingInboxButton({ status, label, open, bottom }: { status?: InboxStatus; label: string; open: () => void; bottom?: number }) {
   const { colors } = useTheme();
-  const frame = useSafeAreaFrame(),
+  const frame = useFrame(),
     insets = useSafeAreaInsets();
   const top = insets.top + chrome.header + space.md;
-  const width = Math.max(SIZE + GAP * 2, frame.width - insets.left - insets.right);
+  const width = Math.max(SIZE + GAP * 2, frame.width);
   const height = Math.max(SIZE + GAP * 2, frame.height - top - (bottom ?? Math.max(insets.bottom, 16) + 120));
   const [hidden, setHidden] = useState<Edge>(placement.edge);
   const x = useSharedValue(placement.edge === 1 ? 0 : placement.edge === 2 ? width - SIZE : GAP + placement.x * (width - SIZE - GAP * 2));
@@ -166,7 +167,7 @@ export function FloatingInboxButton({ status, label, open, bottom }: { status?: 
     transform: [{ translateX: edge.get() === 1 ? -20 : edge.get() === 2 ? 20 : 0 }],
   }));
   return (
-    <View pointerEvents="box-none" style={{ position: "absolute", left: insets.left, right: insets.right, top, height, overflow: "hidden", zIndex: 2 }}>
+    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, top, height, overflow: "hidden", zIndex: 2 }}>
       <GestureDetector gesture={gesture}>
         <Animated.View
           accessible

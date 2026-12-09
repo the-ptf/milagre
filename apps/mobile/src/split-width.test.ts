@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardTop, chatAreaWidth, clampPanelWidth, rightDocks, sidebarFits, widthClass } from "./split-width.ts";
+import { cardBottom, cardTop, chatAreaWidth, clampPanelWidth, rightDocks, sidebarFits, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -15,6 +15,14 @@ test("iPad portrait slides the sidebar over and landscape pins it", () => {
   assert.equal(widthClass(1366), "wide", "13-inch iPad landscape");
 });
 
+test("a tall landscape frame pins the sidebar, a phone on its side does not", () => {
+  assert.equal(widthClass(867, 669), "wide", "iPhone Duo unfolded, less its sensor column");
+  assert.equal(widthClass(578, 951), "compact", "iPhone Duo unfolded and turned upright");
+  assert.equal(widthClass(788, 402), "regular", "iPhone landscape, less its camera insets");
+  assert.equal(widthClass(744, 1133), "regular", "iPad mini portrait");
+  assert.equal(widthClass(1024, 1366), "regular", "13-inch iPad portrait");
+});
+
 test("the pinned sidebar narrows the Chat", () => {
   assert.equal(chatAreaWidth(1366, true), 1034);
   assert.equal(chatAreaWidth(1366, false), 1366);
@@ -25,6 +33,12 @@ test("a card reaches the top as it reaches the bottom, clear of a window's contr
   assert.deepEqual(cardTop(0, false), { top: 12, controls: 0 }, "no status bar: a margin from the edge");
   assert.deepEqual(cardTop(0, true), { top: 12, controls: 32 }, "resizable window: content below the controls");
   assert.deepEqual(cardTop(24, true), { top: 24, controls: 20 });
+});
+
+test("a card's bottom margin matches its top, its content clear of the home indicator", () => {
+  assert.deepEqual(cardBottom(20, 24), { bottom: 20, inset: 0 }, "iPad: above the home indicator");
+  assert.deepEqual(cardBottom(0, 24), { bottom: 12, inset: 0 }, "no home indicator: a margin from the edge");
+  assert.deepEqual(cardBottom(34, 12), { bottom: 12, inset: 22 }, "iPhone Duo unfolded: no status bar above, the home indicator below");
 });
 
 test("the right panel docks beside the Chat wherever the Chat keeps a phone's width", () => {
