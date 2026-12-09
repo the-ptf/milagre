@@ -24247,7 +24247,11 @@ test("Open Design library in the phone's Artifact menu opens the Project's whole
   assert.deepEqual(globalThis.openedDesignLibrary, ["mac", "/work/habits", "habits"]);
 });
 
-function libraryScreenHost(client, pushes, { wide = false, params = {}, section = "library" } = {}) {
+function libraryScreenHost(
+  client,
+  pushes,
+  { wide = false, frame = wide ? { width: 1180, height: 820 } : { width: 390, height: 844 }, params = {}, section = "library" } = {},
+) {
   const react = hookHost({ effects: true });
   const screen = load("design-library-page.tsx", {
     react,
@@ -24260,7 +24264,9 @@ function libraryScreenHost(client, pushes, { wide = false, params = {}, section 
     },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
-    "./split-context": { useSplitLayout: () => ({ widthClass: wide ? "wide" : "compact" }) },
+    "./split-context": { useSplit: () => ({ widthClass: wide ? "wide" : "compact", pinned: wide }) },
+    "./safe-frame": { useFrame: () => frame },
+    "./split-width": require("../apps/mobile/src/split-width.ts"),
     "expo-router": {
       router: { push: (route) => pushes.push(route), setParams: (next) => pushes.push({ setParams: next }) },
       Stack: { Screen: "Stack.Screen" },
@@ -24414,6 +24420,26 @@ test("on an iPad the Design library page shows its lists beside the chosen page'
   tree = await render({ page: "watch", id: "library:rings" });
   same([sheet().props.page, sheet().props.id], ["watch", "library:rings"]);
   same(selected(), ["Rings"]);
+});
+
+test("on an unfolded iPhone Duo the Design library page keeps one column beside the pinned Chats list", async (t) => {
+  const client = { url: "mac", call: async (method) => (method === "design-library:list" ? projectLibrary() : {}) };
+  const pushes = [];
+  const h = libraryScreenHost(client, pushes, { wide: true, frame: { width: 867, height: 669 } });
+  t.after(() => h.cleanup());
+  h.render();
+  await settle();
+  const tree = h.render();
+  assert.equal(
+    find(tree, (node) => node.type === "LibrarySheet"),
+    undefined,
+    "535 pt beside the Chats list leaves no room for the canvas",
+  );
+  findAll(
+    find(tree, (node) => node.type === "Group" && node.props.title === "Pages"),
+    (node) => node.type === "PullDown",
+  )[0].props.onPress();
+  assert.equal(pushes.at(-1).pathname, "/artifact-sheet", "a page opens in a sheet, as on a phone");
 });
 
 test("a library design renames and moves through the computer, by its Chat or its Project", async (t) => {
