@@ -110,7 +110,6 @@ export default function ChoiceSheet() {
         data={items}
         keyExtractor={(item) => item.id}
         style={styles.screen}
-        contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={load ? <RefreshControl refreshing={refreshing} onRefresh={() => void reload(tab, true)} tintColor={colors.ink3} /> : undefined}

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { Add01Icon, Cancel01Icon, PencilEdit02Icon } from "./icon-data";
 import {
@@ -363,17 +363,13 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   return (
     // Keep the form and its footer inside one native view. Flattening this root makes iOS treat its background as a
     <View collapsable={false} style={styles.screen}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
       <PageScroll
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: footerHeight }}
         scrollIndicatorInsets={{ bottom: footerHeight }}
-        stickyHeaderIndices={[0]}
         automaticallyAdjustKeyboardInsets
       >
-        <View style={{ backgroundColor: colors.page }}>
-          <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
-        </View>
         {body}
       </PageScroll>
       <View

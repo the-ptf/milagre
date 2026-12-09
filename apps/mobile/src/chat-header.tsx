@@ -1,5 +1,5 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { ArrowLeft01Icon, UnfoldMoreIcon } from "./icon-data";
@@ -17,6 +17,7 @@ import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
+import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "./header-slot";
 
 const HEADER_EDGE = 16;
 const HEADER_BUTTON = 44;
@@ -52,37 +53,6 @@ export function HeaderTitleBox({ actionCount, leading = false, children }: { act
   const shown = useRailTaken() ? 0 : actionCount;
   if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
   return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
-}
-
-/**
- * A pane's native header content, kept apart from its screen options. expo-router publishes a Stack.Screen's options and a
- * Stack.Toolbar's children to the navigator whenever they change, which re-renders the navigator; what changes with every
- * Chat render goes through this slot instead, and the options stay the same object.
- */
-type HeaderSlotStore = { get: () => ReactNode; set: (content: ReactNode) => void; subscribe: (listener: () => void) => () => void };
-function headerSlotStore(initial: ReactNode): HeaderSlotStore {
-  let content = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => content,
-    set(next) {
-      if (next === content) return;
-      content = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-function HeaderSlot({ slot }: { slot: HeaderSlotStore }) {
-  return <>{useSyncExternalStore(slot.subscribe, slot.get)}</>;
-}
-function useHeaderSlot(content: ReactNode) {
-  const [slot] = useState(() => headerSlotStore(content));
-  useLayoutEffect(() => slot.set(content), [slot, content]);
-  return slot;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {

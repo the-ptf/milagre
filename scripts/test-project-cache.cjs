@@ -101,6 +101,7 @@ export const CircleButton = IconButton;
 export const Chip = ({label, selected, onPress}) => <button role="checkbox" aria-checked={!!selected} onClick={onPress}>{label}</button>;
 export const EmptyState = ({title, action}) => <div>{title}{action && <button onClick={action.onPress}>{action.title}</button>}</div>;
 export const PageScroll = ({children}) => <div>{children}</div>;
+export const SheetHeader = ({title, leading, trailing}) => <div><h1>{title}</h1>{leading}{trailing}</div>;
 export const PullDown = ({children, label, onPress}) => <div role="button" aria-label={label} onClick={onPress}>{children}</div>;
 export const SectionLabel = ({children}) => <span>{children}</span>;
 export const Toast = ({text}) => <span>{text}</span>;
@@ -113,6 +114,7 @@ export const useAnnounce = () => {};
 const stubs = {
   "react-native": native,
   "./side-rail": "export const useRailItems = () => false; export const useScopedRailOn = () => false;",
+  "./primitives/sheet": "import { createContext } from 'react'; export const OwnHeader = createContext(false);",
   "./primitives/header-action-group": "import { createContext } from 'react'; export const HeaderActionAxis = createContext('row');",
   "./client": "export const createClient = host => window.makeClient(host);",
   "./relay-native": "export const relayRuntime = {};",

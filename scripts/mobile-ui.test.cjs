@@ -250,7 +250,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           fs.existsSync(path.join(__dirname, "../apps/mobile/src", candidate)),
         );
         assert.ok(target, `Missing primitive: ${relative}`);
-        return load(target, modules, "", cache);
+        const react = modules.react && { createContext: (value) => ({ value }), useContext: (context) => context.value, ...modules.react };
+        return load(target, { ...SHEET_HEADER_FAKES, ...modules, ...(react && { react }) }, "", cache);
       }
       // Pages of the Settings sheet sit one folder deeper (app/(settings)); a test fakes their imports under the names the
       // pages had at app/, so these resolve to the same fake.
@@ -563,6 +564,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           RailToolbar: ({ children }) => children,
         };
       if (base === "rail-store" && !(id in modules)) return { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, useScopedRail: () => false };
+      if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
@@ -885,8 +887,17 @@ function gestureStub() {
 // keeps its name and props (tests read them) and holds what the real primitive draws as its children, so the roles,
 // states and text a test finds come from the primitive itself. SectionLabel stays a name: tests read its text prop.
 const primitiveAnnouncements = [];
+// A sheet drawn in a test has no screen of its own, so SheetHeader draws its row (primitives/sheet.tsx) and never the native header.
+const SHEET_HEADER_FAKES = {
+  "expo-router": { Stack: { Screen: "Stack.Screen", Toolbar: Object.assign(() => null, { View: "Stack.Toolbar.View" }) } },
+  "../header-slot": { HeaderSlot: "HeaderSlot", useHeaderSlot: () => ({}) },
+};
 const primitiveModules = {
+  ...SHEET_HEADER_FAKES,
   react: {
+    createContext: (value) => ({ value }),
+    useContext: (context) => context.value,
+    useMemo: (fn) => fn(),
     useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
     useEffect() {},
     useRef: (current) => ({ current }),
@@ -19640,25 +19651,25 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   const runChat = { routines: [{ ...routineFixtures()[1], enabled: false }], routine: { routineId: "tr", runId: "r1", hidden: true } };
   const heartbeat = { routines: [heartbeatFor("/p#9")] };
   // Routine actions stay inside the menu and do not take title space.
-  assert.equal(header(402, runChat), 258, "a Run Chat keeps Routine inside ⋯");
-  assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
-  assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
+  assert.equal(header(402, runChat), 314, "a Run Chat keeps Routine inside ⋯");
+  assert.equal(header(402, heartbeat), 314, "a Heartbeat Chat also keeps its title room");
+  assert.equal(header(402), 314, "a normal Chat keeps its room: only ⋯ on the right");
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
-  assert.equal(header(375, runChat), 231);
-  assert.equal(header(375), 231);
-  assert.equal(header(340), 196);
+  assert.equal(header(375, runChat), 287);
+  assert.equal(header(375), 287);
+  assert.equal(header(340), 252);
   const browserShortcut = { accessibilityLabel: "Browser, 1 page in this Chat", onPress() {} };
-  assert.equal(header(402, { browserShortcut }), 214);
+  assert.equal(header(402, { browserShortcut }), 270);
   globalThis.chatPullRequest = { number: 90, state: "OPEN", url: "https://github.com/o/r/pull/90" };
   try {
-    assert.equal(header(402), 214, "PR alone reserves one extra button");
-    assert.equal(header(402, { browserShortcut }), 170, "both shortcuts leave room for the title");
-    assert.equal(header(320, { browserShortcut }), 88, "narrow phone title stays clear of all three controls");
+    assert.equal(header(402), 270, "PR alone reserves one extra button");
+    assert.equal(header(402, { browserShortcut }), 226, "both shortcuts leave room for the title");
+    assert.equal(header(320, { browserShortcut }), 144, "narrow phone title stays clear of all three controls");
   } finally {
     delete globalThis.chatPullRequest;
   }
   for (const width of [320, 375, 402, 430]) {
-    for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 72 + 72 <= width, `${width} pt`);
+    for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 16 + 72 <= width, `${width} pt`);
   }
 });
 

@@ -25,7 +25,8 @@ import { useRoutinesAvailable } from "./use-routines";
 import { endNamer, linkedLabels } from "./chat-links";
 import { Icon } from "./icons";
 import { LoadingLogo } from "./loading-logo";
-import { ErrorNotice, IconButton, PullDown, useStyles } from "./ui";
+import { CircleButton, ErrorNotice, PullDown, SheetHeader, useStyles } from "./ui";
+import { OwnHeader } from "./primitives/sheet";
 import { subscribeNavigation, takeNavigation, type NavigationCommand } from "./navigation-commands";
 import { ProjectSearch } from "./project-search";
 import { useSplitLayout } from "./split-context";
@@ -552,38 +553,6 @@ const NavigationBody = memo(function NavigationBody({
     run();
     return subscribeNavigation(run);
   }, [visible]);
-  if (page)
-    return (
-      <View style={[styles.screen, { backgroundColor: background }]}>
-        <View
-          style={{
-            paddingTop: insets.top + 4,
-            paddingHorizontal: 8,
-            paddingBottom: 4,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-          }}
-        >
-          <IconButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} size={44} onPress={() => setPage(null)} />
-          <Text
-            accessibilityRole="header"
-            numberOfLines={1}
-            style={{
-              flex: 1,
-              color: colors.ink,
-              fontSize: type.body,
-              lineHeight: lineHeight.body,
-              fontWeight: "600",
-            }}
-          >
-            Add project
-          </Text>
-          {onClose && <IconButton label="Close navigation" icon={Cancel01Icon} size={44} onPress={onClose} />}
-        </View>
-        <ProjectSearch onOpen={addProject} />
-      </View>
-    );
   const emptyText =
     needle || builds.some((build) => build.projects.length)
       ? "No matching Chats."
@@ -635,21 +604,51 @@ const NavigationBody = memo(function NavigationBody({
       </PullDown>
     </NavigationGroup>
   );
+  const actionsOnRail = useActionsOnRail(!!asPage, page ? null : headerActions);
+  if (page)
+    return (
+      <View style={[styles.screen, { backgroundColor: background }]}>
+        <OwnHeader value={!!asPage}>
+          <SheetHeader
+            title="Add project"
+            style={asPage ? undefined : { paddingTop: insets.top + 8 }}
+            leading={<CircleButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} onPress={() => setPage(null)} />}
+            trailing={onClose && <CircleButton label="Close navigation" icon={Cancel01Icon} onPress={onClose} />}
+          />
+        </OwnHeader>
+        <ProjectSearch onOpen={addProject} />
+      </View>
+    );
+  const notice = error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null;
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
-      <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text accessibilityRole="header" style={{ flex: 1, color: colors.ink, fontSize: type.title2, lineHeight: lineHeight.title2, fontWeight: "600" }}>
-            {ALL_CHATS_LABEL}
-          </Text>
-          <PageActions asPage={asPage}>{headerActions}</PageActions>
+      {asPage ? (
+        <>
+          <OwnHeader value>
+            <SheetHeader title={ALL_CHATS_LABEL} trailing={actionsOnRail ? null : headerActions} />
+          </OwnHeader>
+        </>
+      ) : (
+        <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text accessibilityRole="header" style={{ flex: 1, color: colors.ink, fontSize: type.title2, lineHeight: lineHeight.title2, fontWeight: "600" }}>
+              {ALL_CHATS_LABEL}
+            </Text>
+            {!actionsOnRail && headerActions}
+          </View>
+          {notice}
         </View>
-        {error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null}
-      </View>
+      )}
       <FlatList
         data={displayedRows}
         CellRendererComponent={HeaderOverCell}
-        ListHeaderComponent={needle ? undefined : <OrchestratorRow onNavigate={onNavigate} />}
+        contentInsetAdjustmentBehavior={asPage ? "automatic" : "never"}
+        ListHeaderComponent={
+          <>
+            {asPage && notice && <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>{notice}</View>}
+            {!needle && <OrchestratorRow onNavigate={onNavigate} />}
+          </>
+        }
         keyExtractor={(row) => row.key}
         {...LIST_OPTIONS}
         onScrollBeginDrag={hideRevealed}
@@ -710,8 +709,7 @@ const NavigationBody = memo(function NavigationBody({
   );
 });
 
-function PageActions({ asPage, children }: { asPage?: boolean; children: ReactNode }) {
-  const own = useScopedRailOn() || !!asPage;
-  const railed = useRailItems(own ? children : null) && own;
-  return railed ? null : children;
+function useActionsOnRail(asPage: boolean, actions: ReactNode) {
+  const own = useScopedRailOn() || asPage;
+  return useRailItems(own ? actions : null) && own;
 }
