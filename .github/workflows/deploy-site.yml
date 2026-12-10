@@ -47,6 +47,7 @@ jobs:
       url: https://milagre.dev
     env:
       DO_NOT_TRACK: "1"
+      WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -62,17 +63,21 @@ jobs:
         run: |
           npm run build:site
           npm run test:site:worker
+      - name: Install Wrangler
+        run: |
+          wrangler_bin=$(npx --yes --package=wrangler@4.147.0 --call 'command -v wrangler')
+          "$wrangler_bin" --version
+          dirname "$wrangler_bin" >> "$GITHUB_PATH"
       - name: Deploy the website Worker
+        working-directory: apps/site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
-          npm_config_yes: "true"
         run: |
           : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_SITE_API_TOKEN in website-production}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID repository secret}"
           commit=$(git rev-parse HEAD)
-          npm run deploy --workspace @milagre/site -- --tag "$commit" --message "Website from origin/main $commit"
+          wrangler deploy --tag "$commit" --message "Website from origin/main $commit"
       - name: Check the live website
         run: |
           for url in https://milagre.dev/ https://milagre.dev/download/ https://milagre.cloud/; do
