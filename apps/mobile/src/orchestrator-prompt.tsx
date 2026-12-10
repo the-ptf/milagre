@@ -3,8 +3,9 @@ import { Pressable, View } from "react-native";
 import { ArrowUp01Icon, AudioWave01Icon } from "./icon-data";
 import { ANGELO_COMMANDS, inkOnMascot } from "@milagre/shared/orchestrator";
 import { warmWhileTyping } from "@milagre/shared/orchestrator-thread";
-import { mentionedProject, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
-import { discardPastedImage } from "./attachment-picker";
+import { mentionedProject, shiftImageMentions, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
+import { discardPastedImage, type PastedImage } from "./attachment-picker";
+import { appendImageMentions } from "./attachments";
 import type { Client } from "./client";
 import { ComposerGlass } from "./composer-glass";
 import { radius, space } from "./design-tokens";
@@ -69,6 +70,15 @@ export function OrchestratorPrompt({
   const stacked = wrapAt !== null;
   const attached = useOrchestratorImages();
   const empty = !text.trim() && !attached.items.length;
+  const attach = (source: Parameters<typeof attached.attach>[0]) => {
+    const existing = attached.items.length;
+    void attached.attach(source).then((added) => added && setText((current) => appendImageMentions(current, existing, added)));
+  };
+  const removeImage = (id: string) => {
+    const index = attached.items.findIndex((item) => item.id === id);
+    attached.remove(id);
+    if (index >= 0) setText((current) => shiftImageMentions(current, index + 1));
+  };
   const send = () => {
     if (empty || busy || attached.picking) return;
     const kept = attached.items;
@@ -92,7 +102,7 @@ export function OrchestratorPrompt({
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>
           {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
           {reply && onClearReply ? <ReplyBar draft={reply} onClear={onClearReply} /> : null}
-          <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={attached.remove} />
+          <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={removeImage} />
         </View>
       ) : null}
       <PromptField
@@ -103,15 +113,16 @@ export function OrchestratorPrompt({
         computers={computers}
         angelo={{ projects }}
         draft={text}
+        images={attached.items.length}
         onChangeText={(next) => {
           setText(next);
           typing(next);
         }}
         onSubmit={send}
         placeholder={placeholder}
-        onImagePaste={(image) => {
+        onImagePaste={(image: PastedImage) => {
           if (busy) discardPastedImage(image);
-          else void attached.attach(image);
+          else attach(image);
         }}
         renderControls={() => null}
         pill={{
@@ -119,7 +130,7 @@ export function OrchestratorPrompt({
           onRowHeight: (height) => {
             if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
           },
-          leading: <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={(kind) => void attached.attach(kind)} />,
+          leading: <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={attach} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               {dictating ? mic : <View style={[ROUND, { backgroundColor: colors.field, overflow: "hidden" }]}>{mic}</View>}

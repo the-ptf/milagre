@@ -26,6 +26,8 @@ export function AngeloPromptField({
   onKeyDown,
   onPaste,
   onSelect,
+  images = 0,
+  onOpenImage,
   history,
   label,
   placeholder,
@@ -39,6 +41,9 @@ export function AngeloPromptField({
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   onSelect?: () => void;
+  /** How many photos are attached, so their `[Image #N]` tokens show as chips. */
+  images?: number;
+  onOpenImage?: (index: number) => void;
   history: readonly string[];
   label: string;
   placeholder: string;
@@ -78,11 +83,12 @@ export function AngeloPromptField({
       promptParts(value, {
         skills: skills.map((skill) => skill.name),
         files: (path) => known.known.has(path),
+        images,
         computers: draftComputerMentions(value, computers),
         projects: (name) => projectsNamed(name, projects).length > 0,
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `version` counts its growth.
-    [value, skills, known.known, known.version, computers, projects],
+    [value, skills, known.known, known.version, images, computers, projects],
   );
   const rows: PromptMenuRow[] =
     menu === "slash"
@@ -206,6 +212,7 @@ export function AngeloPromptField({
         value={value}
         parts={parts}
         skillDescriptions={skillDescriptions}
+        onOpenImage={onOpenImage}
         onChange={(next, position) => {
           setCaret(position);
           setDismissed(false);

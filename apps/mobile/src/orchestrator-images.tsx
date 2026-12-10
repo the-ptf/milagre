@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, View } from "react-native";
 import { Add01Icon, Attachment01Icon, Cancel01Icon } from "./icon-data";
 import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
@@ -21,10 +21,15 @@ export function useOrchestratorImages() {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
-  async function attach(source: ImageSource | PastedImage) {
+  const latest = useRef(items);
+  useEffect(() => {
+    latest.current = items;
+  }, [items]);
+  /** Resolves to how many photos it added, so the prompt can name them `[Image #N]`. */
+  async function attach(source: ImageSource | PastedImage): Promise<number> {
     if (preparing.current) {
       if (typeof source !== "string") discardPastedImage(source);
-      return;
+      return 0;
     }
     preparing.current = true;
     setPicking(true);
@@ -32,14 +37,22 @@ export function useOrchestratorImages() {
     try {
       const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      setDraft((draft) => {
-        const next = [...draft.items, ...photos];
-        if (next.length > ORCHESTRATOR_MAX_IMAGES) return { ...draft, error: `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.` };
-        if (next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS) return { ...draft, error: TOO_BIG };
-        return { items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" };
-      });
+      const next = [...latest.current, ...photos];
+      const refused =
+        next.length > ORCHESTRATOR_MAX_IMAGES
+          ? `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`
+          : next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS
+            ? TOO_BIG
+            : null;
+      if (refused) {
+        setDraft((draft) => ({ ...draft, error: refused }));
+        return 0;
+      }
+      setDraft({ items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" });
+      return photos.length;
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
+      return 0;
     } finally {
       preparing.current = false;
       setPicking(false);

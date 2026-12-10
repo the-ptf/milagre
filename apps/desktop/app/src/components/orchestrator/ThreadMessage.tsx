@@ -272,10 +272,10 @@ function Quote({
 
 const NO_FILES = () => false;
 
-/** What you sent, with its skill, Project and computer as chips. */
-function SentText({ text }: { text: string }) {
+/** What you sent, with its skill, Project, computer and photos as chips. */
+function SentText({ text, images }: { text: string; images: number }) {
   const skill = leadingSkill(text);
-  return <PromptText text={text} skills={new Map(skill ? [[skill.toLowerCase(), ""]] : [])} files={NO_FILES} />;
+  return <PromptText text={text} skills={new Map(skill ? [[skill.toLowerCase(), ""]] : [])} files={NO_FILES} images={images} />;
 }
 
 export function ThreadMessage({
@@ -332,7 +332,7 @@ export function ThreadMessage({
               style={{ ...BUBBLE, background: userBubbleColor(color) }}
             >
               {quote}
-              <SentText text={message.text} />
+              <SentText text={message.text} images={message.images} />
             </div>
           </Replyable>
         )}
