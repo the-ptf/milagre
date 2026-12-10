@@ -7301,6 +7301,16 @@ test("searching the choice sheet filters full names and selection applies only a
   assert.equal(field().props.placement, "integrated");
   assert.equal(field().props.obscureBackground, false, "filtered rows remain tappable during search");
   assert.equal(find(render(), (node) => node.type?.name === "Toolbar" && node.props.placement === "bottom").props.children.type, "SearchBarSlot");
+  assert.equal(
+    find(render(), (node) => node.type?.name === "Toolbar" && node.props.placement === "left"),
+    undefined,
+    "no close button in the header",
+  );
+  assert.equal(
+    find(render(), (node) => node.type === "Text" && String(node.props.children).includes("result")),
+    undefined,
+    "no results count for a static list",
+  );
   assert.equal(list().props.data.length, 2);
   field().props.onChangeText({ nativeEvent: { text: "  RESOLVE-PR-246  " } });
   assert.equal(list().props.data.length, 1);
