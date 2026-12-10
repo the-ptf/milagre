@@ -6,6 +6,7 @@ import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
 import type { Client } from "./client";
 import type { Session } from "./session";
+import type { OrchestratorHost } from "./use-orchestrator-client";
 
 /** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to, by name. */
 export function taskHost(
@@ -17,12 +18,12 @@ export function taskHost(
   return views.find((view) => view.hostId !== homeHostId && view.name === task.computer)?.hostId;
 }
 
-/** Opens the task's Chat on its computer, switching the phone to it when the open Chat is on another one. */
+/** Opens the task's Chat on its computer, switching the phone to it when the open Chat is on another one; `design` opens that design over it. */
 export async function openTaskChat(
   task: Pick<OrchestratorTask, "projectPath" | "sessionId"> & Partial<Pick<OrchestratorTask, "remoteComputerId" | "computer">>,
   session: Session,
   homeHostId: string | null,
-  { fromSheet = false } = {},
+  { fromSheet = false, design }: { fromSheet?: boolean; design?: { id: string; version: number } } = {},
 ) {
   const projectPath = task.projectPath;
   const sessionId = task.sessionId;
@@ -35,6 +36,8 @@ export async function openTaskChat(
   }
   if (fromSheet) router.back();
   router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
+  if (design)
+    router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
 }
 
 /** Opens the Orchestrator's own Chat on its home computer, made on first use. */
@@ -83,4 +86,14 @@ export function useAccountNames(client: { call: <T>(method: string, args: unknow
 export async function openSentChat(result: OrchestratorSendResult, session: Session, homeHostId: string | null) {
   if (result && !("id" in result)) await openTaskChat(result, session, homeHostId);
   return true;
+}
+
+/** The client of the computer a task's Chat runs on; `home` is the Orchestrator's computer. */
+export function taskClient(task: OrchestratorTask, session: Session, home: OrchestratorHost) {
+  const here = session.client?.url;
+  const at = taskHost(task, home.hostId ?? here, allComputers.views());
+  if (!at) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to answer it.`);
+  const client = at === here ? session.client : at === home.hostId ? home.client : allComputers.clientFor(at);
+  if (!client) throw new Error("Reconnect to answer it.");
+  return client;
 }

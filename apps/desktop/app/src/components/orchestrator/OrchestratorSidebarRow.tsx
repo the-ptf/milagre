@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortcutCommand, useShortcutLabel } from "../../lib/keybindings";
 import { requestAngeloSettings } from "../../lib/angelo-settings-request";
+import { requestDesignOpen } from "../../lib/design-open-request";
 import { isModalOpen } from "../../lib/modal";
 import { focusOrchestratorBox, onOrchestratorFlight, requestTaskOpen, saveOrchestratorSettings } from "../../lib/orchestrator-store";
 import { useDismiss } from "../../lib/use-dismiss";
@@ -257,6 +258,10 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           projectName={names.projectName}
           anchor={waitingAt}
           onOpen={openCard}
+          onOpenDesign={(card, design) => {
+            if (card.key) requestDesignOpen(card.key, design.id);
+            openCard(card);
+          }}
           onClose={() => setWaitingAt(null)}
           onPointerEnter={hold}
           onPointerLeave={closeWaiting}

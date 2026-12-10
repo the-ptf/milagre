@@ -26,6 +26,7 @@ import type { DesignPin } from "./comment-model";
 import { useArtifact, useFramedHtml } from "./artifact-read";
 import { SentCommentImages } from "./CommentImages";
 import { bridgeForKey } from "../../lib/computer-bridge";
+import { designOpened, useWantedDesign } from "../../lib/design-open-request";
 import { remember, useSavedDesigns } from "./saved-designs";
 import { libraryDockPage, libraryPageId, useDesignLibrary } from "./design-library";
 import { useDesignWorkActive, useDesignWorkStarted, useLiveDesignFeed } from "./design-live";
@@ -419,6 +420,21 @@ export function ArtifactCards({ steps }: { steps: (ChatStep & { artifact: Artifa
 
 function GroupThumb({ design }: { design: ArtifactRef }) {
   const { chatId, open } = useContext(Artifacts);
+  return <DesignThumb chatId={chatId} design={design} onOpen={() => open(design)} />;
+}
+
+/** A design's preview with its title under it, opening it on click. */
+export function DesignThumb({
+  chatId,
+  design,
+  onOpen,
+  size = "large",
+}: {
+  chatId: string | null;
+  design: ArtifactRef;
+  onOpen: () => void;
+  size?: "large" | "small";
+}) {
   const { artifact, error } = useArtifact(chatId, design.id, design.version);
   return (
     <button
@@ -427,10 +443,10 @@ function GroupThumb({ design }: { design: ArtifactRef }) {
       data-artifact={design.id}
       aria-label={`Open ${design.title}, version ${design.version}`}
       disabled={!chatId}
-      onClick={() => open(design)}
-      className="flex w-40 shrink-0 flex-col gap-1 rounded-control p-1 text-left transition-colors enabled:hover:bg-hover enabled:active:bg-hover-2 disabled:opacity-40"
+      onClick={onOpen}
+      className={`flex shrink-0 flex-col gap-1 rounded-control p-1 text-left transition-colors enabled:hover:bg-hover enabled:active:bg-hover-2 disabled:opacity-40 ${size === "large" ? "w-40" : "w-[104px]"}`}
     >
-      <span className="relative block h-28 w-full overflow-hidden rounded-chip border border-line">
+      <span className={`relative block w-full overflow-hidden rounded-chip border border-line ${size === "large" ? "h-28" : "h-20"}`}>
         {artifact ? (
           <ScaledPreview artifact={artifact} title={`Preview of ${design.title}`} files={pageFiles(chatId, artifact)} />
         ) : (
@@ -601,6 +617,14 @@ export function ArtifactsProvider({
     }),
     [chatId, latest, sent, resolutions, anchors, deleted],
   );
+  const wanted = useWantedDesign(chatId);
+  const wantedRef = wanted ? latest.get(wanted) : undefined;
+  useEffect(() => {
+    if (!chatId || !wantedRef) return;
+    designOpened(chatId);
+    value.open(wantedRef);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- opens once per request, not on each new value.
+  }, [chatId, wantedRef]);
   const togglePanel = () => {
     if (document.querySelector("[data-slot=design-editor]")) return;
     if (opened && designsStage.toggleClosesTab) return designsStage.close(closePanel, opened.page)();
