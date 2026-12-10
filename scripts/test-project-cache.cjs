@@ -145,7 +145,9 @@ const stubs = {
     "import React from 'react'; const View = ({ children, accessibilityLabel, onLayout }) => <div aria-label={accessibilityLabel} ref={onLayout ? (node => node && onLayout({ nativeEvent: { layout: {} } })) : undefined}>{children}</div>; export default { View }; export const useAnimatedStyle = fn => fn(); export const useSharedValue = value => ({ get: () => value, set() {} });",
   "react-native-worklets": "export const scheduleOnRN = (fn, ...args) => fn(...args);",
   "./chat-list-controls":
-    "export const CONTROLS_HEIGHT = 48; export const useControlsBottomInset = () => 48 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
+    "export const useControlsBottomInset = () => 50 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
+  "./chat-list-header":
+    "export const ChatListTitle = ({ title }) => <h1>{title}</h1>; export const SearchButton = () => null; export const ChatListSearchField = () => null; export const ChatListRail = () => null;",
   "./computer-actions": "export const isDesktopComputer = name => /studio|mini|imac/i.test(name);",
   "./chat-display-setting": "export const useChatList = () => ['grouped', () => {}];",
   "./status-indicators": "export const ChatMarkIcon = () => null;",

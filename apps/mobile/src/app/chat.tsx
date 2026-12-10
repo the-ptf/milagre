@@ -153,7 +153,7 @@ import { promptText } from "../text-prompt";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { ChatStackOptions, ChatToolbar, chatHeaderTitle, HeaderTitleBox, HiddenHeaderOptions, ChatLeftToolbar, chatPaneMenu } from "../chat-header";
+import { ChatStackOptions, ChatToolbar, chatHeaderTitle, HeaderTitleBox, HiddenHeaderOptions, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -713,7 +713,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <ChatLeftToolbar back={!!params.back} />;
+  const sidebar = <ChatLeftToolbar back={!!params.back} onOpenNavigation={panels.show} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);
@@ -1698,26 +1698,7 @@ function ChatPane({
   const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect });
   const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
   const paneHeader = paired ? (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        top: insets.top,
-        left: 0,
-        right: 0,
-        height: 56,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingHorizontal: 12,
-      }}
-    >
-      <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
-        {startingChat ? null : header}
-      </View>
-      {headerActions}
-      <GlassIconButton label="Close Chat" systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
-    </View>
+    <PaneHeader top={insets.top} secondary={secondary} title={startingChat ? null : header} actions={headerActions} onClose={onClose} />
   ) : null;
   const question = run?.questions[0];
   const answering = !!question && sentAnswers?.requestId === question.requestId;

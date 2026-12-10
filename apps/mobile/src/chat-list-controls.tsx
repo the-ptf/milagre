@@ -1,37 +1,26 @@
-import { useCallback, useEffect, useRef, useState, type Ref } from "react";
-import {
-  Linking,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type TextInputInstance,
-  type ViewInstance,
-} from "react-native";
+import { useCallback, useRef } from "react";
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { Host } from "@expo/ui";
+import { Image as IOSImage } from "@expo/ui/swift-ui";
 import { GlassSurface } from "./primitives/glass-surface";
-import { FilterIcon, PencilEdit02Icon, Search01Icon } from "./icon-data";
+import { BubbleChatIcon, GitPullRequestIcon, PencilEdit02Icon, RepeatIcon, Settings01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { EdgeFade } from "./bottom-fade";
-import { Icon } from "./icons";
+import { Icon, type IconData } from "./icons";
 import { scaledTiming, useMotionScale } from "./motion";
-import { GlassIconButton, PullDown } from "./ui";
-import type { MenuSection } from "./primitives/menu";
-import { duration, easing, lineHeight, radius, type } from "./design-tokens";
+import { GlassIconButton } from "./ui";
+import { tap } from "./primitives/tap";
+import { duration, easing, radius } from "./design-tokens";
 import { useTheme } from "./theme";
-import { pinsControls, shownHidden } from "./chat-list-controls-pin";
-import { insertDictation, NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
-import { useVoiceDictation } from "./voice-dictation-hook";
-import { DictationCapsule, MIC_SIZE, VoiceMicButton } from "./voice-mic-button";
-import { DictationNotice } from "./dictation-notice";
+import { chatMarkTone } from "@milagre/shared/chats";
+import { UpdateSettingsBadge } from "./update-sheet";
 
-const CONTROLS_HEIGHT = 48;
+const CONTROLS_HEIGHT = 50;
+const TAB_WIDTH = 56;
 const FADE_EXTRA = 28;
-/** The controls stop this far above the keyboard, like the Chat composer. */
+/** The list's last row stops this far above the keyboard, like the Chat composer. */
 const KEYBOARD_GAP = 8;
 
 /** The room the list keeps under its last row: the controls, and the keyboard with them while it is up. */
@@ -76,184 +65,105 @@ export function useControlsVisibility() {
   return { hidden, onScroll, reveal: () => move(false) };
 }
 
+export type ChatListPage = "routines" | "pull-requests" | "settings";
+
+type Tab = { id: "chats" | ChatListPage; label: string; systemImage: string; icon: IconData; dot?: "unread" | "update" };
+
+function TabGlyph({ systemImage, icon, selected }: { systemImage: string; icon: IconData; selected: boolean }) {
+  const { colors } = useTheme();
+  if (Platform.OS !== "ios") return <Icon icon={icon} tone={selected ? "ink" : "ink3"} size={20} />;
+  return (
+    <Host matchContents pointerEvents="none">
+      <IOSImage systemName={systemImage as never} size={20} color={selected ? colors.ink : colors.ink3} />
+    </Host>
+  );
+}
+
+function TabButton({ tab, selected, onPress }: { tab: Tab; selected: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={tab.dot === "unread" ? `${tab.label}, unread Runs` : tab.label}
+      accessibilityState={{ selected }}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
+      style={({ pressed }) => [s.tab, (selected || pressed) && { backgroundColor: colors.hover }]}
+    >
+      <TabGlyph systemImage={tab.systemImage} icon={tab.icon} selected={selected} />
+      {tab.dot === "unread" && <View pointerEvents="none" style={[s.dot, { backgroundColor: colors[chatMarkTone("unread")] }]} />}
+      {tab.dot === "update" && <UpdateSettingsBadge />}
+    </Pressable>
+  );
+}
+
+/**
+ * The bar floating over the Chats list's bottom: Chats, Routines, Pull requests and Settings in one glass capsule, and
+ * New Chat beside it. Routines and Pull requests show only when the computer offers them.
+ */
 export function ChatListControls({
   hidden,
-  query,
-  onQuery,
-  inputRef,
-  onFocus,
-  filters,
+  routines,
+  pullRequests,
+  onOpen,
   onNewChat,
-  visible = true,
 }: {
   hidden: ReturnType<typeof useControlsVisibility>["hidden"];
-  query: string;
-  onQuery: (query: string) => void;
-  inputRef?: Ref<TextInputInstance>;
-  onFocus: () => void;
-  filters: { sections: MenuSection[]; onSelect: (id: string) => void; active: boolean };
+  routines: { unread: boolean } | null;
+  pullRequests: boolean;
+  onOpen: (page: ChatListPage) => void;
   onNewChat: () => void;
-  visible?: boolean;
 }) {
-  const { colors } = useTheme();
-  // Where the caret is in the search field, to dictate at; unknown until the field has reported one.
-  const caret = useRef<{ start: number; end: number } | null>(null);
-  const latest = useRef(query);
-  useEffect(() => {
-    latest.current = query;
-  });
-  const dictation = useVoiceDictation((text, anchor) => {
-    const edit = insertDictation(latest.current, anchor.selection, text);
-    if (edit) onQuery(edit.value);
-  });
-  const { cancel, dismiss, error: dictationError } = dictation;
-  const [focused, setFocused] = useState(false);
-  const pinned = useSharedValue(0);
-  const pin = pinsControls(dictation.phase, focused);
-  const scale = useMotionScale();
-  useEffect(() => {
-    pinned.set(
-      withTiming(pin ? 1 : 0, scaledTiming({ duration: duration.base, easing: Easing.bezier(...easing.enter), reduceMotion: ReduceMotion.System }, scale)),
-    );
-  }, [pin, pinned, scale]);
-  useEffect(() => {
-    if (!visible) cancel();
-  }, [visible, cancel]);
-  useEffect(() => {
-    if (!dictationError || dictationError.kind === "permission") return;
-    const timer = setTimeout(dismiss, NOTICE_SECONDS * 1000);
-    return () => clearTimeout(timer);
-  }, [dictationError, dismiss]);
   const insets = useSafeAreaInsets();
   const bottom = Math.max(insets.bottom, 12);
-  // How far above the window's bottom the list ends: the iPad's docked sidebar is a card with a margin under it. The
-  // keyboard lifts the controls by its whole height, so without this they float that much above it.
   const window = useWindowDimensions();
-  const frame = useRef<ViewInstance | null>(null);
-  const [below, setBelow] = useState(0);
-  const measure = () => frame.current?.measureInWindow((_x, y, _width, height) => setBelow(Math.max(0, Math.round(window.height - y - height))));
   const travel = CONTROLS_HEIGHT + bottom + 16;
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateY: shownHidden(hidden.get(), pinned.get()) * travel }] }));
-  const fade = useAnimatedStyle(() => ({ opacity: 1 - shownHidden(hidden.get(), pinned.get()) }));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateY: hidden.get() * travel }] }));
+  const fade = useAnimatedStyle(() => ({ opacity: 1 - hidden.get() }));
+  const tabs: Tab[] = [
+    { id: "chats", label: "Chats", systemImage: "bubble.left.and.bubble.right", icon: BubbleChatIcon },
+    ...(routines ? [{ id: "routines", label: "Routines", systemImage: "repeat", icon: RepeatIcon, dot: routines.unread ? "unread" : undefined } as const] : []),
+    ...(pullRequests ? [{ id: "pull-requests", label: "Pull requests", systemImage: "arrow.triangle.pull", icon: GitPullRequestIcon } as const] : []),
+    { id: "settings", label: "Settings", systemImage: "gearshape", icon: Settings01Icon, dot: "update" },
+  ];
   return (
-    <>
-      <View ref={frame} pointerEvents="none" onLayout={measure} style={StyleSheet.absoluteFill} />
-      <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: bottom - KEYBOARD_GAP + below }} style={StyleSheet.absoluteFill}>
-        {/* The fade keeps the window's width and this box clips it to the list's, so an iPad sidebar sliding open or shut
-            never resizes (and redraws) its blur (bottom-fade.tsx). */}
-        <Animated.View
-          pointerEvents="none"
-          style={[{ position: "absolute", left: 0, right: 0, bottom: 0, height: CONTROLS_HEIGHT + bottom + FADE_EXTRA, overflow: "hidden" }, fade]}
-        >
-          <EdgeFade edge="bottom" height={CONTROLS_HEIGHT + bottom + FADE_EXTRA} width={window.width} />
-        </Animated.View>
-        <Animated.View pointerEvents="box-none" style={[s.row, { paddingBottom: bottom }, slide]}>
-          <PullDown label={filters.active ? "Filters, on" : "Filters"} title="Filters" sections={filters.sections} onSelect={filters.onSelect} style={s.circle}>
-            <View style={[s.circle, filters.active && { borderWidth: 1, borderColor: colors.ink, borderRadius: radius.full }]}>
-              <GlassSurface />
-              <Icon icon={FilterIcon} tone="ink" size={20} />
-            </View>
-          </PullDown>
-          <View style={s.search}>
-            <GlassSurface />
-            <Icon icon={Search01Icon} tone="ink3" size={18} />
-            <TextInput
-              ref={inputRef}
-              accessibilityLabel="Search Chats, messages and Projects"
-              placeholder="Search"
-              placeholderTextColor={colors.ink3}
-              selectionColor={colors.accent}
-              value={query}
-              onChangeText={onQuery}
-              onFocus={() => {
-                setFocused(true);
-                onFocus();
-              }}
-              onBlur={() => setFocused(false)}
-              onSelectionChange={(event) => {
-                caret.current = event.nativeEvent.selection;
-              }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              clearButtonMode="while-editing"
-              style={{ flex: 1, color: colors.ink, fontSize: type.body, paddingVertical: 0, height: CONTROLS_HEIGHT }}
-            />
-            {dictation.available ? (
-              <View>
-                {dictation.partial.text || dictation.phase === "preparing" ? (
-                  <View
-                    style={{
-                      position: "absolute",
-                      right: 0,
-                      bottom: MIC_SIZE + 8,
-                      width: 260,
-                      padding: 12,
-                      borderRadius: radius.card,
-                      borderCurve: "continuous",
-                      backgroundColor: colors.surface,
-                    }}
-                  >
-                    <Text
-                      accessibilityLabel={dictation.phase === "preparing" ? "Preparing the microphone" : `Dictation preview: ${dictation.partial.text}`}
-                      numberOfLines={3}
-                      style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}
-                    >
-                      {dictation.partial.text || "Preparing the microphone\u2026"}
-                    </Text>
-                  </View>
-                ) : null}
-                {dictationError ? (
-                  <DictationNotice
-                    error={dictationError}
-                    micSize={MIC_SIZE}
-                    onDismiss={dismiss}
-                    onOpenSettings={() => {
-                      dismiss();
-                      void Linking.openSettings();
-                    }}
-                  />
-                ) : null}
-                {dictation.phase === "idle" ? (
-                  <VoiceMicButton
-                    onPress={() => {
-                      // Where the words land is fixed now, at the caret the user left, or at the end before there is one.
-                      const end = query.length;
-                      void dictation.start({ draft: query, selection: caret.current ?? { start: end, end } });
-                    }}
-                  />
-                ) : (
-                  <DictationCapsule
-                    phase={dictation.phase}
-                    level={dictation.level}
-                    download={dictation.download}
-                    onDiscard={() => void dictation.cancel()}
-                    onStop={() => void dictation.stop()}
-                  />
-                )}
-              </View>
-            ) : null}
-          </View>
-          <View style={s.circle}>
-            <GlassIconButton label="New Chat" systemImage="square.and.pencil" icon={PencilEdit02Icon} onPress={onNewChat} />
-          </View>
-        </Animated.View>
-      </KeyboardStickyView>
-    </>
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+      {/* The fade keeps the window's width and this box clips it to the list's, so an iPad sidebar sliding open or shut
+          never resizes (and redraws) its blur (bottom-fade.tsx). */}
+      <Animated.View
+        pointerEvents="none"
+        style={[{ position: "absolute", left: 0, right: 0, bottom: 0, height: CONTROLS_HEIGHT + bottom + FADE_EXTRA, overflow: "hidden" }, fade]}
+      >
+        <EdgeFade edge="bottom" height={CONTROLS_HEIGHT + bottom + FADE_EXTRA} width={window.width} />
+      </Animated.View>
+      <Animated.View pointerEvents="box-none" style={[s.row, { paddingBottom: bottom }, slide]}>
+        <View accessibilityRole="tablist" style={s.tabs}>
+          <GlassSurface />
+          {tabs.map((tab) => (
+            <TabButton key={tab.id} tab={tab} selected={tab.id === "chats"} onPress={() => tab.id !== "chats" && onOpen(tab.id)} />
+          ))}
+        </View>
+        <View style={s.circle}>
+          <GlassIconButton label="New Chat" systemImage="square.and.pencil" icon={PencilEdit02Icon} onPress={onNewChat} />
+        </View>
+      </Animated.View>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  row: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 },
-  circle: { width: CONTROLS_HEIGHT, height: CONTROLS_HEIGHT, alignItems: "center", justifyContent: "center" },
-  search: {
-    flex: 1,
-    height: CONTROLS_HEIGHT,
-    flexDirection: "row",
+  row: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
+  tabs: { height: CONTROLS_HEIGHT, flexDirection: "row", alignItems: "center", padding: 4, borderRadius: radius.full, borderCurve: "continuous" },
+  tab: {
+    width: TAB_WIDTH,
+    height: CONTROLS_HEIGHT - 8,
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 16,
+    justifyContent: "center",
     borderRadius: radius.full,
     borderCurve: "continuous",
   },
+  dot: { position: "absolute", right: 12, top: 6, width: 8, height: 8, borderRadius: radius.full },
+  circle: { width: CONTROLS_HEIGHT, height: CONTROLS_HEIGHT, alignItems: "center", justifyContent: "center" },
 });
