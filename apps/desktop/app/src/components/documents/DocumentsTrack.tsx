@@ -13,12 +13,25 @@ import { useAnchoredPopover } from "../agents/useAnchoredPopover";
 import { dockLayer } from "../agents/dock-area";
 import { DocumentsList } from "./DocumentsList";
 import { DocumentsOffer } from "./DocumentsOffer";
+import { isDocumentsNote } from "@milagre/shared/chat-documents";
+import type { ChatMessage } from "../../model";
 
-export function DocumentsTrack({ chatId, hidden, readOnly }: { chatId: string | null; hidden: boolean; readOnly: boolean }) {
-  return chatId && !hidden ? <DocumentsPill key={chatId} chatId={chatId} readOnly={readOnly} /> : null;
+export function DocumentsTrack({
+  chatId,
+  hidden,
+  readOnly,
+  messages,
+}: {
+  chatId: string | null;
+  hidden: boolean;
+  readOnly: boolean;
+  messages: readonly ChatMessage[];
+}) {
+  const revision = messages.findLast(isDocumentsNote)?.id ?? null;
+  return chatId && !hidden ? <DocumentsPill key={chatId} chatId={chatId} readOnly={readOnly} revision={revision} /> : null;
 }
 
-function DocumentsPill({ chatId, readOnly }: { chatId: string; readOnly: boolean }) {
+function DocumentsPill({ chatId, readOnly, revision }: { chatId: string; readOnly: boolean; revision: string | number | null }) {
   const api = useBridge().chatDocuments;
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -49,59 +62,64 @@ function DocumentsPill({ chatId, readOnly }: { chatId: string; readOnly: boolean
     return () => {
       live = false;
     };
-  }, [api, chatId]);
+  }, [api, chatId, revision]);
+  const shown = opened || (count ?? 0) > 0;
   return (
-    <AnimatePresence initial={false}>
-      <PillSlot key="documents-track" slot="documents-track">
-        <DocumentsOffer chatId={chatId} readOnly={readOnly} />
-        <Tooltip label="Documents the agent should know about" align="end">
-          <StatusPill
-            ref={trigger}
-            aria-haspopup="dialog"
-            aria-expanded={opened}
-            aria-controls={opened ? panelId : undefined}
-            aria-label={`Documents, ${count ?? 0} attached`}
-            onClick={() => {
-              setPasted("");
-              setOpened((value) => !value);
-            }}
-            icon={File02Icon}
-            label="Documents"
-            count={count ?? 0}
-          />
-        </Tooltip>
-        {createPortal(
-          <AnimatePresence>
-            {opened && (
-              <motion.div
-                key="documents"
-                initial={reduced ? false : { opacity: 0, y: 6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: 6, scale: 0.98 }}
-                transition={{ duration: DURATION.base, ease: EASE_OUT }}
-                ref={panel}
-                id={panelId}
-                role="dialog"
-                aria-label="Documents"
-                aria-modal="false"
-                tabIndex={-1}
-                data-popover-host
-                data-slot="documents-popover"
-                style={bounds}
-                className="fixed z-50 flex flex-col overflow-hidden rounded-card bg-surface text-ink shadow-raised focus:outline-none"
-              >
-                <header className="shrink-0 px-4 pt-3 pb-1">
-                  <SectionLabel as="h2">Documents</SectionLabel>
-                </header>
-                <ScrollArea className="min-h-0 flex-1 px-3 pb-3">
-                  <DocumentsList api={api} target={{ chatId }} readOnly={readOnly} initialUrl={pasted} onCount={setCount} />
-                </ScrollArea>
-              </motion.div>
-            )}
-          </AnimatePresence>,
-          dockLayer(),
+    <>
+      <DocumentsOffer chatId={chatId} readOnly={readOnly} />
+      <AnimatePresence initial={false}>
+        {shown && (
+          <PillSlot key="documents-track" slot="documents-track">
+            <Tooltip label="Documents the agent should know about" align="end">
+              <StatusPill
+                ref={trigger}
+                aria-haspopup="dialog"
+                aria-expanded={opened}
+                aria-controls={opened ? panelId : undefined}
+                aria-label={`Documents, ${count ?? 0} attached`}
+                onClick={() => {
+                  setPasted("");
+                  setOpened((value) => !value);
+                }}
+                icon={File02Icon}
+                label="Documents"
+                count={count ?? 0}
+              />
+            </Tooltip>
+          </PillSlot>
         )}
-      </PillSlot>
-    </AnimatePresence>
+      </AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
+          {opened && (
+            <motion.div
+              key="documents"
+              initial={reduced ? false : { opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: DURATION.base, ease: EASE_OUT }}
+              ref={panel}
+              id={panelId}
+              role="dialog"
+              aria-label="Documents"
+              aria-modal="false"
+              tabIndex={-1}
+              data-popover-host
+              data-slot="documents-popover"
+              style={bounds}
+              className="fixed z-50 flex flex-col overflow-hidden rounded-card bg-surface text-ink shadow-raised focus:outline-none"
+            >
+              <header className="shrink-0 px-4 pt-3 pb-1">
+                <SectionLabel as="h2">Documents</SectionLabel>
+              </header>
+              <ScrollArea className="min-h-0 flex-1 px-3 pb-3">
+                <DocumentsList api={api} target={{ chatId }} readOnly={readOnly} initialUrl={pasted} onCount={setCount} />
+              </ScrollArea>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        dockLayer(),
+      )}
+    </>
   );
 }
