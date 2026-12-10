@@ -8,6 +8,7 @@ import {
   artifactPageSections,
   artifactRouteParams,
   lastArtifactPage,
+  rememberedChoice,
   pageEntries,
   readPageChoice,
   rememberedTab,
@@ -110,7 +111,8 @@ export function artifactPageMenu({
       if (shown?.designs[0] && (current.kind !== "library" || current.page !== picked.page))
         showArtifactPage({ hostId, chatId, id: shown.designs[0].id, library: shown.id }, onPage);
     } else if (picked.kind === "canvas") {
-      const { design: last, chosen } = lastArtifactPage(hostId, chatId) ?? {};
+      const last = lastArtifactPage(hostId, chatId)?.design;
+      const chosen = rememberedChoice(hostId, chatId);
       const design = designs.find((item) => item.id === last) ?? designs[0];
       if (current.kind !== "canvas" && design) showArtifactPage({ hostId, chatId, id: design.id, ...(chosen ? { chosen } : {}) }, onPage);
     } else if (current.kind === "page") {

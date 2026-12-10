@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { designGroups, type ArtifactSummary } from "@milagre/shared/artifact";
 import { openDesigns } from "./artifact";
-import { OPEN_ARTIFACT, OPEN_PARADISE, artifactShortcuts, lastArtifactPage, rememberedTab } from "./artifact-pages";
+import { OPEN_ARTIFACT, OPEN_PARADISE, artifactShortcuts, lastArtifactPage, rememberChoice, rememberedChoice, rememberedTab } from "./artifact-pages";
 import { usePanelTabs, type DesignsTab } from "./panel-tabs";
 import { useRunShape, useSession } from "./session";
 
@@ -11,8 +11,15 @@ type Found = { key: string; designs: ArtifactSummary[]; page: ArtifactSummary | 
 /**
  * Paradise and the HTML page of a Chat, as entries of its ⋯ menu and its New tab: each shows once the Chat has one, and
  * `select` opens it (the design or tab last viewed there) through `open`, else in the iPad's panel or full screen on a phone.
+ * `chosen` is the design choice the Chat's messages make (null for none); the canvas reopens with it.
  */
-export function useArtifactShortcuts(client: Caller | null, projectPath: string | undefined, id: string | undefined, open?: (target: DesignsTab) => void) {
+export function useArtifactShortcuts(
+  client: Caller | null,
+  projectPath: string | undefined,
+  id: string | undefined,
+  open?: (target: DesignsTab) => void,
+  chosen?: { id: string; version: number } | null,
+) {
   const { snapshot } = useSession();
   const openTab = usePanelTabs();
   const show = (target: DesignsTab) => (open ? open(target) : openDesigns(openTab, target));
@@ -21,6 +28,9 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
   const lastId = id && snapshot?.project.path === projectPath ? snapshot?.project.state.sessions[Number(id)]?.summary?.lastId : undefined;
   const key = client && chatId ? `${client.url}|${chatId}` : "";
   const [found, setFound] = useState<Found | null>(null);
+  useEffect(() => {
+    if (client && chatId && chosen !== undefined) rememberChoice(client.url, chatId, chosen ? `${chosen.id}:${chosen.version}` : undefined);
+  }, [client, chatId, chosen]);
   useEffect(() => {
     if (!client || !chatId) return;
     let live = true;
@@ -47,9 +57,10 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
       const tab = rememberedTab(hostId, chatId, page.id);
       show({ hostId, chatId, id: page.id, html: true, ...(tab ? { tab } : {}) });
     }
-    const { design: last, chosen } = lastArtifactPage(hostId, chatId) ?? {};
+    const last = lastArtifactPage(hostId, chatId)?.design;
     const design = designs.find((item) => item.id === last) ?? designs[0];
-    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id, ...(chosen ? { chosen } : {}) });
+    const chosenHere = rememberedChoice(hostId, chatId);
+    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id, ...(chosenHere ? { chosen: chosenHere } : {}) });
     return true;
   };
   return { items, select };

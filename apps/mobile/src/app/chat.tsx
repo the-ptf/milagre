@@ -448,7 +448,6 @@ function ChatPane({
   useFocusEffect(readProjectGit);
   const mentionState = session.snapshot?.project.state;
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
-  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
   useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
   const mentionChats = useRenderValues(useMemo(() => (mentionState ? chatMentionChoices(mentionState) : []), [mentionState]));
   const replyChats: ReplyChat[] = useRenderValues(useMemo(() => mentionChats.map(({ id, title, available }) => ({ id, title, available })), [mentionChats]));
@@ -541,6 +540,7 @@ function ChatPane({
   const { liveSteps, onLiveSteps } = useLiveSteps();
   const chosen = useMemo(() => chosenDesign(history.userBodies), [history.userBodies]);
   const designChoice = chosen ? `${chosen.id}:${chosen.version}` : undefined;
+  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id, undefined, chosen);
   const [shown, setShown] = useState({ key: scrollKey, count: PAGE });
   const visible = shown.key === scrollKey ? shown.count : PAGE;
   const { trim: trimHistory } = historyPage;
