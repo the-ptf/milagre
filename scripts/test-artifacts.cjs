@@ -1536,6 +1536,12 @@ async function browserChecks() {
     // the page keeps the dock's full width: no comment rail beside it.
     await evaluate(`${dock}.querySelector('button[aria-label="Comment on the page"]').click()`);
     await waitFor(`${dock}.querySelector('button[aria-label="Stop commenting"]')?.getAttribute("aria-pressed") === "true"`);
+    await waitFor(`(() => {
+      const width = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width;
+      const settled = width === window.lastPageWidth;
+      window.lastPageWidth = width;
+      return settled;
+    })()`);
     const heading = await evaluate(
       `(() => { const r = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + 40) }; })()`,
     );
@@ -1582,13 +1588,21 @@ async function browserChecks() {
     assert.doesNotMatch(htmlComment, /version|design_read|design_apply|I chose/);
     await waitFor('window.kept.at(-1).design.format === "html"');
     assert.match(await evaluate("window.kept.at(-1).anchor"), /^h1:1@/, "the host keeps where on the page it was left");
+    await waitFor(`!${pageBubble}`);
+    const sentPinAt = { x: heading.x + 8, y: heading.y + 8 };
+    for (let attempt = 0; attempt < 10 && !(await evaluate(`!!${pageBubble}`)); attempt++) {
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...sentPinAt, button: "left", clickCount: 1 });
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...sentPinAt, button: "left", clickCount: 1 });
+      await delay(250);
+    }
     await waitFor(`/Explain the next step/.test(${pageBubble}?.textContent ?? "")`);
     await screenshot("artifact-bubble-page");
 
     // Out of comment mode, text selected on the page offers Highlight and Comment; Comment highlights it and opens a
     // bubble for it, and the agent reads the highlighted text.
-    await evaluate(`${dock}.querySelector('button[aria-label="Stop commenting"]').click()`);
-    await waitFor(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`);
+    assert.equal(await evaluate(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`), true, "sending ends comment mode");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await waitFor(`!${pageBubble}`);
     const words = { from: { x: heading.x - 30, y: heading.y }, to: { x: heading.x + 90, y: heading.y } };
     const pill = `${dock}.querySelector("[data-slot=artifact-selection-pill]")`;
     for (let attempt = 0; attempt < 10 && !(await evaluate(`!!${pill}`)); attempt++) {
