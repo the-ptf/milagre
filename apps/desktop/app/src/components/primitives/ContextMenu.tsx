@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { IconSvgElement } from "@hugeicons/react";
+import { Tick02Icon } from "@hugeicons/core-free-icons";
 import GlideMenu from "./GlideMenu";
 import { Icon } from "./Icon";
 import { useDismiss } from "../../lib/use-dismiss";
 
-type ContextMenuRow = { key: string; label: string; hint?: string; icon?: IconSvgElement; onSelect: () => void };
+/** `checked` makes the row one choice of a group (menuitemradio) with a tick when it is the current one. */
+type ContextMenuRow = { key: string; label: string; hint?: string; icon?: IconSvgElement; checked?: boolean; onSelect: () => void };
 export type ContextMenuEntry = ContextMenuRow | "divider" | { heading: string };
 
 const WIDTH = 260;
@@ -83,7 +85,8 @@ export function ContextMenu({
             <button
               key={entry.key}
               data-menu-row={entry.key}
-              role="menuitem"
+              role={entry.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={entry.checked}
               type="button"
               onClick={() => {
                 onClose(false);
@@ -98,6 +101,7 @@ export function ContextMenu({
               )}
               <span className="min-w-0 flex-1 truncate text-13">{entry.label}</span>
               {entry.hint && <span className="shrink-0 text-12 text-ink-3">{entry.hint}</span>}
+              {entry.checked && <Icon icon={Tick02Icon} size={14} className="shrink-0" />}
             </button>
           ),
         )}

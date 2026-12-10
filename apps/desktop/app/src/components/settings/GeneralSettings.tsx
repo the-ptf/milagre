@@ -1,6 +1,7 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { updateSettings, useSettings } from "../../lib/settings";
 import type { ChatOrder } from "../../lib/chat-list";
+import { CHAT_ORDERS, chatListPatch, chatListPick } from "../../lib/chat-list-pick";
 import { useEditors } from "../../lib/editors";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
@@ -45,22 +46,12 @@ export function GeneralSettings() {
             label="Chat order"
             value={settings.chatOrder}
             onChange={(chatOrder) => updateSettings({ chatOrder })}
-            options={[
-              { value: "created", label: "Newest Chat first" },
-              { value: "recent", label: "Latest message first" },
-            ]}
+            options={CHAT_ORDERS.map(({ id, label }) => ({ value: id, label }))}
           />
         </Row>
       </Group>
       <ChoiceGroup title="Chat list">
-        <ChatListChoice
-          value={settings.chatList === "list" && settings.appearance.sidebarRows === "edge" ? "title-first" : settings.chatList}
-          onChange={(pick) =>
-            pick === "title-first" || pick === "list"
-              ? updateSettings({ chatList: "list", appearance: { ...settings.appearance, sidebarRows: pick === "title-first" ? "edge" : "classic" } })
-              : updateSettings({ chatList: pick })
-          }
-        />
+        <ChatListChoice value={chatListPick(settings)} onChange={(pick) => updateSettings(chatListPatch(pick, settings.appearance))} />
       </ChoiceGroup>
       <DoneRetentionSetting />
       <SnoozeSetting />

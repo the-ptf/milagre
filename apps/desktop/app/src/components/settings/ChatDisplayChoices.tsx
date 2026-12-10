@@ -12,7 +12,8 @@ import {
   Search01Icon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons";
-import { TOOL_CALL_DISPLAYS, type ChatList, type ToolCallDisplay } from "@milagre/shared/chat-display";
+import { TOOL_CALL_DISPLAYS, type ToolCallDisplay } from "@milagre/shared/chat-display";
+import { CHAT_LIST_PICKS, type ChatListPick } from "../../lib/chat-list-pick";
 import { CheckboxBox } from "../primitives/Checkbox";
 import { DICTATION_ACTION_OPTIONS, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { DICTATION_SHORTCUT_MODES, type DictationShortcutMode } from "@milagre/shared/dictation";
@@ -275,18 +276,13 @@ function FullToolsPreview() {
   );
 }
 
-export type ChatListPick = ChatList | "title-first";
-const CHAT_LIST_CHOICES: Choice<ChatListPick>[] = [
-  { id: "list", label: "One list", description: "Newest first, Project on each row.", preview: <OneListPreview /> },
-  {
-    id: "title-first",
-    label: "Title first",
-    description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
-    preview: <TitleFirstPreview />,
-  },
-  { id: "grouped", label: "By Project", description: "A group per Project that folds.", preview: <GroupedPreview /> },
-  { id: "tree", label: "Tree", description: "Each Project with its Worktrees, each Link with its Projects.", preview: <TreePreview /> },
-];
+const CHAT_LIST_PREVIEWS: Record<ChatListPick, ReactNode> = {
+  list: <OneListPreview />,
+  "title-first": <TitleFirstPreview />,
+  grouped: <GroupedPreview />,
+  tree: <TreePreview />,
+};
+const CHAT_LIST_CHOICES: Choice<ChatListPick>[] = CHAT_LIST_PICKS.map((pick) => ({ ...pick, preview: CHAT_LIST_PREVIEWS[pick.id] }));
 
 const REASONING_CHOICES: Choice<"folded" | "expanded">[] = [
   { id: "folded", label: "Folded", description: "Thinking stays in its row until you open it.", preview: <FoldedReasoningPreview /> },
