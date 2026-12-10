@@ -13,25 +13,13 @@ import { useAnchoredPopover } from "../agents/useAnchoredPopover";
 import { dockLayer } from "../agents/dock-area";
 import { DocumentsList } from "./DocumentsList";
 import { DocumentsOffer } from "./DocumentsOffer";
-import { isDocumentsNote } from "@milagre/shared/chat-documents";
-import type { ChatMessage } from "../../model";
+import { projectOfKey } from "@milagre/shared/agent-runs";
 
-export function DocumentsTrack({
-  chatId,
-  hidden,
-  readOnly,
-  messages,
-}: {
-  chatId: string | null;
-  hidden: boolean;
-  readOnly: boolean;
-  messages: readonly ChatMessage[];
-}) {
-  const revision = messages.findLast(isDocumentsNote)?.id ?? null;
-  return chatId && !hidden ? <DocumentsPill key={chatId} chatId={chatId} readOnly={readOnly} revision={revision} /> : null;
+export function DocumentsTrack({ chatId, hidden, readOnly, onClosed }: { chatId: string | null; hidden: boolean; readOnly: boolean; onClosed: () => void }) {
+  return chatId && !hidden ? <DocumentsPill key={chatId} chatId={chatId} readOnly={readOnly} onClosed={onClosed} /> : null;
 }
 
-function DocumentsPill({ chatId, readOnly, revision }: { chatId: string; readOnly: boolean; revision: string | number | null }) {
+function DocumentsPill({ chatId, readOnly, onClosed }: { chatId: string; readOnly: boolean; onClosed: () => void }) {
   const api = useBridge().chatDocuments;
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -40,6 +28,8 @@ function DocumentsPill({ chatId, readOnly, revision }: { chatId: string; readOnl
   const [opened, setOpened] = useState(false);
   const [count, setCount] = useState<number | null>(null);
   const [pasted, setPasted] = useState("");
+  const [revision, setRevision] = useState(0);
+  const wasOpened = useRef(false);
   const bounds = useAnchoredPopover({ opened, setOpened, trigger, panel, width: 420, height: 560 });
   useEffect(
     () =>
@@ -48,6 +38,13 @@ function DocumentsPill({ chatId, readOnly, revision }: { chatId: string; readOnl
         setOpened(true);
       }),
     [],
+  );
+  useEffect(
+    () =>
+      api?.onChanged?.(({ key }) => {
+        if (key === chatId || key === projectOfKey(chatId)) setRevision((value) => value + 1);
+      }),
+    [api, chatId],
   );
   useEffect(() => {
     if (typeof api?.list !== "function") return;
@@ -64,6 +61,10 @@ function DocumentsPill({ chatId, readOnly, revision }: { chatId: string; readOnl
     };
   }, [api, chatId, revision]);
   const shown = opened || (count ?? 0) > 0;
+  useEffect(() => {
+    if (wasOpened.current && !shown && document.activeElement === trigger.current) onClosed();
+    wasOpened.current = opened;
+  }, [opened, shown, onClosed]);
   return (
     <>
       <DocumentsOffer chatId={chatId} readOnly={readOnly} />

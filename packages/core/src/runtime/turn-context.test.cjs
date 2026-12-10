@@ -11,7 +11,8 @@ async function fixture(t) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "turn-context-"));
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
   const commands = createRuntimeCommands(),
-    notes = [];
+    notes = [],
+    events = [];
   const context = registerTurnContext({
     commands,
     dataDir,
@@ -23,14 +24,14 @@ async function fixture(t) {
     existingChat: () => async () => {},
     chats: { addNote: async (key, note) => notes.push([key, note]) },
     scopeStates: () => ({ get: async () => ({ sessions: {}, worktrees: {} }) }),
-    hostName: () => "mac",
-    remote: () => null,
+    computerScope: () => ({ remote: null, thisMac: "mac" }),
+    emit: (channel, payload) => events.push([channel, payload]),
   });
-  return { commands, context, notes };
+  return { commands, context, notes, events };
 }
 
-test("the commands attach and detach, leave a transcript line for a Chat and none for a Named Link", async (t) => {
-  const { commands, notes } = await fixture(t);
+test("the commands attach and detach, leave a transcript line for a Chat and none for a Named Link, and announce every change", async (t) => {
+  const { commands, notes, events } = await fixture(t);
   await commands.invoke("chat-documents:attach", [{ chatId: CHAT, url: "https://notion.so/Spec-1" }]);
   await commands.invoke("chat-documents:set-note", [{ chatId: CHAT, url: "https://notion.so/Spec-1", note: "payments" }]);
   const listing = await commands.invoke("chat-documents:list", [{ chatId: CHAT }]);
@@ -47,6 +48,15 @@ test("the commands attach and detach, leave a transcript line for a Chat and non
     ],
   );
   assert.equal(notes[0][1].body, "Document attached: Spec");
+  assert.deepEqual(
+    events.map(([channel, { key, change }]) => [channel, key, change]),
+    [
+      ["chat-documents:changed", CHAT, "attached"],
+      ["chat-documents:changed", CHAT, "updated"],
+      ["chat-documents:changed", CHAT, "detached"],
+      ["chat-documents:changed", "milagre-link:11111111-1111-1111-1111-111111111111", "attached"],
+    ],
+  );
 });
 
 test("a turn's context carries the Documents once, nothing while a turn is already running", async (t) => {

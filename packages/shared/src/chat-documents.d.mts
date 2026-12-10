@@ -32,5 +32,8 @@ export type ChatDocumentsApi = {
   attach: (request: ChatDocumentTarget & { url: string; note?: string; connectorId?: string }) => Promise<ChatDocumentsListing>;
   detach: (request: ChatDocumentTarget & { url: string }) => Promise<ChatDocumentsListing>;
   setNote: (request: ChatDocumentTarget & { url: string; note: string }) => Promise<ChatDocumentsListing>;
+  /** `key` is the Chat key, or the Named Link's scope key when the link's own list changed. */
+  onChanged?: (callback: (event: ChatDocumentsChange) => void) => () => void;
 };
+export type ChatDocumentsChange = { key: string; change: "attached" | "updated" | "detached"; url: string };
 export function isDocumentsNote(message: ChatMessage | null | undefined): message is ChatMessage & { context: ChatDocumentsContext };
