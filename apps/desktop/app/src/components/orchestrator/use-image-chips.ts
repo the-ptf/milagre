@@ -39,17 +39,19 @@ export function useImageChips(
     kept.current.clear();
     const end = editor.current?.getSelection().end ?? latest.current.length;
     const inserted = insertImageMentions(latest.current, indices, latest.current === original && range ? range : { start: end, end });
-    const next = reconcile(inserted.value);
+    const before = attached.current().filter((_, index) => !indices.includes(index + 1));
+    const next = reconcile(inserted.value, before);
     latest.current = next;
     setText(next);
     editor.current?.setSelection(Math.max(0, Math.min(next.length, inserted.caret - (inserted.value.length - next.length))));
   }
 
-  function reconcile(next: string) {
+  /** `before`: the photos the previous draft had, when this edit also added some. */
+  function reconcile(next: string, before?: QuickImage[]) {
     const photos = attached.current();
     const dropped = droppedImageMentions(latest.current, next, photos.length);
     if (!dropped.removed.length) return next;
-    keep(latest.current, photos);
+    keep(latest.current, before ?? photos);
     for (const index of dropped.removed) {
       const image = photos[index - 1];
       if (image) attached.remove(image.id);
