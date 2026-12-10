@@ -255,15 +255,36 @@ async function browserChecks() {
     await promptIs("Edited in the Link");
     console.log("PASS: a cached Link keeps its destination draft on an empty handoff and never replays the previous transfer");
 
-    await evaluate(`document.querySelector('[data-new-chat-project]').click()`);
     const secondRow = `[...document.querySelectorAll('[data-new-chat-heading] [data-picker-row]')].find(row => row.querySelector('strong')?.textContent === 'Second')`;
-    await waitFor(`!!(${secondRow})`);
-    await evaluate(`(${secondRow}).click()`);
-    await waitFor(`typeof window.finishProjectSwitch === 'function'`);
+    const pickSecond = async (outcome) => {
+      await evaluate(`window.${outcome} = null; document.querySelector('[data-new-chat-project]').click()`);
+      await waitFor(`!!(${secondRow})`);
+      await evaluate(`(${secondRow}).click()`);
+      await waitFor(`typeof window.${outcome} === 'function'`);
+    };
+    const linkHeading = `document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label') === 'Link: Shop + API'`;
+    await pickSecond("finishProjectSwitch");
+    await promptIs("Edited in the Link");
+    await type("Edited while Second opens");
     await evaluate(`window.finishProjectSwitch()`);
     await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
-    await promptIs("Edited in the Link");
-    console.log("PASS: a Project picked in a Link's new Chat heading takes the Link's draft with it");
+    await promptIs("Edited while Second opens");
+    console.log("PASS: a Project picked in a Link's new Chat heading takes the Link's draft when it shows and keeps edits made while it opens");
+
+    await evaluate(`window.finishProjectSwitch = null`);
+    await openChat("Alpha chat");
+    await evaluate(`window.finishProjectSwitch?.()`);
+    await newChat();
+    await type("");
+    await pickLink();
+    await evaluate(`window.finishLinkSwitch()`);
+    await waitFor(linkHeading);
+    await promptIs("");
+    await pickSecond("finishProjectSwitch");
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
+    await promptIs("Edited while Second opens");
+    console.log("PASS: the Link gives its draft up once the Project shows, and an empty handoff keeps the Project's own draft");
     app.exit(0);
   } catch (error) {
     console.error(error);

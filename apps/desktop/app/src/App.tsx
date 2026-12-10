@@ -1409,7 +1409,7 @@ function App() {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
     return () => window.removeEventListener(PROJECT_REMOVED, onProjectRemoved);
   }, [onProjectRemoved]);
-  async function selectLink(id: string, sessionId?: number | null, { keepView = false, draftFrom }: { keepView?: boolean; draftFrom?: string } = {}) {
+  async function selectLink(id: string, sessionId?: number | null, { keepView = false, takeDraft }: { keepView?: boolean; takeDraft?: () => string } = {}) {
     const scope = `milagre-link:${id}`;
     const known = linksSeen.current.get(id) ?? knownLink(id);
     const held = linkStatesRef.current[id] ?? cachedScopeState(scope) ?? scopeStates[scope];
@@ -1425,9 +1425,11 @@ function App() {
     }
     const navigation = ++projectNavigation.current;
     const sourceView = chatView.current;
+    const source = () => selectedLinkRef.current?.link.id ?? draftKey(projectRef.current?.path ?? "", selectedSessionRef.current);
+    const sourceAtStart = source();
     const adopt = (next: OpenLink) => {
       handOverShownScope();
-      setLinkNewChatText(draftFrom ? draftStore.take(draftFrom) : "");
+      setLinkNewChatText(takeDraft?.() ?? "");
       if (!selectedLinkRef.current && projectRef.current)
         scopeDrafts.save({ kind: "project", projectPath: projectRef.current.path }, { text: draftStore.get(), sessionId: selectedSessionRef.current });
       advanceChatView();
@@ -1439,16 +1441,12 @@ function App() {
       if (!keepView) setView("chat");
       setNewChatError(null);
     };
-    const instant = !draftFrom && known && held && !("worktrees" in held) ? { link: known.link, projects: known.projects, state: held } : null;
+    const instant = !takeDraft && known && held && !("worktrees" in held) ? { link: known.link, projects: known.projects, state: held } : null;
     if (instant) adopt(instant);
     try {
       const reply = await request;
       if (navigation !== projectNavigation.current) return;
-      if (
-        draftFrom &&
-        (sourceView !== chatView.current || selectedLinkRef.current || draftFrom !== draftKey(projectRef.current?.path ?? "", selectedSessionRef.current))
-      )
-        return;
+      if (takeDraft && (sourceView !== chatView.current || source() !== sourceAtStart)) return;
       const { version: _version, epoch: _epoch, ...next } = reply;
       linksSeen.current.set(id, next);
       seedHeldState(scope, reply);
@@ -1869,30 +1867,28 @@ function App() {
   const startNewChatFromSidebar = useEvent(() => startNewChatOnThisMac());
   const openProjectFromSidebar = useEvent(() => void openProject());
   const switchProjectFromSidebar = useEvent((path: string) => void switchProject(path));
-  const newChatInScope = useEvent((key: string) => {
-    if (isLinkScopeKey(key)) {
-      void selectLink(key.slice("milagre-link:".length));
-      return;
-    }
-    startNewChatIn(key);
+  const newChatInScope = useEvent((key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">) => {
+    if (isLinkScopeKey(key)) void selectLink(key.slice("milagre-link:".length), null, { takeDraft });
+    else if (home && !home.exists) void newChatWithoutProject("", takeDraft);
+    else startNewChatIn(key, "", takeDraft);
   });
   const newChatInLink = useEvent(async (id: string) => {
     if (movingDraft.current) return;
     const draftFrom = draftKey(projectRef.current?.path ?? "", selectedSessionRef.current);
     movingDraft.current = true;
     try {
-      await selectLink(id, null, { draftFrom });
+      await selectLink(id, null, { takeDraft: () => draftStore.take(draftFrom) });
     } finally {
       movingDraft.current = false;
     }
   });
-  function startNewChatIn(key: string, draftText = "") {
+  function startNewChatIn(key: string, draftText = "", takeDraft?: () => string) {
     if (!selectedLinkRef.current && projectRef.current?.path === key) {
       startNewChat(draftText);
       return;
     }
     const remembered = scopeDrafts.read({ kind: "project", projectPath: key });
-    const start = () => startNewChat(draftText || (remembered.sessionId === null ? remembered.text : ""));
+    const start = () => startNewChat(draftText || takeDraft?.() || (remembered.sessionId === null ? remembered.text : ""));
     const switched = switchProject(key);
     if (!selectedLinkRef.current && projectRef.current?.path === key) start();
     else
@@ -1955,11 +1951,11 @@ function App() {
     const { copy, failures, stopped } = await openFirstCopy(keys, open, (key, error) => namedOpenFailure(key, error, computerName));
     if (!stopped && failures.length) setNotice(copyOpenNotice(failures, copy && computerName(computerOfKey(copy))));
   }
-  const newChatWithoutProject = useEvent(async (draftText: string = "") => {
+  const newChatWithoutProject = useEvent(async (draftText: string = "", takeDraft?: () => string) => {
     const bridge = bridgeFor(LOCAL_COMPUTER);
     try {
       const home = await bridge.chatsHome();
-      startNewChatIn(home.exists ? home.path : (await bridge.ensureChatsHome()).path, draftText);
+      startNewChatIn(home.exists ? home.path : (await bridge.ensureChatsHome()).path, draftText, takeDraft);
     } catch (error) {
       setNotice(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
     }

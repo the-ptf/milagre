@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import type { ChatScope, LinkChatSession, LinkState, OpenLink } from "@milagre/shared/model";
+import type { LinkChatSession, LinkState, OpenLink } from "@milagre/shared/model";
 import type { TerminalPlace } from "../lib/terminal-actions";
 import type { ChatMentionScope } from "./ChatMentions";
 import { bridgeForKey } from "../lib/computer-bridge";
@@ -16,7 +16,6 @@ import { scopeKey } from "@milagre/shared/chat-scopes";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { DraftStore } from "../lib/draft-store";
 import type { createScopeDrafts } from "../lib/link-scope";
-import { requestDraftChat } from "../lib/draft-chat-request";
 import type { ChatComposerProps } from "./composer/chat-composer-props";
 
 /** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, its Subchats, New Subchat and Run validation. */
@@ -87,33 +86,34 @@ export function useRunMarks(keys: { running: string; waiting: string; asking: st
   );
 }
 
-type LinkNewChat = {
-  opened: OpenLink;
-  draftStore: DraftStore;
-  drafts: ReturnType<typeof createScopeDrafts>;
-  onNewChatInScope?: (scopeKey: string) => void;
-};
+/** Opens a new Chat in the scope `key`. Once it shows, it calls `takeDraft` for the text to start with, or keeps its own draft when that is empty. */
+export type NewChatInScope = (key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">) => void;
+
+type LinkNewChat = { opened: OpenLink; draftStore: DraftStore; drafts: ReturnType<typeof createScopeDrafts>; onNewChatInScope?: NewChatInScope };
 
 /**
  * A Link's composer props. Its new Chat has the heading a Project's has: the Link's name, and a picker that starts the new Chat
- * in another Project or Link instead, taking the typed text there through that scope's saved draft.
+ * in another Project or Link instead. The typed text leaves the Link only when the destination shows.
  */
 export function linkComposer({ opened, draftStore, drafts, onNewChatInScope }: LinkNewChat): Pick<ChatComposerProps, "scopeKind" | "newChatProject"> {
-  const move = (scope: ChatScope, home?: Pick<ChatsHome, "exists">) => {
+  const scope = { kind: "link" as const, linkId: opened.link.id };
+  const takeDraft = () => {
     const text = draftStore.get();
+    if (!text) return "";
     draftStore.set("");
-    if (home && !home.exists) return void requestDraftChat(text);
-    drafts.save(scope, { text, sessionId: null });
-    onNewChatInScope?.(scopeKey(scope));
+    drafts.save(scope, { text: "", sessionId: null });
+    return text;
   };
+  const move = onNewChatInScope && ((to: string, home?: Pick<ChatsHome, "exists">) => onNewChatInScope(to, takeDraft, home));
+  const key = scopeKey(scope);
   return {
     scopeKind: "link",
     newChatProject: {
-      key: scopeKey({ kind: "link", linkId: opened.link.id }),
+      key,
       name: opened.link.name,
       link: { id: opened.link.id, projects: opened.projects.map((project) => project.name) },
-      onChange: onNewChatInScope && ((key, home) => move({ kind: "project", projectPath: key }, home)),
-      onLinkPick: onNewChatInScope && ((id) => move({ kind: "link", linkId: id })),
+      onChange: move,
+      onLinkPick: move && ((id) => move(scopeKey({ kind: "link", linkId: id }))),
     },
   };
 }
