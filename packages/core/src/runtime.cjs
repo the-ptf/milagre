@@ -1151,8 +1151,8 @@ function createRuntime(options) {
     existingChat,
     chats,
     scopeStates: () => scopeStates,
-    hostName: () => options.hostNetwork?.().name ?? remoteComputers?.thisMac(),
-    remote: () => remote,
+    computerScope: () => ({ remote, thisMac: options.hostNetwork?.().name ?? remoteComputers?.thisMac() }),
+    emit,
   });
   const linked = createLinkedWorktrees({
     dataDir,

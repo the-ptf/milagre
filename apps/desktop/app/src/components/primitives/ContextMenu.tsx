@@ -43,7 +43,7 @@ export function ContextMenu({
       top: position.y + height > window.innerHeight - 8 ? Math.max(8, position.y - height) : position.y,
       left: Math.max(8, Math.min(position.x, window.innerWidth - WIDTH - 8)),
     });
-    menu.querySelector<HTMLElement>("[data-menu-row]")?.focus();
+    (menu.querySelector<HTMLElement>("[data-menu-row][aria-checked='true']") ?? menu.querySelector<HTMLElement>("[data-menu-row]"))?.focus();
   }, [position.x, position.y]);
 
   const keys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -105,7 +105,11 @@ export function ContextMenu({
                   )}
                   <span className="min-w-0 flex-1 truncate text-13">{entry.label}</span>
                   {entry.hint && <span className="shrink-0 text-12 text-ink-3">{entry.hint}</span>}
-                  {entry.checked && <Icon icon={Tick02Icon} size={14} className="shrink-0" />}
+                  {entry.checked && (
+                    <span className="flex shrink-0 text-ink-2">
+                      <Icon icon={Tick02Icon} size={14} />
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

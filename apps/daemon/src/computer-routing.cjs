@@ -121,6 +121,7 @@ const EVENTS = {
   "main-sync:status": (id, payload) => field(id, payload, "projectPath", key),
   "pull-requests:changed": (id, payload) => field(id, payload, "projectPath", key),
   "design-library:changed": (id, payload) => field(id, payload, "projectPath", key),
+  "chat-documents:changed": (id, payload) => field(id, payload, "key", key),
   "runtime:snapshot": (id, snapshot) =>
     isObject(snapshot)
       ? {
