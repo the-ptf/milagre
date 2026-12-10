@@ -4144,7 +4144,7 @@ const CHAT_PARTS = new Set([
   "NewChatTray",
   "ChatsTrayLabel",
   "IssueButton",
-  "LinkIssueButtons",
+  "LinkTray",
 ]);
 function drawChatParts(node) {
   if (Array.isArray(node)) return node.map(drawChatParts);
@@ -17050,6 +17050,28 @@ test("a new Chat offers a Linear issue chip only while Linear is on and connecte
   const chip = (screen) => find(screen.render(), (node) => node.props?.accessibilityLabel === "Start from a Linear issue");
   assert.ok(!chip(chatHost({ linear: { active: false } })), "off hides the chip");
   assert.ok(chip(chatHost({ linear: { active: true } })), "on and connected shows it after the branch picker");
+});
+
+test("a Link's new Chat names its Projects in the tray, beside the issue chip, as a Project's tray holds its pickers", () => {
+  const screen = chatHost({ linear: { active: true } });
+  screen.session.snapshot.project.link = {
+    link: { id: "both", name: "Both", projectIds: ["a", "b"] },
+    state: { sessions: {}, messages: [], preparations: {}, next_id: 1 },
+    projects: [
+      { id: "a", path: "/work/app", name: "app" },
+      { id: "b", path: "/work/api", name: "api" },
+    ],
+  };
+  const tree = screen.render();
+  assert.ok(
+    find(tree, (node) => node.type === "Text" && textOf(node) === "app, api"),
+    "the Link's Projects",
+  );
+  assert.ok(
+    find(tree, (node) => node.props?.accessibilityLabel === "Start from a Linear issue"),
+    "and its issue chip",
+  );
+  assert.ok(!find(tree, (node) => node.props?.accessibilityLabel === "Choose branch"), "but no branch picker: the Link owns its Worktrees");
 });
 
 test("picking a Linear issue starts a Chat in its own worktree with the issue as the first message", async () => {

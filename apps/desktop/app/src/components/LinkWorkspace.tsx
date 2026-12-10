@@ -50,7 +50,7 @@ import { DotBackground } from "./DotBackground";
 import SidebarNav from "./SidebarNav";
 import { runKeys, scopeChats } from "../lib/sidebar-scopes";
 import { ChatComposer } from "./ChatComposer";
-import { linkTerminalPlaces, useLinkChatExtras, useRunMarks } from "./link-chat-extras";
+import { linkComposer, type NewChatInScope, linkTerminalPlaces, useLinkChatExtras, useRunMarks } from "./link-chat-extras";
 import { useComposerPreferences } from "../lib/use-composer-preferences";
 import { effortFor, type ChatMessage, type CoordinatorState, type ImageAttachment, type ModelOption, type ModelProvider } from "../model";
 import type { PermissionDecision } from "@milagre/shared/model";
@@ -162,7 +162,7 @@ export function LinkWorkspace({
   usage?: ReactNode;
   /** Plan usage as one footer button beside Filters (Settings › Appearance › Plan usage › Button). */
   usageButton?: ReactNode;
-  onNewChatInScope?: (scopeKey: string) => void;
+  onNewChatInScope?: NewChatInScope;
   /** New chat (⌘N, the sidebar's +, the command palette) starts on this Mac's Project; only the Link's own + starts a Link Chat. */
   onNewChat?: (draftText?: string) => void;
   /** Another Chat (or a new one) was picked here, from the palette, the sidebar or a notification: App closes Settings. */
@@ -733,7 +733,7 @@ export function LinkWorkspace({
                         fastMode={composerPrefs.fastMode}
                         onFastModeChange={composerPrefs.setFastMode}
                         permissionMode={permissionMode}
-                        scopeKind="link"
+                        {...linkComposer({ opened, draftStore, drafts, onNewChatInScope })}
                         mentionContext={mentionContext}
                         agentsFamily={agentsFamily}
                         skillScope={isRemoteKey(owner) ? owner : (session?.workspacePath ?? owner)}
