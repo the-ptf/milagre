@@ -41,7 +41,11 @@ export function AccountList({
   const terminal = terminalRows(snapshot);
   const installed = (provider: string) => snapshot?.providers.find((group) => group.provider === provider)?.installed !== false;
   return (
-    <div className="border-r border-line" data-account-list>
+    <div className="relative" data-account-list>
+      <span
+        aria-hidden
+        className="absolute inset-y-0 right-0 w-px bg-[linear-gradient(to_bottom,transparent,var(--line)_64px,var(--line)_calc(100%-64px),transparent)]"
+      />
       <nav aria-label="Accounts" className="grid gap-px pr-3">
         <Heading
           action={
