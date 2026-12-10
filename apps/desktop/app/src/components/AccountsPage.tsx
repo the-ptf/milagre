@@ -116,7 +116,7 @@ export function AccountsPage({ title }: { title: string }) {
   const computerId = remote ? remote.id : LOCAL_COMPUTER;
   return (
     <div data-accounts-page>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4 pr-12">
         <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
         {computers.length > 0 && (
           <Select
