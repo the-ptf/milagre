@@ -9,6 +9,7 @@ import Tooltip from "../primitives/Tooltip";
 import { UsageBar } from "./UsageBar";
 import { USAGE_CARD_WIDTH, UsageCard } from "./UsageCard";
 import type { UsageState } from "./useUsage";
+import { useUsageAppearanceMenu } from "./UsageAppearanceMenu";
 
 const OPEN_DELAY_MS = 120;
 const CLOSE_DELAY_MS = 150;
@@ -68,6 +69,11 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
     closeTimer.current = null;
   }
 
+  const appearanceMenu = useUsageAppearanceMenu(() => {
+    clearTimers();
+    setOpenCard(null);
+  });
+
   useEffect(() => clearTimers, []);
 
   useEffect(() => {
@@ -105,6 +111,7 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
 
   return (
     <div data-usage-compact={compact || undefined} className="sidebar-usage flex flex-col gap-0.5">
+      {appearanceMenu.menu}
       {providers.map((item) => {
         const expanded = openCard?.provider === item.provider && Boolean(openUsage);
         return (
@@ -121,12 +128,14 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
             onPointerEnter={() => scheduleShow(item.provider)}
             onPointerLeave={scheduleHide}
             onFocus={(event) => {
-              if (!restoringFocus.current && event.currentTarget.matches(":focus-visible")) show(item.provider);
+              if (!restoringFocus.current && event.currentTarget.matches(":focus-visible") && !document.querySelector("[data-context-menu]"))
+                show(item.provider);
             }}
             onBlur={(event) => {
               if (!(event.relatedTarget as Element | null)?.closest("[data-usage-card]")) scheduleHide();
             }}
             onClick={() => show(item.provider)}
+            onContextMenu={appearanceMenu.onContextMenu}
             className={`sidebar-usage-row relative flex h-8 w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-12 tabular-nums transition-[background-color,color] ${expanded ? "bg-hover-2 text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"}`}
           >
             <span className="flex shrink-0 items-center justify-center">

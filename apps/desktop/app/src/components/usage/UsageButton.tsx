@@ -7,6 +7,7 @@ import { ProviderLogo } from "../ProviderLogo";
 import { PROVIDER_NAMES, USAGE_BUTTON_LABEL, formatUpdatedAgo, overviewUpdatedAt, visibleProviders } from "./format";
 import { AccountPicker, USAGE_CARD_WIDTH, UsageWindows } from "./UsageCard";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
+import { useUsageAppearanceMenu } from "./UsageAppearanceMenu";
 import type { UsageState } from "./useUsage";
 
 const OPEN_DELAY_MS = 120;
@@ -87,6 +88,11 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
     }, 0);
   }
 
+  const appearanceMenu = useUsageAppearanceMenu(() => {
+    clearTimers();
+    setOpen(false);
+  });
+
   useEffect(() => clearTimers, []);
 
   useEffect(() => {
@@ -123,16 +129,18 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
         onPointerEnter={scheduleShow}
         onPointerLeave={leave}
         onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) show();
+          if (event.currentTarget.matches(":focus-visible") && !document.querySelector("[data-context-menu]")) show();
         }}
         onBlur={() => {
           if (!pointerInside.current) scheduleHide();
         }}
         // Opens, never toggles: the pointer that clicks it has usually opened it already.
         onClick={show}
+        onContextMenu={appearanceMenu.onContextMenu}
       >
         <Icon icon={DashboardSpeed02Icon} size={16} />
       </IconButton>
+      {appearanceMenu.menu}
       {open && (
         <Popover
           anchor={button}
