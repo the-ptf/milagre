@@ -605,7 +605,7 @@
     {
       "files": ["apps/mobile/src/chat-reply.tsx"],
       "rules": {
-        "complexity": ["error", 74]
+        "complexity": ["error", 72]
       }
     },
     {
