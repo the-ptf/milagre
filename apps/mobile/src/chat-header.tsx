@@ -65,13 +65,13 @@ function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotSto
     gestureEnabled: false,
   };
 }
-export function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
+function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
   const slot = useHeaderSlot(header);
   const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
   return <Stack.Screen options={options} />;
 }
 
-export function HiddenHeaderOptions({ title }: { title: string }) {
+function HiddenHeaderOptions({ title }: { title: string }) {
   const options = useMemo(() => ({ title, headerShown: false, headerBackVisible: false, gestureEnabled: false }), [title]);
   return <Stack.Screen options={options} />;
 }
@@ -107,7 +107,7 @@ export function chatStackHeader({
 }
 
 /** The Chat's actions: in the native header's right toolbar, or down the side rail where the window has one. */
-export function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
+function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
   const slot = useHeaderSlot(children);
   const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
   const items = useMemo(
