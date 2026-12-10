@@ -21,7 +21,7 @@ type Found = { key: string; designs: ArtifactSummary[]; page: ArtifactSummary | 
  * Paradise and the HTML page of a Chat, as entries of its ⋯ menu and its New tab: each shows once the Chat has one, and
  * `select` opens it (the design or tab last viewed there) through `open`, else in the iPad's panel or full screen on a phone.
  * `bodies` are the user messages the Chat has loaded; the canvas reopens with the design choice they make. Only the latest
- * page is loaded, so no choice in them clears a remembered one only when they take that one back.
+ * page is loaded, so with no choice in them a remembered one is cleared only when they take that one back.
  */
 export function useArtifactShortcuts(
   client: Caller | null,
@@ -41,7 +41,7 @@ export function useArtifactShortcuts(
   const { chosen, taken } = useMemo(() => transcriptChoice(bodies ?? []), [bodies]);
   useEffect(() => {
     if (!client || !chatId) return;
-    if (chosen) rememberChoice(client.url, chatId, chosen);
+    if (chosen !== undefined) rememberChoice(client.url, chatId, chosen ?? undefined);
     else if (taken.split(" ").includes(rememberedChoice(client.url, chatId) ?? "")) rememberChoice(client.url, chatId, undefined);
   }, [client, chatId, chosen, taken]);
   useEffect(() => {

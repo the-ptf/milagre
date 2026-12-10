@@ -143,12 +143,17 @@ export function readArtifactEvent(data: string) {
   }
 }
 
-/** The design choice ("id:version") `bodies` make, and the choices they take back, space-separated. */
-export function transcriptChoice(bodies: string[]): { chosen: string | undefined; taken: string } {
+/**
+ * The design choice ("id:version") `bodies` make, and the choices they take back, space-separated. `chosen` is null when
+ * they hold a choice that was taken back, and undefined when they hold no choice at all, since an older one may sit
+ * before them.
+ */
+export function transcriptChoice(bodies: string[]): { chosen: string | null | undefined; taken: string } {
   const chosen = chosenDesign(bodies);
+  const decisive = bodies.some((body) => parseDesignFeedback(body)?.choice);
   const taken = bodies.flatMap((body) => {
     const ref = parseDesignFeedback(body)?.unchoice;
     return ref ? [`${ref.id}:${ref.version}`] : [];
   });
-  return { chosen: chosen ? `${chosen.id}:${chosen.version}` : undefined, taken: taken.join(" ") };
+  return { chosen: chosen ? `${chosen.id}:${chosen.version}` : decisive ? null : undefined, taken: taken.join(" ") };
 }

@@ -144,5 +144,6 @@ test("the loaded messages give the Chat's choice and the choices they take back"
   assert.deepEqual(transcriptChoice(["hi"]), { chosen: undefined, taken: "" }, "an older choice may sit before the loaded page");
   assert.deepEqual(transcriptChoice([chose(a), chose(b)]), { chosen: "signup:1", taken: "" });
   assert.deepEqual(transcriptChoice([took(a), "thanks"]), { chosen: undefined, taken: "login:2" });
-  assert.deepEqual(transcriptChoice([chose(a), took(a), chose(b), took(b)]), { chosen: undefined, taken: "login:2 signup:1" });
+  assert.deepEqual(transcriptChoice([chose(a), took(a), chose(b), took(b)]), { chosen: null, taken: "login:2 signup:1" });
+  assert.deepEqual(transcriptChoice([chose(a), took(a)]), { chosen: null, taken: "login:2" }, "a choice taken back replaces any older one too");
 });
