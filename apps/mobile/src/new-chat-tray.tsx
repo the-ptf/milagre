@@ -6,6 +6,9 @@ import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
 import { minTarget, space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
 
+const TRAY_ROW = 30;
+const TRAY_SLOP = { top: (minTarget - TRAY_ROW) / 2, bottom: (minTarget - TRAY_ROW) / 2 };
+
 export function LinkIssueButtons({
   linear,
   github,
@@ -37,13 +40,14 @@ function IssueButton({ source, labelled, disabled, onPress }: { source: "linear"
       accessibilityLabel={`Start from a ${name} issue`}
       disabled={disabled}
       onPress={onPress}
+      hitSlop={TRAY_SLOP}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
         gap: 6,
         paddingHorizontal: space.md,
-        minHeight: minTarget,
+        minHeight: TRAY_ROW,
         minWidth: minTarget,
         ...pressStyle({ pressed, disabled }),
       })}
@@ -120,6 +124,7 @@ export function NewChatTray({
     <View style={{ flexDirection: "row", alignItems: "center", gap: wide ? space.xs : 0 }} onLayout={(event) => onRowWidth(event.nativeEvent.layout.width)}>
       <PullDown
         label="Choose computer"
+        hitSlop={TRAY_SLOP}
         style={{ flexShrink: 1 }}
         nativeTrigger={{ title: computerName, systemImage: "desktopcomputer", icon: "computer", disabled, maxWidth: computerCap }}
         sections={[
@@ -149,7 +154,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
         >
@@ -162,6 +167,7 @@ export function NewChatTray({
       </PullDown>
       <PullDown
         label="Choose isolation"
+        hitSlop={TRAY_SLOP}
         nativeTrigger={{
           title: local ? "Local" : "New Worktree",
           systemImage: local ? "laptopcomputer" : "arrow.triangle.branch",
@@ -188,7 +194,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
         >
@@ -201,6 +207,7 @@ export function NewChatTray({
       </PullDown>
       <PullDown
         label="Choose branch"
+        hitSlop={TRAY_SLOP}
         style={{ flexShrink: 1 }}
         searchable={{
           placeholder: newWorktree ? "Search branches" : "Search Worktrees",
@@ -234,7 +241,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: branchDisabled ? DISABLED_OPACITY.control : 1,
           }}
         >
