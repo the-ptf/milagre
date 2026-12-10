@@ -7,21 +7,7 @@ const makeS = (colors: Palette) =>
   StyleSheet.create({
     secondary: { color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline },
     detail: { color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1 },
-    headerGroup: {
-      flexDirection: "row",
-      alignItems: "center",
-      height: 40,
-      paddingHorizontal: 2,
-      borderRadius: radius.sheet,
-      borderCurve: "continuous",
-    },
-    headerButton: {
-      width: 40,
-      height: 40,
-      borderRadius: radius.sheet,
-      alignItems: "center",
-      justifyContent: "center",
-    },
+
     startEmpty: {
       alignItems: "center",
       gap: space.md,
@@ -54,14 +40,7 @@ const makeS = (colors: Palette) =>
       minHeight: 52,
       paddingHorizontal: 16,
     },
-    headerDot: {
-      position: "absolute",
-      right: 4,
-      top: 4,
-      width: 8,
-      height: 8,
-      borderRadius: radius.full,
-    },
+
     chip: {
       paddingHorizontal: 6,
       paddingVertical: 2,
@@ -111,12 +90,14 @@ const makeS = (colors: Palette) =>
     },
     subchatBadge: {
       position: "absolute",
-      right: -6,
-      bottom: -6,
-      minWidth: 20,
-      height: 20,
-      paddingHorizontal: 4,
+      right: -9,
+      bottom: -7,
+      minWidth: 22,
+      height: 22,
+      // oxlint-disable-next-line milagre-design/spacing-grid -- the count pill's 5 pt sides keep a two-digit count inside its 18 pt height.
+      paddingHorizontal: 5,
       borderRadius: radius.full,
+      borderCurve: "continuous",
       borderWidth: 2,
       alignItems: "center",
       justifyContent: "center",

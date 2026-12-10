@@ -19,7 +19,7 @@ export function useSearchBottomInset() {
   return HEIGHT + space.xxl + (keyboard ? keyboard + KEYBOARD_GAP : Math.max(insets.bottom, space.lg));
 }
 
-/** The page's search, a glass capsule floating over the bottom of the list, as the Chat list's (chat-list-controls.tsx). */
+/** The page's search, a glass capsule floating over the bottom of the list. */
 export function PullRequestSearch({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();

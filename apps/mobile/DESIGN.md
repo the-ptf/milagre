@@ -163,8 +163,8 @@ no border. Grouped cards are flat: the surface with a hairline (`useStyles().car
 - `page` under everything; `surface` for cards, sheets and the composer; `canvas` for recessed areas and your message's
   bubble; `inset` for a well inside a card; `field` for inputs.
 - **GlassSurface** (`primitives/glass-surface.tsx`) is the surface behind a floating control, absolutely filling its
-  parent at `radius` (full by default): the Chat header's action group (`HeaderActionGroup`), the Chats list's filter
-  and search, the phone header capsule (radius 20). iOS draws Liquid Glass (`LiquidGlassView`, regular, not
+  parent at `radius` (full by default): the Chat header's action group (`HeaderActionGroup`), the Chats list's bar
+  of tabs, the phone header capsule (radius 20). iOS draws Liquid Glass (`LiquidGlassView`, regular, not
   interactive, the surface as its reduced-transparency fallback). Android draws `surface` with `shadowRaised`. Fade an
   ancestor of iOS glass and its shared glass turns off, so a pressed `HeaderAction` tints itself with `hover` instead.
 - `EdgeFade` (`bottom-fade.tsx`) fades content under a floating edge: a native progressive blur over a page tint on
@@ -264,7 +264,7 @@ What the code does today. Each rule is also a card on Settings › Design system
 - **Going back.** iOS: the header's sidebar button and the edge swipe open the Chats list; there is no system back.
   Android: the system back pops a pushed page, closes an open panel such as Changes, and from a Chat at the root opens
   the Chats list; back on the Chats list leaves the app, as a launcher's first page does.
-- **Native header buttons.** iOS: `Stack.Toolbar.Button` with an SF Symbol (`xmark`, `sidebar.left`), its round glass
+- **Native header buttons.** iOS: `Stack.Toolbar.Button` with an SF Symbol (`xmark`, `sidebar.leading`), its round glass
   drawn by iOS. Android's toolbar takes no SF Symbols, so it is `Stack.Toolbar.View` holding a `HeaderButton` with the
   Hugeicons glyph (`Cancel01Icon`, `SidebarLeftIcon`).
 - **Glass icon buttons.** iOS: `GlassIconButton` is a SwiftUI button in the `glass` style (`glassProminent` when

@@ -17,6 +17,8 @@ export type RailStore = {
 
 export const RAIL_NAVIGATION = 0;
 export const RAIL_ACTIONS = 1;
+/** Buttons a full-screen viewer keeps at the foot of the rail, as its floating toolbar would be at the foot of a screen. */
+export const RAIL_BOTTOM = 100;
 /** The narrowest side safe area that holds a button: the iPhone Duo's sensor column. */
 export const RAIL_MIN_WIDTH = 44;
 

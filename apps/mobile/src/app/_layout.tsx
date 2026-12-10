@@ -67,6 +67,7 @@ export default function Layout() {
     ...fullStackSheet,
     ...(Platform.OS === "android" ? { contentStyle: { backgroundColor: palette.page, paddingTop: insets.top } } : {}),
   };
+  const titled = { headerShown: true, headerBackVisible: false } as const;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
@@ -108,12 +109,9 @@ export default function Layout() {
                               <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               {/* Native search needs the header visible at presentation: enabling it later remounts the sheet. */}
-                              <Stack.Screen
-                                name="choice-sheet"
-                                options={{ ...sheet, headerShown: true, headerBackVisible: false, sheetAllowedDetents: [0.75, 1], sheetInitialDetentIndex: 0 }}
-                              />
-                              <Stack.Screen name="chime-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
-                              <Stack.Screen name="add-computer" options={fullSheet} />
+                              <Stack.Screen name="choice-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.75, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen name="chime-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
+                              <Stack.Screen name="add-computer" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen name="pair" options={{ title: "Pairing" }} />
                               <Stack.Screen name="projects" options={{ title: "Projects" }} />
                               <Stack.Screen name="canvas" options={{ title: "Canvas" }} />
@@ -123,18 +121,27 @@ export default function Layout() {
                               <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
                               <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
                               <Stack.Screen name="orchestrator-board" options={{ title: "Board" }} />
-                              <Stack.Screen name="orchestrator-tasks" options={{ ...sheet, sheetAllowedDetents: [0.86, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen
+                                name="orchestrator-tasks"
+                                options={{ ...sheet, ...titled, sheetAllowedDetents: [0.86, 1], sheetInitialDetentIndex: 0 }}
+                              />
                               <Stack.Screen name="orchestrator-task" options={{ ...sheet, sheetAllowedDetents: [0.7, 1], sheetInitialDetentIndex: 0 }} />
-                              <Stack.Screen name="orchestrator-waiting" options={{ ...sheet, sheetAllowedDetents: [0.7, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen
+                                name="orchestrator-waiting"
+                                options={{ ...sheet, ...titled, sheetAllowedDetents: [0.7, 1], sheetInitialDetentIndex: 0 }}
+                              />
                               <Stack.Screen name="routine" options={{ title: "Routine" }} />
-                              <Stack.Screen name="routine-form" options={fullSheet} />
+                              <Stack.Screen name="routine-form" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen name="flow-run" options={{ title: "Run" }} />
-                              <Stack.Screen name="flow-step" options={fullSheet} />
+                              <Stack.Screen name="flow-step" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen name="flow-add-step" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="flow-publish" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
-                              <Stack.Screen name="link-projects" options={fullSheet} />
-                              <Stack.Screen name="link-chat" options={fullSheet} />
-                              <Stack.Screen name="choose-projects" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen name="link-projects" options={{ ...fullSheet, ...titled }} />
+                              <Stack.Screen name="link-chat" options={{ ...fullSheet, ...titled }} />
+                              <Stack.Screen
+                                name="choose-projects"
+                                options={{ ...sheet, ...titled, sheetAllowedDetents: [0.6, 1], sheetInitialDetentIndex: 0 }}
+                              />
                               <Stack.Screen
                                 name="chat"
                                 options={({ route }) => ({
@@ -148,18 +155,21 @@ export default function Layout() {
                                 })}
                               />
                               <Stack.Screen name="context-sheet" options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: "fitToContents" }} />
-                              <Stack.Screen name="permission-sheet" options={{ ...sheet, sheetAllowedDetents: [0.42, 0.6], sheetInitialDetentIndex: 0 }} />
-                              <Stack.Screen name="model-sheet" options={fullSheet} />
+                              <Stack.Screen
+                                name="permission-sheet"
+                                options={{ ...sheet, ...titled, sheetAllowedDetents: [0.42, 0.6], sheetInitialDetentIndex: 0 }}
+                              />
+                              <Stack.Screen name="model-sheet" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen
                                 name="agents"
-                                options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0 }}
+                                options={popover ? popoverPresentation : { ...sheet, ...titled, sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0 }}
                               />
                               <Stack.Screen
                                 name="inbox"
                                 options={
                                   popover
                                     ? popoverPresentation
-                                    : { ...sheet, sheetAllowedDetents: "fitToContents", contentStyle: { backgroundColor: palette.surface } }
+                                    : { ...sheet, ...titled, sheetAllowedDetents: "fitToContents", contentStyle: { backgroundColor: palette.surface } }
                                 }
                               />
                               <Stack.Screen name="ports-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
@@ -169,7 +179,7 @@ export default function Layout() {
                                 name="simulator-sheet"
                                 options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page } }}
                               />
-                              <Stack.Screen name="browser-sheet" options={fullSheet} />
+                              <Stack.Screen name="browser-sheet" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen
                                 name="terminal-sheet"
                                 options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page } }}
@@ -178,14 +188,17 @@ export default function Layout() {
                                 name="artifact-sheet"
                                 options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.page } }}
                               />
-                              <Stack.Screen name="design-share-sheet" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
+                              <Stack.Screen name="design-share-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.6, 1] }} />
                               <Stack.Screen
                                 name="diagram-sheet"
                                 options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.surface } }}
                               />
-                              <Stack.Screen name="activity" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
-                              <Stack.Screen name="background" options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: [0.5, 1] }} />
-                              <Stack.Screen name="handoff-brief" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
+                              <Stack.Screen name="activity" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.5, 1] }} />
+                              <Stack.Screen
+                                name="background"
+                                options={popover ? popoverPresentation : { ...sheet, ...titled, sheetAllowedDetents: [0.5, 1] }}
+                              />
+                              <Stack.Screen name="handoff-brief" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.5, 1] }} />
                               <Stack.Screen
                                 name="viewer"
                                 options={{

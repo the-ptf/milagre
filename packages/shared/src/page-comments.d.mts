@@ -20,6 +20,8 @@ export type PageElement = {
   source?: string;
   /** Where on it the user clicked, as fractions of its box: the comment's pin goes there. */
   point?: { x: number; y: number };
+  /** A box the user drew around part of the page, in viewport CSS pixels; the element is the smallest one holding it. */
+  area?: { x: number; y: number; width: number; height: number };
 };
 
 export type PageComment = { id?: string; url: string; title: string; element: PageElement; text: string };

@@ -6,6 +6,7 @@ import { Text, View } from "react-native";
 import { DesignPageShareSheet } from "../../design-page-share";
 import { useSession } from "../../session";
 import { PillButton, useStyles } from "../../ui";
+import { OwnHeader } from "../../primitives/sheet";
 
 export default function PublishedPagesScreen() {
   const session = useSession();
@@ -14,17 +15,11 @@ export default function PublishedPagesScreen() {
   const [busy, setBusy] = useState(false);
   usePreventRemove(busy, () => {});
   return (
-    <>
-      <Stack.Screen options={{ headerShown: false, gestureEnabled: !busy }} />
-      <View
-        style={{
-          flex: 1,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
-        }}
-      >
+    <OwnHeader value>
+      <Stack.Screen options={{ title: "Published pages", gestureEnabled: !busy, headerBackVisible: !busy }} />
+      <View style={{ flex: 1, paddingBottom: insets.bottom }}>
         {session.client ? (
-          <DesignPageShareSheet key={session.client.url} client={session.client} onClose={() => router.back()} onBusyChange={setBusy} />
+          <DesignPageShareSheet key={session.client.url} client={session.client} inSheet onClose={() => router.back()} onBusyChange={setBusy} />
         ) : (
           <View style={{ padding: 16, gap: 16 }}>
             <Text style={styles.muted}>Connect to a computer to manage its published pages.</Text>
@@ -32,6 +27,6 @@ export default function PublishedPagesScreen() {
           </View>
         )}
       </View>
-    </>
+    </OwnHeader>
   );
 }

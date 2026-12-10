@@ -5,6 +5,7 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";
 import { Markdown } from "./markdown";
 import { useTheme } from "./theme";
+import { btwCap, useDockRoom } from "./dock-room";
 import { IconButton, PageScroll, pressStyle, tap, useStyles } from "./ui";
 
 export function BtwOverlay({
@@ -20,6 +21,7 @@ export function BtwOverlay({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const room = useDockRoom();
   const running = btw.status === "running";
   const hasText = Boolean(btw.text.trim());
 
@@ -110,7 +112,7 @@ export function BtwOverlay({
         {btw.question}
       </Text>
       <PageScroll
-        style={{ maxHeight: 220 }}
+        style={{ maxHeight: btwCap(room) }}
         contentContainerStyle={{ paddingHorizontal: space.xl, paddingVertical: space.lg }}
         keyboardShouldPersistTaps="handled"
       >

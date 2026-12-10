@@ -5,7 +5,7 @@ import { AppState, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon } from "./icon-data";
+import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, File01Icon, PaintBoardIcon } from "./icon-data";
 import {
   artifactShell,
   artifactTab,
@@ -16,6 +16,7 @@ import {
   sentNumbers,
   type Artifact,
   type ArtifactComment,
+  type HtmlArtifact,
   type DesignFeedback,
   type PagePin,
   resolutionNotes,
@@ -30,7 +31,7 @@ import { Icon } from "./icons";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
-import { CircleButton, ErrorNotice, PillButton, SheetHeader, tap, useStyles } from "./ui";
+import { ErrorNotice, PillButton, SheetHeader, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { PELE_SCRIPT } from "./pele-script";
 import { useShareAvailable } from "./use-share-available";
@@ -39,8 +40,10 @@ import { useDesignLibrary } from "./design-library";
 import { artifactPageActions } from "./artifact-page-actions";
 import { readArtifactEvent, rememberPage, rememberedTab } from "./artifact-pages";
 import { pageWithFiles, usePageFiles } from "./artifact-files";
-import { designFeedback } from "./design-comment-images";
-import { PageCommentOverlay, type PageComposer, type PageNote } from "./page-comment-overlay";
+import { useCommentDrafts, type DraftNote } from "./comment-drafts";
+import { CommentLayer } from "./comment-layer";
+import type { PillAnchor } from "./comment-pill";
+import { ViewerToolbar, useViewerChrome } from "./viewer-toolbar";
 import { useCommentThreads } from "./comment-threads";
 import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
@@ -387,12 +390,6 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
   );
 }
 
-type Note = PageNote;
-const isWritten = (note: Note) => !!note.text.trim() || !!note.photos?.length;
-type Composer = PageComposer;
-
-const unsent = new Map<string, Note[]>();
-
 const pageSubtitle = (page: { tabs?: unknown[] } | null, tab: { title: string } | null) => (page?.tabs && page.tabs.length > 1 && tab ? tab.title : "Artifact");
 
 const refOf = (page: Artifact): ArtifactRef => ({ id: page.id, version: page.version, title: page.title, format: page.format });
@@ -472,14 +469,9 @@ export function ArtifactSheet({
   }, [hostId, chatId, pageId, shownTab]);
 
   const feedbackKey = hostId && chatId ? `${hostId}|${chatId}|artifacts` : null;
-  const [notes, setNotes] = useState<Note[]>(() => (feedbackKey && unsent.get(feedbackKey)) || []);
-  useEffect(() => {
-    if (!feedbackKey) return;
-    const written = notes.filter((note) => note.text.trim());
-    if (written.length) unsent.set(feedbackKey, written);
-    else unsent.delete(feedbackKey);
-  }, [feedbackKey, notes]);
-  const [composer, setComposer] = useState<Composer | null>(null);
+  const drafts = useCommentDrafts(feedbackKey);
+  const { notes, focus: composer, setFocus: setComposer } = drafts;
+  const [anchor, setAnchor] = useState<PillAnchor | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const request = JSON.stringify([targetTab, commentId, requestId]);
   const [previousRequest, setPreviousRequest] = useState(request);
@@ -506,73 +498,20 @@ export function ArtifactSheet({
     page.current.injectJavaScript(`window.milagreArtifact&&window.milagreArtifact.run(${JSON.stringify(message)});true;`);
   }, []);
   useEffect(() => {
-    command({ t: "mode", input: "touch", comment: commenting });
-  }, [command, epoch, commenting]);
+    command({ t: "mode", input: "touch", comment: commenting, draft: colors.orange });
+  }, [command, epoch, commenting, colors.orange]);
 
   const numbers = useMemo(() => sentNumbers(sent), [sent]);
-  const pins = useMemo<PagePin[]>(() => {
-    if (!artifact || !tab) return [];
-    const done = sent.flatMap((comment) =>
-      comment.design.id !== artifact.id ||
-      comment.design.version !== artifact.version ||
-      comment.x === undefined ||
-      comment.y === undefined ||
-      (!showResolved && comment.resolved !== undefined && composer?.key !== `sent:${comment.id}`) ||
-      !onArtifactTab(comment, artifact, tab)
-        ? []
-        : [
-            {
-              k: `sent:${comment.id}`,
-              x: comment.x,
-              y: comment.y,
-              ...(comment.anchor ? { a: comment.anchor } : {}),
-              ...(comment.quote ? { q: comment.quote, on: composer?.key === `sent:${comment.id}` } : {}),
-              n: numbers.get(comment.id) ?? 1,
-              fill: comment.resolved ? colors.greenInk : colors.ink2,
-              ink: comment.resolved ? colors.onGreen : colors.page,
-              label: `Sent comment${comment.resolved ? ", resolved" : ""}: ${comment.text}`,
-            },
-          ],
-    );
-    const waiting = notes.flatMap((note, index) =>
-      note.x === undefined || note.y === undefined || !onArtifactTab(note, artifact, tab)
-        ? []
-        : [
-            {
-              k: note.key,
-              x: note.x,
-              y: note.y,
-              ...(note.anchor ? { a: note.anchor } : {}),
-              ...(note.quote ? { q: note.quote, on: composer?.key === note.key } : {}),
-              n: index + 1,
-              fill: colors.accentInk,
-              ink: colors.onAccent,
-              label: `Comment ${index + 1}`,
-            },
-          ],
-    );
-    return [...done, ...waiting];
-  }, [
-    artifact,
-    tab,
-    sent,
-    notes,
-    numbers,
-    composer?.key,
-    showResolved,
-    colors.greenInk,
-    colors.onGreen,
-    colors.ink2,
-    colors.page,
-    colors.accentInk,
-    colors.onAccent,
-  ]);
+  const pins = useMemo(
+    () => artifactPins({ artifact, tab, sent, notes, numbers, open: composer?.key, showResolved, colors }),
+    [artifact, tab, sent, notes, numbers, composer?.key, showResolved, colors],
+  );
   const revealing = useRef<string | null>(null);
   const pinsKey = JSON.stringify(pins);
   const opened = composer?.key ?? null;
   useEffect(() => {
     if (!ready.current) return;
-    command({ t: "pins", pins: JSON.parse(pinsKey) });
+    command({ t: "pins", pins: JSON.parse(pinsKey), watch: opened });
     if (revealing.current) {
       command({ t: "reveal", k: revealing.current });
       revealing.current = null;
@@ -588,6 +527,7 @@ export function ArtifactSheet({
     const key = `sent:${comment.id}`;
     revealing.current = key;
     setComposer({ key, kind: "read" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setComposer is a state setter, the same every render
   }, [artifact, tab, sent, epoch, commentId, requestId]);
 
   const onMessage = useCallback(
@@ -609,52 +549,42 @@ export function ArtifactSheet({
           if (!artifact || !tab || composer) return;
           tap();
           const key = newCommentId();
-          setNotes((current) => [
-            ...current,
-            {
-              key,
-              design: refOf(artifact),
-              x: message.x,
-              y: message.y,
-              text: "",
-              ...(message.a ? { anchor: message.a } : {}),
-              ...(message.near ? { near: message.near } : {}),
-              ...(message.q ? { quote: message.q } : {}),
-              ...(artifact.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
-            },
-          ]);
+          drafts.add({
+            key,
+            design: refOf(artifact),
+            x: message.x,
+            y: message.y,
+            ...(message.w && message.h ? { w: message.w, h: message.h } : {}),
+            text: "",
+            ...(message.a ? { anchor: message.a } : {}),
+            ...(message.near ? { near: message.near } : {}),
+            ...(message.q ? { quote: message.q } : {}),
+            ...(artifact.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
+          });
+          setAnchor(null);
           revealing.current = key;
-          setComposer({ key, kind: "new" });
           return;
         }
+        case "hold":
+          tap();
+          return;
+        case "anchor":
+          if (message.k === composer?.key) setAnchor({ x: message.sx, y: message.sy, bottom: message.sb });
+          return;
         case "pin": {
           if (composer) return;
           const note = notes.find((item) => item.key === message.k);
           const comment = message.k.startsWith("sent:") ? sent.find((item) => `sent:${item.id}` === message.k) : undefined;
           if (!note && !comment) return;
+          setAnchor(null);
           revealing.current = message.k;
           setComposer({ key: message.k, kind: note ? "edit" : "read" });
           return;
         }
       }
     },
-    [artifact, tab, composer, notes, sent, files.uris],
+    [artifact, tab, composer, drafts, notes, sent, setComposer, files.uris],
   );
-
-  const closeComposer = () => {
-    if (!composer) return;
-    const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || isWritten(note)));
-    setComposer(null);
-  };
-  const sendNote = (key: string, text: string) => {
-    const note = notes.find((item) => item.key === key);
-    if (!note || (!text.trim() && !note.photos?.length)) return;
-    const { comments, message } = designFeedback([{ ...note, text }], null, "artifacts");
-    threads.post(comments, message);
-    setNotes((current) => current.filter((item) => item.key !== key));
-    setComposer(comments[0]?.id ? { key: `sent:${comments[0].id}`, kind: "read" } : null);
-  };
   const pages = artifactPageMenu({
     hostId,
     chatId,
@@ -664,10 +594,31 @@ export function ArtifactSheet({
     current: { kind: "page", tab: tab?.id ?? "" },
     onPage,
     onTab: (next) => {
-      closeComposer();
+      drafts.keep();
       setTabId(next);
     },
   });
+  const tools = source ? (
+    <ViewerToolbar
+      onComment={() => {
+        drafts.keep();
+        setCommenting(true);
+      }}
+    />
+  ) : null;
+  const more = artifactPageActions({
+    source,
+    hostId,
+    chatId,
+    page: artifact,
+    tab: tab?.id,
+    sharing,
+    library,
+    showResolved,
+    onShowResolved: setShowResolved,
+    onPage,
+  });
+  const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
@@ -675,33 +626,8 @@ export function ArtifactSheet({
         center={
           <ArtifactPageTitle title={artifact?.title ?? "Artifact"} subtitle={pageSubtitle(artifact, tab)} sections={pages.sections} onSelect={pages.choose} />
         }
-        leading={!onClose && <CircleButton key="close" label="Close artifact" icon={Cancel01Icon} onPress={close} />}
-        trailing={[
-          source && (
-            <CircleButton
-              key="comment"
-              label={commenting ? "Stop commenting" : "Comment on the page"}
-              icon={CommentAdd01Icon}
-              selected={commenting}
-              onPress={() => {
-                closeComposer();
-                setCommenting((value) => !value);
-              }}
-            />
-          ),
-          artifactPageActions({
-            source,
-            hostId,
-            chatId,
-            page: artifact,
-            tab: tab?.id,
-            sharing,
-            library,
-            showResolved,
-            onShowResolved: setShowResolved,
-            onPage,
-          }),
-        ]}
+        leading={chrome.leading}
+        trailing={chrome.trailing}
       />
       <View style={{ flex: 1, backgroundColor: colors.paper }}>
         {!source ? (
@@ -732,19 +658,87 @@ export function ArtifactSheet({
         ) : (
           <Text style={[styles.muted, { padding: space.xl }]}>Loading page…</Text>
         )}
-        <PageCommentOverlay
-          commenting={commenting}
-          composer={composer}
-          notes={notes}
-          threads={threads}
-          onNotes={setNotes}
-          onComposer={setComposer}
-          onSendNote={sendNote}
-          onClose={closeComposer}
-        />
+        {source && (
+          <CommentLayer
+            drafts={drafts}
+            threads={threads}
+            kind="artifacts"
+            anchor={composer ? anchor : null}
+            commenting={commenting}
+            hint="Tap, hold and drag, or select text"
+            bottom={insets.bottom + space.md}
+            bar={chrome.bar}
+            onStop={() => setCommenting(false)}
+          />
+        )}
       </View>
     </View>
   );
+}
+
+/** An Artifact page's pins: sent comments in ink (green once resolved, hidden unless shown), drafts in orange. */
+function artifactPins({
+  artifact,
+  tab,
+  sent,
+  notes,
+  numbers,
+  open,
+  showResolved,
+  colors,
+}: {
+  artifact: HtmlArtifact | null;
+  tab: ReturnType<typeof artifactTab> | null;
+  sent: ArtifactComment[];
+  notes: DraftNote[];
+  numbers: Map<string, number>;
+  open: string | undefined;
+  showResolved: boolean;
+  colors: ReturnType<typeof useTheme>["colors"];
+}): PagePin[] {
+  if (!artifact || !tab) return [];
+  const done = sent.flatMap((comment) =>
+    comment.design.id !== artifact.id ||
+    comment.design.version !== artifact.version ||
+    comment.x === undefined ||
+    comment.y === undefined ||
+    (!showResolved && comment.resolved !== undefined && open !== `sent:${comment.id}`) ||
+    !onArtifactTab(comment, artifact, tab)
+      ? []
+      : [
+          {
+            k: `sent:${comment.id}`,
+            x: comment.x,
+            y: comment.y,
+            ...(comment.anchor ? { a: comment.anchor } : {}),
+            ...(comment.quote ? { q: comment.quote, on: open === `sent:${comment.id}` } : {}),
+            ...(comment.w && comment.h ? { w: comment.w, h: comment.h, line: comment.resolved ? colors.greenInk : colors.ink, solid: true } : {}),
+            n: numbers.get(comment.id) ?? 1,
+            fill: comment.resolved ? colors.greenInk : colors.ink,
+            ink: comment.resolved ? colors.onGreen : colors.onInk,
+            label: `Sent comment${comment.resolved ? ", resolved" : ""}: ${comment.text}`,
+          },
+        ],
+  );
+  const waiting = notes.flatMap((note, index) =>
+    note.x === undefined || note.y === undefined || !onArtifactTab(note, artifact, tab)
+      ? []
+      : [
+          {
+            k: note.key,
+            x: note.x,
+            y: note.y,
+            ...(note.anchor ? { a: note.anchor } : {}),
+            ...(note.quote ? { q: note.quote, on: open === note.key } : {}),
+            ...(note.w && note.h ? { w: note.w, h: note.h, line: colors.orange } : {}),
+            n: index + 1,
+            fill: colors.orange,
+            ink: colors.onOrange,
+            label: `Comment ${index + 1}`,
+          },
+        ],
+  );
+  return [...done, ...waiting];
 }
 
 /**

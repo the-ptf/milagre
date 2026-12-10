@@ -48,6 +48,25 @@ test("the message names each comment, its element and its page, and reads back a
   ]);
 });
 
+test("a box drawn on the page names its area and still reads back as a card", () => {
+  const body = pageCommentsMessage([
+    {
+      id: "1a2b3c4d",
+      url: "http://localhost:5173/checkout",
+      title: "Checkout",
+      text: "Tighten this group.",
+      element: element("form.summary", { area: { x: 12.4, y: 300, width: 240.6, height: 96 } }),
+    },
+  ]);
+  assert.match(
+    body,
+    /Comment: Tighten this group\.\n {3}Area: a box the user drew, 241×96 at 12,300 in the viewport, inside the element below\n {3}Selector: /,
+  );
+  assert.deepEqual(parsePageComments(body), [
+    { id: "1a2b3c4d", number: 1, url: "http://localhost:5173/checkout", title: "Checkout", label: "form.summary", text: "Tighten this group." },
+  ]);
+});
+
 test("a message the user typed stays text, even one that mentions the tool", () => {
   assert.equal(parsePageComments("Please resolve it with browser_resolve_comment"), null);
   assert.equal(parsePageComments("hello\n\nOnce you have addressed a comment, resolve it with browser_resolve_comment and its comment id."), null);
