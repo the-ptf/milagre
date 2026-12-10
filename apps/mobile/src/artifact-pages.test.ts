@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { designFeedbackMessage } from "@milagre/shared/artifact";
 import {
   artifactPageSections,
   artifactRouteParams,
@@ -12,6 +13,7 @@ import {
   rememberedChoice,
   rememberPage,
   rememberedTab,
+  transcriptChoice,
   versionSections,
 } from "./artifact-pages.ts";
 
@@ -132,4 +134,15 @@ test("the Chat menu offers Paradise once the Chat has designs and the Artifact o
     artifactShortcuts(0, { title: "Report" }).map((item) => item.title),
     ["Artifact"],
   );
+});
+
+test("the loaded messages give the Chat's choice and the choices they take back", () => {
+  const a = { id: "login", version: 2, title: "Login" };
+  const b = { id: "signup", version: 1, title: "Sign up" };
+  const chose = (ref: typeof a) => designFeedbackMessage({ choice: ref, comments: [] });
+  const took = (ref: typeof a) => designFeedbackMessage({ unchoice: ref, comments: [] });
+  assert.deepEqual(transcriptChoice(["hi"]), { chosen: undefined, taken: "" }, "an older choice may sit before the loaded page");
+  assert.deepEqual(transcriptChoice([chose(a), chose(b)]), { chosen: "signup:1", taken: "" });
+  assert.deepEqual(transcriptChoice([took(a), "thanks"]), { chosen: undefined, taken: "login:2" });
+  assert.deepEqual(transcriptChoice([chose(a), took(a), chose(b), took(b)]), { chosen: undefined, taken: "login:2 signup:1" });
 });

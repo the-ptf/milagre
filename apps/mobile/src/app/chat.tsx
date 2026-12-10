@@ -540,7 +540,7 @@ function ChatPane({
   const { liveSteps, onLiveSteps } = useLiveSteps();
   const chosen = useMemo(() => chosenDesign(history.userBodies), [history.userBodies]);
   const designChoice = chosen ? `${chosen.id}:${chosen.version}` : undefined;
-  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id, undefined, chosen);
+  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id, undefined, history.userBodies);
   const [shown, setShown] = useState({ key: scrollKey, count: PAGE });
   const visible = shown.key === scrollKey ? shown.count : PAGE;
   const { trim: trimHistory } = historyPage;

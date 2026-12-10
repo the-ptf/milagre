@@ -1,4 +1,4 @@
-import { readPageMessage } from "@milagre/shared/artifact";
+import { chosenDesign, parseDesignFeedback, readPageMessage } from "@milagre/shared/artifact";
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
 import type { MenuSection } from "./primitives/menu";
 import type { DesignsTab } from "./panel-tabs";
@@ -141,4 +141,14 @@ export function readArtifactEvent(data: string) {
   } catch {
     return null;
   }
+}
+
+/** The design choice ("id:version") `bodies` make, and the choices they take back, space-separated. */
+export function transcriptChoice(bodies: string[]): { chosen: string | undefined; taken: string } {
+  const chosen = chosenDesign(bodies);
+  const taken = bodies.flatMap((body) => {
+    const ref = parseDesignFeedback(body)?.unchoice;
+    return ref ? [`${ref.id}:${ref.version}`] : [];
+  });
+  return { chosen: chosen ? `${chosen.id}:${chosen.version}` : undefined, taken: taken.join(" ") };
 }
