@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type RefObject } from "react";
-import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
+import { droppedImageMentions, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { insertImageMentions } from "../../lib/file-mentions";
 import type { PromptEditorHandle } from "../PromptEditor";
 import type { useQuickImages } from "../useQuickImages";
@@ -27,10 +27,21 @@ export function useImageChips(
     const indices = await promise;
     if (!indices.length) return;
     const end = editor.current?.getSelection().end ?? latest.current.length;
-    const next = insertImageMentions(latest.current, indices, latest.current === original && range ? range : { start: end, end });
-    latest.current = next.value;
-    setText(next.value);
-    editor.current?.setSelection(next.caret);
+    const inserted = insertImageMentions(latest.current, indices, latest.current === original && range ? range : { start: end, end });
+    const next = typed(inserted.value);
+    latest.current = next;
+    setText(next);
+    editor.current?.setSelection(Math.max(0, Math.min(next.length, inserted.caret - (inserted.value.length - next.length))));
+  }
+
+  function typed(next: string) {
+    const photos = attached.current();
+    const dropped = droppedImageMentions(latest.current, next, photos.length);
+    for (const index of dropped.removed) {
+      const image = photos[index - 1];
+      if (image) attached.remove(image.id);
+    }
+    return dropped.text;
   }
 
   return {
@@ -44,19 +55,9 @@ export function useImageChips(
     open(index: number) {
       setPreviewId(attached.images[index - 1]?.id ?? null);
     },
-    typed(next: string) {
-      const count = attached.images.length;
-      const after = mentionedImages(next, count);
-      const removed = [...mentionedImages(latest.current, count)].filter((index) => !after.has(index)).sort((a, b) => b - a);
-      for (const index of removed) {
-        const image = attached.images[index - 1];
-        if (image) attached.remove(image.id);
-        next = shiftImageMentions(next, index);
-      }
-      return next;
-    },
+    typed,
     remove(id: string) {
-      const index = attached.images.findIndex((image) => image.id === id);
+      const index = attached.current().findIndex((image) => image.id === id);
       attached.remove(id);
       if (enabled && index >= 0) setText((current) => shiftImageMentions(current, index + 1));
     },

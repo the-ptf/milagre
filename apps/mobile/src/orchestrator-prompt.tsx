@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { ArrowUp01Icon, AudioWave01Icon } from "./icon-data";
 import { ANGELO_COMMANDS, inkOnMascot } from "@milagre/shared/orchestrator";
 import { warmWhileTyping } from "@milagre/shared/orchestrator-thread";
-import { mentionedProject, shiftImageMentions, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
+import { droppedImageMentions, mentionedProject, shiftImageMentions, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
 import { discardPastedImage, type PastedImage } from "./attachment-picker";
 import { appendImageMentions } from "./attachments";
 import type { Client } from "./client";
@@ -70,12 +70,19 @@ export function OrchestratorPrompt({
   const stacked = wrapAt !== null;
   const attached = useOrchestratorImages();
   const empty = !text.trim() && !attached.items.length;
-  const attach = (source: Parameters<typeof attached.attach>[0]) => {
-    const existing = attached.items.length;
-    void attached.attach(source).then((added) => added && setText((current) => appendImageMentions(current, existing, added)));
+  const attach = (source: Parameters<typeof attached.attach>[0]) =>
+    void attached.attach(source).then((indices) => indices.length > 0 && setText((current) => appendImageMentions(current, indices[0]! - 1, indices.length)));
+  const keepMentioned = (next: string) => {
+    const photos = attached.current();
+    const dropped = droppedImageMentions(text, next, photos.length);
+    for (const index of dropped.removed) {
+      const photo = photos[index - 1];
+      if (photo) attached.remove(photo.id);
+    }
+    return dropped.text;
   };
   const removeImage = (id: string) => {
-    const index = attached.items.findIndex((item) => item.id === id);
+    const index = attached.current().findIndex((item) => item.id === id);
     attached.remove(id);
     if (index >= 0) setText((current) => shiftImageMentions(current, index + 1));
   };
@@ -114,7 +121,8 @@ export function OrchestratorPrompt({
         angelo={{ projects }}
         draft={text}
         images={attached.items.length}
-        onChangeText={(next) => {
+        onChangeText={(edited) => {
+          const next = keepMentioned(edited);
           setText(next);
           typing(next);
         }}

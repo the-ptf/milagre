@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Image, View } from "react-native";
 import { Add01Icon, Attachment01Icon, Cancel01Icon } from "./icon-data";
 import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
@@ -21,15 +21,16 @@ export function useOrchestratorImages() {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
-  const latest = useRef(items);
-  useEffect(() => {
-    latest.current = items;
-  }, [items]);
-  /** Resolves to how many photos it added, so the prompt can name them `[Image #N]`. */
-  async function attach(source: ImageSource | PastedImage): Promise<number> {
+  const committed = useRef<Picked[]>([]);
+  const commit = (next: Picked[], notice = "") => {
+    committed.current = next;
+    setDraft({ items: next, error: notice });
+  };
+  /** Resolves to the 1-based numbers the added photos took, counted when they were added, for `[Image #N]` chips. */
+  async function attach(source: ImageSource | PastedImage): Promise<number[]> {
     if (preparing.current) {
       if (typeof source !== "string") discardPastedImage(source);
-      return 0;
+      return [];
     }
     preparing.current = true;
     setPicking(true);
@@ -37,7 +38,8 @@ export function useOrchestratorImages() {
     try {
       const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      const next = [...latest.current, ...photos];
+      const start = committed.current.length;
+      const next = [...committed.current, ...photos];
       const refused =
         next.length > ORCHESTRATOR_MAX_IMAGES
           ? `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`
@@ -46,13 +48,13 @@ export function useOrchestratorImages() {
             : null;
       if (refused) {
         setDraft((draft) => ({ ...draft, error: refused }));
-        return 0;
+        return [];
       }
-      setDraft({ items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" });
-      return photos.length;
+      commit(next, photos.length < added.length ? "Only photos can go to Angelo." : "");
+      return photos.map((_, index) => start + index + 1);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
-      return 0;
+      return [];
     } finally {
       preparing.current = false;
       setPicking(false);
@@ -64,9 +66,11 @@ export function useOrchestratorImages() {
     picking,
     attach,
     images: () => items.map((item) => item.image),
-    remove: (id: string) => setDraft((draft) => ({ items: draft.items.filter((item) => item.id !== id), error: "" })),
-    clear: () => setDraft({ items: [], error: "" }),
-    restore: (kept: Picked[]) => setDraft((draft) => ({ ...draft, items: kept })),
+    /** The photos as of the last change, ahead of the render that shows them. */
+    current: () => committed.current,
+    remove: (id: string) => commit(committed.current.filter((item) => item.id !== id)),
+    clear: () => commit([]),
+    restore: (kept: Picked[]) => commit(kept),
   };
 }
 
