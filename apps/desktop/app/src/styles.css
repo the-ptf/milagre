@@ -1424,10 +1424,10 @@ a {
 [data-run-chat-pane]:has([data-orchestrator-task-header]) nav:has(> [data-slot="preview-rail-item"]) {
   display: none;
 }
-[data-run-chat-pane]:has([data-orchestrator-task-header]) :is(.chat-column, .chat-gutter) {
+.side-chat-card :is(.chat-column, .chat-gutter) {
   padding-inline: 16px;
 }
-[data-run-chat-pane]:has([data-orchestrator-task-header]) [data-composer-dock] {
+.side-chat-card [data-composer-dock] {
   padding-bottom: 10px;
 }
 .orchestrator-hop {
