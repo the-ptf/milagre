@@ -337,6 +337,19 @@ test("only the page helper's own messages, by shape, reach the viewer", () => {
   assert.deepEqual(readPageMessage({ t: "pin", k: "k1", sx: 1, sy: 2, sb: null }), { t: "pin", k: "k1", sx: 1, sy: 2 });
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "plan", sx: 0, sy: 4, sb: 22 }) as { sb?: number }).sb, 22);
   assert.equal("sb" in (readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", sx: 0, sy: 4, sb: 22 }) ?? {}), false, "a point pin has no line");
+  assert.deepEqual(readPageMessage({ t: "press", x: 0.1, y: 0.2, w: 0.3, h: 1.5, a: "", near: "", sx: 0, sy: 4, sb: 90 }), {
+    t: "press",
+    x: 0.1,
+    y: 0.2,
+    w: 0.3,
+    h: 1,
+    a: "",
+    near: "",
+    sx: 0,
+    sy: 4,
+    sb: 90,
+  });
+  assert.deepEqual(readPageMessage({ t: "hold" }), { t: "hold" });
   assert.deepEqual(readPageMessage({ t: "zoom", dy: -3, cx: 1, cy: 2 }), { t: "zoom", dy: -3, cx: 1, cy: 2 });
   assert.equal(readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 })?.t, "press");
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 }) as { q?: string }).q?.length, 400);
