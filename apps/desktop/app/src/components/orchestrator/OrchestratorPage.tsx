@@ -259,14 +259,14 @@ function OrchestratorHeader({
   const [size, measure] = useSize();
   const controls = (corner === null ? 32 : 0) + (side === null ? 0 : 32) + (corner === null && side !== null ? 8 : 0);
   const clearLeft = inset.paddingLeft + 12;
-  const controlsRight = inset.paddingRight + 12 + (controls ? controls + 8 : 0);
-  const overThread = sideWidth === null ? 0 : sideWidth + 12;
+  const controlsRight = inset.paddingRight + (controls ? controls + 8 : 0);
+  const overThread = sideWidth ?? 0;
   const centerRight = size ? Math.min(overThread, Math.max(controlsRight, size.width - clearLeft - PILL_ROOM)) : overThread;
   const clearRight = Math.max(0, controlsRight - centerRight);
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
       className="relative flex h-[var(--window-chrome-height)] shrink-0 items-center justify-end gap-2"
     >
       <span ref={measure} aria-hidden className="pointer-events-none absolute inset-0" />

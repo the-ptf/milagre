@@ -21,12 +21,7 @@ export function OrchestratorSidePanel({
   onPick: (card: TaskCard) => void;
 }) {
   return (
-    <aside
-      data-orchestrator-side-panel
-      aria-label="Tasks"
-      className={`relative mr-3 mb-3 flex min-h-0 shrink-0 flex-col ${SIDE_CARD}`}
-      style={{ width: panel.width }}
-    >
+    <aside data-orchestrator-side-panel aria-label="Tasks" className={`relative flex min-h-0 shrink-0 flex-col ${SIDE_CARD}`} style={{ width: panel.width }}>
       <ResizeHandle
         label="Resize the side panel"
         side="left"

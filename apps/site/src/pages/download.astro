@@ -46,7 +46,7 @@ const PLATFORMS: Platform[] = [
         os: "windows",
       },
     ],
-    note: "Windows builds are betas for now and unsigned, so SmartScreen warns on the first install.",
+    note: "Windows builds are betas for now. Until the first signed release, SmartScreen warns on the first install.",
   },
   {
     os: "linux",
@@ -127,6 +127,12 @@ const description = "Download Milagre, the free and open-source app that runs Cl
                 ))}
               </div>
               {platform.note && <p class="note">{platform.note}</p>}
+              {platform.os === "windows" && (
+                <p class="note">
+                  Free code signing provided by <a href="https://signpath.io">SignPath.io</a>, certificate by{" "}
+                  <a href="https://signpath.org">SignPath Foundation</a>.
+                </p>
+              )}
             </section>
           ))
         }
