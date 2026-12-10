@@ -233,7 +233,7 @@ function BackToolbar() {
   return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
-export function SidebarButton() {
+function SidebarButton() {
   const { pinned, toggle } = useSplit();
   return <GlassIconButton label={pinned ? "Hide sidebar" : "Show sidebar"} systemImage="sidebar.leading" icon={SidebarLeftIcon} onPress={toggle} />;
 }

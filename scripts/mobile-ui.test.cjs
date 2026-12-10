@@ -786,7 +786,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return load(`${base}.${base === "comment-drafts" ? "ts" : "tsx"}`, modules, "", cache);
       if (base === "comment-pill" && !(id in modules))
         return {
-          PIN_SIZE: 24,
           DraftPill: function DraftPill() {
             return null;
           },
@@ -812,7 +811,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           TryStatus: function TryStatus() {
             return null;
           },
-          useViewerRail: () => false,
           useViewerChrome: ({ docked, close, tools, more }) => ({
             rail: false,
             leading: docked ? undefined : jsx("CircleButton", { label: "Close artifact", onPress: close }),

@@ -87,7 +87,7 @@ export function TryStatus({ onStop }: { onStop: () => void }) {
  * A full-screen viewer's buttons down the iPhone Duo's side rail: Close on top, its toolbar and ⋯ at the foot. Returns
  * whether they went there, so the header and the floating toolbar leave them out.
  */
-export function useViewerRail({ onClose, tools, more }: { onClose?: () => void; tools: ReactNode; more: ReactNode }) {
+function useViewerRail({ onClose, tools, more }: { onClose?: () => void; tools: ReactNode; more: ReactNode }) {
   const on = useScopedRail(onClose ? <RailNavButton kind="close" onPress={onClose} /> : null, RAIL_NAVIGATION);
   useScopedRail(
     tools || more ? (

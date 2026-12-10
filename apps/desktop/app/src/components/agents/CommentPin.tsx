@@ -111,7 +111,7 @@ const AREA_TONES: Record<AreaTone, [open: string, shut: string]> = {
 };
 
 /** A box drawn around part of a design: dashed orange while a draft, ink once sent, green once resolved. */
-export function CommentArea({ pin, tone, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; tone: AreaTone; open: boolean }) {
+function CommentArea({ pin, tone, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; tone: AreaTone; open: boolean }) {
   if (!pin.w || !pin.h) return null;
   return (
     <div

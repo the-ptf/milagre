@@ -16,7 +16,7 @@ import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
 
 /** A comment pin's size: the pin's point is its top-left corner. */
-export const PIN_SIZE = 24;
+const PIN_SIZE = 24;
 const EDGE = 8;
 const MAX_WIDTH = 340;
 const ROUND = 30;

@@ -10,7 +10,7 @@ export type CommentFocus = { key: string; kind: "new" | "edit" | "read" };
 
 const unsent = new Map<string, DraftNote[]>();
 
-export const isWritten = (note: { text: string; photos?: Attachment[] }) => !!note.text.trim() || !!note.photos?.length;
+const isWritten = (note: { text: string; photos?: Attachment[] }) => !!note.text.trim() || !!note.photos?.length;
 
 /**
  * A viewer's draft comments, kept per Chat and surface until they are sent, so leaving the viewer or comment mode loses

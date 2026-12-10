@@ -41,13 +41,19 @@ const element = () => {
 function page({ laidOut = true } = {}) {
   const nodes = { port: element(), world: element(), marks: element() };
   const posted = [];
+  const timers = new Map();
+  let nextTimer = 0;
   const window = { ReactNativeWebView: { postMessage: (data) => posted.push(JSON.parse(data)) } };
   vm.runInNewContext(DESIGNS_CANVAS_SCRIPT, {
     window,
     document: { getElementById: (id) => nodes[id], createElement: element, addEventListener() {}, elementFromPoint: () => null },
     matchMedia: () => ({ matches: true }),
-    setTimeout: () => 0,
-    clearTimeout() {},
+    setTimeout: (callback) => {
+      const id = ++nextTimer;
+      timers.set(id, callback);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
     requestAnimationFrame: () => 0,
     cancelAnimationFrame() {},
     ResizeObserver: class {
@@ -57,8 +63,14 @@ function page({ laidOut = true } = {}) {
   const run = (message) => window.milagreCanvas.run(message);
   if (laidOut) run({ t: "set", rows: [{ designs: [{ id: "home", w: 390, h: 844 }] }] });
   const touch = (type, x, y, at) => nodes.port.listeners[type]({ type, pointerId: 1, clientX: x, clientY: y, timeStamp: at });
-  const drag = (from, to) => {
+  const wait = () => {
+    const due = [...timers.values()];
+    timers.clear();
+    for (const callback of due) callback();
+  };
+  const drag = (from, to, { hold = false } = {}) => {
     touch("pointerdown", from[0], from[1], 0);
+    if (hold) wait();
     touch("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, 40);
     touch("pointermove", to[0], to[1], 80);
     touch("pointerup", to[0], to[1], 120);
@@ -66,24 +78,30 @@ function page({ laidOut = true } = {}) {
   return { run, posted, drag, touch, marks: nodes.marks, world: nodes.world, frame: () => nodes.world.children[0].children[0] };
 }
 
-test("in comment mode a drag on a design marks an area and a tap still pins; out of it the drag pans", () => {
+test("in comment mode a hold then drag on a design marks an area, a quick drag still pans and a tap pins; out of it the drag pans", () => {
   const p = page();
   const presses = () => p.posted.filter((message) => message.t === "press");
   p.drag([100, 200], [250, 300]);
   assert.equal(presses().length, 0, "a drag pans the canvas while comments are off");
   p.run({ t: "comment", on: true });
   p.drag([100, 200], [250, 300]);
+  assert.equal(presses().length, 0, "a quick drag pans while commenting");
+  p.drag([100, 200], [250, 300], { hold: true });
+  assert.ok(
+    p.posted.some((message) => message.t === "hold"),
+    "the hold is announced before the drag",
+  );
   const area = presses().at(-1);
   assert.equal(area.id, "home");
   assert.ok(area.w > 0.3 && area.w < 0.5 && area.h > 0.08 && area.h < 0.2, JSON.stringify(area));
-  p.drag([250, 300], [100, 200]);
+  p.drag([250, 300], [100, 200], { hold: true });
   const back = presses().at(-1);
   assert.ok(Math.abs(back.x - area.x) < 0.01 && Math.abs(back.w - area.w) < 0.01, "an area drawn up and left is the same area");
   p.touch("pointerdown", 120, 220, 200);
   p.touch("pointerup", 120, 220, 260);
   assert.equal(presses().at(-1).w, undefined, "a tap pins a point");
-  p.drag([100, 200], [104, 203]);
-  assert.equal(presses().at(-1).w, undefined, "a drag too small for an area pins where it started");
+  p.drag([100, 200], [104, 203], { hold: true });
+  assert.equal(presses().at(-1).w, undefined, "a box too small for an area pins where it started");
   p.run({
     t: "pins",
     pins: [
