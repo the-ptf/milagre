@@ -1024,7 +1024,8 @@ export interface UsageLimit {
   resetsAt?: string;
 }
 
-export type UsageLimitContext = { kind: "limit" } & UsageLimit;
+/** `notice` is the provider's own limit message, saved at the end of the reply body; the limit card replaces it. */
+export type UsageLimitContext = { kind: "limit"; notice?: string } & UsageLimit;
 
 export type AccountSwitchContext = { kind: "account-switch"; provider: ModelProvider; label: string };
 

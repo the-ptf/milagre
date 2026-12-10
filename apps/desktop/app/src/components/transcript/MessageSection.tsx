@@ -12,7 +12,7 @@ import { PullRequestActionCard } from "../agents/PullRequestActionCard";
 import { IssueCard } from "../agents/IssueCard";
 import { AdvisorResultCard } from "../agents/AdvisorResultCard";
 import { UsageLimitCard } from "../agents/UsageLimitCard";
-import { isAccountSwitch, isLimitReset, limitResetText, usageLimitOf } from "@milagre/shared/usage-limit";
+import { isAccountSwitch, isLimitReset, limitResetText, replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
 import { isPullRequestAction } from "@milagre/shared/pr-action";
 import { issueCard } from "@milagre/shared/issue-start";
 import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
@@ -593,7 +593,7 @@ function MessageBody({
   return (
     <StepDetailsMessage id={message.id}>
       <ReplyContent
-        body={message.body}
+        body={replyWithoutLimitNotice(message)}
         steps={steps}
         attachments={message.images}
         streaming={streaming}

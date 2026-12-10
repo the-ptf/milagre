@@ -48,7 +48,7 @@ import { issueCard } from "@milagre/shared/issue-start";
 import { IssueCard } from "./issue-card";
 import { ComputerUseCard } from "./computer-use-card";
 import { HeartbeatCard } from "./heartbeat-card";
-import { usageLimitOf } from "@milagre/shared/usage-limit";
+import { replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
 import { UsageLimitCard } from "./usage-limit-card";
 import { useTheme } from "./theme";
 import { useMedia } from "./media-source";
@@ -436,7 +436,7 @@ export const ChatReply = memo(function ChatReply({
   const { userSegments, answeredParts, userText, userImages } = useUserPrompt(message, run, basePath, chats);
   const savedMedia = useCallback((path: string) => media(message?.images?.find((image) => image.sourcePath === path)?.path || path), [media, message?.images]);
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
-  const text = run?.text ?? message?.body ?? "";
+  const text = run?.text ?? replyWithoutLimitNotice(message);
   const allSteps = run?.steps ?? message?.steps ?? [];
   const [toolCallDisplay] = useToolCallDisplay();
   const reply = replyActivity(text, allSteps, { settled: settledReply(run, toolCallDisplay) });

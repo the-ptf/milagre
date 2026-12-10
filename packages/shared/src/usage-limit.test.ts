@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountSwitchText, isAccountSwitch, limitChoices, limitHeadline, resetTime, switchedText, usageLimitOf } from "./usage-limit.mjs";
+import {
+  accountSwitchText,
+  isAccountSwitch,
+  limitChoices,
+  limitHeadline,
+  replyWithoutLimitNotice,
+  resetTime,
+  switchedText,
+  usageLimitOf,
+} from "./usage-limit.mjs";
 import type { ProjectAccountsSnapshot, UsageLimitContext } from "./model.ts";
 
 const NOW = new Date(2026, 9, 13, 12, 0);
@@ -35,6 +44,19 @@ test("only a reply the usage limit stopped has a limit", () => {
   assert.equal(usageLimitOf({ context: limit }), limit);
   assert.equal(usageLimitOf({ context: null }), null);
   assert.equal(usageLimitOf({ context: { kind: "compaction", status: "done" } }), null);
+});
+
+test("a limited reply shows only what the agent wrote before the limit, never the provider's limit message", () => {
+  const notice = "You've hit your 5-hour limit · resets 9:30pm (America/Toronto)";
+  assert.equal(replyWithoutLimitNotice({ body: notice, context: { ...limit, notice } }), "");
+  assert.equal(replyWithoutLimitNotice({ body: `Half done\n\n${notice}`, context: { ...limit, notice } }), "Half done");
+  assert.equal(replyWithoutLimitNotice({ body: notice, context: limit }), "");
+  assert.equal(replyWithoutLimitNotice({ body: `Half done\n\n${notice}`, context: limit }), "Half done");
+  assert.equal(
+    replyWithoutLimitNotice({ body: "Agent error: The model gpt-x is not supported.", context: null }),
+    "Agent error: The model gpt-x is not supported.",
+  );
+  assert.equal(replyWithoutLimitNotice({ body: "Half done\n\nCodex stopped unexpectedly.", context: null }), "Half done\n\nCodex stopped unexpectedly.");
 });
 
 test("the reset reads as a time today, a weekday and time later, and nothing once past", () => {

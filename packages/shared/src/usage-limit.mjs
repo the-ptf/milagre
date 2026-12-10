@@ -5,6 +5,16 @@ export function usageLimitOf(message) {
   return typeof context === "object" && context !== null && context.kind === "limit" ? context : null;
 }
 
+/** The reply a limited turn shows above its limit card: the body without the provider's limit message. */
+export function replyWithoutLimitNotice(message) {
+  const body = message?.body ?? "";
+  const limit = usageLimitOf(message);
+  if (!limit) return body;
+  if (limit.notice && body.endsWith(limit.notice)) return body.slice(0, -limit.notice.length).trimEnd();
+  const cut = body.lastIndexOf("\n\n");
+  return cut === -1 ? "" : body.slice(0, cut).trimEnd();
+}
+
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /** Null when the time is unknown or past. */

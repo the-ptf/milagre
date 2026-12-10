@@ -1,4 +1,4 @@
-// Run with node scripts/test-usage-limit.cjs. Checks the usage-limit card under a reply the plan's limit stopped:
+// Run with node scripts/test-usage-limit.cjs. Checks the usage-limit card under a reply the plan's limit stopped, which replaces the provider's own limit message (a failure that isn't a limit keeps its message):
 // its headline shows on its own while a turn runs or the reply isn't the Chat's last message; with the Chat idle it
 // lists the Project's other accounts (signed-out ones greyed), a failed switch says why and re-enables, a good one calls
 // the bridge and replaces the buttons with the result; no other account offers Add account, and only limited ones also
@@ -80,7 +80,15 @@ const bridge = {
     return { continued: true, label: "work@example.com" };
   },
 };
-const limited = { id: 2, session_id: 7, role: "assistant", body: "You've hit your session limit · resets 12:10pm", outcome: "failed", context: { kind: "limit", provider: "claude", accountId: "default", resetsAt: scenario === "unknown-reset" ? undefined : future } };
+const notice = "You've hit your session limit · resets 12:10pm";
+const limited = {
+  id: 2,
+  session_id: 7,
+  role: "assistant",
+  body: scenario === "partial" ? "Half the export is wired.\\n\\n" + notice : notice,
+  outcome: "failed",
+  context: { kind: "limit", provider: "claude", accountId: "default", resetsAt: scenario === "unknown-reset" ? undefined : future, ...(scenario === "partial" ? { notice } : {}) },
+};
 function Fixture() {
   const [pending, setPending] = useState(undefined);
   window.setPending = setPending;
@@ -88,6 +96,10 @@ function Fixture() {
     { id: 1, session_id: 7, context: null, role: "user", body: "Wire up the invoices export" },
     limited,
     ...(scenario === "older" ? [{ id: 3, session_id: 7, context: null, role: "user", body: "Try again" }] : []),
+    ...(scenario === "other-failure" ? [
+      { id: 3, session_id: 7, context: null, role: "user", body: "Try another model" },
+      { id: 4, session_id: 7, role: "assistant", body: "Agent error: The model gpt-x is not supported.", outcome: "failed", context: null },
+    ] : []),
     ...(scenario === "reset" ? [
       { id: 3, session_id: 7, role: "user", body: "Continued after the usage limit reset", context: { kind: "limit-reset" } },
       { id: 4, session_id: 7, role: "assistant", body: "The export is finished", outcome: "completed", context: null },
@@ -157,10 +169,20 @@ async function browserChecks(base) {
     assert.match(text, /It resets at/, "and says when it resets");
     await delay(200);
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons while a turn runs");
+    const transcript = 'document.querySelector("[data-slot=message][data-from=assistant]").textContent';
+    assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "the card replaces the provider's limit message");
     await screenshot("static");
+    await open("partial");
+    assert.match(await evaluate(transcript), /Half the export is wired\./, "what the agent wrote before the limit stays");
+    assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "but not the provider's limit message");
+    await screenshot("partial");
     await open("older");
     await delay(200);
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons once the Chat moved on");
+    await open("other-failure");
+    const replies = '[...document.querySelectorAll("[data-slot=message][data-from=assistant]")].map((reply) => reply.textContent)';
+    assert.match((await evaluate(replies))[1], /Agent error: The model gpt-x is not supported\./, "a failure that isn't a limit keeps its message");
+    await screenshot("other-failure");
 
     // Idle: the other accounts, the signed-out one greyed.
     await open("choices");
