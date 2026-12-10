@@ -15405,7 +15405,7 @@ function loadSettings(state) {
       router: { push: (target) => (state.pushed ??= []).push(target), navigate: (target) => (state.pushed ??= []).push(target) },
     },
     "@hugeicons/core-free-icons": {},
-    "@milagre/shared/chat-display": { chatListLabel: (value) => (value === "list" ? "One list" : "Grouped by Project") },
+    "@milagre/shared/chat-display": { chatListLabel: (value) => (value === "list" ? "List" : "By Project") },
     "@milagre/shared/site-links": require("@milagre/shared/site-links"),
     "../session": {
       useSession: () => ({
@@ -15486,7 +15486,7 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
         "On this iPhone",
         [
           ["Appearance", "System"],
-          ["Chat", "One list"],
+          ["Chat", "List"],
           ["Voice", ""],
           ["Notifications", "On"],
           ["Browser", "Milagre"],

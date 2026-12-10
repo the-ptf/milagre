@@ -33,14 +33,12 @@ export function PullRequestChip({
   pr,
   item,
   labelled,
-  inbox = false,
   edge = false,
   count = 1,
 }: {
   pr: PullRequest;
   item: SidebarRecent;
   labelled: boolean;
-  inbox?: boolean;
   edge?: boolean;
   count?: number;
 }) {
@@ -59,7 +57,7 @@ export function PullRequestChip({
       </span>
     ) : undefined;
   return (
-    <Tooltip label={label} content={content} side="bottom" align={edge ? "end" : "start"} className={inbox ? "pointer-events-auto shrink-0" : "min-w-0"}>
+    <Tooltip label={label} content={content} side="bottom" align={edge ? "end" : "start"} className={edge ? "pointer-events-auto shrink-0" : "min-w-0"}>
       <a
         href={pr.url}
         target="_blank"
@@ -67,7 +65,7 @@ export function PullRequestChip({
         aria-label={several ? `Open ${look.spoken}, ${count} pull requests` : `Open ${look.spoken}`}
         data-chat-pr
         data-chat-pr-state={look.icon}
-        className={`group/pr inline-flex min-w-0 items-center gap-1 rounded-inline text-[length:calc(12px+var(--sidebar-delta))] leading-4 tabular-nums no-underline transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${edge ? look.labelClass : inbox ? "text-ink-2" : "text-ink-3"}`}
+        className={`group/pr inline-flex min-w-0 items-center gap-1 rounded-inline text-[length:calc(12px+var(--sidebar-delta))] leading-4 tabular-nums no-underline transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${edge ? look.labelClass : "text-ink-3"}`}
         onClick={(event) => {
           event.stopPropagation();
           if (!event.metaKey && openInPanel?.(item, pr)) event.preventDefault();

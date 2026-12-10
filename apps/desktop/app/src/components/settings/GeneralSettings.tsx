@@ -53,14 +53,7 @@ export function GeneralSettings() {
         </Row>
       </Group>
       <ChoiceGroup title="Chat list">
-        <ChatListChoice
-          value={settings.chatList === "list" && settings.appearance.sidebarRows === "edge" ? "title-first" : settings.chatList}
-          onChange={(pick) =>
-            pick === "title-first" || pick === "list"
-              ? updateSettings({ chatList: "list", appearance: { ...settings.appearance, sidebarRows: pick === "title-first" ? "edge" : "classic" } })
-              : updateSettings({ chatList: pick })
-          }
-        />
+        <ChatListChoice value={settings.chatList} onChange={(chatList) => updateSettings({ chatList })} />
       </ChoiceGroup>
       <DoneRetentionSetting />
       <SnoozeSetting />
