@@ -112,6 +112,7 @@ import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
+import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
 import { useRailRoom } from "../side-rail";
 import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
@@ -690,8 +691,7 @@ function ChatPane({
   }, [leftDeleted, deletedLink]);
   const loaded = targetMatches && !!session.snapshot;
   const needsWorktree = !params.id && !params.worktreeId;
-  const candidates = loaded && needsWorktree ? Object.values(session.snapshot!.project.state.worktrees) : [];
-  const starterId = (candidates.find((item) => item.path === projectPath) || candidates[0])?.id;
+  const starterId = loaded && needsWorktree ? starterWorktreeId(session.snapshot!.project.state.worktrees, projectPath) : undefined;
   useEffect(() => {
     if (!needsWorktree || !loaded) return;
     if (starterId === undefined) router.replace("/projects");
@@ -813,7 +813,7 @@ function ChatPane({
     );
   }
   if (!session.client || (!session.snapshot && !wanted)) return <Redirect href="/" />;
-  if (!session.snapshot || !targetMatches || needsWorktree) {
+  if (!session.snapshot || !targetMatches) {
     return (
       <View style={styles.screen}>
         <Stack.Screen options={{ title: "", headerShown: true, headerBackVisible: false, gestureEnabled: false }} />
@@ -835,7 +835,9 @@ function ChatPane({
   const { project } = session.snapshot;
   const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
-  const chatId = `${project.path}#${params.id ?? `new:${params.worktreeId}`}`;
+  const worktreeId = resolvedWorktreeId(chat?.worktree_id, params.worktreeId, starterId);
+  const worktree = project.state.worktrees[worktreeId];
+  const chatId = `${project.path}#${params.id ?? `new:${worktreeId}`}`;
   forkRef.current = messageForkAction({ client, projectPath: project.path, chat, offline, action, refresh: session.refresh, open: openOtherChat });
   const command = composerCommandHandler({
     chatId,
@@ -876,8 +878,6 @@ function ChatPane({
   const actualProvider = turn.provider;
   const model = selectedModel(actualProvider, turn.model || (chat && !turn.picked ? lastUserModel(project.state, chat.id) : ""), session.models);
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
-  const worktreeId = chat?.worktree_id ?? Number(params.worktreeId);
-  const worktree = project.state.worktrees[worktreeId];
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
     if (!number || !worktree) return false;

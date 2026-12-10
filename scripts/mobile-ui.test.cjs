@@ -4485,6 +4485,7 @@ function chatHost({
       sameSession: (a, b) => a === b,
     },
     "../pending-chats": require("../apps/mobile/src/pending-chats.ts"),
+    "../chat-worktree": require("../apps/mobile/src/chat-worktree.ts"),
     "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
     "../attachment-picker": { pickAttachments, preparePastedImage, discardPastedImage() {} },
     "../attachments": require("../apps/mobile/src/attachments.ts"),
@@ -6825,16 +6826,19 @@ test("a Chat of a Link deleted on another device leaves for the Projects list an
   archive.clearArchiveNotice();
 });
 
-test("a new Chat reached without a Worktree starts in the Project checkout once it loads", () => {
+test("a new Chat reached without a Worktree shows the empty Chat at once and adopts the Project checkout", () => {
   const host = chatHost({ effects: true });
   delete host.params.worktreeId;
   host.session.snapshot.project.state.worktrees = { 4: { id: 4, path: "/wt/feature" }, 5: { id: 5, path: "/p" } };
-  assert.ok(find(host.render(), (node) => node.type === "LoadingLogo"));
-  assert.equal(host.params.worktreeId, "5");
+  const tree = host.render();
   assert.equal(
-    find(host.render(), (node) => node.type === "LoadingLogo"),
+    find(tree, (node) => node.type === "LoadingLogo"),
     undefined,
+    "the composer shows at once, not the splash",
   );
+  assert.ok(find(tree, (node) => node.type === "PromptField"));
+  assert.ok(find(tree, (node) => node.props?.accessibilityLabel === "Start building in P. Change project"));
+  assert.equal(host.params.worktreeId, "5", "the route adopts the checkout's Worktree");
 });
 
 test("the new Chat computer picker keeps its composer and draft through slow and failed switches", async () => {
