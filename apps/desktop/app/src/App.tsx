@@ -146,6 +146,7 @@ import { useHiddenProjects } from "./lib/hidden-projects";
 import { useProjectImages } from "./lib/project-images";
 import { createDraftStore, draftKey } from "./lib/draft-store";
 import { restoredChatsNotice } from "./lib/restored-chats";
+import { showNotice } from "./lib/notice";
 import { lazyView } from "./lib/lazy-view";
 import { CommandPalette, DiffView, GitActionsDialog, QuestionCard } from "./components/lazy-views";
 import { MediaLightbox } from "./components/motion/LazyMediaLightbox";
@@ -1888,8 +1889,7 @@ function App() {
       startNewChat(draftText);
       return;
     }
-    const remembered = scopeDrafts.read({ kind: "project", projectPath: key });
-    const start = () => startNewChat(draftText || (remembered.sessionId === null ? remembered.text : ""));
+    const start = () => startNewChat(draftText || rememberedNewChat(scopeDrafts, key));
     const switched = switchProject(key);
     if (!selectedLinkRef.current && projectRef.current?.path === key) start();
     else
@@ -1930,7 +1930,7 @@ function App() {
       try {
         await bridgeForKey(keys[0]).ensureChatsHome();
       } catch (error) {
-        if (stillAtSource()) (selectedLinkRef.current ? setNotice : setNewChatError)(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
+        if (stillAtSource()) (selectedLinkRef.current ? showNotice : setNewChatError)(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
         return;
       }
       if (!stillAtSource()) return;
