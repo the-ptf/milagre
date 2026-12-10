@@ -98,6 +98,14 @@ export function designActionsMenu({
   ];
 }
 
+/** The ⋯ menu over the whole canvas: resolved comments, and sharing the workspace. */
+export function canvasActionsMenu(showResolved: boolean, sharing: boolean): MenuSection[] {
+  return [
+    { items: [{ id: "resolved", title: "Show resolved comments", checked: showResolved }] },
+    ...(sharing ? [{ items: [{ id: "share", title: "Share", systemImage: "square.and.arrow.up" }] }] : []),
+  ];
+}
+
 /** The HTML a layer design sends to the canvas page in its shown mode. */
 export const designHtmlIn = (artifact: Artifact, chosen: DesignMode | undefined) =>
   artifact.format === "design" && !artifact.interactive ? designHtmlForMode(artifact.html, shownDesignMode(artifact, chosen)) : artifact.html;

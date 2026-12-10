@@ -1,21 +1,33 @@
 import { CommentOptions } from "./CommentOptions";
-import { useEffect, useEffectEvent, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import { createPortal } from "react-dom";
 import { CommentAdd01Icon, Comment01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import type { ImageAttachment } from "../../model";
-import type { ParsedPageComment } from "@milagre/shared/page-comments";
+import type { PageElement, ParsedPageComment } from "@milagre/shared/page-comments";
 import { pageCommentsMessage } from "@milagre/shared/page-comments";
 import { isTurnEnd } from "@milagre/shared/agent-runs";
 import Tooltip from "../primitives/Tooltip";
-import { Button, IconButton } from "../primitives/Button";
+import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { BUBBLE_WIDTH, CommentPin } from "./CommentPin";
+import { SEND_AT_ONCE } from "./comment-batch";
+import { SendCommentsButton } from "./SendCommentsButton";
 import { useSentImageSource } from "./CommentImages";
 import type { PagePinPosition } from "@milagre/shared/page-picker";
 import { TOAST } from "../../lib/toast";
 import { onAnyAgentEvent, useBridge } from "../../lib/computer-bridge";
 import type { BrowserTab } from "../../lib/browser-panel";
-import { browserOverlay, cancelPagePick, capturePageElement, pickOnPage, setPagePins, pagePinPositions } from "../../lib/browser-webviews";
+import {
+  browserOverlay,
+  cancelAreaDraw,
+  cancelPagePick,
+  capturePageElement,
+  describePageArea,
+  drawAreaOnPage,
+  pickOnPage,
+  setPagePins,
+  pagePinPositions,
+} from "../../lib/browser-webviews";
 import {
   addPendingComment,
   pageComments,
@@ -32,8 +44,6 @@ import {
 } from "../../lib/page-comments";
 
 const SEND_PAGE_COMMENTS = "milagre:send-page-comments";
-
-const SEND_AT_ONCE = 50;
 
 export type SendPageComments = (text: string, images: ImageAttachment[]) => Promise<boolean>;
 
@@ -77,38 +87,9 @@ export function CommentControls({ chatKey, live, onSend }: { chatKey: string; li
     return () => window.removeEventListener(SEND_PAGE_COMMENTS, listener);
   }, [chatKey]);
   const label = commenting ? "Stop commenting" : "Comment on the page";
-  const count = Math.min(pending.length, SEND_AT_ONCE);
   return (
     <>
-      {pending.length > 0 && (
-        <Tooltip
-          label={
-            !onSend
-              ? "Open this Chat to send"
-              : failed
-                ? "Didn't send. Try again"
-                : pending.length > count
-                  ? `Send the first ${count} of ${pending.length} comments to the agent. Send again for the rest.`
-                  : `Send ${count === 1 ? "your comment" : `${count} comments`} to the agent`
-          }
-          side="bottom"
-          align="end"
-        >
-          <Button
-            variant={failed ? "danger" : "primary"}
-            size={24}
-            data-slot="browser-send-comments"
-            disabled={!onSend || sending}
-            onClick={() => void send()}
-            className="pr-1.5"
-          >
-            {failed ? "Retry send" : "Send"}
-            <span className={`rounded-full px-1.5 text-11 tabular-nums ${failed ? "bg-on-red/20" : "bg-on-ink/20"}`}>
-              {pending.length > count ? `${count} of ${pending.length}` : count}
-            </span>
-          </Button>
-        </Tooltip>
-      )}
+      <SendCommentsButton total={pending.length} canSend={!!onSend} sending={sending} failed={failed} slot="browser-send-comments" onSend={() => void send()} />
       <CommentOptions shown={!!showResolved} onChange={(value) => setShowResolved(chatKey, value)}>
         <Tooltip label={`${label}. Right-click or hold for comment options`} side="bottom" align="end">
           <IconButton
@@ -181,21 +162,34 @@ export function PageCommenting({ chatKey, tab, live }: { chatKey: string; tab: B
   useEffect(() => {
     if (!picking) return;
     let cancelled = false;
-    void pickOnPage(tab.id).then(async (element) => {
-      if (cancelled || element === undefined) return;
-      if (!element) {
-        setCommenting(chatKey, false);
-        return;
-      }
-      const shot = await capturePageElement(tab.id, element.box);
+    const place = async (element: PageElement, box: PageElement["box"]) => {
+      const shot = await capturePageElement(tab.id, box);
       if (cancelled) return;
       const id = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
       addPendingComment(chatKey, { id, url: tab.url, title: tab.title, element, shot, text: "" });
       openPageComment(chatKey, id);
-    });
+    };
+    const pick = async () => {
+      const element = await pickOnPage(tab.id);
+      if (cancelled || element === undefined) return;
+      cancelAreaDraw(tab.id);
+      if (!element) return setCommenting(chatKey, false);
+      await place(element, element.box);
+    };
+    const draw = async () => {
+      const area = await drawAreaOnPage(tab.id);
+      if (cancelled || !area) return;
+      const element = await describePageArea(tab.id, area);
+      if (cancelled) return;
+      if (!element?.area) return setCommenting(chatKey, false);
+      await place(element, element.area);
+    };
+    void pick();
+    void draw();
     return () => {
       cancelled = true;
       cancelPagePick(tab.id);
+      cancelAreaDraw(tab.id);
     };
   }, [picking, tab.id, tab.url, tab.title, chatKey]);
   const overlay = live ? browserOverlay(tab.id) : null;
@@ -213,31 +207,41 @@ export function PageCommenting({ chatKey, tab, live }: { chatKey: string; tab: B
     <>
       {picking && (
         <div data-slot="browser-comment-hint" className={`absolute bottom-4 left-1/2 -translate-x-1/2 whitespace-nowrap ${TOAST}`}>
-          Click anywhere to place a comment pin · Esc to stop
+          Click to pin a comment · Hold and drag to draw a box · Esc to stop
         </div>
       )}
       {positions.map((position) => {
         const pin = pins.find((pin) => pin.id === position.id);
         if (!pin) return null;
         const open = comments.open === pin.id;
+        const area = pin.state === "pending" ? comments.pending.find((item) => item.id === pin.id)?.element.area : undefined;
         return (
-          <CommentPin
-            key={pin.id}
-            number={pin.n}
-            open={open}
-            scale={1}
-            sent={pin.state !== "pending"}
-            offsetX={Math.max(8, Math.min(position.x, position.width - BUBBLE_WIDTH - 8)) - position.x}
-            pin={{
-              key: position.id,
-              x: position.x / position.width,
-              y: (open ? Math.min(position.y, Math.max(8, position.height - 230)) : position.y) / position.height,
-              text: pin.text,
-              design: { title: tab.title || "page" },
-              ...(pin.note !== undefined ? { resolved: pin.note } : {}),
-            }}
-            comments={controls}
-          />
+          <Fragment key={pin.id}>
+            {area && (
+              <div
+                aria-hidden
+                data-slot="browser-comment-area"
+                className={`pointer-events-none absolute rounded-inline border-[1.5px] border-dashed border-orange ${open ? "bg-orange-tint/40" : ""}`}
+                style={{ left: position.x, top: position.y, width: area.width, height: area.height }}
+              />
+            )}
+            <CommentPin
+              number={pin.n}
+              open={open}
+              scale={1}
+              sent={pin.state !== "pending"}
+              offsetX={Math.max(8, Math.min(position.x, position.width - BUBBLE_WIDTH - 8)) - position.x}
+              pin={{
+                key: position.id,
+                x: position.x / position.width,
+                y: (open ? Math.min(position.y, Math.max(8, position.height - 230)) : position.y) / position.height,
+                text: pin.text,
+                design: { title: tab.title || "page" },
+                ...(pin.note !== undefined ? { resolved: pin.note } : {}),
+              }}
+              comments={controls}
+            />
+          </Fragment>
         );
       })}
     </>,
@@ -278,7 +282,7 @@ function PageCommentRow({ comment, image }: { comment: ParsedPageComment; image?
           {src ? <img src={src} alt="" className="h-full w-full object-contain" /> : null}
         </div>
         <span
-          className={`absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full text-10 font-semibold shadow-pin ${saved?.resolved ? "bg-green-ink text-on-green" : "bg-accent-ink text-on-accent"}`}
+          className={`absolute -top-2 -right-2 flex size-5 items-center justify-center rounded-full text-10 font-semibold shadow-pin ${saved?.resolved ? "bg-green-ink text-on-green" : "bg-ink text-on-ink"}`}
         >
           {saved?.resolved ? <Icon icon={Tick02Icon} size={12} /> : comment.number}
         </span>

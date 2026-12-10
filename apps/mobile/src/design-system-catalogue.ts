@@ -290,7 +290,7 @@ export const PLATFORM_RULES: readonly PlatformRule[] = [
     id: "header-buttons",
     title: "Native header buttons",
     sections: ["buttons"],
-    ios: "Stack.Toolbar.Button with an SF Symbol (xmark, sidebar.left); iOS draws its round glass.",
+    ios: "Stack.Toolbar.Button with an SF Symbol (xmark, sidebar.leading); iOS draws its round glass.",
     android: "Toolbar buttons take no SF Symbols, so it is Stack.Toolbar.View holding a HeaderButton with the Hugeicons glyph (Cancel01Icon, SidebarLeftIcon).",
   },
   {

@@ -17,6 +17,15 @@ type Anchor = { key: string; sx: number; sy: number; line: boolean; shown: boole
 const anchorAt = (key: string, at: { sx: number; sy: number; sb?: number }, shown = true): Anchor =>
   at.sb === undefined ? { key, sx: at.sx, sy: at.sy, line: false, shown } : { key, sx: at.sx, sy: at.sb, line: true, shown };
 
+/**
+ * The box a press drew on the page (hold, then drag), as fractions of the page, once the page's helper reports `w` and
+ * `h` with it; a plain press or a highlight has none.
+ */
+function drawnArea(message: Extract<ArtifactPageMessage, { t: "press" }>): { w?: number; h?: number } {
+  const box = message as { w?: unknown; h?: unknown };
+  return typeof box.w === "number" && typeof box.h === "number" && box.w > 0 && box.h > 0 && !message.q ? { w: box.w, h: box.h } : {};
+}
+
 export type PageHandle = {
   zoomBy: (factor: number) => void;
   zoomTo: (scale: number) => void;
@@ -34,11 +43,11 @@ function usePinColors() {
     const value = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
     return {
       accent: value("--accent", "#007df3"),
-      accentInk: value("--accent-ink", "#0068cd"),
       ink: value("--ink", "#191919"),
       surface: value("--surface", "#ffffff"),
       greenInk: value("--green-ink", "#007e33"),
-      onAccent: value("--on-accent", "#ffffff"),
+      orange: value("--orange", "#ef720d"),
+      onOrange: value("--on-orange", "#ffffff"),
       onGreen: value("--on-green", "#ffffff"),
     };
   };
@@ -168,6 +177,7 @@ export const ArtifactPage = forwardRef<
         case "press": {
           const ref: ArtifactRef = { id: page.id, title: page.title, version: page.version, format: "html" };
           const key = controls.onPin(ref, message.x, message.y, {
+            ...drawnArea(message),
             anchor: message.a || undefined,
             near: message.near || undefined,
             ...(message.q ? { quote: message.q } : {}),
@@ -220,6 +230,7 @@ export const ArtifactPage = forwardRef<
           n: number,
           fill: resolved ? colors.greenInk : colors.ink,
           ink: resolved ? colors.onGreen : colors.surface,
+          ...(pin.w && pin.h ? { w: pin.w, h: pin.h, line: resolved ? colors.greenInk : colors.ink, solid: true } : {}),
           label: `Sent comment ${number}${resolved ? ", resolved" : ""}: ${pin.text}`,
           hide: !pin.quote && pin.key === open,
         };
@@ -233,8 +244,9 @@ export const ArtifactPage = forwardRef<
           ...(pin.anchor ? { a: pin.anchor } : {}),
           ...(pin.quote ? { q: pin.quote, on: pin.key === open } : {}),
           n: number,
-          fill: colors.accentInk,
-          ink: colors.onAccent,
+          fill: colors.orange,
+          ink: colors.onOrange,
+          ...(pin.w && pin.h ? { w: pin.w, h: pin.h, line: colors.orange } : {}),
           label: `Comment ${number}${pin.text.trim() ? `: ${pin.text.trim()}` : ""}`,
           hide: !pin.quote && pin.key === open,
         };
@@ -244,7 +256,7 @@ export const ArtifactPage = forwardRef<
   );
   const cursor = useMemo(() => commentCursor(colors.accent), [colors.accent]);
   const state: PageState = {
-    mode: { input: "mouse", comment: commenting, cursor },
+    mode: { input: "mouse", comment: commenting, cursor, draft: colors.orange },
     scale,
     pins,
     watch: open,

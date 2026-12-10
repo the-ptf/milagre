@@ -31,7 +31,15 @@ import type { RowActions, RowProps, RowView } from "./navigation-row";
 import { tabSet } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
 
-const SUBCHAT_INDENT = 16;
+const AVATAR = 32;
+const SUBCHAT_AVATAR = 24;
+const AVATAR_GAP = 12;
+const SUBCHAT_MIN_HEIGHT = 46;
+const INBOX_AVATAR_LEFT = 16;
+const GROUPED_MARGIN = 8;
+const GROUPED_AVATAR_LEFT = GROUPED_MARGIN + 12;
+const asksYou = (mark: ChatMark) => mark === "question" || mark === "waiting";
+const subchatAvatarLeft = (rootLeft: number, depth: number) => rootLeft + AVATAR / 2 + AVATAR_GAP + SUBCHAT_AVATAR * (depth - 1);
 const labels: Record<ChatMark, string> = {
   idle: "",
   running: "Running",
@@ -101,16 +109,18 @@ function chatRowLook(ctx: ChatRowBase & ReturnType<typeof chatRowSelection>) {
   const diff = worktreeDiff && (worktreeDiff.added > 0 || worktreeDiff.removed > 0) ? worktreeDiff : undefined;
   const lastAt = rowShow.lastActivity ? item.chat.summary?.lastAt : undefined;
   const branchLine = copy?.project.link ? `Shared Chat · ${copy.project.link.projects.length} Projects` : rowShow.branch ? item.worktree : "";
-  const markLabel = item.mark === "background" && item.background ? backgroundLabel(item.background) : labels[item.mark];
+  const asking = !!item.subchat && asksYou(item.mark);
+  const markLabel = asking ? "Needs you" : item.mark === "background" && item.background ? backgroundLabel(item.background) : labels[item.mark];
   const markWord = item.mark === "running" || item.mark === "background" ? "" : markLabel;
-  const markColor = inkFor(colors, tone);
+  const markColor = asking ? colors.orangeInk : inkFor(colors, tone);
   const family = item.family;
   const familyLabel = family
-    ? `${family.folded ? "Show" : "Hide"} ${family.count} subchat${family.count === 1 ? "" : "s"}${family.asking ? ", one needs you" : ""}`
+    ? `${family.folded ? "Show" : "Hide"} ${family.count} Subchat${family.count === 1 ? "" : "s"}${family.asking ? ", one needs you" : ""}`
     : "";
   const depth = item.depth ?? 1;
-  const subchatIndent = item.subchat || item.indent ? { paddingLeft: (item.subchat ? SUBCHAT_INDENT * depth : 0) + (item.indent ?? 0) } : null;
+  const subchatIndent = item.indent ? { paddingLeft: item.indent } : null;
   const grouped = chatList !== "list";
+  const avatarLeft = item.subchat ? subchatAvatarLeft(grouped ? GROUPED_AVATAR_LEFT : INBOX_AVATAR_LEFT, depth) : undefined;
   const label = `${title}${item.chat.pinned ? ", pinned" : ""}, ${grouped ? item.worktree : `${item.project}, ${item.worktree}`}${markLabel ? `, ${markLabel}` : ""}${item.many ? `, ${item.hostName}${offline ? ", offline" : ""}` : ""}${linked.length ? `, ${linkedAccessibilityLabel(linked)}` : ""}`;
   return {
     tone,
@@ -129,6 +139,7 @@ function chatRowLook(ctx: ChatRowBase & ReturnType<typeof chatRowSelection>) {
     depth,
     subchatIndent,
     grouped,
+    avatarLeft,
     label,
   };
 }
@@ -157,7 +168,8 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     markWord,
     family,
     familyLabel,
-    depth,
+    avatarLeft,
+    background,
     grouped,
   } = ctx;
   const facts = (
@@ -195,15 +207,9 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
       accessibilityRole="button"
       accessibilityLabel={familyLabel}
       accessibilityState={{ expanded: !family.folded }}
-      hitSlop={12}
+      hitSlop={13}
       onPress={foldFamily}
-      style={[
-        s.subchatBadge,
-        {
-          borderColor: selected ? selectedFill : colors.panel,
-          backgroundColor: colors.panel,
-        },
-      ]}
+      style={[s.subchatBadge, { borderColor: selected ? selectedFill : background, backgroundColor: background }]}
     >
       <View
         pointerEvents="none"
@@ -211,7 +217,7 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
           StyleSheet.absoluteFill,
           {
             borderRadius: radius.full,
-            backgroundColor: family.asking ? colors.orangeInk : family.folded ? colors.lineStrong : colors.accentTint,
+            backgroundColor: family.asking ? colors.orange : family.folded ? colors.lineStrong : colors.accentTint,
           },
         ]}
       />
@@ -219,7 +225,7 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
         style={[
           s.subchatBadgeText,
           {
-            color: family.asking ? colors.onOrange : family.folded ? colors.ink : colors.accentInk,
+            color: family.asking ? colors.onOrange : family.folded ? colors.ink2 : colors.accentInk,
           },
         ]}
       >
@@ -227,13 +233,15 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
       </Text>
     </Pressable>
   ) : null;
-  const subchatGuide = item.subchat ? (
-    <View pointerEvents="none" style={[s.subchatGuide, { left: 8 + SUBCHAT_INDENT * depth, backgroundColor: colors.line }]} />
-  ) : null;
+  const subchatGuide =
+    avatarLeft !== undefined ? (
+      <View pointerEvents="none" style={[s.subchatGuide, { left: (item.indent ?? 0) + avatarLeft - AVATAR_GAP, backgroundColor: colors.line }]} />
+    ) : null;
+  const avatar = item.subchat ? SUBCHAT_AVATAR : AVATAR;
   const rowProjectIcon = (
     <View pointerEvents="box-none">
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {item.home ? <ChatsHomeIcon size={32} /> : <ProjectIcon client={clientOf(item.hostId)} path={item.members?.[0]?.path ?? item.path} size={32} />}
+        {item.home ? <ChatsHomeIcon size={avatar} /> : <ProjectIcon client={clientOf(item.hostId)} path={item.members?.[0]?.path ?? item.path} size={avatar} />}
       </View>
       {!archiving && familyBadge}
     </View>
@@ -419,6 +427,7 @@ function inboxChatRow(p: ChatRowParts) {
     archiving,
     rowProjectIcon,
     selectRowAction,
+    avatarLeft,
   } = p;
   const running = item.mark === "running" || item.mark === "background";
   const word = item.mark === "unread" ? "" : markLabel;
@@ -503,7 +512,11 @@ function inboxChatRow(p: ChatRowParts) {
       </PullDown>
       <View
         pointerEvents="box-none"
-        style={[s.inboxContent, { opacity: archiving ? DISABLED_OPACITY.row : 1 }]}
+        style={[
+          s.inboxContent,
+          avatarLeft !== undefined && { paddingLeft: avatarLeft, paddingVertical: space.md, minHeight: SUBCHAT_MIN_HEIGHT },
+          { opacity: archiving ? DISABLED_OPACITY.row : 1 },
+        ]}
         accessibilityElementsHidden={archiving}
         importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
@@ -583,6 +596,7 @@ function groupedChatRow(p: ChatRowParts) {
     family,
     archiving,
     rowProjectIcon,
+    avatarLeft,
     label,
     title,
     computerTag,
@@ -593,7 +607,11 @@ function groupedChatRow(p: ChatRowParts) {
     p,
     [s.chat, s.grouped],
     <>
-      {family && <View style={{ marginLeft: 12, opacity: archiving ? DISABLED_OPACITY.row : 1 }}>{rowProjectIcon}</View>}
+      {(family || avatarLeft !== undefined) && (
+        <View style={{ marginLeft: (avatarLeft ?? GROUPED_AVATAR_LEFT) - GROUPED_MARGIN, opacity: archiving ? DISABLED_OPACITY.row : 1 }}>
+          {rowProjectIcon}
+        </View>
+      )}
       <View
         style={{ flex: 1, opacity: archiving ? DISABLED_OPACITY.row : 1 }}
         accessibilityElementsHidden={archiving}
@@ -603,6 +621,7 @@ function groupedChatRow(p: ChatRowParts) {
           <View
             style={[
               s.chatBody,
+              avatarLeft !== undefined && { minHeight: SUBCHAT_MIN_HEIGHT },
               hasChips && {
                 minHeight: 28,
                 paddingTop: 6,

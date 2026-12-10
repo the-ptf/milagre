@@ -17,7 +17,6 @@ const NO_PINS: PinControls = {
   onText: () => {},
   onImages: () => {},
   onRemove: () => {},
-  onSendPin: () => {},
   onReply: async () => false,
   onResolve: () => {},
   onEdit: () => {},

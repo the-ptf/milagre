@@ -1,4 +1,3 @@
-import { lineHeight, type } from "./design-tokens";
 import { useDoneMarks } from "./settled-marks";
 import { tabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
@@ -6,26 +5,36 @@ import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
-import { memo, use, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useRailItems, useScopedRailOn } from "./side-rail";
-import { HeaderActionAxis } from "./primitives/header-action-group";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, type TextInputInstance } from "react-native";
-import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "./icon-data";
+import { ArrowLeft01Icon, Cancel01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { chatMarkTone, chatPullRequests } from "@milagre/shared/chats";
+import { chatPullRequests } from "@milagre/shared/chats";
 import { unreadRunRoutines } from "@milagre/shared/routines";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client, Snapshot } from "./client";
 import { ALL_CHATS_LABEL } from "@milagre/shared/chats-home";
 import { useComposer, useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
 import { savedChatPins } from "./hosts-native";
-import { UpdateSettingsBadge } from "./update-sheet";
 import { useLinks } from "./use-links";
 import { useRoutinesAvailable } from "./use-routines";
 import { endNamer, linkedLabels } from "./chat-links";
-import { Icon } from "./icons";
 import { LoadingLogo } from "./loading-logo";
-import { ErrorNotice, IconButton, PullDown, useStyles } from "./ui";
+import { CircleButton, ErrorNotice, SheetHeader, useStyles } from "./ui";
+import { OwnHeader } from "./primitives/sheet";
 import { subscribeNavigation, takeNavigation, type NavigationCommand } from "./navigation-commands";
 import { ProjectSearch } from "./project-search";
 import { useSplitLayout } from "./split-context";
@@ -43,15 +52,15 @@ import { useChatRowShow } from "./chat-row-store";
 import { useChatList } from "./chat-display-setting";
 import { allComputers, useAllComputers, useFoldedProjects } from "./all-computers";
 import type { ProjectCopy } from "./all-computers-store";
-import { ChatListControls, useControlsBottomInset, useControlsVisibility } from "./chat-list-controls";
+import { ChatListControls, useControlsBottomInset, useControlsVisibility, type ChatListPage } from "./chat-list-controls";
+import { ChatListRail, ChatListSearchField, ChatListTitle, SearchButton } from "./chat-list-header";
 import { chatFamily } from "@milagre/shared/subchats";
 import { sameDeps, buildHost, type Destination, type Row, type HostBuild, type Show } from "./navigation-build";
+import type { MenuSection } from "./primitives/menu";
 import { computeRows, searchRows } from "./navigation-rows";
 import { ROW_FIELDS, useNavigationActions } from "./navigation-actions";
 import { usePhoneMessageSearch } from "./host-search";
 import { useProjectReorder } from "./navigation-reorder";
-import { useS } from "./navigation-styles";
-import { HeaderButton, HeaderGlass } from "./navigation-chrome";
 import { NavigationRow, HeaderOverCell, createNavigationRowCache, type RowView } from "./navigation-row";
 import { OrchestratorRow } from "./orchestrator-row";
 
@@ -79,6 +88,23 @@ function filterMenu(show: Show, rowShow: ReturnType<typeof useChatRowShow>) {
       items: ROW_FIELDS.map((field) => ({ id: `field:${field.id}`, title: field.label, systemImage: FIELD_SYMBOLS[field.id], checked: rowShow[field.id] })),
     },
   ];
+}
+
+const MORE_ITEMS = [
+  { id: "add", title: "Add Project", systemImage: "folder.badge.plus" },
+  { id: "link", title: "Link Projects", systemImage: "link" },
+  { id: "canvas", title: "Canvas", systemImage: "square.grid.2x2" },
+  { id: "triage", title: "Triage an issue", systemImage: "ladybug" },
+];
+const MORE_IDS = new Set(MORE_ITEMS.map((item) => item.id));
+
+/** The side rail's More menu, which also opens the pages the bar at the list's bottom holds elsewhere. */
+function railMoreMenu(routines: { unread: boolean } | null, pullRequests: boolean) {
+  const pages = [
+    ...(routines ? [{ id: "routines", title: "Routines", systemImage: "repeat", subtitle: routines.unread ? "Unread Runs" : undefined }] : []),
+    ...(pullRequests ? [{ id: "pull-requests", title: "Pull requests", systemImage: "arrow.triangle.pull" }] : []),
+  ];
+  return [{ items: MORE_ITEMS.slice(0, 3) }, { items: MORE_ITEMS.slice(3) }, ...(pages.length ? [{ items: pages }] : [])];
 }
 
 const LIST_OPTIONS = {
@@ -130,44 +156,7 @@ export function ProjectNavigation(props: NavigationProps) {
   return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} readComposer={readComposer} />;
 }
 
-function NavigationGroup({ children }: { children: ReactNode }) {
-  const s = useS();
-  const column = use(HeaderActionAxis) === "column";
-  return (
-    <View style={[s.headerGroup, column && { flexDirection: "column", height: undefined, paddingHorizontal: 0, paddingVertical: 2 }]}>
-      <HeaderGlass />
-      {children}
-    </View>
-  );
-}
-
 type BodyProps = NavigationProps & Watched & { readComposer: () => ReturnType<typeof useComposer> };
-function PageButtons({
-  routines,
-  unreadRuns,
-  pullRequests,
-  onNavigate,
-}: {
-  routines: boolean;
-  unreadRuns: boolean;
-  pullRequests: boolean;
-  onNavigate: BodyProps["onNavigate"];
-}) {
-  const s = useS();
-  const { colors } = useTheme();
-  return (
-    <>
-      {routines && (
-        <View>
-          <HeaderButton label={unreadRuns ? "Routines, unread Runs" : "Routines"} icon={RepeatIcon} onPress={() => onNavigate("/routines", true)} />
-          {unreadRuns && <View pointerEvents="none" style={[s.headerDot, { backgroundColor: colors[chatMarkTone("unread")] }]} />}
-        </View>
-      )}
-      {pullRequests && <HeaderButton label="Pull requests" icon={GitPullRequestIcon} onPress={() => onNavigate("/pull-requests", true)} />}
-    </>
-  );
-}
-
 function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   return {
     ...session,
@@ -191,7 +180,6 @@ const NavigationBody = memo(function NavigationBody({
   readComposer,
   asPage,
 }: BodyProps) {
-  const s = useS();
   const { colors } = useTheme();
   const styles = useStyles();
   const links = useLinks(session.client);
@@ -205,6 +193,7 @@ const NavigationBody = memo(function NavigationBody({
   const beside = useBesideChat();
   const [chatList] = useChatList();
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const searchQuery = useDeferredValue(query);
   const needle = searchQuery.trim().toLowerCase();
   const searching = !!needle;
@@ -533,11 +522,8 @@ const NavigationBody = memo(function NavigationBody({
   useEffect(() => {
     runCommand.current = (command) => {
       if (command.kind === "new") startNewChat();
-      else if (command.kind === "search") {
-        setPage(null);
-        controls.reveal();
-        searchInput.current?.focus();
-      } else {
+      else if (command.kind === "search") openSearch();
+      else {
         const row = displayedRows.filter((item) => item.kind === "chat")[command.index];
         if (row?.kind === "chat") void enter(row.hostId, row.path, rowChat(tabSet, row.hostId, row.path, row.chat.id, row.folded), row.pending);
       }
@@ -552,38 +538,6 @@ const NavigationBody = memo(function NavigationBody({
     run();
     return subscribeNavigation(run);
   }, [visible]);
-  if (page)
-    return (
-      <View style={[styles.screen, { backgroundColor: background }]}>
-        <View
-          style={{
-            paddingTop: insets.top + 4,
-            paddingHorizontal: 8,
-            paddingBottom: 4,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-          }}
-        >
-          <IconButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} size={44} onPress={() => setPage(null)} />
-          <Text
-            accessibilityRole="header"
-            numberOfLines={1}
-            style={{
-              flex: 1,
-              color: colors.ink,
-              fontSize: type.body,
-              lineHeight: lineHeight.body,
-              fontWeight: "600",
-            }}
-          >
-            Add project
-          </Text>
-          {onClose && <IconButton label="Close navigation" icon={Cancel01Icon} size={44} onPress={onClose} />}
-        </View>
-        <ProjectSearch onOpen={addProject} />
-      </View>
-    );
   const emptyText =
     needle || builds.some((build) => build.projects.length)
       ? "No matching Chats."
@@ -592,64 +546,64 @@ const NavigationBody = memo(function NavigationBody({
         : session.hosts.length
           ? "Every computer is hidden. Show one in Settings."
           : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
-  const headerActions = (
-    <NavigationGroup>
-      <View>
-        <HeaderButton label="Settings" icon={Settings01Icon} onPress={() => onNavigate("/settings", "sheet")} />
-        <UpdateSettingsBadge />
+  const { openSearch, title, rail, searchField, routines, pullRequests, openPage } = listChrome({
+    show,
+    filterSections,
+    menuChoice,
+    filterChoice,
+    startNewChat,
+    onNavigate,
+    routinesAvailable,
+    unreadRuns,
+    hasComputers: views.length > 0,
+    search: { open: searchOpen, setOpen: setSearchOpen, query, setQuery, input: searchInput, visible },
+    setPage,
+  });
+  const actionsOnRail = useActionsOnRail(!!asPage, page ? null : rail);
+  if (page)
+    return (
+      <View style={[styles.screen, { backgroundColor: background }]}>
+        <OwnHeader value={!!asPage}>
+          <SheetHeader
+            title="Add project"
+            style={asPage ? undefined : { paddingTop: insets.top + 8 }}
+            leading={<CircleButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} onPress={() => setPage(null)} />}
+            trailing={onClose && <CircleButton label="Close navigation" icon={Cancel01Icon} onPress={onClose} />}
+          />
+        </OwnHeader>
+        <ProjectSearch onOpen={addProject} />
       </View>
-      <PageButtons routines={routinesAvailable} unreadRuns={unreadRuns} pullRequests={views.length > 0} onNavigate={onNavigate} />
-      <PullDown
-        label="More"
-        sections={[
-          {
-            items: [
-              {
-                id: "add",
-                title: "Add Project",
-                systemImage: "folder.badge.plus",
-              },
-              { id: "link", title: "Link Projects", systemImage: "link" },
-              {
-                id: "canvas",
-                title: "Canvas",
-                systemImage: "square.grid.2x2",
-              },
-            ],
-          },
-          {
-            items: [
-              {
-                id: "triage",
-                title: "Triage an issue",
-                systemImage: "ladybug",
-              },
-            ],
-          },
-        ]}
-        onSelect={menuChoice}
-      >
-        <View style={s.headerButton}>
-          <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
-        </View>
-      </PullDown>
-    </NavigationGroup>
-  );
+    );
+  const notice = error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null;
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
-      <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text accessibilityRole="header" style={{ flex: 1, color: colors.ink, fontSize: type.title2, lineHeight: lineHeight.title2, fontWeight: "600" }}>
-            {ALL_CHATS_LABEL}
-          </Text>
-          <PageActions asPage={asPage}>{headerActions}</PageActions>
+      {asPage ? (
+        <>
+          <OwnHeader value>
+            <SheetHeader title={ALL_CHATS_LABEL} center={title("body")} trailing={actionsOnRail ? null : <SearchButton onPress={openSearch} />} />
+          </OwnHeader>
+        </>
+      ) : (
+        <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flex: 1, alignItems: "flex-start" }}>{title()}</View>
+            {!actionsOnRail && <SearchButton onPress={openSearch} />}
+          </View>
+          {searchField}
+          {notice}
         </View>
-        {error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null}
-      </View>
+      )}
       <FlatList
         data={displayedRows}
         CellRendererComponent={HeaderOverCell}
-        ListHeaderComponent={needle ? undefined : <OrchestratorRow onNavigate={onNavigate} />}
+        contentInsetAdjustmentBehavior={asPage ? "automatic" : "never"}
+        ListHeaderComponent={
+          <>
+            {asPage && searchField && <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>{searchField}</View>}
+            {asPage && notice && <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>{notice}</View>}
+            {!needle && <OrchestratorRow onNavigate={onNavigate} />}
+          </>
+        }
         keyExtractor={(row) => row.key}
         {...LIST_OPTIONS}
         onScrollBeginDrag={hideRevealed}
@@ -673,20 +627,9 @@ const NavigationBody = memo(function NavigationBody({
         extraData={rowView}
         renderItem={renderItem}
       />
-      <ChatListControls
-        hidden={controls.hidden}
-        query={query}
-        onQuery={setQuery}
-        inputRef={searchInput}
-        onFocus={controls.reveal}
-        filters={{
-          sections: filterSections,
-          onSelect: filterChoice,
-          active: show !== "all",
-        }}
-        onNewChat={() => startNewChat()}
-        visible={visible}
-      />
+      {!actionsOnRail && (
+        <ChatListControls hidden={controls.hidden} routines={routines} pullRequests={pullRequests} onOpen={openPage} onNewChat={() => startNewChat()} />
+      )}
       {historyToast ? <BottomToast key={historyToast.id} bottom={bottomInset + 8} {...historyToast} /> : null}
       {busy && (
         <View
@@ -710,8 +653,80 @@ const NavigationBody = memo(function NavigationBody({
   );
 });
 
-function PageActions({ asPage, children }: { asPage?: boolean; children: ReactNode }) {
-  const own = useScopedRailOn() || !!asPage;
-  const railed = useRailItems(own ? children : null) && own;
-  return railed ? null : children;
+type ChromeContext = {
+  show: Show;
+  filterSections: MenuSection[];
+  menuChoice: (id: string) => void;
+  filterChoice: (id: string) => void;
+  startNewChat: () => unknown;
+  onNavigate: Destination;
+  routinesAvailable: boolean;
+  unreadRuns: boolean;
+  hasComputers: boolean;
+  search: {
+    open: boolean;
+    setOpen: (open: boolean) => void;
+    query: string;
+    setQuery: (query: string) => void;
+    input: RefObject<TextInputInstance | null>;
+    visible: boolean;
+  };
+  setPage: (page: null) => void;
+};
+
+/** The Chats list's title menu, Search, the side rail's buttons and what the bar at its bottom opens. */
+function listChrome({
+  show,
+  filterSections,
+  menuChoice,
+  filterChoice,
+  startNewChat,
+  onNavigate,
+  routinesAvailable,
+  unreadRuns,
+  hasComputers,
+  search,
+  setPage,
+}: ChromeContext) {
+  const openSearch = () => {
+    setPage(null);
+    search.setOpen(true);
+    search.input.current?.focus();
+  };
+  const closeSearch = () => {
+    search.setQuery("");
+    search.setOpen(false);
+  };
+  const openPage = (target: ChatListPage) => onNavigate(`/${target}`, target === "settings" ? "sheet" : true);
+  const routines = routinesAvailable ? { unread: unreadRuns } : null;
+  const titleText = SHOW.find(([id]) => id === show)?.[1] ?? ALL_CHATS_LABEL;
+  const title = (size?: "body") => (
+    <ChatListTitle
+      title={titleText}
+      size={size}
+      sections={[...filterSections, { items: MORE_ITEMS }]}
+      onSelect={(id) => (MORE_IDS.has(id) ? menuChoice(id) : filterChoice(id))}
+    />
+  );
+  const rail = (
+    <ChatListRail
+      onSearch={openSearch}
+      onNewChat={() => void startNewChat()}
+      filters={{ sections: filterSections, onSelect: filterChoice, active: show !== "all" }}
+      onSettings={() => openPage("settings")}
+      more={{
+        sections: railMoreMenu(routines, hasComputers),
+        onSelect: (id) => (id === "routines" || id === "pull-requests" ? openPage(id) : menuChoice(id)),
+      }}
+    />
+  );
+  const searchField = search.open ? (
+    <ChatListSearchField query={search.query} onQuery={search.setQuery} onCancel={closeSearch} inputRef={search.input} visible={search.visible} />
+  ) : null;
+  return { openSearch, title, rail, searchField, routines, pullRequests: hasComputers, openPage };
+}
+
+function useActionsOnRail(asPage: boolean, actions: ReactNode) {
+  const own = useScopedRailOn() || asPage;
+  return useRailItems(own ? actions : null) && own;
 }

@@ -1,6 +1,6 @@
 import { Children, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Add01Icon,
@@ -56,7 +56,7 @@ import { PlaceholderField } from "../placeholder-field";
 import { confirm } from "../confirm-store";
 import { Icon, type IconData } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
-import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, Toggle, useStyles } from "../ui";
+import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, SheetHeader, Toggle, useStyles } from "../ui";
 import { useTheme } from "../theme";
 
 const DEFAULT = "__default";
@@ -96,7 +96,6 @@ export default function FlowStepSheet() {
   if (!routine || !step)
     return (
       <View collapsable={false} style={styles.screen}>
-        <Stack.Screen options={{ headerShown: false }} />
         <Header title="Step" />
         <View style={{ padding: 20 }}>
           <Text style={styles.muted}>{routines.loading ? "Loading…" : "This step is no longer in the draft."}</Text>
@@ -129,15 +128,13 @@ export default function FlowStepSheet() {
 
   return (
     <View collapsable={false} style={styles.screen}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <Header title={stepType(step.kind)?.name ?? "Step"} />
       <PageScroll
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: 0, gap: 0, paddingBottom: Math.max(insets.bottom, 20) + 12 }}
-        stickyHeaderIndices={[0]}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
       >
-        <Header title={stepType(step.kind)?.name ?? "Step"} />
         <View style={{ padding: 20, paddingTop: 8, gap: 12 }}>
           {draft.error ? <ErrorNotice message={`The draft isn't saved: ${draft.error}`} /> : null}
           {problems.map((problem) => (
@@ -200,22 +197,7 @@ export default function FlowStepSheet() {
 const fieldTypeName = (kind: FlowField["type"]) => FIELD_TYPES.find((item) => item.id === kind)?.title.toLowerCase() ?? kind;
 
 function Header({ title }: { title: string }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  return (
-    <View style={{ backgroundColor: colors.page }}>
-      <View
-        style={{ flexDirection: "row", alignItems: "center", minHeight: 60, paddingHorizontal: space.gutter, paddingTop: space.xl, paddingBottom: space.xs }}
-      >
-        <View pointerEvents="none" style={{ position: "absolute", left: 72, right: 72, top: space.xl, bottom: space.xs, justifyContent: "center" }}>
-          <Text accessibilityRole="header" numberOfLines={1} style={[styles.sheetTitle, { textAlign: "center" }]}>
-            {title}
-          </Text>
-        </View>
-        <CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />
-      </View>
-    </View>
-  );
+  return <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />;
 }
 
 function Label({ text, trailing }: { text: string; trailing?: ReactNode }) {

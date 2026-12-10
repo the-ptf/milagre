@@ -1,7 +1,7 @@
 import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
 import { ArrowLeft01Icon, Cancel01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
@@ -87,7 +87,6 @@ export default function AddComputer() {
   );
   return (
     <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
-      <Stack.Screen options={{ headerShown: false }} />
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
         {manual ? (

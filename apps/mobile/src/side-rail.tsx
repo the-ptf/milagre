@@ -9,6 +9,7 @@ import {
   createRailStore,
   panelRail,
   RAIL_ACTIONS,
+  RAIL_BOTTOM,
   RAIL_MIN_WIDTH,
   RAIL_NAVIGATION,
   RailContext,
@@ -93,16 +94,25 @@ export function RailToolbar({ buttons, rail, order, children }: { buttons?: Rail
 
 function RailColumn({ store, top, lead }: { store: RailStore; top: number; lead?: ReactNode }) {
   const shown = shownRailEntries(useSyncExternalStore(store.subscribe, store.entries));
+  const { bottom } = useSafeAreaInsets();
   if (!shown.length && !lead) return null;
+  const foot = shown.filter((entry) => entry.order >= RAIL_BOTTOM);
+  const entries = (list: typeof shown) => list.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>);
   return (
-    <View style={{ marginTop: top, marginRight: RAIL_SHIFT * 2, alignItems: "center", gap: RAIL_GAP }}>
-      <HeaderActionAxis value="column">
+    <HeaderActionAxis value="column">
+      <View style={{ marginTop: top, marginRight: RAIL_SHIFT * 2, alignItems: "center", gap: RAIL_GAP }}>
         {lead}
-        {shown.map((entry) => (
-          <Fragment key={entry.id}>{entry.node}</Fragment>
-        ))}
-      </HeaderActionAxis>
-    </View>
+        {entries(shown.filter((entry) => entry.order < RAIL_BOTTOM))}
+      </View>
+      {foot.length > 0 && (
+        <View
+          pointerEvents="box-none"
+          style={{ position: "absolute", left: 0, right: RAIL_SHIFT * 2, bottom: bottom + RAIL_GAP * 2, alignItems: "center", gap: RAIL_GAP }}
+        >
+          {entries(foot)}
+        </View>
+      )}
+    </HeaderActionAxis>
   );
 }
 

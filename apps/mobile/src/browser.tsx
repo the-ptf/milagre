@@ -4,22 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Platform, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CommentBox } from "./viewer-chrome";
+import { useSentToast } from "./comment-bar";
+import { AreaDraw } from "./area-draw";
+import { PageCommentLayer, type PageBox, type PageDraft } from "./browser-comments";
 import * as Clipboard from "expo-clipboard";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import {
-  BrowserIcon,
-  Cancel01Icon,
-  CommentAdd01Icon,
-  LaptopIcon,
-  Layers01Icon,
-  MoreHorizontalIcon,
-  Refresh01Icon,
-  Sent02Icon,
-  WifiDisconnected01Icon,
-} from "./icon-data";
+import { BrowserIcon, Cancel01Icon, CommentAdd01Icon, LaptopIcon, Layers01Icon, MoreHorizontalIcon, Refresh01Icon, WifiDisconnected01Icon } from "./icon-data";
 import type { BrowserList, BrowserTarget } from "@milagre/shared/browser";
-import { PAGE_PICK_CANCEL, pagePickScript, pagePinsScript, type PagePin, type PagePinPosition } from "@milagre/shared/page-picker";
+import { PAGE_PICK_CANCEL, pageDescribeAreaScript, pagePickScript, pagePinsScript, type PagePin, type PagePinPosition } from "@milagre/shared/page-picker";
 import { pageKey, type PageElement, type SavedPageComment } from "@milagre/shared/page-comments";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { directPageUrl, externalPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url";
@@ -30,7 +22,6 @@ import { useTheme } from "./theme";
 import { announce, CircleButton, EmptyState, ErrorNotice, PageScroll, PillButton, PullDown, SheetHeader, useStyles, type MenuSection } from "./ui";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { pressStyle } from "./primitives/press-style";
 import type { ChatTab } from "./panel-tabs";
 import { useReachableHost } from "./routes-native";
 import type { AgentPort } from "@milagre/shared/model";
@@ -116,8 +107,8 @@ function useLoopbackOnlyPorts(client: Client | null, chatId: string | undefined,
   return useMemo(() => loopbackOnlyPorts(ports), [ports]);
 }
 
-type Draft = { key: string; page: { url: string; title: string }; element: PageElement; text: string };
-type Box = { kind: "new" | "draft"; key: string } | { kind: "sent"; id: string };
+type Draft = PageDraft;
+type Box = PageBox;
 
 const PAGE_COMMENTS_PER_SEND = 50;
 const draftsByChat = new Map<string, Draft[]>();
@@ -126,7 +117,16 @@ let typedKey = 0;
 
 /** The page a Browser view loads, and what its WebView can do. */
 /** `backOrLeave`: Android's system back goes back in the page's own history, and calls `leave` when there is none. */
-type PageControls = { back(): void; backOrLeave(leave: () => void): void; forward(): void; reload(): void; viaMac(): void; viaMacAvailable: boolean };
+/** `inject` runs a script in the page, as drawing a box (which reports back the element it marks) or scrolling. */
+type PageControls = {
+  back(): void;
+  backOrLeave(leave: () => void): void;
+  forward(): void;
+  reload(): void;
+  viaMac(): void;
+  viaMacAvailable: boolean;
+  inject(script: string): void;
+};
 
 export function BrowserSheet({
   hostId,
@@ -228,6 +228,7 @@ export function BrowserSheet({
     };
   }, [visible, source, chatId, commentRevision, reconnects]);
   const [sending, setSending] = useState(false);
+  const sentToast = useSentToast();
 
   const here = shown ? pageKey(shown.url) : "";
   const pageDrafts = drafts.filter((draft) => pageKey(draft.page.url) === here);
@@ -262,7 +263,6 @@ export function BrowserSheet({
       setSending(false);
       return;
     }
-    setCommenting(false);
     setBox(null);
     try {
       const comments = batch.map((draft) => ({ page: { ...draft.page, element: draft.element }, text: draft.text }));
@@ -275,9 +275,8 @@ export function BrowserSheet({
       }
       const delivered = new Map(batch.map((draft) => [draft.key, draft.text]));
       setDrafts((current) => current.filter((draft) => !delivered.has(draft.key) || delivered.get(draft.key) !== draft.text));
-      setCommenting(false);
       setBox(null);
-      announce(batch.length === 1 ? "Comment sent to the agent." : `${batch.length} comments sent to the agent.`);
+      sentToast.show(batch.length);
       void loadSent();
     } catch (error) {
       Alert.alert("The comments didn't send", error instanceof Error ? error.message : "Try again.");
@@ -364,22 +363,13 @@ export function BrowserSheet({
       }
     />
   );
-  const written = drafts.filter((draft) => draft.text.trim());
-  const openDraft = box && box.kind !== "sent" ? drafts.find((draft) => draft.key === box.key) : undefined;
-  const openSent = box?.kind === "sent" ? sent.find((comment) => comment.id === box.id) : undefined;
   const openId = box ? (box.kind === "sent" ? `sent:${box.id}` : `draft:${box.key}`) : null;
-  const at = positions.find((position) => position.id === openId);
-  const sendButton = written.length > 0 && (
-    <CircleButton
-      key="send"
-      label={`Send ${written.length} ${written.length === 1 ? "comment" : "comments"} to the agent`}
-      icon={Sent02Icon}
-      filled
-      badge={written.length}
-      disabled={sending}
-      onPress={() => void send()}
-    />
-  );
+  const pick = (element: PageElement) => {
+    if (!shown) return;
+    const key = String(++draftKey);
+    setDrafts((current) => [...current.filter((draft) => draft.text.trim()), { key, page: shown, element, text: "" }]);
+    setBox({ kind: "new", key });
+  };
   const moreButton = selected && (
     <PullDown key="more" label="Page actions" sections={menu} onSelect={onMenu}>
       <CircleButton label="Page actions" icon={MoreHorizontalIcon} asTrigger />
@@ -402,7 +392,6 @@ export function BrowserSheet({
         {docked ? (
           <DockedToolbar page={selected?.id ?? ""} url={shown?.url ?? ""} controls={selected ? controls : null} onOpen={openTyped} leading={pagesButton}>
             {commentButton}
-            {sendButton}
             {moreButton}
           </DockedToolbar>
         ) : (
@@ -411,7 +400,7 @@ export function BrowserSheet({
             subtitle={choosing ? `${pages.length} ${pages.length === 1 ? "page" : "pages"} in this Chat` : shown?.url || "This Chat"}
             subtitleEllipsis={shown?.url ? "middle" : "tail"}
             leading={[<CircleButton key="close" label="Close browser" icon={Cancel01Icon} onPress={onClose} />, pagesButton].filter(Boolean)}
-            trailing={[commentButton, sendButton, moreButton].filter(Boolean)}
+            trailing={[commentButton, moreButton].filter(Boolean)}
           />
         )}
       </View>
@@ -420,61 +409,53 @@ export function BrowserSheet({
           <Text style={[styles.muted, { padding: 16 }]}>Reconnect to this computer to open its browsers.</Text>
         ) : selected ? (
           <View style={{ flex: 1, minHeight: 0 }} onLayout={(event) => setRoom(event.nativeEvent.layout)}>
-            <BrowserWebView
-              key={`page:${selected.id}`}
-              client={source}
-              url={selected.url}
-              host={reachableHost}
-              loopbackOnly={loopbackOnly}
-              onExternalUrl={setExternalUrl}
-              onControls={setControls}
-              onLoaded={setLoaded}
-              onPage={(next) => {
-                if (page && page.url !== next.url) setBox(null);
-                setPage(next);
-              }}
-              picking={commenting && !box}
-              pins={pins.map((pin) => ({ ...pin, hide: pin.id === openId }))}
-              onPositions={setPositions}
-              onPick={(element) => {
-                if (!shown) return;
-                const key = String(++draftKey);
-                setDrafts((current) => [...current.filter((draft) => draft.text.trim()), { key, page: shown, element, text: "" }]);
-                setBox({ kind: "new", key });
-              }}
-              onPin={(id) => {
-                if (id.startsWith("draft:")) setBox({ kind: "draft", key: id.slice("draft:".length) });
-                else if (id.startsWith("sent:")) setBox({ kind: "sent", id: id.slice("sent:".length) });
-              }}
+            <AreaDraw
+              enabled={commenting && !box && loaded}
+              onArea={(area) =>
+                controls?.inject(
+                  `(() => { const element = ${pageDescribeAreaScript(area.x, area.y, area.w, area.h)}; window.ReactNativeWebView.postMessage(JSON.stringify({kind:'area',element})); })();true;`,
+                )
+              }
+            >
+              <BrowserWebView
+                key={`page:${selected.id}`}
+                client={source}
+                url={selected.url}
+                host={reachableHost}
+                loopbackOnly={loopbackOnly}
+                onExternalUrl={setExternalUrl}
+                onControls={setControls}
+                onLoaded={setLoaded}
+                onPage={(next) => {
+                  if (page && page.url !== next.url) setBox(null);
+                  setPage(next);
+                }}
+                picking={commenting && !box}
+                pins={pins.map((pin) => ({ ...pin, hide: pin.id === openId }))}
+                onPositions={setPositions}
+                onPick={pick}
+                onPin={(id) => {
+                  if (id.startsWith("draft:")) setBox({ kind: "draft", key: id.slice("draft:".length) });
+                  else if (id.startsWith("sent:")) setBox({ kind: "sent", id: id.slice("sent:".length) });
+                }}
+              />
+            </AreaDraw>
+            <PageCommentLayer
+              room={room}
+              positions={positions}
+              drafts={drafts}
+              pageDrafts={pageDrafts}
+              sent={pageSent}
+              box={box}
+              commenting={commenting}
+              bottom={insets.bottom + space.lg}
+              toast={sentToast}
+              onSend={() => void send()}
+              onStop={() => setCommenting(false)}
+              onText={(key, text) => setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, text } : draft)))}
+              onCloseBox={closeBox}
+              onScroll={(by) => controls?.inject(`scrollBy(0, ${Math.round(by)});true;`)}
             />
-            {commenting && !box && <CommentHint bottom={insets.bottom} count={pageDrafts.length} onDone={() => setCommenting(false)} />}
-            {box && (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close the comment"
-                  style={{ position: "absolute", inset: 0 }}
-                  onPress={() => closeBox()}
-                />
-                {at && (openDraft || openSent) && (
-                  <CommentBox
-                    key={openId}
-                    at={{ x: at.x * (room.width / at.width), y: at.y * (room.width / at.width) }}
-                    room={room.width ? room : undefined}
-                    kind={box.kind === "sent" ? "read" : box.kind === "new" ? "new" : "edit"}
-                    note={openDraft}
-                    sentComment={openSent}
-                    number={openDraft ? pageDrafts.indexOf(openDraft) + 1 : pageSent.findIndex((comment) => comment.id === openSent?.id) + 1}
-                    onChange={(text) => {
-                      if (box.kind !== "sent") setDrafts((current) => current.map((draft) => (draft.key === box.key ? { ...draft, text } : draft)));
-                    }}
-                    onCancel={() => closeBox(true)}
-                    onDone={() => closeBox()}
-                    onSend={() => void send()}
-                  />
-                )}
-              </>
-            )}
           </View>
         ) : (
           <PageScroll
@@ -540,46 +521,6 @@ export function BrowserSheet({
   );
 }
 
-function CommentHint({ bottom, count, onDone }: { bottom: number; count: number; onDone(): void }) {
-  const { colors } = useTheme();
-  return (
-    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: bottom + 16, alignItems: "center" }}>
-      <View
-        accessibilityLiveRegion="polite"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space.lg,
-          paddingLeft: 16,
-          paddingRight: 6,
-          paddingVertical: 6,
-          borderRadius: radius.full,
-          backgroundColor: colors.ink,
-          boxShadow: colors.shadowRaised,
-        }}
-      >
-        <Text style={{ color: colors.page, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-          {count ? `Tap another element · ${count} waiting` : "Tap an element to comment"}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Stop commenting"
-          onPress={onDone}
-          style={({ pressed }) => ({
-            paddingHorizontal: 12,
-            paddingVertical: 6,
-            borderRadius: radius.full,
-            backgroundColor: colors.onMediaTint,
-            ...pressStyle({ pressed }),
-          })}
-        >
-          <Text style={{ color: colors.page, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>Done</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 type Route = { uri: string; origin: string; external: string; via: "direct" | "mac" };
 
 function BrowserWebView({
@@ -629,10 +570,10 @@ function BrowserWebView({
     onLoaded,
     picking,
     pins,
-    accent: colors.accent,
+    accent: colors.orange,
     green: colors.green,
-    ink: colors.ink2,
-    onInk: colors.page,
+    ink: colors.ink,
+    onInk: colors.onInk,
   });
   useEffect(() => {
     latest.current = {
@@ -644,10 +585,10 @@ function BrowserWebView({
       onLoaded,
       picking,
       pins,
-      accent: colors.accent,
+      accent: colors.orange,
       green: colors.green,
-      ink: colors.ink2,
-      onInk: colors.page,
+      ink: colors.ink,
+      onInk: colors.onInk,
     };
   });
   const routing = useRef({ host, loopbackOnly });
@@ -742,6 +683,7 @@ function BrowserWebView({
       reload: () => (error ? retry() : view.current?.reload()),
       viaMac,
       viaMacAvailable: !forceProxy && (route?.via === "direct" || (!route && !!error)),
+      inject: (script) => view.current?.injectJavaScript(script),
     });
   }, [onControls, viaMac, retry, error, forceProxy, route]);
   useEffect(() => () => onControls(null), [onControls]);
@@ -831,7 +773,7 @@ function BrowserWebView({
           } else if (message.kind === "nohistory") {
             leaving.current?.();
             leaving.current = null;
-          } else if (message.kind === "pick" && latest.current.picking && message.element?.selector && message.element?.box) {
+          } else if ((message.kind === "pick" || message.kind === "area") && latest.current.picking && message.element?.selector && message.element?.box) {
             latest.current.onPick(message.element);
           } else if (message.kind === "positions" && Array.isArray(message.positions)) {
             latest.current.onPositions(

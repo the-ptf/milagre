@@ -1042,7 +1042,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-send]")`), false, "no Send button waits in the header");
 
     // In comment mode a click on a design drops a numbered pin with its bubble open, Figma-like; the comment is written
-    // in its reply row, and Enter sends it.
+    // in its reply row; Enter keeps it as a draft and Cmd/Ctrl+Enter sends every draft.
     // C turns comment mode on and off, as the button does, but not while typing.
     const commentButton = `${dock}.querySelector("[aria-label='Comment on a design'], [aria-label='Stop commenting']")`;
     const pressC = () => {
@@ -1147,7 +1147,7 @@ async function browserChecks() {
     await screenshot("comment-image");
     assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
     await waitFor("window.sent.length === 2");
     // The comment goes with the id the app named it by, and is recorded under it once the message went.
     const commentId = /\(comment ([a-f0-9]{8})\)/.exec(await evaluate("window.sent[1]"))?.[1];
@@ -1292,7 +1292,9 @@ async function browserChecks() {
       box.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await screenshot("comment-area");
-    await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-send]").click()`);
+    await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-keep]").click()`);
+    assert.equal(await evaluate("window.sent.length"), 3, "the check keeps it as a draft");
+    await evaluate(`${dock}.querySelector("[data-slot=artifact-send-comments]").click()`);
     await waitFor("window.sent.length === 4");
     assert.match(await evaluate("window.sent[3]"), /25% across and 50% down, 25% wide and 20% tall: Tighter spacing in this block/);
     await waitFor(
@@ -1534,6 +1536,12 @@ async function browserChecks() {
     // the page keeps the dock's full width: no comment rail beside it.
     await evaluate(`${dock}.querySelector('button[aria-label="Comment on the page"]').click()`);
     await waitFor(`${dock}.querySelector('button[aria-label="Stop commenting"]')?.getAttribute("aria-pressed") === "true"`);
+    await waitFor(`(() => {
+      const width = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width;
+      const settled = width === window.lastPageWidth;
+      window.lastPageWidth = width;
+      return settled;
+    })()`);
     const heading = await evaluate(
       `(() => { const r = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + 40) }; })()`,
     );
@@ -1572,7 +1580,7 @@ async function browserChecks() {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await screenshot("artifact-comment-page");
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
     await waitFor('window.sent.at(-1).includes("Explain the next step")');
     const htmlComment = await evaluate("window.sent.at(-1)");
     assert.match(htmlComment, /On the artifact "Explanation" \(legacy\), \d+% across and \d+% down, near "How this works 1": Explain the next step/);
@@ -1580,13 +1588,21 @@ async function browserChecks() {
     assert.doesNotMatch(htmlComment, /version|design_read|design_apply|I chose/);
     await waitFor('window.kept.at(-1).design.format === "html"');
     assert.match(await evaluate("window.kept.at(-1).anchor"), /^h1:1@/, "the host keeps where on the page it was left");
+    await waitFor(`!${pageBubble}`);
+    const sentPinAt = { x: heading.x + 8, y: heading.y + 8 };
+    for (let attempt = 0; attempt < 10 && !(await evaluate(`!!${pageBubble}`)); attempt++) {
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...sentPinAt, button: "left", clickCount: 1 });
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...sentPinAt, button: "left", clickCount: 1 });
+      await delay(250);
+    }
     await waitFor(`/Explain the next step/.test(${pageBubble}?.textContent ?? "")`);
     await screenshot("artifact-bubble-page");
 
     // Out of comment mode, text selected on the page offers Highlight and Comment; Comment highlights it and opens a
     // bubble for it, and the agent reads the highlighted text.
-    await evaluate(`${dock}.querySelector('button[aria-label="Stop commenting"]').click()`);
-    await waitFor(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`);
+    assert.equal(await evaluate(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`), true, "sending ends comment mode");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await waitFor(`!${pageBubble}`);
     const words = { from: { x: heading.x - 30, y: heading.y }, to: { x: heading.x + 90, y: heading.y } };
     const pill = `${dock}.querySelector("[data-slot=artifact-selection-pill]")`;
     for (let attempt = 0; attempt < 10 && !(await evaluate(`!!${pill}`)); attempt++) {
@@ -1605,7 +1621,7 @@ async function browserChecks() {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await screenshot("artifact-highlight-comment");
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
     await waitFor('window.sent.at(-1).includes("Say what this means")');
     assert.match(await evaluate("window.sent.at(-1)"), /on the text "How this", near "How this works 1": Say what this means/);
     await waitFor('typeof window.kept.at(-1).quote === "string" && window.kept.at(-1).quote.length > 0');

@@ -101,6 +101,7 @@ export const CircleButton = IconButton;
 export const Chip = ({label, selected, onPress}) => <button role="checkbox" aria-checked={!!selected} onClick={onPress}>{label}</button>;
 export const EmptyState = ({title, action}) => <div>{title}{action && <button onClick={action.onPress}>{action.title}</button>}</div>;
 export const PageScroll = ({children}) => <div>{children}</div>;
+export const SheetHeader = ({title, leading, trailing}) => <div><h1>{title}</h1>{leading}{trailing}</div>;
 export const PullDown = ({children, label, onPress}) => <div role="button" aria-label={label} onClick={onPress}>{children}</div>;
 export const SectionLabel = ({children}) => <span>{children}</span>;
 export const Toast = ({text}) => <span>{text}</span>;
@@ -113,6 +114,7 @@ export const useAnnounce = () => {};
 const stubs = {
   "react-native": native,
   "./side-rail": "export const useRailItems = () => false; export const useScopedRailOn = () => false;",
+  "./primitives/sheet": "import { createContext } from 'react'; export const OwnHeader = createContext(false);",
   "./primitives/header-action-group": "import { createContext } from 'react'; export const HeaderActionAxis = createContext('row');",
   "./client": "export const createClient = host => window.makeClient(host);",
   "./relay-native": "export const relayRuntime = {};",
@@ -143,7 +145,9 @@ const stubs = {
     "import React from 'react'; const View = ({ children, accessibilityLabel, onLayout }) => <div aria-label={accessibilityLabel} ref={onLayout ? (node => node && onLayout({ nativeEvent: { layout: {} } })) : undefined}>{children}</div>; export default { View }; export const useAnimatedStyle = fn => fn(); export const useSharedValue = value => ({ get: () => value, set() {} });",
   "react-native-worklets": "export const scheduleOnRN = (fn, ...args) => fn(...args);",
   "./chat-list-controls":
-    "export const CONTROLS_HEIGHT = 48; export const useControlsBottomInset = () => 48 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
+    "export const useControlsBottomInset = () => 50 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
+  "./chat-list-header":
+    "export const ChatListTitle = ({ title }) => <h1>{title}</h1>; export const SearchButton = () => null; export const ChatListSearchField = () => null; export const ChatListRail = () => null;",
   "./computer-actions": "export const isDesktopComputer = name => /studio|mini|imac/i.test(name);",
   "./chat-display-setting": "export const useChatList = () => ['grouped', () => {}];",
   "./status-indicators": "export const ChatMarkIcon = () => null;",

@@ -545,6 +545,11 @@ export type PagePin = {
   ink: string;
   label: string;
   hide?: boolean;
+  /** An area the comment marks, fractions of the page like x and y, drawn in `line`: dashed, or `solid` once sent. */
+  w?: number;
+  h?: number;
+  line?: string;
+  solid?: boolean;
 };
 
 /** What an Artifact page's helper tells its viewer (ARTIFACT_PAGE_SCRIPT); screen points are in the page's pixels. */
@@ -553,7 +558,9 @@ export type ArtifactPageMessage =
   | { t: "download"; href: string; name: string }
   | { t: "size"; sw: number; cw: number }
   /** `sb`, a highlight's first line bottom on screen, comes with `q`; a comment on a highlight opens under its line. */
-  | { t: "press"; x: number; y: number; a: string; near: string; q?: string; sx: number; sy: number; sb?: number }
+  | { t: "press"; x: number; y: number; w?: number; h?: number; a: string; near: string; q?: string; sx: number; sy: number; sb?: number }
+  /** A touch held long enough that dragging now draws an area. */
+  | { t: "hold" }
   /** Text the user selected on the page (desktop), with its top centre on screen; an empty `q` when the selection went. */
   | { t: "select"; q: string; x: number; y: number; a: string; near: string; sx: number; sy: number; sb: number }
   | { t: "pin"; k: string; sx: number; sy: number; sb?: number }
@@ -574,6 +581,60 @@ export function artifactDownload(
   return { asset, name: name && !/^[.]|[\\/:*?"<>|\p{Cc}\p{Cf}]/u.test(name) ? name : asset.name };
 }
 
+function pageReader(value: Record<string, unknown>) {
+  const number = (key: string) => (typeof value[key] === "number" && Number.isFinite(value[key]) ? (value[key] as number) : null);
+  const text = (key: string, limit = 600) => (typeof value[key] === "string" ? (value[key] as string).slice(0, limit) : null);
+  const unit = (key: string) => {
+    const found = number(key);
+    return found === null ? null : Math.min(1, Math.max(0, found));
+  };
+  return { number, text, unit };
+}
+
+type PageReader = ReturnType<typeof pageReader>;
+
+function readPress({ number, text, unit }: PageReader): Extract<ArtifactPageMessage, { t: "press" }> | null {
+  const x = unit("x"),
+    y = unit("y"),
+    sx = number("sx"),
+    sy = number("sy");
+  if (x === null || y === null || sx === null || sy === null) return null;
+  const q = text("q", 400),
+    sb = number("sb"),
+    w = unit("w"),
+    h = unit("h");
+  const area = !q && w && h ? { w, h } : null;
+  return {
+    t: "press",
+    x,
+    y,
+    ...area,
+    a: text("a") ?? "",
+    near: nearText(text("near")),
+    ...(q ? { q } : {}),
+    sx,
+    sy,
+    ...((q || area) && sb !== null ? { sb } : {}),
+  };
+}
+
+function readSelect(read: PageReader): Extract<ArtifactPageMessage, { t: "select" }> | null {
+  const q = read.text("q", 400);
+  if (!q) return { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 };
+  const at = readPress(read);
+  return at ? { t: "select", q, x: at.x, y: at.y, a: at.a, near: at.near, sx: at.sx, sy: at.sy, sb: read.number("sb") ?? at.sy } : null;
+}
+
+function readSpot({ number, text }: PageReader, t: "pin" | "anchor", shown: boolean): ArtifactPageMessage | null {
+  const k = text("k", 64),
+    sx = number("sx"),
+    sy = number("sy"),
+    sb = number("sb");
+  if (!k || sx === null || sy === null) return null;
+  const line = sb === null ? {} : { sb };
+  return t === "pin" ? { t: "pin", k, sx, sy, ...line } : { t: "anchor", k, sx, sy, ...line, shown };
+}
+
 /**
  * A message from an Artifact page's helper, by its shape, or null. The page runs the agent's code too, so anything
  * else it posts (or a message that only looks like the helper's) gets no further than this.
@@ -581,15 +642,12 @@ export function artifactDownload(
 export function readPageMessage(data: unknown): ArtifactPageMessage | null {
   if (!data || typeof data !== "object") return null;
   const value = data as Record<string, unknown>;
-  const number = (key: string) => (typeof value[key] === "number" && Number.isFinite(value[key]) ? (value[key] as number) : null);
-  const text = (key: string, limit = 600) => (typeof value[key] === "string" ? (value[key] as string).slice(0, limit) : null);
-  const unit = (key: string) => {
-    const found = number(key);
-    return found === null ? null : Math.min(1, Math.max(0, found));
-  };
+  const read = pageReader(value);
+  const { number, text } = read;
   switch (value.t) {
     case "ready":
     case "fit":
+    case "hold":
       return { t: value.t };
     case "download": {
       const href = text("href");
@@ -600,32 +658,13 @@ export function readPageMessage(data: unknown): ArtifactPageMessage | null {
         cw = number("cw");
       return sw === null || cw === null ? null : { t: "size", sw, cw };
     }
-    case "press": {
-      const x = unit("x"),
-        y = unit("y"),
-        sx = number("sx"),
-        sy = number("sy");
-      if (x === null || y === null || sx === null || sy === null) return null;
-      const q = text("q", 400),
-        sb = number("sb");
-      return { t: "press", x, y, a: text("a") ?? "", near: nearText(text("near")), ...(q ? { q } : {}), sx, sy, ...(q && sb !== null ? { sb } : {}) };
-    }
-    case "select": {
-      const q = text("q", 400);
-      if (!q) return { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 };
-      const at = readPageMessage({ ...value, t: "press" });
-      return at?.t === "press" ? { t: "select", q, x: at.x, y: at.y, a: at.a, near: at.near, sx: at.sx, sy: at.sy, sb: number("sb") ?? at.sy } : null;
-    }
+    case "press":
+      return readPress(read);
+    case "select":
+      return readSelect(read);
     case "pin":
-    case "anchor": {
-      const k = text("k", 64),
-        sx = number("sx"),
-        sy = number("sy"),
-        sb = number("sb");
-      if (!k || sx === null || sy === null) return null;
-      const line = sb === null ? {} : { sb };
-      return value.t === "pin" ? { t: "pin", k, sx, sy, ...line } : { t: "anchor", k, sx, sy, ...line, shown: value.shown !== false };
-    }
+    case "anchor":
+      return readSpot(read, value.t, value.shown !== false);
     case "zoom": {
       const dy = number("dy"),
         cx = number("cx"),
