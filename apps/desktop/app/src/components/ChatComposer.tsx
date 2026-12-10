@@ -59,7 +59,7 @@ import { MessageTranscript } from "./transcript/MessageTranscript";
 import { useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
 import { ReplyProviders, TranscriptContexts, TranscriptSlots } from "./transcript/ChatTranscript";
 import { NewChatHeader } from "./NewChatHeader";
-import { ComposerFooter, LinkNewChatHeader } from "./composer/ComposerFooter";
+import { ComposerFooter } from "./composer/ComposerFooter";
 import type { ChatComposerProps } from "./composer/chat-composer-props";
 import { PullRequestLinkContext, openPullRequestOnClick } from "./markdown/LinkMenu";
 import { useTranscriptSession } from "../lib/composer-session";
@@ -239,8 +239,8 @@ export function ChatComposer({
   const {
     headingOpen,
     setHeadingOpen,
-    projectNewChat,
-    linkNewChat,
+    newChatLink,
+    newChatScreen,
     newChatProjectKey,
     newChatProjectName,
     projectGroups,
@@ -249,7 +249,7 @@ export function ChatComposer({
     projectCopies,
     newChatChange,
     changeComputer,
-  } = useNewChatSetup({ isNewChat, scopeKind, offlineName, onStartFromIssue, newChatProject, projectPath });
+  } = useNewChatSetup({ isNewChat, scopeKind, offlineName, newChatProject, projectPath });
   const workingModelName = runModelName ?? selectedModel.name;
   const { steps: streamingSteps, phase } = useLiveSteps(givenSteps, streamingKey, statusLabel);
   const [jumpToBottom, setJumpToBottom] = useState<{ key: string | null | undefined; jump: () => void } | null>(null);
@@ -357,9 +357,9 @@ export function ChatComposer({
             </div>
           )}
           {isNewChat && !offScreen && <WelcomeSky />}
-          {projectNewChat && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
+          {newChatScreen && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
           {!isNewChat && findOpen && onFindClose && <FindBar rootRef={root} focusSignal={findSignal} seed={findSeed} onClose={onFindClose} />}
-          {projectNewChat && (
+          {newChatScreen && (
             <div
               className={[
                 "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6",
@@ -589,13 +589,13 @@ export function ChatComposer({
               />
               <PromptMenuFrame
                 placement={trayPlacement}
-                data-composer-tray={projectNewChat || undefined}
-                data-offline-composer={(!projectNewChat && offlineTray) || undefined}
+                data-composer-tray={newChatScreen || undefined}
+                data-offline-composer={(!newChatScreen && offlineTray) || undefined}
               >
                 {approval && (isNewChat || messages.length === 0) && (
                   <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
                 )}
-                <NewChatLedge shown={projectNewChat} offline={offlineTray}>
+                <NewChatLedge shown={newChatScreen} offline={offlineTray}>
                   <NewChatHeader
                     worktrees={worktrees}
                     selectedWorktreeId={selectedWorktreeId}
@@ -609,12 +609,12 @@ export function ChatComposer({
                     onStartFromIssue={onStartFromIssue}
                     noGit={noGit}
                     chats={chatsDraft}
+                    link={newChatLink}
                     copies={projectCopies}
                     currentKey={newChatProjectKey}
                     onComputerChange={changeComputer}
                   />
                 </NewChatLedge>
-                {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} linkKey={messageScope} />}
                 {review.view !== "closed" && !isNewChat && (
                   <UndoPanel
                     readOnly={readOnlyHistory}
@@ -626,8 +626,8 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!projectNewChat && offlineTray} />
-                <div className={composerSlotClass(trayPlacement, projectNewChat || Boolean(offlineTray), queued.length)}>
+                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!newChatScreen && offlineTray} />
+                <div className={composerSlotClass(trayPlacement, newChatScreen || Boolean(offlineTray), queued.length)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}
@@ -674,7 +674,7 @@ export function ChatComposer({
               <ComposerFooter onViewCheckpoints={onViewCheckpoints} note={composerNote} onRestore={onRestoreChat} />
             </div>
           </div>
-          {projectNewChat && !offScreen && <div className="flex-1 basis-0" />}
+          {newChatScreen && !offScreen && <div className="flex-1 basis-0" />}
         </div>
       </PullRequestLinkContext.Provider>
     </ReplyProviders>

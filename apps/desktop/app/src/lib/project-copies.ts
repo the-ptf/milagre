@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { LOCAL_COMPUTER, computerOfKey, unqualifyKey } from "@milagre/shared/chat-scopes";
+import { LOCAL_COMPUTER, computerOfKey, isLinkScopeKey, unqualifyKey } from "@milagre/shared/chat-scopes";
 import { CHATS_GROUP_KEY, NO_PROJECT_LABEL, type ChatsHome, type ProjectKind } from "@milagre/shared/chats-home";
 import type { NamedProjectLink } from "@milagre/shared/model";
 import { copiesToTry, groupByOrigin } from "@milagre/shared/project-origin";
@@ -300,7 +300,7 @@ export function projectGroups({
     ...remote.map((project) => [project.path, project.origin] as const),
   ]);
   const seen = new Set<string>([current.key]);
-  const choices: ProjectCopy[] = current.kind === "chats" ? [] : [copy(current.key, current.name, origins.get(current.key))];
+  const choices: ProjectCopy[] = current.kind === "chats" || isLinkScopeKey(current.key) ? [] : [copy(current.key, current.name, origins.get(current.key))];
   for (const project of recent) {
     if (seen.has(project.path) || hiddenComputers.has(computerOfKey(project.path))) continue;
     seen.add(project.path);

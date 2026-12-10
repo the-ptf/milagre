@@ -242,6 +242,10 @@ async function browserChecks() {
     await screenshot("link-new-chat-draft");
     console.log("PASS: a slow Link open carries the latest draft to a new Chat, not its last Chat");
 
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label') === 'Link: Shop + API'`);
+    await waitFor(`document.querySelector('[data-composer-tray] [data-new-chat-label]')?.textContent === 'Fixture, Second'`);
+    console.log("PASS: a Link's new Chat keeps the heading and the tray a Project's new Chat has");
+
     await type("Edited in the Link");
     await newChat();
     await promptIs("");
@@ -250,6 +254,16 @@ async function browserChecks() {
     await evaluate(`window.finishLinkSwitch()`);
     await promptIs("Edited in the Link");
     console.log("PASS: a cached Link keeps its destination draft on an empty handoff and never replays the previous transfer");
+
+    await evaluate(`document.querySelector('[data-new-chat-project]').click()`);
+    const secondRow = `[...document.querySelectorAll('[data-new-chat-heading] [data-picker-row]')].find(row => row.querySelector('strong')?.textContent === 'Second')`;
+    await waitFor(`!!(${secondRow})`);
+    await evaluate(`(${secondRow}).click()`);
+    await waitFor(`typeof window.finishProjectSwitch === 'function'`);
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
+    await promptIs("Edited in the Link");
+    console.log("PASS: a Project picked in a Link's new Chat heading takes the Link's draft with it");
     app.exit(0);
   } catch (error) {
     console.error(error);

@@ -46,7 +46,7 @@ import { useChatEdit } from "../use-chat-edit";
 import { checkpointLine } from "../message-edit-divider";
 import { ChatComposerDock } from "../chat-composer-dock";
 import { useTaskEffort } from "../use-orchestrator";
-import { ChatsTrayLabel, LinkIssueButtons, NewChatTray } from "../new-chat-tray";
+import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -1805,7 +1805,7 @@ function ChatPane({
         onRowWidth={setTrayRowWidth}
       />
     ) : !params.id && project.link ? (
-      <LinkIssueButtons linear={linearActive} github={githubIssues} disabled={targetDisabled} onLinear={chooseIssue} onGithub={chooseGithubIssue} />
+      <LinkTray link={project.link} linear={linearActive} github={githubIssues} disabled={targetDisabled} pick={[chooseIssue, chooseGithubIssue]} />
     ) : null;
   const dock = (
     <ChatComposerDock
