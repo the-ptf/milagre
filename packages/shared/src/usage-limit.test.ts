@@ -5,6 +5,7 @@ import {
   isAccountSwitch,
   limitChoices,
   limitHeadline,
+  limitNoticeOf,
   replyWithoutLimitNotice,
   resetTime,
   switchedText,
@@ -57,6 +58,9 @@ test("a limited reply shows only what the agent wrote before the limit, never th
     "Agent error: The model gpt-x is not supported.",
   );
   assert.equal(replyWithoutLimitNotice({ body: "Half done\n\nCodex stopped unexpectedly.", context: null }), "Half done\n\nCodex stopped unexpectedly.");
+  assert.equal(limitNoticeOf({ body: `Half done\n\n${notice}`, context: { ...limit, notice } }), notice);
+  assert.equal(limitNoticeOf({ body: `Half done\n\n${notice}`, context: limit }), notice);
+  assert.equal(limitNoticeOf({ body: "Half done", context: null }), "");
 });
 
 test("the reset reads as a time today, a weekday and time later, and nothing once past", () => {
@@ -67,6 +71,10 @@ test("the reset reads as a time today, a weekday and time later, and nothing onc
   assert.equal(resetTime(undefined, NOW), null);
   assert.deepEqual(limitHeadline(limit, NOW), { title: "Claude hit its usage limit", detail: `It resets at ${time(16, 10)}.` });
   assert.equal(limitHeadline({ kind: "limit", provider: "codex" }, NOW).detail, "It resets later.");
+  const notice = "You've hit your usage limit. Try again at 3:05 PM.";
+  assert.equal(limitHeadline({ kind: "limit", provider: "codex" }, NOW, notice).detail, notice, "the provider's notice names a reset the limit doesn't");
+  assert.equal(limitHeadline({ kind: "limit", provider: "claude" }, NOW, "Claude hit its usage limit.").detail, "It resets later.");
+  assert.equal(limitHeadline(limit, NOW, notice).detail, `It resets at ${time(16, 10)}.`);
 });
 
 test("the card offers the provider's other accounts, and says why one can't be picked", () => {

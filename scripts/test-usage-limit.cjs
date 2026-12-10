@@ -272,6 +272,7 @@ async function browserChecks(base) {
       await open(scenario);
       assert.equal(await evaluate(`!!${resume}`), false);
     }
+    assert.match(await evaluate(`${card}.textContent`), /resets 12:10pm/, "without a known reset, the card shows the provider's own reset time");
     await open("reset");
     assert.equal(await evaluate('document.querySelector("[data-limit-reset-divider]").textContent'), "Continued after the usage limit reset");
 

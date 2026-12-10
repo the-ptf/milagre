@@ -12,7 +12,7 @@ import { PullRequestActionCard } from "../agents/PullRequestActionCard";
 import { IssueCard } from "../agents/IssueCard";
 import { AdvisorResultCard } from "../agents/AdvisorResultCard";
 import { UsageLimitCard } from "../agents/UsageLimitCard";
-import { isAccountSwitch, isLimitReset, limitResetText, replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
+import { isAccountSwitch, isLimitReset, limitNoticeOf, limitResetText, replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
 import { isPullRequestAction } from "@milagre/shared/pr-action";
 import { issueCard } from "@milagre/shared/issue-start";
 import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
@@ -63,8 +63,7 @@ import { ValidationCard } from "./ValidationCard";
 import { type UndoIntent } from "../checkpoints/UndoPanel";
 import { messageSender } from "@milagre/shared/advisor-result";
 import { LinkedExchangeLine, LinkedMessageHeader, LinkedMessageLine, linkedContext, linkedLine } from "../LinkedMessage";
-import { type LinkedExchange } from "@milagre/shared/linked-message";
-import { linkedHeading } from "@milagre/shared/linked-message";
+import { type LinkedExchange, linkedHeading } from "@milagre/shared/linked-message";
 import { isHandoff } from "@milagre/shared/handoff";
 import { isCompaction } from "@milagre/shared/compaction";
 import { isWorktreeLinked } from "@milagre/shared/worktree-link";
@@ -634,6 +633,7 @@ function ReplyFooter({
       {limit && (
         <UsageLimitCard
           limit={limit}
+          notice={limitNoticeOf(message)}
           sessionId={message.session_id}
           interactive={limitInteractive}
           pending={limitPending?.sourceMessageId === message.id ? limitPending : undefined}

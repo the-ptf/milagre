@@ -5,14 +5,23 @@ export function usageLimitOf(message) {
   return typeof context === "object" && context !== null && context.kind === "limit" ? context : null;
 }
 
-/** The reply a limited turn shows above its limit card: the body without the provider's limit message. */
-export function replyWithoutLimitNotice(message) {
+function splitLimitReply(message) {
   const body = message?.body ?? "";
   const limit = usageLimitOf(message);
-  if (!limit) return body;
-  if (limit.notice && body.endsWith(limit.notice)) return body.slice(0, -limit.notice.length).trimEnd();
+  if (!limit) return { reply: body, notice: "" };
+  if (limit.notice && body.endsWith(limit.notice)) return { reply: body.slice(0, -limit.notice.length).trimEnd(), notice: limit.notice };
   const cut = body.lastIndexOf("\n\n");
-  return cut === -1 ? "" : body.slice(0, cut).trimEnd();
+  return cut === -1 ? { reply: "", notice: body.trim() } : { reply: body.slice(0, cut).trimEnd(), notice: body.slice(cut).trim() };
+}
+
+/** The reply a limited turn shows above its limit card: the body without the provider's limit message. */
+export function replyWithoutLimitNotice(message) {
+  return splitLimitReply(message).reply;
+}
+
+/** The provider's own limit message on a limited reply, which the limit card replaces. */
+export function limitNoticeOf(message) {
+  return splitLimitReply(message).notice;
 }
 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -25,12 +34,12 @@ export function resetTime(iso, now = new Date()) {
   return sameDay(at, now) ? time : `${at.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
 }
 
-export function limitHeadline(limit, now = new Date()) {
+/** Without a known reset, the provider's `notice` stands in, since it often names the reset time itself. */
+export function limitHeadline(limit, now = new Date(), notice = "") {
   const reset = resetTime(limit.resetsAt, now);
-  return {
-    title: `${providerName(limit.provider)} hit its usage limit`,
-    detail: reset ? `It resets at ${reset}.` : "It resets later.",
-  };
+  const title = `${providerName(limit.provider)} hit its usage limit`;
+  const fallback = notice && notice.replace(/\.$/, "") !== title ? notice : "It resets later.";
+  return { title, detail: reset ? `It resets at ${reset}.` : fallback };
 }
 
 /**

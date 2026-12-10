@@ -48,7 +48,7 @@ import { issueCard } from "@milagre/shared/issue-start";
 import { IssueCard } from "./issue-card";
 import { ComputerUseCard } from "./computer-use-card";
 import { HeartbeatCard } from "./heartbeat-card";
-import { replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
+import { limitNoticeOf, replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
 import { UsageLimitCard } from "./usage-limit-card";
 import { useTheme } from "./theme";
 import { useMedia } from "./media-source";
@@ -611,6 +611,7 @@ export const ChatReply = memo(function ChatReply({
       {limit && message && (
         <UsageLimitCard
           limit={limit}
+          notice={limitNoticeOf(message)}
           sessionId={message.session_id}
           projectPath={limitProjectPath}
           pending={limitPending}
