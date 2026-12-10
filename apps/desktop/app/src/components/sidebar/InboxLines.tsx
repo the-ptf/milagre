@@ -12,7 +12,7 @@ import { WorkspaceIcon } from "../WorkspaceIcon";
 import { chatMarkTone, markToneClass, markLabel, MARK_ICON, MarkIcon } from "./ChatMarks";
 import { LinearIssueChip, PullRequestChip } from "./ChatRowChips";
 import type { RowComputer, SidebarRecent } from "./ChatRow";
-import { computerIcon, ROW_PR_LIMIT } from "./chat-row-parts";
+import { computerIcon } from "./chat-row-parts";
 
 const INBOX_STATUS: Record<Exclude<ChatMark, "idle" | "unread">, string> = {
   interrupted: "Interrupted",
@@ -59,39 +59,7 @@ export function RowProjectIcon({
   );
 }
 
-const ROW_STYLES = {
-  inbox: {
-    markSize: 14,
-    ago: "text-[length:calc(12px+var(--sidebar-delta))] leading-4",
-    agoUnread: "font-medium text-ink",
-    unreadDot: "size-2 rounded-full bg-accent",
-    column: "sidebar-copy flex min-w-0 flex-col",
-    row: "flex h-5 min-w-0 items-center gap-1.5",
-    open: { snoozable: "pr-[78px]", plain: "pr-[56px]" },
-    hover: { snoozable: "group-focus-within/row:pr-[78px] group-hover/row:pr-[78px]", plain: "group-focus-within/row:pr-[56px] group-hover/row:pr-[56px]" },
-    pin: "flex shrink-0 text-ink-4",
-    pinStroke: 1.8,
-    time: "ml-auto flex shrink-0 items-center gap-1.5 pl-2 transition-opacity duration-100",
-  },
-  classic: {
-    markSize: undefined,
-    ago: "text-[length:calc(11.5px+var(--sidebar-delta))]",
-    agoUnread: "font-semibold text-accent",
-    unreadDot: "mx-1 size-2 rounded-full bg-accent",
-    column: "sidebar-copy flex min-w-0 flex-1 flex-col",
-    row: "flex h-[18px] min-w-0 items-center gap-1.5",
-    open: { snoozable: "pr-[70px]", plain: "pr-[48px]" },
-    hover: { snoozable: "group-focus-within/row:pr-[70px] group-hover/row:pr-[70px]", plain: "group-focus-within/row:pr-[48px] group-hover/row:pr-[48px]" },
-    pin: "flex shrink-0 text-ink-3",
-    pinStroke: 2,
-    time: "ml-auto flex shrink-0 items-center gap-1.5 pl-1 transition-opacity duration-100",
-  },
-} as const;
-
-type RowStyle = keyof typeof ROW_STYLES;
-
-function InboxMark({ item, lastAt, now, variant }: { item: SidebarRecent; lastAt?: number; now: number; variant: RowStyle }) {
-  const styles = ROW_STYLES[variant];
+function InboxMark({ item, lastAt, now }: { item: SidebarRecent; lastAt?: number; now: number }) {
   const mark = item.mark ?? "idle";
   const label = mark === "idle" || mark === "unread" ? "" : markLabel(mark, item.background);
   if (mark === "running" || mark === "background")
@@ -103,37 +71,40 @@ function InboxMark({ item, lastAt, now, variant }: { item: SidebarRecent; lastAt
   if (mark in MARK_ICON)
     return (
       <span data-slot="chat-mark" data-mark={mark} role="img" aria-label={label} title={label} className="flex w-4 justify-center">
-        <MarkIcon mark={mark as keyof typeof MARK_ICON} size={styles.markSize} />
+        <MarkIcon mark={mark as keyof typeof MARK_ICON} size={14} />
       </span>
     );
   return (
     <>
       {lastAt !== undefined && (
-        <span data-chat-ago title={new Date(lastAt).toLocaleString()} className={`${styles.ago} tabular-nums ${item.unread ? styles.agoUnread : "text-ink-3"}`}>
+        <span
+          data-chat-ago
+          title={new Date(lastAt).toLocaleString()}
+          className={`text-[length:calc(12px+var(--sidebar-delta))] leading-4 tabular-nums ${item.unread ? "font-medium text-ink" : "text-ink-3"}`}
+        >
           {activityAgo(lastAt, now)}
         </span>
       )}
-      {item.unread && <span data-slot="chat-mark" data-mark="unread" role="img" aria-label="Unread" title="Unread" className={styles.unreadDot} />}
-      {!item.unread &&
-        item.details?.failed &&
-        (variant === "inbox" ? (
-          <span data-slot="chat-mark" data-mark="failed" role="img" aria-label="Failed" title="Failed" className="flex text-red">
-            <HugeiconsIcon icon={AlertCircleIcon} size={14} strokeWidth={1.8} color="currentColor" />
-          </span>
-        ) : (
-          <span data-slot="chat-mark" data-mark="failed" role="img" aria-label="Failed" className="mx-1 size-2 rounded-full bg-red" />
-        ))}
+      {item.unread && <span data-slot="chat-mark" data-mark="unread" role="img" aria-label="Unread" title="Unread" className="size-2 rounded-full bg-accent" />}
+      {!item.unread && item.details?.failed && (
+        <span data-slot="chat-mark" data-mark="failed" role="img" aria-label="Failed" title="Failed" className="flex text-red">
+          <HugeiconsIcon icon={AlertCircleIcon} size={14} strokeWidth={1.8} color="currentColor" />
+        </span>
+      )}
     </>
   );
 }
+
+const HOVER_CLEARANCE = {
+  snoozable: "group-focus-within/row:pr-[78px] group-hover/row:pr-[78px]",
+  plain: "group-focus-within/row:pr-[56px] group-hover/row:pr-[56px]",
+};
 
 function hasInboxMark(item: SidebarRecent, lastAt?: number) {
   return (item.mark ?? "idle") !== "idle" || lastAt !== undefined || Boolean(item.unread) || Boolean(item.details?.failed);
 }
 
-function titleClass(variant: RowStyle, item: SidebarRecent) {
-  if (variant === "classic")
-    return `min-w-0 truncate text-[length:calc(13px+var(--sidebar-delta))] leading-[18px] text-ink ${item.unread ? "font-semibold" : "font-medium"}`;
+function titleClass(item: SidebarRecent) {
   const quiet = (item.mark ?? "idle") === "idle" && !item.unread && !item.details?.failed;
   return `min-w-0 truncate text-[length:calc(14px+var(--sidebar-delta))] leading-5 font-medium ${quiet ? "text-ink-2" : "text-ink"}`;
 }
@@ -147,7 +118,6 @@ export function InboxTitleLine({
   doneable,
   snoozable = false,
   menuOpen = false,
-  variant = "inbox",
 }: {
   item: SidebarRecent;
   linked: LinkedEnd[];
@@ -157,20 +127,27 @@ export function InboxTitleLine({
   doneable: boolean;
   snoozable?: boolean;
   menuOpen?: boolean;
-  variant?: RowStyle;
 }) {
-  const styles = ROW_STYLES[variant];
   const status = inboxStatus(item);
-  const clearance = snoozable ? "snoozable" : "plain";
+  const clearance =
+    doneable && menuOpen
+      ? snoozable
+        ? "pr-[78px]"
+        : "pr-[56px]"
+      : doneable && !hideTime
+        ? snoozable
+          ? HOVER_CLEARANCE.snoozable
+          : HOVER_CLEARANCE.plain
+        : "";
   return (
-    <span className={styles.column}>
-      <span className={`${styles.row} ${doneable && menuOpen ? styles.open[clearance] : doneable && !hideTime ? styles.hover[clearance] : ""}`}>
+    <span className="sidebar-copy flex min-w-0 flex-col">
+      <span className={`flex h-5 min-w-0 items-center gap-1.5 ${clearance}`}>
         {item.pinned && (
-          <span data-chat-pinned role="img" aria-label="Pinned" className={styles.pin}>
-            <HugeiconsIcon icon={PinIcon} size={12} strokeWidth={styles.pinStroke} color="currentColor" />
+          <span data-chat-pinned role="img" aria-label="Pinned" className="flex shrink-0 text-ink-4">
+            <HugeiconsIcon icon={PinIcon} size={12} strokeWidth={1.8} color="currentColor" />
           </span>
         )}
-        <span className={titleClass(variant, item)}>
+        <span className={titleClass(item)}>
           <ChatTitle label={item.label} />
         </span>
         {linked.length > 0 && (
@@ -190,8 +167,11 @@ export function InboxTitleLine({
           </span>
         )}
         {hasInboxMark(item, lastAt) && (
-          <span data-chat-time className={`${styles.time} ${hideTime ? "opacity-0" : doneable ? "group-focus-within/row:hidden group-hover/row:hidden" : ""}`}>
-            <InboxMark item={item} lastAt={lastAt} now={now} variant={variant} />
+          <span
+            data-chat-time
+            className={`ml-auto flex shrink-0 items-center gap-1.5 pl-2 transition-opacity duration-100 ${hideTime ? "opacity-0" : doneable ? "group-focus-within/row:hidden group-hover/row:hidden" : ""}`}
+          >
+            <InboxMark item={item} lastAt={lastAt} now={now} />
           </span>
         )}
       </span>
@@ -291,7 +271,7 @@ export function InboxLine({
             </span>,
           )}
       </span>
-      {pullRequests.length > 0 && <PullRequestChip pr={pullRequests[0]!} item={item} labelled={false} inbox edge count={pullRequests.length} />}
+      {pullRequests.length > 0 && <PullRequestChip pr={pullRequests[0]!} item={item} labelled={false} edge count={pullRequests.length} />}
     </div>
   );
 }
@@ -327,119 +307,5 @@ export function FamilyBadge({
     >
       {family.count}
     </button>
-  );
-}
-
-export function ClassicInboxLine({
-  item,
-  project,
-  linkProjects,
-  pullRequests,
-  linearIssue,
-  diff,
-  computer,
-  archiving,
-  waiting = 0,
-  subchat = false,
-  depth = 1,
-}: {
-  item: SidebarRecent;
-  project: string;
-  linkProjects?: number;
-  pullRequests: PullRequest[];
-  linearIssue?: LinearIssue;
-  diff?: DiffStat;
-  computer?: RowComputer;
-  archiving: boolean;
-  waiting?: number;
-  subchat?: boolean;
-  depth?: number;
-}) {
-  const shown = pullRequests.slice(0, ROW_PR_LIMIT);
-  const hidden = pullRequests.length - shown.length;
-  const parts: Array<{ key: string; node: ReactNode; shrink?: boolean }> = [];
-  parts.push({
-    key: "project",
-    shrink: true,
-    node:
-      linkProjects !== undefined && item.worktreeCount !== undefined ? (
-        <span data-chat-project data-chat-link-projects className="flex min-w-0 items-center gap-1">
-          <HugeiconsIcon icon={Link04Icon} size={12} strokeWidth={2} color="currentColor" className="shrink-0 text-ink-3" />
-          <span className="truncate">{linkProjects === 1 ? "1 Project" : `${linkProjects} Projects`}</span>
-        </span>
-      ) : (
-        <span data-chat-project className="truncate">
-          {project}
-        </span>
-      ),
-  });
-  if (linearIssue)
-    parts.push({
-      key: "linear",
-      node: <LinearIssueChip issue={linearIssue} inbox />,
-    });
-  shown.forEach((pr) =>
-    parts.push({
-      key: pr.url,
-      node: <PullRequestChip pr={pr} item={item} labelled={false} inbox />,
-    }),
-  );
-  if (hidden > 0)
-    parts.push({
-      key: "pr-more",
-      node: (
-        <span data-chat-pr-more aria-label={`${hidden} more pull request${hidden === 1 ? "" : "s"}`} className="shrink-0 tabular-nums text-ink-3">
-          +{hidden}
-        </span>
-      ),
-    });
-  if (diff)
-    parts.push({
-      key: "diff",
-      node: <DiffStatText diff={diff} />,
-    });
-  if (computer)
-    parts.push({
-      key: "computer",
-      shrink: true,
-      node: (
-        <span data-chat-computer className={`flex min-w-0 items-center gap-1 ${computer.offline ? "text-orange-ink" : ""}`}>
-          <HugeiconsIcon
-            icon={computerIcon(computer)}
-            size={12}
-            strokeWidth={2}
-            color="currentColor"
-            className={`shrink-0 ${computer.offline ? "" : "text-ink-3"}`}
-          />
-          <span className="truncate">{computer.offline ? `${computer.name}, offline` : computer.name}</span>
-        </span>
-      ),
-    });
-  if (waiting > 0)
-    parts.push({
-      key: "waiting",
-      node: (
-        <span data-chat-waiting className="shrink-0 text-orange-ink">
-          {waiting} waiting
-        </span>
-      ),
-    });
-  return (
-    <div
-      data-chat-prs
-      data-chat-line
-      className={`sidebar-copy pointer-events-none absolute ${subchat ? (depth > 1 ? "left-[76px]" : "left-[60px]") : "left-[44px]"} right-4 top-[27px] z-20 flex h-4 min-w-0 items-center overflow-hidden text-[length:calc(12px+var(--sidebar-delta))] leading-4 text-ink-2 ${archiving ? "opacity-30" : ""}`}
-    >
-      {parts.map((part, index) => (
-        <Fragment key={part.key}>
-          {index > 0 && (
-            <span aria-hidden className="shrink-0 px-1 text-ink-3">
-              ·
-            </span>
-          )}
-          {part.shrink ? <span className="flex min-w-0 shrink items-center">{part.node}</span> : part.node}
-        </Fragment>
-      ))}
-    </div>
   );
 }

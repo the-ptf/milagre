@@ -9,7 +9,6 @@ import { ChatRow, type ChatRowActions, type RowComputer, type SidebarRecent } fr
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { useSidebarLinks } from "./SidebarLinks";
-import { useSettings } from "../../lib/settings";
 import { type FlatChat } from "../../lib/sidebar-scopes";
 import {
   activeFamilyRoot,
@@ -19,15 +18,13 @@ import {
   shownChats,
   standInRow,
   useSubchatFolds,
+  useListFolds,
   type ShownRow,
-  type SubchatFolds,
 } from "../../lib/subchat-rows";
 import { useSidebarKeys } from "./use-sidebar-keys";
 import { useChatListDrag } from "./use-chat-list-drag";
 import { DRAG_THRESHOLD, DROP_HINTS } from "./scope-drag";
 import { type RowActionsNow, chatRowActions } from "./chat-row-actions";
-
-const ALL_FOLDED: SubchatFolds = { has: () => true };
 
 const subchatAsks = (row: Pick<SidebarRecent, "mark">) => row.mark === "question" || row.mark === "waiting";
 
@@ -147,10 +144,7 @@ export function FlatChatList({
     made.set(scopeKey, { source: scope.list.actions, linkProjectId: scope.list.linkProjectId, actions });
     return actions;
   };
-  const handFolds = useSubchatFolds();
-  const rowStyle = useSettings().appearance.sidebarRows;
-  const titleFirst = inbox && rowStyle === "edge";
-  const folds = titleFirst ? ALL_FOLDED : handFolds;
+  const folds = useListFolds(inbox);
   const hintPositions = useMemo(() => {
     const positions = new Map<SidebarRecent, number>();
     for (const [key, { list, rows }] of scopes)
@@ -204,7 +198,7 @@ export function FlatChatList({
               chatKey={key}
               subchat={subchat}
               depth={depth}
-              family={titleFirst ? undefined : family}
+              family={inbox ? undefined : family}
               project={inbox ? scope.name : undefined}
               dragging={dragging === key}
               {...scope.badge}

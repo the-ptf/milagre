@@ -61,7 +61,7 @@ const pageSources = [
     "storage.ts",
     "workspace-tabs.ts",
   ].map((name) => `../../../../../packages/shared/src/${name}`),
-  "./chat-list-pick.ts",
+  "./chat-list.ts",
 ];
 // The index writes a Mac or computer title with the same constant as the row, so the source reads `${computerNoun}` where the index has its value.
 const allSource = pageSources.map(read).join("\n").replaceAll("${computerNoun}", computerNoun);

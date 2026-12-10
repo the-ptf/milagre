@@ -66,21 +66,29 @@ async function browserChecks() {
     await window.loadURL(process.argv[2]);
     await waitFor(`!!document.querySelector('[data-chat-id="1"]')`);
     await check(["4", "1", "3"]);
+    await evaluate(`window.setMode("grouped")`);
+    await delay(150);
+    await check(["4", "1", "3"]);
+    assert.equal(await evaluate(`document.querySelector('[data-subchat-badge]').textContent.trim()`), "1", "By Project folds from the icon's count");
+    assert.ok(
+      await evaluate(`!!document.querySelector('[data-chat-id="1"] [data-chat-project-icon] img')`),
+      "By Project keeps the Project image under the count",
+    );
+    await evaluate(`document.querySelector('[data-subchat-badge]').click()`);
+    await delay(150);
+    await check(["4", "1", "2", "3"]);
+    await evaluate(`window.setMode("list")`);
+    await delay(150);
+    await check(["4", "1", "3"]);
+    assert.equal(await evaluate(`!!document.querySelector('[data-subchat-badge]')`), false, "List keeps Subchats folded, with no count to open them");
+    await evaluate(`window.setMode("grouped")`);
+    await delay(150);
+    await evaluate(`document.querySelector('button[aria-label="Hide 1 subchat of Parent"]').click()`);
+    await delay(150);
+    await check(["4", "1", "3"]);
     for (const mode of ["grouped", "list"]) {
       await evaluate(`window.setMode(${JSON.stringify(mode)})`);
       await delay(150);
-      await check(["4", "1", "3"]);
-      assert.equal(await evaluate(`document.querySelector('[data-subchat-badge]').textContent.trim()`), "1", `${mode} folds from the icon's count`);
-      assert.ok(
-        await evaluate(`!!document.querySelector('[data-chat-id="1"] [data-chat-project-icon] img')`),
-        `${mode} keeps the Project image under the count`,
-      );
-      await evaluate(`document.querySelector('[data-subchat-badge]').click()`);
-      await delay(150);
-      await check(["4", "1", "2", "3"]);
-      await evaluate(`document.querySelector('button[aria-label="Hide 1 subchat of Parent"]').click()`);
-      await delay(150);
-      await check(["4", "1", "3"]);
       await evaluate(`document.querySelector('button[aria-label="Collapse sidebar"]').click()`);
       await delay(150);
       await check(["4", "2", "3", "1"]);
@@ -88,6 +96,8 @@ async function browserChecks() {
       await delay(150);
       await check(["4", "1", "3"]);
     }
+    await evaluate(`window.setMode("grouped")`);
+    await delay(150);
     const menuLabels = async (id) => {
       await evaluate(
         `document.querySelector('[data-chat-id="${id}"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }))`,
@@ -107,7 +117,7 @@ async function browserChecks() {
     assert.deepEqual(await evaluate(`window.detached`), ["2"]);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: grouped, One list and rail hints match keyboard targets with nested (folded at first), pinned and Done Chats; a subchat's menu detaches it",
+      "PASS: By Project, List (Subchats always folded) and rail hints match keyboard targets with nested (folded at first), pinned and Done Chats; a subchat's menu detaches it",
     );
     app.exit(0);
   } catch (error) {

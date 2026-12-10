@@ -81,7 +81,7 @@ import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
 import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
-import { jumpChatRows, useSubchatFolds } from "../lib/subchat-rows";
+import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
@@ -318,7 +318,7 @@ export default memo(function SidebarNav({
   });
   const [listsChanged, setListsChanged] = useState(0);
   const { collapsed, toggle, expandedWidth, setExpandedWidth, saveWidth } = useSidebarCollapse();
-  const subchatFolds = useSubchatFolds();
+  const subchatFolds = useListFolds(chatList === "list");
   const jumpIds = useMemo(
     () => jumpChatRows(recents, currentKey, subchatFolds, collapsed).map((row) => row.id),
     [recents, currentKey, subchatFolds, collapsed],

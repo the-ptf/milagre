@@ -12,8 +12,7 @@ import {
   Search01Icon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons";
-import { TOOL_CALL_DISPLAYS, type ToolCallDisplay } from "@milagre/shared/chat-display";
-import { CHAT_LIST_PICKS, type ChatListPick } from "../../lib/chat-list-pick";
+import { TOOL_CALL_DISPLAYS, type ChatList, type ToolCallDisplay } from "@milagre/shared/chat-display";
 import { CheckboxBox } from "../primitives/Checkbox";
 import { DICTATION_ACTION_OPTIONS, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { DICTATION_SHORTCUT_MODES, type DictationShortcutMode } from "@milagre/shared/dictation";
@@ -125,33 +124,16 @@ function Line({ icon, text, chevron }: { icon: Parameters<typeof HugeiconsIcon>[
   );
 }
 
-const ONE_LIST_ROWS = [
-  { id: "a", avatar: AVATARS[0]!, project: "34%", title: "85%", meta: "62%" },
-  { id: "b", avatar: AVATARS[1]!, project: "28%", title: "74%", meta: "54%" },
-  { id: "c", avatar: AVATARS[2]!, project: "24%", title: "90%", meta: "50%" },
+const LIST_ROWS = [
+  { id: "a", avatar: AVATARS[0]!, project: "34%", title: "85%" },
+  { id: "b", avatar: AVATARS[1]!, project: "28%", title: "74%" },
+  { id: "c", avatar: AVATARS[2]!, project: "24%", title: "90%" },
 ];
 
-function OneListPreview() {
+function ListPreview() {
   return (
     <>
-      {ONE_LIST_ROWS.map((row) => (
-        <span key={row.id} className="flex flex-col gap-[3px] pb-1">
-          <span className="flex items-center gap-1">
-            <Avatar color={row.avatar} size={5} />
-            <Bar width={row.project} soft thin />
-          </span>
-          <Bar width={row.title} />
-          <Bar width={row.meta} soft thin />
-        </span>
-      ))}
-    </>
-  );
-}
-
-function TitleFirstPreview() {
-  return (
-    <>
-      {ONE_LIST_ROWS.map((row, index) => (
+      {LIST_ROWS.map((row, index) => (
         <span key={row.id} className="flex flex-col gap-[3px] pb-1">
           <span className="flex items-center justify-between gap-2">
             <Bar width={row.title} />
@@ -276,13 +258,11 @@ function FullToolsPreview() {
   );
 }
 
-const CHAT_LIST_PREVIEWS: Record<ChatListPick, ReactNode> = {
-  list: <OneListPreview />,
-  "title-first": <TitleFirstPreview />,
-  grouped: <GroupedPreview />,
-  tree: <TreePreview />,
-};
-const CHAT_LIST_CHOICES: Choice<ChatListPick>[] = CHAT_LIST_PICKS.map((pick) => ({ ...pick, preview: CHAT_LIST_PREVIEWS[pick.id] }));
+const CHAT_LIST_CHOICES: Choice<ChatList>[] = [
+  { id: "list", label: "List", description: "Each Chat's state at the row's edge, Project and PR under the title.", preview: <ListPreview /> },
+  { id: "grouped", label: "By Project", description: "A group per Project that folds.", preview: <GroupedPreview /> },
+  { id: "tree", label: "Tree", description: "Each Project with its Worktrees, each Link with its Projects.", preview: <TreePreview /> },
+];
 
 const REASONING_CHOICES: Choice<"folded" | "expanded">[] = [
   { id: "folded", label: "Folded", description: "Thinking stays in its row until you open it.", preview: <FoldedReasoningPreview /> },
@@ -297,7 +277,7 @@ const TOOL_CALL_CHOICES: Choice<ToolCallDisplay>[] = TOOL_CALL_DISPLAYS.map(({ i
   preview: TOOL_CALL_PREVIEWS[id],
 }));
 
-export function ChatListChoice({ value, onChange }: { value: ChatListPick; onChange: (value: ChatListPick) => void }) {
+export function ChatListChoice({ value, onChange }: { value: ChatList; onChange: (value: ChatList) => void }) {
   return <ChoiceCards label="Chat list" value={value} onChange={onChange} choices={CHAT_LIST_CHOICES} />;
 }
 
