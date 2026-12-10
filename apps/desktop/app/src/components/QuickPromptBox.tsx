@@ -217,7 +217,7 @@ export function QuickPromptBox<Result>({
     try {
       const result = await submit(text.trim(), attached.images, withMod);
       setText("");
-      attached.clear();
+      chips.clear();
       onCaret?.(null);
       if (!withMod) node.blur();
       onSent?.(result, from, withMod);

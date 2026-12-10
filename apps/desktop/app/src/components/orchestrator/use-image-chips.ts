@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type ClipboardEvent, type RefObject } from
 import { droppedImageMentions, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { insertImageMentions } from "../../lib/file-mentions";
 import type { PromptEditorHandle } from "../PromptEditor";
-import type { useQuickImages } from "../useQuickImages";
+import type { QuickImage, useQuickImages } from "../useQuickImages";
+
+const KEPT_DRAFTS = 20;
 
 /**
  * Angelo's photos as `[Image #N]` chips in its field, as the main composer shows them: each photo added drops its chip
  * at the caret, deleting the chip drops the photo, and removing the photo takes its chip out and renumbers the rest.
+ * A draft whose chips dropped photos keeps that photo list, so undo or leaving the sent-prompt history brings both back.
  */
 export function useImageChips(
   enabled: boolean,
@@ -20,28 +23,46 @@ export function useImageChips(
     latest.current = text;
   }, [text]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const kept = useRef(new Map<string, QuickImage[]>());
+
+  function keep(draft: string, photos: QuickImage[]) {
+    kept.current.delete(draft);
+    kept.current.set(draft, photos);
+    if (kept.current.size > KEPT_DRAFTS) kept.current.delete(kept.current.keys().next().value!);
+  }
 
   async function attach(promise: Promise<number[]>, range = editor.current?.getSelection()) {
     if (!enabled) return;
     const original = latest.current;
     const indices = await promise;
     if (!indices.length) return;
+    kept.current.clear();
     const end = editor.current?.getSelection().end ?? latest.current.length;
     const inserted = insertImageMentions(latest.current, indices, latest.current === original && range ? range : { start: end, end });
-    const next = typed(inserted.value);
+    const next = reconcile(inserted.value);
     latest.current = next;
     setText(next);
     editor.current?.setSelection(Math.max(0, Math.min(next.length, inserted.caret - (inserted.value.length - next.length))));
   }
 
-  function typed(next: string) {
+  function reconcile(next: string) {
     const photos = attached.current();
     const dropped = droppedImageMentions(latest.current, next, photos.length);
+    if (!dropped.removed.length) return next;
+    keep(latest.current, photos);
     for (const index of dropped.removed) {
       const image = photos[index - 1];
       if (image) attached.remove(image.id);
     }
+    keep(dropped.text, attached.current());
     return dropped.text;
+  }
+
+  function typed(next: string) {
+    const photos = enabled ? kept.current.get(next) : undefined;
+    if (!photos) return reconcile(next);
+    attached.restore(photos);
+    return next;
   }
 
   return {
@@ -56,7 +77,12 @@ export function useImageChips(
       setPreviewId(attached.images[index - 1]?.id ?? null);
     },
     typed,
+    clear() {
+      kept.current.clear();
+      attached.clear();
+    },
     remove(id: string) {
+      kept.current.clear();
       const index = attached.current().findIndex((image) => image.id === id);
       attached.remove(id);
       if (enabled && index >= 0) setText((current) => shiftImageMentions(current, index + 1));

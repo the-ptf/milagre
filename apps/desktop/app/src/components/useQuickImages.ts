@@ -57,6 +57,11 @@ export function useQuickImages(max: number) {
       commit([]);
       setError("");
     },
+    /** Puts back a list `current()` gave, as an undo does. */
+    restore: (list: QuickImage[]) => {
+      commit(list);
+      setError("");
+    },
     onPaste(event: ClipboardEvent<HTMLElement>) {
       const files = Array.from(event.clipboardData.items)
         .filter((item) => item.kind === "file")
