@@ -51,13 +51,13 @@ export function AngeloPill({
         aria-expanded={open}
         aria-label={needs > 0 ? `${name}, ${current.label}, ${needs} waiting for you` : `${name}, ${current.label}`}
         onClick={() => setOpen(!open)}
-        className="no-drag relative z-[60] flex h-9 max-w-[320px] items-center gap-2 rounded-full bg-surface pr-3 pl-1.5 shadow-btn transition-colors hover:bg-hover aria-expanded:bg-hover-2 active:scale-press"
+        className="status-pill no-drag relative z-[60] flex h-7 max-w-[280px] items-center gap-1.5 rounded-full pr-2 pl-1 transition-[background-color,scale] aria-expanded:[--status-pill-ring:var(--line-strong)] active:scale-press"
       >
-        <Mascot size={24} color={color} still />
-        <span className="truncate text-13 font-semibold text-ink">{name}</span>
-        {current.value !== "chat" && <span className="shrink-0 text-13 text-ink-3">{current.label}</span>}
+        <Mascot size={20} color={color} still />
+        <span className="truncate text-12 font-semibold text-ink">{name}</span>
+        {current.value !== "chat" && <span className="shrink-0 text-12 text-ink-3">{current.label}</span>}
         {needs > 0 && (
-          <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-orange-tint px-1.5 text-11 font-semibold text-orange-ink tabular-nums">
+          <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-orange-tint px-1 text-11 font-semibold text-orange-ink tabular-nums">
             {needs}
           </span>
         )}
