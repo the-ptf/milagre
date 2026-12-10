@@ -3,7 +3,7 @@ const SCREENSHOTS = "Each comment's screenshot is attached, in order.";
 const HEADING = /^(A comment|\d+ comments) on the page "(.*)" \((https?:\/\/\S+)\):$/;
 const ITEM = /^(\d+)\. \(comment ([a-f0-9]{8})\) (.+)$/;
 const CONTINUED = "     ";
-const DETAIL = /^ {3}(Comment|Selector|Box|Styles|HTML): /;
+const DETAIL = /^ {3}(Comment|Area|Selector|Box|Styles|HTML): /;
 
 export const pageCommentId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 8);
 
@@ -33,6 +33,11 @@ export function pageCommentsMessage(comments, { screenshots = true } = {}) {
       number += 1;
       const detail = [
         `   Comment: ${commentText(text)}`,
+        ...(element.area
+          ? [
+              `   Area: a box the user drew, ${Math.round(element.area.width)}×${Math.round(element.area.height)} at ${Math.round(element.area.x)},${Math.round(element.area.y)} in the viewport, inside the element below`,
+            ]
+          : []),
         `   Selector: ${oneLine(element.selector, 300)}`,
         `   Box: ${Math.round(element.box.width)}×${Math.round(element.box.height)} at ${Math.round(element.box.x)},${Math.round(element.box.y)} in a ${Math.round(element.viewport.width)}×${Math.round(element.viewport.height)} viewport`,
       ];

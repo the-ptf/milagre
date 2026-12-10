@@ -259,6 +259,33 @@ export function pageDescribeAtScript(x, y) {
 })()`;
 }
 
+/**
+ * Evaluates to the PageElement for a box the user drew, given as fractions of the viewport: the smallest element that
+ * holds the whole box, with `area` set to the box in CSS pixels and `point` at the box's top-left corner on it.
+ */
+export function pageDescribeAreaScript(x, y, width, height) {
+  const fraction = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
+  return `(() => {
+  const bounds = ${BOUNDS};
+  const describe = ${DESCRIBE};
+  const left = ${fraction(x)} * innerWidth, top = ${fraction(y)} * innerHeight;
+  const right = Math.min(innerWidth, left + ${fraction(width)} * innerWidth), bottom = Math.min(innerHeight, top + ${fraction(height)} * innerHeight);
+  const layers = [...document.querySelectorAll("milagre-pins, milagre-pick")];
+  for (const layer of layers) layer.style.visibility = "hidden";
+  let el = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+  for (const layer of layers) layer.style.visibility = "";
+  const holds = (node) => { const r = bounds(node); return r.left <= left + 1 && r.top <= top + 1 && r.left + r.width >= right - 1 && r.top + r.height >= bottom - 1; };
+  while (el && el !== document.documentElement && !holds(el)) el = el.parentElement;
+  if (!el || el === document.body || /^MILAGRE-/.test(el.tagName)) el = document.documentElement;
+  const value = describe(el, ${JSON.stringify(STYLES)}, bounds);
+  const r = bounds(el);
+  const at = (p, start, size) => size > 0 ? Math.round(Math.min(1, Math.max(0, (p - start) / size)) * 1000) / 1000 : 0;
+  value.point = { x: at(left, r.left, r.width), y: at(top, r.top, r.height) };
+  value.area = { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
+  return value;
+})()`;
+}
+
 /** The pending picker's promise resolves to null. */
 export const PAGE_PICK_CANCEL = "window.__milagrePick?.cancel(); true";
 
