@@ -16055,20 +16055,36 @@ test("mobile Usage limits saves on the Mac, asks before auto-switching and rolls
   );
 });
 
-test("mobile ban-risk sheet turns on only after the risk is ticked", () => {
-  const react = hookHost();
+test("mobile ban-risk sheet turns on only after the risk is ticked", async () => {
+  const react = hookHost({ effects: true });
+  const focused = [];
   const outcomes = [];
-  const { BanRiskSheet } = load("limit-switch-section.tsx", {
+  const client = { call: async (method) => (method === "limits:auto-switch:read" ? { autoSwitch: false } : { resumeAtReset: false }) };
+  const { UsageLimitsSection } = load("limit-switch-section.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View", Text: "Text", Modal: "Modal", Pressable: "Pressable" },
-    "expo-router": { useFocusEffect() {} },
+    "expo-router": { useFocusEffect: (effect) => focused.push(effect) },
     "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
-    "./session": { useSession: () => ({ client: null }) },
+    "./session": { useSession: () => ({ client }) },
     "./icons": { ProviderLogo: "ProviderLogo" },
     "./theme": { useTheme: () => ({ colors: {} }) },
-    "./ui": { PillButton: "PillButton", useSheetBottomInset: () => 16, useStyles: () => ({}) },
+    "./ui": {
+      ErrorNotice: "ErrorNotice",
+      InlineError: "InlineError",
+      PillButton: "PillButton",
+      SectionLabel: "SectionLabel",
+      Toggle: "Toggle",
+      useSheetBottomInset: () => 16,
+      useStyles: () => ({}),
+    },
   });
+  react.begin();
+  UsageLimitsSection({ snapshot: null });
+  for (const effect of focused.splice(0)) effect();
+  await new Promise((resolve) => setImmediate(resolve));
+  react.begin();
+  const BanRiskSheet = find(UsageLimitsSection({ snapshot: null }), (n) => n.type?.name === "BanRiskSheet").type;
   const render = () => {
     react.begin();
     return BanRiskSheet({ visible: true, onCancel: () => outcomes.push("off"), onConfirm: () => outcomes.push("on") });

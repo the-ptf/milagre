@@ -11,7 +11,7 @@ import { Checkbox } from "./primitives/checkbox";
 import { ErrorNotice, InlineError, PillButton, SectionLabel, Toggle, useSheetBottomInset, useStyles } from "./ui";
 import { useTheme } from "./theme";
 
-export function BanRiskSheet({ visible, onCancel, onConfirm }: { visible: boolean; onCancel: () => void; onConfirm: () => void }) {
+function BanRiskSheet({ visible, onCancel, onConfirm }: { visible: boolean; onCancel: () => void; onConfirm: () => void }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const bottom = useSheetBottomInset();

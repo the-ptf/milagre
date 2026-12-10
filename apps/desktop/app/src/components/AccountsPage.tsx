@@ -10,6 +10,7 @@ import { AddAccountDialog } from "./accounts/AddAccountDialog";
 import { TerminalDetail } from "./accounts/TerminalSignIn";
 import { useAccountScopes, useAccounts, useUsageSource } from "./accounts/use-accounts";
 import { InlineError } from "./primitives/InlineError";
+import { ScrollArea } from "./primitives/ScrollArea";
 import { Select } from "./primitives/Select";
 import { UsageLimitsDetail, useLimitSettings } from "./settings/LimitAutoSwitchSetting";
 
@@ -48,7 +49,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
           onAdd={() => setAdding(true)}
           autoSwitch={limits.autoSwitch}
         />
-        <div className="min-h-0 overflow-y-auto">
+        <ScrollArea className="min-h-0">
           {!snapshot ? (
             <p role="status" className="p-6 text-13 text-ink-3">
               Checking accounts…
@@ -75,7 +76,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
               onSnapshot={accounts.setSnapshot}
             />
           ) : null}
-        </div>
+        </ScrollArea>
       </div>
       {adding && snapshot && (
         <AddAccountDialog

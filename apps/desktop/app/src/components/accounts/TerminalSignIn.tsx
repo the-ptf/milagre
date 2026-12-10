@@ -6,7 +6,7 @@ import { InstallOffer } from "../InstallOffer";
 import { Button } from "../primitives/Button";
 import { DetailHeader, DetailRow, StatusLine, ProviderTile } from "./account-parts";
 
-export function CommandBox({ command, onCheck, checking }: { command: string; onCheck: () => void; checking: boolean }) {
+function CommandBox({ command, onCheck, checking }: { command: string; onCheck: () => void; checking: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-control bg-inset py-1 pr-1 pl-2.5">

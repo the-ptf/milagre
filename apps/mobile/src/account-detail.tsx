@@ -15,11 +15,23 @@ import { useUsageDisplay } from "./usage-display-setting";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { fonts, useTheme } from "./theme";
 
-export function AccountHeader({ provider, title, status }: { provider: ModelProvider; title: string; status: { label: string; tone: keyof typeof TONE_INK } }) {
+function AccountHeader({ provider, title, status }: { provider: ModelProvider; title: string; status: { label: string; tone: keyof typeof TONE_INK } }) {
   const { colors } = useTheme();
   return (
     <View accessible accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
-      <ProviderLogo provider={provider} size={40} />
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: radius.chip,
+          borderCurve: "continuous",
+          backgroundColor: colors.surface,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <ProviderLogo provider={provider} size={24} />
+      </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>{title}</Text>
         <Text style={{ color: colors[TONE_INK[status.tone]], fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{status.label}</Text>
@@ -28,7 +40,7 @@ export function AccountHeader({ provider, title, status }: { provider: ModelProv
   );
 }
 
-export function TerminalCommand({ command, lead = "Switch it from a terminal" }: { command: string; lead?: string }) {
+function TerminalCommand({ command, lead = "Switch it from a terminal" }: { command: string; lead?: string }) {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
