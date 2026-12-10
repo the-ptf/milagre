@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { IconSvgElement } from "@hugeicons/react";
+import { Tick02Icon } from "@hugeicons/core-free-icons";
 import GlideMenu from "./GlideMenu";
 import { Icon } from "./Icon";
 import { useDismiss } from "../../lib/use-dismiss";
 
-type ContextMenuRow = { key: string; label: string; hint?: string; icon?: IconSvgElement; onSelect: () => void };
+type ContextMenuRow = { key: string; label: string; hint?: string; icon?: IconSvgElement; checked?: boolean; onSelect: () => void };
 export type ContextMenuEntry = ContextMenuRow | "divider" | { heading: string };
 
 const WIDTH = 260;
@@ -40,7 +41,7 @@ export function ContextMenu({
       top: position.y + height > window.innerHeight - 8 ? Math.max(8, position.y - height) : position.y,
       left: Math.max(8, Math.min(position.x, window.innerWidth - WIDTH - 8)),
     });
-    menu.querySelector<HTMLElement>("[data-menu-row]")?.focus();
+    (menu.querySelector<HTMLElement>("[data-menu-row][aria-checked='true']") ?? menu.querySelector<HTMLElement>("[data-menu-row]"))?.focus();
   }, [position.x, position.y]);
 
   const keys = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -83,7 +84,8 @@ export function ContextMenu({
             <button
               key={entry.key}
               data-menu-row={entry.key}
-              role="menuitem"
+              role={entry.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={entry.checked}
               type="button"
               onClick={() => {
                 onClose(false);
@@ -98,6 +100,11 @@ export function ContextMenu({
               )}
               <span className="min-w-0 flex-1 truncate text-13">{entry.label}</span>
               {entry.hint && <span className="shrink-0 text-12 text-ink-3">{entry.hint}</span>}
+              {entry.checked && (
+                <span className="flex shrink-0 text-ink-2">
+                  <Icon icon={Tick02Icon} size={14} />
+                </span>
+              )}
             </button>
           ),
         )}

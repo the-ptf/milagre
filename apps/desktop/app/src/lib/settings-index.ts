@@ -85,16 +85,10 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "general", title: "Chat list", keywords: "sidebar layout" },
   {
     page: "general",
-    title: "One list",
+    title: "List",
     group: "Chat list",
-    description: "Newest first, Project on each row.",
-  },
-  {
-    page: "general",
-    title: "Title first",
-    group: "Chat list",
-    description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
-    keywords: "status edge alt rows",
+    description: "Each Chat's state at the row's edge, Project and PR under the title.",
+    keywords: "one list title first status edge rows",
   },
   {
     page: "general",
@@ -102,6 +96,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Chat list",
     description: "A group per Project that folds.",
     keywords: "grouped folders",
+  },
+  {
+    page: "general",
+    title: "Tree",
+    group: "Chat list",
+    description: "Each Project with its Worktrees, each Link with its Projects.",
+    keywords: "worktrees links nested",
   },
   { page: "general", title: "Done" },
   {

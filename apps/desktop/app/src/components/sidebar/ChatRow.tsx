@@ -16,11 +16,10 @@ import type { AgentPort, DiffStat, PullRequest } from "@/model";
 import { activityAgo, DESKTOP_CHAT_ROW_SHOW, type ChatRowShow } from "@milagre/shared/chat-row";
 import { useDisplayNow } from "../../lib/display-clock";
 import { useOutboxWaiting } from "../../lib/outbox";
-import { useSettings } from "../../lib/settings";
 import { ChatRowSnooze } from "./ChatRowSnooze";
 import { HugeIcon, ChatMarkDot, railDotTone } from "./ChatMarks";
 import { LinearIssueChip, PullRequestChip } from "./ChatRowChips";
-import { RowProjectIcon, InboxTitleLine, InboxLine, FamilyBadge, ClassicInboxLine } from "./InboxLines";
+import { RowProjectIcon, InboxTitleLine, InboxLine, FamilyBadge } from "./InboxLines";
 import { RenameField } from "./RenameField";
 import { ChatHoverCard } from "./ChatHoverCard";
 import { ChatMenu } from "./ChatRowMenus";
@@ -203,10 +202,6 @@ export const ChatRow = memo(function ChatRow({
     );
   const projectName = collapsed ? undefined : project;
   const inbox = projectName !== undefined;
-  const {
-    appearance: { sidebarRows: rowStyle },
-  } = useSettings();
-  const edge = inbox && rowStyle === "edge";
   const shownFamily = collapsed ? undefined : family;
   const factLine = Boolean(projectName) || facts.length > 0 || Boolean(branch || diff || lastAt !== undefined) || hasChips;
   if (item.worktreeCount !== undefined && factLine)
@@ -334,7 +329,7 @@ export const ChatRow = memo(function ChatRow({
         ref={rowRef}
         data-chat-id={item.id}
         data-subchat={subchat && !collapsed ? "" : undefined}
-        className={`group/row relative ${edge ? "pb-px" : ""} ${subchat && !collapsed ? (depth > 1 ? "pl-8" : "pl-4") : ""} ${dragging ? "opacity-50" : ""} ${computer?.offline && dimOffline ? "opacity-50" : ""}`}
+        className={`group/row relative ${inbox ? "pb-px" : ""} ${subchat && !collapsed ? (depth > 1 ? "pl-8" : "pl-4") : ""} ${dragging ? "opacity-50" : ""} ${computer?.offline && dimOffline ? "opacity-50" : ""}`}
         onPointerEnter={() => {
           if (doneable) hoveredDone = ownDone.current;
           showCardSoon();
@@ -355,22 +350,10 @@ export const ChatRow = memo(function ChatRow({
           openMenu(event.clientX, event.clientY);
         }}
       >
-        {renaming && edge ? (
+        {renaming && inbox ? (
           <div data-row className="sidebar-row relative z-10 mx-2 flex h-[54px] items-start rounded-control bg-hover-2 px-3 pt-2">
             <RenameField
               edge
-              initial={item.label}
-              onDone={(title) => {
-                setRenaming(false);
-                if (title !== null && title !== item.label) actions.onRename?.(item.id, title);
-              }}
-            />
-          </div>
-        ) : renaming && inbox ? (
-          <div data-row className="sidebar-row relative z-10 mx-2 flex h-[50px] items-start gap-2 rounded-control bg-hover-2 px-2 py-[7px]">
-            <RowProjectIcon image={projectImage} initial={projectInitial ?? projectName} chats={projectChats} />
-            <RenameField
-              inbox
               initial={item.label}
               onDone={(title) => {
                 setRenaming(false);
@@ -405,13 +388,11 @@ export const ChatRow = memo(function ChatRow({
             aria-busy={archiving || undefined}
             aria-label={archiving ? `Deleting ${item.label}` : undefined}
             aria-current={active ? "page" : undefined}
-            className={`sidebar-row relative z-10 mx-2 flex text-left transition-[width,background-color,color,transform] duration-150 active:scale-[0.98] ${
-              edge ? "h-[54px] flex-col rounded-control px-3 pt-2" : "h-[50px] items-start gap-2 rounded-control px-2 py-[7px]"
-            } ${active ? "bg-hover-2" : edge ? "hover:bg-hover" : "hover:bg-hover-2"} ${archiving ? "opacity-30" : ""}`}
+            className={`sidebar-row relative z-10 mx-2 flex h-[54px] flex-col rounded-control px-3 pt-2 text-left transition-[width,background-color,color,transform] duration-150 active:scale-[0.98] ${
+              active ? "bg-hover-2" : "hover:bg-hover"
+            } ${archiving ? "opacity-30" : ""}`}
           >
-            {!edge && <RowProjectIcon image={projectImage} initial={projectInitial ?? projectName} chats={projectChats} />}
             <InboxTitleLine
-              variant={edge ? "inbox" : "classic"}
               item={item}
               linked={linked}
               lastAt={lastAt}
@@ -493,14 +474,14 @@ export const ChatRow = memo(function ChatRow({
           </button>
         )}
 
-        {shownFamily && !renaming && !edge && (
+        {shownFamily && !renaming && !inbox && (
           <FamilyBadge item={item} family={shownFamily} archiving={archiving} className="absolute top-[18px] left-[26px] z-20 ring-2 ring-surface" />
         )}
         {subchat && !collapsed && <span aria-hidden data-subchat-guide className="pointer-events-none absolute inset-y-0 left-[19px] w-px bg-line" />}
         {subchat && !collapsed && depth > 1 && (
           <span aria-hidden data-subchat-guide className="pointer-events-none absolute inset-y-0 left-[35px] w-px bg-line" />
         )}
-        {edge && !renaming && (
+        {inbox && !renaming && (
           <InboxLine
             item={item}
             project={projectName}
@@ -518,21 +499,6 @@ export const ChatRow = memo(function ChatRow({
             subchat={subchat}
             depth={depth}
             family={shownFamily}
-          />
-        )}
-        {inbox && !edge && !renaming && (
-          <ClassicInboxLine
-            item={item}
-            project={projectName}
-            linkProjects={linkProjects}
-            pullRequests={pullRequests}
-            linearIssue={linearIssue}
-            diff={diff}
-            computer={rowComputer}
-            archiving={archiving}
-            waiting={waiting}
-            subchat={subchat}
-            depth={depth}
           />
         )}
 
@@ -574,13 +540,13 @@ export const ChatRow = memo(function ChatRow({
 
         {doneable && !renaming && !shortcutHint && !archiving && (
           <div
-            className={`absolute z-30 flex items-center gap-0.5 ${edge ? "right-4 top-2" : inbox ? "right-4 top-[7px]" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""}`}
+            className={`absolute z-30 flex items-center gap-0.5 ${inbox ? "right-4 top-2" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""}`}
           >
             {snoozable && (
               <ChatRowSnooze
                 label={item.label}
                 snoozed={snoozed}
-                edge={edge}
+                edge={inbox}
                 act={snoozeAct}
                 onSnooze={(until) => actions.onSnooze?.(item.id, until)}
                 onWake={() => actions.onWake?.(item.id)}
@@ -595,9 +561,9 @@ export const ChatRow = memo(function ChatRow({
                   event.stopPropagation();
                   markDone();
                 }}
-                className={`flex h-5 items-center gap-1 rounded-inline px-1 text-ink-2 transition-colors hover:text-ink focus-visible:text-ink ${edge ? "text-[length:calc(12px+var(--sidebar-delta))] font-medium" : "text-[length:calc(11.5px+var(--sidebar-delta))] font-semibold"}`}
+                className={`flex h-5 items-center gap-1 rounded-inline px-1 text-ink-2 transition-colors hover:text-ink focus-visible:text-ink ${inbox ? "text-[length:calc(12px+var(--sidebar-delta))] font-medium" : "text-[length:calc(11.5px+var(--sidebar-delta))] font-semibold"}`}
               >
-                <HugeiconsIcon icon={Tick02Icon} size={edge ? 14 : 12} strokeWidth={edge ? 1.8 : 2.5} color="currentColor" />
+                <HugeiconsIcon icon={Tick02Icon} size={inbox ? 14 : 12} strokeWidth={inbox ? 1.8 : 2.5} color="currentColor" />
                 Done
               </button>
             </Tooltip>

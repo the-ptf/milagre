@@ -544,8 +544,8 @@ function RowsSpecimen() {
       </Group>
       <Block title="ChoiceRow, Toggle and RowCheckbox" caption="No switches on either platform: on and off is a checkbox.">
         <View style={[styles.card, { gap: 0, paddingVertical: space.xs }]}>
-          <ChoiceRow title="One list" selected={choice === "list"} onPress={() => setChoice("list")} />
-          <ChoiceRow title="Grouped by Project" selected={choice === "grouped"} onPress={() => setChoice("grouped")} />
+          <ChoiceRow title="List" selected={choice === "list"} onPress={() => setChoice("list")} />
+          <ChoiceRow title="By Project" selected={choice === "grouped"} onPress={() => setChoice("grouped")} />
           <Toggle title="Toggle, a labelled checkbox" selected={on} onPress={() => setOn((value) => !value)} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
             <Text style={[styles.text, { flex: 1 }]}>RowCheckbox</Text>

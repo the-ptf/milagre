@@ -142,6 +142,14 @@ function setOpened(key: string, open: boolean) {
   for (const listener of listeners) listener();
 }
 
+const ALL_SUBCHATS_FOLDED: SubchatFolds = { has: () => true };
+
+/** The List view keeps every family folded; the grouped views follow what the user opened. */
+export function useListFolds(list: boolean): SubchatFolds {
+  const open = useSubchatFolds();
+  return list ? ALL_SUBCHATS_FOLDED : open;
+}
+
 export function useSubchatFolds(): SubchatFolds {
   return useSyncExternalStore(
     (listener) => {

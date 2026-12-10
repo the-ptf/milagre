@@ -1,6 +1,6 @@
 import { themes } from "@milagre/shared/themes";
 import { searchTrail } from "@milagre/shared/settings-search";
-import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickSettings, type SidebarUsagePick } from "@milagre/shared/usage";
+import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickPatch, type SidebarUsagePick } from "@milagre/shared/usage";
 import type { SettingsSection } from "../components/Settings";
 import type { Command } from "./commands";
 import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "./settings-index.ts";
@@ -48,23 +48,15 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
     ),
     choice("usageDisplay", "used", "Usage: Used", "plan limits"),
     choice("usageDisplay", "remaining", "Usage: Remaining", "plan limits left"),
-    ...SIDEBAR_USAGE_PICKS.map((pick): Command => {
-      const saved = sidebarUsagePickSettings(pick.id);
-      return {
-        id: `setting:sidebarUsage:${pick.id}`,
-        label: `Sidebar usage: ${pick.label}`,
-        keywords: SIDEBAR_USAGE_KEYWORDS[pick.id],
-        group: "Quick settings",
-        icon: "settings",
-        detail: sidebarUsagePick(settings.usageInSidebar, settings.appearance.sidebarUsage) === pick.id ? "Current" : undefined,
-        run: () =>
-          update(
-            saved.sidebarUsage
-              ? { usageInSidebar: saved.usageInSidebar, appearance: { ...settings.appearance, sidebarUsage: saved.sidebarUsage } }
-              : { usageInSidebar: saved.usageInSidebar },
-          ),
-      };
-    }),
+    ...SIDEBAR_USAGE_PICKS.map((pick): Command => ({
+      id: `setting:sidebarUsage:${pick.id}`,
+      label: `Sidebar usage: ${pick.label}`,
+      keywords: SIDEBAR_USAGE_KEYWORDS[pick.id],
+      group: "Quick settings",
+      icon: "settings",
+      detail: sidebarUsagePick(settings.usageInSidebar, settings.appearance.sidebarUsage) === pick.id ? "Current" : undefined,
+      run: () => update(sidebarUsagePickPatch(settings.appearance, pick.id)),
+    })),
     appearanceChoice("grain", "on", "Film grain: On", "appearance noise texture background"),
     appearanceChoice("grain", "off", "Film grain: Off", "appearance noise texture background"),
     appearanceChoice("dots", "on", "Background dots: On", "appearance grid pattern background"),
