@@ -9,7 +9,29 @@ static char handlerKey;
 @interface RCTUITextView (MilagrePaste)
 - (void)milagre_paste:(id)sender;
 - (BOOL)milagre_pasteCanPerformAction:(SEL)action withSender:(id)sender;
+- (void)milagre_pasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders;
+- (BOOL)milagre_canPasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders;
 @end
+
+// Swaps a method on `cls` alone: one only inherited from UITextView is copied onto `cls` first, so other text views keep it.
+static void swizzle(Class cls, SEL original, SEL replacement)
+{
+  Method originalMethod = class_getInstanceMethod(cls, original);
+  Method replacementMethod = class_getInstanceMethod(cls, replacement);
+  if (class_addMethod(cls, original, method_getImplementation(replacementMethod), method_getTypeEncoding(replacementMethod))) {
+    class_replaceMethod(cls, replacement, method_getImplementation(originalMethod), method_getTypeEncoding(originalMethod));
+  } else {
+    method_exchangeImplementations(originalMethod, replacementMethod);
+  }
+}
+
+static BOOL offersImage(NSArray<NSItemProvider *> *providers)
+{
+  for (NSItemProvider *provider in providers) {
+    if ([provider canLoadObjectOfClass:UIImage.class] || [provider hasItemConformingToTypeIdentifier:UTTypeImage.identifier]) return YES;
+  }
+  return NO;
+}
 
 // An image another app copied (WhatsApp, Files, Photos) is often on the pasteboard as a file or as data its owner hands
 // over on request: `hasImages` is true but the synchronous `image` read comes back nil. Those load through the item
@@ -69,6 +91,24 @@ static void loadPastedImage(NSArray<NSItemProvider *> *providers, NSUInteger ind
   }
   return [self milagre_pasteCanPerformAction:action withSender:sender];
 }
+
+// The keyboard's "Paste from …" suggestion and other system paste UI hand the clipboard over as item providers instead
+// of calling `paste:`, and a plain-text view drops an image that arrives that way.
+- (void)milagre_pasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders
+{
+  MilagrePasteHandler handler = objc_getAssociatedObject(self, &handlerKey);
+  if (handler && self.editable && offersImage(itemProviders)) {
+    loadPastedImage(itemProviders, 0, handler);
+    return;
+  }
+  [self milagre_pasteItemProviders:itemProviders];
+}
+
+- (BOOL)milagre_canPasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders
+{
+  if (objc_getAssociatedObject(self, &handlerKey) && self.editable && offersImage(itemProviders)) return YES;
+  return [self milagre_canPasteItemProviders:itemProviders];
+}
 @end
 
 static RCTUITextView *findInput(UIView *view)
@@ -86,10 +126,10 @@ BOOL MilagreAttachPaste(UIView *view, MilagrePasteHandler handler)
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     Class cls = RCTUITextView.class;
-    method_exchangeImplementations(class_getInstanceMethod(cls, @selector(paste:)),
-                                   class_getInstanceMethod(cls, @selector(milagre_paste:)));
-    method_exchangeImplementations(class_getInstanceMethod(cls, @selector(canPerformAction:withSender:)),
-                                   class_getInstanceMethod(cls, @selector(milagre_pasteCanPerformAction:withSender:)));
+    swizzle(cls, @selector(paste:), @selector(milagre_paste:));
+    swizzle(cls, @selector(canPerformAction:withSender:), @selector(milagre_pasteCanPerformAction:withSender:));
+    swizzle(cls, @selector(pasteItemProviders:), @selector(milagre_pasteItemProviders:));
+    swizzle(cls, @selector(canPasteItemProviders:), @selector(milagre_canPasteItemProviders:));
   });
   RCTUITextView *input = findInput(view);
   if (!input) return NO;
