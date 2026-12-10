@@ -37,7 +37,8 @@ export function AngeloPromptField({
   ref,
 }: {
   value: string;
-  onChange: (value: string) => void;
+  /** `replay`: undo, redo or the sent-prompt history put back a whole draft. */
+  onChange: (value: string, replay?: boolean) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   onSelect?: () => void;
@@ -157,7 +158,7 @@ export function AngeloPromptField({
     const next = index < history.length ? (history[index] ?? stash) : stash;
     browsing.current = index < history.length ? { index, stash } : null;
     setDismissed(true);
-    onChange(next);
+    onChange(next, true);
     field.setSelection(next.length);
     return true;
   }
@@ -213,10 +214,10 @@ export function AngeloPromptField({
         parts={parts}
         skillDescriptions={skillDescriptions}
         onOpenImage={onOpenImage}
-        onChange={(next, position) => {
+        onChange={(next, position, replay) => {
           setCaret(position);
           setDismissed(false);
-          onChange(next);
+          onChange(next, replay);
           onSelect?.();
         }}
         onSelect={(position) => {

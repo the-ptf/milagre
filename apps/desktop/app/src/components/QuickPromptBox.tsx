@@ -255,8 +255,8 @@ export function QuickPromptBox<Result>({
     <AngeloPromptField
       ref={editor}
       value={text}
-      onChange={(typed) => {
-        const next = chips.typed(typed);
+      onChange={(typed, replay) => {
+        const next = chips.typed(typed, replay);
         setText(next);
         angelo.onType?.(next);
         requestAnimationFrame(look);

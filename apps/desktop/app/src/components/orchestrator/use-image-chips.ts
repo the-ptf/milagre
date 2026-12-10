@@ -60,8 +60,9 @@ export function useImageChips(
     return dropped.text;
   }
 
-  function typed(next: string) {
-    const photos = enabled ? kept.current.get(next) : undefined;
+  /** `replay`: undo, redo or the sent-prompt history put back a draft, so its photos come back with it. */
+  function typed(next: string, replay = false) {
+    const photos = enabled && replay ? kept.current.get(next) : undefined;
     if (!photos) return reconcile(next);
     attached.restore(photos);
     return next;
