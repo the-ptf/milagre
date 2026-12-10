@@ -4,6 +4,7 @@ import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
+  Cancel01Icon,
   Delete02Icon,
   MoreHorizontalIcon,
   PanelLeftOpenIcon,
@@ -157,9 +158,8 @@ export function OrchestratorTaskHeader({
   const role = roleById(settings.roles, task.role);
   const account = accountLabel(task.accountId);
   return (
-    <header data-orchestrator-task-header={task.id} className="flex shrink-0 flex-col gap-1.5 border-b border-line py-2 pr-2 pl-3">
+    <header data-orchestrator-task-header={task.id} className="flex shrink-0 flex-col gap-1.5 border-b border-line py-2 pr-2 pl-2">
       <div className="flex items-center gap-1">
-        <IconButton label="Back to the tasks" shortcut="Esc" icon={ArrowLeft01Icon} side="bottom" onClick={onClose} />
         <button
           type="button"
           aria-expanded={why}
@@ -175,6 +175,7 @@ export function OrchestratorTaskHeader({
         </button>
         <span className="flex-1" />
         <TaskMenu task={task} chatKey={chatKey} running={running} inSidebar={inSidebar} onClose={onClose} />
+        <IconButton label="Close" shortcut="Esc" icon={Cancel01Icon} side="bottom" data-run-chat-close onClick={onClose} />
       </div>
       {why && (
         <div data-task-route-details className="grid gap-1 px-2.5 pb-0.5" style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}>
