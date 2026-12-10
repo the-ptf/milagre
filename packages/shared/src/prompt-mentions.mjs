@@ -61,6 +61,16 @@ export function shiftImageMentions(prompt, removedIndex) {
   return shiftMentions(prompt, removedIndex, /\[Image #([1-9]\d*)\]/g, formatImageMention);
 }
 
+/**
+ * The `[Image #N]` chips an edit took out of a draft of `count` photos: their 1-based numbers, highest first, and the
+ * edited draft with the others renumbered, so the caller removes those photos in that order.
+ */
+export function droppedImageMentions(previous, next, count) {
+  const after = mentionedImages(next, count);
+  const removed = [...mentionedImages(previous, count)].filter((index) => !after.has(index)).sort((a, b) => b - a);
+  return { removed, text: removed.reduce(shiftImageMentions, next) };
+}
+
 /** `shiftImageMentions` for `[Quote #N]` tokens. */
 export function shiftQuoteMentions(prompt, removedIndex) {
   return shiftMentions(prompt, removedIndex, /\[Quote #([1-9]\d*)\]/g, formatQuoteMention);

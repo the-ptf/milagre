@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   draftSelection,
+  droppedImageMentions,
   editShownPrompt,
   shownPrompt,
   shownSelection,
@@ -182,4 +183,14 @@ test("the menu keeps the row the user chose, wherever new results put it", () =>
   assert.equal(menuSelection([{ key: "file" }, { key: "a" }, { key: "b" }], "b"), 2, "a file arriving above keeps the chosen row");
   assert.equal(menuSelection([{ key: "a" }], "b"), 0, "a row that left falls back to the first");
   assert.equal(menuSelection([], "a"), 0);
+});
+
+test("droppedImageMentions names the photos whose chips an edit removed and renumbers the rest", () => {
+  assert.deepEqual(droppedImageMentions("a [Image #1] b [Image #2] c [Image #3]", "a b [Image #2] c [Image #3]", 3), {
+    removed: [1],
+    text: "a b [Image #1] c [Image #2]",
+  });
+  assert.deepEqual(droppedImageMentions("[Image #1] [Image #2] x", "x", 2), { removed: [2, 1], text: "x" });
+  assert.deepEqual(droppedImageMentions("[Image #1] x", "[Image #1] [Image #2] x", 2), { removed: [], text: "[Image #1] [Image #2] x" });
+  assert.deepEqual(droppedImageMentions("see [Image #1] ", "see [Image #2] ", 2), { removed: [1], text: "see [Image #1] " });
 });

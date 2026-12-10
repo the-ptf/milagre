@@ -5,6 +5,7 @@ export function mentionedFiles(prompt: string, files: readonly string[], root: s
 export function mentionedImages(prompt: string, count: number): Set<number>;
 export function mentionedQuotes(prompt: string, count: number): Set<number>;
 export function shiftImageMentions(prompt: string, removedIndex: number): string;
+export function droppedImageMentions(previous: string, next: string, count: number): { removed: number[]; text: string };
 export function shiftQuoteMentions(prompt: string, removedIndex: number): string;
 export function remapImageMentions(prompt: string, indices: readonly number[]): string;
 export function editImageMentions(

@@ -21,10 +21,16 @@ export function useOrchestratorImages() {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
-  async function attach(source: ImageSource | PastedImage) {
+  const committed = useRef<Picked[]>([]);
+  const commit = (next: Picked[], notice = "") => {
+    committed.current = next;
+    setDraft({ items: next, error: notice });
+  };
+  /** Resolves to the 1-based numbers the added photos took, counted when they were added, for `[Image #N]` chips. */
+  async function attach(source: ImageSource | PastedImage): Promise<number[]> {
     if (preparing.current) {
       if (typeof source !== "string") discardPastedImage(source);
-      return;
+      return [];
     }
     preparing.current = true;
     setPicking(true);
@@ -32,14 +38,23 @@ export function useOrchestratorImages() {
     try {
       const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      setDraft((draft) => {
-        const next = [...draft.items, ...photos];
-        if (next.length > ORCHESTRATOR_MAX_IMAGES) return { ...draft, error: `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.` };
-        if (next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS) return { ...draft, error: TOO_BIG };
-        return { items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" };
-      });
+      const start = committed.current.length;
+      const next = [...committed.current, ...photos];
+      const refused =
+        next.length > ORCHESTRATOR_MAX_IMAGES
+          ? `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`
+          : next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS
+            ? TOO_BIG
+            : null;
+      if (refused) {
+        setDraft((draft) => ({ ...draft, error: refused }));
+        return [];
+      }
+      commit(next, photos.length < added.length ? "Only photos can go to Angelo." : "");
+      return photos.map((_, index) => start + index + 1);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
+      return [];
     } finally {
       preparing.current = false;
       setPicking(false);
@@ -51,9 +66,11 @@ export function useOrchestratorImages() {
     picking,
     attach,
     images: () => items.map((item) => item.image),
-    remove: (id: string) => setDraft((draft) => ({ items: draft.items.filter((item) => item.id !== id), error: "" })),
-    clear: () => setDraft({ items: [], error: "" }),
-    restore: (kept: Picked[]) => setDraft((draft) => ({ ...draft, items: kept })),
+    /** The photos as of the last change, ahead of the render that shows them. */
+    current: () => committed.current,
+    remove: (id: string) => commit(committed.current.filter((item) => item.id !== id)),
+    clear: () => commit([]),
+    restore: (kept: Picked[]) => commit(kept),
   };
 }
 

@@ -6,6 +6,7 @@ import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { AngeloPromptField } from "./orchestrator/AngeloPromptField";
+import { useImageChips } from "./orchestrator/use-image-chips";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
@@ -166,6 +167,7 @@ export function QuickPromptBox<Result>({
   const empty = !text.trim() && !attached.images.length;
   const [wrapped, setWrapped] = useState(false);
   const pill = usePillDictation(label, text, setText);
+  const chips = useImageChips(Boolean(angelo), attached, text, setText, editor);
 
   const wrapAt = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -215,7 +217,7 @@ export function QuickPromptBox<Result>({
     try {
       const result = await submit(text.trim(), attached.images, withMod);
       setText("");
-      attached.clear();
+      chips.clear();
       onCaret?.(null);
       if (!withMod) node.blur();
       onSent?.(result, from, withMod);
@@ -253,13 +255,16 @@ export function QuickPromptBox<Result>({
     <AngeloPromptField
       ref={editor}
       value={text}
-      onChange={(next) => {
+      onChange={(typed, replay) => {
+        const next = chips.typed(typed, replay);
         setText(next);
         angelo.onType?.(next);
         requestAnimationFrame(look);
       }}
       onKeyDown={handleKey}
-      onPaste={attached.onPaste}
+      onPaste={chips.paste}
+      images={attached.images.length}
+      onOpenImage={chips.open}
       onSelect={() => requestAnimationFrame(look)}
       history={angelo.history}
       label={label}
@@ -280,7 +285,7 @@ export function QuickPromptBox<Result>({
         setText(event.target.value);
         requestAnimationFrame(look);
       }}
-      onPaste={attached.onPaste}
+      onPaste={(event) => void attached.onPaste(event)}
       onKeyUp={look}
       onClick={look}
       onFocus={look}
@@ -296,16 +301,21 @@ export function QuickPromptBox<Result>({
         <Frame
           className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
-          onDrop={attached.onDrop}
+          onDrop={(event) => void chips.attach(attached.onDrop(event))}
         >
           {header && <div className="flex flex-col gap-2 px-3.5 pt-3">{header}</div>}
           {attached.images.length > 0 && (
             <div className="px-3 pt-3">
-              <Attachments images={attached.images} removeImage={sending ? undefined : attached.remove} />
+              <Attachments
+                images={attached.images}
+                previewId={chips.previewId}
+                onPreview={chips.setPreviewId}
+                removeImage={sending ? undefined : chips.remove}
+              />
             </div>
           )}
           <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
-            <PillAttach onFiles={attached.add} />
+            <PillAttach onFiles={(files) => void chips.attach(attached.add(files))} />
             {textarea}
             <PillSend
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
@@ -328,7 +338,7 @@ export function QuickPromptBox<Result>({
       <Frame
         className="relative flex flex-col gap-2 rounded-window border border-line bg-surface p-3 shadow-raised"
         onDragOver={attached.onDragOver}
-        onDrop={attached.onDrop}
+        onDrop={(event) => void chips.attach(attached.onDrop(event))}
       >
         {header}
         <div className="flex items-start gap-3">
@@ -337,7 +347,7 @@ export function QuickPromptBox<Result>({
         </div>
         {attached.images.length > 0 && (
           <div className="-mb-2">
-            <Attachments images={attached.images} removeImage={sending ? undefined : attached.remove} />
+            <Attachments images={attached.images} previewId={chips.previewId} onPreview={chips.setPreviewId} removeImage={sending ? undefined : chips.remove} />
           </div>
         )}
         <div className="flex h-7 items-center justify-end">
