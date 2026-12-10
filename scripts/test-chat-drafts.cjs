@@ -265,6 +265,15 @@ async function browserChecks() {
       await waitFor(`typeof window.${outcome} === 'function'`);
     };
     const linkHeading = `document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label') === 'Link: Shop + API'`;
+    await pickSecond("failProjectSwitch");
+    await evaluate(`window.failProjectSwitch()`);
+    await waitFor(
+      `[...document.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('Computer unavailable') && el.getClientRects().length)`,
+    );
+    await waitFor(linkHeading);
+    await promptIs("Edited in the Link");
+    console.log("PASS: a failed cached Project open shows the error on the Link and leaves its draft available for retry");
+
     await pickSecond("finishProjectSwitch");
     await promptIs("Edited in the Link");
     await type("Edited while Second opens");

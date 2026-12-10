@@ -1348,12 +1348,7 @@ function App() {
     if (restored) setNotice(restored);
   }
 
-  async function replaceProject(
-    load: () => Promise<(OpenProject & StateStamp) | null>,
-    path?: string,
-    adopt: Parameters<typeof adoptProject>[1] = {},
-    rethrow = false,
-  ) {
+  async function replaceProject(load: () => Promise<(OpenProject & StateStamp) | null>, path?: string, adopt: Parameters<typeof adoptProject>[1] = {}) {
     const navigation = ++projectNavigation.current;
     const cached = path ? projectsSeen.current.get(path) : undefined;
     const cachedState = path ? statesRef.current[path] : undefined;
@@ -1375,7 +1370,6 @@ function App() {
       return true;
     } catch (error) {
       if (navigation !== projectNavigation.current) return undefined;
-      if (rethrow) throw error;
       if (!projectRef.current && onboarding) setStartupError(ipcErrorMessage(error));
       setNotice(namedOpenFailure(path, error, computerName));
       return undefined;
@@ -1410,6 +1404,10 @@ function App() {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
     return () => window.removeEventListener(PROJECT_REMOVED, onProjectRemoved);
   }, [onProjectRemoved]);
+  function draftSelection() {
+    const link = selectedLinkRef.current;
+    return link ? scopeDrafts.identity({ kind: "link", linkId: link.link.id }) : draftKey(String(chatView.current), selectedSessionRef.current);
+  }
   async function selectLink(id: string, sessionId?: number | null, { keepView = false, takeDraft }: { keepView?: boolean; takeDraft?: () => string } = {}) {
     const scope = `milagre-link:${id}`;
     const known = linksSeen.current.get(id) ?? knownLink(id);
@@ -1425,9 +1423,7 @@ function App() {
       request = Promise.reject(error);
     }
     const navigation = ++projectNavigation.current;
-    const sourceView = chatView.current;
-    const source = () => selectedLinkRef.current?.link.id ?? draftKey(projectRef.current?.path ?? "", selectedSessionRef.current);
-    const sourceAtStart = source();
+    const source = draftSelection();
     const adopt = (next: OpenLink) => {
       handOverShownScope();
       setLinkNewChatText(takeDraft?.() ?? "");
@@ -1447,7 +1443,7 @@ function App() {
     try {
       const reply = await request;
       if (navigation !== projectNavigation.current) return;
-      if (takeDraft && (sourceView !== chatView.current || source() !== sourceAtStart)) return;
+      if (takeDraft && draftSelection() !== source) return;
       const { version: _version, epoch: _epoch, ...next } = reply;
       linksSeen.current.set(id, next);
       seedHeldState(scope, reply);
@@ -1469,7 +1465,7 @@ function App() {
       setSelectedLink(refresh);
       setLastLink(refresh);
     } catch (error) {
-      if (navigation === projectNavigation.current) linkMissing(id, error);
+      if (navigation === projectNavigation.current && (!takeDraft || draftSelection() === source)) linkMissing(id, error);
     }
   }
   function noteMissingChat(projectPath: string, sessionId: number, source: string, state: CoordinatorState | undefined) {
@@ -1869,9 +1865,8 @@ function App() {
   const openProjectFromSidebar = useEvent(() => void openProject());
   const switchProjectFromSidebar = useEvent((path: string) => void switchProject(path));
   const newChatInScope = useEvent((key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">, others: readonly string[] = []) => {
-    const link = selectedLinkRef.current?.link.id;
     if (isLinkScopeKey(key)) void selectLink(key.slice("milagre-link:".length), takeDraft ? null : undefined, { takeDraft });
-    else if (takeDraft && link) void moveDraftTo([key, ...others], () => selectedLinkRef.current?.link.id === link, takeDraft, home);
+    else if (takeDraft && selectedLinkRef.current) void moveDraftTo([key, ...others], takeDraft, home);
     else startNewChatIn(key);
   });
   const newChatInLink = useEvent(async (id: string) => {
@@ -1920,12 +1915,15 @@ function App() {
     movingDraft.current = true;
     try {
       const take = () => takeNewChatDraft(draftStore, scopeDrafts, { kind: "project", projectPath: from }, typedKey);
-      await moveDraftTo([key, ...others], () => !selectedLinkRef.current && projectRef.current?.path === from, take, home);
+      await moveDraftTo([key, ...others], take, home);
     } finally {
       movingDraft.current = false;
     }
   });
-  async function moveDraftTo(keys: string[], stillAtSource: () => boolean, take: () => string, home?: Pick<ChatsHome, "exists">) {
+  async function moveDraftTo(keys: string[], take: () => string, home?: Pick<ChatsHome, "exists">) {
+    const source = draftSelection();
+    const navigation = ++projectNavigation.current;
+    const stillAtSource = () => navigation === projectNavigation.current && draftSelection() === source;
     if (home && !home.exists) {
       try {
         await bridgeForKey(keys[0]).ensureChatsHome();
@@ -1933,23 +1931,21 @@ function App() {
         if (stillAtSource()) (selectedLinkRef.current ? showNotice : setNewChatError)(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
         return;
       }
-      if (!stillAtSource()) return;
     }
-    let startedIn: string | undefined;
-    const start = (key: string, opened: true | undefined) => {
-      if (opened !== true || startedIn === key || selectedLinkRef.current || projectRef.current?.path !== key) return opened;
-      const text = startedIn ? takeNewChatDraft(draftStore, scopeDrafts, { kind: "project", projectPath: startedIn }, draftKey(startedIn, null)) : take();
-      startedIn = key;
+    const open = async (key: string) => {
+      if (!stillAtSource()) return;
+      const request = requestProject(key);
+      noteScopeOpening(key, request);
+      const next = await request;
+      if (!stillAtSource()) return;
+      const text = take();
+      adoptProject(next);
       startNewChat(text || rememberedNewChat(scopeDrafts, key));
-      return opened;
-    };
-    const open = (key: string) => {
-      const switched = replaceProject(() => requestProject(key), key, {}, true);
-      start(key, true);
-      return switched.then((opened) => start(key, opened));
+      return true;
     };
     const { copy, failures, stopped } = await openFirstCopy(keys, open, (key, error) => namedOpenFailure(key, error, computerName));
-    if (!stopped && failures.length) setNotice(copyOpenNotice(failures, copy && computerName(computerOfKey(copy))));
+    const message = copyOpenNotice(failures, copy && computerName(computerOfKey(copy)));
+    if (message && !stopped && (copy || stillAtSource())) (selectedLinkRef.current ? showNotice : setNotice)(message);
   }
   const newChatWithoutProject = useEvent(async (draftText: string = "") => {
     const bridge = bridgeFor(LOCAL_COMPUTER);
@@ -2118,7 +2114,7 @@ function App() {
   }
   function linkMissing(id: string, error: unknown) {
     const message = ipcErrorMessage(error);
-    if (!(isLinkGone(message) && linkGone(id))) setNotice(message);
+    if (!(isLinkGone(message) && linkGone(id))) (selectedLinkRef.current ? showNotice : setNotice)(message);
   }
   async function editLink(id: string) {
     try {
