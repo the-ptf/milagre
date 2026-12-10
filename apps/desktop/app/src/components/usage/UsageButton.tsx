@@ -7,6 +7,7 @@ import { ProviderLogo } from "../ProviderLogo";
 import { PROVIDER_NAMES, USAGE_BUTTON_LABEL, formatUpdatedAgo, overviewUpdatedAt, visibleProviders } from "./format";
 import { AccountPicker, USAGE_CARD_WIDTH, UsageWindows } from "./UsageCard";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
+import { usageMenuQuiet, useUsageAppearanceMenu } from "./UsageAppearanceMenu";
 import type { UsageState } from "./useUsage";
 
 const OPEN_DELAY_MS = 120;
@@ -40,6 +41,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
   }
 
   function show() {
+    if (usageMenuQuiet()) return;
     clearTimers();
     setNow(Date.now());
     setOpen(true);
@@ -55,6 +57,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
   function scheduleShow() {
     pointerInside.current = true;
     clearTimers();
+    if (usageMenuQuiet()) return;
     openTimer.current = window.setTimeout(show, OPEN_DELAY_MS);
   }
 
@@ -86,6 +89,11 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
       if (panel && !panel.matches(":hover") && !panel.contains(document.activeElement)) scheduleHide();
     }, 0);
   }
+
+  const appearanceMenu = useUsageAppearanceMenu(() => {
+    clearTimers();
+    setOpen(false);
+  });
 
   useEffect(() => clearTimers, []);
 
@@ -130,9 +138,11 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
         }}
         // Opens, never toggles: the pointer that clicks it has usually opened it already.
         onClick={show}
+        onContextMenu={appearanceMenu.onContextMenu}
       >
         <Icon icon={DashboardSpeed02Icon} size={16} />
       </IconButton>
+      {appearanceMenu.menu}
       {open && (
         <Popover
           anchor={button}

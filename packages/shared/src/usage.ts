@@ -85,6 +85,14 @@ export function sidebarUsagePickSettings(pick: SidebarUsagePick): { usageInSideb
   return { usageInSidebar: pick };
 }
 
+export function sidebarUsagePickPatch<A extends { sidebarUsage: "expanded" | "compact" }>(
+  appearance: A,
+  pick: SidebarUsagePick,
+): { usageInSidebar: UsageInSidebar; appearance?: A } {
+  const { usageInSidebar, sidebarUsage } = sidebarUsagePickSettings(pick);
+  return sidebarUsage ? { usageInSidebar, appearance: { ...appearance, sidebarUsage } } : { usageInSidebar };
+}
+
 export const USAGE_BUTTON_LABEL = "Plan usage";
 
 /** Nothing saved means the button. */
