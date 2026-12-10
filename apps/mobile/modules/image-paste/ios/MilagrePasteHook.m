@@ -8,7 +8,7 @@ static char handlerKey;
 // Only registered RCTUITextViews change behavior. All other inputs use React Native's original methods.
 @interface RCTUITextView (MilagrePaste)
 - (void)milagre_paste:(id)sender;
-- (BOOL)milagre_canPerformAction:(SEL)action withSender:(id)sender;
+- (BOOL)milagre_pasteCanPerformAction:(SEL)action withSender:(id)sender;
 @end
 
 // An image another app copied (WhatsApp, Files, Photos) is often on the pasteboard as a file or as data its owner hands
@@ -61,13 +61,13 @@ static void loadPastedImage(NSArray<NSItemProvider *> *providers, NSUInteger ind
   [self milagre_paste:sender];
 }
 
-- (BOOL)milagre_canPerformAction:(SEL)action withSender:(id)sender
+- (BOOL)milagre_pasteCanPerformAction:(SEL)action withSender:(id)sender
 {
   if (action == @selector(paste:) && !self.contextMenuHidden && self.editable &&
       objc_getAssociatedObject(self, &handlerKey) && UIPasteboard.generalPasteboard.hasImages) {
     return YES;
   }
-  return [self milagre_canPerformAction:action withSender:sender];
+  return [self milagre_pasteCanPerformAction:action withSender:sender];
 }
 @end
 
@@ -89,7 +89,7 @@ BOOL MilagreAttachPaste(UIView *view, MilagrePasteHandler handler)
     method_exchangeImplementations(class_getInstanceMethod(cls, @selector(paste:)),
                                    class_getInstanceMethod(cls, @selector(milagre_paste:)));
     method_exchangeImplementations(class_getInstanceMethod(cls, @selector(canPerformAction:withSender:)),
-                                   class_getInstanceMethod(cls, @selector(milagre_canPerformAction:withSender:)));
+                                   class_getInstanceMethod(cls, @selector(milagre_pasteCanPerformAction:withSender:)));
   });
   RCTUITextView *input = findInput(view);
   if (!input) return NO;
