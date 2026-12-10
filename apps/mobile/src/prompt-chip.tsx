@@ -64,7 +64,7 @@ function Box({
   return <View style={style}>{children}</View>;
 }
 
-export function SkillChip({ name }: { name: string }) {
+function SkillChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={withAlpha(colors.accent, 0.4)} fill={colors.accentTint}>
@@ -126,7 +126,7 @@ function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void
   );
 }
 
-export function ComputerMentionChip({ name }: { name: string }) {
+function ComputerMentionChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`computer ${name}`}>
@@ -138,7 +138,7 @@ export function ComputerMentionChip({ name }: { name: string }) {
   );
 }
 
-export function ProjectMentionChip({ name }: { name: string }) {
+function ProjectMentionChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`Project ${projectMentionLabel(name)}`}>
