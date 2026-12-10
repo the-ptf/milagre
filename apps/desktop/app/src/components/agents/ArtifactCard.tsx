@@ -112,9 +112,9 @@ function usePinColors() {
   const read = () => {
     const style = getComputedStyle(document.documentElement);
     return {
-      accent: style.getPropertyValue("--accent-ink").trim(),
+      ink: style.getPropertyValue("--ink").trim(),
       green: style.getPropertyValue("--green-ink").trim(),
-      onAccent: style.getPropertyValue("--on-accent").trim(),
+      onInk: style.getPropertyValue("--surface").trim(),
       onGreen: style.getPropertyValue("--on-green").trim(),
     };
   };
@@ -188,8 +188,8 @@ function ScaledPreview({
                         y: pin.y,
                         ...(pin.anchor ? { a: pin.anchor } : {}),
                         n: pin.label,
-                        fill: pin.resolved ? colors.green : colors.accent,
-                        ink: pin.resolved ? colors.onGreen : colors.onAccent,
+                        fill: pin.resolved ? colors.green : colors.ink,
+                        ink: pin.resolved ? colors.onGreen : colors.onInk,
                         label: `Comment ${pin.label}`,
                       },
                     ],
@@ -201,7 +201,7 @@ function ScaledPreview({
           {pin && format !== "html" && (
             <span
               aria-hidden
-              className={`absolute grid size-5 place-items-center rounded-full rounded-tl-none text-10 font-semibold shadow-pin ${pin.resolved ? "bg-green-ink text-on-green" : "bg-accent-ink text-on-accent"}`}
+              className={`absolute grid size-5 place-items-center rounded-full rounded-tl-none text-10 font-semibold shadow-pin ${pin.resolved ? "bg-green-ink text-on-green" : "bg-ink text-on-ink"}`}
               style={{
                 left: `${pin.x * 100}%`,
                 top: `${pin.y * 100}%`,

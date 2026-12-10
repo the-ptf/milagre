@@ -30,13 +30,14 @@ export type PinControls = {
   pins: DesignPin[];
   sent: DesignPin[];
   open: string | null;
-  sending?: string | null;
+  sending?: boolean;
   onPin: (design: ArtifactRef, x: number, y: number, place?: PinPlace) => string | void;
   onOpen: (key: string | null) => void;
   onText: (key: string, text: string) => void;
   onImages: (key: string, images: ImageAttachment[]) => void;
   onRemove: (key: string) => void;
-  onSendPin: (key: string) => void;
+  /** Sends every written draft on this surface to the agent in one message. */
+  onSend?: () => void;
   onReply: (key: string, text: string) => Promise<boolean>;
   onResolve: (key: string, resolved: boolean) => void;
   onEdit: (key: string, text: string) => void;

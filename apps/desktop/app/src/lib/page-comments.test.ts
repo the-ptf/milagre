@@ -12,6 +12,7 @@ import {
   setSentComments,
   setShowResolved,
 } from "./page-comments.ts";
+import { HOLD_MS, pageAreaDrawScript } from "./page-area-draw.ts";
 
 const element = {
   selector: "button.pay",
@@ -86,4 +87,26 @@ test("successful sends retire their snapshot, preserve newer edits under a fresh
     pageComments(chat).pending.map((pin) => pin.id),
     ["later"],
   );
+});
+
+test("a box drawn on the page drafts a comment pinned at the box's top-left, like a picked element", () => {
+  const chat = "/p#area";
+  const area = { x: 40, y: 60, width: 120, height: 48 };
+  addPendingComment(chat, { id: "boxdraft", url: URL, title: "Checkout", element: { ...element, area, point: { x: 0.1, y: 0.2 } }, text: "", shot: null });
+  addPendingComment(chat, { id: "elemdraft", url: URL, title: "Checkout", element: { ...element, point: { x: 0.5, y: 0.5 } }, text: "", shot: null });
+  assert.deepEqual(
+    pagePins(pageComments(chat), URL).map((pin) => [pin.id, pin.n, pin.state, pin.point]),
+    [
+      ["boxdraft", 1, "pending", { x: 0.1, y: 0.2 }],
+      ["elemdraft", 2, "pending", { x: 0.5, y: 0.5 }],
+    ],
+  );
+  assert.deepEqual(pageComments(chat).pending[0]?.element.area, area);
+});
+
+test("the box-drawing script parses and waits for a hold before drawing", () => {
+  const script = pageAreaDrawScript("#ef720d");
+  assert.doesNotThrow(() => new Function(`return ${script}`));
+  assert.ok(script.includes(`}, ${HOLD_MS});`));
+  assert.ok(script.includes("__milagrePick?.replace?.()"), "drawing ends the element picker");
 });

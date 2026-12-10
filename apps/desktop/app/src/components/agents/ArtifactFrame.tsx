@@ -13,7 +13,7 @@ import {
 } from "@milagre/shared/artifact";
 
 export type PageState = {
-  mode?: { input: "mouse"; comment: boolean; cursor?: string };
+  mode?: { input: "mouse"; comment: boolean; cursor?: string; draft?: string };
   pins?: PagePin[];
   watch?: string | null;
   scale?: number;

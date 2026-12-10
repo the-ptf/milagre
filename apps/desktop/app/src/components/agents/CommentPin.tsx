@@ -98,18 +98,27 @@ export function CommentLayer({
       onPointerCancel={() => setDrag(null)}
     >
       {children}
-      {area && <CommentArea pin={area} open />}
+      {area && <CommentArea pin={area} tone="draft" open />}
     </div>
   );
 }
 
-function CommentArea({ pin, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; open: boolean }) {
+type AreaTone = "draft" | "sent" | "resolved";
+const AREA_TONES: Record<AreaTone, [open: string, shut: string]> = {
+  draft: ["border-orange bg-orange-tint/40", "border-orange"],
+  sent: ["border-ink-2", "border-ink-4"],
+  resolved: ["border-green", "border-green/60"],
+};
+
+/** A box drawn around part of a design: dashed orange while a draft, ink once sent, green once resolved. */
+export function CommentArea({ pin, tone, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; tone: AreaTone; open: boolean }) {
   if (!pin.w || !pin.h) return null;
   return (
     <div
       aria-hidden
       data-slot="artifact-comment-area"
-      className={`pointer-events-none absolute rounded-inline border-[1.5px] border-dashed transition-colors duration-fast ${open ? "border-accent bg-accent-tint/40" : "border-ink-4"}`}
+      data-tone={tone}
+      className={`pointer-events-none absolute rounded-inline border-[1.5px] border-dashed transition-colors duration-fast ${AREA_TONES[tone][open ? 0 : 1]}`}
       style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%`, width: `${pin.w * 100}%`, height: `${pin.h * 100}%` }}
     />
   );
@@ -180,10 +189,11 @@ export function CommentPin({
     setShift(over > 0 ? -over / scale : 0);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- measured when it opens, resizes or its parent moves it, not as the shift itself lands.
   }, [open, bubble?.width, scale, offsetX, resized]);
-  const [fill, ink] = pin.resolved !== undefined ? ["bg-green-ink", "text-on-green"] : sent ? ["bg-ink", "text-on-ink"] : ["bg-accent-ink", "text-on-accent"];
+  const tone: AreaTone = pin.resolved !== undefined ? "resolved" : sent ? "sent" : "draft";
+  const [fill, ink] = { resolved: ["bg-green-ink", "text-on-green"], sent: ["bg-ink", "text-on-ink"], draft: ["bg-orange", "text-on-orange"] }[tone];
   return (
     <>
-      <CommentArea pin={pin} open={open} />
+      <CommentArea pin={pin} tone={tone} open={open} />
       <div
         ref={root}
         data-slot="artifact-comment"
