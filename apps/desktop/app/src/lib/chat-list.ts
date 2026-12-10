@@ -38,6 +38,11 @@ export function chatMark({
 
 export type ChatOrder = "created" | "recent";
 
+export const CHAT_ORDERS: { id: ChatOrder; label: string }[] = [
+  { id: "created", label: "Newest Chat first" },
+  { id: "recent", label: "Latest message first" },
+];
+
 export function orderChats<T extends { session: Pick<AgentSession, "pinned" | "pin_order" | "summary">; sessionMessages: readonly ChatMessage[] }>(
   chats: T[],
   order: ChatOrder,
