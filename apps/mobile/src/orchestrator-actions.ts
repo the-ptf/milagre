@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import type { OrchestratorTask, OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { allComputers } from "./all-computers";
+import { touchPane } from "./beside-session";
 import type { HostView } from "./all-computers-store";
 import type { Client } from "./client";
 import type { Session } from "./session";
@@ -36,8 +37,9 @@ export async function openTaskChat(
   }
   if (fromSheet) router.back();
   router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
-  if (design)
-    router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
+  if (!design) return;
+  touchPane("routed");
+  router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
 }
 
 /** Opens the Orchestrator's own Chat on its home computer, made on first use. */

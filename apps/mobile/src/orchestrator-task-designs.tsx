@@ -35,8 +35,8 @@ function useTaskDesigns(task: OrchestratorTask): ArtifactSummary[] {
     return () => {
       live = false;
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- reads once per task Chat and computer, not on each session render.
-  }, [chatId, session.client, home.client]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- reads once per task Chat, computer and reconnect, not on each session render.
+  }, [chatId, session.client, home.client, session.reconnects]);
   return read && read.chatId === chatId ? read.designs : NONE;
 }
 

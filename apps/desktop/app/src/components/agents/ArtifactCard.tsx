@@ -618,13 +618,13 @@ export function ArtifactsProvider({
     [chatId, latest, sent, resolutions, anchors, deleted],
   );
   const wanted = useWantedDesign(chatId);
-  const wantedRef = wanted ? latest.get(wanted) : undefined;
+  const wantedRef = wanted ? latest.get(wanted.id) : undefined;
   useEffect(() => {
-    if (!chatId || !wantedRef) return;
+    if (!chatId || !wanted || !wantedRef) return;
     designOpened(chatId);
-    value.open(wantedRef);
+    value.open({ ...wantedRef, version: wanted.version });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- opens once per request, not on each new value.
-  }, [chatId, wantedRef]);
+  }, [chatId, wanted, wantedRef]);
   const togglePanel = () => {
     if (document.querySelector("[data-slot=design-editor]")) return;
     if (opened && designsStage.toggleClosesTab) return designsStage.close(closePanel, opened.page)();

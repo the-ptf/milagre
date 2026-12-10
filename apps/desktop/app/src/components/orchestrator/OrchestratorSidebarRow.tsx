@@ -259,7 +259,7 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           anchor={waitingAt}
           onOpen={openCard}
           onOpenDesign={(card, design) => {
-            if (card.key) requestDesignOpen(card.key, design.id);
+            if (card.key) requestDesignOpen(card.key, design);
             openCard(card);
           }}
           onClose={() => setWaitingAt(null)}
