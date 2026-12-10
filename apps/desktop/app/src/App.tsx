@@ -1868,7 +1868,7 @@ function App() {
   const openProjectFromSidebar = useEvent(() => void openProject());
   const switchProjectFromSidebar = useEvent((path: string) => void switchProject(path));
   const newChatInScope = useEvent((key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">) => {
-    if (isLinkScopeKey(key)) void selectLink(key.slice("milagre-link:".length), null, { takeDraft });
+    if (isLinkScopeKey(key)) void selectLink(key.slice("milagre-link:".length), takeDraft ? null : undefined, { takeDraft });
     else if (home && !home.exists) void newChatWithoutProject("", takeDraft);
     else startNewChatIn(key, "", takeDraft);
   });
