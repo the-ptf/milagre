@@ -1,5 +1,7 @@
+import { router } from "expo-router";
 import { Platform, Text, View } from "react-native";
 import {
+  Cancel01Icon,
   File01Icon,
   FileDiffIcon,
   Folder01Icon,
@@ -60,6 +62,7 @@ export function chatHeaderActions({
   tabCount,
   menu,
   onSelect,
+  closeToAngelo,
 }: {
   slots: Slots;
   pr: { number: number } | null | undefined;
@@ -69,6 +72,7 @@ export function chatHeaderActions({
   tabCount: number;
   menu: MenuSection[];
   onSelect: (id: string) => void;
+  closeToAngelo?: boolean;
 }) {
   const buttons = railMenuItems(menu, slots);
   const label = (slot: Slot) =>
@@ -98,6 +102,7 @@ export function chatHeaderActions({
       <PullDown label="Chat actions" sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
         <HeaderAction label="Chat actions" icon={MoreHorizontalIcon} />
       </PullDown>
+      {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}
     </HeaderActionGroup>
   );
 }

@@ -36,7 +36,7 @@ export async function openTaskChat(
     if (!host || !(await session.openNotificationTarget(host, projectPath, sessionId))) throw new Error(`Couldn't reach ${task.computer ?? "that computer"}.`);
   }
   if (fromSheet) router.back();
-  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
+  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "angelo" } });
   if (!design) return;
   touchPane("routed");
   router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
@@ -51,7 +51,7 @@ export async function openAssistantChat(home: { client: Client | null; hostId: s
     const host = allComputers.hostFor(hostId);
     if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId))) throw new Error("Couldn't reach Angelo's computer.");
   }
-  router.push({ pathname: "/chat", params: { projectPath: chat.projectPath, hostId, id: String(chat.sessionId), back: "1" } });
+  router.push({ pathname: "/chat", params: { projectPath: chat.projectPath, hostId, id: String(chat.sessionId), back: "angelo" } });
 }
 
 export function taskChatKey(task: OrchestratorTask) {
