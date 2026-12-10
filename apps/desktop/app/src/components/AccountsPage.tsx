@@ -42,17 +42,8 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
   return (
     <>
       <InlineError className="mt-4">{accounts.error}</InlineError>
-      <div
-        data-accounts-settings
-        className="mt-5 grid grid-cols-[minmax(220px,300px)_minmax(0,1fr)]"
-      >
-        <AccountList
-          snapshot={snapshot}
-          pick={pick}
-          onPick={choose}
-          onAdd={() => setAdding(true)}
-          autoSwitch={limits.autoSwitch}
-        />
+      <div data-accounts-settings className="mt-5 grid grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
+        <AccountList snapshot={snapshot} pick={pick} onPick={choose} onAdd={() => setAdding(true)} autoSwitch={limits.autoSwitch} />
         <div className="min-w-0">
           <span ref={detailTop} aria-hidden className="block scroll-mt-4" />
           {!snapshot ? (
