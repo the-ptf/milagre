@@ -48,19 +48,6 @@ import { pageFileName } from "./page-file-name";
 
 let feedbackRequestId = 0;
 
-function ChoiceRow({ taken, design, html }: { taken: boolean; design: ArtifactRef; html: boolean }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.lg }}>
-      <Icon icon={taken ? CheckmarkCircle02Icon : Cancel01Icon} tone={taken ? "accent" : "ink3"} size={16} />
-      <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
-        {taken ? "Chose" : "Took back"} {design.title}
-      </Text>
-      <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{html ? "Artifact" : `v${design.version}`}</Text>
-    </View>
-  );
-}
-
 export function DesignFeedbackCard({
   feedback,
   chatId,
@@ -150,8 +137,26 @@ export function DesignFeedbackCard({
           <Icon icon={PaintBoardIcon} tone="ink2" size={12} />
           <Text style={{ color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{feedbackLabel}</Text>
         </View>
-        {choice && <ChoiceRow taken design={choice} html={format(choice) === "html"} />}
-        {unchoice && <ChoiceRow taken={false} design={unchoice} html={format(unchoice) === "html"} />}
+        {[
+          { taken: true, design: choice },
+          { taken: false, design: unchoice },
+        ].map(
+          ({ taken, design }) =>
+            design && (
+              <View
+                key={taken ? "choice" : "unchoice"}
+                style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.lg }}
+              >
+                <Icon icon={taken ? CheckmarkCircle02Icon : Cancel01Icon} tone={taken ? "accent" : "ink3"} size={16} />
+                <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
+                  {`${taken ? "Chose" : "Took back"} ${design.title}`}
+                </Text>
+                <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+                  {format(design) === "html" ? "Artifact" : `v${design.version}`}
+                </Text>
+              </View>
+            ),
+        )}
         {comments.map((comment, index) => {
           const resolved = comment.id ? resolutions.get(comment.id) : undefined;
           const openable = !!format(comment.design) && !!client && !!chatId && !chatId.includes("#new:");
