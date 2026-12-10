@@ -114,14 +114,14 @@ The `type` and `lineHeight` scales in `design-tokens.ts`: the iOS Dynamic Type d
 
 ## Radius
 
-| Token             | Value | Use                                                   |
-| ----------------- | ----- | ----------------------------------------------------- |
-| `radius.chip`     | 6     | Checkboxes, square tags                               |
-| `radius.control`  | 10    | Rows (iPad hover), fields, controls                   |
-| `radius.card`     | 14    | Cards and grouped lists                               |
-| `radius.sheet`    | 20    | Sheets, your message's bubble, the iPad Settings card |
-| `radius.composer` | 24    | The composer; its tray is composer + 4                |
-| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars            |
+| Token             | Value | Use                                           |
+| ----------------- | ----- | --------------------------------------------- |
+| `radius.chip`     | 6     | Checkboxes, square tags                       |
+| `radius.control`  | 10    | Rows (iPad hover), fields, controls           |
+| `radius.card`     | 14    | Cards and grouped lists                       |
+| `radius.sheet`    | 20    | Your message's bubble, the iPad Settings card |
+| `radius.composer` | 24    | The composer; its tray is composer + 4        |
+| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars    |
 
 Every corner sets `borderCurve: "continuous"`. A nested corner is the outer radius less the padding between them.
 

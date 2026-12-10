@@ -246,7 +246,7 @@ The desktop new-Chat tray is 20: the composer's 14 plus its 6 padding.
 | `radius.chip`     | 6     | Chips                                      |
 | `radius.control`  | 10    | Rows, controls                             |
 | `radius.card`     | 14    | Cards                                      |
-| `radius.sheet`    | 20    | Sheets, hero cards, iPad side panels       |
+| `radius.sheet`    | 20    | Hero cards, iPad side panels               |
 | `radius.composer` | 24    | The composer; its tray is the composer + 4 |
 | `radius.full`     | 999   | Pills, person avatars                      |
 
