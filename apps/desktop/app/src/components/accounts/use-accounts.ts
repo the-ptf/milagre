@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
+import { ipcErrorMessage } from "@milagre/shared/result";
+import type { AccountUsageSource } from "@milagre/shared/use-account-usage";
+import { bridgeFor } from "../../lib/computer-bridge";
+
+export type AccountAction = "add" | "select" | "login" | "cancel" | "remove";
+
+export function useAccounts(computerId: string, computerName: string | null, online: boolean) {
+  const bridge = bridgeFor(computerId);
+  const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(
+    async (refresh = false) => {
+      try {
+        setSnapshot(await bridge.listAccounts(refresh));
+        setError("");
+      } catch {
+        setError(
+          computerName
+            ? `Could not load accounts on ${computerName}. Check that it is online, then refresh.`
+            : "Could not load accounts. Check the computer connection, then refresh.",
+        );
+      }
+    },
+    [bridge, computerName],
+  );
+  useEffect(() => {
+    if (online) void load();
+    return bridge.onAccountsChanged?.(() => void load());
+  }, [bridge, load, online]);
+  const signingIn = snapshot?.providers.some((group) => group.accounts.some((account) => account.state === "signing-in")) ?? false;
+  useEffect(() => {
+    if (!signingIn) return;
+    const timer = window.setInterval(() => void load(), 1500);
+    return () => window.clearInterval(timer);
+  }, [load, signingIn]);
+  const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await bridge.accountAction(action, provider, value);
+      setSnapshot(next);
+      return next;
+    } catch (reason) {
+      setError(ipcErrorMessage(reason));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { bridge, snapshot, setSnapshot, error, busy, signingIn, load, act };
+}
+
+export function useAccountScopes(computerId: string) {
+  const bridge = bridgeFor(computerId);
+  const [scopes, setScopes] = useState<ProjectAccountScope[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setScopes(await bridge.listAccountScopes());
+      setError("");
+    } catch (reason) {
+      setError(ipcErrorMessage(reason));
+    }
+  }, [bridge]);
+  useEffect(() => {
+    void load();
+    return bridge.onAccountsChanged?.(() => void load());
+  }, [bridge, load]);
+  return { scopes, error, load };
+}
+
+export function useUsageSource(computerId: string): AccountUsageSource {
+  return useMemo(() => {
+    const bridge = bridgeFor(computerId);
+    return {
+      read: () => bridge.readAccountUsage(),
+      cached: () => bridge.getCachedAccountUsage(),
+      isActive: () => document.visibilityState === "visible",
+      subscribe: (usageChanged: () => void, accountsChanged: () => void) => {
+        const usage = bridge.onUsageChanged?.(usageChanged);
+        const accounts = bridge.onAccountsChanged?.(accountsChanged);
+        return () => {
+          usage?.();
+          accounts?.();
+        };
+      },
+    };
+  }, [computerId]);
+}
