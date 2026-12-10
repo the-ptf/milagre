@@ -3,7 +3,6 @@ import { Add01Icon, DashboardSpeed02Icon } from "@hugeicons/core-free-icons";
 import { accountRows, accountStatus, accountTitle, rowKey, terminalRows } from "@milagre/shared/account-list";
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
-import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { ProviderLogo } from "../ProviderLogo";
 import { DefaultChip, ProviderTile, StatusLine } from "./account-parts";
@@ -24,14 +23,12 @@ function Heading({ children, action }: { children: ReactNode; action?: ReactNode
 
 export function AccountList({
   snapshot,
-  computerLabel,
   pick,
   onPick,
   onAdd,
   autoSwitch,
 }: {
   snapshot: AccountsSnapshot | null;
-  computerLabel: string;
   pick: AccountPick | null;
   onPick: (pick: AccountPick) => void;
   onAdd: () => void;
@@ -47,16 +44,6 @@ export function AccountList({
         className="absolute inset-y-0 right-0 w-px bg-[linear-gradient(to_bottom,transparent,var(--line)_64px,var(--line)_calc(100%-64px),transparent)]"
       />
       <nav aria-label="Accounts" className="grid gap-px pr-3">
-        <Heading
-          action={
-            <Button variant="quiet" size={24} onClick={onAdd}>
-              <Icon icon={Add01Icon} size={14} />
-              Add
-            </Button>
-          }
-        >
-          Accounts on {computerLabel}
-        </Heading>
         {rows.map(({ provider, account, isDefault }) => {
           const key = rowKey(provider, account.id);
           const status = accountStatus(provider, account, installed(provider));
@@ -80,12 +67,6 @@ export function AccountList({
             </button>
           );
         })}
-        <button type="button" onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
-          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
-            <Icon icon={Add01Icon} size={16} />
-          </span>
-          Add account
-        </button>
         {terminal.length > 0 && <Heading>Signed in from a terminal</Heading>}
         {terminal.map((row) => (
           <button
@@ -118,6 +99,12 @@ export function AccountList({
             <span className="truncate text-13 font-medium text-ink">Usage limits</span>
             <span className="truncate text-12 text-ink-3">{autoSwitch === null ? "Checking…" : autoSwitch ? "Auto-switch on" : "Auto-switch off"}</span>
           </span>
+        </button>
+        <button type="button" onClick={onAdd} className={`${ROW} min-h-10 py-2 text-13 text-ink-2`}>
+          <span className="flex size-8 shrink-0 items-center justify-center text-ink-3">
+            <Icon icon={Add01Icon} size={16} />
+          </span>
+          Add account
         </button>
       </nav>
     </div>

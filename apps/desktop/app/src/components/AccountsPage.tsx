@@ -48,7 +48,6 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
       >
         <AccountList
           snapshot={snapshot}
-          computerLabel={computerLabel}
           pick={pick}
           onPick={choose}
           onAdd={() => setAdding(true)}
