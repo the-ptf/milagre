@@ -56,6 +56,7 @@ import { useDictationAction } from "./chat-display-setting";
 
 import { ComposerMicrophone } from "./composer-microphone";
 import { openComposerVoiceMenu } from "./voice-menu";
+import { useFieldSize } from "./dock-room";
 
 const NO_CHATS: readonly MentionChat[] = [];
 const micAlone = (mic: ReactNode) => mic;
@@ -168,10 +169,10 @@ const PILL_FIELD_BOX = { minHeight: 40, paddingHorizontal: space.sm, paddingVert
  * the keyboard up) is synced only after that measure, so the empty pill kept the sent message's height. Empty, it
  * holds one line: its short placeholder.
  */
-function fieldStyle(fontSize: number, pill: boolean, empty: boolean) {
+function fieldStyle(fontSize: number, pill: boolean, empty: boolean, cap: number) {
   const lineHeight = Math.round(fontSize * 1.375);
   const box = pill ? PILL_FIELD_BOX : FIELD_BOX;
-  const maxHeight = pill && empty ? Math.max(box.minHeight, lineHeight + 2 * box.paddingVertical) : 140;
+  const maxHeight = pill && empty ? Math.max(box.minHeight, lineHeight + 2 * box.paddingVertical) : cap;
   return { fontSize, lineHeight, maxHeight, ...box };
 }
 
@@ -248,7 +249,7 @@ export function PromptField({
 }) {
   const { colors, motionScale, typeScale } = useTheme();
   const styles = useStyles();
-  const inputSize = Math.round(16 * typeScale);
+  const { inputSize, cap } = useFieldSize(typeScale);
   const paste = useImagePaste(onImagePaste);
   const glyphs = useChipGlyphs();
   const scope = skillScope ?? projectPath;
@@ -608,7 +609,7 @@ export function PromptField({
             setFocused(false);
             onBlur?.();
           }}
-          style={fieldStyle(inputSize, Boolean(pill), !draft)}
+          style={fieldStyle(inputSize, Boolean(pill), !draft, cap)}
         >
           <Text style={{ fontSize: inputSize, color: colors.ink }}>{fieldMarks({ marks, provisional, shown, glyphs }, colors)}</Text>
         </Field>

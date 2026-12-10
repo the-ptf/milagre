@@ -1796,7 +1796,7 @@ function ChatPane({
       btw={<BtwDock btw={btw} chatId={chatId} addQuotes={composer.addQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
       editing={edit.card}
       column={column}
-      padding={dockPadding}
+      place={{ padding: dockPadding, top: topClear, lift }}
       onHeight={setDockHeight}
       client={client}
       project={project}
