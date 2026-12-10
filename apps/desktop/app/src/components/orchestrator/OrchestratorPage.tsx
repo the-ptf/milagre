@@ -254,6 +254,10 @@ function OrchestratorHeader({
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   const chrome = useWindowChrome();
   const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
+  const controls = (corner === null ? 32 : 0) + (side === null ? 0 : 32) + (corner === null && side !== null ? 8 : 0);
+  const centerRight = sideWidth === null ? 0 : sideWidth + 12;
+  const clearLeft = inset.paddingLeft + 12;
+  const clearRight = Math.max(0, inset.paddingRight + 12 + (controls ? controls + 8 : 0) - centerRight);
   return (
     <div
       ref={bar}
@@ -262,10 +266,10 @@ function OrchestratorHeader({
     >
       <div
         data-orchestrator-header-center
-        className="pointer-events-none absolute inset-y-0 left-0 flex items-center justify-center"
-        style={{ right: sideWidth === null ? 0 : sideWidth + 12 }}
+        className="pointer-events-none absolute inset-y-0 left-0 grid items-center"
+        style={{ right: centerRight, gridTemplateColumns: `minmax(${clearLeft}px, 1fr) minmax(0, auto) minmax(${clearRight}px, 1fr)` }}
       >
-        <div className="pointer-events-auto">
+        <div className="pointer-events-auto col-start-2 flex min-w-0">
           <AngeloPill
             name={name}
             color={color}

@@ -51,7 +51,7 @@ export function AngeloPill({
         aria-expanded={open}
         aria-label={needs > 0 ? `${name}, ${current.label}, ${needs} waiting for you` : `${name}, ${current.label}`}
         onClick={() => setOpen(!open)}
-        className="status-pill no-drag relative z-[60] flex h-7 max-w-[280px] items-center gap-1.5 rounded-full pr-2 pl-1 transition-[background-color,scale] aria-expanded:[--status-pill-ring:var(--line-strong)] active:scale-press"
+        className="status-pill no-drag relative z-[60] flex h-7 max-w-[280px] min-w-0 items-center gap-1.5 rounded-full pr-2 pl-1 transition-[background-color,scale] aria-expanded:[--status-pill-ring:var(--line-strong)] active:scale-press"
       >
         <Mascot size={20} color={color} still />
         <span className="truncate text-12 font-semibold text-ink">{name}</span>
