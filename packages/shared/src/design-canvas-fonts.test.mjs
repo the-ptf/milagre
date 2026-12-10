@@ -166,7 +166,7 @@ test("an interactive design's frame runs scripts, and Try hands it the touches u
   assert.equal(p.frame().style.pointerEvents, "none", "commenting takes them back");
 });
 
-test("the chosen design is outlined and the other options in its row step back", () => {
+test("the chosen design is outlined and every other design keeps its look", () => {
   const p = page();
   p.run({
     t: "set",
@@ -184,7 +184,7 @@ test("the chosen design is outlined and the other options in its row step back",
   // The first board is the page()'s own "home", which the new rows replace.
   const board = (index) => p.world.children[index + 1];
   p.run({ t: "chosen", id: "b", ink: "#fff" });
-  assert.deepEqual([...board(0).classes], ["dim"]);
+  assert.deepEqual([...board(0).classes], [], "an option beside it keeps its look");
   assert.deepEqual([...board(1).classes], ["chosen"]);
   assert.deepEqual([...board(2).classes], [], "another row keeps its look");
   p.run({ t: "chosen", id: null });

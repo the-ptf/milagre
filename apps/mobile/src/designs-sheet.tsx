@@ -12,7 +12,6 @@ import {
   designGroups,
   designKitLabel,
   designShowsKit,
-  designFeedbackMessage,
   designsCanvasShell,
   isInteractiveDesign,
   newCommentId,
@@ -36,6 +35,7 @@ import { rememberCanvas } from "./artifact-pages";
 import { addToLibrary, isLibraryAdd, libraryAddSections, useDesignLibrary } from "./design-library";
 import type { DesignsTab } from "./panel-tabs";
 import { loadCanvasDesign } from "./design-font-cache";
+import { useDesignChoice } from "./design-choice";
 import { useCommentThreads } from "./comment-threads";
 import { canvasActionsMenu, designActionsMenu, designModeLabel, shownDesignMode } from "./design-modes-menu";
 import { useCommentDrafts } from "./comment-drafts";
@@ -120,9 +120,9 @@ export function DesignsSheet({
   const drafts = useCommentDrafts(chatKey);
   const { notes, setNotes, focus, setFocus } = drafts;
   const [anchor, setAnchor] = useState<PillAnchor | null>(null);
-  const [choice, setChoice] = useState<ArtifactRef | null>(null);
   const [stored, setSent] = useState<ArtifactComment[]>([]);
   const threads = useCommentThreads(source, hostId, chatId, [stored, setSent]);
+  const choice = useDesignChoice(chosen, (text) => threads.post([], { kind: "designs", text }));
   const { sent } = threads;
   const [showResolved, setShowResolved] = useState(false);
   const pendingComment = useRef<string | null>(null);
@@ -250,10 +250,9 @@ export function DesignsSheet({
     command({ t: "comment", on: commenting });
   }, [command, epoch, commenting]);
 
-  const chosenId = choice?.id ?? (chosen ? chosen.slice(0, chosen.lastIndexOf(":")) : null);
   useEffect(() => {
-    command({ t: "chosen", id: chosenId, ink: colors.ink });
-  }, [command, epoch, layoutKey, chosenId, colors.ink]);
+    command({ t: "chosen", id: choice.chosenId, ink: colors.ink });
+  }, [command, epoch, layoutKey, choice.chosenId, colors.ink]);
 
   const canvasDoc = useDesignBuildIn(source, chatId, summaries, colors.accent);
   const sentDocs = useRef(new Map<string, string>());
@@ -409,15 +408,7 @@ export function DesignsSheet({
   const shown = shownId ? loaded[shownId] : undefined;
   const summary = ordered.find((design) => design.id === shownId);
   const row = rows.find((item) => item.designs.some((design) => design.id === shownId));
-  const pendingHere = !!shown && choice?.id === shown.id && choice.version === shown.version;
-  const sentHere = !!shown && !choice && chosen === `${shown.id}:${shown.version}`;
 
-  const chooseShown = (design: Artifact) => {
-    if (pendingHere || sentHere) return;
-    const ref = refOf(design);
-    setChoice(ref);
-    threads.post([], { kind: "designs", text: designFeedbackMessage({ choice: ref, comments: [] }) });
-  };
   const remove = (design: Artifact) =>
     confirmSheet(`Delete ${design.title}?`, "Every version of this design and the comments on it are deleted.", [
       {
@@ -430,7 +421,7 @@ export function DesignsSheet({
             .then(() => {
               markDesignDeleted(source, chatId, design.id);
               setNotes((current) => current.filter((note) => note.design.id !== design.id));
-              setChoice((current) => (current?.id === design.id ? null : current));
+              choice.forget(design.id);
               const index = ordered.findIndex((item) => item.id === design.id);
               const next = ordered[index + 1] ?? ordered[index - 1];
               setSummaries((current) => current?.filter((item) => item.id !== design.id) ?? null);
@@ -449,8 +440,7 @@ export function DesignsSheet({
     shown,
     latest,
     showResolved,
-    chosen: pendingHere || sentHere,
-    sent: sentHere,
+    chosen: choice.isChosen(shown && refOf(shown)),
     sharing,
     presentation: shareActions.presentation,
     mode: shown && modes[shown.id],
@@ -466,7 +456,8 @@ export function DesignsSheet({
     if (action === "resolved") return setShowResolved(!showResolved);
     if (action === "share") return openArtifactShare(hostId, chatId, "workspace");
     if (!shown || shareActions.choose(action, shown.id)) return;
-    if (action === "choose") chooseShown(shown);
+    if (action === "choose") choice.choose(refOf(shown));
+    else if (action === "unchoose") choice.unchoose(refOf(shown));
     else if (action === "delete") remove(shown);
     else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shown.id]: action.slice("mode:".length) as DesignMode }));
     else if (isLibraryAdd(action)) addShownToLibrary(action, shown.id);
@@ -489,8 +480,8 @@ export function DesignsSheet({
         .join(" · ");
   const tryable = !canvasMode && isInteractiveDesign(shown);
   useEffect(() => {
-    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId);
-  }, [hostId, chatId, shownId]);
+    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId, choice.chosen);
+  }, [hostId, chatId, shownId, choice.chosen]);
   const pages = artifactPageMenu({
     hostId,
     chatId,

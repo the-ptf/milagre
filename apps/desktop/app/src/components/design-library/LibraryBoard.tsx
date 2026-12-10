@@ -22,7 +22,7 @@ const NO_PINS: PinControls = {
   onEdit: () => {},
   onDelete: () => {},
 };
-const NO_CHOICE: ChoiceControls = { sent: null, onChoose: null };
+const NO_CHOICE: ChoiceControls = { sent: null, onChoose: null, onUnchoose: null };
 
 /**
  * A library page's designs side by side on the Artifact panel's canvas, in library mode: each frame steps through its

@@ -222,6 +222,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (relative === "design-choice" && !(id in modules))
+        return load("design-choice.ts", { ...modules, "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts") }, "", cache);
       if (relative === "design-modes-menu")
         return load(
           "design-modes-menu.ts",
@@ -13745,7 +13747,13 @@ test("on the designs sheet, the choice and each comment go to the Chat at once, 
   tree = h.render("DesignsSheet", props);
   const chosen = outbox.peekDesignMessage("mac|/p#7");
   assert.equal(chosen.text, designFeedbackMessage({ choice: { id: "home", version: 1, title: "Home", format: "design" }, comments: [] }));
-  assert.equal(menuItems(tree).find((item) => item.id === "choose").checked, true);
+  assert.equal(
+    menuItems(tree)
+      .map((item) => item.id)
+      .filter((id) => ["choose", "unchoose"].includes(id))
+      .join(),
+    "unchoose",
+  );
   outbox.designMessageSent("mac|/p#7", chosen);
   // The floating toolbar's Comment opens comment mode, whose bar hints at both ways to start.
   named("ViewerToolbar").props.onComment();

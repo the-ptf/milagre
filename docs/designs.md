@@ -13,6 +13,8 @@ Paradise is the Chat's space for designs. Type `@paradise` in Chat or choose Par
 
 Users don't edit designs. They view them, try interactive ones, pin comments, choose one and ask for changes in Chat. Only agents change designs, through the design tools.
 
+A Chat holds one chosen design: the last "I chose …" feedback message, cleared by a later "I took back my choice of …" (`chosenDesign`). Choosing only marks: an ink border and a Chosen chip on the frame, and on a grouped canvas a "Chose B · title" chip beside its group's label. Nothing else on the canvas dims, so other flows and the other options stay readable. Unchoose (the frame's controls and the group chip's × on desktop, the design's actions menu on the phone) sends the take-back, which the transcript shows as "Took back …".
+
 In Paradise on desktop the Pointer tool (V) views and tries designs and the Hand tool (H) drags the canvas from anywhere; the middle button and a held Space drag it too, over designs included (`canvas-pan.ts`). A design being tried keeps the middle button, since its iframe takes the events. On the phone, pan by touch.
 
 ## Comments

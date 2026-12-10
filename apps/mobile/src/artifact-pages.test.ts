@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { designFeedbackMessage } from "@milagre/shared/artifact";
 import {
   artifactPageSections,
   artifactRouteParams,
@@ -8,8 +9,11 @@ import {
   pageEntries,
   readPageChoice,
   rememberCanvas,
+  rememberChoice,
+  rememberedChoice,
   rememberPage,
   rememberedTab,
+  transcriptChoice,
   versionSections,
 } from "./artifact-pages.ts";
 
@@ -43,15 +47,20 @@ test("the page menu offers Paradise when the Chat has designs, then the page's t
   assert.equal(readPageChoice("share"), null);
 });
 
-test("each Chat remembers the page last viewed, the design on its canvas and the tab of its page", () => {
-  rememberCanvas("mac", "/p#1", "login");
+test("each Chat remembers the page last viewed, the design and choice on its canvas and the tab of its page", () => {
+  rememberCanvas("mac", "/p#1", "login", "login:2");
   rememberPage("mac", "/p#1", "page", "headers");
   assert.deepEqual(lastArtifactPage("mac", "/p#1"), { last: "page", design: "login", page: { id: "page", tab: "headers" } });
+  assert.equal(rememberedChoice("mac", "/p#1"), "login:2");
+  rememberChoice("mac", "/p#1", undefined);
+  assert.equal(rememberedChoice("mac", "/p#1"), undefined, "a take-back sent in the Chat clears it");
+  rememberChoice("mac", "/p#1", "login:2");
   assert.equal(rememberedTab("mac", "/p#1", "page"), "headers");
   assert.equal(rememberedTab("mac", "/p#1", "another"), undefined, "a replaced page starts on its first tab");
   assert.equal(rememberedTab("mac", "/p#2", "page"), undefined);
-  rememberCanvas("mac", "/p#1", "signup");
+  rememberCanvas("mac", "/p#1", "signup", undefined);
   assert.equal(lastArtifactPage("mac", "/p#1")?.last, "canvas");
+  assert.equal(rememberedChoice("mac", "/p#1"), undefined, "a choice taken back on the canvas is forgotten");
 });
 
 test("switching pages on the phone replaces every param, clearing a comment the sheet was opened on", () => {
@@ -125,4 +134,16 @@ test("the Chat menu offers Paradise once the Chat has designs and the Artifact o
     artifactShortcuts(0, { title: "Report" }).map((item) => item.title),
     ["Artifact"],
   );
+});
+
+test("the loaded messages give the Chat's choice and the choices they take back", () => {
+  const a = { id: "login", version: 2, title: "Login" };
+  const b = { id: "signup", version: 1, title: "Sign up" };
+  const chose = (ref: typeof a) => designFeedbackMessage({ choice: ref, comments: [] });
+  const took = (ref: typeof a) => designFeedbackMessage({ unchoice: ref, comments: [] });
+  assert.deepEqual(transcriptChoice(["hi"]), { chosen: undefined, taken: "" }, "an older choice may sit before the loaded page");
+  assert.deepEqual(transcriptChoice([chose(a), chose(b)]), { chosen: "signup:1", taken: "" });
+  assert.deepEqual(transcriptChoice([took(a), "thanks"]), { chosen: undefined, taken: "login:2" });
+  assert.deepEqual(transcriptChoice([chose(a), took(a), chose(b), took(b)]), { chosen: null, taken: "login:2 signup:1" });
+  assert.deepEqual(transcriptChoice([chose(a), took(a)]), { chosen: null, taken: "login:2" }, "a choice taken back replaces any older one too");
 });

@@ -1,4 +1,4 @@
-import { readPageMessage } from "@milagre/shared/artifact";
+import { chosenDesign, parseDesignFeedback, readPageMessage } from "@milagre/shared/artifact";
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
 import type { MenuSection } from "./primitives/menu";
 import type { DesignsTab } from "./panel-tabs";
@@ -8,11 +8,23 @@ export type ArtifactPageChoice = { kind: "canvas" } | { kind: "page"; tab: strin
 type Remembered = { last: "canvas" | "page"; design?: string; page?: { id: string; tab: string } };
 
 const remembered = new Map<string, Remembered>();
+const choices = new Map<string, string | undefined>();
 const keyOf = (hostId: string, chatId: string) => `${hostId}|${chatId}`;
 
-export function rememberCanvas(hostId: string, chatId: string, design: string) {
+export function rememberCanvas(hostId: string, chatId: string, design: string, chosen: string | undefined) {
   remembered.set(keyOf(hostId, chatId), { ...remembered.get(keyOf(hostId, chatId)), last: "canvas", design });
+  rememberChoice(hostId, chatId, chosen);
 }
+
+/**
+ * The Chat's design choice ("id:version"), as its canvas or its messages last said, so a canvas shown again from the
+ * page menu or a shortcut keeps it.
+ */
+export function rememberChoice(hostId: string, chatId: string, chosen: string | undefined) {
+  choices.set(keyOf(hostId, chatId), chosen);
+}
+
+export const rememberedChoice = (hostId: string, chatId: string) => choices.get(keyOf(hostId, chatId));
 
 export function rememberPage(hostId: string, chatId: string, id: string, tab: string) {
   remembered.set(keyOf(hostId, chatId), { ...remembered.get(keyOf(hostId, chatId)), last: "page", page: { id, tab } });
@@ -129,4 +141,19 @@ export function readArtifactEvent(data: string) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The design choice ("id:version") `bodies` make, and the choices they take back, space-separated. `chosen` is null when
+ * they hold a choice that was taken back, and undefined when they hold no choice at all, since an older one may sit
+ * before them.
+ */
+export function transcriptChoice(bodies: string[]): { chosen: string | null | undefined; taken: string } {
+  const chosen = chosenDesign(bodies);
+  const decisive = bodies.some((body) => parseDesignFeedback(body)?.choice);
+  const taken = bodies.flatMap((body) => {
+    const ref = parseDesignFeedback(body)?.unchoice;
+    return ref ? [`${ref.id}:${ref.version}`] : [];
+  });
+  return { chosen: chosen ? `${chosen.id}:${chosen.version}` : decisive ? null : undefined, taken: taken.join(" ") };
 }

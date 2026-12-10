@@ -1,6 +1,6 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowLeft01Icon, ArrowRight01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { ARTIFACT_ESCAPE, designGroups, designKitLabel, isInteractiveDesign, type Artifact } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "../../model";
 import Tooltip from "../primitives/Tooltip";
@@ -29,6 +29,7 @@ export type { DesignPin, PinControls } from "./comment-model";
 export type ChoiceControls = {
   sent: { id: string; version: number } | null;
   onChoose: ((design: ArtifactRef) => void) | null;
+  onUnchoose: ((design: ArtifactRef) => void) | null;
 };
 export type CanvasView = { x: number; y: number; scale: number };
 
@@ -321,6 +322,7 @@ const ArtifactCanvasBase = forwardRef<
                   <span className={`font-medium ${row.group ? "text-ink-2" : "text-ink-3"}`}>{row.group ?? "Ungrouped"}</span>
                   <span className="text-ink-3 tabular-nums">{row.designs.length}</span>
                   <span aria-hidden className="h-px min-w-6 flex-1 bg-line" />
+                  <GroupChoice designs={row.designs} choice={choice} />
                 </div>
               </div>
             )}
@@ -331,7 +333,6 @@ const ArtifactCanvasBase = forwardRef<
                   chatId={chatId}
                   design={design}
                   label={library ? "" : optionLabel(offset)}
-                  dimmed={dimmedInRow(row.designs, design.id, choice)}
                   version={versions[design.id] ?? null}
                   onVersion={onVersion}
                   commenting={commenting}
@@ -373,20 +374,31 @@ const ArtifactCanvasBase = forwardRef<
 
 export const ArtifactCanvas = memo(ArtifactCanvasBase);
 
-function optionLabel(index: number): string {
-  return index < 26 ? String.fromCharCode(65 + index) : optionLabel(Math.floor(index / 26) - 1) + optionLabel(index % 26);
+/** Names the group's chosen design beside its label, with a way to take the choice back. */
+function GroupChoice({ designs, choice }: { designs: ArtifactRef[]; choice: ChoiceControls }) {
+  const sent = choice.sent;
+  const index = sent ? designs.findIndex((design) => design.id === sent.id) : -1;
+  if (!sent || index < 0) return null;
+  const chosen = { ...designs[index]!, version: sent.version };
+  return (
+    <span data-slot="artifact-group-choice" className="flex h-6 items-center gap-1 rounded-full bg-surface pr-0.5 pl-2 text-12 text-ink shadow-btn">
+      <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} strokeWidth={1.8} aria-hidden />
+      Chose <span className="font-semibold">{optionLabel(index)}</span> {chosen.title}
+      {choice.onUnchoose && (
+        <IconButton label={`Unchoose ${chosen.title}`} icon={Cancel01Icon} size={20} shape="pill" onClick={() => choice.onUnchoose?.(chosen)} />
+      )}
+    </span>
+  );
 }
 
-function dimmedInRow(row: ArtifactRef[], id: string, choice: ChoiceControls): boolean {
-  const chosen = choice.sent;
-  return !!chosen && chosen.id !== id && row.some((design) => design.id === chosen.id);
+function optionLabel(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : optionLabel(Math.floor(index / 26) - 1) + optionLabel(index % 26);
 }
 
 const DesignFrame = memo(function DesignFrame({
   chatId,
   design,
   label,
-  dimmed,
   version,
   onVersion,
   commenting,
@@ -405,8 +417,6 @@ const DesignFrame = memo(function DesignFrame({
   chatId: string;
   design: ArtifactRef;
   label: string;
-  /** Another option in the same group is chosen: this one steps back until the pointer is on it. */
-  dimmed: boolean;
   version: number | null;
   onVersion: (id: string, version: number | null) => void;
   commenting: boolean;
@@ -536,6 +546,17 @@ const DesignFrame = memo(function DesignFrame({
           onError={setEditError}
         />
       )}
+      {sentHere && choice.onUnchoose && (
+        <button
+          type="button"
+          data-slot="artifact-unchoose"
+          aria-label={`Unchoose ${shown.title}, version ${shown.version}`}
+          onClick={() => choice.onUnchoose?.(shown)}
+          className="flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors bg-surface text-ink shadow-btn hover:bg-hover"
+        >
+          Unchoose
+        </button>
+      )}
       {!sentHere && choice.onChoose && (
         <button
           type="button"
@@ -568,7 +589,7 @@ const DesignFrame = memo(function DesignFrame({
           <span className="shrink-0 font-semibold text-ink-3 empty:hidden" data-slot="artifact-frame-label">
             {label}
           </span>
-          <span className={`min-w-0 flex-1 truncate font-medium ${dimmed ? "text-ink-2" : "text-ink"}`} title={shown.title}>
+          <span className={"min-w-0 flex-1 truncate font-medium text-ink"} title={shown.title}>
             {shown.title}
           </span>
           {compact ? (
@@ -597,7 +618,7 @@ const DesignFrame = memo(function DesignFrame({
           data-design-body
           data-painted={(!!artifact && painted === artifact) || undefined}
           data-active={active || undefined}
-          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised transition-opacity ${frameBorder(active, order, sentHere)} ${active ? "" : "[&_iframe]:pointer-events-none"} ${dimmed && !active ? "opacity-45 group-hover/frame:opacity-100" : ""}`}
+          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised ${frameBorder(active, order, sentHere)} ${active ? "" : "[&_iframe]:pointer-events-none"}`}
         >
           {artifact ? (
             <CanvasDesignBody
