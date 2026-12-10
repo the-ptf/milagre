@@ -38,10 +38,12 @@ window.milagre = new Proxy({
   listRecentProjects: async () => [
     { path: "/fixture", name: "Fixture", openedAt: "" },
     { path: "/second", name: "Second", openedAt: "" },
+    { path: "/third", name: "Third", openedAt: "" },
   ],
   readProject: () => new Promise(() => {}),
   switchProject: (path) => new Promise((resolve, reject) => {
-    window.finishProjectSwitch = () => resolve({ path, name: "Second", state: { ...state, sessions: {}, messages: [], worktrees: { 1: { id: 1, name: "main", path, project_id: 1 } } } });
+    const third = path === "/third" && { sessions: { 9: { id: 9, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle" } }, messages: [{ id: 10, session_id: 9, role: "user", body: "Third chat", context: null }] };
+    window.finishProjectSwitch = () => resolve({ path, name: third ? "Third" : "Second", state: { ...state, sessions: {}, messages: [], ...third, worktrees: { 1: { id: 1, name: "main", path, project_id: 1 } } } });
     window.failProjectSwitch = () => reject(new Error("Computer unavailable"));
   }),
   listBranches: async () => ["main"],
@@ -285,6 +287,33 @@ async function browserChecks() {
     await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
     await promptIs("Edited while Second opens");
     console.log("PASS: the Link gives its draft up once the Project shows, and an empty handoff keeps the Project's own draft");
+
+    await pickLink();
+    await evaluate(`window.finishLinkSwitch()`);
+    await waitFor(linkHeading);
+    await type("Stay until Third opens");
+    const pickThird = async () => {
+      await evaluate(`window.finishProjectSwitch = null; document.querySelector('[data-new-chat-project]').click()`);
+      const thirdRow = `[...document.querySelectorAll('[data-new-chat-heading] [data-picker-row]')].find(row => row.querySelector('strong')?.textContent === 'Third')`;
+      await waitFor(`!!(${thirdRow})`);
+      await evaluate(`(${thirdRow}).click()`);
+      await waitFor(`typeof window.finishProjectSwitch === 'function'`);
+    };
+    await pickThird();
+    await evaluate(`void (window.finishFirstThird = window.finishProjectSwitch)`);
+    await waitFor(linkHeading);
+    await promptIs("Stay until Third opens");
+    await pickThird();
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.includes('Third')`);
+    await promptIs("Stay until Third opens");
+    await openChat("Third chat");
+    await evaluate(`window.finishFirstThird()`);
+    await delay(150);
+    await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes('Third chat')`);
+    await newChat();
+    await promptIs("Stay until Third opens");
+    console.log("PASS: a superseded Project opening from a Link's heading neither takes the draft nor restarts the Chat shown");
     app.exit(0);
   } catch (error) {
     console.error(error);
