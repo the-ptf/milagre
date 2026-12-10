@@ -255,13 +255,13 @@ function OrchestratorHeader({
   const chrome = useWindowChrome();
   const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
   const controls = (corner === null ? 32 : 0) + (side === null ? 0 : 32) + (corner === null && side !== null ? 8 : 0);
-  const centerRight = sideWidth === null ? 0 : sideWidth + 12;
+  const centerRight = sideWidth ?? 0;
   const clearLeft = inset.paddingLeft + 12;
-  const clearRight = Math.max(0, inset.paddingRight + 12 + (controls ? controls + 8 : 0) - centerRight);
+  const clearRight = Math.max(0, inset.paddingRight + (controls ? controls + 8 : 0) - centerRight);
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
       className="relative flex h-[var(--window-chrome-height)] shrink-0 items-center justify-end gap-2"
     >
       <div
