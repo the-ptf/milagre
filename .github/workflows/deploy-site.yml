@@ -1,0 +1,85 @@
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/site/**"
+      - "DESIGN.md"
+      - ".npmrc"
+      - "package.json"
+      - "package-lock.json"
+      - "postcss.config.mjs"
+      - "apps/desktop/app/src/styles.css"
+      - "apps/desktop/app/src/components/primitives/Icon.tsx"
+      - "apps/desktop/package.json"
+      - "apps/mobile/src/design-tokens.ts"
+      - "apps/mobile/src/theme.ts"
+      - "apps/mobile/src/primitives/press-style.ts"
+      - "apps/daemon/package.json"
+      - "apps/daemon/src/command-help.cjs"
+      - "apps/daemon/src/product-commands.cjs"
+      - "packages/core/package.json"
+      - "packages/core/src/command-contracts.json"
+      - "packages/core/src/command-contract-overrides.cjs"
+      - "packages/core/src/command-input.cjs"
+      - "packages/shared/package.json"
+      - "packages/shared/src/provider-logos.ts"
+      - "packages/shared/src/repository.*"
+      - "packages/shared/src/themes/**"
+      - ".github/workflows/deploy-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milagre-website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: website-production
+      url: https://milagre.dev
+    env:
+      DO_NOT_TRACK: "1"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+      - name: Build and test the website
+        run: |
+          npm run build:site
+          npm run test:site:worker
+      - name: Install Wrangler
+        run: |
+          wrangler_bin=$(npx --yes --package=wrangler@4.147.0 --call 'command -v wrangler')
+          "$wrangler_bin" --version
+          dirname "$wrangler_bin" >> "$GITHUB_PATH"
+      - name: Deploy the website Worker
+        working-directory: apps/site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_SITE_API_TOKEN in website-production}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID repository secret}"
+          commit=$(git rev-parse HEAD)
+          wrangler deploy --tag "$commit" --message "Website from origin/main $commit"
+      - name: Check the live website
+        run: |
+          for url in https://milagre.dev/ https://milagre.dev/download/ https://milagre.cloud/; do
+            curl --fail --silent --show-error --location --retry 5 --max-time 15 --output /dev/null "$url"
+          done
