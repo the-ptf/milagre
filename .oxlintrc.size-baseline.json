@@ -538,7 +538,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2294,
+            "max": 2275,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,7 +546,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2059,
+            "max": 2040,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -566,7 +566,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 336,
+            "max": 268,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -577,23 +577,15 @@
     {
       "files": ["apps/mobile/src/browser.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 858,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {
-            "max": 401,
+            "max": 382,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 92]
+        "complexity": ["error", 78]
       }
     },
     {
@@ -635,12 +627,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 505,
+            "max": 479,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 74]
+        "complexity": ["error", 64]
       }
     },
     {
@@ -713,7 +705,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 520,
+            "max": 476,
             "skipBlankLines": true,
             "skipComments": true
           }
