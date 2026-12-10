@@ -109,7 +109,7 @@ export default function Layout() {
                               <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               {/* Native search needs the header visible at presentation: enabling it later remounts the sheet. */}
-                              <Stack.Screen name="choice-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.75, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen name="choice-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.75, 1], sheetInitialDetentIndex: 1 }} />
                               <Stack.Screen name="chime-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="add-computer" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen name="pair" options={{ title: "Pairing" }} />

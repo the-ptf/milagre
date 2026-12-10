@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon, GitBranchIcon } from "../icon-data";
+import { GitBranchIcon } from "../icon-data";
 import { EdgeFade } from "../bottom-fade";
 import { currentChoice, type ChoiceItem } from "../choice-store";
 import { Icon } from "../icons";
-import { CheckRow, Chip, EmptyState, HeaderButton, InlineError, SectionLabel, useStyles } from "../ui";
+import { CheckRow, Chip, EmptyState, InlineError, SectionLabel, useStyles } from "../ui";
 import { useTheme } from "../theme";
-import { RailNavButton, RailToolbar } from "../side-rail";
-import { RAIL_NAVIGATION } from "../rail-store";
 
 const SHEET_HEADER_HEIGHT = 76;
 
@@ -123,10 +121,12 @@ export default function ChoiceSheet() {
                 ))}
               </View>
             )}
-            <Text style={styles.caption}>
-              {switching ? "Loading…" : searching ? "Searching…" : `${items.length} ${items.length === 1 ? "result" : "results"}`}
-              {load ? " · Pull to refresh" : ""}
-            </Text>
+            {switching || searching || load ? (
+              <Text style={styles.caption}>
+                {switching ? "Loading…" : searching ? "Searching…" : `${items.length} ${items.length === 1 ? "result" : "results"}`}
+                {load ? " · Pull to refresh" : ""}
+              </Text>
+            ) : null}
             <InlineError message={refreshError} />
           </View>
         }
@@ -170,19 +170,6 @@ export default function ChoiceSheet() {
         onChangeText={(event) => setQuery(event.nativeEvent.text)}
         onCancelButtonPress={() => setQuery("")}
       />
-      <RailToolbar rail={<RailNavButton kind="close" onPress={() => close(null)} />} order={RAIL_NAVIGATION}>
-        <Stack.Toolbar placement="left">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="xmark" onPress={() => close(null)}>
-              Close
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="Close" icon={Cancel01Icon} onPress={() => close(null)} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      </RailToolbar>
       <Stack.Toolbar placement="bottom">
         <Stack.Toolbar.SearchBarSlot />
       </Stack.Toolbar>
