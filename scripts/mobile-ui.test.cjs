@@ -21883,6 +21883,37 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
+for (const source of ["assistant", "task"]) {
+  test(`the ${source} Chat opened from Angelo closes from the button beside the phone Chat menu`, async () => {
+    const screen = chatHost();
+    const { client } = screen.session;
+    const target = { projectPath: "/p", sessionId: 7 };
+    const { openAssistantChat, openTaskChat } = load("orchestrator-actions.ts", {
+      react: {},
+      "expo-router": { router: screen.router },
+      "./all-computers": { allComputers: { views: () => [] } },
+      "./beside-session": {},
+    });
+    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1 };
+    if (source === "assistant") await openAssistantChat({ client: { call: async () => target }, hostId: client.url }, screen.session);
+    else await openTaskChat(target, screen.session, client.url);
+    assert.equal(screen.router.pushed.length, 1);
+    const [route] = screen.router.pushed;
+    assert.equal(route.pathname, "/chat");
+    Object.assign(screen.params, route.params);
+    const tree = screen.render();
+    const group = find(tree, (node) => node.type?.name === "HeaderActionGroup");
+    const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction");
+    assert.deepEqual(
+      buttons.slice(-2).map((button) => button.props.label),
+      ["Chat actions", "Close Chat"],
+    );
+    assert.ok(!find(tree, (node) => node.type?.name === "ChatLeftToolbar"));
+    buttons.at(-1).props.onPress();
+    assert.equal(screen.router.backs, 1);
+  });
+}
+
 test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;
   let shortcutOptions;

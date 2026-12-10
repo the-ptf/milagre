@@ -65,19 +65,49 @@ function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotSto
     gestureEnabled: false,
   };
 }
-export function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
+function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
   const slot = useHeaderSlot(header);
   const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
   return <Stack.Screen options={options} />;
 }
 
-export function HiddenHeaderOptions({ title }: { title: string }) {
+function HiddenHeaderOptions({ title }: { title: string }) {
   const options = useMemo(() => ({ title, headerShown: false, headerBackVisible: false, gestureEnabled: false }), [title]);
   return <Stack.Screen options={options} />;
 }
 
+export function chatStackHeader({
+  pane,
+  title,
+  starting,
+  header,
+  sidebar,
+  closeToAngelo,
+  shape,
+  actions,
+}: {
+  pane: "single" | "primary" | "secondary";
+  title: string;
+  starting: boolean;
+  header: ReactNode;
+  sidebar: ReactNode;
+  closeToAngelo: boolean;
+  shape: string;
+  actions: ReactNode;
+}) {
+  if (pane === "secondary") return null;
+  if (pane === "primary") return <HiddenHeaderOptions title={title} />;
+  return (
+    <>
+      <ChatStackOptions title={title} starting={starting} header={header} />
+      {!closeToAngelo && sidebar}
+      <ChatToolbar shape={shape}>{actions}</ChatToolbar>
+    </>
+  );
+}
+
 /** The Chat's actions: in the native header's right toolbar, or down the side rail where the window has one. */
-export function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
+function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
   const slot = useHeaderSlot(children);
   const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
   const items = useMemo(
@@ -212,7 +242,15 @@ function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left")
 }
 
 /** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
-export function ChatLeftToolbar({ back, onOpenNavigation }: { back: boolean; onOpenNavigation: (side: "left") => void }) {
+export function ChatLeftToolbar({ back, onOpenNavigation }: { back?: string; onOpenNavigation: (side: "left") => void }) {
+  if (back === "angelo")
+    return (
+      <ChatToolbar shape="close">
+        <HeaderActionGroup>
+          <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />
+        </HeaderActionGroup>
+      </ChatToolbar>
+    );
   return back ? <BackToolbar /> : <SidebarToolbar onOpenNavigation={onOpenNavigation} />;
 }
 

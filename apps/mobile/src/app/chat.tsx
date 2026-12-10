@@ -153,7 +153,7 @@ import { promptText } from "../text-prompt";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { ChatStackOptions, ChatToolbar, chatHeaderTitle, HeaderTitleBox, HiddenHeaderOptions, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
+import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -273,6 +273,7 @@ function ChatPane({
   const navigation = useNavigation<NavigationProp<{ chat: { worktreeId?: string } }, "chat">>();
   const secondary = pane === "secondary";
   const paired = pane !== "single";
+  const closeToAngelo = !paired && params.back === "angelo";
   const [ownDraft] = useState(() => randomUUID());
   const draftId = params.draft || ownDraft;
   const session = useSession();
@@ -713,7 +714,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <ChatLeftToolbar back={!!params.back} onOpenNavigation={panels.show} />;
+  const sidebar = <ChatLeftToolbar back={params.back} onOpenNavigation={panels.show} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);
@@ -1637,16 +1638,17 @@ function ChatPane({
     panel: headerAction,
     beside: { browser: browserBeside, terminal: terminalFor === chatId },
   };
-  const tabChat = chat?.id;
   const phone = isPhoneHeader(split.widthClass, paired);
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount, room: railRoom });
+  const tabs = !!shownTabs && !tabsInHeader;
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, room: railRoom, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
+  const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
   const header = tabsInHeader ? (
-    <WorkspaceTabStrip where={shownTabs} activeChatId={tabChat} actionCount={slots.shown.length + 1} actions={tabActions} />
+    <WorkspaceTabStrip where={shownTabs} activeChatId={chat?.id} actionCount={actionCount} actions={tabActions} />
   ) : (
     <>
-      <HeaderTitleBox leading={phone} actionCount={slots.shown.length + 1}>
+      <HeaderTitleBox leading={phone} actionCount={actionCount}>
         {chatHeaderTitle({
           title,
           family:
@@ -1695,8 +1697,7 @@ function ChatPane({
     else if (id === OPEN_TABS) panels.showTabs();
     else void (openPage(id) || headerAction(id));
   }
-  const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect });
-  const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
+  const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect, closeToAngelo });
   const paneHeader = paired ? (
     <PaneHeader top={insets.top} secondary={secondary} title={startingChat ? null : header} actions={headerActions} onClose={onClose} />
   ) : null;
@@ -1919,10 +1920,7 @@ function ChatPane({
       <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
-            {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}
-            {pane === "primary" && <HiddenHeaderOptions title={title} />}
-            {!paired && sidebar}
-            {!paired && more}
+            {chatStackHeader({ pane, title, starting: startingChat, header, sidebar, closeToAngelo, shape: slots.shown.join("|"), actions: headerActions })}
             <View style={{ flex: 1 }}>
               <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
                 {/* The header clearance is in paddingTop; an automatic iOS inset would add it a second time. */}
@@ -2271,7 +2269,7 @@ function ChatPane({
                   </JumpToBottom>
                 </KeyboardStickyView>
               </PanelSwipe>
-              <NewTabPage where={shownTabs} activeChatId={tabChat} worktreeId={worktreeId} pr={pr} actions={tabActions} />
+              <NewTabPage where={shownTabs} activeChatId={chat?.id} worktreeId={worktreeId} pr={pr} actions={tabActions} />
             </View>
             {terminalMounted === chatId && chat && (
               <TerminalDock

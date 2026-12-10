@@ -25,6 +25,7 @@ export function chatHeaderSlots(input: {
   tabs: boolean;
   tabCount: number;
   room?: number;
+  close?: boolean;
 }): Slots {
   const pick = (pairs: [boolean, Slot][]) => pairs.filter(([on]) => on).map(([, slot]) => slot);
   const page = (id: Slot) => input.pages.some((item) => item.id === id);
@@ -45,12 +46,15 @@ export function chatHeaderSlots(input: {
     [input.tabs && input.tabCount > 1, OPEN_TABS],
   ]);
   const lone = pick([[input.tabs && input.tabCount <= 1, OPEN_TABS]]);
+  const extra = Number(!!input.close);
   if (input.room) {
     const all = [...ranked, ...lone];
-    const fit = Math.max(0, input.room - 1);
-    return { shown: all.slice(0, fit), overflow: all.slice(fit), room: input.room };
+    const room = Math.max(1, input.room - extra);
+    const fit = room - 1;
+    return { shown: all.slice(0, fit), overflow: all.slice(fit), room };
   }
-  return { shown: ranked.slice(0, PHONE_HEADER_SLOTS), overflow: [...ranked.slice(PHONE_HEADER_SLOTS), ...lone] };
+  const fit = PHONE_HEADER_SLOTS - extra;
+  return { shown: ranked.slice(0, fit), overflow: [...ranked.slice(fit), ...lone] };
 }
 
 /** The Chat's own ⋯ items that get a button on a side rail with `slots.room` buttons, after the page buttons and before ⋯. */
