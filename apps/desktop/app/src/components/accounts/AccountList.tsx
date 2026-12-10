@@ -5,7 +5,6 @@ import type { AccountsSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
-import { ScrollArea } from "../primitives/ScrollArea";
 import { ProviderLogo } from "../ProviderLogo";
 import { DefaultChip, ProviderTile, StatusLine } from "./account-parts";
 
@@ -42,7 +41,7 @@ export function AccountList({
   const terminal = terminalRows(snapshot);
   const installed = (provider: string) => snapshot?.providers.find((group) => group.provider === provider)?.installed !== false;
   return (
-    <ScrollArea className="min-h-0 border-r border-line" data-account-list>
+    <div className="border-r border-line" data-account-list>
       <nav aria-label="Accounts" className="grid gap-px p-1.5">
         <Heading
           action={
@@ -117,6 +116,6 @@ export function AccountList({
           </span>
         </button>
       </nav>
-    </ScrollArea>
+    </div>
   );
 }

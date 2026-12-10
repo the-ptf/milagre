@@ -54,6 +54,7 @@ export function AccountProjects({
         emptyLabel={scopes?.length ? "No Project or Link matches." : "No Projects yet."}
         isEmpty={!choices.length}
         inline
+        listClassName=""
       >
         {choices.map((choice) => (
           <PickerRow
