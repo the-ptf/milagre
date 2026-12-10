@@ -42,6 +42,8 @@ export default function SettingsLayout() {
       <Stack.Screen name="computer-usage" options={{ title: "What Milagre uses" }} />
       <Stack.Screen name="computer-cleanup" options={{ title: "Clean up worktrees" }} />
       <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
+      <Stack.Screen name="account" options={{ title: "" }} />
+      <Stack.Screen name="usage-limits" options={{ title: "Usage limits" }} />
       <Stack.Screen name="browser-settings" options={{ title: "Browser" }} />
       <Stack.Screen name="appearance" options={{ title: "Appearance" }} />
       <Stack.Screen name="chat-display" options={{ title: "Chat" }} />

@@ -23,7 +23,7 @@ import { useTheme } from "./theme";
 import { useUsageDisplay } from "./usage-display-setting";
 import { radius, type } from "./design-tokens";
 
-function WindowRow({ window, now, display, stale }: { window: UsageWindow; now: number; display: UsageDisplay; stale?: boolean }) {
+export function WindowRow({ window, now, display, stale }: { window: UsageWindow; now: number; display: UsageDisplay; stale?: boolean }) {
   const { colors } = useTheme();
   const percent = Math.max(0, Math.min(100, shownPercent(window.usedPercent, display)));
   const reset = formatResetsAt(window.resetsAt, now);

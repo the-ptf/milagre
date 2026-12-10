@@ -3,13 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowDown01Icon, Briefcase01Icon, UserIcon, UserMultipleIcon } from "./icon-data";
-import type { ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
+import type { ModelProvider, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { accountType, providerName } from "@milagre/shared/providers";
-import { CHATS_ACCOUNT_DETAIL } from "@milagre/shared/chats-home";
 import { useSession } from "./session";
 import { Icon, ProviderLogo } from "./icons";
-import { ChatsHomeIcon, ProjectIcon, ProjectIcons } from "./project-icon";
-import { CheckRow, ErrorNotice, InlineError, ListRow, PageScroll, PullDown, SectionLabel, Tag, useStyles } from "./ui";
+import { ErrorNotice, InlineError, ListRow, PullDown, SectionLabel, Tag, useStyles } from "./ui";
 import { AccountSignInCode } from "./account-sign-in-code";
 import { lineHeight, type } from "./design-tokens";
 import { useTheme, type Palette } from "./theme";
@@ -24,11 +22,6 @@ const statusLabel = (state: string, message?: string) =>
         : message || "Account unavailable";
 
 const dividerFor = (colors: Palette) => ({ borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line });
-
-export function ProjectAccountsSection({ onAccountsPage = false }: { onAccountsPage?: boolean } = {}) {
-  const session = useSession();
-  return <ProjectAccountsForComputer key={session.client?.url || "disconnected"} onAccountsPage={onAccountsPage} />;
-}
 
 export function ProjectAccountsGroup({ path }: { path: string }) {
   const styles = useStyles();
@@ -45,20 +38,15 @@ export function ProjectAccountsGroup({ path }: { path: string }) {
   );
 }
 
-function Footnote({ link = true }: { link?: boolean }) {
+function Footnote() {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
     <Text style={styles.caption}>
-      Running turns keep their original account. The next turn uses the one chosen here.
-      {link ? (
-        <>
-          {" "}
-          <Text accessibilityRole="link" style={{ color: colors.ink2, textDecorationLine: "underline" }} onPress={() => router.push("/accounts")}>
-            Manage saved accounts
-          </Text>
-        </>
-      ) : null}
+      Running turns keep their original account. The next turn uses the one chosen here.{" "}
+      <Text accessibilityRole="link" style={{ color: colors.ink2, textDecorationLine: "underline" }} onPress={() => router.push("/accounts")}>
+        Manage saved accounts
+      </Text>
     </Text>
   );
 }
@@ -240,102 +228,4 @@ function ProjectAccountRows({ scopeKey }: { scopeKey: string }) {
       </View>
     );
   });
-}
-
-function ProjectAccountsForComputer({ onAccountsPage = false }: { onAccountsPage?: boolean } = {}) {
-  const { colors } = useTheme();
-  const styles = useStyles();
-  const session = useSession();
-  const client = session.client;
-  const [scopes, setScopes] = useState<ProjectAccountScope[]>([]);
-  const [scopeKey, setScopeKey] = useState(session.snapshot?.project.path || "");
-  const [expanded, setExpanded] = useState(false);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!client) return;
-    let live = true;
-    void client
-      .call<ProjectAccountScope[]>("accounts:scopes")
-      .then((value) => {
-        if (!live) return;
-        setScopes(value);
-        setError("");
-        setScopeKey((current) => (value.some((scope) => scope.key === current) ? current : value[0]?.key || ""));
-      })
-      .catch(() => {
-        if (live) setError("Could not load Projects & Links. Check the computer connection.");
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, retry]);
-  const selected = scopes.find((scope) => scope.key === scopeKey);
-  const photo = (scope: ProjectAccountScope) =>
-    scope.chatsHome ? (
-      <ChatsHomeIcon />
-    ) : scope.kind === "link" ? (
-      <ProjectIcons client={client} projects={scope.projects} />
-    ) : (
-      <ProjectIcon client={client} path={scope.projects[0]?.path || scope.key} />
-    );
-  if (!client) return <Text style={styles.muted}>Connect to a computer to choose Project accounts.</Text>;
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={styles.caption}>Choose which saved accounts a Project or Link uses on this computer.</Text>
-      <View style={[styles.card, { paddingVertical: 4, gap: 0 }]}>
-        <ListRow
-          compact
-          title={selected?.name || "Choose a Project or Link"}
-          subtitle={
-            selected?.kind === "link"
-              ? "Link · accounts are independent of its Projects"
-              : selected?.chatsHome
-                ? CHATS_ACCOUNT_DETAIL
-                : selected
-                  ? "Project"
-                  : undefined
-          }
-          leading={selected ? photo(selected) : undefined}
-          trailing={<Icon icon={ArrowDown01Icon} tone="ink3" size={18} />}
-          onPress={() => setExpanded((value) => !value)}
-        />
-        {expanded ? (
-          <PageScroll nestedScrollEnabled style={{ maxHeight: 280 }} contentContainerStyle={{ padding: 0 }}>
-            {(["project", "link"] as const).map((kind) => (
-              <View key={kind} accessibilityRole="radiogroup">
-                {scopes.some((scope) => scope.kind === kind) ? <SectionLabel flush>{kind === "project" ? "Projects" : "Links"}</SectionLabel> : null}
-                {scopes
-                  .filter((scope) => scope.kind === kind)
-                  .map((scope) => (
-                    <CheckRow
-                      key={scope.key}
-                      title={scope.name}
-                      leading={photo(scope)}
-                      checked={scope.key === scopeKey}
-                      onPress={() => {
-                        setScopeKey(scope.key);
-                        setExpanded(false);
-                      }}
-                    />
-                  ))}
-              </View>
-            ))}
-          </PageScroll>
-        ) : null}
-        <View style={dividerFor(colors)}>
-          {error ? (
-            <View style={{ paddingVertical: 8 }}>
-              <ErrorNotice message={error} retryTitle="Retry" retry={() => setRetry((value) => value + 1)} />
-            </View>
-          ) : scopeKey ? (
-            <ProjectAccountRows key={scopeKey} scopeKey={scopeKey} />
-          ) : (
-            <Text style={[styles.muted, { paddingVertical: 12 }]}>Open a Project on your computer to choose its accounts.</Text>
-          )}
-        </View>
-      </View>
-      <Footnote link={!onAccountsPage} />
-    </View>
-  );
 }
