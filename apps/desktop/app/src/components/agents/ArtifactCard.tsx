@@ -2,7 +2,7 @@ import { useDesignsStage, useOfferDesigns } from "./designs-stage";
 import { HtmlReply } from "./HtmlReply";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { CheckmarkCircle02Icon, PaintBoardIcon, File01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CheckmarkCircle02Icon, PaintBoardIcon, File01Icon } from "@hugeicons/core-free-icons";
 import {
   chosenDesign,
   designActivity,
@@ -13,6 +13,7 @@ import {
   type Artifact,
   type ArtifactComment,
   type DesignComment,
+  type DesignFeedback,
 } from "@milagre/shared/artifact";
 import type { ArtifactRef, ChatStep, ImageAttachment, Subagent } from "../../model";
 import { Button } from "../primitives/Button";
@@ -262,18 +263,27 @@ export function DesignFeedbackCard({
   messageId,
   images = NO_IMAGES,
 }: {
-  feedback: { choice: ArtifactRef | null; comments: DesignComment[] };
+  feedback: DesignFeedback;
   messageId: number | string;
   images?: ImageAttachment[];
 }) {
   const { chatId, openComment, enabled, latest, deleted } = useContext(Artifacts);
   const choice = feedback.choice && latest.has(feedback.choice.id) ? feedback.choice : null;
+  const unchoice = feedback.unchoice && latest.has(feedback.unchoice.id) ? feedback.unchoice : null;
   const comments = feedback.comments.filter((comment) => latest.has(comment.design.id) && !(comment.id && deleted.has(comment.id)));
-  if (enabled && !choice && !comments.length && feedback.comments.every((comment) => comment.id && deleted.has(comment.id)))
+  if (
+    enabled &&
+    !choice &&
+    !unchoice &&
+    !comments.length &&
+    feedback.comments.length &&
+    feedback.comments.every((comment) => comment.id && deleted.has(comment.id))
+  )
     return <p className="text-12 text-ink-3">Comment deleted</p>;
-  if (!enabled || (!choice && !comments.length)) return <FeedbackText feedback={feedback} />;
+  if (!enabled || (!choice && !unchoice && !comments.length)) return <FeedbackText feedback={feedback} />;
   const remaining = {
     choice: feedback.choice && !choice ? feedback.choice : null,
+    unchoice: feedback.unchoice && !unchoice ? feedback.unchoice : null,
     comments: feedback.comments.filter((comment) => !comments.includes(comment) && !(comment.id && deleted.has(comment.id))),
   };
   return (
@@ -292,6 +302,15 @@ export function DesignFeedbackCard({
             <span className="text-11 text-ink-3">{latest.get(choice.id)?.format === "html" ? "Artifact" : `v${choice.version}`}</span>
           </div>
         )}
+        {unchoice && (
+          <div data-slot="design-feedback-unchoice" className="flex w-full items-center gap-2 px-3 py-2">
+            <Icon icon={Cancel01Icon} size={16} className="shrink-0 text-ink-3" />
+            <span className="min-w-0 flex-1 truncate">
+              Took back <span className="font-medium">{unchoice.title}</span>
+            </span>
+            <span className="text-11 text-ink-3">v{unchoice.version}</span>
+          </div>
+        )}
         {comments.map((comment) => (
           <FeedbackComment
             key={feedback.comments.indexOf(comment)}
@@ -302,12 +321,12 @@ export function DesignFeedbackCard({
           />
         ))}
       </div>
-      {(remaining.choice || remaining.comments.length > 0) && <FeedbackText feedback={remaining} />}
+      {(remaining.choice || remaining.unchoice || remaining.comments.length > 0) && <FeedbackText feedback={remaining} />}
     </div>
   );
 }
 
-function FeedbackText({ feedback }: { feedback: { choice: ArtifactRef | null; comments: DesignComment[] } }) {
+function FeedbackText({ feedback }: { feedback: DesignFeedback }) {
   return (
     <div data-slot="design-feedback-text" className="max-w-full whitespace-pre-wrap break-words rounded-card bg-field px-3 py-2 text-13 text-ink">
       {designFeedbackText(feedback)}

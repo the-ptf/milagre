@@ -328,13 +328,26 @@ const designName = (design: ArtifactRef) =>
   design.format === "html" ? `the artifact "${design.title}" (${design.id})` : `the design "${design.title}" (${design.id}, version ${design.version})`;
 
 const CHOICE = /^I chose the design ".*?" \(([a-z0-9-]+), version (\d+)\)\. Continue from this one\.(?:\n|$)/;
+const UNCHOICE = /^I took back my choice of the design "(.*)" \(([a-z0-9-]+), version (\d+)\)\. Don't continue from it\.$/;
+
+/** What a design feedback message carries: the design chosen or taken back, if any, then the comments. */
+export type DesignFeedback = { choice: ArtifactRef | null; unchoice?: ArtifactRef | null; comments: DesignComment[] };
 
 /**
  * The message that sends the user's feedback on designs to the agent: the design they chose, if they chose one, then
  * their comments. The choice comes first, on a line of its own, where chosenDesign reads it back.
  */
-export function designFeedbackMessage({ choice, comments }: { choice?: ArtifactRef | null; comments: DesignComment[] }): string {
+export function designFeedbackMessage({
+  choice,
+  unchoice,
+  comments,
+}: {
+  choice?: ArtifactRef | null;
+  unchoice?: ArtifactRef | null;
+  comments: DesignComment[];
+}): string {
   const parts: string[] = [];
+  if (unchoice) parts.push(`I took back my choice of ${designName(unchoice)}. Don't continue from it.`);
   if (choice) parts.push(`I chose ${designName(choice)}. Continue from this one.`);
   if (comments.length) {
     const lines = comments.map((comment, index) => {
@@ -358,8 +371,17 @@ export function designFeedbackMessage({ choice, comments }: { choice?: ArtifactR
   return parts.join("\n\n");
 }
 
-export function designFeedbackText({ choice, comments }: { choice?: ArtifactRef | null; comments: DesignComment[] }): string {
+export function designFeedbackText({
+  choice,
+  unchoice,
+  comments,
+}: {
+  choice?: ArtifactRef | null;
+  unchoice?: ArtifactRef | null;
+  comments: DesignComment[];
+}): string {
   const parts: string[] = [];
+  if (unchoice) parts.push(`Took back the choice of ${unchoice.title} (version ${unchoice.version}).`);
   if (choice) parts.push(`Chose ${choice.title} (version ${choice.version}).`);
   for (const comment of comments)
     parts.push(`${comment.design.title}${comment.design.format === "html" ? "" : ` (version ${comment.design.version})`}: ${comment.text}`);
@@ -403,7 +425,9 @@ function withImages(said: string): { text: string; images?: number[] } {
  * The feedback a message designFeedbackMessage wrote carries, read back to show it as a card instead of its text; null
  * for any other message. Only the exact shape it writes reads back, so a message the user typed stays text.
  */
-export function parseDesignFeedback(body: string): { choice: ArtifactRef | null; comments: DesignComment[] } | null {
+export function parseDesignFeedback(body: string): DesignFeedback | null {
+  const took = UNCHOICE.exec(body);
+  if (took) return { choice: null, unchoice: { title: took[1]!, id: took[2]!, version: Number(took[3]) }, comments: [] };
   const blocks = body.split("\n\n");
   let choice: ArtifactRef | null = null;
   const chose = /^I chose the design "(.*)" \(([a-z0-9-]+), version (\d+)\)\. Continue from this one\.$/.exec(blocks[0] ?? "");
@@ -468,11 +492,14 @@ export function parseCommentReply(body: string): { id: string; design: ArtifactR
 }
 
 export function chosenDesign(bodies: string[]): { id: string; version: number } | null {
-  for (const body of bodies.toReversed()) {
+  let chosen: { id: string; version: number } | null = null;
+  for (const body of bodies) {
     const [, id, version] = CHOICE.exec(body) ?? [];
-    if (id && version) return { id, version: Number(version) };
+    if (id && version) chosen = { id, version: Number(version) };
+    const [, , takenId, takenVersion] = UNCHOICE.exec(body) ?? [];
+    if (chosen && takenId === chosen.id && Number(takenVersion) === chosen.version) chosen = null;
   }
-  return null;
+  return chosen;
 }
 
 export {

@@ -162,17 +162,19 @@ export function useDockFeedback({
       setSending(null);
     }
   });
-  const choose = async (design: ArtifactRef) => {
+  const sendChoice = async (design: ArtifactRef, taken: "choice" | "unchoice") => {
     if (!onSend || sending) return;
     setSending(design.id);
     setError("");
     try {
-      if (await onSend(designFeedbackMessage({ choice: design, comments: [] }))) onSent();
+      if (await onSend(designFeedbackMessage({ [taken]: design, comments: [] }))) onSent();
       else failed("choice");
     } finally {
       setSending(null);
     }
   };
+  const choose = (design: ArtifactRef) => sendChoice(design, "choice");
+  const unchoose = (design: ArtifactRef) => sendChoice(design, "unchoice");
   const controls: PinControls = useMemo(
     () => ({
       showResolved,
@@ -219,6 +221,7 @@ export function useDockFeedback({
     sending,
     error,
     choose,
+    unchoose,
     commenting,
     setCommenting,
     toggleComment,

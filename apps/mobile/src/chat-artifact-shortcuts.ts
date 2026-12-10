@@ -1,7 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { designGroups, type ArtifactSummary } from "@milagre/shared/artifact";
 import { openDesigns } from "./artifact";
-import { OPEN_ARTIFACT, OPEN_PARADISE, artifactShortcuts, lastArtifactPage, rememberedTab } from "./artifact-pages";
+import {
+  OPEN_ARTIFACT,
+  OPEN_PARADISE,
+  artifactShortcuts,
+  lastArtifactPage,
+  rememberChoice,
+  rememberedChoice,
+  rememberedTab,
+  transcriptChoice,
+} from "./artifact-pages";
 import { usePanelTabs, type DesignsTab } from "./panel-tabs";
 import { useRunShape, useSession } from "./session";
 
@@ -11,8 +20,16 @@ type Found = { key: string; designs: ArtifactSummary[]; page: ArtifactSummary | 
 /**
  * Paradise and the HTML page of a Chat, as entries of its ⋯ menu and its New tab: each shows once the Chat has one, and
  * `select` opens it (the design or tab last viewed there) through `open`, else in the iPad's panel or full screen on a phone.
+ * `bodies` are the user messages the Chat has loaded; the canvas reopens with the design choice they make. Only the latest
+ * page is loaded, so with no choice in them a remembered one is cleared only when they take that one back.
  */
-export function useArtifactShortcuts(client: Caller | null, projectPath: string | undefined, id: string | undefined, open?: (target: DesignsTab) => void) {
+export function useArtifactShortcuts(
+  client: Caller | null,
+  projectPath: string | undefined,
+  id: string | undefined,
+  open?: (target: DesignsTab) => void,
+  bodies?: string[],
+) {
   const { snapshot } = useSession();
   const openTab = usePanelTabs();
   const show = (target: DesignsTab) => (open ? open(target) : openDesigns(openTab, target));
@@ -21,6 +38,12 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
   const lastId = id && snapshot?.project.path === projectPath ? snapshot?.project.state.sessions[Number(id)]?.summary?.lastId : undefined;
   const key = client && chatId ? `${client.url}|${chatId}` : "";
   const [found, setFound] = useState<Found | null>(null);
+  const { chosen, taken } = useMemo(() => transcriptChoice(bodies ?? []), [bodies]);
+  useEffect(() => {
+    if (!client || !chatId) return;
+    if (chosen !== undefined) rememberChoice(client.url, chatId, chosen ?? undefined);
+    else if (taken.split(" ").includes(rememberedChoice(client.url, chatId) ?? "")) rememberChoice(client.url, chatId, undefined);
+  }, [client, chatId, chosen, taken]);
   useEffect(() => {
     if (!client || !chatId) return;
     let live = true;
@@ -49,7 +72,8 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
     }
     const last = lastArtifactPage(hostId, chatId)?.design;
     const design = designs.find((item) => item.id === last) ?? designs[0];
-    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id });
+    const chosenHere = rememberedChoice(hostId, chatId);
+    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id, ...(chosenHere ? { chosen: chosenHere } : {}) });
     return true;
   };
   return { items, select };
