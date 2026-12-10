@@ -11107,138 +11107,274 @@ test("phone sign-in code opens the link and sends the pasted code to the compute
   assert.deepEqual(done, [{ providers: [] }]);
 });
 
-for (const provider of ["claude", "codex"])
-  test(`mobile Accounts selects by tapping the row and manages accounts through its menu (${provider})`, async () => {
-    const react = hookHost({ effects: true });
-    const calls = [];
-    const accounts = {
-      providers: [
-        { provider: "antigravity", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Default account", state: "unknown" }] },
-        {
-          provider,
-          selectedId: "default",
-          accounts: [
-            {
-              id: "default",
-              provider,
-              label: "Connected CLI account",
-              state: "ready",
-            },
-            {
-              id: "work",
-              provider,
-              label: "Work",
-              email: "work@example.test",
-              plan: provider === "claude" ? "self_serve_business_polite" : "business",
-              state: "ready",
-            },
-          ],
-        },
-      ],
-    };
-    const session = {
-      hostName: "Preview Mac",
-      refreshProviders: async () => {
-        calls.push(["refreshProviders"]);
+function accountsFixture() {
+  return {
+    providers: [
+      {
+        provider: "claude",
+        selectedId: "default",
+        accounts: [
+          { id: "default", label: "Connected CLI account", email: "cli@example.test", plan: "max", state: "ready" },
+          { id: "work", label: "Work", email: "work@example.test", plan: "business", state: "ready" },
+          { id: "other", label: "Other", state: "signed-out" },
+        ],
       },
-      client: {
-        call: async (method, args = []) => {
-          calls.push([method, ...args]);
-          const group = accounts.providers.find((group) => group.provider === provider);
-          if (method === "accounts:select") group.selectedId = args[1];
-          if (method === "accounts:login")
-            Object.assign(
-              group.accounts.find((a) => a.id === args[1]),
-              { state: "signing-in", ...(provider === "claude" ? { signInUrl: SIGN_IN_LINK } : {}) },
-            );
-          if (method === "accounts:cancel")
-            Object.assign(
-              group.accounts.find((a) => a.id === args[1]),
-              { state: "signed-out", signInUrl: undefined },
-            );
-          if (method === "accounts:remove") {
-            group.accounts = group.accounts.filter((a) => a.id !== args[1]);
-            group.selectedId = "default";
-          }
-          return structuredClone(accounts);
-        },
-      },
-    };
-    const { AccountsForComputer: AccountsSection } = load("accounts-section.tsx", {
-      "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
-      react,
-      "react/jsx-runtime": { jsx, jsxs: jsx },
-      "react-native": { Text: "Text", View: "View", Pressable: "Pressable" },
-      "@hugeicons/core-free-icons": {},
-      "@milagre/shared/providers": require("@milagre/shared/providers"),
+      { provider: "antigravity", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Default account", state: "unknown" }] },
+      { provider: "codex", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Connected CLI account", state: "unknown" }] },
+      { provider: "kiro", selectedId: "default", accounts: [{ id: "default", label: "This computer", email: "kiro@example.test", state: "ready" }] },
+    ],
+  };
+}
+
+function accountModules(react, extra = {}) {
+  return {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": {
+      Text: "Text",
+      View: "View",
+      Pressable: "Pressable",
+      Modal: "Modal",
+      AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "@milagre/shared/providers": require("@milagre/shared/providers"),
+    "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
+    ...extra,
+  };
+}
+
+test("mobile Accounts lists accounts, terminal logins and the Usage limits rule, and each row opens its page", async () => {
+  const react = hookHost({ effects: true });
+  const pushes = [];
+  const calls = [];
+  const client = {
+    call: async (method, args = []) => {
+      calls.push([method, ...args]);
+      if (method === "limits:auto-switch:read") return { autoSwitch: true };
+      return accountsFixture();
+    },
+  };
+  const router = { push: (to) => pushes.push(to) };
+  const useFocusEffect = (fn) => react.useEffect(fn, [fn]);
+  const session = { client, hostName: "Mac mini", refreshProviders: async () => {} };
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": { useFocusEffect },
+      "@milagre/shared/use-account-usage": { useAccountUsage: () => ({ snapshot: null }) },
+      "./all-computers": { allComputers: { clientFor: () => null }, useComputerViews: () => [] },
       "./session": { useSession: () => session },
-      "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
-      "./ui": {
-        PillButton: "Button",
-        Field: "Field",
-        IconButton: "IconButton",
-        PullDown: "PullDown",
-        colors: {},
-        styles: {},
+    }),
+  );
+  const { AccountsSection } = load(
+    "accounts-section.tsx",
+    accountModules(react, {
+      "expo-router": { router, useFocusEffect },
+      "./accounts-data": data,
+      "./ui": { Group: "Group", InlineError: "InlineError", ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
+    }),
+  );
+  const render = (props = {}) => {
+    react.begin();
+    return AccountsSection({ client, current: true, computerName: "Mac mini", ...props });
+  };
+  try {
+    render();
+    await settle();
+    const tree = render();
+    const rows = findAll(tree, (n) => n.type === "ListRow");
+    assert.deepEqual(
+      rows.map((row) => row.props.title),
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Codex", "Kiro", "Usage limits"],
+    );
+    const terminal = rows[0].props;
+    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
+    assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
+    assert.equal(rows[2].props.subtitle, "Not signed in");
+    assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
+    assert.deepEqual([rows[4].props.subtitle, rows[5].props.subtitle], ["Not installed", "kiro@example.test"]);
+    assert.equal(rows[6].props.value, "Auto-switch on");
+    assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
+    assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
+    rows[1].props.onPress();
+    rows[5].props.onPress();
+    rows[6].props.onPress();
+    assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
+      { pathname: "/account", params: { provider: "claude", id: "work" } },
+      { pathname: "/account", params: { provider: "kiro", id: "default" } },
+      { pathname: "/usage-limits", params: {} },
+    ]);
+    react.unmount();
+    pushes.length = 0;
+    render({ hostId: "http://studio" });
+    await settle();
+    findAll(render({ hostId: "http://studio" }), (n) => n.type === "ListRow")[1].props.onPress();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(pushes)),
+      [{ pathname: "/account", params: { provider: "claude", id: "work", hostId: "http://studio" } }],
+      "Another computer's account opens on that computer",
+    );
+  } finally {
+    react.unmount();
+  }
+});
+
+function drawn(node) {
+  if (Array.isArray(node)) return node.map(drawn);
+  if (!node || typeof node !== "object" || !node.props) return node;
+  if (typeof node.type === "function") return drawn(node.type(node.props));
+  return "children" in node.props ? { ...node, props: { ...node.props, children: drawn(node.props.children) } } : node;
+}
+
+test("mobile account page signs in, makes default, shows plan usage and removes", async () => {
+  const react = hookHost({ effects: true });
+  const acts = [];
+  let backs = 0;
+  const usage = {
+    providers: [{ provider: "claude", account: { id: "work" }, status: "ok", windows: [{ id: "5h", label: "5 hours", usedPercent: 40 }], bankedResets: 2 }],
+  };
+  const { AccountDetail } = load(
+    "account-detail.tsx",
+    accountModules(react, {
+      "expo-router": { router: { back: () => backs++ } },
+      "./accounts-data": {
+        TONE_INK: { ready: "greenInk", cli: "accentInk", warning: "orangeInk", error: "redInk", muted: "ink3" },
+        useClientUsage: () => usage,
       },
-    });
-    const render = () => {
-      react.begin();
-      return AccountsSection();
-    };
-    const settle = () => new Promise((resolve) => setImmediate(resolve));
-    const menu = () => find(render(), (n) => n.type === "PullDown" && n.props.label === "Actions for work@example.test");
-    try {
-      render();
-      await settle();
-      assert.equal(
-        find(render(), (n) => n.type === "ProviderLogo" && n.props.provider === "antigravity"),
-        undefined,
-        "Uninstalled providers have no account group",
-      );
-      const row = find(render(), (n) => n.type === "Pressable" && n.props.accessibilityRole === "radio" && n.props.accessibilityLabel === "work@example.test");
-      assert.ok(row, "The account row is a directly selectable control");
-      assert.match(row.props.accessibilityHint, /^Business account\./);
-      assert.equal(JSON.stringify(row).includes("self_serve_business_polite"), false);
-      row.props.onPress();
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:select:${provider}:work`));
-      assert.equal(find(render(), (n) => n.props.accessibilityLabel === "work@example.test").props.accessibilityState.checked, true);
-      assert.ok(calls.some((c) => c[0] === "refreshProviders"));
-      assert.equal(
-        find(render(), (n) => n.props.title === "Add account"),
-        undefined,
-      );
-      assert.equal(
-        find(render(), (n) => n.type === "Field"),
-        undefined,
-      );
-      assert.equal(
-        menu()
-          .props.sections.flatMap((s) => s.items.map((i) => i.title))
-          .join(","),
-        "Re-authenticate,Remove",
-      );
-      menu().props.onSelect("login");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:login:${provider}:work`));
-      const codeForm = find(render(), (n) => n.type === "AccountSignInCode");
-      if (provider === "claude") assert.deepEqual([codeForm.props.accountId, codeForm.props.url], ["work", SIGN_IN_LINK]);
-      else assert.equal(codeForm, undefined, "Only Claude takes a pasted code");
-      menu().props.onSelect("cancel");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:cancel:${provider}:work`));
-      menu().props.onSelect("remove");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:remove:${provider}:work`));
-      assert.equal(
-        find(render(), (n) => n.props.accessibilityLabel === "work@example.test"),
-        undefined,
-      );
-    } finally {
-      react.unmount();
-    }
-  });
+      "./account-projects": { AccountProjects: "AccountProjects" },
+      "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
+      "./usage-section": { WindowRow: "WindowRow" },
+      "./usage-display-setting": { useUsageDisplay: () => ["used", () => {}] },
+      "./theme": { fonts: { mono: "Menlo" }, useTheme: () => ({ colors: {} }) },
+      "./ui": { InlineError: "InlineError", PillButton: "PillButton", SectionLabel: "SectionLabel", Tag: "Tag", useStyles: () => ({}) },
+    }),
+  );
+  const snapshot = accountsFixture();
+  const claude = snapshot.providers[0];
+  const render = (account) => {
+    react.begin();
+    return drawn(
+      AccountDetail({
+        client: {},
+        current: true,
+        provider: "claude",
+        account,
+        snapshot,
+        busy: false,
+        error: "",
+        computerName: "Mac mini",
+        act: async (...args) => (acts.push(args), args[0] === "remove" ? snapshot : null),
+        onSnapshot() {},
+      }),
+    );
+  };
+  const button = (tree, title) => find(tree, (n) => n.type === "PillButton" && n.props.title === title);
+  try {
+    let tree = render(claude.accounts[1]);
+    assert.ok(find(tree, (n) => n.type === "Text" && n.props.children === "work@example.test"));
+    button(tree, "Re-authenticate").props.onPress();
+    button(tree, "Make default").props.onPress();
+    assert.equal(find(tree, (n) => n.type === "WindowRow").props.window.label, "5 hours");
+    assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Plan usage · Business"));
+    assert.equal(find(tree, (n) => n.type === "AccountProjects").props.accountId, "work");
+    button(tree, "Remove account").props.onPress();
+    await settle();
+    assert.deepEqual(
+      acts.map((args) => args.join(":")),
+      ["login:claude:work", "select:claude:work", "remove:claude:work"],
+    );
+    assert.equal(backs, 1, "Removing the account goes back to the list");
+
+    tree = render(claude.accounts[0]);
+    assert.ok(
+      find(tree, (n) => n.type === "Text" && n.props.children === "claude auth login"),
+      "The CLI login switches from a terminal",
+    );
+    assert.equal(button(tree, "Re-authenticate"), undefined);
+    assert.equal(button(tree, "Remove account"), undefined, "The CLI login can't be removed");
+    assert.ok(find(tree, (n) => n.type === "Tag" && n.props.label === "Default"));
+
+    tree = render({ ...claude.accounts[2], state: "signing-in", signInUrl: "https://claude.ai/oauth" });
+    assert.equal(find(tree, (n) => n.type === "AccountSignInCode").props.accountId, "other");
+    button(tree, "Cancel sign-in").props.onPress();
+    assert.equal(
+      find(tree, (n) => n.type === "WindowRow"),
+      undefined,
+      "No usage until it is signed in",
+    );
+    assert.equal(acts.at(-1).join(":"), "cancel:claude:other");
+  } finally {
+    react.unmount();
+  }
+});
+
+test("mobile account Projects search, sort this account's first and move a Project on or off it", async () => {
+  const react = hookHost({ effects: true });
+  const calls = [];
+  let reloads = 0;
+  const scopes = [
+    { key: "/beta", name: "Beta", kind: "project", projects: [{ id: "b", path: "/beta", name: "Beta" }], accounts: { claude: "default" } },
+    { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
+    { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
+  ];
+  const { AccountProjects } = load(
+    "account-projects.tsx",
+    accountModules(react, {
+      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
+      "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
+      "./theme": { useTheme: () => ({ colors: {} }) },
+      "./ui": {
+        CheckboxBox: "CheckboxBox",
+        Field: "Field",
+        InlineError: "InlineError",
+        PageScroll: "PageScroll",
+        pressStyle: () => ({}),
+        SectionLabel: "SectionLabel",
+        Tag: "Tag",
+        useStyles: () => ({}),
+      },
+    }),
+  );
+  const client = { call: async (...args) => calls.push(args) };
+  const render = (accountId) => {
+    react.begin();
+    return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
+  };
+  const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
+  try {
+    let tree = render("work");
+    assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
+    assert.deepEqual(
+      rows(tree).map((row) => `${row.props.accessibilityLabel}:${row.props.accessibilityState.checked}`),
+      ["Alpha:true", "Beta:false", "Phone relay:false"],
+    );
+    assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
+    assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
+    assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    rows(tree)[1].props.onPress();
+    await settle();
+    rows(render("work"))[0].props.onPress();
+    await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
+      ["accounts:assign", ["/beta", "claude", "work"]],
+      ["accounts:assign", ["/alpha", "claude", null]],
+    ]);
+    assert.equal(reloads, 2);
+    find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
+    assert.deepEqual(
+      rows(render("work")).map((row) => row.props.accessibilityLabel),
+      ["Phone relay"],
+    );
+    find(render("work"), (n) => n.type === "Field").props.onChangeText("");
+    tree = render("default");
+    const beta = rows(tree).find((row) => row.props.accessibilityLabel === "Beta");
+    assert.equal(beta.props.accessibilityState.disabled, true, "A Project on the default can only move by picking another account");
+  } finally {
+    react.unmount();
+  }
+});
 
 function ongoingChatHost(options = {}) {
   const screen = chatHost({ effects: true, ...options });
@@ -12340,7 +12476,7 @@ test("mobile TSX preview colors native text in both themes and preserves selecti
 });
 
 for (const provider of ["claude", "codex"])
-  test(`mobile Project Accounts assigns within a scope and restores inheritance (${provider})`, async () => {
+  test(`mobile Project settings assign a Project account and restore inheritance (${provider})`, async () => {
     const react = hookHost({ effects: true });
     const calls = [];
     const login = deferred();
@@ -12412,7 +12548,7 @@ for (const provider of ["claude", "codex"])
         },
       },
     };
-    const { ProjectAccountsSection } = load("project-accounts-section.tsx", {
+    const { ProjectAccountsGroup } = load("project-accounts-section.tsx", {
       "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -12453,7 +12589,7 @@ for (const provider of ["claude", "codex"])
             : node;
     const render = () => {
       react.begin();
-      return expand(ProjectAccountsSection());
+      return expand(ProjectAccountsGroup({ path: "/p" }));
     };
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     try {
@@ -12487,26 +12623,15 @@ for (const provider of ["claude", "codex"])
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
-      assert.equal(find(render(), (n) => n.type === "ListRow" && n.props.title === "Project").props.leading.props.path, "/p");
       // An assignment that later signed out offers Re-authenticate for that account only.
       menu().props.onSelect("out");
       await settle();
       render();
       find(render(), (n) => n.props.title === "Re-authenticate").props.onPress();
-      find(render(), (n) => n.props.title === "Project").props.onPress();
-      find(render(), (n) => n.props.title === "Linked work").props.onPress();
-      render();
-      await settle();
-      const scopeReads = calls.filter((c) => c[0] === "accounts:scope").length;
       login.resolve({});
       await settle();
-      assert.equal(
-        calls.filter((c) => c[0] === "accounts:scope").length,
-        scopeReads,
-        "Finishing login from an old scope must not invalidate current scope reads",
-      );
+      assert.ok(calls.some((c) => c[0] === "accounts:login" && c[1] === provider && c[2] === "out"));
       assert.ok(menu());
-      assert.equal(find(render(), (n) => n.props.title === "Linked work").props.leading.type, "ProjectIcons");
     } finally {
       react.unmount();
     }
@@ -12560,7 +12685,7 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
-test("mobile Accounts lists each Project's accounts under its saved accounts, with no link back to itself", () => {
+test("mobile Accounts shows the chosen computer's accounts", () => {
   const opened = [];
   const { SettingsView } = loadSettings({ client: { url: "http://mac", call: async () => null } });
   find(SettingsView({ onOpen: (page) => opened.push(page) }), (n) => n.props.title === "Accounts").props.onPress();
@@ -12580,8 +12705,6 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
       allComputers: { clientFor: (hostId) => (hostId === studio.url ? studio : null) },
     },
     "../accounts-section": { AccountsSection: "AccountsSection" },
-    "../limit-switch-section": { LimitAutoSwitchSection: "LimitAutoSwitchSection" },
-    "../project-accounts-section": { ProjectAccountsSection: "ProjectAccountsSection" },
   });
   const alone = Screen();
   assert.equal(find(alone, (n) => n.type === "Screen").props.options.title, "Accounts");
@@ -12590,8 +12713,8 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
     undefined,
     "One computer needs no Computer menu",
   );
-  assert.ok(find(alone, (n) => n.type === "SectionLabel" && n.props.children === "Per Project"));
-  assert.equal(find(alone, (n) => n.type === "ProjectAccountsSection").props.onAccountsPage, true);
+  const here = find(alone, (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, undefined, "Mac mini"]);
 
   state.views = [
     { hostId: "http://mac", name: "Mac mini", state: "online" },
@@ -12599,13 +12722,11 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
   ];
   const menu = find(Screen(), (n) => n.type === "PullDown");
   assert.equal(menu.props.sections[0].items.map((item) => `${item.title}:${item.checked}`).join(", "), "Mac mini:true, Studio:false");
-  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client, undefined, "This computer uses the session's client");
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.current, true, "This computer uses the session's client");
   menu.props.onSelect(studio.url);
-  const remote = Screen();
-  assert.equal(find(remote, (n) => n.type === "AccountsSection").props.client, studio);
-  assert.equal(find(remote, (n) => n.type === "AccountsSection").props.hostName, "Studio");
-  assert.equal(find(remote, (n) => n.type === "LimitAutoSwitchSection").props.client, studio);
-  find(remote, (n) => n.type === "PullDown").props.onSelect("http://mac");
+  const remote = find(Screen(), (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
+  find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
   assert.equal(state.chosen, null);
 });
 
@@ -15910,7 +16031,7 @@ test("mobile Connectors edits provider access for one Linear workspace at a time
   assert.match(find(renderList(), (node) => node.type === "ListRow" && node.props.title === "Linear").props.subtitle, /By workspace/);
 });
 
-test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the Mac and rolled back when refused", async () => {
+test("mobile Usage limits saves on the Mac, asks before auto-switching and rolls back when refused", async () => {
   const react = hookHost();
   const focused = [];
   const saves = [];
@@ -15936,16 +16057,41 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   const modules = (session) => ({
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { View: "View", Text: "Text" },
+    "react-native": { View: "View", Text: "Text", Modal: "Modal", Pressable: "Pressable" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "@milagre/shared/providers": require("@milagre/shared/providers"),
     "./session": { useSession: () => session },
-    "./ui": { InlineError: "InlineError", Toggle: "Toggle", styles: {} },
+    "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": {
+      ErrorNotice: "ErrorNotice",
+      InlineError: "InlineError",
+      PillButton: "PillButton",
+      SectionLabel: "SectionLabel",
+      Toggle: "Toggle",
+      useSheetBottomInset: () => 16,
+      useStyles: () => ({}),
+    },
   });
-  const { LimitAutoSwitchSection } = load("limit-switch-section.tsx", modules({ client }));
+  const snapshot = {
+    providers: [
+      {
+        provider: "claude",
+        selectedId: "default",
+        accounts: [
+          { id: "default", label: "Connected CLI account", state: "ready" },
+          { id: "work", label: "Work", state: "ready" },
+        ],
+      },
+    ],
+  };
+  const { UsageLimitsSection } = load("limit-switch-section.tsx", modules({ client }));
   const render = () => {
     react.begin();
-    return LimitAutoSwitchSection();
+    return UsageLimitsSection({ snapshot });
   };
+  const sheet = (tree) => find(tree, (n) => n.type?.name === "BanRiskSheet").props;
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const title = "Switch accounts at usage limits";
   assert.equal(
@@ -15957,11 +16103,25 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   await settle();
   let tree = render();
   assert.equal(find(tree, (n) => n.props?.title === title).props.selected, false);
-  assert.ok(find(tree, (n) => n.type === "Text" && String(n.props.children).startsWith("When a Chat hits its plan")));
+  assert.ok(find(tree, (n) => n.type === "Text" && String(n.props.children).startsWith("Move the Project to the next signed-in account")));
+  assert.equal(sheet(tree).visible, false);
   find(tree, (n) => n.props?.title === title).props.onPress();
   await settle();
+  assert.deepEqual(saves, [], "turning it on waits for the ban-risk confirmation");
+  assert.equal(sheet(render()).visible, true);
+  sheet(render()).onCancel();
+  assert.equal(sheet(render()).visible, false);
+  assert.deepEqual(saves, [], "Keep it off saves nothing");
+  find(render(), (n) => n.props?.title === title).props.onPress();
+  sheet(render()).onConfirm();
+  await settle();
   assert.deepEqual(saves, [true]);
-  assert.equal(find(render(), (n) => n.props?.title === title).props.selected, true);
+  tree = render();
+  assert.equal(find(tree, (n) => n.props?.title === title).props.selected, true);
+  assert.ok(
+    find(tree, (n) => n.type === "Text" && n.props.children === "Terminal → Work"),
+    "the switch order names each provider's accounts",
+  );
   const resumeTitle = "Continue when the limit resets";
   const resumeControl = () => find(render(), (n) => n.props?.title === resumeTitle);
   assert.equal(resumeControl().props.selected, true);
@@ -15984,23 +16144,69 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   assert.deepEqual(saves, [true, false]);
   assert.equal(find(tree, (n) => n.props?.title === title).props.selected, true, "a refused save puts the switch back");
   assert.match(find(tree, (n) => n.type === "InlineError").props.message, /does not allow/);
-  const older = load("limit-switch-section.tsx", modules({ client: { call: async () => null } })).LimitAutoSwitchSection;
+  const older = load("limit-switch-section.tsx", modules({ client: { call: async () => null } })).UsageLimitsSection;
   react.begin();
-  older();
+  older({ snapshot });
   for (const effect of focused.splice(0)) effect();
   await settle();
   react.begin();
   assert.equal(
-    find(older(), (n) => n.props?.title === title),
+    find(older({ snapshot }), (n) => n.props?.title === title),
     undefined,
     "an older Mac answers null: no switch",
   );
   react.begin();
   assert.equal(
-    find(older(), (n) => n.props?.title === resumeTitle),
+    find(older({ snapshot }), (n) => n.props?.title === resumeTitle),
     undefined,
     "an older Mac hides continuation too",
   );
+});
+
+test("mobile ban-risk sheet turns on only after the risk is ticked", async () => {
+  const react = hookHost({ effects: true });
+  const focused = [];
+  const outcomes = [];
+  const client = { call: async (method) => (method === "limits:auto-switch:read" ? { autoSwitch: false } : { resumeAtReset: false }) };
+  const { UsageLimitsSection } = load("limit-switch-section.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Modal: "Modal", Pressable: "Pressable" },
+    "expo-router": { useFocusEffect: (effect) => focused.push(effect) },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "./session": { useSession: () => ({ client }) },
+    "./icons": { ProviderLogo: "ProviderLogo" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": {
+      ErrorNotice: "ErrorNotice",
+      InlineError: "InlineError",
+      PillButton: "PillButton",
+      SectionLabel: "SectionLabel",
+      Toggle: "Toggle",
+      useSheetBottomInset: () => 16,
+      useStyles: () => ({}),
+    },
+  });
+  react.begin();
+  UsageLimitsSection({ snapshot: null });
+  for (const effect of focused.splice(0)) effect();
+  await new Promise((resolve) => setImmediate(resolve));
+  react.begin();
+  const BanRiskSheet = find(UsageLimitsSection({ snapshot: null }), (n) => n.type?.name === "BanRiskSheet").type;
+  const render = () => {
+    react.begin();
+    return BanRiskSheet({ visible: true, onCancel: () => outcomes.push("off"), onConfirm: () => outcomes.push("on") });
+  };
+  const button = (title) => find(render(), (n) => n.type === "PillButton" && n.props.title === title).props;
+  assert.ok(find(render(), (n) => n.type === "Text" && n.props.children === "This can get your accounts suspended or banned"));
+  assert.equal(button("Turn on anyway").disabled, true);
+  find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.onPress();
+  assert.equal(find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.selected, true);
+  assert.equal(button("Turn on anyway").disabled, false);
+  button("Turn on anyway").onPress();
+  assert.equal(find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.selected, false, "the tick resets for the next time");
+  button("Keep it off").onPress();
+  assert.deepEqual(outcomes, ["on", "off"]);
 });
 
 test("mobile Chat settings show the Mac's Device notes switch with its token cost and save a tap", async () => {

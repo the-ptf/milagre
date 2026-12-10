@@ -56,6 +56,9 @@ window.milagre = Object.freeze({
   saveLimitAutoSwitch: async (value) => (window.autoSaves.push(value), { autoSwitch: value }),
   listRecentProjects: async () => [],
   listProjects: async () => [],
+  listAccountScopes: async () => [],
+  readAccountUsage: async () => ({ providers: [] }),
+  getCachedAccountUsage: async () => ({ providers: [] }),
 });
 const bridge = {
   ...window.milagre,
@@ -250,13 +253,22 @@ async function browserChecks(base) {
     await open("reset");
     assert.equal(await evaluate('document.querySelector("[data-limit-reset-divider]").textContent'), "Continued after the usage limit reset");
 
-    // Accounts > Usage limits: the Mac-owned checkbox reads off, saves through the bridge.
+    // Accounts > Usage limits: the Mac-owned checkbox reads off and turns on only after the ban risk is accepted.
     await window.loadURL(`${base}?scenario=settings`);
+    await waitFor("!!document.querySelector('[data-limits-row]')");
+    await evaluate("document.querySelector('[data-limits-row]').click()");
     const toggle =
       'document.querySelector(\'[role="checkbox"][aria-label="Switch accounts at usage limits"], button[aria-label="Switch accounts at usage limits"]\')';
     await waitFor(`!!${toggle}`);
-    assert.match(await evaluate("document.body.textContent"), /move its Project to the next signed-in account and continue/);
+    assert.match(await evaluate("document.body.textContent"), /Providers may suspend accounts that do this/);
     await evaluate(`${toggle}.click()`);
+    await waitFor("!!document.querySelector('[data-ban-risk]')");
+    const turnOn = "[...document.querySelectorAll('[data-ban-risk] button')].find((b) => b.textContent === 'Turn on anyway')";
+    assert.equal(await evaluate(`${turnOn}.disabled`), true, "Turn on anyway waits for the risk to be accepted");
+    assert.deepEqual(await evaluate("window.autoSaves"), []);
+    await evaluate("document.querySelector('[data-ban-risk] input[type=checkbox]').click()");
+    await waitFor(`!${turnOn}.disabled`);
+    await evaluate(`${turnOn}.click()`);
     await waitFor("JSON.stringify(window.autoSaves) === '[true]'");
     await waitFor(`${toggle}.getAttribute("aria-checked") === "true"`);
     await screenshot("setting-on");

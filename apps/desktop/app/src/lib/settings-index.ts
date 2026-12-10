@@ -479,22 +479,25 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "accounts",
     title: "Switch accounts at usage limits",
     group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit, move its Project to the next signed-in account and continue.",
-    keywords: "rate limit auto switch",
+    description: "Move the Project to the next signed-in account and keep going. Providers may suspend accounts that do this.",
+    keywords: "rate limit auto switch ban suspend",
   },
   {
     page: "accounts",
     title: "Continue when the limit resets",
     group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit and no other account can take over, continue it at the reset time, up to a day later.",
+    description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "resume rate limit wait",
   },
-  { page: "accounts", title: "Per Project" },
   {
     page: "accounts",
-    title: "Project or Link",
-    group: "Per Project",
-    keywords: "account choose which",
+    title: "Signed in from a terminal",
+    keywords: "kiro grok opencode pi cli login terminal command",
+  },
+  {
+    page: "accounts",
+    title: "Projects",
+    keywords: "per project link which account assign choose",
   },
 
   {

@@ -21,6 +21,7 @@ export type ProjectAccountScope = {
   kind: "project" | "link";
   projects: { id: string; path: string; name: string }[];
   chatsHome?: true;
+  accounts?: Partial<Record<ModelProvider, string>>;
 };
 export type ProjectAccountsSnapshot = {
   scopeKey: string;
