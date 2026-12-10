@@ -11,6 +11,7 @@ import { TerminalDetail } from "./accounts/TerminalSignIn";
 import { useAccountScopes, useAccounts, useUsageSource } from "./accounts/use-accounts";
 import { InlineError } from "./primitives/InlineError";
 import { Select } from "./primitives/Select";
+import { SettingsTitle } from "./settings/SettingsTitle";
 import { UsageLimitsDetail, useLimitSettings } from "./settings/LimitAutoSwitchSetting";
 
 function AccountsBrowser({ computerId, computerLabel, remote, online }: { computerId: string; computerLabel: string; remote: string | null; online: boolean }) {
@@ -116,22 +117,25 @@ export function AccountsPage({ title }: { title: string }) {
   const computerId = remote ? remote.id : LOCAL_COMPUTER;
   return (
     <div data-accounts-page>
-      <div className="flex items-center justify-between gap-4 pr-12">
-        <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
-        {computers.length > 0 && (
-          <Select
-            label="Computer"
-            value={computerId}
-            width={200}
-            compact
-            options={[
-              { value: LOCAL_COMPUTER, label: thisMac || "This computer" },
-              ...computers.map((computer) => ({ value: computer.id, label: computer.state === "online" ? computer.name : `${computer.name} · Offline` })),
-            ]}
-            onChange={setChosen}
-          />
-        )}
-      </div>
+      <SettingsTitle
+        title={title}
+        wide
+        action={
+          computers.length > 0 && (
+            <Select
+              label="Computer"
+              value={computerId}
+              width={200}
+              compact
+              options={[
+                { value: LOCAL_COMPUTER, label: thisMac || "This computer" },
+                ...computers.map((computer) => ({ value: computer.id, label: computer.state === "online" ? computer.name : `${computer.name} · Offline` })),
+              ]}
+              onChange={setChosen}
+            />
+          )
+        }
+      />
       <AccountsBrowser
         key={computerId}
         computerId={computerId}
