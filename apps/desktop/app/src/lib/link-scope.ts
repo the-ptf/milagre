@@ -57,3 +57,13 @@ export function memberWorktreeForAction(state: LinkState, sessionId: number, pro
   if (!member) throw new Error("Choose a member Project of this shared Chat");
   return member;
 }
+
+/**
+ * Takes the new-Chat draft a Link's heading picker moves to another Project or Link, from the draft key it was typed under,
+ * whichever Chat of the Link shows by then. Forgets the Link's saved draft only when it is still that new Chat's.
+ */
+export function takeLinkDraft(store: { take: (key: string) => string }, drafts: ReturnType<typeof createScopeDrafts>, scope: ChatScope, key: string) {
+  const text = store.take(key);
+  if (text && drafts.read(scope).sessionId === null) drafts.save(scope, { text: "", sessionId: null });
+  return text;
+}

@@ -14,8 +14,8 @@ import { UI_COPY } from "@milagre/shared/model-copy";
 import type { AgentsFamily } from "./agents/SubagentTrack";
 import { scopeKey } from "@milagre/shared/chat-scopes";
 import type { ChatsHome } from "@milagre/shared/chats-home";
-import type { DraftStore } from "../lib/draft-store";
-import type { createScopeDrafts } from "../lib/link-scope";
+import { draftKey, type DraftStore } from "../lib/draft-store";
+import { takeLinkDraft, type createScopeDrafts } from "../lib/link-scope";
 import type { ChatComposerProps } from "./composer/chat-composer-props";
 
 /** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, its Subchats, New Subchat and Run validation. */
@@ -97,19 +97,12 @@ type LinkNewChat = { opened: OpenLink; draftStore: DraftStore; drafts: ReturnTyp
  */
 export function linkComposer({ opened, draftStore, drafts, onNewChatInScope }: LinkNewChat): Pick<ChatComposerProps, "scopeKind" | "newChatProject"> {
   const scope = { kind: "link" as const, linkId: opened.link.id };
-  const takeDraft = () => {
-    const text = draftStore.get();
-    if (!text) return "";
-    draftStore.set("");
-    drafts.save(scope, { text: "", sessionId: null });
-    return text;
-  };
+  const takeDraft = () => takeLinkDraft(draftStore, drafts, scope, draftKey(scopeKey(scope), null));
   const move = onNewChatInScope && ((to: string, home?: Pick<ChatsHome, "exists">) => onNewChatInScope(to, takeDraft, home));
-  const key = scopeKey(scope);
   return {
     scopeKind: "link",
     newChatProject: {
-      key,
+      key: scopeKey(scope),
       name: opened.link.name,
       link: { id: opened.link.id, projects: opened.projects.map((project) => project.name) },
       onChange: move,

@@ -12,6 +12,31 @@ test("Link drafts have their own scope and remember a Chat independently", () =>
   assert.deepEqual(drafts.read(project), { text: "Project", sessionId: 2 });
   assert.deepEqual(drafts.read(link), { text: "Both", sessionId: 4 });
 });
+test("a Link's heading handoff takes only the new-Chat draft, even after another Chat of the Link shows", () => {
+  assert.ok(lib);
+  const drafts = lib.createScopeDrafts();
+  const link = { kind: "link" as const, linkId: randomUUID() };
+  const values = new Map([
+    ["link#new", "Move me"],
+    ["link#3", "Reply in Chat 3"],
+  ]);
+  const store = {
+    take: (key: string) => {
+      const text = values.get(key) ?? "";
+      values.delete(key);
+      return text;
+    },
+  };
+  drafts.save(link, { text: "Reply in Chat 3", sessionId: 3 });
+  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "Move me");
+  assert.equal(values.get("link#3"), "Reply in Chat 3");
+  assert.deepEqual(drafts.read(link), { text: "Reply in Chat 3", sessionId: 3 });
+  drafts.save(link, { text: "Again", sessionId: null });
+  values.set("link#new", "Again");
+  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "Again");
+  assert.deepEqual(drafts.read(link), { text: "", sessionId: null });
+  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "");
+});
 test("Git member choice resolves stable Project IDs and rejects unrelated members", () => {
   assert.ok(lib);
   const state = {
