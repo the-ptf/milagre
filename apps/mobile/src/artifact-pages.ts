@@ -5,13 +5,14 @@ import type { DesignsTab } from "./panel-tabs";
 
 export type ArtifactPageEntry = { id: string; title: string };
 export type ArtifactPageChoice = { kind: "canvas" } | { kind: "page"; tab: string } | { kind: "library"; page: string };
-type Remembered = { last: "canvas" | "page"; design?: string; page?: { id: string; tab: string } };
+/** `chosen`: the design choice ("id:version") the canvas last showed, so a canvas shown again keeps it. */
+type Remembered = { last: "canvas" | "page"; design?: string; chosen?: string; page?: { id: string; tab: string } };
 
 const remembered = new Map<string, Remembered>();
 const keyOf = (hostId: string, chatId: string) => `${hostId}|${chatId}`;
 
-export function rememberCanvas(hostId: string, chatId: string, design: string) {
-  remembered.set(keyOf(hostId, chatId), { ...remembered.get(keyOf(hostId, chatId)), last: "canvas", design });
+export function rememberCanvas(hostId: string, chatId: string, design: string, chosen: string | undefined) {
+  remembered.set(keyOf(hostId, chatId), { ...remembered.get(keyOf(hostId, chatId)), last: "canvas", design, chosen });
 }
 
 export function rememberPage(hostId: string, chatId: string, id: string, tab: string) {

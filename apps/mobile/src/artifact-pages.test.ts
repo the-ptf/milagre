@@ -43,15 +43,16 @@ test("the page menu offers Paradise when the Chat has designs, then the page's t
   assert.equal(readPageChoice("share"), null);
 });
 
-test("each Chat remembers the page last viewed, the design on its canvas and the tab of its page", () => {
-  rememberCanvas("mac", "/p#1", "login");
+test("each Chat remembers the page last viewed, the design and choice on its canvas and the tab of its page", () => {
+  rememberCanvas("mac", "/p#1", "login", "login:2");
   rememberPage("mac", "/p#1", "page", "headers");
-  assert.deepEqual(lastArtifactPage("mac", "/p#1"), { last: "page", design: "login", page: { id: "page", tab: "headers" } });
+  assert.deepEqual(lastArtifactPage("mac", "/p#1"), { last: "page", design: "login", chosen: "login:2", page: { id: "page", tab: "headers" } });
   assert.equal(rememberedTab("mac", "/p#1", "page"), "headers");
   assert.equal(rememberedTab("mac", "/p#1", "another"), undefined, "a replaced page starts on its first tab");
   assert.equal(rememberedTab("mac", "/p#2", "page"), undefined);
-  rememberCanvas("mac", "/p#1", "signup");
+  rememberCanvas("mac", "/p#1", "signup", undefined);
   assert.equal(lastArtifactPage("mac", "/p#1")?.last, "canvas");
+  assert.equal(lastArtifactPage("mac", "/p#1")?.chosen, undefined, "a choice taken back is forgotten");
 });
 
 test("switching pages on the phone replaces every param, clearing a comment the sheet was opened on", () => {

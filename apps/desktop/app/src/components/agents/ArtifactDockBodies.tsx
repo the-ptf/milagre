@@ -182,6 +182,9 @@ export function CanvasBody({
         fitLabel="Fit every design"
         resetProps={{ "data-slot": "artifact-zoom" }}
       />
+      <InlineError variant="floating" className="absolute right-4 bottom-4">
+        {feedback.error}
+      </InlineError>
     </div>
   );
 }

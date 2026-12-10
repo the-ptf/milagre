@@ -47,9 +47,9 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
       const tab = rememberedTab(hostId, chatId, page.id);
       show({ hostId, chatId, id: page.id, html: true, ...(tab ? { tab } : {}) });
     }
-    const last = lastArtifactPage(hostId, chatId)?.design;
+    const { design: last, chosen } = lastArtifactPage(hostId, chatId) ?? {};
     const design = designs.find((item) => item.id === last) ?? designs[0];
-    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id });
+    if (choice === OPEN_PARADISE && design) show({ hostId, chatId, id: design.id, ...(chosen ? { chosen } : {}) });
     return true;
   };
   return { items, select };

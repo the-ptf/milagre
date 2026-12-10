@@ -270,7 +270,14 @@ export function DesignFeedbackCard({
   const choice = feedback.choice && latest.has(feedback.choice.id) ? feedback.choice : null;
   const unchoice = feedback.unchoice && latest.has(feedback.unchoice.id) ? feedback.unchoice : null;
   const comments = feedback.comments.filter((comment) => latest.has(comment.design.id) && !(comment.id && deleted.has(comment.id)));
-  if (enabled && !choice && !unchoice && !comments.length && feedback.comments.every((comment) => comment.id && deleted.has(comment.id)))
+  if (
+    enabled &&
+    !choice &&
+    !unchoice &&
+    !comments.length &&
+    feedback.comments.length &&
+    feedback.comments.every((comment) => comment.id && deleted.has(comment.id))
+  )
     return <p className="text-12 text-ink-3">Comment deleted</p>;
   if (!enabled || (!choice && !unchoice && !comments.length)) return <FeedbackText feedback={feedback} />;
   const remaining = {

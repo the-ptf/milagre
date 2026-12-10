@@ -15,6 +15,7 @@ export function useDesignChoice(chosen: string | undefined, post: (text: string)
   const isChosen = (ref: ArtifactRef | undefined) => !!ref && !!current && sameRef(ref, current);
   return {
     chosenId: current?.id ?? null,
+    chosen: current ? `${current.id}:${current.version}` : undefined,
     isChosen,
     choose: (ref: ArtifactRef) => {
       if (isChosen(ref)) return;

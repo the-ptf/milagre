@@ -483,8 +483,8 @@ export function DesignsSheet({
         .join(" · ");
   const tryable = !canvasMode && isInteractiveDesign(shown);
   useEffect(() => {
-    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId);
-  }, [hostId, chatId, shownId]);
+    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId, choice.chosen);
+  }, [hostId, chatId, shownId, choice.chosen]);
   const pages = artifactPageMenu({
     hostId,
     chatId,

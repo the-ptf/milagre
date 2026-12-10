@@ -110,9 +110,9 @@ export function artifactPageMenu({
       if (shown?.designs[0] && (current.kind !== "library" || current.page !== picked.page))
         showArtifactPage({ hostId, chatId, id: shown.designs[0].id, library: shown.id }, onPage);
     } else if (picked.kind === "canvas") {
-      const last = lastArtifactPage(hostId, chatId)?.design;
+      const { design: last, chosen } = lastArtifactPage(hostId, chatId) ?? {};
       const design = designs.find((item) => item.id === last) ?? designs[0];
-      if (current.kind !== "canvas" && design) showArtifactPage({ hostId, chatId, id: design.id }, onPage);
+      if (current.kind !== "canvas" && design) showArtifactPage({ hostId, chatId, id: design.id, ...(chosen ? { chosen } : {}) }, onPage);
     } else if (current.kind === "page") {
       if (picked.tab !== current.tab) onTab?.(picked.tab);
     } else if (page) {
