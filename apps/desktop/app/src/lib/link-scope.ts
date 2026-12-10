@@ -67,3 +67,9 @@ export function takeNewChatDraft(store: { take: (key: string) => string }, draft
   if (text && drafts.read(scope).sessionId === null) drafts.save(scope, { text: "", sessionId: null });
   return text;
 }
+
+/** The unsent new-Chat draft a Project remembers, or "" when it last showed one of its Chats. */
+export function rememberedNewChat(drafts: ReturnType<typeof createScopeDrafts>, projectPath: string) {
+  const remembered = drafts.read({ kind: "project", projectPath });
+  return remembered.sessionId === null ? remembered.text : "";
+}

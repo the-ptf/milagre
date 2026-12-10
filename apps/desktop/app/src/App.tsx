@@ -29,7 +29,7 @@ import { composerBlock } from "./lib/composer-block";
 import { LinkProjectDialog } from "./components/LinkProjectDialog";
 import { useOpenRequests } from "./lib/open-requests";
 import { DeleteLinkDialog, linkDeletesInFlight } from "./components/DeleteLinkDialog";
-import { createScopeDrafts, takeNewChatDraft } from "./lib/link-scope";
+import { createScopeDrafts, rememberedNewChat, takeNewChatDraft } from "./lib/link-scope";
 import type { LinkState, NamedLinkDeleted, NamedProjectLink, OpenLink } from "@milagre/shared/model";
 import { isSnoozed } from "@milagre/shared/snooze";
 import { deletedLinkText, isDeletedLinkState, isLinkGone, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
@@ -1930,22 +1930,22 @@ function App() {
       try {
         await bridgeForKey(keys[0]).ensureChatsHome();
       } catch (error) {
-        if (stillAtSource()) setNewChatError(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
+        if (stillAtSource()) (selectedLinkRef.current ? setNotice : setNewChatError)(`Could not start a Chat without a Project: ${ipcErrorMessage(error)}`);
         return;
       }
       if (!stillAtSource()) return;
     }
-    let started = false;
-    const start = (key: string, opened: true | undefined = true) => {
-      if (!opened || started || selectedLinkRef.current || projectRef.current?.path !== key) return opened;
-      started = true;
-      const remembered = scopeDrafts.read({ kind: "project", projectPath: key });
-      startNewChat(take() || (remembered.sessionId === null ? remembered.text : ""));
+    let startedIn: string | undefined;
+    const start = (key: string, opened: true | undefined) => {
+      if (opened !== true || startedIn === key || selectedLinkRef.current || projectRef.current?.path !== key) return opened;
+      const text = startedIn ? takeNewChatDraft(draftStore, scopeDrafts, { kind: "project", projectPath: startedIn }, draftKey(startedIn, null)) : take();
+      startedIn = key;
+      startNewChat(text || rememberedNewChat(scopeDrafts, key));
       return opened;
     };
     const open = (key: string) => {
       const switched = replaceProject(() => requestProject(key), key, {}, true);
-      start(key);
+      start(key, true);
       return switched.then((opened) => start(key, opened));
     };
     const { copy, failures, stopped } = await openFirstCopy(keys, open, (key, error) => namedOpenFailure(key, error, computerName));
