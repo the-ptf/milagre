@@ -1,6 +1,6 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { updateSettings, useSettings } from "../../lib/settings";
-import type { ChatOrder } from "../../lib/chat-list";
+import { CHAT_ORDERS, type ChatOrder } from "../../lib/chat-list";
 import { useEditors } from "../../lib/editors";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
@@ -45,10 +45,7 @@ export function GeneralSettings() {
             label="Chat order"
             value={settings.chatOrder}
             onChange={(chatOrder) => updateSettings({ chatOrder })}
-            options={[
-              { value: "created", label: "Newest Chat first" },
-              { value: "recent", label: "Latest message first" },
-            ]}
+            options={CHAT_ORDERS.map(({ id, label }) => ({ value: id, label }))}
           />
         </Row>
       </Group>

@@ -644,6 +644,10 @@ a {
   padding-top: 8px;
 }
 
+.sidebar-scroll:first-child {
+  padding-top: 8px;
+}
+
 .chat-column,
 .chat-gutter {
   --column: 704px;
