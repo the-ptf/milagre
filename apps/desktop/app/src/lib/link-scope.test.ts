@@ -28,14 +28,14 @@ test("a Link's heading handoff takes only the new-Chat draft, even after another
     },
   };
   drafts.save(link, { text: "Reply in Chat 3", sessionId: 3 });
-  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "Move me");
+  assert.equal(lib.takeNewChatDraft(store, drafts, link, "link#new"), "Move me");
   assert.equal(values.get("link#3"), "Reply in Chat 3");
   assert.deepEqual(drafts.read(link), { text: "Reply in Chat 3", sessionId: 3 });
   drafts.save(link, { text: "Again", sessionId: null });
   values.set("link#new", "Again");
-  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "Again");
+  assert.equal(lib.takeNewChatDraft(store, drafts, link, "link#new"), "Again");
   assert.deepEqual(drafts.read(link), { text: "", sessionId: null });
-  assert.equal(lib.takeLinkDraft(store, drafts, link, "link#new"), "");
+  assert.equal(lib.takeNewChatDraft(store, drafts, link, "link#new"), "");
 });
 test("Git member choice resolves stable Project IDs and rejects unrelated members", () => {
   assert.ok(lib);

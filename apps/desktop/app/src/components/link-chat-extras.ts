@@ -15,7 +15,7 @@ import type { AgentsFamily } from "./agents/SubagentTrack";
 import { scopeKey } from "@milagre/shared/chat-scopes";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import { draftKey, type DraftStore } from "../lib/draft-store";
-import { takeLinkDraft, type createScopeDrafts } from "../lib/link-scope";
+import { takeNewChatDraft, type createScopeDrafts } from "../lib/link-scope";
 import type { ChatComposerProps } from "./composer/chat-composer-props";
 
 /** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, its Subchats, New Subchat and Run validation. */
@@ -87,7 +87,7 @@ export function useRunMarks(keys: { running: string; waiting: string; asking: st
 }
 
 /** Opens a new Chat in the scope `key`. Once it shows, it calls `takeDraft` for the text to start with, or keeps its own draft when that is empty. */
-export type NewChatInScope = (key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">) => void;
+export type NewChatInScope = (key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => void;
 
 type LinkNewChat = { opened: OpenLink; draftStore: DraftStore; drafts: ReturnType<typeof createScopeDrafts>; onNewChatInScope?: NewChatInScope };
 
@@ -97,8 +97,9 @@ type LinkNewChat = { opened: OpenLink; draftStore: DraftStore; drafts: ReturnTyp
  */
 export function linkComposer({ opened, draftStore, drafts, onNewChatInScope }: LinkNewChat): Pick<ChatComposerProps, "scopeKind" | "newChatProject"> {
   const scope = { kind: "link" as const, linkId: opened.link.id };
-  const takeDraft = () => takeLinkDraft(draftStore, drafts, scope, draftKey(scopeKey(scope), null));
-  const move = onNewChatInScope && ((to: string, home?: Pick<ChatsHome, "exists">) => onNewChatInScope(to, takeDraft, home));
+  const takeDraft = () => takeNewChatDraft(draftStore, drafts, scope, draftKey(scopeKey(scope), null));
+  const move =
+    onNewChatInScope && ((to: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => onNewChatInScope(to, takeDraft, home, others));
   return {
     scopeKind: "link",
     newChatProject: {
