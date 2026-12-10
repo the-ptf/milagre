@@ -113,7 +113,8 @@ export function OrchestratorThread({
       onScroll={(event) => {
         const node = event.currentTarget;
         const left = node.scrollHeight - node.scrollTop - node.clientHeight;
-        if (node.scrollTop !== pinnedTop.current) stick.current = left < STICK_PX;
+        if (node.scrollTop === pinnedTop.current) pinnedTop.current = null;
+        else stick.current = left < STICK_PX;
         onAtEndChange?.(left < 1);
       }}
       className="flex-1 px-8"
