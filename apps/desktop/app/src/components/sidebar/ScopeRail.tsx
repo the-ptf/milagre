@@ -15,7 +15,7 @@ export type RailScope = {
   name: string;
   icon: ReactNode;
   current: boolean;
-  /** One list opens this Chat directly; grouped items open their scope. */
+  /** List opens this Chat directly; grouped items open their scope. */
   chat?: { scopeKey: string; id: string };
   shortcutHint?: string;
   /** What the icon's corner shows: a chat asking or waiting wins over one running. */
@@ -31,7 +31,7 @@ const POPOVER_WIDTH = 240;
 const STATUS_LABEL: Record<RailStatus, string> = { attention: "waits for you", running: "running", idle: "" };
 
 /**
- * The collapsed sidebar: one icon per scope in By Project, or per Chat in One list. Resting on an icon
+ * The collapsed sidebar: one icon per scope in By Project, or per Chat in List. Resting on an icon
  * opens its Chats beside the rail; a Chat item opens directly, and a scope item switches Projects.
  */
 export function ScopeRail({

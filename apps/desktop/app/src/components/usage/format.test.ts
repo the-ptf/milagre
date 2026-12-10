@@ -9,6 +9,7 @@ import {
   formatResetsAt,
   overviewUpdatedAt,
   parseUsageInSidebar,
+  sidebarUsagePickPatch,
   formatTokens,
   formatUpdatedAgo,
   mergeSnapshot,
@@ -238,4 +239,12 @@ test("the sidebar usage choice keeps an old on/off setting and defaults to the b
   assert.equal(parseUsageInSidebar(undefined, false), "off");
   assert.equal(parseUsageInSidebar(undefined), "button");
   assert.equal(parseUsageInSidebar("bogus"), "button");
+});
+
+test("a sidebar usage pick saves the matching settings and keeps the rest of the appearance", () => {
+  const appearance: { sidebarUsage: "expanded" | "compact"; grain: string } = { sidebarUsage: "compact", grain: "on" };
+  assert.deepEqual(sidebarUsagePickPatch(appearance, "button"), { usageInSidebar: "button" });
+  assert.deepEqual(sidebarUsagePickPatch(appearance, "off"), { usageInSidebar: "off" });
+  assert.deepEqual(sidebarUsagePickPatch(appearance, "meters"), { usageInSidebar: "meters", appearance: { sidebarUsage: "expanded", grain: "on" } });
+  assert.deepEqual(sidebarUsagePickPatch(appearance, "compact"), { usageInSidebar: "meters", appearance: { sidebarUsage: "compact", grain: "on" } });
 });

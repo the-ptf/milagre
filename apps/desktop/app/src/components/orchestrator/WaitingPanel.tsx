@@ -2,11 +2,14 @@ import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
 import type { TaskCard } from "../../lib/orchestrator-board";
+import type { ArtifactRef } from "../../model";
+import { DesignThumb } from "../agents/ArtifactCard";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { CardBody, failedCard, kindIcon, useAnswerQueue, type Projects } from "./answer-queue";
+import { useTaskDesigns } from "./task-designs";
 
 const CAUGHT_UP_MS = 1100;
 
@@ -20,6 +23,7 @@ export function WaitingPanel({
   anchor,
   ref,
   onOpen,
+  onOpenDesign,
   onClose,
   onPointerEnter,
   onPointerLeave,
@@ -30,11 +34,13 @@ export function WaitingPanel({
   anchor: DOMRect;
   ref: Ref<HTMLDivElement>;
   onOpen: (card: TaskCard) => void;
+  onOpenDesign: (card: TaskCard, design: ArtifactRef) => void;
   onClose: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }) {
   const { shown, at, card, busy, error, step, key, move, act } = useAnswerQueue(cards);
+  const designs = useTaskDesigns(card?.kind === "chat" ? card.key : null);
   const panel = useRef<HTMLDivElement | null>(null);
   const close = useEffectEvent(() => onClose());
   useEffect(() => {
@@ -101,6 +107,16 @@ export function WaitingPanel({
               )}
             </div>
             <CardBody card={card} projects={projects} busy={busy} act={act} />
+            {card.key && designs.length > 0 && (
+              <div data-orchestrator-designs className="flex flex-col gap-1">
+                <span className="text-12 text-ink-3">{designs.length === 1 ? "1 design to review" : `${designs.length} designs to review`}</span>
+                <div className="-mx-1 flex gap-1 overflow-x-auto">
+                  {designs.map((design) => (
+                    <DesignThumb key={design.id} chatId={card.key} design={design} size="small" onOpen={() => onOpenDesign(card, design)} />
+                  ))}
+                </div>
+              </div>
+            )}
             <InlineError size={12}>{error}</InlineError>
             <div className="flex items-center justify-between gap-2 text-12">
               <span className="min-w-0 truncate text-ink-3">{card.task.projectPath ? projectName(card.task.projectPath) : "No Project yet"}</span>

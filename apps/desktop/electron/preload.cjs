@@ -374,12 +374,13 @@ function validationBridge(invoke) {
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @returns {import("../app/src/electron.d.ts").MilagreBridge["chatDocuments"]}
  */
-function chatDocumentsBridge(invoke) {
+function chatDocumentsBridge(invoke, listen) {
   return {
     list: (request) => invoke("chat-documents:list", request),
     attach: (request) => invoke("chat-documents:attach", request),
     detach: (request) => invoke("chat-documents:detach", request),
     setNote: (request) => invoke("chat-documents:set-note", request),
+    onChanged: (callback) => listen("chat-documents:changed", callback),
   };
 }
 
@@ -408,7 +409,7 @@ function computerUseBridge(invoke, listen) {
 function makeBridge(invoke, listen, send) {
   return {
     ...simulatorBridges(invoke),
-    chatDocuments: chatDocumentsBridge(invoke),
+    chatDocuments: chatDocumentsBridge(invoke, listen),
     computerUse: computerUseBridge(invoke, listen),
     simlock: {
       readSettings: () => invoke("simlock:settings:read"),

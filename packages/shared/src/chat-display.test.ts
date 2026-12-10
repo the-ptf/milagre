@@ -32,7 +32,7 @@ test("Tool call display keeps a saved choice and reads Murilo mode as Full detai
   assert.equal(parseToolCallDisplay("loud"), "compact");
 });
 
-test("Chat list reads a saved choice and falls back to One list; adding a folder of repositories switches it to Tree", () => {
+test("Chat list reads a saved choice and falls back to List; adding a folder of repositories switches it to Tree", () => {
   assert.equal(parseChatList("grouped"), "grouped");
   assert.equal(parseChatList("list"), "list");
   assert.equal(parseChatList("tree"), "tree");
@@ -46,7 +46,7 @@ test("Chat list reads a saved choice and falls back to One list; adding a folder
     CHAT_LIST_MODES.map((mode) => mode.id),
     ["list", "grouped", "tree"],
   );
-  assert.equal(chatListLabel("list"), "One list");
-  assert.equal(chatListLabel("grouped"), "Grouped by Project");
+  assert.equal(chatListLabel("list"), "List");
+  assert.equal(chatListLabel("grouped"), "By Project");
   assert.equal(chatListLabel("tree"), "Tree");
 });

@@ -9,7 +9,7 @@ const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { updateSettings } from "/src/lib/settings";
-import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory } from "@milagre/shared/orchestrator";
+import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory, normalizeOrchestratorTask } from "@milagre/shared/orchestrator";
 import "/src/styles.css";
 const local = { next_id: 3, projects: { 1: { id: 1, name: "milagre-ade" } }, worktrees: { 1: { id: 1, name: "main", path: "/work/milagre-ade", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle", title: "Local chat" } }, connections: {}, events: [], messages: [{ id: 2, session_id: 2, role: "user", body: "Local" }], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.computerList = [
@@ -44,6 +44,7 @@ const remoteBridge = new Proxy({
   getCachedUsage: async () => ({ providers: [] }),
   readUsage: async () => ({ providers: [] }),
 }, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
+const waitingTask = normalizeOrchestratorTask({ id: "t-asking", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
 window.milagre = new Proxy({
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
@@ -62,7 +63,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
-  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [waitingTask], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -158,6 +159,22 @@ async function browserChecks() {
       "every frame keeps the sidebar's scroll offset: " + JSON.stringify([...new Set(frames.map((frame) => frame.top))]),
     );
     await screenshot("one-list-after-link-switch");
+    const panelOpen = `!!document.querySelector('[data-orchestrator-waiting]')`;
+    const move = (from, to) =>
+      evaluate(
+        `document.querySelector('${from}').dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.querySelector('${to}') }))`,
+      );
+    await move("[data-prompt-editor]", "aside [data-orchestrator-row]");
+    await waitFor(panelOpen);
+    await move("aside [data-orchestrator-row]", "[data-orchestrator-waiting]");
+    await evaluate("window.pushRemote(Array.from({length: 26}, (_, i) => i + 4))");
+    await waitFor('document.querySelectorAll("aside [data-chat-id]").length >= 28');
+    await evaluate('document.querySelector(".sidebar-scroll").scrollTop = 120');
+    await delay(600);
+    assert.ok(await evaluate(panelOpen), "Angelo's waiting panel stays open through a Chat update and a scroll elsewhere");
+    await screenshot("angelo-waiting-after-update");
+    await move("[data-orchestrator-waiting]", "[data-prompt-editor]");
+    await waitFor(`!${panelOpen}`);
     const slot = () => evaluate(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot`);
     const angeloShown = `document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'project' && document.querySelector('aside [data-orchestrator-row]')?.getAttribute('aria-current') === 'page'`;
     assert.equal(await slot(), "link");
@@ -175,7 +192,7 @@ async function browserChecks() {
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, and both show Angelo",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, and its waiting panel stays open through Chat updates",
     );
     app.exit(0);
   } catch (error) {

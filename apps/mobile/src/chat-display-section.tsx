@@ -41,7 +41,7 @@ export function ChatDisplaySection() {
         value={chatList}
         onChange={setChatList}
         options={[
-          { value: "list", title: "One list", description: "Newest first, Project on each row.", preview: <OneListPreview /> },
+          { value: "list", title: "List", description: "Newest first, Project on each row.", preview: <OneListPreview /> },
           { value: "grouped", title: "By Project", description: "A group per Project that folds.", preview: <ByProjectPreview /> },
           {
             value: "tree",

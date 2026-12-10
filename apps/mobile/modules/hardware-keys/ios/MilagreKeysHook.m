@@ -53,10 +53,10 @@ static BOOL isPlainReturn(UITextView *view, NSSet<UIPress *> *presses)
   return own.count ? [own arrayByAddingObjectsFromArray:menuShortcuts] : menuShortcuts;
 }
 
-- (BOOL)milagre_canPerformAction:(SEL)action withSender:(id)sender
+- (BOOL)milagre_keysCanPerformAction:(SEL)action withSender:(id)sender
 {
   if (action == @selector(milagre_menuShortcut:)) return menuShortcuts.count && [self milagre_offersMenuKeys];
-  return [self milagre_canPerformAction:action withSender:sender];
+  return [self milagre_keysCanPerformAction:action withSender:sender];
 }
 
 - (void)milagre_menuShortcut:(UIKeyCommand *)command
@@ -139,7 +139,7 @@ BOOL MilagreAttachReturn(UIView *view, MilagreReturnHandler handler)
     swizzle(RCTUITextView.class, @selector(pressesBegan:withEvent:), @selector(milagre_pressesBegan:withEvent:));
     swizzle(RCTUITextView.class, @selector(pressesEnded:withEvent:), @selector(milagre_pressesEnded:withEvent:));
     swizzle(RCTUITextView.class, @selector(keyCommands), @selector(milagre_inputKeyCommands));
-    swizzle(RCTUITextView.class, @selector(canPerformAction:withSender:), @selector(milagre_canPerformAction:withSender:));
+    swizzle(RCTUITextView.class, @selector(canPerformAction:withSender:), @selector(milagre_keysCanPerformAction:withSender:));
   });
   RCTUITextView *input = findInput(view);
   if (!input) return NO;

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortcutCommand, useShortcutLabel } from "../../lib/keybindings";
 import { requestAngeloSettings } from "../../lib/angelo-settings-request";
+import { requestDesignOpen } from "../../lib/design-open-request";
 import { isModalOpen } from "../../lib/modal";
 import { focusOrchestratorBox, onOrchestratorFlight, requestTaskOpen, saveOrchestratorSettings } from "../../lib/orchestrator-store";
 import { useDismiss } from "../../lib/use-dismiss";
@@ -85,15 +86,25 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
   const [waitingAt, setWaitingAt] = useState<DOMRect | null>(null);
   const waiting = counts.needs > 0;
   const hold = () => window.clearTimeout(timer.current);
+  const measureRow = () => {
+    const box = row.current?.closest("[data-sidebar-collapsed]")?.getBoundingClientRect();
+    const at = row.current?.getBoundingClientRect();
+    return at ? new DOMRect(at.x, at.y, (box?.right ?? at.right) - at.x, at.height) : null;
+  };
   const openWaiting = () => {
     hold();
     if (!waiting || waitingAt) return;
     timer.current = window.setTimeout(() => {
-      const box = row.current?.closest("[data-sidebar-collapsed]")?.getBoundingClientRect();
-      const at = row.current?.getBoundingClientRect();
-      if (at) setWaitingAt(new DOMRect(at.x, at.y, (box?.right ?? at.right) - at.x, at.height));
+      const at = measureRow();
+      if (at) setWaitingAt(at);
     }, OPEN_DELAY_MS);
   };
+  const followRow = () =>
+    setWaitingAt((previous) => {
+      const at = measureRow();
+      if (!at || !previous) return null;
+      return at.x === previous.x && at.y === previous.y && at.width === previous.width && at.height === previous.height ? previous : at;
+    });
   const closeWaiting = () => {
     hold();
     timer.current = window.setTimeout(() => {
@@ -105,6 +116,7 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
     Boolean(waitingAt),
     () => setWaitingAt(null),
     (target) => Boolean(panel.current?.contains(target) || row.current?.contains(target)),
+    followRow,
   );
   const shortcut = useShortcutLabel("orchestrator.open");
   useEffect(() => {
@@ -257,6 +269,10 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           projectName={names.projectName}
           anchor={waitingAt}
           onOpen={openCard}
+          onOpenDesign={(card, design) => {
+            if (card.key) requestDesignOpen(card.key, design);
+            openCard(card);
+          }}
           onClose={() => setWaitingAt(null)}
           onPointerEnter={hold}
           onPointerLeave={closeWaiting}

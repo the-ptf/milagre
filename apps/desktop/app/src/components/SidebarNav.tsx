@@ -28,7 +28,6 @@ import {
   PencilEdit02Icon,
   TimeScheduleIcon,
   Search01Icon,
-  Settings01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
@@ -41,6 +40,7 @@ import { NewMenuButton } from "./sidebar/NewMenuButton";
 import { reuseRows } from "../lib/stable";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ScrollArea } from "./primitives/ScrollArea";
+import { useSidebarMenu } from "./sidebar/use-sidebar-menu";
 import { projectMenu } from "./sidebar/project-menu";
 import { projectRows, stableOrder, type RecentProject } from "@/lib/project-list";
 import { linkOwners, nestUnder, worktreeGroups, worktreeHeading } from "@milagre/shared/project-list";
@@ -58,7 +58,7 @@ import { UndoToasts } from "./UndoToasts";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
 import { updateSettings, useSettings } from "../lib/settings";
 import { useChatPins } from "../lib/chat-pins";
-import { UpdateSettingsBadge } from "./UpdateNotice";
+import { SettingsButton } from "./sidebar/SettingsButton";
 import { RECENT_PROJECTS_CHANGED } from "../lib/project-list";
 import {
   cachedProjectCopy,
@@ -81,7 +81,7 @@ import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
 import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
-import { jumpChatRows, useSubchatFolds } from "../lib/subchat-rows";
+import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
@@ -267,6 +267,7 @@ export default memo(function SidebarNav({
   const donePending = useDonePending();
   const snoozePending = useSnoozePending();
   const { chatOrder, chatRowShow, chatList, workspaceTabs } = useSettings();
+  const sidebarMenu = useSidebarMenu();
   const listedRecents = useMemo(
     () => foldTabRows(withSnoozePending(currentKey, withDonePending(currentKey, hostRecents, donePending), snoozePending), workspaceTabs),
     [currentKey, hostRecents, donePending, snoozePending, workspaceTabs],
@@ -317,7 +318,7 @@ export default memo(function SidebarNav({
   });
   const [listsChanged, setListsChanged] = useState(0);
   const { collapsed, toggle, expandedWidth, setExpandedWidth, saveWidth } = useSidebarCollapse();
-  const subchatFolds = useSubchatFolds();
+  const subchatFolds = useListFolds(chatList === "list");
   const jumpIds = useMemo(
     () => jumpChatRows(recents, currentKey, subchatFolds, collapsed).map((row) => row.id),
     [recents, currentKey, subchatFolds, collapsed],
@@ -1153,6 +1154,7 @@ export default memo(function SidebarNav({
       <aside
         data-sidebar-collapsed={collapsed}
         aria-label="Workspace navigation"
+        {...sidebarMenu.props}
         className="panel-grain relative flex min-h-0 shrink-0 overflow-hidden rounded-window bg-surface shadow-card transition-[width]"
         style={
           {
@@ -1304,15 +1306,11 @@ export default memo(function SidebarNav({
               {filters}
               {usageButton}
             </div>
-            <Tooltip label="Settings" shortcut={keys.settings} align={collapsed ? "start" : "end"}>
-              <IconButton size={32} data-update-settings="" label="Settings" onClick={onOpenSettings}>
-                <Icon icon={Settings01Icon} size={16} />
-                <UpdateSettingsBadge />
-              </IconButton>
-            </Tooltip>
+            <SettingsButton collapsed={collapsed} onOpenSettings={onOpenSettings} />
           </div>
         </div>
       </aside>
+      {sidebarMenu.menu}
       {removingProject && <RemoveProjectDialog project={removingProject} onClose={() => setRemovingProject(null)} />}
       {!collapsed && (
         <ResizeHandle

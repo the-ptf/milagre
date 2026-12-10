@@ -27,6 +27,7 @@
     "src/babysit-autosave.ts",
     "src/provider-logo-marks.tsx",
     "src/reply-parts.ts",
+    "src/dispatch-groups.ts",
     "src/desktop-steps.ts",
     "src/streaming-markdown.ts",
     "src/streaming-blocks.ts",
@@ -421,6 +422,7 @@
       "default": "./src/reconcile.mjs"
     },
     "./reply-parts": "./src/reply-parts.ts",
+    "./dispatch-groups": "./src/dispatch-groups.ts",
     "./desktop-steps": "./src/desktop-steps.ts",
     "./streaming-markdown": "./src/streaming-markdown.ts",
     "./streaming-blocks": "./src/streaming-blocks.ts",

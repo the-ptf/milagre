@@ -69,7 +69,7 @@ async function browserChecks() {
   };
   const openChat = () => openPage("Chat", card("Tool calls", "Compact"));
   const openVoice = () => openPage("Voice", card("How the shortcut works", "Hold to talk"));
-  const openGeneral = () => openPage("General", card("Chat list", "One list"));
+  const openGeneral = () => openPage("General", card("Chat list", "List"));
   const openModels = () => openPage("Models", `document.querySelector('[role="checkbox"][aria-label="Show context size"]')`);
   const card = (group, label) => `document.querySelector('[role="radiogroup"][aria-label="${group}"] [role="radio"][aria-label="${label}"]')`;
   const checked = (group) =>
@@ -161,18 +161,26 @@ async function browserChecks() {
     assert.equal(await evaluate(`${belowSwitch}.getAttribute("aria-checked")`), "true");
 
     await openGeneral();
-    assert.equal(await evaluate(checked("Chat list")), "One list", "the sidebar lists Chats in one list by default");
+    assert.equal(await evaluate(checked("Chat list")), "List", "the sidebar lists Chats in one list by default");
+    assert.deepEqual(
+      JSON.parse(
+        await evaluate(
+          `JSON.stringify([...document.querySelectorAll('[role="radiogroup"][aria-label="Chat list"] [role="radio"]')].map((radio) => radio.getAttribute("aria-label")))`,
+        ),
+      ),
+      ["List", "By Project", "Tree"],
+      "the sidebar offers exactly List, By Project and Tree",
+    );
     window.webContents.focus();
-    await evaluate(`${card("Chat list", "One list")}.focus()`);
+    await evaluate(`${card("Chat list", "List")}.focus()`);
     const arrowRight = () =>
       evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }))`);
     await arrowRight();
-    await waitFor(`${checked("Chat list")} === "Title first"`);
-    assert.equal((await saved()).chatList, "list", "Title first keeps one list");
-    assert.equal((await saved()).appearance?.sidebarRows, "edge", "Title first saves the edge rows");
-    await arrowRight();
     await waitFor(`${checked("Chat list")} === "By Project"`);
     assert.equal((await saved()).chatList, "grouped", "By Project is saved");
+    await arrowRight();
+    await waitFor(`${checked("Chat list")} === "Tree"`);
+    assert.equal((await saved()).chatList, "tree", "Tree is saved");
     await screenshot("general-settings");
 
     await openChat();
@@ -202,7 +210,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`!!${reply("many", "[data-slot=activity-inline]")}`), true);
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Settings › Chat shows Chat list, Reasoning and Tool calls as card radio groups on One list, Folded and Compact; arrow keys pick Title first then By Project and save them; Expanded opens thinking rows until clicked; Full detail shows each tool call, thinking and note in order with no fold; both save; Murilo mode reads as Full detail",
+      "PASS: Settings › Chat shows Chat list (exactly List, By Project and Tree), Reasoning and Tool calls as card radio groups on List, Folded and Compact; arrow keys pick By Project then Tree and save them; Expanded opens thinking rows until clicked; Full detail shows each tool call, thinking and note in order with no fold; both save; Murilo mode reads as Full detail",
     );
     app.exit(0);
   } catch (error) {

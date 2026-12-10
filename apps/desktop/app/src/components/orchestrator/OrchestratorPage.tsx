@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
@@ -14,8 +14,8 @@ import { CORNER_PITCH } from "../agents/PanelToggles";
 import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
 import { EmptyState } from "../primitives/EmptyState";
-import { Segmented } from "../primitives/Segmented";
 import { useAnswerQueue } from "./answer-queue";
+import { AngeloPill, type AngeloView } from "./AngeloPill";
 import { FirstRunTour } from "./FirstRunTour";
 import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
@@ -30,7 +30,7 @@ import type { ModelOption } from "@milagre/shared/model";
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
-type View = "chat" | "board" | "routines";
+type View = AngeloView;
 const NO_MODELS: ModelOption[] = [];
 const openable = () => true;
 
@@ -120,7 +120,9 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
     <div data-orchestrator-page className="relative flex min-h-0 flex-1 flex-col">
       <OrchestratorHeader
         name={settings.name}
+        color={settings.mascotColor}
         projects={names.projects.length}
+        needs={cardsIn(cards, "needs").length}
         view={view}
         boardShown={!settings.boardHidden}
         onView={setView}
@@ -224,7 +226,9 @@ function EmptyThread({ color, children }: { color: string; children: ReactNode }
 
 function OrchestratorHeader({
   name,
+  color,
   projects,
+  needs,
   view,
   boardShown,
   onView,
@@ -235,7 +239,9 @@ function OrchestratorHeader({
   onAssistant,
 }: {
   name: string;
+  color: string;
   projects: number;
+  needs: number;
   view: View;
   boardShown: boolean;
   onView: (view: View) => void;
@@ -248,30 +254,35 @@ function OrchestratorHeader({
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   const chrome = useWindowChrome();
   const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
+  const controls = (corner === null ? 32 : 0) + (side === null ? 0 : 32) + (corner === null && side !== null ? 8 : 0);
+  const centerRight = sideWidth ?? 0;
+  const clearLeft = inset.paddingLeft + 12;
+  const clearRight = Math.max(0, inset.paddingRight + (controls ? controls + 8 : 0) - centerRight);
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
-      className="flex h-[var(--window-chrome-height)] shrink-0 items-center gap-2"
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
+      className="relative flex h-[var(--window-chrome-height)] shrink-0 items-center justify-end gap-2"
     >
-      <h1 className="text-13 font-semibold text-ink">{name}</h1>
-      <span className="text-13 text-ink-3">
-        {projects} {projects === 1 ? "Project" : "Projects"}
-      </span>
-      <span className="flex-1" />
-      <div data-orchestrator-header-controls className="flex shrink-0 items-center gap-2" style={sideWidth === null ? undefined : { width: sideWidth }}>
-        <Segmented<View>
-          label="View"
-          className="no-drag z-[60]"
-          value={!boardShown && view === "board" ? "chat" : view}
-          options={[
-            { value: "chat", label: "Chat", icon: BubbleChatIcon },
-            ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
-            { value: "routines", label: "Routines", icon: TimeScheduleIcon },
-          ]}
-          onChange={onView}
-        />
-        {sideWidth !== null && <span className="flex-1" />}
+      <div
+        data-orchestrator-header-center
+        className="pointer-events-none absolute inset-y-0 left-0 grid items-center"
+        style={{ right: centerRight, gridTemplateColumns: `minmax(${clearLeft}px, 1fr) minmax(0, auto) minmax(${clearRight}px, 1fr)` }}
+      >
+        <div className="pointer-events-auto col-start-2 flex min-w-0">
+          <AngeloPill
+            name={name}
+            color={color}
+            projects={projects}
+            needs={needs}
+            view={!boardShown && view === "board" ? "chat" : view}
+            boardShown={boardShown}
+            onView={onView}
+            onAssistant={onAssistant}
+          />
+        </div>
+      </div>
+      <div data-orchestrator-header-controls className="relative flex shrink-0 items-center gap-2">
         {corner === null ? (
           assistant
         ) : (

@@ -21,15 +21,15 @@ function useDocumentListing(chatId: string) {
 
 export function DocumentsChip({ chatId, chat }: { chatId: string; chat: DocumentChat }) {
   const { client, data } = useDocumentListing(chatId);
-  if (!client) return null;
   const count = documentCount(data);
+  if (!client || count === 0) return null;
   const blocked = documentsBlockedReason(chat);
   return (
     <StatusPill
       label="Documents"
-      count={count || undefined}
+      count={count}
       icon={BookOpen01Icon}
-      accessibilityLabel={count ? `Documents, ${count} attached` : "Documents"}
+      accessibilityLabel={`Documents, ${count} attached`}
       onPress={() => router.push({ pathname: "/documents-sheet", params: { hostId: client.url, chatId, ...(blocked ? { blocked } : {}) } })}
     />
   );

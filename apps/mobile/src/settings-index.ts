@@ -189,7 +189,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     page: "chat-display",
     title: CHAT_LIST_TITLE,
     group: CHAT_LIST_TITLE,
-    keywords: "one list by project grouped sidebar",
+    keywords: "list one list by project grouped tree sidebar",
   },
   ...CHAT_ROW_FIELDS.filter((field) => field.id !== "computer").map((field) => ({
     page: "chat-display" as const,
