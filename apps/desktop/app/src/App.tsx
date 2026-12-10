@@ -1937,7 +1937,7 @@ function App() {
       const request = requestProject(key);
       noteScopeOpening(key, request);
       const next = await request;
-      if (!stillAtSource()) return;
+      if (!next || !stillAtSource()) return;
       const text = take();
       adoptProject(next);
       startNewChat(text || rememberedNewChat(scopeDrafts, key));
