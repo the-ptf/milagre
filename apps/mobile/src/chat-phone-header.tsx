@@ -1,3 +1,4 @@
+import { UI_COPY } from "@milagre/shared/model-copy";
 import { router } from "expo-router";
 import { Platform, Text, View } from "react-native";
 import {
@@ -99,8 +100,8 @@ export function chatHeaderActions({
           onPress={() => onSelect(item.id)}
         />
       ))}
-      <PullDown label="Chat actions" sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
-        <HeaderAction label="Chat actions" icon={MoreHorizontalIcon} />
+      <PullDown label={UI_COPY.chatActions} sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
+        <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
       </PullDown>
       {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}
     </HeaderActionGroup>

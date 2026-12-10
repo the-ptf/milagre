@@ -1,3 +1,4 @@
+import { UI_COPY } from "@milagre/shared/model-copy";
 import { useRef, useState } from "react";
 import { Cancel01Icon, MoreHorizontalIcon, Settings01Icon } from "@hugeicons/core-free-icons";
 import { chatKey as sessionChatKey } from "@milagre/shared/agent-runs";
@@ -17,7 +18,7 @@ function AssistantChatMenu({ name }: { name: string }) {
     <>
       <IconButton
         ref={trigger}
-        label="Chat actions"
+        label={UI_COPY.chatActions}
         icon={MoreHorizontalIcon}
         side="bottom"
         aria-haspopup="menu"
@@ -25,7 +26,7 @@ function AssistantChatMenu({ name }: { name: string }) {
         onClick={() => setOpen(!open)}
       />
       {open && (
-        <Popover anchor={trigger} label="Chat actions" onClose={() => setOpen(false)}>
+        <Popover anchor={trigger} label={UI_COPY.chatActions} onClose={() => setOpen(false)}>
           <MenuRow
             icon={Settings01Icon}
             title={`${name} settings`}
