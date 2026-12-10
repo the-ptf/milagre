@@ -9,7 +9,7 @@ const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { updateSettings } from "/src/lib/settings";
-import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory, normalizeOrchestratorTask } from "@milagre/shared/orchestrator";
+import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory, normalizeOrchestratorMessages, normalizeOrchestratorTask } from "@milagre/shared/orchestrator";
 import "/src/styles.css";
 const local = { next_id: 3, projects: { 1: { id: 1, name: "milagre-ade" } }, worktrees: { 1: { id: 1, name: "main", path: "/work/milagre-ade", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle", title: "Local chat" } }, connections: {}, events: [], messages: [{ id: 2, session_id: 2, role: "user", body: "Local" }], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.computerList = [
@@ -45,6 +45,9 @@ const remoteBridge = new Proxy({
   readUsage: async () => ({ providers: [] }),
 }, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
 const waitingTask = normalizeOrchestratorTask({ id: "t-asking", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
+const angeloMessages = normalizeOrchestratorMessages(
+  Array.from({ length: 14 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "bot" : "user", at: Date.now() - (14 - i) * 60000, text: "Message " + i + ": " + "a line long enough to wrap in the thread. ".repeat(4) })),
+);
 window.milagre = new Proxy({
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
@@ -63,7 +66,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
-  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [waitingTask], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true, tourDone: true }, tasks: [waitingTask], memory: normalizeOrchestratorMemory(null), messages: angeloMessages, assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -189,10 +192,32 @@ async function browserChecks() {
     await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);
     await waitFor(angeloShown);
     await screenshot("angelo-from-link");
+    const lastAboveComposer = `(() => {
+      const composer = document.querySelector('[data-orchestrator-page] [data-composer-dock] > div')?.getBoundingClientRect();
+      const last = [...document.querySelectorAll('[data-orchestrator-thread] [data-thread-message]')].at(-1)?.getBoundingClientRect();
+      return Boolean(composer && last) && last.bottom <= composer.top;
+    })()`;
+    await waitFor(lastAboveComposer);
+    const pickView = async (label) => {
+      await evaluate(`document.querySelector('[data-angelo-pill]').click()`);
+      await waitFor(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].some((item) => item.textContent === '${label}')`);
+      await evaluate(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].find((item) => item.textContent === '${label}').click()`);
+    };
+    await pickView("Routines");
+    await waitFor(`!!document.querySelector('[data-orchestrator-routines]')`);
+    await pickView("Chat");
+    await waitFor(`!!document.querySelector('[data-orchestrator-thread]')`);
+    await waitFor(lastAboveComposer).catch(async (error) => {
+      const geometry = await evaluate(
+        `JSON.stringify({ dock: document.querySelector('[data-orchestrator-page] [data-composer-dock]')?.parentElement.style.getPropertyValue('--composer-dock'), composer: document.querySelector('[data-orchestrator-page] [data-composer-dock] > div')?.getBoundingClientRect().top, last: [...document.querySelectorAll('[data-orchestrator-thread] [data-thread-message]')].at(-1)?.getBoundingClientRect().bottom })`,
+      );
+      throw new Error(`Angelo's last message sits under the composer after Routines › Chat: ${geometry} ${error.message.slice(0, 40)}`);
+    });
+    await screenshot("angelo-back-from-routines");
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, and its waiting panel stays open through Chat updates",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, and its last message stays above the composer after leaving Chat view and coming back",
     );
     app.exit(0);
   } catch (error) {

@@ -58,6 +58,7 @@ export function OrchestratorThread({
   const [initial] = useState(() => new Set(messages.map((message) => message.id)));
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
+  const pinnedTop = useRef<number | null>(null);
   const rows = threadRows(messages, env.now);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
   const last = messages.at(-1) ?? null;
@@ -90,20 +91,20 @@ export function OrchestratorThread({
     return here.length ? [<CheerGroup key={`cheers-${id ?? "start"}`} cheers={here} color={color} onOpen={onOpen} />] : [];
   };
 
-  useLayoutEffect(() => {
+  const pinToEnd = useCallback(() => {
     const node = scroller.current;
-    if (node && stick.current) node.scrollTop = node.scrollHeight;
-  });
-  useEffect(() => {
-    const node = scroller.current;
-    const log = node?.firstElementChild;
-    if (!node || !log) return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) node.scrollTop = node.scrollHeight;
-    });
-    observer.observe(log);
-    return () => observer.disconnect();
+    if (!node || !stick.current) return;
+    node.scrollTop = node.scrollHeight;
+    pinnedTop.current = node.scrollTop;
   }, []);
+  useLayoutEffect(pinToEnd);
+  useEffect(() => {
+    const log = scroller.current?.firstElementChild;
+    if (!log) return;
+    const observer = new ResizeObserver(pinToEnd);
+    observer.observe(log, { box: "border-box" });
+    return () => observer.disconnect();
+  }, [pinToEnd]);
 
   return (
     <ScrollArea
@@ -112,7 +113,8 @@ export function OrchestratorThread({
       onScroll={(event) => {
         const node = event.currentTarget;
         const left = node.scrollHeight - node.scrollTop - node.clientHeight;
-        stick.current = left < STICK_PX;
+        if (node.scrollTop === pinnedTop.current) pinnedTop.current = null;
+        else stick.current = left < STICK_PX;
         onAtEndChange?.(left < 1);
       }}
       className="flex-1 px-8"
