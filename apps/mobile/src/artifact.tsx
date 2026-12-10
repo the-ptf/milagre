@@ -16,7 +16,7 @@ import {
   sentNumbers,
   type Artifact,
   type ArtifactComment,
-  type DesignComment,
+  type DesignFeedback,
   type PagePin,
   resolutionNotes,
 } from "@milagre/shared/artifact";
@@ -48,13 +48,26 @@ import { pageFileName } from "./page-file-name";
 
 let feedbackRequestId = 0;
 
+function ChoiceRow({ taken, design, html }: { taken: boolean; design: ArtifactRef; html: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.lg }}>
+      <Icon icon={taken ? CheckmarkCircle02Icon : Cancel01Icon} tone={taken ? "accent" : "ink3"} size={16} />
+      <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
+        {taken ? "Chose" : "Took back"} {design.title}
+      </Text>
+      <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{html ? "Artifact" : `v${design.version}`}</Text>
+    </View>
+  );
+}
+
 export function DesignFeedbackCard({
   feedback,
   chatId,
   moved = 0,
   renderImages,
 }: {
-  feedback: { choice: ArtifactRef | null; comments: DesignComment[] };
+  feedback: DesignFeedback;
   chatId?: string;
   moved?: number;
   renderImages?: (numbers: number[]) => ReactNode;
@@ -62,8 +75,10 @@ export function DesignFeedbackCard({
   const { colors } = useTheme();
   const { client } = useSession();
   const openTab = usePanelTabs();
-  const format = useArtifactCatalog(client, chatId, [...(feedback.choice ? [feedback.choice] : []), ...feedback.comments.map((comment) => comment.design)]);
+  const picks = [feedback.choice, feedback.unchoice].flatMap((ref) => (ref ? [ref] : []));
+  const format = useArtifactCatalog(client, chatId, [...picks, ...feedback.comments.map((comment) => comment.design)]);
   const choice = feedback.choice && format(feedback.choice) ? feedback.choice : null;
+  const unchoice = feedback.unchoice && format(feedback.unchoice) ? feedback.unchoice : null;
   const [hostComments, setHostComments] = useState<{ resolutions: Map<string, string>; deleted: Set<string> }>(() => ({
     resolutions: new Map(),
     deleted: new Set(),
@@ -71,9 +86,12 @@ export function DesignFeedbackCard({
   const comments = feedback.comments.filter((comment) => format(comment.design) && !(comment.id && hostComments.deleted.has(comment.id)));
   const plain = designFeedbackText({
     choice: feedback.choice && !choice ? feedback.choice : null,
+    unchoice: feedback.unchoice && !unchoice ? feedback.unchoice : null,
     comments: feedback.comments.filter((comment) => !format(comment.design)),
   });
-  const feedbackLabel = [...(choice ? [choice] : []), ...comments.map((comment) => comment.design)].some((ref) => format(ref) === "html")
+  const feedbackLabel = [...(choice ? [choice] : []), ...(unchoice ? [unchoice] : []), ...comments.map((comment) => comment.design)].some(
+    (ref) => format(ref) === "html",
+  )
     ? "Feedback on the artifact"
     : "Feedback on the designs";
   const { resolutions } = hostComments;
@@ -92,13 +110,13 @@ export function DesignFeedbackCard({
       live = false;
     };
   }, [client, chatId, ids, moved]);
-  if (!choice && !comments.length && feedback.comments.some((comment) => comment.id && hostComments.deleted.has(comment.id)))
+  if (!choice && !unchoice && !comments.length && feedback.comments.some((comment) => comment.id && hostComments.deleted.has(comment.id)))
     return plain ? (
       <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
         {plain}
       </Text>
     ) : null;
-  if (!choice && !comments.length)
+  if (!choice && !unchoice && !comments.length)
     return (
       <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
         {designFeedbackText(feedback)}
@@ -132,25 +150,8 @@ export function DesignFeedbackCard({
           <Icon icon={PaintBoardIcon} tone="ink2" size={12} />
           <Text style={{ color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{feedbackLabel}</Text>
         </View>
-        {choice && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: space.md,
-              paddingHorizontal: space.xl,
-              paddingVertical: space.lg,
-            }}
-          >
-            <Icon icon={CheckmarkCircle02Icon} tone="accent" size={16} />
-            <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
-              Chose {choice.title}
-            </Text>
-            <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-              {format(choice) === "design" ? `v${choice.version}` : "Artifact"}
-            </Text>
-          </View>
-        )}
+        {choice && <ChoiceRow taken design={choice} html={format(choice) === "html"} />}
+        {unchoice && <ChoiceRow taken={false} design={unchoice} html={format(unchoice) === "html"} />}
         {comments.map((comment, index) => {
           const resolved = comment.id ? resolutions.get(comment.id) : undefined;
           const openable = !!format(comment.design) && !!client && !!chatId && !chatId.includes("#new:");

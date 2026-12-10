@@ -113,10 +113,14 @@ export function CanvasBody({
   const canvas = useRef<CanvasHandle>(null);
   const selection = useCanvasSelection(designs);
   const [view, setView] = useState<CanvasView | null>(null);
-  const { toggleComment, choose } = feedback;
+  const { toggleComment, choose, unchoose } = feedback;
   const commenting = feedback.commenting && canComment;
   const onChoose = useEvent((design: ArtifactRef) => void choose(design));
-  const choice = useMemo(() => ({ sent: chosen, onChoose: canComment ? onChoose : null }), [chosen, canComment, onChoose]);
+  const onUnchoose = useEvent((design: ArtifactRef) => void unchoose(design));
+  const choice = useMemo(
+    () => ({ sent: chosen, onChoose: canComment ? onChoose : null, onUnchoose: canComment ? onUnchoose : null }),
+    [chosen, canComment, onChoose, onUnchoose],
+  );
   const label = commentLabel(feedback, "canvas");
   const [hand, setHand] = useState(false);
   return (

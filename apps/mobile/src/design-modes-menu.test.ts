@@ -30,7 +30,6 @@ test("a design with dark and contrast tokens offers an Appearance section; a one
     latest: 2,
     showResolved: false,
     chosen: false,
-    sent: false,
     sharing: true,
     mode: "dark",
     extra: [{ items: [{ id: "library:new", title: "New page…" }] }],
@@ -39,6 +38,8 @@ test("a design with dark and contrast tokens offers an Appearance section; a one
     menu.map((section) => section.title ?? section.items[0]?.id),
     ["resolved", "choose", "Appearance", "Versions", "share", "library:new", "delete"],
   );
+  const chosen = designActionsMenu({ shown: modal, latest: 2, showResolved: false, chosen: true, sharing: false, mode: undefined, extra: [] });
+  assert.deepEqual(chosen[1]?.items, [{ id: "unchoose", title: "Unchoose this design" }]);
 });
 
 test("the shown mode falls back to light when a revision drops it, and the page HTML switches with it", () => {
@@ -78,7 +79,7 @@ test("a page's Appearance offers every mode its designs define and sets each des
 test("a design's menu adds it to the presentation or takes it out, and offers to share the presentation once it has screens", () => {
   const home = design({ ink: "#111" });
   const ids = (presentation: string[]) =>
-    designActionsMenu({ shown: home, latest: 2, showResolved: false, chosen: false, sent: false, sharing: true, presentation, mode: undefined, extra: [] })
+    designActionsMenu({ shown: home, latest: 2, showResolved: false, chosen: false, sharing: true, presentation, mode: undefined, extra: [] })
       .flatMap((section) => section.items)
       .filter((item) => item.id.startsWith("present") || item.id === "share-presentation")
       .map((item) => `${item.id}:${item.title}`);
