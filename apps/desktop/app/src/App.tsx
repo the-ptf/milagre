@@ -125,7 +125,7 @@ import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-re
 import { getSettings, toggleTheme, useApplyTheme, useSettings } from "./lib/settings";
 import { useChatPins } from "./lib/chat-pins";
 import { sessionsWithPins } from "@milagre/shared/chat-pins";
-import { EditorLinks, Notice } from "./components/editor-links";
+import { EditorLinks } from "./components/editor-links";
 import { withReportPrompt } from "@milagre/shared/bug-report";
 import type { RuntimeConnection, StateStamp } from "./electron";
 import { useSidebarUsage } from "./components/usage/use-sidebar-usage";
@@ -2853,7 +2853,6 @@ function App() {
               }}
             />
           )}
-          <Notice />
         </DotBackground>
         {splashOverlay(true)}
         {quitError && <QuitErrorDialog error={quitError} setError={setQuitError} />}

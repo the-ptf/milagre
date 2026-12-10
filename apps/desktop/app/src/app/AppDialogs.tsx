@@ -6,6 +6,7 @@ import { SettingsModal } from "../components/settings/SettingsModal";
 import { WorktreeCleanup } from "../components/settings/WorktreeCleanup";
 import { bridgeFor } from "../lib/computer-bridge";
 import { lazyView } from "../lib/lazy-view";
+import { Notice } from "../components/editor-links";
 import type { OpenProject } from "../model";
 import type { AppDialogsState } from "./useAppDialogs";
 
@@ -121,6 +122,7 @@ export function AppDialogs({
           }}
         />
       ) : null}
+      <Notice />
     </>
   );
 }
