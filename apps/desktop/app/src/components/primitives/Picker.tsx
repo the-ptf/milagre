@@ -20,9 +20,11 @@ export function PickerPanel({
   onKeyDown,
   onClose,
   inline = false,
+  listClassName = "max-h-64",
   children,
 }: {
   inline?: boolean;
+  listClassName?: string;
   title?: string;
   titleAction?: ReactNode;
   query?: string;
@@ -95,7 +97,7 @@ export function PickerPanel({
       )}
       {header}
       {searchPlacement === "top" && search}
-      <ScrollArea className="grid max-h-64 grid-cols-1 content-start gap-px">
+      <ScrollArea className={`grid grid-cols-1 content-start gap-px ${listClassName}`}>
         {children}
         {isEmpty && <div className="px-2 py-5 text-center text-12 text-ink-3">{emptyLabel}</div>}
       </ScrollArea>

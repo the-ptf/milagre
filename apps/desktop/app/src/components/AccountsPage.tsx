@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { accountRows, rowKey } from "@milagre/shared/account-list";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import type { ModelProvider } from "@milagre/shared/model";
@@ -10,8 +10,8 @@ import { AddAccountDialog } from "./accounts/AddAccountDialog";
 import { TerminalDetail } from "./accounts/TerminalSignIn";
 import { useAccountScopes, useAccounts, useUsageSource } from "./accounts/use-accounts";
 import { InlineError } from "./primitives/InlineError";
-import { ScrollArea } from "./primitives/ScrollArea";
 import { Select } from "./primitives/Select";
+import { SettingsTitle } from "./settings/SettingsTitle";
 import { UsageLimitsDetail, useLimitSettings } from "./settings/LimitAutoSwitchSetting";
 
 function AccountsBrowser({ computerId, computerLabel, remote, online }: { computerId: string; computerLabel: string; remote: string | null; online: boolean }) {
@@ -20,6 +20,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
   const usage = useAccountUsage(useUsageSource(computerId));
   const limits = useLimitSettings(computerId);
   const [chosen, setChosen] = useState<AccountPick | null>(null);
+  const detailTop = useRef<HTMLSpanElement>(null);
   const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState(false);
   const { snapshot } = accounts;
@@ -30,6 +31,10 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
       ? null
       : (chosen ?? (first ? { kind: "account", key: rowKey(first.provider, first.account.id) } : null));
   const picked = pick?.kind === "account" ? rows.find((row) => rowKey(row.provider, row.account.id) === pick.key) : undefined;
+  const choose = (next: AccountPick) => {
+    setChosen(next);
+    detailTop.current?.scrollIntoView({ block: "nearest" });
+  };
   const check = () => {
     setChecking(true);
     void accounts.load(true).finally(() => setChecking(false));
@@ -37,19 +42,10 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
   return (
     <>
       <InlineError className="mt-4">{accounts.error}</InlineError>
-      <div
-        data-accounts-settings
-        className="mt-5 grid h-[min(720px,calc(100vh-180px))] min-h-[480px] grid-cols-[minmax(220px,300px)_minmax(0,1fr)] overflow-hidden rounded-card border border-line bg-surface"
-      >
-        <AccountList
-          snapshot={snapshot}
-          computerLabel={computerLabel}
-          pick={pick}
-          onPick={setChosen}
-          onAdd={() => setAdding(true)}
-          autoSwitch={limits.autoSwitch}
-        />
-        <ScrollArea className="min-h-0">
+      <div data-accounts-settings className="mt-5 grid grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
+        <AccountList snapshot={snapshot} pick={pick} onPick={choose} onAdd={() => setAdding(true)} autoSwitch={limits.autoSwitch} />
+        <div className="min-w-0">
+          <span ref={detailTop} aria-hidden className="block scroll-mt-4" />
           {!snapshot ? (
             <p role="status" className="p-6 text-13 text-ink-3">
               Checking accounts…
@@ -76,7 +72,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
               onSnapshot={accounts.setSnapshot}
             />
           ) : null}
-        </ScrollArea>
+        </div>
       </div>
       {adding && snapshot && (
         <AddAccountDialog
@@ -111,22 +107,25 @@ export function AccountsPage({ title }: { title: string }) {
   const computerId = remote ? remote.id : LOCAL_COMPUTER;
   return (
     <div data-accounts-page>
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
-        {computers.length > 0 && (
-          <Select
-            label="Computer"
-            value={computerId}
-            width={200}
-            compact
-            options={[
-              { value: LOCAL_COMPUTER, label: thisMac || "This computer" },
-              ...computers.map((computer) => ({ value: computer.id, label: computer.state === "online" ? computer.name : `${computer.name} · Offline` })),
-            ]}
-            onChange={setChosen}
-          />
-        )}
-      </div>
+      <SettingsTitle
+        title={title}
+        wide
+        action={
+          computers.length > 0 && (
+            <Select
+              label="Computer"
+              value={computerId}
+              width={200}
+              compact
+              options={[
+                { value: LOCAL_COMPUTER, label: thisMac || "This computer" },
+                ...computers.map((computer) => ({ value: computer.id, label: computer.state === "online" ? computer.name : `${computer.name} · Offline` })),
+              ]}
+              onChange={setChosen}
+            />
+          )
+        }
+      />
       <AccountsBrowser
         key={computerId}
         computerId={computerId}
