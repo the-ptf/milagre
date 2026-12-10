@@ -44,6 +44,7 @@ import { FlowRoutineScreen } from "./flow-routine";
 import { DetailPane } from "./detail-pane";
 import type { IconData } from "./icons";
 import { CircleButton, EmptyState, ErrorNotice, HeaderButton, InlineError, PageScroll, RowCheckbox, SectionLabel, Segmented, Tag, useStyles } from "./ui";
+import { RailToolbar } from "./side-rail";
 
 type Targets = { projects: { path: string; chats: { chatId: string; title: string }[] }[] };
 type Routines = ReturnType<typeof useRoutines>;
@@ -98,24 +99,31 @@ function routineFrame(title: string, width: number | null, onClose: (() => void)
   return (
     <>
       <Stack.Screen options={{ title }} />
-      <Stack.Toolbar placement="right">
-        {showRun ? (
-          Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="play.fill" accessibilityLabel="Run now" disabled={!runNow} onPress={() => runNow?.()} />
+      <RailToolbar
+        buttons={[
+          ...(showRun ? [{ label: "Run now", icon: PlayIcon, onPress: runNow ?? undefined, disabled: !runNow }] : []),
+          ...(showEdit ? [{ label: "Edit", icon: PencilEdit02Icon, onPress: edit ?? undefined, disabled: !edit }] : []),
+        ]}
+      >
+        <Stack.Toolbar placement="right">
+          {showRun ? (
+            Platform.OS === "ios" ? (
+              <Stack.Toolbar.Button icon="play.fill" accessibilityLabel="Run now" disabled={!runNow} onPress={() => runNow?.()} />
+            ) : (
+              <Stack.Toolbar.View>
+                <HeaderButton label="Run now" icon={PlayIcon} onPress={runNow ?? undefined} />
+              </Stack.Toolbar.View>
+            )
+          ) : null}
+          {!showEdit ? null : Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon="pencil" accessibilityLabel="Edit" disabled={!edit} onPress={() => edit?.()} />
           ) : (
             <Stack.Toolbar.View>
-              <HeaderButton label="Run now" icon={PlayIcon} onPress={runNow ?? undefined} />
+              <HeaderButton label="Edit" icon={PencilEdit02Icon} onPress={edit ?? undefined} />
             </Stack.Toolbar.View>
-          )
-        ) : null}
-        {!showEdit ? null : Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="pencil" accessibilityLabel="Edit" disabled={!edit} onPress={() => edit?.()} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="Edit" icon={PencilEdit02Icon} onPress={edit ?? undefined} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+          )}
+        </Stack.Toolbar>
+      </RailToolbar>
       {children}
     </>
   );

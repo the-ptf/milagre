@@ -30,7 +30,7 @@ import { Icon } from "./icons";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
-import { CircleButton, ErrorNotice, PillButton, tap, useStyles } from "./ui";
+import { CircleButton, ErrorNotice, PillButton, SheetHeader, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { PELE_SCRIPT } from "./pele-script";
 import { useShareAvailable } from "./use-share-available";
@@ -665,15 +665,15 @@ export function ArtifactSheet({
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: 52, gap: 8 }}>
-        <View style={{ flexDirection: "row", gap: 8, width: 76 }}>
-          {/* In the panel docked beside the Chat (an iPad), the panel's own button closes it. */}
-          {!onClose && <CircleButton label="Close artifact" icon={Cancel01Icon} onPress={close} />}
-        </View>
-        <ArtifactPageTitle title={artifact?.title ?? "Artifact"} subtitle={pageSubtitle(artifact, tab)} sections={pages.sections} onSelect={pages.choose} />
-        <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-          {source && (
+      <SheetHeader
+        center={
+          <ArtifactPageTitle title={artifact?.title ?? "Artifact"} subtitle={pageSubtitle(artifact, tab)} sections={pages.sections} onSelect={pages.choose} />
+        }
+        leading={!onClose && <CircleButton key="close" label="Close artifact" icon={Cancel01Icon} onPress={close} />}
+        trailing={[
+          source && (
             <CircleButton
+              key="comment"
               label={commenting ? "Stop commenting" : "Comment on the page"}
               icon={CommentAdd01Icon}
               selected={commenting}
@@ -682,8 +682,8 @@ export function ArtifactSheet({
                 setCommenting((value) => !value);
               }}
             />
-          )}
-          {artifactPageActions({
+          ),
+          artifactPageActions({
             source,
             hostId,
             chatId,
@@ -694,9 +694,9 @@ export function ArtifactSheet({
             showResolved,
             onShowResolved: setShowResolved,
             onPage,
-          })}
-        </View>
-      </View>
+          }),
+        ]}
+      />
       <View style={{ flex: 1, backgroundColor: colors.paper }}>
         {!source ? (
           <Text style={[styles.muted, { padding: space.xl }]}>Reconnect to your computer to open this page.</Text>

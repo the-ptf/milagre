@@ -14,6 +14,7 @@ import { lanRoutes } from "../../routes-native";
 import { ComputerMap, hostMachine, useComputersView } from "../../computer-map";
 import { lineHeight, radius, type } from "../../design-tokens";
 import { useTheme } from "../../theme";
+import { RailToolbar } from "../../side-rail";
 
 const add = () => router.push("/add-computer");
 
@@ -30,15 +31,17 @@ export default function ComputersScreen() {
   return (
     <>
       <Stack.Screen options={{ title: "Computers" }} />
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={add} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="Add computer" icon={Add01Icon} onPress={add} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <RailToolbar buttons={[{ label: "Add computer", icon: Add01Icon, onPress: add }]}>
+        <Stack.Toolbar placement="right">
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon="plus" accessibilityLabel="Add computer" onPress={add} />
+          ) : (
+            <Stack.Toolbar.View>
+              <HeaderButton label="Add computer" icon={Add01Icon} onPress={add} />
+            </Stack.Toolbar.View>
+          )}
+        </Stack.Toolbar>
+      </RailToolbar>
       <PageScroll>
         {hosts.length > 0 && (
           <Segmented

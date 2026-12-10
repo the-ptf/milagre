@@ -112,6 +112,8 @@ export const useAnnounce = () => {};
 `;
 const stubs = {
   "react-native": native,
+  "./side-rail": "export const useRailItems = () => false; export const useScopedRailOn = () => false;",
+  "./primitives/header-action-group": "import { createContext } from 'react'; export const HeaderActionAxis = createContext('row');",
   "./client": "export const createClient = host => window.makeClient(host);",
   "./relay-native": "export const relayRuntime = {};",
   "./routes-native":

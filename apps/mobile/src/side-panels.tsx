@@ -37,6 +37,7 @@ import { dragTo, entered, settle } from "./panel-motion";
 import { useCardMargins, useSplitLayout } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, SIDEBAR_WIDTH, rightDocks, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
+import { PanelRail, RAIL_MIN_WIDTH } from "./rail-store";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
 import type { BrowserTab, ChatTab, DesignsTab, PageTab, SimulatorTab } from "./panel-tabs";
@@ -598,6 +599,7 @@ export function SidePanelsHost() {
   const { width } = room;
   const insets = useSafeAreaInsets();
   const cardTop = useCardMargins();
+  const railFrame = useFrame();
   const scale = useMotionScale();
   const card = widthClass(width) !== "compact";
   const travel = panelTravel(width);
@@ -637,6 +639,7 @@ export function SidePanelsHost() {
     [progress, from, travel, open, settled, scale],
   );
   if (!screen || !session.client) return null;
+  const railed = railFrame.right >= RAIL_MIN_WIDTH;
   const frame = (side: Side) =>
     card
       ? ({
@@ -684,13 +687,17 @@ export function SidePanelsHost() {
             {mounted.left && (
               <Animated.View {...hidden("left")} style={[frame("left"), left]}>
                 <SafeAreaInsetsContext.Provider value={card ? cardTop.content : insets}>
-                  <ClosesLeftContext.Provider value={leftOpen}>{navigation}</ClosesLeftContext.Provider>
+                  <PanelRail open={railed && open === "left"}>
+                    <ClosesLeftContext.Provider value={leftOpen}>{navigation}</ClosesLeftContext.Provider>
+                  </PanelRail>
                 </SafeAreaInsetsContext.Provider>
               </Animated.View>
             )}
             {mounted.right && !docks && rightTabs(screen, chatTabs, true).length > 0 && (
               <Animated.View {...hidden("right")} style={[frame("right"), right]}>
-                <RightPanel screen={screen} card={card} visible={open === "right"} />
+                <PanelRail open={railed && open === "right"}>
+                  <RightPanel screen={screen} card={card} visible={open === "right"} />
+                </PanelRail>
               </Animated.View>
             )}
           </SafeAreaInsetsContext.Provider>

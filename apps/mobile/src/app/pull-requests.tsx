@@ -35,6 +35,8 @@ import { Icon } from "../icons";
 import { EmptyState, ErrorNotice, Group, PageScroll, PullDown, useStyles } from "../ui";
 import { radius, space, type } from "../design-tokens";
 import { useTheme } from "../theme";
+import { RailToolbar } from "../side-rail";
+import { HeaderAction, HeaderActionGroup } from "../primitives/header-action-group";
 
 let remembered = PULL_REQUESTS_DEFAULTS;
 const NO_TASKS: never[] = [];
@@ -238,70 +240,77 @@ export default function PullRequestsScreen() {
 function FiltersButton({ groups, count, onSelect }: { groups: FilterGroup[]; count: number; onSelect: (id: string) => void }) {
   const { colors } = useTheme();
   const label = count ? `Filters, ${count} on` : "Filters";
-  if (Platform.OS === "ios")
-    return (
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Menu icon="slider.horizontal.3" accessibilityLabel={label} title="Filters">
-          {count ? <Stack.Toolbar.Badge>{String(count)}</Stack.Toolbar.Badge> : null}
-          {groups.map((group) => (
-            <Stack.Toolbar.Menu key={group.id} title={group.title}>
-              {group.choices.map((choice) => (
-                <Stack.Toolbar.MenuAction key={choice.id} isOn={choice.checked} onPress={() => onSelect(choice.id)}>
-                  {choice.title}
-                </Stack.Toolbar.MenuAction>
-              ))}
-            </Stack.Toolbar.Menu>
-          ))}
-          {count ? (
-            <Stack.Toolbar.MenuAction icon="xmark.circle" onPress={() => onSelect(RESET_FILTERS)}>
-              Reset filters
-            </Stack.Toolbar.MenuAction>
-          ) : null}
-        </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
-    );
+  const sections = [
+    {
+      items: groups.map((group) => ({
+        id: group.id,
+        title: group.title,
+        subtitle: group.value,
+        submenu: group.choices.map((choice) => ({ id: choice.id, title: choice.title, checked: choice.checked })),
+      })),
+    },
+    ...(count ? [{ items: [{ id: RESET_FILTERS, title: "Reset filters" }] }] : []),
+  ];
+  const badge = count ? (
+    <View
+      style={{
+        position: "absolute",
+        top: 0,
+        right: 0,
+        minWidth: 16,
+        height: 16,
+        paddingHorizontal: space.xs,
+        borderRadius: radius.full,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: colors.ink,
+      }}
+    >
+      <Text style={{ color: colors.onInk, fontSize: type.caption2, fontWeight: "600" }}>{count}</Text>
+    </View>
+  ) : null;
+  const rail = (
+    <HeaderActionGroup>
+      <PullDown label={label} title="Filters" sections={sections} onSelect={onSelect}>
+        <HeaderAction label={label} icon={SlidersHorizontalIcon} />
+        {badge}
+      </PullDown>
+    </HeaderActionGroup>
+  );
   return (
-    <Stack.Toolbar placement="right">
-      <Stack.Toolbar.View>
-        <PullDown
-          label={label}
-          title="Filters"
-          sections={[
-            {
-              items: groups.map((group) => ({
-                id: group.id,
-                title: group.title,
-                subtitle: group.value,
-                submenu: group.choices.map((choice) => ({ id: choice.id, title: choice.title, checked: choice.checked })),
-              })),
-            },
-            ...(count ? [{ items: [{ id: RESET_FILTERS, title: "Reset filters" }] }] : []),
-          ]}
-          onSelect={onSelect}
-        >
-          <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
-            <Icon icon={SlidersHorizontalIcon} tone="ink" size={20} />
+    <RailToolbar rail={rail}>
+      {Platform.OS === "ios" ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon="slider.horizontal.3" accessibilityLabel={label} title="Filters">
+            {count ? <Stack.Toolbar.Badge>{String(count)}</Stack.Toolbar.Badge> : null}
+            {groups.map((group) => (
+              <Stack.Toolbar.Menu key={group.id} title={group.title}>
+                {group.choices.map((choice) => (
+                  <Stack.Toolbar.MenuAction key={choice.id} isOn={choice.checked} onPress={() => onSelect(choice.id)}>
+                    {choice.title}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+            ))}
             {count ? (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  right: 0,
-                  minWidth: 16,
-                  height: 16,
-                  paddingHorizontal: space.xs,
-                  borderRadius: radius.full,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: colors.ink,
-                }}
-              >
-                <Text style={{ color: colors.onInk, fontSize: type.caption2, fontWeight: "600" }}>{count}</Text>
-              </View>
+              <Stack.Toolbar.MenuAction icon="xmark.circle" onPress={() => onSelect(RESET_FILTERS)}>
+                Reset filters
+              </Stack.Toolbar.MenuAction>
             ) : null}
-          </View>
-        </PullDown>
-      </Stack.Toolbar.View>
-    </Stack.Toolbar>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.View>
+            <PullDown label={label} title="Filters" sections={sections} onSelect={onSelect}>
+              <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
+                <Icon icon={SlidersHorizontalIcon} tone="ink" size={20} />
+                {badge}
+              </View>
+            </PullDown>
+          </Stack.Toolbar.View>
+        </Stack.Toolbar>
+      )}
+    </RailToolbar>
   );
 }

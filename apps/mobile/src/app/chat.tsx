@@ -113,6 +113,7 @@ import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
 import { useOpenProject } from "../use-open-project";
+import { useRailRoom } from "../side-rail";
 import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
 import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
@@ -291,6 +292,7 @@ function ChatPane({
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useSplitLayout();
+  const railRoom = useRailRoom(!paired);
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
   const [actionBusy, setBusy] = useState(false);
   const [sentAnswers, setSentAnswers] = useState<{ requestId: string; message: ChatMessage | null; count: number } | null>(null);
@@ -1646,7 +1648,7 @@ function ChatPane({
   };
   const tabChat = chat?.id;
   const phone = isPhoneHeader(split.widthClass, paired);
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount });
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount, room: railRoom });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const header = tabsInHeader ? (
@@ -1696,22 +1698,13 @@ function ChatPane({
     </>
   );
   const paneMenu = chatPaneMenu({ chatsHomeOpen, diff, chat, run, ownRoutine, ownHeartbeat, linearIssue, linkHint, agents, busy, canLink, storedIssue, pages });
-  function selectHeaderItem(id: string) {
+  function onSelect(id: string) {
     touchPane(secondary ? "beside" : "routed");
     if (id === OPEN_BROWSER) browserShortcut?.onPress();
     else if (id === OPEN_TABS) panels.showTabs();
     else void (openPage(id) || headerAction(id));
   }
-  const headerActions = chatHeaderActions({
-    slots,
-    pr,
-    pages,
-    browser: browserShortcut,
-    tabs: shownTabs,
-    tabCount,
-    menu: paneMenu,
-    onSelect: selectHeaderItem,
-  });
+  const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect });
   const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
   const paneHeader = paired ? (
     <View

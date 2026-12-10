@@ -29,6 +29,24 @@ import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Chip, ErrorNotice, HeaderButton, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
+import { RailToolbar } from "./side-rail";
+
+/** A flow page's ⋯ button: in the native header, or down the side rail where the window has one. */
+export function MoreToolbar({ onPress }: { onPress: () => void }) {
+  return (
+    <RailToolbar buttons={[{ label: "More", icon: MoreHorizontalIcon, onPress }]}>
+      <Stack.Toolbar placement="right">
+        {Platform.OS === "ios" ? (
+          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onPress} />
+        ) : (
+          <Stack.Toolbar.View>
+            <HeaderButton label="More" icon={MoreHorizontalIcon} onPress={onPress} />
+          </Stack.Toolbar.View>
+        )}
+      </Stack.Toolbar>
+    </RailToolbar>
+  );
+}
 
 export type FlowTab = "steps" | "runs" | "settings";
 type Client = { call: <T>(method: string, args: unknown[]) => Promise<T> };
@@ -157,15 +175,7 @@ export function FlowRoutineScreen({ routine, initialTab = "steps" }: { routine: 
   return (
     <View collapsable={false} style={styles.screen}>
       <Stack.Screen options={{ title: routine.name }} />
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={menu} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="More" icon={MoreHorizontalIcon} onPress={menu} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <MoreToolbar onPress={menu} />
       <PageScroll
         scrollEnabled={!panning}
         style={{ flex: 1 }}

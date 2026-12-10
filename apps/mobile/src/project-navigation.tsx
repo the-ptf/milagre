@@ -6,7 +6,9 @@ import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, use, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRailItems, useScopedRailOn } from "./side-rail";
+import { HeaderActionAxis } from "./primitives/header-action-group";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, type TextInputInstance } from "react-native";
 import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -94,6 +96,7 @@ type NavigationProps = {
   visible?: boolean;
   docked?: boolean;
   surface?: boolean;
+  asPage?: boolean;
 };
 type Watched = {
   session: Session;
@@ -125,6 +128,17 @@ export function ProjectNavigation(props: NavigationProps) {
     pendingChats,
   });
   return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} readComposer={readComposer} />;
+}
+
+function NavigationGroup({ children }: { children: ReactNode }) {
+  const s = useS();
+  const column = use(HeaderActionAxis) === "column";
+  return (
+    <View style={[s.headerGroup, column && { flexDirection: "column", height: undefined, paddingHorizontal: 0, paddingVertical: 2 }]}>
+      <HeaderGlass />
+      {children}
+    </View>
+  );
 }
 
 type BodyProps = NavigationProps & Watched & { readComposer: () => ReturnType<typeof useComposer> };
@@ -175,6 +189,7 @@ const NavigationBody = memo(function NavigationBody({
   snapshot,
   pendingChats,
   readComposer,
+  asPage,
 }: BodyProps) {
   const s = useS();
   const { colors } = useTheme();
@@ -577,71 +592,57 @@ const NavigationBody = memo(function NavigationBody({
         : session.hosts.length
           ? "Every computer is hidden. Show one in Settings."
           : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
+  const headerActions = (
+    <NavigationGroup>
+      <View>
+        <HeaderButton label="Settings" icon={Settings01Icon} onPress={() => onNavigate("/settings", "sheet")} />
+        <UpdateSettingsBadge />
+      </View>
+      <PageButtons routines={routinesAvailable} unreadRuns={unreadRuns} pullRequests={views.length > 0} onNavigate={onNavigate} />
+      <PullDown
+        label="More"
+        sections={[
+          {
+            items: [
+              {
+                id: "add",
+                title: "Add Project",
+                systemImage: "folder.badge.plus",
+              },
+              { id: "link", title: "Link Projects", systemImage: "link" },
+              {
+                id: "canvas",
+                title: "Canvas",
+                systemImage: "square.grid.2x2",
+              },
+            ],
+          },
+          {
+            items: [
+              {
+                id: "triage",
+                title: "Triage an issue",
+                systemImage: "ladybug",
+              },
+            ],
+          },
+        ]}
+        onSelect={menuChoice}
+      >
+        <View style={s.headerButton}>
+          <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
+        </View>
+      </PullDown>
+    </NavigationGroup>
+  );
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
-      <View
-        style={{
-          paddingTop: insets.top + 8,
-          paddingHorizontal: 16,
-          gap: 8,
-          paddingBottom: 8,
-        }}
-      >
+      <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text
-            accessibilityRole="header"
-            style={{
-              flex: 1,
-              color: colors.ink,
-              fontSize: type.title2,
-              lineHeight: lineHeight.title2,
-              fontWeight: "600",
-            }}
-          >
+          <Text accessibilityRole="header" style={{ flex: 1, color: colors.ink, fontSize: type.title2, lineHeight: lineHeight.title2, fontWeight: "600" }}>
             {ALL_CHATS_LABEL}
           </Text>
-          <View style={s.headerGroup}>
-            <HeaderGlass />
-            <View>
-              <HeaderButton label="Settings" icon={Settings01Icon} onPress={() => onNavigate("/settings", "sheet")} />
-              <UpdateSettingsBadge />
-            </View>
-            <PageButtons routines={routinesAvailable} unreadRuns={unreadRuns} pullRequests={views.length > 0} onNavigate={onNavigate} />
-            <PullDown
-              label="More"
-              sections={[
-                {
-                  items: [
-                    {
-                      id: "add",
-                      title: "Add Project",
-                      systemImage: "folder.badge.plus",
-                    },
-                    { id: "link", title: "Link Projects", systemImage: "link" },
-                    {
-                      id: "canvas",
-                      title: "Canvas",
-                      systemImage: "square.grid.2x2",
-                    },
-                  ],
-                },
-                {
-                  items: [
-                    {
-                      id: "triage",
-                      title: "Triage an issue",
-                      systemImage: "ladybug",
-                    },
-                  ],
-                },
-              ]}
-              onSelect={menuChoice}
-            >
-              <View style={s.headerButton}>
-                <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
-              </View>
-            </PullDown>
-          </View>
+          <PageActions asPage={asPage}>{headerActions}</PageActions>
         </View>
         {error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null}
       </View>
@@ -708,3 +709,9 @@ const NavigationBody = memo(function NavigationBody({
     </View>
   );
 });
+
+function PageActions({ asPage, children }: { asPage?: boolean; children: ReactNode }) {
+  const own = useScopedRailOn() || !!asPage;
+  const railed = useRailItems(own ? children : null) && own;
+  return railed ? null : children;
+}

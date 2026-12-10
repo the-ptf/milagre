@@ -9,7 +9,9 @@ import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useFrame } from "./safe-frame";
-import { useRailItems, useRailTaken } from "./side-rail";
+import { RailNavButton, useRailItems, useRailTaken } from "./side-rail";
+import { RAIL_NAVIGATION } from "./rail-store";
+import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
@@ -228,7 +230,15 @@ function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left")
       ),
     [label, press],
   );
-  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  const rail = useMemo(
+    () => (
+      <HeaderActionGroup>
+        <HeaderAction label={label} icon={SidebarLeftIcon} onPress={press} />
+      </HeaderActionGroup>
+    ),
+    [label, press],
+  );
+  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
 /** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
@@ -248,7 +258,9 @@ function BackToolbar() {
       ),
     [],
   );
-  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  const back = useCallback(() => router.back(), []);
+  const rail = useMemo(() => <RailNavButton kind="back" onPress={back} />, [back]);
+  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
 export function SidebarButton() {

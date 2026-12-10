@@ -1,3 +1,4 @@
+import { use } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrowserIcon, Cancel01Icon, FileDiffIcon, LayersIcon, PaintBoardIcon, SmartphoneIcon } from "./icon-data";
@@ -9,6 +10,7 @@ import type { BrowserTab, PageTab } from "./panel-tabs";
 import { prChoiceKey, type PrChoice } from "./pr-chat";
 import { PR_ICONS } from "./pr-look";
 import { GlassIconButton, PageScroll } from "./ui";
+import { RailContext } from "./rail-store";
 
 /**
  * What the right panel shows: the Worktree's Changes, the Chat's PR (when it has one), or on an iPad the Chat's
@@ -46,6 +48,7 @@ export function RightTabBar({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const railed = !!use(RailContext)?.on;
   const tab = (id: RightTab, label: string, icon: typeof LayersIcon) => (
     <PanelTab key={id} label={label} icon={icon} tone="ink2" selected={shown === id} onPress={() => onTab(id)} />
   );
@@ -79,7 +82,7 @@ export function RightTabBar({
         {own?.page && <PanelPageTab page={own.page} selected={shown === "page"} onPress={() => onTab("page")} />}
         {!!own?.designs && tab("designs", "Artifact", PaintBoardIcon)}
       </PageScroll>
-      <GlassIconButton label={(shown && CLOSE_LABELS[shown]) || "Close the panel"} systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
+      {!railed && <GlassIconButton label={(shown && CLOSE_LABELS[shown]) || "Close the panel"} systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />}
     </View>
   );
 }

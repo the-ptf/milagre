@@ -21,7 +21,7 @@ export default function ProjectsScreen() {
           </EmptyState>
         </View>
       ) : (
-        <ProjectNavigation onNavigate={(href, secondary) => (secondary ? router.push(href) : router.replace(href))} />
+        <ProjectNavigation asPage onNavigate={(href, secondary) => (secondary ? router.push(href) : router.replace(href))} />
       )}
     </View>
   );
