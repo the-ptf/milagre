@@ -492,12 +492,14 @@ export function parseCommentReply(body: string): { id: string; design: ArtifactR
 }
 
 export function chosenDesign(bodies: string[]): { id: string; version: number } | null {
-  for (const body of bodies.toReversed()) {
-    if (UNCHOICE.test(body)) return null;
+  let chosen: { id: string; version: number } | null = null;
+  for (const body of bodies) {
     const [, id, version] = CHOICE.exec(body) ?? [];
-    if (id && version) return { id, version: Number(version) };
+    if (id && version) chosen = { id, version: Number(version) };
+    const [, , takenId, takenVersion] = UNCHOICE.exec(body) ?? [];
+    if (chosen && takenId === chosen.id && Number(takenVersion) === chosen.version) chosen = null;
   }
-  return null;
+  return chosen;
 }
 
 export {

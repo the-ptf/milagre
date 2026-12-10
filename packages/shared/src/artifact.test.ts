@@ -172,6 +172,9 @@ test("taking a choice back clears it until the next choice, and reads back as it
   assert.equal(chosenDesign([chose, took]), null);
   assert.equal(chosenDesign([chose, took, "thanks"]), null);
   assert.deepEqual(chosenDesign([took, chose]), { id: "home-b", version: 3 });
+  const other = designFeedbackMessage({ choice: { id: "home-a", version: 1, title: "Home, variant A" }, comments: [] });
+  assert.deepEqual(chosenDesign([chose, other, took]), { id: "home-a", version: 1 });
+  assert.deepEqual(chosenDesign([other, chose, designFeedbackMessage({ unchoice: { ...choice, version: 2 }, comments: [] })]), { id: "home-b", version: 3 });
   assert.deepEqual(parseDesignFeedback(took), { choice: null, unchoice: choice, comments: [] });
   assert.equal(designFeedbackText({ choice: null, unchoice: choice, comments: [] }), "Took back the choice of Home, variant B (version 3).");
   assert.equal(parseDesignFeedback(`${took} And more`), null);
