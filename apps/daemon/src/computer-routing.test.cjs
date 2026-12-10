@@ -88,6 +88,16 @@ test("a computer's events and results come back naming it", () => {
   });
   assert.deepEqual(qualifyResult(ID, "chat:btw-read", { chatId: "/p#2", text: "Answer" }), { chatId: `${ID}|/p#2`, text: "Answer" });
   assert.deepEqual(qualifyEvent(ID, "terminal:changed", { chatId: "/p#2" }), { chatId: `${ID}|/p#2` });
+  assert.deepEqual(qualifyEvent(ID, "chat-documents:changed", { key: "/p#2", change: "attached", url: "u" }), {
+    key: `${ID}|/p#2`,
+    change: "attached",
+    url: "u",
+  });
+  assert.deepEqual(qualifyEvent(ID, "chat-documents:changed", { key: `milagre-link:${LINK}`, change: "detached", url: "u" }), {
+    key: `milagre-link:${ID}|${LINK}`,
+    change: "detached",
+    url: "u",
+  });
   assert.deepEqual(qualifyEvent(ID, "worktree:renamed", { projectPath: "/p", path: "/w", from: "a", name: "b" }), {
     projectPath: `${ID}|/p`,
     path: "/w",

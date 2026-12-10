@@ -24693,3 +24693,27 @@ test("the app icon picker hides instead of crashing where the native module is m
   });
   assert.equal(AppIconSection(), null);
 });
+
+test("the phone's Documents pill hides with no Documents and shows the count with one", () => {
+  let listing = null;
+  const { DocumentsChip } = load("chat-documents-chip.tsx", {
+    react: { useState: (value) => [value, () => {}] },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Text: "Text", View: "View" },
+    "expo-router": { router: { push() {} } },
+    "./session": { useSession: () => ({ client: { url: "ws://host", call: async () => null } }) },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./use-rpc": { useRpc: () => ({ data: listing, refresh() {} }) },
+    "./status-pill": { StatusPill: "StatusPill" },
+    "./ui": { PillButton: "PillButton", IconButton: "IconButton" },
+    "./chat-documents": require("../apps/mobile/src/chat-documents.ts"),
+  });
+  assert.equal(DocumentsChip({ chatId: "c1", chat: {} }), null, "no pill while the list loads");
+  listing = { documents: [], inherited: [], connectors: [] };
+  assert.equal(DocumentsChip({ chatId: "c1", chat: {} }), null, "no pill with zero Documents");
+  listing = { documents: [{ url: "https://www.notion.so/a" }], inherited: [], connectors: [] };
+  const pill = DocumentsChip({ chatId: "c1", chat: {} });
+  assert.equal(pill.type, "StatusPill");
+  assert.equal(pill.props.count, 1);
+  assert.equal(pill.props.accessibilityLabel, "Documents, 1 attached");
+});
