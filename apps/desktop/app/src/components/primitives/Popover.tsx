@@ -24,6 +24,8 @@ const GAP = 6;
 const INSET = 8;
 const MAX_HEIGHT = 420;
 const ROWS = "[data-menu-row]:not(:disabled)";
+const SHIFT = { start: 0, center: 0.5, end: 1 } as const;
+const ORIGIN = { start: "left", center: "center", end: "right" } as const;
 
 type Point = { x: number; y: number };
 
@@ -41,7 +43,7 @@ export function Popover({
   ...data
 }: {
   anchor: RefObject<HTMLElement | null> | Point;
-  align?: "start" | "end";
+  align?: "start" | "center" | "end";
   width?: number;
   role?: "menu" | "dialog" | "listbox";
   label?: string;
@@ -67,7 +69,7 @@ export function Popover({
     const own = panel.current;
     if (!own) return;
     const ownWidth = own.offsetWidth;
-    const start = trigger && align === "end" ? box.right - ownWidth : box.left;
+    const start = trigger ? box.left + (box.right - box.left - ownWidth) * SHIFT[align] : box.left;
     const left = Math.max(INSET, Math.min(start, window.innerWidth - ownWidth - INSET));
     const below = window.innerHeight - box.bottom - GAP - INSET;
     const above = box.top - GAP - INSET;
@@ -125,7 +127,7 @@ export function Popover({
         width,
         maxHeight: position?.maxHeight ?? MAX_HEIGHT,
         animation: "pop-in var(--duration-base) var(--ease-enter) backwards",
-        transformOrigin: `${position?.bottom !== undefined ? "bottom" : "top"} ${trigger && align === "end" ? "right" : "left"}`,
+        transformOrigin: `${position?.bottom !== undefined ? "bottom" : "top"} ${trigger ? ORIGIN[align] : "left"}`,
       }}
     >
       <ScrollArea className="flex flex-col gap-px">{children}</ScrollArea>
