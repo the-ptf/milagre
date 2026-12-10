@@ -19,7 +19,7 @@ import { DEFAULT_NOTIFICATION_CHIME, parseNotificationChime, type NotificationCh
 import { applyPalette } from "./theme-sheet.ts";
 import { applyAppearance } from "./appearance.ts";
 import { DEFAULT_APPEARANCE, parseAppearance, type Appearance } from "@milagre/shared/appearance";
-import { parseUsageInSidebar, sidebarUsagePickSettings, type SidebarUsagePick, type UsageInSidebar } from "@milagre/shared/usage";
+import { parseUsageInSidebar, type UsageInSidebar } from "@milagre/shared/usage";
 
 import { parseNotificationSchedule, type NotificationSchedule } from "@milagre/shared/notification-schedule";
 import {
@@ -214,11 +214,6 @@ export function updateSettings(patch: Partial<AppSettings>) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
   } catch {}
   listeners.forEach((listener) => listener());
-}
-
-export function sidebarUsagePickPatch(settings: AppSettings, pick: SidebarUsagePick): Partial<AppSettings> {
-  const { usageInSidebar, sidebarUsage } = sidebarUsagePickSettings(pick);
-  return sidebarUsage ? { usageInSidebar, appearance: { ...settings.appearance, sidebarUsage } } : { usageInSidebar };
 }
 
 export function useSettings() {

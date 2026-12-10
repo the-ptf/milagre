@@ -1,10 +1,10 @@
 import { themes } from "@milagre/shared/themes";
 import { searchTrail } from "@milagre/shared/settings-search";
-import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, type SidebarUsagePick } from "@milagre/shared/usage";
+import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickPatch, type SidebarUsagePick } from "@milagre/shared/usage";
 import type { SettingsSection } from "../components/Settings";
 import type { Command } from "./commands";
 import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "./settings-index.ts";
-import { sidebarUsagePickPatch, type AppSettings } from "./settings";
+import type { AppSettings } from "./settings";
 import { computerNoun } from "./shortcut-hints.ts";
 
 const SIDEBAR_USAGE_KEYWORDS: Record<SidebarUsagePick, string> = {
@@ -55,7 +55,7 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
       group: "Quick settings",
       icon: "settings",
       detail: sidebarUsagePick(settings.usageInSidebar, settings.appearance.sidebarUsage) === pick.id ? "Current" : undefined,
-      run: () => update(sidebarUsagePickPatch(settings, pick.id)),
+      run: () => update(sidebarUsagePickPatch(settings.appearance, pick.id)),
     })),
     appearanceChoice("grain", "on", "Film grain: On", "appearance noise texture background"),
     appearanceChoice("grain", "off", "Film grain: Off", "appearance noise texture background"),

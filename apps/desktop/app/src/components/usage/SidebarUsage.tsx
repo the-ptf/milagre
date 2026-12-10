@@ -9,7 +9,7 @@ import Tooltip from "../primitives/Tooltip";
 import { UsageBar } from "./UsageBar";
 import { USAGE_CARD_WIDTH, UsageCard } from "./UsageCard";
 import type { UsageState } from "./useUsage";
-import { useUsageAppearanceMenu } from "./UsageAppearanceMenu";
+import { usageMenuQuiet, useUsageAppearanceMenu } from "./UsageAppearanceMenu";
 
 const OPEN_DELAY_MS = 120;
 const CLOSE_DELAY_MS = 150;
@@ -43,6 +43,7 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
   }
 
   function show(provider: ModelProvider) {
+    if (usageMenuQuiet()) return;
     clearTimers();
     const segment = segments.current.get(provider);
     if (!segment) return;
@@ -55,6 +56,7 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
 
   function scheduleShow(provider: ModelProvider) {
     clearTimers();
+    if (usageMenuQuiet()) return;
     openTimer.current = window.setTimeout(() => show(provider), OPEN_DELAY_MS);
   }
 
@@ -128,8 +130,7 @@ export function SidebarUsage({ usage, scope, chatsHome }: { usage: UsageState; s
             onPointerEnter={() => scheduleShow(item.provider)}
             onPointerLeave={scheduleHide}
             onFocus={(event) => {
-              if (!restoringFocus.current && event.currentTarget.matches(":focus-visible") && !document.querySelector("[data-context-menu]"))
-                show(item.provider);
+              if (!restoringFocus.current && event.currentTarget.matches(":focus-visible")) show(item.provider);
             }}
             onBlur={(event) => {
               if (!(event.relatedTarget as Element | null)?.closest("[data-usage-card]")) scheduleHide();

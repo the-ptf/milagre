@@ -1,7 +1,7 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { useEffect, useRef, useState } from "react";
-import { getSettings, sidebarUsagePickPatch, updateSettings, useSettings, type UsageDisplay } from "../../lib/settings";
-import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, type SidebarUsagePick } from "@milagre/shared/usage";
+import { getSettings, updateSettings, useSettings, type UsageDisplay } from "../../lib/settings";
+import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickPatch, type SidebarUsagePick } from "@milagre/shared/usage";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
 import { ModeControl, ThemePicker } from "./ThemePicker";
@@ -382,7 +382,7 @@ export function AppearanceSettings() {
             <Select<SidebarUsagePick>
               label="Show usage in sidebar"
               value={usagePick}
-              onChange={(pick) => updateSettings(sidebarUsagePickPatch(getSettings(), pick))}
+              onChange={(pick) => updateSettings(sidebarUsagePickPatch(getSettings().appearance, pick))}
               options={SIDEBAR_USAGE_PICKS.map((choice) => ({ value: choice.id, label: choice.label }))}
             />
           </Row>

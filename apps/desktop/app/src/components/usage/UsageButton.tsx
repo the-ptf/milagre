@@ -7,7 +7,7 @@ import { ProviderLogo } from "../ProviderLogo";
 import { PROVIDER_NAMES, USAGE_BUTTON_LABEL, formatUpdatedAgo, overviewUpdatedAt, visibleProviders } from "./format";
 import { AccountPicker, USAGE_CARD_WIDTH, UsageWindows } from "./UsageCard";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
-import { useUsageAppearanceMenu } from "./UsageAppearanceMenu";
+import { usageMenuQuiet, useUsageAppearanceMenu } from "./UsageAppearanceMenu";
 import type { UsageState } from "./useUsage";
 
 const OPEN_DELAY_MS = 120;
@@ -41,6 +41,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
   }
 
   function show() {
+    if (usageMenuQuiet()) return;
     clearTimers();
     setNow(Date.now());
     setOpen(true);
@@ -56,6 +57,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
   function scheduleShow() {
     pointerInside.current = true;
     clearTimers();
+    if (usageMenuQuiet()) return;
     openTimer.current = window.setTimeout(show, OPEN_DELAY_MS);
   }
 
@@ -129,7 +131,7 @@ export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; sc
         onPointerEnter={scheduleShow}
         onPointerLeave={leave}
         onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible") && !document.querySelector("[data-context-menu]")) show();
+          if (event.currentTarget.matches(":focus-visible")) show();
         }}
         onBlur={() => {
           if (!pointerInside.current) scheduleHide();
