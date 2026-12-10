@@ -37,6 +37,6 @@ export function useChatPaneFrame(view: string, runPaneOpen: boolean): Frame {
       />
     ),
     row: "min-h-0 flex-1",
-    page: "flex min-h-0 min-w-0 flex-1 flex-col",
+    page: "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
   };
 }
