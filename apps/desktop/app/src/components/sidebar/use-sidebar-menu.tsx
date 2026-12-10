@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { ContextMenu } from "../primitives/ContextMenu";
 import { updateSettings, useSettings } from "../../lib/settings";
 import { isSidebarEmptySpace, sidebarMenuEntries } from "./sidebar-menu";
@@ -12,15 +12,11 @@ export function useSidebarMenu() {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const opener = useRef<{ before: HTMLElement | null; sidebar: HTMLElement } | null>(null);
   const focusedAtPress = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const remember = (event: PointerEvent) => {
-      if (event.button !== 2) return;
-      const active = document.activeElement;
-      focusedAtPress.current = active instanceof HTMLElement && active !== document.body ? active : null;
-    };
-    window.addEventListener("pointerdown", remember, true);
-    return () => window.removeEventListener("pointerdown", remember, true);
-  }, []);
+  const onPointerDownCapture = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 2) return;
+    const active = document.activeElement;
+    focusedAtPress.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  };
   const onContextMenu = (event: MouseEvent<HTMLElement>) => {
     if (!isSidebarEmptySpace(event.target, event.defaultPrevented)) return;
     event.preventDefault();
@@ -36,5 +32,5 @@ export function useSidebarMenu() {
     target?.focus();
   };
   const menu = position && <ContextMenu position={position} label="Sidebar" entries={sidebarMenuEntries(settings, updateSettings)} onClose={close} />;
-  return { onContextMenu, menu };
+  return { props: { onContextMenu, onPointerDownCapture }, menu };
 }

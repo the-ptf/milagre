@@ -1154,7 +1154,7 @@ export default memo(function SidebarNav({
       <aside
         data-sidebar-collapsed={collapsed}
         aria-label="Workspace navigation"
-        onContextMenu={sidebarMenu.onContextMenu}
+        {...sidebarMenu.props}
         className="panel-grain relative flex min-h-0 shrink-0 overflow-hidden rounded-window bg-surface shadow-card transition-[width]"
         style={
           {
