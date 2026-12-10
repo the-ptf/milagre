@@ -43,7 +43,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
       <InlineError className="mt-4">{accounts.error}</InlineError>
       <div
         data-accounts-settings
-        className="mt-5 grid grid-cols-[minmax(220px,300px)_minmax(0,1fr)] overflow-clip rounded-card border border-line bg-surface"
+        className="mt-5 grid grid-cols-[minmax(220px,300px)_minmax(0,1fr)]"
       >
         <AccountList
           snapshot={snapshot}

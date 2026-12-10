@@ -42,7 +42,7 @@ export function AccountList({
   const installed = (provider: string) => snapshot?.providers.find((group) => group.provider === provider)?.installed !== false;
   return (
     <div className="border-r border-line" data-account-list>
-      <nav aria-label="Accounts" className="grid gap-px p-1.5">
+      <nav aria-label="Accounts" className="grid gap-px pr-3">
         <Heading
           action={
             <Button variant="quiet" size={24} onClick={onAdd}>

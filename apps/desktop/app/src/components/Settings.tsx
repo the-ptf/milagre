@@ -414,7 +414,7 @@ export function SettingsPanel({
     );
   return (
     <ScrollArea className="h-full">
-      <div ref={content} className="mx-auto w-full max-w-[680px] px-8 pt-8 pb-10">
+      <div ref={content} className={`mx-auto w-full ${section === "accounts" ? "max-w-[1120px]" : "max-w-[680px]"} px-8 pt-8 pb-10`}>
         {/* These pages draw their own title row: MCP with Refresh and Add server beside it, and the ones that open a sub-page
             (Babysit PRs, Computer use) swap it for that page's title. */}
         {!SELF_TITLED.has(section) && <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>}
