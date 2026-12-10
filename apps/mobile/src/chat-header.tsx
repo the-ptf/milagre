@@ -1,21 +1,24 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
+import { ArrowLeft01Icon, Cancel01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useFrame } from "./safe-frame";
-import { useRailItems, useRailTaken } from "./side-rail";
+import { RailNavButton, useRailItems, useRailTaken } from "./side-rail";
+import { RAIL_NAVIGATION } from "./rail-store";
+import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useSplit } from "./split-context";
 import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
+import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "./header-slot";
 
 const HEADER_EDGE = 16;
 const HEADER_BUTTON = 44;
@@ -51,37 +54,6 @@ export function HeaderTitleBox({ actionCount, leading = false, children }: { act
   const shown = useRailTaken() ? 0 : actionCount;
   if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
   return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
-}
-
-/**
- * A pane's native header content, kept apart from its screen options. expo-router publishes a Stack.Screen's options and a
- * Stack.Toolbar's children to the navigator whenever they change, which re-renders the navigator; what changes with every
- * Chat render goes through this slot instead, and the options stay the same object.
- */
-type HeaderSlotStore = { get: () => ReactNode; set: (content: ReactNode) => void; subscribe: (listener: () => void) => () => void };
-function headerSlotStore(initial: ReactNode): HeaderSlotStore {
-  let content = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => content,
-    set(next) {
-      if (next === content) return;
-      content = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-}
-function HeaderSlot({ slot }: { slot: HeaderSlotStore }) {
-  return <>{useSyncExternalStore(slot.subscribe, slot.get)}</>;
-}
-function useHeaderSlot(content: ReactNode) {
-  const [slot] = useState(() => headerSlotStore(content));
-  useLayoutEffect(() => slot.set(content), [slot, content]);
-  return slot;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
@@ -220,7 +192,7 @@ function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left")
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
-        <Stack.Toolbar.Button icon="sidebar.left" accessibilityLabel={label} onPress={press} />
+        <Stack.Toolbar.Button icon="sidebar.leading" accessibilityLabel={label} onPress={press} />
       ) : (
         <Stack.Toolbar.View>
           <HeaderButton label={label} icon={SidebarLeftIcon} onPress={press} />
@@ -228,7 +200,15 @@ function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left")
       ),
     [label, press],
   );
-  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  const rail = useMemo(
+    () => (
+      <HeaderActionGroup>
+        <HeaderAction label={label} icon={SidebarLeftIcon} onPress={press} />
+      </HeaderActionGroup>
+    ),
+    [label, press],
+  );
+  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
 /** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
@@ -248,12 +228,43 @@ function BackToolbar() {
       ),
     [],
   );
-  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  const back = useCallback(() => router.back(), []);
+  const rail = useMemo(() => <RailNavButton kind="back" onPress={back} />, [back]);
+  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
-export function SidebarButton() {
+function SidebarButton() {
   const { pinned, toggle } = useSplit();
-  return <GlassIconButton label={pinned ? "Hide sidebar" : "Show sidebar"} systemImage="sidebar.left" icon={SidebarLeftIcon} onPress={toggle} />;
+  return <GlassIconButton label={pinned ? "Hide sidebar" : "Show sidebar"} systemImage="sidebar.leading" icon={SidebarLeftIcon} onPress={toggle} />;
+}
+
+/** The header of a Chat paired beside another: the sidebar button on the first, the title, the actions and Close. */
+export function PaneHeader({
+  top,
+  secondary,
+  title,
+  actions,
+  onClose,
+}: {
+  top: number;
+  secondary: boolean;
+  title: ReactNode;
+  actions: ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", top, left: 0, right: 0, height: 56, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }}
+    >
+      {!secondary && <SidebarButton />}
+      <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
+        {title}
+      </View>
+      {actions}
+      <GlassIconButton label="Close Chat" systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
+    </View>
+  );
 }
 
 export function chatPaneMenu({

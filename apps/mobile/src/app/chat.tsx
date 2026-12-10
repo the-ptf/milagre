@@ -113,6 +113,7 @@ import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
 import { useOpenProject } from "../use-open-project";
+import { useRailRoom } from "../side-rail";
 import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
 import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
@@ -152,16 +153,7 @@ import { promptText } from "../text-prompt";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import {
-  ChatStackOptions,
-  ChatToolbar,
-  chatHeaderTitle,
-  HeaderTitleBox,
-  HiddenHeaderOptions,
-  SidebarButton,
-  ChatLeftToolbar,
-  chatPaneMenu,
-} from "../chat-header";
+import { ChatStackOptions, ChatToolbar, chatHeaderTitle, HeaderTitleBox, HiddenHeaderOptions, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -291,6 +283,7 @@ function ChatPane({
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useSplitLayout();
+  const railRoom = useRailRoom(!paired);
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
   const [actionBusy, setBusy] = useState(false);
   const [sentAnswers, setSentAnswers] = useState<{ requestId: string; message: ChatMessage | null; count: number } | null>(null);
@@ -448,7 +441,6 @@ function ChatPane({
   useFocusEffect(readProjectGit);
   const mentionState = session.snapshot?.project.state;
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
-  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
   useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
   const mentionChats = useRenderValues(useMemo(() => (mentionState ? chatMentionChoices(mentionState) : []), [mentionState]));
   const replyChats: ReplyChat[] = useRenderValues(useMemo(() => mentionChats.map(({ id, title, available }) => ({ id, title, available })), [mentionChats]));
@@ -541,6 +533,7 @@ function ChatPane({
   const { liveSteps, onLiveSteps } = useLiveSteps();
   const chosen = useMemo(() => chosenDesign(history.userBodies), [history.userBodies]);
   const designChoice = chosen ? `${chosen.id}:${chosen.version}` : undefined;
+  const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id, undefined, history.userBodies);
   const [shown, setShown] = useState({ key: scrollKey, count: PAGE });
   const visible = shown.key === scrollKey ? shown.count : PAGE;
   const { trim: trimHistory } = historyPage;
@@ -1646,7 +1639,7 @@ function ChatPane({
   };
   const tabChat = chat?.id;
   const phone = isPhoneHeader(split.widthClass, paired);
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount });
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount, room: railRoom });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const header = tabsInHeader ? (
@@ -1696,45 +1689,16 @@ function ChatPane({
     </>
   );
   const paneMenu = chatPaneMenu({ chatsHomeOpen, diff, chat, run, ownRoutine, ownHeartbeat, linearIssue, linkHint, agents, busy, canLink, storedIssue, pages });
-  function selectHeaderItem(id: string) {
+  function onSelect(id: string) {
     touchPane(secondary ? "beside" : "routed");
     if (id === OPEN_BROWSER) browserShortcut?.onPress();
     else if (id === OPEN_TABS) panels.showTabs();
     else void (openPage(id) || headerAction(id));
   }
-  const headerActions = chatHeaderActions({
-    slots,
-    pr,
-    pages,
-    browser: browserShortcut,
-    tabs: shownTabs,
-    tabCount,
-    menu: paneMenu,
-    onSelect: selectHeaderItem,
-  });
+  const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect });
   const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
   const paneHeader = paired ? (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        top: insets.top,
-        left: 0,
-        right: 0,
-        height: 56,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingHorizontal: 12,
-      }}
-    >
-      {!secondary && <SidebarButton />}
-      <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
-        {startingChat ? null : header}
-      </View>
-      {headerActions}
-      <GlassIconButton label="Close Chat" systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
-    </View>
+    <PaneHeader top={insets.top} secondary={secondary} title={startingChat ? null : header} actions={headerActions} onClose={onClose} />
   ) : null;
   const question = run?.questions[0];
   const answering = !!question && sentAnswers?.requestId === question.requestId;
@@ -1813,7 +1777,7 @@ function ChatPane({
       btw={<BtwDock btw={btw} chatId={chatId} addQuotes={composer.addQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
       editing={edit.card}
       column={column}
-      padding={dockPadding}
+      place={{ padding: dockPadding, top: topClear, lift }}
       onHeight={setDockHeight}
       client={client}
       project={project}

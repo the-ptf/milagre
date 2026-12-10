@@ -10,6 +10,7 @@ import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
 import { usePanelWidth } from "../agents/panel-width";
+import { useSize } from "../motion/morph";
 import { CORNER_PITCH } from "../agents/PanelToggles";
 import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
@@ -28,6 +29,7 @@ import { RoutinesPage } from "../routines/RoutinesPage";
 import type { ModelOption } from "@milagre/shared/model";
 
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
+const PILL_ROOM = 136;
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
 type View = AngeloView;
@@ -254,16 +256,20 @@ function OrchestratorHeader({
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   const chrome = useWindowChrome();
   const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
+  const [size, measure] = useSize();
   const controls = (corner === null ? 32 : 0) + (side === null ? 0 : 32) + (corner === null && side !== null ? 8 : 0);
-  const centerRight = sideWidth ?? 0;
   const clearLeft = inset.paddingLeft + 12;
-  const clearRight = Math.max(0, inset.paddingRight + (controls ? controls + 8 : 0) - centerRight);
+  const controlsRight = inset.paddingRight + (controls ? controls + 8 : 0);
+  const overThread = sideWidth ?? 0;
+  const centerRight = size ? Math.min(overThread, Math.max(controlsRight, size.width - clearLeft - PILL_ROOM)) : overThread;
+  const clearRight = Math.max(0, controlsRight - centerRight);
   return (
     <div
       ref={bar}
       style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
       className="relative flex h-[var(--window-chrome-height)] shrink-0 items-center justify-end gap-2"
     >
+      <span ref={measure} aria-hidden className="pointer-events-none absolute inset-0" />
       <div
         data-orchestrator-header-center
         className="pointer-events-none absolute inset-y-0 left-0 grid items-center"

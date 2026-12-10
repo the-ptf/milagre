@@ -222,6 +222,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (relative === "design-choice" && !(id in modules))
+        return load("design-choice.ts", { ...modules, "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts") }, "", cache);
       if (relative === "design-modes-menu")
         return load(
           "design-modes-menu.ts",
@@ -250,7 +252,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           fs.existsSync(path.join(__dirname, "../apps/mobile/src", candidate)),
         );
         assert.ok(target, `Missing primitive: ${relative}`);
-        return load(target, modules, "", cache);
+        const react = modules.react && { createContext: (value) => ({ value }), useContext: (context) => context.value, ...modules.react };
+        return load(target, { ...SHEET_HEADER_FAKES, ...modules, ...(react && { react }) }, "", cache);
       }
       // Pages of the Settings sheet sit one folder deeper (app/(settings)); a test fakes their imports under the names the
       // pages had at app/, so these resolve to the same fake.
@@ -551,7 +554,19 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };
-      if (base === "side-rail" && !(id in modules)) return { useRailItems: () => false, useRailTaken: () => false, SideRail: () => null };
+      if (base === "side-rail" && !(id in modules))
+        return {
+          useRailItems: () => false,
+          useRailTaken: () => false,
+          useHasRail: () => false,
+          useRailRoom: () => 0,
+          useScopedRailOn: () => false,
+          SideRail: () => null,
+          RailNavButton: "RailNavButton",
+          RailToolbar: ({ children }) => children,
+        };
+      if (base === "rail-store" && !(id in modules)) return { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, RAIL_BOTTOM: 100, useScopedRail: () => false };
+      if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
@@ -767,16 +782,50 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
-      // The Artifact page's comment overlay runs as written, over the faked comment sheet.
-      if (base === "page-comment-overlay" && !(id in modules)) return load("page-comment-overlay.tsx", modules, "", cache);
-      if (base === "comment-sheet" && !(id in modules))
+      // The viewers' comment drafts, layer and Browser layer run as written; their pills, bar, toolbar and box drawing
+      // render by name.
+      if ((base === "comment-drafts" || base === "comment-layer" || base === "browser-comments") && !(id in modules))
+        return load(`${base}.${base === "comment-drafts" ? "ts" : "tsx"}`, modules, "", cache);
+      if (base === "comment-pill" && !(id in modules))
         return {
-          CommentSheet: function CommentSheet() {
+          DraftPill: function DraftPill() {
             return null;
           },
-          CommentHint: function CommentHint() {
+          ThreadPill: function ThreadPill() {
             return null;
           },
+          PageCommentPill: function PageCommentPill() {
+            return null;
+          },
+        };
+      if (base === "comment-bar" && !(id in modules))
+        return {
+          CommentBar: function CommentBar() {
+            return null;
+          },
+          useSentToast: () => ({ show() {}, toast: () => null }),
+        };
+      if (base === "viewer-toolbar" && !(id in modules))
+        return {
+          ViewerToolbar: function ViewerToolbar() {
+            return null;
+          },
+          TryStatus: function TryStatus() {
+            return null;
+          },
+          useViewerChrome: ({ docked, close, tools, more }) => ({
+            rail: false,
+            leading: docked ? undefined : jsx("CircleButton", { label: "Close artifact", onPress: close }),
+            trailing: more || undefined,
+            bar: tools,
+          }),
+        };
+      if (base === "area-draw" && !(id in modules))
+        return {
+          AreaDraw: function AreaDraw({ children }) {
+            return children;
+          },
+          AreaOutline: "AreaOutline",
         };
       if (base === "comment-reply-card" && !(id in modules)) return { CommentReplyCard: "CommentReplyCard" };
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
@@ -829,6 +878,15 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (["routine-form-parts", "routine-form-run"].includes(relative) && !(id in modules)) return load(`${relative}.tsx`, modules, "", cache);
       if (relative === "routine-detail" && !(id in modules)) return { RoutineDetail: "RoutineDetail" };
       if (relative === "routine-form-view" && !(id in modules)) return { RoutineForm: "RoutineForm" };
+      if (base === "dock-room" && !(id in modules))
+        return {
+          DockRoomProvider: ({ children }) => children,
+          useDockRoom: () => Number.POSITIVE_INFINITY,
+          useDockRoomSize: () => Number.POSITIVE_INFINITY,
+          useFieldSize: (typeScale) => ({ inputSize: Math.round(16 * typeScale), cap: 140 }),
+          questionCap: () => 420,
+          btwCap: () => 220,
+        };
       assert.ok(id in modules, `Unexpected import: ${id}`);
       return modules[id];
     },
@@ -874,8 +932,17 @@ function gestureStub() {
 // keeps its name and props (tests read them) and holds what the real primitive draws as its children, so the roles,
 // states and text a test finds come from the primitive itself. SectionLabel stays a name: tests read its text prop.
 const primitiveAnnouncements = [];
+// A sheet drawn in a test has no screen of its own, so SheetHeader draws its row (primitives/sheet.tsx) and never the native header.
+const SHEET_HEADER_FAKES = {
+  "expo-router": { Stack: { Screen: "Stack.Screen", Toolbar: Object.assign(() => null, { View: "Stack.Toolbar.View" }) } },
+  "../header-slot": { HeaderSlot: "HeaderSlot", useHeaderSlot: () => ({}) },
+};
 const primitiveModules = {
+  ...SHEET_HEADER_FAKES,
   react: {
+    createContext: (value) => ({ value }),
+    useContext: (context) => context.value,
+    useMemo: (fn) => fn(),
     useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
     useEffect() {},
     useRef: (current) => ({ current }),
@@ -898,6 +965,7 @@ const primitiveModules = {
     useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   },
   "expo-haptics": { selectionAsync: async () => {} },
+  "../rail-store": { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, useScopedRail: () => false },
   "@expo/ui": { Host: "Host", Switch: "Switch" },
   "@expo/ui/swift-ui/modifiers": new Proxy(
     {},
@@ -5184,6 +5252,17 @@ function allComputersFake(session, computers, storeCalls) {
   };
 }
 
+// The Chats list's search field (chat-list-header.tsx), opened from the header's Search button when it isn't open yet.
+function searchField(nav) {
+  const field = () => find(nav.render(), (node) => node.type === "ChatListSearchField");
+  if (!field()) find(nav.render(), (node) => node.type === "SearchButton").props.onPress();
+  return field();
+}
+// The Chats list's title menu (chat-list-header.tsx): what the list shows, what its rows show, and the Project actions.
+const chatListTitle = (nav) => find(nav.render(), (node) => node.type === "ChatListTitle");
+// The bar at the Chats list's bottom (chat-list-controls.tsx).
+const chatListBar = (nav) => find(nav.render(), (node) => node.type === "ChatListControls");
+
 function navigationHost(
   opening,
   {
@@ -5371,9 +5450,14 @@ function navigationHost(
     "./chat-display-setting": { useChatList: () => [chatList, () => {}] },
     "./chat-list-controls": {
       ChatListControls: "ChatListControls",
-      CONTROLS_HEIGHT: 48,
       useControlsVisibility: () => ({ hidden: {}, onScroll() {}, reveal() {} }),
-      useControlsBottomInset: () => 96,
+      useControlsBottomInset: () => 98,
+    },
+    "./chat-list-header": {
+      ChatListTitle: "ChatListTitle",
+      SearchButton: "SearchButton",
+      ChatListSearchField: "ChatListSearchField",
+      ChatListRail: "ChatListRail",
     },
     "./choice-store": { showChoiceSheet: (request) => choiceRequests.push(request) },
     "./chat-list-order": load("chat-list-order.ts", { "@milagre/shared/chats": chats }),
@@ -5451,17 +5535,20 @@ test("the Project icon count folds a family without opening its Chat in grouped 
       return list.props.renderItem({ item: parent });
     };
     const badge = (label) => find(family(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === label);
-    const count = badge("Show 1 subchat");
+    const count = badge("Show 1 Subchat");
     assert.ok(count, `${chatList} has an independent count button`);
     assert.equal(textOf(count), "1");
-    assert.equal(count.props.hitSlop, 12);
+    assert.equal(count.props.hitSlop, 13, "the 18 pt count reaches the 44 pt floor");
     assert.ok(find(family(), (node) => node.type === "ProjectIcon"));
     count.props.onPress();
     assert.ok(nav.rows().props.data.some((item) => item.kind === "chat" && item.chat.id === 5));
-    assert.equal(badge("Hide 1 subchat").props.accessibilityState.expanded, true);
+    assert.equal(badge("Hide 1 Subchat").props.accessibilityState.expanded, true);
     assert.equal(nav.opened.length, 0, "tapping the count does not open the parent");
     assert.equal(nav.routes.length, 0);
-    badge("Hide 1 subchat").props.onPress();
+    const child = nav.rows().props.data.find((item) => item.kind === "chat" && item.chat.id === 5);
+    assert.ok(child.subchat, `${chatList} nests the Subchat under its parent`);
+    assert.equal(find(nav.rows().props.renderItem({ item: child }), (node) => node.type === "ProjectIcon").props.size, 24, "a Subchat's avatar is smaller");
+    badge("Hide 1 Subchat").props.onPress();
     assert.ok(!nav.rows().props.data.some((item) => item.kind === "chat" && item.chat.id === 5));
     nav.unmount();
   }
@@ -5681,8 +5768,7 @@ test("the sidebar reads its computers only while shown, all Projects in One list
   const grouped = navigationHost(Promise.resolve());
   grouped.render();
   same(grouped.storeCalls.at(-1), ["use", { visible: true, expandAll: false }]);
-  const search = find(grouped.render(), (node) => node.type === "ChatListControls");
-  search.props.onQuery("fix");
+  searchField(grouped).props.onQuery("fix");
   grouped.render();
   same(grouped.storeCalls.at(-1), ["use", { visible: true, expandAll: true }]);
   // Pull to refresh reads every computer, not just the open one.
@@ -5843,7 +5929,7 @@ test("mobile chat titles use summaries before transcripts load and switch to gen
   nav.state.project.state.messages = [];
   const title = () => find(nav.row("chat"), (node) => node.type === "Text" && node.props.numberOfLines === 2).props.children;
   assert.equal(title(), "Fix the login redirect");
-  const search = () => find(nav.render(), (node) => node.type === "ChatListControls");
+  const search = () => searchField(nav);
   search().props.onQuery("login redirect");
   assert.equal(nav.rows().props.data.filter((item) => item.kind === "chat").length, 1, "the summary title is searchable without message bodies");
   search().props.onQuery("");
@@ -5870,7 +5956,7 @@ test("mobile chat titles fall back to messages from an older host, including mes
     { id: 8, session_id: 3, role: "assistant", body: "Check the wrangler configuration" },
   ];
   assert.equal(find(nav.row("chat"), (node) => node.type === "Text" && node.props.numberOfLines === 2).props.children, "Fix login");
-  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("wrangler");
+  searchField(nav).props.onQuery("wrangler");
   assert.equal(nav.row("message").props.accessibilityLabel, "Check the wrangler configuration, in Fix login, last");
 });
 
@@ -6258,7 +6344,7 @@ test("a new Chat from the sidebar opens at once too", () => {
 
 test("Add project from the + menu opens the computer search, and a pick opens its Chat at once", async () => {
   const nav = navigationHost(deferred().promise);
-  find(nav.render(), (node) => node.type === "PullDown" && node.props.label === "More").props.onSelect("add");
+  chatListTitle(nav).props.onSelect("add");
   await settleAll();
   const search = find(nav.render(), (node) => node.type === "ProjectSearch");
   assert.ok(search, "the search replaces the project list");
@@ -6274,7 +6360,7 @@ test("Add project from the + menu opens the computer search, and a pick opens it
 
 test("Settings opens as a sheet over project navigation, which stays open under it", () => {
   const nav = navigationHost(deferred().promise);
-  find(nav.render(), (node) => node.props?.label === "Settings").props.onPress();
+  chatListBar(nav).props.onOpen("settings");
   assert.deepEqual(nav.routes, ["/settings"]);
   assert.deepEqual(nav.secondaryRoutes, ["sheet"], "the sidebar is not closed to open Settings");
   assert.ok(find(nav.render(), (node) => node.type === "FlatList"));
@@ -6382,19 +6468,19 @@ test("the phone list and its Link picker leave out a running hidden Run Chat, an
   same(picker(waiting), [5, 4, 3]);
 });
 
-test("the header's Routines button says so while a hidden Run Chat is unread", () => {
-  const label = (unread) => {
+test("the bar's Routines tab says so while a hidden Run Chat is unread", () => {
+  const routines = (unread) => {
     const nav = navigationHost(deferred().promise);
     nav.state.project.state.sessions[5] = { id: 5, worktree_id: 1, unread, routine: { routineId: "tr", runId: "u5", hidden: true } };
-    return find(nav.render(), (node) => typeof node.props?.label === "string" && node.props.label.startsWith("Routines")).props.label;
+    return chatListBar(nav).props.routines;
   };
-  assert.equal(label(true), "Routines, unread Runs");
-  assert.equal(label(false), "Routines");
+  same(routines(true), { unread: true });
+  same(routines(false), { unread: false });
 });
 
 test("Choose projects opens as a sheet over the sidebar instead of closing it", () => {
   const nav = navigationHost(deferred().promise);
-  find(nav.render(), (node) => node.type === "ChatListControls").props.filters.onSelect("choose-projects");
+  chatListTitle(nav).props.onSelect("choose-projects");
   assert.deepEqual(nav.routes, ["/choose-projects"]);
   assert.deepEqual(nav.secondaryRoutes, ["sheet"]);
 });
@@ -6516,7 +6602,7 @@ test("a chat search with no matching title lists matching messages, and a tap op
   const nav = navigationHost(deferred().promise);
   nav.state.project.state.sessions[3] = { id: 3, title: "Relay work" };
   nav.state.project.state.messages = [{ id: 7, session_id: 3, body: "Deploy the relay with wrangler, then check /health" }];
-  const search = () => find(nav.render(), (node) => node.type === "ChatListControls");
+  const search = () => searchField(nav);
   search().props.onQuery("wranglr");
   const data = nav.rows().props.data;
   assert.equal(
@@ -6566,7 +6652,7 @@ test("a drawer search over Projects held without messages asks the host, which f
       },
     },
   });
-  const search = () => find(nav.render(), (node) => node.type === "ChatListControls");
+  const search = () => searchField(nav);
   search().props.onQuery("wranglr");
   nav.render();
   // The host is asked after a short pause while typing; once it says it has no chats:search, each Project is asked.
@@ -6610,7 +6696,7 @@ test("a drawer search asks each computer once for every Project on it, archived 
       },
     },
   });
-  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("wrangler");
+  searchField(nav).props.onQuery("wrangler");
   nav.render();
   await new Promise((resolve) => setTimeout(resolve, 200));
   await settleAll();
@@ -6629,7 +6715,7 @@ test("a drawer search asks each computer once for every Project on it, archived 
 test("One list can find an empty Project on launch without switching to Project groups", () => {
   const nav = navigationHost(deferred().promise, { chatList: "list", session: { snapshot: null } });
   assert.ok(!nav.rows().props.data.some((row) => row.kind === "project"));
-  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("last");
+  searchField(nav).props.onQuery("last");
   assert.ok(nav.rows().props.data.some((row) => row.kind === "projectHit" && row.path === "/last"));
 });
 
@@ -10673,7 +10759,6 @@ function browserHost(client) {
       },
       "react-native-safe-area-context": { useSafeAreaInsets: () => ({ bottom: 34 }) },
       "react-native-keyboard-controller": { KeyboardStickyView: "KeyboardStickyView" },
-      "./viewer-chrome": viewerChrome(react),
       "expo-clipboard": { setStringAsync: async () => {} },
       "@milagre/shared/page-comments": require("../packages/shared/src/page-comments.mjs"),
       "@milagre/shared/loopback-url": require("../packages/shared/src/loopback-url.ts"),
@@ -10706,7 +10791,7 @@ function browserHost(client) {
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withCommentLayer(source[name](props));
       react.flush();
       return tree;
     },
@@ -11022,138 +11107,274 @@ test("phone sign-in code opens the link and sends the pasted code to the compute
   assert.deepEqual(done, [{ providers: [] }]);
 });
 
-for (const provider of ["claude", "codex"])
-  test(`mobile Accounts selects by tapping the row and manages accounts through its menu (${provider})`, async () => {
-    const react = hookHost({ effects: true });
-    const calls = [];
-    const accounts = {
-      providers: [
-        { provider: "antigravity", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Default account", state: "unknown" }] },
-        {
-          provider,
-          selectedId: "default",
-          accounts: [
-            {
-              id: "default",
-              provider,
-              label: "Connected CLI account",
-              state: "ready",
-            },
-            {
-              id: "work",
-              provider,
-              label: "Work",
-              email: "work@example.test",
-              plan: provider === "claude" ? "self_serve_business_polite" : "business",
-              state: "ready",
-            },
-          ],
-        },
-      ],
-    };
-    const session = {
-      hostName: "Preview Mac",
-      refreshProviders: async () => {
-        calls.push(["refreshProviders"]);
+function accountsFixture() {
+  return {
+    providers: [
+      {
+        provider: "claude",
+        selectedId: "default",
+        accounts: [
+          { id: "default", label: "Connected CLI account", email: "cli@example.test", plan: "max", state: "ready" },
+          { id: "work", label: "Work", email: "work@example.test", plan: "business", state: "ready" },
+          { id: "other", label: "Other", state: "signed-out" },
+        ],
       },
-      client: {
-        call: async (method, args = []) => {
-          calls.push([method, ...args]);
-          const group = accounts.providers.find((group) => group.provider === provider);
-          if (method === "accounts:select") group.selectedId = args[1];
-          if (method === "accounts:login")
-            Object.assign(
-              group.accounts.find((a) => a.id === args[1]),
-              { state: "signing-in", ...(provider === "claude" ? { signInUrl: SIGN_IN_LINK } : {}) },
-            );
-          if (method === "accounts:cancel")
-            Object.assign(
-              group.accounts.find((a) => a.id === args[1]),
-              { state: "signed-out", signInUrl: undefined },
-            );
-          if (method === "accounts:remove") {
-            group.accounts = group.accounts.filter((a) => a.id !== args[1]);
-            group.selectedId = "default";
-          }
-          return structuredClone(accounts);
-        },
-      },
-    };
-    const { AccountsForComputer: AccountsSection } = load("accounts-section.tsx", {
-      "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
-      react,
-      "react/jsx-runtime": { jsx, jsxs: jsx },
-      "react-native": { Text: "Text", View: "View", Pressable: "Pressable" },
-      "@hugeicons/core-free-icons": {},
-      "@milagre/shared/providers": require("@milagre/shared/providers"),
+      { provider: "antigravity", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Default account", state: "unknown" }] },
+      { provider: "codex", installed: false, selectedId: "default", accounts: [{ id: "default", label: "Connected CLI account", state: "unknown" }] },
+      { provider: "kiro", selectedId: "default", accounts: [{ id: "default", label: "This computer", email: "kiro@example.test", state: "ready" }] },
+    ],
+  };
+}
+
+function accountModules(react, extra = {}) {
+  return {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": {
+      Text: "Text",
+      View: "View",
+      Pressable: "Pressable",
+      Modal: "Modal",
+      AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "@milagre/shared/providers": require("@milagre/shared/providers"),
+    "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
+    ...extra,
+  };
+}
+
+test("mobile Accounts lists accounts, terminal logins and the Usage limits rule, and each row opens its page", async () => {
+  const react = hookHost({ effects: true });
+  const pushes = [];
+  const calls = [];
+  const client = {
+    call: async (method, args = []) => {
+      calls.push([method, ...args]);
+      if (method === "limits:auto-switch:read") return { autoSwitch: true };
+      return accountsFixture();
+    },
+  };
+  const router = { push: (to) => pushes.push(to) };
+  const useFocusEffect = (fn) => react.useEffect(fn, [fn]);
+  const session = { client, hostName: "Mac mini", refreshProviders: async () => {} };
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": { useFocusEffect },
+      "@milagre/shared/use-account-usage": { useAccountUsage: () => ({ snapshot: null }) },
+      "./all-computers": { allComputers: { clientFor: () => null }, useComputerViews: () => [] },
       "./session": { useSession: () => session },
-      "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
-      "./ui": {
-        PillButton: "Button",
-        Field: "Field",
-        IconButton: "IconButton",
-        PullDown: "PullDown",
-        colors: {},
-        styles: {},
+    }),
+  );
+  const { AccountsSection } = load(
+    "accounts-section.tsx",
+    accountModules(react, {
+      "expo-router": { router, useFocusEffect },
+      "./accounts-data": data,
+      "./ui": { Group: "Group", InlineError: "InlineError", ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
+    }),
+  );
+  const render = (props = {}) => {
+    react.begin();
+    return AccountsSection({ client, current: true, computerName: "Mac mini", ...props });
+  };
+  try {
+    render();
+    await settle();
+    const tree = render();
+    const rows = findAll(tree, (n) => n.type === "ListRow");
+    assert.deepEqual(
+      rows.map((row) => row.props.title),
+      ["Claude · Terminal", "Claude · Work", "Claude · Other", "Antigravity · Main", "Codex", "Kiro", "Usage limits"],
+    );
+    const terminal = rows[0].props;
+    assert.deepEqual([terminal.subtitle, terminal.subtitleTone, terminal.value], ["CLI login · Max", "accentInk", "Default"]);
+    assert.deepEqual([rows[1].props.subtitle, rows[1].props.subtitleTone, rows[1].props.value], ["Signed in · Business", "greenInk", undefined]);
+    assert.equal(rows[2].props.subtitle, "Not signed in");
+    assert.equal(rows[3].props.subtitle, "Not installed", "Milagre installs Antigravity, so it stays in the list");
+    assert.deepEqual([rows[4].props.subtitle, rows[5].props.subtitle], ["Not installed", "kiro@example.test"]);
+    assert.equal(rows[6].props.value, "Auto-switch on");
+    assert.ok(find(tree, (n) => n.type === "Group" && n.props.footer === "Add accounts from Milagre on Mac mini."));
+    assert.ok(find(tree, (n) => n.type === "Group" && n.props.title === "Signed in from a terminal"));
+    rows[1].props.onPress();
+    rows[5].props.onPress();
+    rows[6].props.onPress();
+    assert.deepEqual(JSON.parse(JSON.stringify(pushes)), [
+      { pathname: "/account", params: { provider: "claude", id: "work" } },
+      { pathname: "/account", params: { provider: "kiro", id: "default" } },
+      { pathname: "/usage-limits", params: {} },
+    ]);
+    react.unmount();
+    pushes.length = 0;
+    render({ hostId: "http://studio" });
+    await settle();
+    findAll(render({ hostId: "http://studio" }), (n) => n.type === "ListRow")[1].props.onPress();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(pushes)),
+      [{ pathname: "/account", params: { provider: "claude", id: "work", hostId: "http://studio" } }],
+      "Another computer's account opens on that computer",
+    );
+  } finally {
+    react.unmount();
+  }
+});
+
+function drawn(node) {
+  if (Array.isArray(node)) return node.map(drawn);
+  if (!node || typeof node !== "object" || !node.props) return node;
+  if (typeof node.type === "function") return drawn(node.type(node.props));
+  return "children" in node.props ? { ...node, props: { ...node.props, children: drawn(node.props.children) } } : node;
+}
+
+test("mobile account page signs in, makes default, shows plan usage and removes", async () => {
+  const react = hookHost({ effects: true });
+  const acts = [];
+  let backs = 0;
+  const usage = {
+    providers: [{ provider: "claude", account: { id: "work" }, status: "ok", windows: [{ id: "5h", label: "5 hours", usedPercent: 40 }], bankedResets: 2 }],
+  };
+  const { AccountDetail } = load(
+    "account-detail.tsx",
+    accountModules(react, {
+      "expo-router": { router: { back: () => backs++ } },
+      "./accounts-data": {
+        TONE_INK: { ready: "greenInk", cli: "accentInk", warning: "orangeInk", error: "redInk", muted: "ink3" },
+        useClientUsage: () => usage,
       },
-    });
-    const render = () => {
-      react.begin();
-      return AccountsSection();
-    };
-    const settle = () => new Promise((resolve) => setImmediate(resolve));
-    const menu = () => find(render(), (n) => n.type === "PullDown" && n.props.label === "Actions for work@example.test");
-    try {
-      render();
-      await settle();
-      assert.equal(
-        find(render(), (n) => n.type === "ProviderLogo" && n.props.provider === "antigravity"),
-        undefined,
-        "Uninstalled providers have no account group",
-      );
-      const row = find(render(), (n) => n.type === "Pressable" && n.props.accessibilityRole === "radio" && n.props.accessibilityLabel === "work@example.test");
-      assert.ok(row, "The account row is a directly selectable control");
-      assert.match(row.props.accessibilityHint, /^Business account\./);
-      assert.equal(JSON.stringify(row).includes("self_serve_business_polite"), false);
-      row.props.onPress();
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:select:${provider}:work`));
-      assert.equal(find(render(), (n) => n.props.accessibilityLabel === "work@example.test").props.accessibilityState.checked, true);
-      assert.ok(calls.some((c) => c[0] === "refreshProviders"));
-      assert.equal(
-        find(render(), (n) => n.props.title === "Add account"),
-        undefined,
-      );
-      assert.equal(
-        find(render(), (n) => n.type === "Field"),
-        undefined,
-      );
-      assert.equal(
-        menu()
-          .props.sections.flatMap((s) => s.items.map((i) => i.title))
-          .join(","),
-        "Re-authenticate,Remove",
-      );
-      menu().props.onSelect("login");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:login:${provider}:work`));
-      const codeForm = find(render(), (n) => n.type === "AccountSignInCode");
-      if (provider === "claude") assert.deepEqual([codeForm.props.accountId, codeForm.props.url], ["work", SIGN_IN_LINK]);
-      else assert.equal(codeForm, undefined, "Only Claude takes a pasted code");
-      menu().props.onSelect("cancel");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:cancel:${provider}:work`));
-      menu().props.onSelect("remove");
-      await settle();
-      assert.ok(calls.some((c) => c.join(":") === `accounts:remove:${provider}:work`));
-      assert.equal(
-        find(render(), (n) => n.props.accessibilityLabel === "work@example.test"),
-        undefined,
-      );
-    } finally {
-      react.unmount();
-    }
-  });
+      "./account-projects": { AccountProjects: "AccountProjects" },
+      "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
+      "./usage-section": { WindowRow: "WindowRow" },
+      "./usage-display-setting": { useUsageDisplay: () => ["used", () => {}] },
+      "./theme": { fonts: { mono: "Menlo" }, useTheme: () => ({ colors: {} }) },
+      "./ui": { InlineError: "InlineError", PillButton: "PillButton", SectionLabel: "SectionLabel", Tag: "Tag", useStyles: () => ({}) },
+    }),
+  );
+  const snapshot = accountsFixture();
+  const claude = snapshot.providers[0];
+  const render = (account) => {
+    react.begin();
+    return drawn(
+      AccountDetail({
+        client: {},
+        current: true,
+        provider: "claude",
+        account,
+        snapshot,
+        busy: false,
+        error: "",
+        computerName: "Mac mini",
+        act: async (...args) => (acts.push(args), args[0] === "remove" ? snapshot : null),
+        onSnapshot() {},
+      }),
+    );
+  };
+  const button = (tree, title) => find(tree, (n) => n.type === "PillButton" && n.props.title === title);
+  try {
+    let tree = render(claude.accounts[1]);
+    assert.ok(find(tree, (n) => n.type === "Text" && n.props.children === "work@example.test"));
+    button(tree, "Re-authenticate").props.onPress();
+    button(tree, "Make default").props.onPress();
+    assert.equal(find(tree, (n) => n.type === "WindowRow").props.window.label, "5 hours");
+    assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Plan usage · Business"));
+    assert.equal(find(tree, (n) => n.type === "AccountProjects").props.accountId, "work");
+    button(tree, "Remove account").props.onPress();
+    await settle();
+    assert.deepEqual(
+      acts.map((args) => args.join(":")),
+      ["login:claude:work", "select:claude:work", "remove:claude:work"],
+    );
+    assert.equal(backs, 1, "Removing the account goes back to the list");
+
+    tree = render(claude.accounts[0]);
+    assert.ok(
+      find(tree, (n) => n.type === "Text" && n.props.children === "claude auth login"),
+      "The CLI login switches from a terminal",
+    );
+    assert.equal(button(tree, "Re-authenticate"), undefined);
+    assert.equal(button(tree, "Remove account"), undefined, "The CLI login can't be removed");
+    assert.ok(find(tree, (n) => n.type === "Tag" && n.props.label === "Default"));
+
+    tree = render({ ...claude.accounts[2], state: "signing-in", signInUrl: "https://claude.ai/oauth" });
+    assert.equal(find(tree, (n) => n.type === "AccountSignInCode").props.accountId, "other");
+    button(tree, "Cancel sign-in").props.onPress();
+    assert.equal(
+      find(tree, (n) => n.type === "WindowRow"),
+      undefined,
+      "No usage until it is signed in",
+    );
+    assert.equal(acts.at(-1).join(":"), "cancel:claude:other");
+  } finally {
+    react.unmount();
+  }
+});
+
+test("mobile account Projects search, sort this account's first and move a Project on or off it", async () => {
+  const react = hookHost({ effects: true });
+  const calls = [];
+  let reloads = 0;
+  const scopes = [
+    { key: "/beta", name: "Beta", kind: "project", projects: [{ id: "b", path: "/beta", name: "Beta" }], accounts: { claude: "default" } },
+    { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
+    { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
+  ];
+  const { AccountProjects } = load(
+    "account-projects.tsx",
+    accountModules(react, {
+      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
+      "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
+      "./theme": { useTheme: () => ({ colors: {} }) },
+      "./ui": {
+        CheckboxBox: "CheckboxBox",
+        Field: "Field",
+        InlineError: "InlineError",
+        PageScroll: "PageScroll",
+        pressStyle: () => ({}),
+        SectionLabel: "SectionLabel",
+        Tag: "Tag",
+        useStyles: () => ({}),
+      },
+    }),
+  );
+  const client = { call: async (...args) => calls.push(args) };
+  const render = (accountId) => {
+    react.begin();
+    return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
+  };
+  const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
+  try {
+    let tree = render("work");
+    assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
+    assert.deepEqual(
+      rows(tree).map((row) => `${row.props.accessibilityLabel}:${row.props.accessibilityState.checked}`),
+      ["Alpha:true", "Beta:false", "Phone relay:false"],
+    );
+    assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
+    assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
+    assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    rows(tree)[1].props.onPress();
+    await settle();
+    rows(render("work"))[0].props.onPress();
+    await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
+      ["accounts:assign", ["/beta", "claude", "work"]],
+      ["accounts:assign", ["/alpha", "claude", null]],
+    ]);
+    assert.equal(reloads, 2);
+    find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
+    assert.deepEqual(
+      rows(render("work")).map((row) => row.props.accessibilityLabel),
+      ["Phone relay"],
+    );
+    find(render("work"), (n) => n.type === "Field").props.onChangeText("");
+    tree = render("default");
+    const beta = rows(tree).find((row) => row.props.accessibilityLabel === "Beta");
+    assert.equal(beta.props.accessibilityState.disabled, true, "A Project on the default can only move by picking another account");
+  } finally {
+    react.unmount();
+  }
+});
 
 function ongoingChatHost(options = {}) {
   const screen = chatHost({ effects: true, ...options });
@@ -12255,7 +12476,7 @@ test("mobile TSX preview colors native text in both themes and preserves selecti
 });
 
 for (const provider of ["claude", "codex"])
-  test(`mobile Project Accounts assigns within a scope and restores inheritance (${provider})`, async () => {
+  test(`mobile Project settings assign a Project account and restore inheritance (${provider})`, async () => {
     const react = hookHost({ effects: true });
     const calls = [];
     const login = deferred();
@@ -12327,7 +12548,7 @@ for (const provider of ["claude", "codex"])
         },
       },
     };
-    const { ProjectAccountsSection } = load("project-accounts-section.tsx", {
+    const { ProjectAccountsGroup } = load("project-accounts-section.tsx", {
       "./account-sign-in-code": { AccountSignInCode: "AccountSignInCode" },
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -12368,7 +12589,7 @@ for (const provider of ["claude", "codex"])
             : node;
     const render = () => {
       react.begin();
-      return expand(ProjectAccountsSection());
+      return expand(ProjectAccountsGroup({ path: "/p" }));
     };
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     try {
@@ -12402,26 +12623,15 @@ for (const provider of ["claude", "codex"])
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
-      assert.equal(find(render(), (n) => n.type === "ListRow" && n.props.title === "Project").props.leading.props.path, "/p");
       // An assignment that later signed out offers Re-authenticate for that account only.
       menu().props.onSelect("out");
       await settle();
       render();
       find(render(), (n) => n.props.title === "Re-authenticate").props.onPress();
-      find(render(), (n) => n.props.title === "Project").props.onPress();
-      find(render(), (n) => n.props.title === "Linked work").props.onPress();
-      render();
-      await settle();
-      const scopeReads = calls.filter((c) => c[0] === "accounts:scope").length;
       login.resolve({});
       await settle();
-      assert.equal(
-        calls.filter((c) => c[0] === "accounts:scope").length,
-        scopeReads,
-        "Finishing login from an old scope must not invalidate current scope reads",
-      );
+      assert.ok(calls.some((c) => c[0] === "accounts:login" && c[1] === provider && c[2] === "out"));
       assert.ok(menu());
-      assert.equal(find(render(), (n) => n.props.title === "Linked work").props.leading.type, "ProjectIcons");
     } finally {
       react.unmount();
     }
@@ -12475,7 +12685,7 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
-test("mobile Accounts lists each Project's accounts under its saved accounts, with no link back to itself", () => {
+test("mobile Accounts shows the chosen computer's accounts", () => {
   const opened = [];
   const { SettingsView } = loadSettings({ client: { url: "http://mac", call: async () => null } });
   find(SettingsView({ onOpen: (page) => opened.push(page) }), (n) => n.props.title === "Accounts").props.onPress();
@@ -12495,8 +12705,6 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
       allComputers: { clientFor: (hostId) => (hostId === studio.url ? studio : null) },
     },
     "../accounts-section": { AccountsSection: "AccountsSection" },
-    "../limit-switch-section": { LimitAutoSwitchSection: "LimitAutoSwitchSection" },
-    "../project-accounts-section": { ProjectAccountsSection: "ProjectAccountsSection" },
   });
   const alone = Screen();
   assert.equal(find(alone, (n) => n.type === "Screen").props.options.title, "Accounts");
@@ -12505,8 +12713,8 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
     undefined,
     "One computer needs no Computer menu",
   );
-  assert.ok(find(alone, (n) => n.type === "SectionLabel" && n.props.children === "Per Project"));
-  assert.equal(find(alone, (n) => n.type === "ProjectAccountsSection").props.onAccountsPage, true);
+  const here = find(alone, (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, undefined, "Mac mini"]);
 
   state.views = [
     { hostId: "http://mac", name: "Mac mini", state: "online" },
@@ -12514,13 +12722,11 @@ test("mobile Accounts lists each Project's accounts under its saved accounts, wi
   ];
   const menu = find(Screen(), (n) => n.type === "PullDown");
   assert.equal(menu.props.sections[0].items.map((item) => `${item.title}:${item.checked}`).join(", "), "Mac mini:true, Studio:false");
-  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client, undefined, "This computer uses the session's client");
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.current, true, "This computer uses the session's client");
   menu.props.onSelect(studio.url);
-  const remote = Screen();
-  assert.equal(find(remote, (n) => n.type === "AccountsSection").props.client, studio);
-  assert.equal(find(remote, (n) => n.type === "AccountsSection").props.hostName, "Studio");
-  assert.equal(find(remote, (n) => n.type === "LimitAutoSwitchSection").props.client, studio);
-  find(remote, (n) => n.type === "PullDown").props.onSelect("http://mac");
+  const remote = find(Screen(), (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
+  find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
   assert.equal(state.chosen, null);
 });
 
@@ -13074,18 +13280,15 @@ test("mobile Ports sheet drops a server Stop ended before the host's list comes 
   );
 });
 
-/** The viewers' chrome (viewer-chrome.tsx) as it runs, its native pieces faked. */
-function viewerChrome(react, keyboard = { isVisible: false, height: 0 }) {
-  return load("viewer-chrome.tsx", {
-    react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Text: "Text", View: "View", Pressable: "Pressable", TextInput: "TextInput", useWindowDimensions: () => ({ width: 820, height: 1000 }) },
-    "react-native-keyboard-controller": { useKeyboardState: (select) => select(keyboard) },
-    "./hardware-keys": { useReturnKey: () => ({ attach() {} }), useCommentSendKey() {}, useOnScreenReturn: () => ({}) },
-    "@hugeicons/core-free-icons": {},
-    "./icons": { Icon: "Icon" },
-    "./ui": { tap() {} },
-  });
+/**
+ * A viewer's comment layer (comment-layer.tsx, browser-comments.tsx) renders in place, in its sheet's render, so a
+ * test sees the pill, bar or toolbar it shows.
+ */
+function withCommentLayer(node) {
+  if (Array.isArray(node)) return node.map(withCommentLayer);
+  if (!node || typeof node !== "object") return node;
+  if (node.type?.name === "CommentLayer" || node.type?.name === "PageCommentLayer") return withCommentLayer(node.type(node.props));
+  return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withCommentLayer(node.props.children) } };
 }
 
 function artifactHost(client, pushes = [], router = { back() {} }, openTab = null) {
@@ -13180,18 +13383,11 @@ function artifactHost(client, pushes = [], router = { back() {} }, openTab = nul
       "./ui": { PillButton: "PillButton", PullDown: "PullDown", CircleButton: "CircleButton", tap() {}, colors: {}, styles: {} },
       "./pele-script": { PELE_SCRIPT: "var pele={};" },
       "./share-availability": share,
-      "./viewer-chrome": viewerChrome(react),
     },
     "\nexports.TestArtifactWebView = ArtifactWebView;\nexports.ArtifactCard = ArtifactCard;",
   );
   const injected = [];
-  // The comment overlay (page-comment-overlay.tsx) holds no state, so it renders in place to show the sheet or hint it opens.
-  const withOverlay = (node) => {
-    if (Array.isArray(node)) return node.map(withOverlay);
-    if (!node || typeof node !== "object") return node;
-    if (node.type?.name === "PageCommentOverlay") return withOverlay(node.type(node.props));
-    return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withOverlay(node.props.children) } };
-  };
+  const withOverlay = withCommentLayer;
   const host = {
     snapshot,
     files,
@@ -13306,7 +13502,6 @@ function designsHost(client, router = { back() {} }, pushes = []) {
       "./icons": { Icon: "Icon", SpinnerRing: "SpinnerRing" },
       "./ui": { PillButton: "PillButton", PullDown: "PullDown", CircleButton: "CircleButton", tap() {} },
       "./share-availability": share,
-      "./viewer-chrome": viewerChrome(react),
     },
     "\nexports.TestDesignsCanvas = DesignsCanvas;",
   );
@@ -13325,7 +13520,7 @@ function designsHost(client, router = { back() {} }, pushes = []) {
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withCommentLayer(source[name](props));
       react.flush();
       return tree;
     },
@@ -13655,59 +13850,113 @@ test("on the designs sheet, the choice and each comment go to the Chat at once, 
   const h = designsHost(client, { back: () => backs++ });
   const props = { hostId: "mac", chatId: "/p#7", id: "home", version: "1" };
   let tree = await h.open(props);
-  const sheet = () => find(tree, (node) => node.type?.name === "CommentSheet");
+  const named = (name) => find(tree, (node) => node.type?.name === name);
+  const pill = () => named("DraftPill");
+  const thread = () => named("ThreadPill");
+  const bar = () => named("CommentBar");
   assert.equal(
     find(tree, (node) => node.type === "CircleButton" && node.props.filled),
     undefined,
     "no Send button waits in the header",
   );
+  assert.equal(
+    find(tree, (node) => node.type === "CircleButton" && node.props.label === "Comment on a design"),
+    undefined,
+    "Comment moved to the floating toolbar",
+  );
   find(tree, (node) => node.type === "PullDown").props.onSelect("choose");
   tree = h.render("DesignsSheet", props);
   const chosen = outbox.peekDesignMessage("mac|/p#7");
   assert.equal(chosen.text, designFeedbackMessage({ choice: { id: "home", version: 1, title: "Home", format: "design" }, comments: [] }));
-  assert.equal(menuItems(tree).find((item) => item.id === "choose").checked, true);
+  assert.equal(
+    menuItems(tree)
+      .map((item) => item.id)
+      .filter((id) => ["choose", "unchoose"].includes(id))
+      .join(),
+    "unchoose",
+  );
   outbox.designMessageSent("mac|/p#7", chosen);
-  // Comment mode hints at both ways to start; a drag on the design marks an area.
-  find(tree, (node) => node.props?.label === "Comment on a design").props.onPress();
+  // The floating toolbar's Comment opens comment mode, whose bar hints at both ways to start.
+  named("ViewerToolbar").props.onComment();
   tree = h.render("DesignsSheet", props);
-  assert.ok(find(tree, (node) => node.type?.name === "CommentHint"));
+  assert.equal(bar().props.drafts, 0);
+  assert.equal(named("ViewerToolbar"), undefined, "the comment bar takes the toolbar's place");
+  // A hold and drag on the design marks an area; its pill opens under the box once the canvas says where it is.
   h.say(tree, { t: "press", id: "home", x: 0.5, y: 0.25, w: 0.3, h: 0.1 });
   tree = h.render("DesignsSheet", props);
   assert.deepEqual(
     h.commands().find((command) => command.t === "reveal"),
-    { t: "reveal", id: "home", x: 0.5, y: 0.25 },
+    { t: "reveal", id: "home", x: 0.5, y: 0.25, h: 0.1 },
   );
-  assert.equal(sheet().props.comment, undefined, "a new comment is its reply row alone");
+  assert.equal(pill(), undefined, "no pill before the canvas places its pin");
+  h.say(tree, { t: "anchor", sx: 100, sy: 120, sb: 200 });
+  tree = h.render("DesignsSheet", props);
+  assert.deepEqual(JSON.parse(JSON.stringify(pill().props.at)), { x: 100, y: 120, bottom: 200 });
+  assert.equal(pill().props.editing, false);
   const area = h.commands().findLast((command) => command.t === "pins").pins[0];
-  assert.deepEqual({ x: area.x, y: area.y, w: area.w, h: area.h, tint: area.tint }, { x: 0.5, y: 0.25, w: 0.3, h: 0.1, tint: true });
-  sheet().props.onDraft("Bigger title");
-  sheet().props.onSend("Bigger title");
+  assert.deepEqual(
+    { x: area.x, y: area.y, w: area.w, h: area.h, tint: area.tint, fill: area.fill, solid: area.solid },
+    { x: 0.5, y: 0.25, w: 0.3, h: 0.1, tint: true, fill: "orange", solid: undefined },
+    "a draft is an orange pin on a dashed box",
+  );
+  pill().props.onText("Bigger title");
+  tree = h.render("DesignsSheet", props);
+  pill().props.onKeep();
+  tree = h.render("DesignsSheet", props);
+  assert.equal(pill(), undefined);
+  assert.equal(bar().props.drafts, 1);
+  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null, "a kept draft waits for Send");
+  // A tap drops a second draft; a tap outside an empty one would drop it.
+  h.say(tree, { t: "press", id: "home", x: 0.1, y: 0.1 });
+  tree = h.render("DesignsSheet", props);
+  h.say(tree, { t: "anchor", sx: 40, sy: 80 });
+  tree = h.render("DesignsSheet", props);
+  pill().props.onText("Second");
+  pill().props.onKeep();
+  tree = h.render("DesignsSheet", props);
+  assert.equal(bar().props.drafts, 2);
+  bar().props.onSend();
   tree = h.render("DesignsSheet", props);
   const message = outbox.peekDesignMessage("mac|/p#7");
-  const id = /\(comment ([a-f0-9]{8})\)/.exec(message.text)?.[1];
+  const ids = [...message.text.matchAll(/\(comment ([a-f0-9]{8})\)/g)].map((match) => match[1]);
+  const id = ids[0];
+  assert.equal(ids.length, 2, "both drafts go in one message");
   assert.match(
     message.text,
     new RegExp(
-      `^A comment on the designs:\\n\\n1\\. \\(comment ${id}\\) On the design "Home" \\(home, version 1\\), 50% across and 25% down, 30% wide and 10% tall: Bigger title\\n\\n`,
+      `^Comments on the designs:\\n\\n1\\. \\(comment ${id}\\) On the design "Home" \\(home, version 1\\), 50% across and 25% down, 30% wide and 10% tall: Bigger title\\n2\\. \\(comment ${ids[1]}\\) On the design "Home" \\(home, version 1\\), 10% across and 10% down: Second\\n\\n`,
     ),
   );
-  assert.equal(sheet().props.comment.id, id, "the sent comment opens as its thread");
-  assert.equal(sheet().props.comment.pending, true, "until the host has it");
-  assert.equal(recorded.length, 0, "the comment is recorded only once the message went");
+  assert.equal(bar().props.drafts, 0, "Send leaves no drafts");
+  const sentPin = h
+    .commands()
+    .findLast((command) => command.t === "pins")
+    .pins.find((pin) => pin.k === `sent:${id}`);
+  assert.deepEqual([sentPin.fill, sentPin.solid], ["ink", true], "a sent comment is an ink pin on a solid box");
+  assert.equal(recorded.length, 0, "the comments are recorded only once the message went");
   outbox.designMessageSent("mac|/p#7", message);
   await settle();
   tree = h.render("DesignsSheet", props);
   assert.deepEqual(
     recorded.map((comment) => [comment.id, comment.text, comment.x, comment.y, comment.w, comment.h]),
-    [[id, "Bigger title", 0.5, 0.25, 0.3, 0.1]],
+    [
+      [id, "Bigger title", 0.5, 0.25, 0.3, 0.1],
+      [ids[1], "Second", 0.1, 0.1, undefined, undefined],
+    ],
   );
-  assert.equal(sheet().props.comment.pending, undefined);
-  sheet().props.onSend("Also the subtitle");
+  // Tapping a sent pin opens its thread in a pill at the pin.
+  h.say(tree, { t: "pin", k: `sent:${id}` });
+  tree = h.render("DesignsSheet", props);
+  h.say(tree, { t: "anchor", sx: 100, sy: 120, sb: 200 });
+  tree = h.render("DesignsSheet", props);
+  assert.equal(thread().props.comment.id, id);
+  assert.equal(thread().props.comment.pending, undefined);
+  thread().props.onReply("Also the subtitle");
   tree = h.render("DesignsSheet", props);
   const reply = outbox.peekDesignMessage("mac|/p#7");
   assert.equal(reply.text, commentReplyMessage(recorded[0], "Also the subtitle"));
   assert.deepEqual(
-    JSON.parse(JSON.stringify(sheet().props.comment.replies.map((item) => [item.from, item.text]))),
+    JSON.parse(JSON.stringify(thread().props.comment.replies.map((item) => [item.from, item.text]))),
     [["user", "Also the subtitle"]],
     "the reply joins the thread before the agent's turn takes it",
   );
@@ -13715,15 +13964,15 @@ test("on the designs sheet, the choice and each comment go to the Chat at once, 
   await settle();
   assert.deepEqual(calls.find(([method]) => method === "artifact:reply-comment")[1], { chatId: "/p#7", id, text: "Also the subtitle" });
   tree = h.render("DesignsSheet", props);
-  sheet().props.onResolve(true);
+  thread().props.onResolve(true);
   await settle();
   assert.deepEqual(calls.find(([method]) => method === "artifact:update-comment")[1], { chatId: "/p#7", id, resolved: true });
   tree = h.render("DesignsSheet", props);
-  sheet().props.onDelete();
+  thread().props.onDelete();
   await settle();
   tree = h.render("DesignsSheet", props);
   assert.deepEqual(calls.find(([method]) => method === "artifact:delete-comment")[1], { chatId: "/p#7", id });
-  assert.equal(sheet(), undefined, "deleting the thread closes it");
+  assert.equal(thread(), undefined, "deleting the thread closes it");
   assert.equal(outbox.peekDesignMessage("mac|/p#7"), null, "each message is sent once");
   assert.equal(backs, 0, "the designs stay open");
   h.cleanup();
@@ -15782,7 +16031,7 @@ test("mobile Connectors edits provider access for one Linear workspace at a time
   assert.match(find(renderList(), (node) => node.type === "ListRow" && node.props.title === "Linear").props.subtitle, /By workspace/);
 });
 
-test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the Mac and rolled back when refused", async () => {
+test("mobile Usage limits saves on the Mac, asks before auto-switching and rolls back when refused", async () => {
   const react = hookHost();
   const focused = [];
   const saves = [];
@@ -15808,16 +16057,41 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   const modules = (session) => ({
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { View: "View", Text: "Text" },
+    "react-native": { View: "View", Text: "Text", Modal: "Modal", Pressable: "Pressable" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "@milagre/shared/providers": require("@milagre/shared/providers"),
     "./session": { useSession: () => session },
-    "./ui": { InlineError: "InlineError", Toggle: "Toggle", styles: {} },
+    "./icons": { ProviderLogo: "ProviderLogo", Icon: "Icon" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": {
+      ErrorNotice: "ErrorNotice",
+      InlineError: "InlineError",
+      PillButton: "PillButton",
+      SectionLabel: "SectionLabel",
+      Toggle: "Toggle",
+      useSheetBottomInset: () => 16,
+      useStyles: () => ({}),
+    },
   });
-  const { LimitAutoSwitchSection } = load("limit-switch-section.tsx", modules({ client }));
+  const snapshot = {
+    providers: [
+      {
+        provider: "claude",
+        selectedId: "default",
+        accounts: [
+          { id: "default", label: "Connected CLI account", state: "ready" },
+          { id: "work", label: "Work", state: "ready" },
+        ],
+      },
+    ],
+  };
+  const { UsageLimitsSection } = load("limit-switch-section.tsx", modules({ client }));
   const render = () => {
     react.begin();
-    return LimitAutoSwitchSection();
+    return UsageLimitsSection({ snapshot });
   };
+  const sheet = (tree) => find(tree, (n) => n.type?.name === "BanRiskSheet").props;
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const title = "Switch accounts at usage limits";
   assert.equal(
@@ -15829,11 +16103,25 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   await settle();
   let tree = render();
   assert.equal(find(tree, (n) => n.props?.title === title).props.selected, false);
-  assert.ok(find(tree, (n) => n.type === "Text" && String(n.props.children).startsWith("When a Chat hits its plan")));
+  assert.ok(find(tree, (n) => n.type === "Text" && String(n.props.children).startsWith("Move the Project to the next signed-in account")));
+  assert.equal(sheet(tree).visible, false);
   find(tree, (n) => n.props?.title === title).props.onPress();
   await settle();
+  assert.deepEqual(saves, [], "turning it on waits for the ban-risk confirmation");
+  assert.equal(sheet(render()).visible, true);
+  sheet(render()).onCancel();
+  assert.equal(sheet(render()).visible, false);
+  assert.deepEqual(saves, [], "Keep it off saves nothing");
+  find(render(), (n) => n.props?.title === title).props.onPress();
+  sheet(render()).onConfirm();
+  await settle();
   assert.deepEqual(saves, [true]);
-  assert.equal(find(render(), (n) => n.props?.title === title).props.selected, true);
+  tree = render();
+  assert.equal(find(tree, (n) => n.props?.title === title).props.selected, true);
+  assert.ok(
+    find(tree, (n) => n.type === "Text" && n.props.children === "Terminal → Work"),
+    "the switch order names each provider's accounts",
+  );
   const resumeTitle = "Continue when the limit resets";
   const resumeControl = () => find(render(), (n) => n.props?.title === resumeTitle);
   assert.equal(resumeControl().props.selected, true);
@@ -15856,23 +16144,69 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   assert.deepEqual(saves, [true, false]);
   assert.equal(find(tree, (n) => n.props?.title === title).props.selected, true, "a refused save puts the switch back");
   assert.match(find(tree, (n) => n.type === "InlineError").props.message, /does not allow/);
-  const older = load("limit-switch-section.tsx", modules({ client: { call: async () => null } })).LimitAutoSwitchSection;
+  const older = load("limit-switch-section.tsx", modules({ client: { call: async () => null } })).UsageLimitsSection;
   react.begin();
-  older();
+  older({ snapshot });
   for (const effect of focused.splice(0)) effect();
   await settle();
   react.begin();
   assert.equal(
-    find(older(), (n) => n.props?.title === title),
+    find(older({ snapshot }), (n) => n.props?.title === title),
     undefined,
     "an older Mac answers null: no switch",
   );
   react.begin();
   assert.equal(
-    find(older(), (n) => n.props?.title === resumeTitle),
+    find(older({ snapshot }), (n) => n.props?.title === resumeTitle),
     undefined,
     "an older Mac hides continuation too",
   );
+});
+
+test("mobile ban-risk sheet turns on only after the risk is ticked", async () => {
+  const react = hookHost({ effects: true });
+  const focused = [];
+  const outcomes = [];
+  const client = { call: async (method) => (method === "limits:auto-switch:read" ? { autoSwitch: false } : { resumeAtReset: false }) };
+  const { UsageLimitsSection } = load("limit-switch-section.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Modal: "Modal", Pressable: "Pressable" },
+    "expo-router": { useFocusEffect: (effect) => focused.push(effect) },
+    "@milagre/shared/account-list": require("../packages/shared/src/account-list.ts"),
+    "./session": { useSession: () => ({ client }) },
+    "./icons": { ProviderLogo: "ProviderLogo" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": {
+      ErrorNotice: "ErrorNotice",
+      InlineError: "InlineError",
+      PillButton: "PillButton",
+      SectionLabel: "SectionLabel",
+      Toggle: "Toggle",
+      useSheetBottomInset: () => 16,
+      useStyles: () => ({}),
+    },
+  });
+  react.begin();
+  UsageLimitsSection({ snapshot: null });
+  for (const effect of focused.splice(0)) effect();
+  await new Promise((resolve) => setImmediate(resolve));
+  react.begin();
+  const BanRiskSheet = find(UsageLimitsSection({ snapshot: null }), (n) => n.type?.name === "BanRiskSheet").type;
+  const render = () => {
+    react.begin();
+    return BanRiskSheet({ visible: true, onCancel: () => outcomes.push("off"), onConfirm: () => outcomes.push("on") });
+  };
+  const button = (title) => find(render(), (n) => n.type === "PillButton" && n.props.title === title).props;
+  assert.ok(find(render(), (n) => n.type === "Text" && n.props.children === "This can get your accounts suspended or banned"));
+  assert.equal(button("Turn on anyway").disabled, true);
+  find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.onPress();
+  assert.equal(find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.selected, true);
+  assert.equal(button("Turn on anyway").disabled, false);
+  button("Turn on anyway").onPress();
+  assert.equal(find(render(), (n) => n.props?.label === "I understand the risk to these accounts").props.selected, false, "the tick resets for the next time");
+  button("Keep it off").onPress();
+  assert.deepEqual(outcomes, ["on", "off"]);
 });
 
 test("mobile Chat settings show the Mac's Device notes switch with its token cost and save a tap", async () => {
@@ -18092,10 +18426,12 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
     undefined,
     "no Send button waits in the header",
   );
-  // Comment mode hints at both ways to start, as on Designs.
-  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  // The floating toolbar's Comment opens comment mode, whose bar hints at every way to start.
+  find(tree, (node) => node.type?.name === "ViewerToolbar").props.onComment();
   tree = h.render("ArtifactSheet", props);
-  assert.equal(find(tree, (node) => node.type?.name === "CommentHint")?.props.label, "Drag across text to highlight, tap to pin");
+  const bar = () => find(tree, (node) => node.type?.name === "CommentBar");
+  assert.equal(bar().props.hint, "Tap, hold and drag, or select text");
+  assert.equal(h.commands().findLast((command) => command.t === "mode").draft, "orange", "the page draws a draft's box in orange");
   // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
   h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);
@@ -18103,27 +18439,48 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
   assert.ok(reveal, "the new comment is brought into view");
   const waiting = pinsSent().pins.find((pin) => pin.k === reveal.k);
   assert.deepEqual(
-    { x: waiting.x, y: waiting.y, a: waiting.a, q: waiting.q, on: waiting.on, n: waiting.n },
-    { x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", q: "requests queue", on: true, n: 1 },
+    { x: waiting.x, y: waiting.y, a: waiting.a, q: waiting.q, on: waiting.on, n: waiting.n, fill: waiting.fill },
+    { x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", q: "requests queue", on: true, n: 1, fill: "orange" },
   );
-  const sheet = () => find(tree, (node) => node.type?.name === "CommentSheet");
-  assert.equal(sheet().props.comment, undefined);
-  sheet().props.onSend("Add the retry timing");
+  assert.equal(pinsSent().watch, reveal.k, "the page reports where the open comment's pin lands");
+  const pill = () => find(tree, (node) => node.type?.name === "DraftPill");
+  h.say(tree, { t: "anchor", k: reveal.k, sx: 120, sy: 90, sb: 110, shown: true });
+  tree = h.render("ArtifactSheet", props);
+  assert.deepEqual(JSON.parse(JSON.stringify(pill().props.at)), { x: 120, y: 90, bottom: 110 }, "the pill opens under the highlighted line");
+  pill().props.onText("Add the retry timing");
+  pill().props.onKeep();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(outbox.peekDesignMessage("mac|/p#9"), null, "a draft waits for Send");
+  // A hold and drag marks an area; it joins the same message.
+  h.say(tree, { t: "press", x: 0.1, y: 0.2, w: 0.5, h: 0.25, a: "main:1@0,0", near: "", sx: 20, sy: 200 });
+  tree = h.render("ArtifactSheet", props);
+  const boxed = pinsSent().pins.find((pin) => pin.n === 2);
+  assert.deepEqual({ w: boxed.w, h: boxed.h, line: boxed.line, solid: boxed.solid }, { w: 0.5, h: 0.25, line: "orange", solid: undefined });
+  h.say(tree, { t: "anchor", k: boxed.k, sx: 20, sy: 200, sb: 400, shown: true });
+  tree = h.render("ArtifactSheet", props);
+  pill().props.onText("Shade this block");
+  pill().props.onKeep();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(bar().props.drafts, 2);
+  bar().props.onSend();
   tree = h.render("ArtifactSheet", props);
   const message = outbox.peekDesignMessage("mac|/p#9");
-  const id = /\(comment ([a-f0-9]{8})\)/.exec(message.text)?.[1];
+  const [id, boxId] = [...message.text.matchAll(/\(comment ([a-f0-9]{8})\)/g)].map((match) => match[1]);
   assert.match(
     message.text,
     new RegExp(
-      `^A comment on the artifact:\\n\\n1\\. \\(comment ${id}\\) On the artifact "Routes" \\(explainer\\), 40% across and 60% down, on the text "requests queue", near "Why requests queue": Add the retry timing\\n\\n`,
+      `^Comments on the artifact:\\n\\n1\\. \\(comment ${id}\\) On the artifact "Routes" \\(explainer\\), 40% across and 60% down, on the text "requests queue", near "Why requests queue": Add the retry timing\\n2\\. \\(comment ${boxId}\\) On the artifact "Routes" \\(explainer\\), 10% across and 20% down, 50% wide and 25% tall`,
     ),
   );
-  assert.equal(sheet().props.comment.id, id, "the sent comment opens as its thread");
+  assert.equal(bar().props.drafts, 0);
   outbox.designMessageSent("mac|/p#9", message);
   await settle();
   assert.deepEqual(
     recorded.map(({ id: commentId, anchor, near, quote, design }) => ({ commentId, anchor, near, quote, version: design.version })),
-    [{ commentId: id, anchor: "main:1/h2:1@0.5,0.5", near: "Why requests queue", quote: "requests queue", version: 4 }],
+    [
+      { commentId: id, anchor: "main:1/h2:1@0.5,0.5", near: "Why requests queue", quote: "requests queue", version: 4 },
+      { commentId: boxId, anchor: "main:1@0,0", near: undefined, quote: undefined, version: 4 },
+    ],
   );
   assert.equal(outbox.peekDesignMessage("mac|/p#9"), null);
   assert.equal(backs, 0, "the page stays open");
@@ -18568,21 +18925,32 @@ test("undo changes on the phone: task list, conflict-only choice, stale preview 
   assert.deepEqual(previews, [["recovery", "Redo"]]);
 });
 
-test("the header opens Settings over the sidebar and Routines as a page, and its ⋯ holds Add Project, Link Projects, Canvas and Triage", () => {
+test("the bar opens Settings over the sidebar and Routines and Pull requests as pages, and the title menu ends with Add Project, Link Projects, Canvas and Triage", () => {
   const nav = navigationHost(deferred().promise);
-  const tree = nav.render();
-  find(tree, (node) => node.props?.label === "Settings").props.onPress();
-  find(tree, (node) => node.props?.label === "Routines").props.onPress();
-  assert.deepEqual(nav.routes, ["/settings", "/routines"]);
-  assert.deepEqual(nav.secondaryRoutes, ["sheet", true], "Settings opens over the sidebar; Routines is a page, pushed after the sidebar closes");
-  const menu = find(tree, (node) => node.type === "PullDown" && node.props.label === "More");
+  const bar = chatListBar(nav);
+  assert.equal(bar.props.pullRequests, true);
+  bar.props.onOpen("settings");
+  bar.props.onOpen("routines");
+  bar.props.onOpen("pull-requests");
+  assert.deepEqual(nav.routes, ["/settings", "/routines", "/pull-requests"]);
+  assert.deepEqual(
+    nav.secondaryRoutes,
+    ["sheet", true, true],
+    "Settings opens over the sidebar; Routines and Pull requests are pages, pushed after the sidebar closes",
+  );
+  const menu = chatListTitle(nav);
   same(
-    menu.props.sections.flatMap((section) => section.items.map((item) => item.title)),
+    menu.props.sections.at(-1).items.map((item) => item.title),
     ["Add Project", "Link Projects", "Canvas", "Triage an issue"],
   );
   menu.props.onSelect("canvas");
   menu.props.onSelect("link");
-  assert.deepEqual(nav.routes.slice(2), ["/canvas", "/link-projects"]);
+  assert.deepEqual(nav.routes.slice(3), ["/canvas", "/link-projects"]);
+  assert.equal(
+    find(nav.render(), (node) => node.props?.label === "Settings"),
+    undefined,
+    "Settings left the header for the bar",
+  );
 });
 
 test("Triage an issue asks the computer New Chat picks for a triage session and opens a new Chat with its draft", async () => {
@@ -18598,7 +18966,7 @@ test("Triage an issue asks the computer New Chat picks for a triage session and 
       },
     },
   });
-  find(nav.render(), (node) => node.type === "PullDown" && node.props.label === "More").props.onSelect("triage");
+  chatListTitle(nav).props.onSelect("triage");
   await new Promise((resolve) => setImmediate(resolve));
   same(
     calls.filter(([method]) => method === "triage:prepare"),
@@ -18610,24 +18978,41 @@ test("Triage an issue asks the computer New Chat picks for a triage session and 
   );
 });
 
-test("the header leaves Routines out when the Mac can't offer them (an older Mac, a confined phone)", () => {
-  const nav = navigationHost(deferred().promise, { routinesAvailable: false });
+test("Search opens a field under the title that filters the list, and Cancel clears and closes it", () => {
+  const nav = navigationHost(deferred().promise);
+  nav.state.project.state.sessions[4] = { id: 4, worktree_id: 1, title: "Relay work" };
+  const chats = () => nav.rows().props.data.filter((item) => item.kind === "chat").length;
+  const all = chats();
   assert.equal(
-    find(nav.render(), (node) => node.props?.label === "Routines"),
+    find(nav.render(), (node) => node.type === "ChatListSearchField"),
+    undefined,
+    "the field waits for Search",
+  );
+  searchField(nav).props.onQuery("relay");
+  assert.equal(chats(), 1);
+  searchField(nav).props.onCancel();
+  assert.equal(
+    find(nav.render(), (node) => node.type === "ChatListSearchField"),
     undefined,
   );
-  assert.ok(find(nav.render(), (node) => node.props?.label === "Settings"));
+  assert.equal(chats(), all, "Cancel clears the search");
 });
 
-test("the floating controls hold the Filters menu and New Chat, which opens in the open Project", async () => {
+test("the bar leaves Routines out when the computer can't offer them (an older computer, a confined phone)", () => {
+  const nav = navigationHost(deferred().promise, { routinesAvailable: false });
+  assert.equal(chatListBar(nav).props.routines, null);
+});
+
+test("the title menu holds the filters and names what the list shows, and the bar's New Chat opens in the open Project", async () => {
   const nav = navigationHost(deferred().promise);
-  const controls = find(nav.render(), (node) => node.type === "ChatListControls");
+  const title = chatListTitle(nav);
+  assert.equal(title.props.title, "All Chats");
   same(
-    controls.props.filters.sections.map((section) => section.title ?? ""),
-    ["", "Show", "On Chats"],
+    title.props.sections.map((section) => section.title ?? ""),
+    ["", "Show", "On Chats", ""],
   );
   same(
-    controls.props.filters.sections[1].items.map((item) => [item.title, item.checked]),
+    title.props.sections[1].items.map((item) => [item.title, item.checked]),
     [
       ["All Chats", true],
       ["Needs me", false],
@@ -18635,7 +19020,10 @@ test("the floating controls hold the Filters menu and New Chat, which opens in t
       ["Archived", false],
     ],
   );
-  assert.equal(controls.props.filters.active, false);
+  title.props.onSelect("needs");
+  assert.equal(chatListTitle(nav).props.title, "Needs me");
+  title.props.onSelect("all");
+  const controls = chatListBar(nav);
   controls.props.onNewChat();
   await settle();
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/last", hostId: "mac" } }]));
@@ -18643,7 +19031,7 @@ test("the floating controls hold the Filters menu and New Chat, which opens in t
 
 test("a search that finds nothing offers a new Chat with the search as its draft", async () => {
   const nav = navigationHost(deferred().promise);
-  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("dark canvas");
+  searchField(nav).props.onQuery("dark canvas");
   same(
     nav.rows().props.data.map((item) => item.kind),
     ["searchFilters", "start"],
@@ -19668,7 +20056,7 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
     delete globalThis.chatPullRequest;
   }
   for (const width of [320, 375, 402, 430]) {
-    for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 72 + 72 <= width, `${width} pt`);
+    for (const own of [runChat, heartbeat]) assert.ok(header(width, own) + 16 + 72 <= width, `${width} pt`);
   }
 });
 
@@ -23507,7 +23895,9 @@ test("resolved design history reveals its saved version on phone and iPad, inclu
       reads.some((args) => args[0].version === 2),
       "history loads the saved version rather than latest",
     );
-    assert.equal(find(tree, (node) => node.type?.name === "CommentSheet").props.comment.resolved.note, "Fixed");
+    h.say(tree, { t: "anchor", sx: 60, sy: 120 });
+    tree = h.render("DesignsSheet", props);
+    assert.equal(find(tree, (node) => node.type?.name === "ThreadPill").props.comment.resolved.note, "Fixed");
     find(tree, (node) => node.props?.accessibilityLabel === "Close the comment").props.onPress();
     h.render("DesignsSheet", props);
     assert.deepEqual(h.commands().findLast((cmd) => cmd.t === "pins").pins, []);
@@ -23699,30 +24089,10 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
   assert.equal(listening(), false);
 });
 
-test("the shared comment bubble stays by its pin when an iPad sheet already fits above the keyboard", () => {
-  const react = hookHost();
-  const { CommentBox } = viewerChrome(react, { isVisible: true, height: 300 });
-  const props = { at: { x: 400, y: 280 }, room: { width: 580, height: 500 }, kind: "new", number: 1, onChange() {}, onDone() {}, onCancel() {}, onSend() {} };
-  const render = () => {
-    react.begin();
-    return CommentBox(props);
-  };
-  let tree = render();
-  tree.props.onLayout({ nativeEvent: { layout: { height: 120 } } });
-  tree = render();
-  assert.equal(tree.props.style.top, 280, "the keyboard must not be subtracted from an already resized sheet");
-  assert.equal(tree.props.style.left, 296, "the bubble stays inside the right edge");
-  const field = find(tree, (node) => node.props.label === "Comment 1");
-  assert.equal(field.props.bare, true, "no field focus border");
-  assert.equal(field.props.autoFocus, true, "typing still starts immediately");
-  props.at.y = 490;
-  assert.equal(render().props.style.top, 368, "a low pin keeps its bubble inside the sheet");
-});
-
-/** The comment sheet (comment-sheet.tsx) as it runs, its native pieces faked. */
-function commentSheet(react, extra = "") {
+/** The comment pills (comment-pill.tsx) as they run, their native pieces faked. */
+function commentPill(react, keyboard = { isVisible: false, height: 0 }, extra = "") {
   return load(
-    "comment-sheet.tsx",
+    "comment-pill.tsx",
     {
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
@@ -23732,10 +24102,9 @@ function commentSheet(react, extra = "") {
         StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5 },
         Text: "Text",
         View: "View",
-        useWindowDimensions: () => ({ width: 390, height: 844 }),
+        useWindowDimensions: () => ({ width: 820, height: 1000 }),
       },
-      "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 47, bottom: 34 }) },
-      "react-native-keyboard-controller": { useKeyboardState: (select) => select({ isVisible: false, height: 0 }) },
+      "react-native-keyboard-controller": { useKeyboardState: (select) => select(keyboard) },
       "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
       "@milagre/shared/chat-row": require("../packages/shared/src/chat-row.ts"),
       "./hardware-keys": { useReturnKey: () => ({ attach() {} }), useCommentSendKey() {}, useOnScreenReturn: () => ({}) },
@@ -23746,9 +24115,54 @@ function commentSheet(react, extra = "") {
   );
 }
 
-test("a comment's sheet shows its thread, the agent's replies on an ink-4 rule, and a plain reply row that sends", () => {
+test("a comment pill opens under its pin or box, inside the viewer and above the keyboard", () => {
   const react = hookHost();
-  const { CommentSheet } = commentSheet(react);
+  const { DraftPill } = commentPill(react, { isVisible: true, height: 300 });
+  const kept = [];
+  const props = { at: { x: 400, y: 280 }, room: { width: 580, height: 500 }, number: 1, text: "", editing: false, onText() {}, onKeep: () => kept.push(1) };
+  const frame = () => {
+    react.begin();
+    const pill = DraftPill(props);
+    return { pill, view: pill.type(pill.props) };
+  };
+  let { view } = frame();
+  view.props.onLayout({ nativeEvent: { layout: { height: 120 } } });
+  ({ view } = frame());
+  assert.equal(view.props.style.top, 312, "under the pin");
+  assert.equal(view.props.style.left, 232, "inside the right edge");
+  props.at = { x: 400, y: 100, bottom: 200 };
+  assert.equal(frame().view.props.style.top, 208, "under a box or highlighted line");
+  props.at = { x: 400, y: 490 };
+  assert.equal(frame().view.props.style.top, 362, "above a pin with no room under it");
+  const { pill } = frame();
+  const field = find(pill, (node) => node.type === "Field" && node.props.label === "Comment 1");
+  assert.deepEqual([field.props.bare, field.props.autoFocus, field.props.placeholder], [true, true, "Add a comment"]);
+  const keep = () => find(frame().pill, (node) => node.type?.name === "RoundButton" && node.props.label === "Keep comment");
+  assert.equal(keep().type.name, "RoundButton");
+  const round = () => keep().type(keep().props);
+  assert.equal(round().props.style.backgroundColor, "field");
+  field.props.onChangeText("Bigger title");
+  assert.equal(round().props.style.backgroundColor, "ink", "the check fills once there is text");
+  round().props.onPress();
+  field.props.onSubmitEditing();
+  assert.deepEqual(kept, [1, 1], "the check and Return both keep the draft");
+  assert.equal(
+    find(frame().pill, (node) => node.props.label === "Add a photo"),
+    undefined,
+    "a Browser draft takes no photo",
+  );
+  props.onPhotos = () => {};
+  assert.ok(find(frame().pill, (node) => node.props.label === "Add a photo"));
+  Object.assign(props, { editing: true, onDelete() {} });
+  assert.ok(
+    find(frame().pill, (node) => node.props.label === "Delete comment"),
+    "an existing draft offers Delete instead",
+  );
+});
+
+test("a sent comment's pill shows its thread, the agent's replies on an ink-4 rule, and a reply field that sends", () => {
+  const react = hookHost();
+  const { ThreadPill } = commentPill(react);
   const resolved = [];
   const legacy = {
     id: "abcdef12",
@@ -23759,28 +24173,27 @@ test("a comment's sheet shows its thread, the agent's replies on an ink-4 rule, 
     createdAt: 0,
     resolved: { note: "Made it 28 pt", at: 1 },
   };
+  const base = { at: { x: 10, y: 10 }, room: { width: 390, height: 700 }, onReply() {}, onEdit() {}, onDelete() {}, onClose() {} };
   const rules = (tree) => findAll(tree, (node) => node.type === "View" && node.props.style?.width === 2).map((node) => node.props.style.backgroundColor);
   react.begin();
-  let tree = CommentSheet({ comment: legacy, onSend() {}, onResolve: (value) => resolved.push(value), onClose() {} });
+  let tree = ThreadPill({ ...base, comment: legacy, onResolve: (value) => resolved.push(value) });
   assert.ok(
     find(tree, (node) => node.type === "Text" && node.props.children === "Made it 28 pt"),
     "a note from before replies shows as the agent's reply",
   );
   assert.deepEqual(rules(tree), ["ink4"]);
-  const header = find(tree, (node) => node.type?.name === "ThreadHeader");
-  const head = header.type(header.props);
-  find(head, (node) => node.type === "IconButton" && node.props.label === "Reopen").props.onPress();
+  find(tree, (node) => node.type === "IconButton" && node.props.label === "Reopen").props.onPress();
   assert.deepEqual(resolved, [false]);
   assert.deepEqual(
-    JSON.parse(JSON.stringify(find(head, (node) => node.type === "PullDown").props.sections[0].items.map(({ title, destructive }) => [title, !!destructive]))),
+    JSON.parse(JSON.stringify(find(tree, (node) => node.type === "PullDown").props.sections[0].items.map(({ title, destructive }) => [title, !!destructive]))),
     [
       ["Edit", false],
       ["Delete thread", true],
     ],
   );
-  assert.ok(find(head, (node) => node.type === "IconButton" && node.props.label === "Close"));
   react.begin();
-  tree = CommentSheet({
+  tree = ThreadPill({
+    ...base,
     comment: {
       ...legacy,
       resolved: undefined,
@@ -23789,50 +24202,37 @@ test("a comment's sheet shows its thread, the agent's replies on an ink-4 rule, 
         { from: "agent", text: "Done", at: 3 },
       ],
     },
-    onSend() {},
-    onClose() {},
+    onResolve() {},
   });
   assert.deepEqual(rules(tree), ["lineStrong", "ink4"]);
-  assert.equal(find(tree, (node) => node.type?.name === "ReplyRow").props.placeholder, "Reply");
+  assert.ok(find(tree, (node) => node.type?.name === "ReplyField"));
   react.begin();
-  tree = CommentSheet({ draft: { text: "" }, onSend() {}, onClose() {} });
+  tree = ThreadPill({ ...base, comment: { ...legacy, pending: true }, onResolve() {} });
   assert.equal(
-    find(tree, (node) => node.type?.name === "ThreadHeader"),
+    find(tree, (node) => node.type?.name === "ReplyField"),
     undefined,
-    "a draft is its reply row alone",
+    "a comment on its way has no actions yet",
   );
-  assert.equal(find(tree, (node) => node.type?.name === "ReplyRow").props.placeholder, "Add a comment");
 
-  const rowReact = hookHost();
-  const { ReplyRow } = commentSheet(rowReact, "\nexports.ReplyRow = ReplyRow;");
+  const fieldReact = hookHost();
+  const { ReplyField } = commentPill(fieldReact, undefined, "\nexports.ReplyField = ReplyField;");
   const sent = [];
-  const props = { placeholder: "Reply", divided: true, focus: false, onSend: (text) => sent.push(text) };
   const row = () => {
-    rowReact.begin();
-    return ReplyRow(props);
+    fieldReact.begin();
+    return ReplyField({ onSend: (text) => sent.push(text) });
   };
   let drawn = row();
-  const send = () => find(drawn, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "Send reply");
-  assert.equal(send().props.disabled, true);
-  assert.equal(send().props.style.backgroundColor, "field");
-  assert.equal(
-    find(drawn, (node) => node.type === "Text" && node.props.children === "Q"),
-    undefined,
-    "no marker before the field",
-  );
+  const send = () => find(drawn, (node) => node.type?.name === "RoundButton" && node.props.label === "Send reply");
+  const sendButton = () => send().type(send().props);
+  assert.equal(sendButton().props.style.backgroundColor, "field");
   const field = find(drawn, (node) => node.type === "Field");
   assert.equal(field.props.bare, true, "no accent focus ring");
-  assert.equal(
-    find(drawn, (node) => node.props.style?.borderWidth),
-    undefined,
-    "the field is no box inside the sheet",
-  );
   assert.equal(find(drawn, (node) => node.props.style?.borderTopColor).props.style.borderTopColor, "line", "a hairline sets the reply apart");
   field.props.onFocus();
   field.props.onChangeText("Thanks");
   drawn = row();
-  assert.equal(send().props.style.backgroundColor, "ink");
-  send().props.onPress();
+  assert.equal(sendButton().props.style.backgroundColor, "ink");
+  sendButton().props.onPress();
   assert.deepEqual(sent, ["Thanks"]);
 });
 
@@ -23873,24 +24273,34 @@ test("mobile Browser anchors its editable draft in native points on pages withou
   await settle();
   let tree = render();
   const web = () => find(tree, (node) => node.type?.name === "BrowserWebView");
+  const pill = () => find(tree, (node) => node.type?.name === "DraftPill");
   find(tree, (node) => node.type === "View" && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 490, height: 600 } } });
   web().props.onPick({ selector: "button", point: { x: 0.5, y: 0.5 }, box: { x: 0, y: 0, width: 100, height: 40 } });
   tree = render();
   const id = web().props.pins.find((pin) => pin.state === "pending").id;
   web().props.onPositions([{ id, x: 600, y: 400, width: 980, height: 1200 }]);
   tree = render();
-  const box = find(tree, (node) => node.type?.name === "CommentBox");
-  assert.equal(box.props.at.x, 300);
-  assert.equal(box.props.at.y, 200);
-  assert.equal(web().props.pins.find((pin) => pin.id === id).hide, true, "the bubble replaces its open pin");
-  box.props.onChange("Keep this draft");
-  box.props.onDone();
+  assert.equal(pill().props.at.x, 300);
+  assert.equal(pill().props.at.y, 200);
+  assert.equal(pill().props.editing, false, "a new draft offers no Delete");
+  assert.equal(pill().props.onPhotos, undefined, "a Browser draft takes no photo");
+  assert.equal(web().props.pins.find((pin) => pin.id === id).hide, true, "the pill replaces its open pin");
+  pill().props.onText("Keep this draft");
+  tree = render();
+  pill().props.onKeep();
+  tree = render();
+  assert.equal(pill(), undefined);
+  assert.equal(web().props.pins.find((pin) => pin.id === id).text, "Keep this draft");
+  web().props.onPin(id);
+  tree = render();
+  assert.equal(pill().props.editing, true, "an existing draft reopens with Delete");
+  pill().props.onDelete();
   tree = render();
   assert.equal(
-    find(tree, (node) => node.type?.name === "CommentBox"),
+    web().props.pins.find((pin) => pin.id === id),
     undefined,
+    "Delete drops the draft",
   );
-  assert.equal(web().props.pins.find((pin) => pin.id === id).text, "Keep this draft");
 });
 
 test("mobile Browser preserves edits made while a send is pending and sends them on the next request", async (t) => {
@@ -23916,22 +24326,32 @@ test("mobile Browser preserves edits made while a send is pending and sends them
   await settle();
   let tree = render();
   const web = () => find(tree, (node) => node.type?.name === "BrowserWebView");
-  const box = () => find(tree, (node) => node.type?.name === "CommentBox");
+  const pill = () => find(tree, (node) => node.type?.name === "DraftPill");
+  const bar = () => find(tree, (node) => node.type?.name === "CommentBar");
+  web().props.onLoaded(true);
+  tree = render();
+  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  tree = render();
+  assert.equal(bar().props.drafts, 0);
+  assert.equal(bar().props.hint, "Tap an element, or hold and drag");
   find(tree, (node) => node.type === "View" && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 490, height: 600 } } });
   web().props.onPick({ selector: "button", point: { x: 0.5, y: 0.5 }, box: { x: 0, y: 0, width: 100, height: 40 } });
   tree = render();
   const id = web().props.pins.find((pin) => pin.state === "pending").id;
   web().props.onPositions([{ id, x: 200, y: 200, width: 490, height: 600 }]);
   tree = render();
-  box().props.onChange("Snapshot to send");
+  assert.equal(bar(), undefined, "the open pill replaces the bar");
+  pill().props.onText("Snapshot to send");
   tree = render();
-  box().props.onSend();
+  pill().props.onKeep();
   tree = render();
-  assert.equal(box(), undefined, "sending collapses the editor before the host responds");
+  assert.equal(bar().props.drafts, 1);
+  bar().props.onSend();
+  tree = render();
   assert.equal(web().props.pins.find((pin) => pin.id === id)?.text, "Snapshot to send", "the draft stays pinned during delivery");
   web().props.onPin(id);
   tree = render();
-  box().props.onChange("Edited during send");
+  pill().props.onText("Edited during send");
   tree = render();
   first.resolve({});
   await settle();
@@ -23940,8 +24360,11 @@ test("mobile Browser preserves edits made while a send is pending and sends them
   assert.equal(web().props.pins.find((pin) => pin.state === "pending")?.text, "Edited during send");
   web().props.onPin(id);
   tree = render();
-  assert.equal(box().props.note.text, "Edited during send");
-  box().props.onSend();
+  assert.equal(pill().props.text, "Edited during send");
+  pill().props.onKeep();
+  tree = render();
+  assert.ok(bar(), "commenting stays on after a send");
+  bar().props.onSend();
   await settle();
   tree = render();
   assert.equal(submitted[1][0].text, "Edited during send");
@@ -24269,7 +24692,11 @@ test("Open Design library in the phone's Artifact menu opens the Project's whole
   assert.deepEqual(globalThis.openedDesignLibrary, ["mac", "/work/habits", "habits"]);
 });
 
-function libraryScreenHost(client, pushes, { wide = false, params = {}, section = "library" } = {}) {
+function libraryScreenHost(
+  client,
+  pushes,
+  { wide = false, frame = wide ? { width: 1180, height: 820 } : { width: 390, height: 844 }, params = {}, section = "library" } = {},
+) {
   const react = hookHost({ effects: true });
   const screen = load("design-library-page.tsx", {
     react,
@@ -24282,7 +24709,9 @@ function libraryScreenHost(client, pushes, { wide = false, params = {}, section 
     },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24, bottom: 20, left: 0, right: 0 }) },
-    "./split-context": { useSplitLayout: () => ({ widthClass: wide ? "wide" : "compact" }) },
+    "./split-context": { useSplit: () => ({ widthClass: wide ? "wide" : "compact", pinned: wide }) },
+    "./safe-frame": { useFrame: () => frame },
+    "./split-width": require("../apps/mobile/src/split-width.ts"),
     "expo-router": {
       router: { push: (route) => pushes.push(route), setParams: (next) => pushes.push({ setParams: next }) },
       Stack: { Screen: "Stack.Screen" },
@@ -24436,6 +24865,26 @@ test("on an iPad the Design library page shows its lists beside the chosen page'
   tree = await render({ page: "watch", id: "library:rings" });
   same([sheet().props.page, sheet().props.id], ["watch", "library:rings"]);
   same(selected(), ["Rings"]);
+});
+
+test("on an unfolded iPhone Duo the Design library page keeps one column beside the pinned Chats list", async (t) => {
+  const client = { url: "mac", call: async (method) => (method === "design-library:list" ? projectLibrary() : {}) };
+  const pushes = [];
+  const h = libraryScreenHost(client, pushes, { wide: true, frame: { width: 867, height: 669 } });
+  t.after(() => h.cleanup());
+  h.render();
+  await settle();
+  const tree = h.render();
+  assert.equal(
+    find(tree, (node) => node.type === "LibrarySheet"),
+    undefined,
+    "535 pt beside the Chats list leaves no room for the canvas",
+  );
+  findAll(
+    find(tree, (node) => node.type === "Group" && node.props.title === "Pages"),
+    (node) => node.type === "PullDown",
+  )[0].props.onPress();
+  assert.equal(pushes.at(-1).pathname, "/artifact-sheet", "a page opens in a sheet, as on a phone");
 });
 
 test("a library design renames and moves through the computer, by its Chat or its Project", async (t) => {

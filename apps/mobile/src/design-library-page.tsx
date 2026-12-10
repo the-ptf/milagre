@@ -22,10 +22,13 @@ import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { LibrarySheet } from "./library-sheet";
-import { useSplitLayout } from "./split-context";
+import { useSplit } from "./split-context";
+import { useFrame } from "./safe-frame";
+import { chatAreaWidth, PANEL_MIN_WIDTH } from "./split-width";
 import { CircleButton, EmptyState, ErrorNotice, Group, PageScroll, PullDown, Segmented, SheetHeader, useStyles, type MenuSection } from "./ui";
 
 const RECENT = 6;
+const LIST_WIDTH = 340;
 const SECTIONS = [
   { value: "system", title: DESIGNS_COPY.designSystem },
   { value: "library", title: "Library" },
@@ -74,7 +77,9 @@ export function DesignLibraryScreen({
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const wide = useSplitLayout().widthClass !== "compact";
+  const split = useSplit();
+  const frame = useFrame();
+  const wide = split.widthClass !== "compact" && chatAreaWidth(frame.width, split.pinned) - LIST_WIDTH >= PANEL_MIN_WIDTH;
   const { client } = useSession();
   const source = hostId && client?.url === hostId ? client : hostId ? allComputers.clientFor(hostId) : client;
   const [reads, setReads] = useState(0);
@@ -165,7 +170,7 @@ export function DesignLibraryScreen({
       <Stack.Screen options={{ title: "Designs", headerBackTitle: name, headerShown: !twoColumns }} />
       {twoColumns ? (
         <View style={{ flex: 1, flexDirection: "row" }}>
-          <View style={{ width: 340, paddingTop: insets.top }}>
+          <View style={{ width: LIST_WIDTH, paddingTop: insets.top }}>
             <LinearGradient
               pointerEvents="none"
               colors={["transparent", colors.line, colors.line, "transparent"]}

@@ -6,12 +6,16 @@ export const OPEN_BROWSER = "open-browser";
 export const OPEN_TABS = "open-tabs";
 
 export type Slot = "pr" | typeof OPEN_PARADISE | typeof OPEN_ARTIFACT | typeof OPEN_BROWSER | typeof OPEN_TABS;
-export type Slots = { shown: Slot[]; overflow: Slot[] };
+export type Slots = { shown: Slot[]; overflow: Slot[]; room?: number };
+type MenuItem = MenuSection["items"][number];
+
+/** The ⋯ menu items that become their own buttons where a side rail has room for them, in this order. */
+const RAIL_ITEMS = ["changes", "agents", "routine", "linear", "undo", "checkpoints"];
 
 /**
  * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
  * shows the first two, moving the rest (and Tabs while only one is open) into the ⋯ menu; elsewhere Tabs, Browser and the PR
- * each keep a button.
+ * each keep a button. On a side rail with `room` buttons, the phone shows every one that fits beside ⋯.
  */
 export function chatHeaderSlots(input: {
   phone: boolean;
@@ -20,6 +24,7 @@ export function chatHeaderSlots(input: {
   browser: boolean;
   tabs: boolean;
   tabCount: number;
+  room?: number;
 }): Slots {
   const pick = (pairs: [boolean, Slot][]) => pairs.filter(([on]) => on).map(([, slot]) => slot);
   const page = (id: Slot) => input.pages.some((item) => item.id === id);
@@ -40,11 +45,24 @@ export function chatHeaderSlots(input: {
     [input.tabs && input.tabCount > 1, OPEN_TABS],
   ]);
   const lone = pick([[input.tabs && input.tabCount <= 1, OPEN_TABS]]);
+  if (input.room) {
+    const all = [...ranked, ...lone];
+    const fit = Math.max(0, input.room - 1);
+    return { shown: all.slice(0, fit), overflow: all.slice(fit), room: input.room };
+  }
   return { shown: ranked.slice(0, PHONE_HEADER_SLOTS), overflow: [...ranked.slice(PHONE_HEADER_SLOTS), ...lone] };
 }
 
-/** The ⋯ menu without the pages that have a button, and with the overflowed actions at the top. */
-export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: number | null; tabs: number }) {
+/** The Chat's own ⋯ items that get a button on a side rail with `slots.room` buttons, after the page buttons and before ⋯. */
+export function railMenuItems(menu: MenuSection[], slots: Slots): MenuItem[] {
+  const fit = (slots.room ?? 0) - 1 - slots.shown.length;
+  if (fit <= 0) return [];
+  const items = menu[0]?.items.filter((item) => RAIL_ITEMS.includes(item.id)) ?? [];
+  return items.toSorted((a, b) => RAIL_ITEMS.indexOf(a.id) - RAIL_ITEMS.indexOf(b.id)).slice(0, fit);
+}
+
+/** The ⋯ menu without the pages and items that have a button, and with the overflowed actions at the top. */
+export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: number | null; tabs: number }, buttons: readonly MenuItem[] = []) {
   const extra: MenuSection["items"] = slots.overflow.flatMap((slot) =>
     slot === "pr" && labels.pr !== null
       ? [{ id: "pr", title: `Pull request #${labels.pr}`, systemImage: "arrow.triangle.pull" }]
@@ -54,7 +72,7 @@ export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: numbe
           ? [{ id: OPEN_TABS, title: "Tabs", systemImage: "square.on.square", subtitle: String(labels.tabs) }]
           : [],
   );
-  const shown = new Set<string>(slots.shown);
+  const shown = new Set<string>([...slots.shown, ...buttons.map((item) => item.id)]);
   return menu.map((section, index) => ({
     ...section,
     items: [...(index === 0 ? extra : []), ...section.items.filter((item) => !shown.has(item.id))],

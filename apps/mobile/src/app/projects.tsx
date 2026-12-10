@@ -13,7 +13,7 @@ export default function ProjectsScreen() {
   if (!session.client) return <Redirect href="/" />;
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <Stack.Screen options={{ headerShown: !pinned }} />
       {pinned ? (
         <View style={{ flex: 1, justifyContent: "center" }}>
           <EmptyState title="Pick a Chat" action={{ title: "New Chat", onPress: () => requestNavigation({ kind: "new" }) }}>
@@ -21,7 +21,7 @@ export default function ProjectsScreen() {
           </EmptyState>
         </View>
       ) : (
-        <ProjectNavigation onNavigate={(href, secondary) => (secondary ? router.push(href) : router.replace(href))} />
+        <ProjectNavigation asPage onNavigate={(href, secondary) => (secondary ? router.push(href) : router.replace(href))} />
       )}
     </View>
   );

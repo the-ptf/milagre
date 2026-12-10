@@ -129,7 +129,6 @@ export { default as MinusSignCircleIcon } from "@hugeicons/core-free-icons/Minus
 export { default as MinusSignIcon } from "@hugeicons/core-free-icons/MinusSignIcon";
 export { default as Moon02Icon } from "@hugeicons/core-free-icons/Moon02Icon";
 export { default as MoreHorizontalIcon } from "@hugeicons/core-free-icons/MoreHorizontalIcon";
-export { default as MoreVerticalIcon } from "@hugeicons/core-free-icons/MoreVerticalIcon";
 export { default as NextIcon } from "@hugeicons/core-free-icons/NextIcon";
 export { default as Notification01Icon } from "@hugeicons/core-free-icons/Notification01Icon";
 export { default as PaintBoardIcon } from "@hugeicons/core-free-icons/PaintBoardIcon";
@@ -158,10 +157,8 @@ export { default as ScrollIcon } from "@hugeicons/core-free-icons/ScrollIcon";
 export { default as Search01Icon } from "@hugeicons/core-free-icons/Search01Icon";
 export { default as SearchRemoveIcon } from "@hugeicons/core-free-icons/SearchRemoveIcon";
 export { default as SecurityCheckIcon } from "@hugeicons/core-free-icons/SecurityCheckIcon";
-export { default as Sent02Icon } from "@hugeicons/core-free-icons/Sent02Icon";
 export { default as SentIcon } from "@hugeicons/core-free-icons/SentIcon";
 export { default as Settings01Icon } from "@hugeicons/core-free-icons/Settings01Icon";
-export { default as Share08Icon } from "@hugeicons/core-free-icons/Share08Icon";
 export { default as Shield01Icon } from "@hugeicons/core-free-icons/Shield01Icon";
 export { default as ShieldAlertIcon } from "@hugeicons/core-free-icons/ShieldAlertIcon";
 export { default as ShuffleIcon } from "@hugeicons/core-free-icons/ShuffleIcon";

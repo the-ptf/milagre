@@ -1,9 +1,11 @@
+import type { ReactElement } from "react";
 import { Stack, router } from "expo-router";
 import { Cancel01Icon } from "../../icon-data";
 import { HeaderButton } from "../../ui";
 import { stackScreenOptions } from "../../stack-options";
 import { useTheme } from "../../theme";
 import { SettingsSplit } from "../../settings-split";
+import { SheetRailScreen, useScopedRailOn } from "../../side-rail";
 
 export const unstable_settings = { anchor: "settings" };
 
@@ -14,15 +16,25 @@ const closeButton = () => <HeaderButton label="Close" icon={Cancel01Icon} onPres
  * page opened from Settings slides in inside the sheet, back pops it, and a swipe down closes the whole sheet. On a wide
  * iPad the list sits beside the Stack instead of being its first page (SettingsSplit).
  */
+function settingsScreenLayout({ navigation, children }: { navigation: { getState: () => { index: number }; goBack: () => void }; children: ReactElement }) {
+  return (
+    <SheetRailScreen nav={navigation.getState().index > 0 ? { kind: "back", onPress: navigation.goBack } : { kind: "close", onPress: router.back }}>
+      {children}
+    </SheetRailScreen>
+  );
+}
+
 export default function SettingsLayout() {
   const { colors } = useTheme();
+  const rail = useScopedRailOn();
   return (
     <Stack
       layout={SettingsSplit}
       screenOptions={({ navigation, route }) => ({
         ...stackScreenOptions(colors),
-        ...(!navigation.canGoBack() && route.name !== "settings" ? { headerLeft: closeButton } : {}),
+        ...(rail ? { headerBackVisible: false } : !navigation.canGoBack() && route.name !== "settings" ? { headerLeft: closeButton } : {}),
       })}
+      screenLayout={settingsScreenLayout}
     >
       <Stack.Screen name="settings" options={{ title: "Settings" }} />
       <Stack.Screen name="computers" options={{ title: "Computers" }} />
@@ -30,6 +42,8 @@ export default function SettingsLayout() {
       <Stack.Screen name="computer-usage" options={{ title: "What Milagre uses" }} />
       <Stack.Screen name="computer-cleanup" options={{ title: "Clean up worktrees" }} />
       <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
+      <Stack.Screen name="account" options={{ title: "" }} />
+      <Stack.Screen name="usage-limits" options={{ title: "Usage limits" }} />
       <Stack.Screen name="browser-settings" options={{ title: "Browser" }} />
       <Stack.Screen name="appearance" options={{ title: "Appearance" }} />
       <Stack.Screen name="chat-display" options={{ title: "Chat" }} />

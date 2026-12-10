@@ -37,6 +37,7 @@ import type { DesignPin } from "./ArtifactCanvas";
 import { useArtifact } from "./artifact-read";
 import { DesignPageShareDialog } from "./DesignPageShareDialog";
 import { CommentOptions } from "./CommentOptions";
+import { SendCommentsButton } from "./SendCommentsButton";
 import { COMMENT_KEY, useCommentKey } from "./comment-key";
 import { CanvasBody, PageBody, commentLabel } from "./ArtifactDockBodies";
 import { useDockFeedback, type DockFeedback, type DockPage } from "./dock-feedback";
@@ -418,6 +419,16 @@ function DockHeader({
             </Popover>
           )}
         </span>
+      )}
+      {(page === "canvas" || page === "page") && (
+        <SendCommentsButton
+          total={feedback.drafts}
+          canSend={canComment}
+          sending={!!feedback.sending}
+          failed={feedback.sendFailed}
+          slot="artifact-send-comments"
+          onSend={() => void feedback.sendAll()}
+        />
       )}
       {page === "page" && (
         <CommentOptions shown={feedback.showResolved} onChange={feedback.setShowResolved}>

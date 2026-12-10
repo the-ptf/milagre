@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2806,
+            "max": 2805,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,7 +145,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2591,
+            "max": 2590,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -177,7 +177,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 61]
+        "complexity": ["error", 60]
       }
     },
     {
@@ -538,7 +538,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2311,
+            "max": 2275,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,18 +546,18 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2068,
+            "max": 2040,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 475]
+        "complexity": ["error", 474]
       }
     },
     {
       "files": ["apps/mobile/src/app/flow-run.tsx"],
       "rules": {
-        "complexity": ["error", 45]
+        "complexity": ["error", 44]
       }
     },
     {
@@ -566,7 +566,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 336,
+            "max": 268,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -577,23 +577,15 @@
     {
       "files": ["apps/mobile/src/browser.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 858,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {
-            "max": 401,
+            "max": 382,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 92]
+        "complexity": ["error", 78]
       }
     },
     {
@@ -635,12 +627,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 505,
+            "max": 470,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 74]
+        "complexity": ["error", 56]
       }
     },
     {
@@ -665,7 +657,7 @@
     {
       "files": ["apps/mobile/src/flow-routine.tsx"],
       "rules": {
-        "complexity": ["error", 43]
+        "complexity": ["error", 42]
       }
     },
     {
@@ -713,7 +705,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 535,
+            "max": 476,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -799,7 +791,7 @@
     {
       "files": ["apps/mobile/src/simulator.tsx"],
       "rules": {
-        "complexity": ["error", 50]
+        "complexity": ["error", 49]
       }
     },
     {

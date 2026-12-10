@@ -2218,7 +2218,6 @@ function App() {
       projectSettings={surfaces.settings}
       notice={notice}
       onDismissNotice={() => setNotice(null)}
-      accountScope={accountScope}
       models={models}
       update={update}
       onOpenUsageChat={openUsageChat}

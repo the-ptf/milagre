@@ -1,7 +1,21 @@
 import { Platform, Text, View } from "react-native";
-import { Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, MoreHorizontalIcon, PaintBoardIcon, File01Icon } from "./icon-data";
+import {
+  File01Icon,
+  FileDiffIcon,
+  Folder01Icon,
+  GitPullRequestIcon,
+  Globe02Icon,
+  LaptopIcon,
+  Link01Icon,
+  MoreHorizontalIcon,
+  PaintBoardIcon,
+  Pulse01Icon,
+  RepeatIcon,
+  Undo02Icon,
+  UserMultipleIcon,
+} from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
-import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./chat-header-slots";
+import { OPEN_BROWSER, OPEN_TABS, phoneMenu, railMenuItems, type Slot, type Slots } from "./chat-header-slots";
 
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
@@ -23,6 +37,19 @@ const SLOT_ICONS: Record<Exclude<Slot, typeof OPEN_TABS>, IconData> = {
   [OPEN_BROWSER]: Globe02Icon,
 };
 
+const RAIL_ITEM_ICONS: Record<string, IconData> = {
+  changes: FileDiffIcon,
+  agents: UserMultipleIcon,
+  routine: RepeatIcon,
+  heartbeat: Pulse01Icon,
+  linear: Link01Icon,
+  undo: Undo02Icon,
+  checkpoints: Undo02Icon,
+};
+
+const railItemIcon = (item: MenuSection["items"][number]) =>
+  (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? MoreHorizontalIcon;
+
 /** The header's action capsule, drawn in the Chat's own render so its buttons and ⋯ menu are part of the Chat tree. */
 export function chatHeaderActions({
   slots,
@@ -43,6 +70,7 @@ export function chatHeaderActions({
   menu: MenuSection[];
   onSelect: (id: string) => void;
 }) {
+  const buttons = railMenuItems(menu, slots);
   const label = (slot: Slot) =>
     slot === "pr"
       ? `Pull request #${pr?.number}`
@@ -58,7 +86,16 @@ export function chatHeaderActions({
           <HeaderAction key={slot} label={label(slot)} icon={SLOT_ICONS[slot]} iconSize={slot === "pr" ? 24 : 20} onPress={() => onSelect(slot)} />
         ),
       )}
-      <PullDown label="Chat actions" sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount })} onSelect={onSelect}>
+      {buttons.map((item) => (
+        <HeaderAction
+          key={item.id}
+          label={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
+          icon={railItemIcon(item)}
+          disabled={item.disabled}
+          onPress={() => onSelect(item.id)}
+        />
+      ))}
+      <PullDown label="Chat actions" sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
         <HeaderAction label="Chat actions" icon={MoreHorizontalIcon} />
       </PullDown>
     </HeaderActionGroup>

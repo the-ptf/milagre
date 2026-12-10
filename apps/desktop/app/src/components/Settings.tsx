@@ -378,7 +378,6 @@ export function SettingsPanel({
   models,
   update,
   onSectionChange,
-  accountScope,
   computerId,
   onAddComputer,
   onOpenUsageChat,
@@ -389,7 +388,6 @@ export function SettingsPanel({
   /** Opens Add computer, from Settings › Phone & sharing. */
   onAddComputer?: () => void;
   onSectionChange?: (section: SettingsSection) => void;
-  accountScope?: string;
   section: SettingsSection;
   project?: SettingsProject;
   models: ModelOption[];
@@ -427,7 +425,7 @@ export function SettingsPanel({
         {section === "notifications" && <NotificationsSettings />}
         {section === "keybindings" && <KeybindingsSettings />}
         {section === "models" && <ModelsSettings models={models} />}
-        {section === "accounts" && <AccountsPage title={title ?? ""} projectPath={accountScope ?? project?.path} />}
+        {section === "accounts" && <AccountsPage title={title ?? ""} />}
         {section === "skills" &&
           (project ? (
             <SkillsSettings key={project.path} projectPath={project.path} />

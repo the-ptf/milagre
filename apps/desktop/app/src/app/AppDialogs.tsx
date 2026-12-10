@@ -22,7 +22,6 @@ export function AppSettingsModal({
   projectSettings,
   notice,
   onDismissNotice,
-  accountScope,
   models,
   update,
   onOpenUsageChat,
@@ -34,7 +33,6 @@ export function AppSettingsModal({
   projectSettings: boolean;
   notice: ReactNode;
   onDismissNotice: () => void;
-  accountScope: PanelProps["accountScope"];
   models: PanelProps["models"];
   update: PanelProps["update"];
   onOpenUsageChat: PanelProps["onOpenUsageChat"];
@@ -74,7 +72,6 @@ export function AppSettingsModal({
           section={section}
           project={shownProject}
           computerId={settingsComputer ?? undefined}
-          accountScope={accountScope}
           models={models}
           update={update}
           onSectionChange={setSettingsSection}

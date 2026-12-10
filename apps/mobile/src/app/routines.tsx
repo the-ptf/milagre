@@ -18,6 +18,7 @@ import { Icon } from "../icons";
 import { Chip, EmptyState, ErrorNotice, Group, HeaderButton, PageScroll, PullDown, useStyles } from "../ui";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { useTheme } from "../theme";
+import { RailToolbar } from "../side-rail";
 
 type Filter = "all" | "heartbeats" | "triggers" | "paused";
 const FILTERS: { id: Filter; label: string }[] = [
@@ -131,20 +132,22 @@ export default function RoutinesScreen() {
   return (
     <>
       {orchestratorOnly ? <Stack.Screen options={{ title: "Angelo's Routines" }} /> : null}
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button
-            icon="plus"
-            accessibilityLabel="New Routine"
-            disabled={!client || !!routines.unavailable || editing === "new"}
-            onPress={newRoutine}
-          />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="New Routine" icon={Add01Icon} onPress={client && !routines.unavailable && editing !== "new" ? newRoutine : undefined} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <RailToolbar buttons={[{ label: "New Routine", icon: Add01Icon, onPress: newRoutine, disabled: !client || !!routines.unavailable || editing === "new" }]}>
+        <Stack.Toolbar placement="right">
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button
+              icon="plus"
+              accessibilityLabel="New Routine"
+              disabled={!client || !!routines.unavailable || editing === "new"}
+              onPress={newRoutine}
+            />
+          ) : (
+            <Stack.Toolbar.View>
+              <HeaderButton label="New Routine" icon={Add01Icon} onPress={client && !routines.unavailable && editing !== "new" ? newRoutine : undefined} />
+            </Stack.Toolbar.View>
+          )}
+        </Stack.Toolbar>
+      </RailToolbar>
       <View style={[styles.screen, { flexDirection: "row" }]}>
         <View style={{ flex: 1 }}>
           {empty ? (

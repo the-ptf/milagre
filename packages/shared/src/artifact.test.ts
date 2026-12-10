@@ -164,6 +164,22 @@ test("a choice leads the feedback, and reads back as the chosen design", () => {
   assert.equal(chosenDesign(['I chose the design "x" (y, version 1). Continue from this one. And more']), null);
 });
 
+test("taking a choice back clears it until the next choice, and reads back as its own feedback", () => {
+  const choice = { id: "home-b", version: 3, title: "Home, variant B" };
+  const chose = designFeedbackMessage({ choice, comments: [] });
+  const took = designFeedbackMessage({ unchoice: choice, comments: [] });
+  assert.equal(took, `I took back my choice of the design "Home, variant B" (home-b, version 3). Don't continue from it.`);
+  assert.equal(chosenDesign([chose, took]), null);
+  assert.equal(chosenDesign([chose, took, "thanks"]), null);
+  assert.deepEqual(chosenDesign([took, chose]), { id: "home-b", version: 3 });
+  const other = designFeedbackMessage({ choice: { id: "home-a", version: 1, title: "Home, variant A" }, comments: [] });
+  assert.deepEqual(chosenDesign([chose, other, took]), { id: "home-a", version: 1 });
+  assert.deepEqual(chosenDesign([other, chose, designFeedbackMessage({ unchoice: { ...choice, version: 2 }, comments: [] })]), { id: "home-b", version: 3 });
+  assert.deepEqual(parseDesignFeedback(took), { choice: null, unchoice: choice, comments: [] });
+  assert.equal(designFeedbackText({ choice: null, unchoice: choice, comments: [] }), "Took back the choice of Home, variant B (version 3).");
+  assert.equal(parseDesignFeedback(`${took} And more`), null);
+});
+
 test("a reply shows each design once, at the newest version it made", () => {
   const show = (id: string, version: number) => ({
     id: `${id}${version}`,
@@ -337,6 +353,19 @@ test("only the page helper's own messages, by shape, reach the viewer", () => {
   assert.deepEqual(readPageMessage({ t: "pin", k: "k1", sx: 1, sy: 2, sb: null }), { t: "pin", k: "k1", sx: 1, sy: 2 });
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "plan", sx: 0, sy: 4, sb: 22 }) as { sb?: number }).sb, 22);
   assert.equal("sb" in (readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", sx: 0, sy: 4, sb: 22 }) ?? {}), false, "a point pin has no line");
+  assert.deepEqual(readPageMessage({ t: "press", x: 0.1, y: 0.2, w: 0.3, h: 1.5, a: "", near: "", sx: 0, sy: 4, sb: 90 }), {
+    t: "press",
+    x: 0.1,
+    y: 0.2,
+    w: 0.3,
+    h: 1,
+    a: "",
+    near: "",
+    sx: 0,
+    sy: 4,
+    sb: 90,
+  });
+  assert.deepEqual(readPageMessage({ t: "hold" }), { t: "hold" });
   assert.deepEqual(readPageMessage({ t: "zoom", dy: -3, cx: 1, cy: 2 }), { t: "zoom", dy: -3, cx: 1, cy: 2 });
   assert.equal(readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 })?.t, "press");
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 }) as { q?: string }).q?.length, 400);

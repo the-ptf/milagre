@@ -28,6 +28,7 @@ export const SETTINGS_PAGES = {
   archived: { title: "Archived Chats" },
   models: { title: "Models", needs: "computer" },
   accounts: { title: "Accounts", needs: "computer" },
+  "usage-limits": { title: "Usage limits", needs: "computer" },
   usage: { title: "Plan usage", needs: "computer" },
   "token-usage": { title: "Token usage", needs: "computer" },
   skills: { title: "Skills", needs: "computer" },
@@ -456,17 +457,15 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
 
   { page: "accounts", title: "Computer", keywords: "paired other remote mac machine manage accounts" },
   {
-    page: "accounts",
+    page: "usage-limits",
     title: "Switch accounts at usage limits",
-    group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit, move its Project to the next signed-in account and continue.",
-    keywords: "rate limit automatic switch",
+    description: "Move the Project to the next signed-in account and keep going. Providers may suspend accounts that do this.",
+    keywords: "rate limit automatic switch ban suspend",
   },
   {
-    page: "accounts",
+    page: "usage-limits",
     title: "Continue when the limit resets",
-    group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit and no other account can take over, continue it at the reset time, up to a day later.",
+    description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "rate limit resume",
   },
 

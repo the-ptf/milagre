@@ -3,11 +3,9 @@ import { Stack } from "expo-router";
 import { Text, View } from "react-native";
 import { Findable, SettingsScroll } from "../../settings-find";
 import { AccountsSection } from "../../accounts-section";
-import { LimitAutoSwitchSection } from "../../limit-switch-section";
-import { ProjectAccountsSection } from "../../project-accounts-section";
 import { allComputers, useComputerViews } from "../../all-computers";
 import { useSession } from "../../session";
-import { PullDown, SectionLabel, useStyles } from "../../ui";
+import { PullDown, useStyles } from "../../ui";
 
 export default function AccountsScreen() {
   const styles = useStyles();
@@ -45,12 +43,13 @@ export default function AccountsScreen() {
             </View>
           </Findable>
         ) : null}
-        <AccountsSection client={picked && client ? client : undefined} hostName={picked?.name} />
-        <LimitAutoSwitchSection key={selectedId} client={picked && client ? client : undefined} />
-        <View style={{ gap: 8 }}>
-          <SectionLabel>Per Project</SectionLabel>
-          <ProjectAccountsSection onAccountsPage />
-        </View>
+        <AccountsSection
+          key={selectedId}
+          client={picked && client ? client : (session.client ?? null)}
+          current={!(picked && client)}
+          hostId={picked && client ? picked.hostId : undefined}
+          computerName={(picked && client ? picked.name : session.hostName) || "your computer"}
+        />
       </SettingsScroll>
     </>
   );

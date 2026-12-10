@@ -65,13 +65,12 @@ function shareSection(presented: readonly string[], shownId: string): MenuSectio
   };
 }
 
-/** A design's actions menu: resolved comments, choose, appearance, versions, share, then `extra` (the Project library) and delete. */
+/** A design's actions menu: resolved comments, choose or unchoose, appearance, versions, share, then `extra` (the Project library) and delete. */
 export function designActionsMenu({
   shown,
   latest,
   showResolved,
   chosen,
-  sent,
   sharing,
   presentation = [],
   mode,
@@ -81,7 +80,6 @@ export function designActionsMenu({
   latest: number;
   showResolved: boolean;
   chosen: boolean;
-  sent: boolean;
   sharing: boolean;
   /** The designs picked for a presentation link, in order. */
   presentation?: readonly string[];
@@ -91,12 +89,20 @@ export function designActionsMenu({
   if (!shown) return [];
   return [
     { items: [{ id: "resolved", title: "Show resolved comments", checked: showResolved }] },
-    { items: [{ id: "choose", title: chosen ? "Chosen" : "Choose this design", checked: chosen, disabled: sent }] },
+    { items: [chosen ? { id: "unchoose", title: "Unchoose this design" } : { id: "choose", title: "Choose this design" }] },
     ...designModeMenu(shown, mode),
     ...versionSections(latest, shown.version),
     ...(sharing ? [shareSection(presentation, shown.id)] : []),
     ...extra,
     { items: [{ id: "delete", title: "Delete design", systemImage: "trash", destructive: true }] },
+  ];
+}
+
+/** The ⋯ menu over the whole canvas: resolved comments, and sharing the workspace. */
+export function canvasActionsMenu(showResolved: boolean, sharing: boolean): MenuSection[] {
+  return [
+    { items: [{ id: "resolved", title: "Show resolved comments", checked: showResolved }] },
+    ...(sharing ? [{ items: [{ id: "share", title: "Share", systemImage: "square.and.arrow.up" }] }] : []),
   ];
 }
 

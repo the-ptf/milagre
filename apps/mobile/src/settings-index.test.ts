@@ -31,7 +31,8 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   "browser-settings": ["app/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
   archived: ["app/(settings)/archived.tsx"],
   models: ["app/(settings)/models.tsx", "context-settings-section.tsx", shared("context-settings.mjs")],
-  accounts: ["app/(settings)/accounts.tsx", "accounts-section.tsx", "limit-switch-section.tsx", "project-accounts-section.tsx"],
+  accounts: ["app/(settings)/accounts.tsx", "accounts-section.tsx"],
+  "usage-limits": ["app/(settings)/usage-limits.tsx", "limit-switch-section.tsx"],
   usage: ["app/(settings)/usage.tsx", "usage-section.tsx"],
   "token-usage": ["app/(settings)/token-usage.tsx", "token-usage-section.tsx"],
   skills: ["app/(settings)/skills.tsx"],
@@ -75,6 +76,7 @@ const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
+  "accounts: Usage limits": "opens the Usage limits page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
   "orchestrator-settings: Instructions": "one per role, inside Roles and models, which search finds",
