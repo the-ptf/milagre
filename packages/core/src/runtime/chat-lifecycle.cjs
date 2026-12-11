@@ -416,37 +416,43 @@ function registerChatRetire({
   }
   async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore, expect, busy }) {
     let before = {};
-    await editProject(
-      projectPath,
-      (state) => {
-        if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy)) {
-          before = null;
-          return state;
-        }
-        const sessions = { ...state.sessions };
-        for (const id of restore ? [] : archive) {
-          const session = sessions[id];
-          if (!session) continue;
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: session.worktree_id };
-          sessions[id] = { ...session, archived: true };
-        }
-        for (const id of sessionIds) {
-          const session = sessions[id];
-          if (!session) continue;
-          if (restore) {
-            const previous = restore[id];
-            if (!restorable(session, previous)) continue;
-            const { formerWorktree: _former, ...rest } = session;
-            sessions[id] = { ...rest, worktree_id: previous.worktree_id, archived: previous.archived };
-            continue;
+    try {
+      await editProject(
+        projectPath,
+        (state) => {
+          if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy)) {
+            before = null;
+            return state;
           }
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: worktreeId };
-          sessions[id] = { ...session, worktree_id: worktreeId, archived: true, formerWorktree };
-        }
-        return { ...state, sessions };
-      },
-      { chats: [] },
-    );
+          const sessions = { ...state.sessions };
+          for (const id of restore ? [] : archive) {
+            const session = sessions[id];
+            if (!session) continue;
+            before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: session.worktree_id };
+            sessions[id] = { ...session, archived: true };
+          }
+          for (const id of sessionIds) {
+            const session = sessions[id];
+            if (!session) continue;
+            if (restore) {
+              const previous = restore[id];
+              if (!restorable(session, previous)) continue;
+              const { formerWorktree: _former, ...rest } = session;
+              sessions[id] = { ...rest, worktree_id: previous.worktree_id, archived: previous.archived };
+              continue;
+            }
+            before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: worktreeId };
+            sessions[id] = { ...session, worktree_id: worktreeId, archived: true, formerWorktree };
+          }
+          return { ...state, sessions };
+        },
+        { chats: [] },
+      );
+    } catch (error) {
+      if (!restore && before && Object.keys(before).length)
+        await moveRunChats(projectPath, Object.keys(before).map(Number), { restore: before }).catch(() => {});
+      throw error;
+    }
     return before;
   }
   async function archiveRunChat(projectPath, sessionId, runId) {
@@ -808,4 +814,4 @@ function registerChatLifecycle({
   };
 }
 
-module.exports = { registerChatLifecycle, createChatRetirement };
+module.exports = { registerChatLifecycle, createChatRetirement, registerChatRetire };

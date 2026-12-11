@@ -59,15 +59,23 @@ async function retireRunWorktree({
       if (pr.open) return keep("its branch has an open pull request");
     }
     const moved = sessions.filter((session) => session.archived || hasMessages(state, session));
-    for (const session of moved) await closeChat(keyOf(session));
+    const expect = Object.fromEntries(sessions.map((session) => [session.id, { worktree_id: session.worktree_id, archived: Boolean(session.archived) }]));
+    const running = (id) => busy(`${projectPath}#${id}`);
+    const changed = async () => {
+      const current = await readState(projectPath);
+      return !current || moveRefused(current, Object.keys(expect).map(Number), expect, running);
+    };
+    for (const session of moved) {
+      if (await changed()) return keep("a Chat there changed while it was checked");
+      await closeChat(keyOf(session));
+    }
     const formerWorktree = { path: worktree.path, name: worktree.name, ...(checked.branch ? { branch: checked.branch } : {}) };
     const empty = sessions.filter((session) => !session.archived && !hasMessages(state, session)).map((session) => session.id);
     if ([...moved, ...sessions].some((session) => busy(keyOf(session)))) return keep("a Chat there is running");
-    const expect = Object.fromEntries(sessions.map((session) => [session.id, { worktree_id: session.worktree_id, archived: Boolean(session.archived) }]));
     const before = await moveChats(
       projectPath,
       moved.map((session) => session.id),
-      { worktreeId: home.id, formerWorktree, archive: empty, expect, busy: (id) => busy(`${projectPath}#${id}`) },
+      { worktreeId: home.id, formerWorktree, archive: empty, expect, busy: running },
     );
     if (!before) return keep("a Chat there changed while it was checked");
     try {

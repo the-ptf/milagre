@@ -30,6 +30,7 @@ function harness({
   removeError,
   moved,
   busy = [],
+  onStatus = () => {},
 } = {}) {
   const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0 };
   const deps = {
@@ -38,7 +39,10 @@ function harness({
     chatIds: [RUN_CHAT],
     state: async () => state,
     busy: (chatKey) => busy.includes(chatKey),
-    status: async () => status,
+    status: async () => {
+      onStatus();
+      return status;
+    },
     hasRemote: async () => hasRemote,
     openPullRequest: async () => {
       calls.prChecks += 1;
@@ -192,4 +196,12 @@ test("a failed removal moves back only the Chats still where the move put them",
   assert.equal(restorable({ worktree_id: 1, archived: false }, previous), false, "reopened in the Project folder");
   assert.equal(restorable({ worktree_id: 3, archived: true }, previous), false, "moved somewhere else");
   assert.equal(restorable(undefined, previous), false);
+});
+
+test("a Chat that starts a turn while the Worktree is checked is never released, so its turn keeps running", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy, onStatus: () => busy.push(RUN_CHAT) });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
+  assert.deepEqual(calls.closed, []);
+  assert.deepEqual(calls.moves, []);
 });
