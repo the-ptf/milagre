@@ -11531,6 +11531,37 @@ test("a video for Angelo asks for the camera then the microphone, and an iOS sim
   assert.deepEqual(asked, ["camera", "microphone", "camera", "microphone", "videos"]);
 });
 
+test("Angelo's paperclip takes a video from the photo library: it uploads to the computer beside the photos", async () => {
+  const react = hookHost();
+  const uploads = [];
+  const photo = { id: "p", name: "Photo 1.jpg", uri: "file:///p.jpg", image: { id: "p", name: "Photo 1.jpg", dataUrl: "data:image/jpeg;base64,AA==" } };
+  const video = (name) => ({ id: name, name, uri: `file:///${name}`, base64: "AAAA", video: true });
+  let picked = [photo, video("Clip.mp4")];
+  const { useOrchestratorImages } = load("orchestrator-images.tsx", {
+    react,
+    "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
+    "react-native": { Image: "Image", Text: "Text", View: "View" },
+    "./attachment-picker": { pickAttachments: async () => picked, recordVideo: async () => [], discardPastedImage() {}, preparePastedImage: async () => null },
+    "./icons": { Icon: "Icon" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": { IconButton: "IconButton", PullDown: "PullDown" },
+    "./primitives/press-style": { DISABLED_OPACITY: { control: 0.4 } },
+    "@milagre/shared/orchestrator": require("../packages/shared/src/orchestrator.mjs"),
+  });
+  const client = { upload: async (scope, name, base64) => (uploads.push([scope, name, base64]), { path: `/uploads/${name}` }) };
+  const render = () => (react.begin(), useOrchestratorImages(client));
+  assert.deepEqual([...(await render().attach("photos"))], [1], "the photo takes the first image chip");
+  const after = render();
+  assert.deepEqual(uploads, [["angelo", "Clip.mp4", "AAAA"]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(after.videos)), [{ id: "/uploads/Clip.mp4", name: "Clip.mp4", path: "/uploads/Clip.mp4" }]);
+  assert.equal(after.items.length, 1);
+  assert.equal(after.error, "", "a picked video is no longer refused");
+  picked = ["A.mp4", "B.mp4", "C.mp4"].map(video);
+  await render().attach("photos");
+  assert.equal(render().videos.length, 3);
+  assert.match(render().error, /at most 3 videos/);
+});
+
 test("revisited mobile transcripts render their cached messages before refresh, including offline", async () => {
   const react = hookHost();
   const { useChatPage, prefetchChatPage } = load("chat-pages.ts", {

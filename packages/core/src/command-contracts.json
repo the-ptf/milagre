@@ -5045,9 +5045,6 @@
     "app:dictation-open-settings": {
       "parameters": []
     },
-    "app:camera-open-settings": {
-      "parameters": []
-    },
     "app:voice-turns-prepare": {
       "parameters": []
     },
@@ -5212,7 +5209,6 @@
   "native": [
     "app-icon:get",
     "app-icon:set",
-    "app:camera-open-settings",
     "app:dictation-cancel",
     "app:dictation-download",
     "app:dictation-open-settings",

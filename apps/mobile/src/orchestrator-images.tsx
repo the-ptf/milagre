@@ -19,11 +19,10 @@ export type OrchestratorVideoItem = OrchestratorVideo & { id: string };
 const SEND_CHARS = 900 * 1024;
 const TOO_BIG = "These photos are too big to send together. Remove one and try again.";
 
-/** Records a video and saves it on the computer at once, so sending doesn't wait for the upload. */
-async function recordAndUpload(client: Client): Promise<OrchestratorVideoItem[]> {
-  const recorded = await recordVideo();
+/** Saves picked or recorded videos on the computer at once, so sending doesn't wait for the upload. */
+async function uploadVideos(client: Client, videos: Attachment[]): Promise<OrchestratorVideoItem[]> {
   const saved: OrchestratorVideoItem[] = [];
-  for (const video of recorded) {
+  for (const video of videos) {
     if (!video.base64) continue;
     const file = await client.upload(ANGELO_UPLOAD_SCOPE, video.name, video.base64);
     saved.push({ id: file.path, name: video.name, path: file.path });
@@ -56,12 +55,11 @@ export function useOrchestratorImages(client: Client) {
     setPicking(true);
     setDraft((draft) => ({ ...draft, error: "" }));
     try {
-      if (source === "video") {
-        if (recorded.current.length >= ORCHESTRATOR_MAX_VIDEOS) throw new Error(`Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`);
-        keepVideos([...recorded.current, ...(await recordAndUpload(client))].slice(0, ORCHESTRATOR_MAX_VIDEOS));
-        return [];
-      }
-      const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
+      if (source === "video" && recorded.current.length >= ORCHESTRATOR_MAX_VIDEOS) throw new Error(`Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`);
+      const added = source === "video" ? await recordVideo() : typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
+      const movies = added.filter((item) => item.video);
+      const room = ORCHESTRATOR_MAX_VIDEOS - recorded.current.length;
+      if (movies.length) keepVideos([...recorded.current, ...(await uploadVideos(client, movies.slice(0, Math.max(0, room))))]);
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
       const start = committed.current.length;
       const next = [...committed.current, ...photos];
@@ -75,7 +73,13 @@ export function useOrchestratorImages(client: Client) {
         setDraft((draft) => ({ ...draft, error: refused }));
         return [];
       }
-      commit(next, photos.length < added.length ? "Only photos can go to Angelo." : "");
+      const notice =
+        movies.length > room
+          ? `Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`
+          : photos.length + movies.length < added.length
+            ? "Only photos and videos can go to Angelo."
+            : "";
+      commit(next, notice);
       return photos.map((_, index) => start + index + 1);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
@@ -113,7 +117,7 @@ export function OrchestratorAttachButton({ disabled, onAttach, round = false }: 
   const circle = round ? { width: 40, height: 40, borderRadius: radius.full, overflow: "hidden" as const, backgroundColor: colors.field } : null;
   return (
     <PullDown
-      label="Attach photos or a video"
+      label="Attach photos or videos"
       style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
       nativeTrigger={{ systemImage: round ? "plus" : "paperclip", image: round ? undefined : "attachment", iconSize: 18, disabled }}
       sections={[
