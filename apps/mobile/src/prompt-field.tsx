@@ -738,7 +738,7 @@ function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mi
   if (!pill) return <View>{children}</View>;
   const leading = pill.leading;
   const trailing = pill.renderTrailing(mic, dictate, dictating);
-  const row = { flexDirection: "row", alignItems: "flex-end", gap: space.sm } as const;
+  const row = { flexDirection: "row", alignItems: "center", gap: space.sm } as const;
   return (
     <View style={{ gap: space.sm }}>
       <View onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)} style={row}>
