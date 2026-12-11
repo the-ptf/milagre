@@ -76,6 +76,7 @@ function resolveModel({ model, effort, offered }) {
 const antigravityAcp = {
   provider: "antigravity",
   name: "Antigravity",
+  cancelNotice: "The request was cancelled by the client.",
   modes: MODES,
   spawn: antigravitySpawn,
   crashDetail,
