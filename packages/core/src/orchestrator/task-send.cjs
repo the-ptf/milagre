@@ -104,7 +104,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const attached = images.length + videos.length;
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !attached)) throw new Error("Type what you need first.");
-    const selection = replySelection(store.read().messages, options?.replyTo, prompt);
+    const selection = execution ? {} : replySelection(store.read().messages, options?.replyTo, prompt);
     const direct = selection.label ? null : parseDirectRun(prompt);
     if (direct) return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
     if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
@@ -131,7 +131,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null, !attached && !execution ? selection.originalScope : null), message);
+    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null, attached ? null : selection.originalScope), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);
   }
   return { send, sendFromRoutine };
