@@ -274,10 +274,6 @@
       "types": "./src/snooze.d.mts",
       "default": "./src/snooze.mjs"
     },
-    "./device-notes": {
-      "types": "./src/device-notes.d.mts",
-      "default": "./src/device-notes.mjs"
-    },
     "./routine-prompt": {
       "types": "./src/routine-prompt.d.mts",
       "default": "./src/routine-prompt.mjs"

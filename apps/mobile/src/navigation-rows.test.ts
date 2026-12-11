@@ -170,3 +170,22 @@ test("a search with no hits keeps the archived filter, so the user can widen it"
     ["searchFilters", "start"],
   );
 });
+
+test("a search opened from Settings lists the Settings it matches first", () => {
+  const chat: Row = { key: "section:Chats", path: "", kind: "section", name: "Chats" };
+  const base = {
+    rows: [chat],
+    needle: "appearance",
+    query: "Appearance",
+    searchable: [],
+    hostMatches: { query: "", matches: {} },
+    projectHits: [{ key: "project", path: "/a", kind: "projectHit" } as Row],
+    manyHosts: false,
+    connected: true,
+    ipad: false,
+  };
+  assert.equal(searchRows(base)[0]?.key, "section:Chats");
+  const rows = searchRows({ ...base, settingsFirst: true });
+  assert.equal(rows[0]?.key, "section:Settings");
+  assert.ok(rows.findIndex((row) => row.key === "section:Chats") > rows.findIndex((row) => row.kind === "settingHit"));
+});

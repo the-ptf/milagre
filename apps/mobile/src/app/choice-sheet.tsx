@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon, GitBranchIcon } from "../icon-data";
+import { GitBranchIcon } from "../icon-data";
 import { EdgeFade } from "../bottom-fade";
 import { currentChoice, type ChoiceItem } from "../choice-store";
 import { Icon } from "../icons";
-import { CheckRow, Chip, EmptyState, HeaderButton, InlineError, SectionLabel, useStyles } from "../ui";
+import { CheckRow, Chip, EmptyState, InlineError, SectionLabel, useStyles } from "../ui";
 import { useTheme } from "../theme";
-import { RailNavButton, RailToolbar } from "../side-rail";
-import { RAIL_NAVIGATION } from "../rail-store";
 
 const SHEET_HEADER_HEIGHT = 76;
 
@@ -65,6 +63,7 @@ export default function ChoiceSheet() {
     return () => entry.choose(chosen.current);
   }, [entry]);
   if (!entry) return null;
+  const compact = entry.presentation === "compact";
   const search = query.trim().toLowerCase();
   const load = entry.load;
   const remoteSearch = remote && search ? query.trim() : "";
@@ -115,20 +114,24 @@ export default function ChoiceSheet() {
         refreshControl={load ? <RefreshControl refreshing={refreshing} onRefresh={() => void reload(tab, true)} tintColor={colors.ink3} /> : undefined}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) }}
         ListHeaderComponent={
-          <View style={{ paddingTop: 16, paddingBottom: 12, gap: 12 }}>
-            {tabs && (
-              <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {tabs.map((item) => (
-                  <Chip key={item.id} label={item.label} selected={item.id === tab} onPress={() => chooseTab(item.id)} />
-                ))}
-              </View>
-            )}
-            <Text style={styles.caption}>
-              {switching ? "Loading…" : searching ? "Searching…" : `${items.length} ${items.length === 1 ? "result" : "results"}`}
-              {load ? " · Pull to refresh" : ""}
-            </Text>
-            <InlineError message={refreshError} />
-          </View>
+          !compact || tabs || load || remote || refreshError ? (
+            <View style={{ paddingTop: 16, paddingBottom: 12, gap: 12 }}>
+              {tabs && (
+                <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {tabs.map((item) => (
+                    <Chip key={item.id} label={item.label} selected={item.id === tab} onPress={() => chooseTab(item.id)} />
+                  ))}
+                </View>
+              )}
+              {switching || searching || load ? (
+                <Text style={styles.caption}>
+                  {switching ? "Loading…" : searching ? "Searching…" : `${items.length} ${items.length === 1 ? "result" : "results"}`}
+                  {load ? " · Pull to refresh" : ""}
+                </Text>
+              ) : null}
+              <InlineError message={refreshError} />
+            </View>
+          ) : undefined
         }
         ItemSeparatorComponent={ChoiceSeparator}
         ListEmptyComponent={switching || searching ? undefined : <EmptyState title={entry.emptyLabel} />}
@@ -157,12 +160,12 @@ export default function ChoiceSheet() {
         }}
       />
       {/* Rows blur and fade under the transparent title bar, as in the Chat: the sheet doesn't get iOS's soft scroll edge. */}
-      <EdgeFade edge="top" height={SHEET_HEADER_HEIGHT} />
+      {!compact && <EdgeFade edge="top" height={SHEET_HEADER_HEIGHT} />}
       <Stack.Title>{entry.title}</Stack.Title>
       <Stack.SearchBar
         placeholder={entry.placeholder}
-        placement="integrated"
-        allowToolbarIntegration
+        placement={compact ? "stacked" : "integrated"}
+        allowToolbarIntegration={!compact}
         autoCapitalize="none"
         hideWhenScrolling={false}
         hideNavigationBar={false}
@@ -170,22 +173,11 @@ export default function ChoiceSheet() {
         onChangeText={(event) => setQuery(event.nativeEvent.text)}
         onCancelButtonPress={() => setQuery("")}
       />
-      <RailToolbar rail={<RailNavButton kind="close" onPress={() => close(null)} />} order={RAIL_NAVIGATION}>
-        <Stack.Toolbar placement="left">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="xmark" onPress={() => close(null)}>
-              Close
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label="Close" icon={Cancel01Icon} onPress={() => close(null)} />
-            </Stack.Toolbar.View>
-          )}
+      {!compact && (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.SearchBarSlot />
         </Stack.Toolbar>
-      </RailToolbar>
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.SearchBarSlot />
-      </Stack.Toolbar>
+      )}
     </>
   );
 }

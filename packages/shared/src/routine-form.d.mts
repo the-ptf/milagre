@@ -2,6 +2,7 @@ import type { ModelProvider, Routine, RoutineFallback, RoutineTarget, RoutineTri
 
 export const EVERY_MINUTES: number[];
 export const EVERY_HOURS: number[];
+export const ROUTINE_REPEAT_PRESETS: readonly { unit: "min" | "h"; every: number }[];
 export function promptHint(trigger: RoutineFormState["trigger"]): string;
 /** When a new Every or At a time schedule's first Run starts after `now`, in the schedule's own time zone; null otherwise. */
 export function firstRunAt(state: RoutineFormState, now?: number): number | null;
@@ -58,6 +59,11 @@ export type RoutineFormField =
   | "prompt"
   | "stop";
 export type RoutineFormProblem = { field: RoutineFormField; error: string };
+export const ROUTINE_FORM_STEPS: readonly ["Start", "Where", "Prompt", "Review"];
+export type RoutineFormStep = (typeof ROUTINE_FORM_STEPS)[number];
+export function routineStepProblem(state: RoutineFormState, step: RoutineFormStep, options?: { routine?: Routine; flow?: boolean }): RoutineFormProblem | null;
+export function routineStepForField(field: RoutineFormField): RoutineFormStep;
+export function routineFormTriggerText(state: RoutineFormState, localZone?: string): string;
 
 export type RoutineFormInput = {
   name: string;

@@ -35,6 +35,8 @@ export function ToolRow(props: ToolRowProps) {
   return subagent ? <SubagentStepRow {...subagent} /> : <PlainToolRow {...props} />;
 }
 
+const NO_REASONING = "_The model didn't share its reasoning._";
+
 function PlainToolRow({ step, live, waiting, onPress, expanded }: ToolRowProps) {
   const [expandReasoning] = useExpandReasoning();
   const running = live && step.status === "running";
@@ -57,9 +59,9 @@ function PlainToolRow({ step, live, waiting, onPress, expanded }: ToolRowProps) 
       expanded={expanded ?? (expandReasoning && step.kind === "thinking")}
       onPress={onPress}
     >
-      {step.detail || step.input ? (
+      {step.detail || step.input || step.kind === "thinking" ? (
         step.kind === "thinking" ? (
-          <Markdown text={step.detail ?? ""} streaming={running} />
+          <Markdown text={step.detail || (running ? "" : NO_REASONING)} streaming={running} />
         ) : (
           <StepOutput step={step} />
         )

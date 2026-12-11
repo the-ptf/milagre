@@ -84,6 +84,17 @@ test("overlapping runs reads share one host read until an event comes in, and no
   await assert.rejects(failing.read(), /busy/, "a failed read is not kept either");
 });
 
+async function exited(pid) {
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await delay(20);
+  }
+}
+
 async function fixture(t, { runtimeOptions = {}, bridgeOptions = {} } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-mobile-")));
   const dataDir = path.join(root, "profile");
@@ -849,6 +860,7 @@ test("a busy daemon's requests wait their turn at the bridge, and only a flood p
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>
@@ -881,6 +893,7 @@ test("a request that waited too long at the bridge is refused unread, never run 
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>

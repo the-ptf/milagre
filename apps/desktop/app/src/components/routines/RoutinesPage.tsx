@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LaptopIcon, PlusSignIcon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
+import { Clock01Icon, FlashIcon, LaptopIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import type { ModelCapabilities, ModelOption } from "@milagre/shared/model";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -21,10 +21,23 @@ import type { ComputerView } from "../../electron.d.ts";
 import { useDisplayNow } from "../../lib/display-clock";
 
 type Filter = "all" | "heartbeats" | "triggers" | "paused";
-const HELP = "Routines run while the computer they are on is awake. Closing the lid on battery pauses them.";
-const ORCHESTRATOR_HELP =
-  "Each Run sends its prompt to Angelo as a new task, on a schedule or when something happens in Linear. Routines run while this computer is awake.";
-const emptyHelp = (scope?: "orchestrator") => (scope ? ORCHESTRATOR_HELP : HELP);
+function RoutinesEmpty({ onNew }: { onNew: () => void }) {
+  return (
+    <EmptyState
+      data-routines-empty
+      title="No Routines yet"
+      className="p-0"
+      preview={{ icons: [Clock01Icon, FlashIcon, Clock01Icon], tone: "ink" }}
+      action={
+        <Button shape="pill" onClick={onNew}>
+          <Icon icon={PlusSignIcon} size={16} />
+          New Routine
+        </Button>
+      }
+    />
+  );
+}
+
 const NOT_REMOTE = "Not available on a remote computer";
 
 function computerRoutinesProblem(view: ComputerView, error: string | null): string | null {
@@ -335,11 +348,7 @@ export function RoutinesPage({
                   <div className={card}>{triggers.map(row)}</div>
                 </section>
               )}
-              {empty && (
-                <EmptyState data-routines-empty icon={TimeScheduleIcon} title="No Routines yet" className="p-0">
-                  {emptyHelp(scope)}
-                </EmptyState>
-              )}
+              {empty && <RoutinesEmpty onNew={() => setEditing("new")} />}
               {routines.length > 0 && heartbeats.length === 0 && triggers.length === 0 && (
                 <p data-routines-empty className="text-13 text-ink-3">
                   None here.

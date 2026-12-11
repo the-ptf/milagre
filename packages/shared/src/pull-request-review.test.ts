@@ -2,10 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   checksProgress,
+  checksRow,
   checksSummary,
+  conflictsRow,
   mergeStatus,
   notInPrLabel,
   openThreads,
+  primaryAction,
+  pullRequestActivity,
+  reviewsRow,
   threadFixMessage,
   type PullRequestCheck,
   type PullRequestDetail,
@@ -121,4 +126,68 @@ test("checksProgress: failing first, then running, then passed", () => {
   assert.equal(checksProgress(checks("pass", "pass")).label, "2 passed");
   assert.equal(checksProgress(checks("pass", "skipped")).label, checksSummary(checks("pass", "skipped")));
   assert.deepEqual(checksProgress([]), { passed: 0, failed: 0, running: 0, skipped: 0, total: 0, label: "", tone: "none" });
+});
+
+test("the status card rows read checks, reviews and conflicts", () => {
+  const checks = [
+    { name: "a", outcome: "pass" as const },
+    { name: "b", outcome: "running" as const },
+    { name: "c", outcome: "fail" as const },
+    { name: "d", outcome: "fail" as const },
+  ];
+  assert.deepEqual(checksRow(checks), { tone: "fail", title: "2 checks failed", trailing: "3 of 4" });
+  assert.deepEqual(checksRow(checks.slice(0, 2)), { tone: "running", title: "Checks running", trailing: "1 of 2" });
+  assert.deepEqual(checksRow(base.checks), { tone: "pass", title: "Checks passed", trailing: "2 of 2" });
+  assert.equal(checksRow([]).title, "No checks");
+  assert.deepEqual(reviewsRow(base), { tone: "pass", title: "Approved by marcos", trailing: "1 of 1 reviewer" });
+  const asked = {
+    reviewDecision: "CHANGES_REQUESTED" as const,
+    reviewers: [
+      { login: "j", state: "CHANGES_REQUESTED" as const },
+      { login: "k", state: "REQUESTED" as const },
+    ],
+  };
+  assert.deepEqual(reviewsRow(asked), { tone: "fail", title: "Changes requested", trailing: "0 of 2 reviewers" });
+  assert.equal(reviewsRow({ reviewDecision: "REVIEW_REQUIRED", reviewers: [] }).title, "Review required");
+  assert.equal(conflictsRow({ ...base, mergeStateStatus: "DIRTY" }).title, "Conflicts with main");
+  assert.equal(conflictsRow(base).title, "No conflicts with main");
+});
+
+test("the main button merges, waits, resolves conflicts or readies a draft", () => {
+  assert.equal(primaryAction(base), "merge");
+  assert.equal(primaryAction({ ...base, mergeStateStatus: "BLOCKED" }), "auto");
+  assert.equal(primaryAction({ ...base, mergeStateStatus: "BLOCKED", autoMerge: { method: "squash" } }), "waiting");
+  assert.equal(primaryAction({ ...base, mergeStateStatus: "DIRTY" }), "resolve");
+  assert.equal(primaryAction({ ...base, isDraft: true, mergeStateStatus: "DIRTY" }), "ready");
+  assert.equal(primaryAction({ ...base, state: "MERGED" }), null);
+});
+
+test("activity runs from opened through commits and dated comments to verdicts and checks", () => {
+  const pr = {
+    ...base,
+    createdAt: "2026-11-01T00:00:00Z",
+    commits: [{ oid: "abc1234567", headline: "first" }],
+    comments: [
+      { id: "c2", author: "j", body: "later", createdAt: "2026-11-03T00:00:00Z" },
+      { id: "c1", author: "j", body: "early", createdAt: "2026-11-02T00:00:00Z" },
+      { id: "draft", author: "v", body: "mine", createdAt: "2026-11-04T00:00:00Z", pending: true },
+    ],
+    reviewers: [
+      { login: "marcos", state: "APPROVED" as const },
+      { login: "k", state: "REQUESTED" as const },
+    ],
+  };
+  const agentReview = { reviewedAt: Date.parse("2026-11-02T12:00:00Z"), summary: "ok", open: 2 };
+  assert.deepEqual(
+    pullRequestActivity(pr, { agentReview }).map((item) => item.key),
+    ["opened", "commits", "c:c1", "angelo", "c:c2", "r:marcos", "checks"],
+  );
+  assert.deepEqual(
+    pullRequestActivity(pr, { newest: true, filter: "reviews", agentReview }).map((item) => item.key),
+    ["r:marcos", "angelo"],
+  );
+  assert.deepEqual(
+    pullRequestActivity({ ...pr, checks: [] }, { filter: "checks" }).map((item) => item.key),
+    [],
+  );
 });

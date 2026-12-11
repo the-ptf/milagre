@@ -12,11 +12,10 @@ import { SessionProvider, useSession } from "../session";
 import { ActivityProvider } from "../live-activity";
 import { PushProvider } from "../push";
 import { StartupSplash } from "../startup-splash";
-import { radius } from "../design-tokens";
 import { useTheme } from "../theme";
 import { UpdateShell } from "../update-sheet";
 import { stackScreenOptions } from "../stack-options";
-import { SidePanelsHost, SidePanelsProvider, enterUnderPanel } from "../side-panels";
+import { SidePanelsHost, SidePanelsProvider } from "../side-panels";
 import { TAB_SWITCH } from "../workspace-tabs-kinds";
 import { setConfirmPresenter } from "../confirm-store";
 import { setChoicePresenter } from "../choice-store";
@@ -32,7 +31,7 @@ import { rootScreenLayout } from "../screen-layout";
 import { popoverPresentation, usePopover } from "../popover-frame";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
-setChoicePresenter(() => router.push("/choice-sheet"));
+setChoicePresenter((presentation) => router.push({ pathname: "/choice-sheet", params: presentation ? { presentation } : {} }));
 setPromptPresenter(() => router.push("/prompt-sheet"));
 setChatPageDisk(chatPageDisk);
 setLinkPresenter(() => router.push("/link-chat"));
@@ -52,7 +51,6 @@ export default function Layout() {
   const sheet = {
     presentation: "formSheet",
     sheetGrabberVisible: true,
-    sheetCornerRadius: radius.sheet,
     headerShown: false,
     contentStyle: { backgroundColor: palette.page },
   } as const;
@@ -82,7 +80,6 @@ export default function Layout() {
                     <StatusBar style="auto" />
                     <UpdateShell>
                       <ProviderUpdatesProvider>
-                        {/* On a wide iPad the Chats list is pinned beside the screen; narrower, it slides over it. */}
                         <FrameShell rail={<SideRail />}>
                           <SplitShell>
                             <Stack
@@ -90,33 +87,31 @@ export default function Layout() {
                               screenLayout={rootScreenLayout}
                             >
                               <Stack.Screen name="index" options={{ title: "Computers" }} />
-                              {/* Settings: one sheet holding a Stack of its own (app/(settings)/_layout.tsx), so its pages open inside it; a card on an iPad. */}
-                              <Stack.Screen
-                                name="(settings)"
-                                options={
-                                  // A native sheet stops near 580 pt on an iPad, too narrow for the list beside a page: there
-                                  Platform.OS === "ios" && Platform.isPad
-                                    ? {
-                                        presentation: "transparentModal",
-                                        animation: "fade",
-                                        headerShown: false,
-                                        contentStyle: { backgroundColor: "transparent" },
-                                      }
-                                    : fullStackSheet
-                                }
-                              />
+                              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                               <Stack.Screen name="confirm-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               {/* Native search needs the header visible at presentation: enabling it later remounts the sheet. */}
-                              <Stack.Screen name="choice-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: [0.75, 1], sheetInitialDetentIndex: 0 }} />
+                              <Stack.Screen
+                                name="choice-sheet"
+                                options={({ route }) => ({
+                                  ...sheet,
+                                  ...titled,
+                                  sheetAllowedDetents: [0.75, 1],
+                                  sheetInitialDetentIndex: 1,
+                                  ...((route.params as { presentation?: string } | undefined)?.presentation === "compact"
+                                    ? {
+                                        headerTransparent: false,
+                                        headerStyle: { backgroundColor: palette.page },
+                                        sheetAllowedDetents: [0.5, 1],
+                                        sheetCornerRadius: undefined,
+                                      }
+                                    : {}),
+                                })}
+                              />
                               <Stack.Screen name="chime-sheet" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
-                              <Stack.Screen name="add-computer" options={{ ...fullSheet, ...titled }} />
+                              <Stack.Screen name="add-computer" options={{ ...sheet, ...titled, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="pair" options={{ title: "Pairing" }} />
-                              <Stack.Screen name="projects" options={{ title: "Projects" }} />
-                              <Stack.Screen name="canvas" options={{ title: "Canvas" }} />
-                              <Stack.Screen name="routines" options={{ title: "Routines" }} />
-                              <Stack.Screen name="pull-requests" options={{ title: "Pull requests" }} />
                               <Stack.Screen name="design-library" options={{ title: "Designs" }} />
                               <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
                               <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
@@ -131,7 +126,17 @@ export default function Layout() {
                                 options={{ ...sheet, ...titled, sheetAllowedDetents: [0.7, 1], sheetInitialDetentIndex: 0 }}
                               />
                               <Stack.Screen name="routine" options={{ title: "Routine" }} />
-                              <Stack.Screen name="routine-form" options={{ ...fullSheet, ...titled }} />
+                              <Stack.Screen
+                                name="routine-form"
+                                options={{
+                                  ...sheet,
+                                  ...titled,
+                                  headerTransparent: false,
+                                  headerStyle: { backgroundColor: palette.page },
+                                  sheetAllowedDetents: "fitToContents",
+                                  sheetCornerRadius: undefined,
+                                }}
+                              />
                               <Stack.Screen name="flow-run" options={{ title: "Run" }} />
                               <Stack.Screen name="flow-step" options={{ ...fullSheet, ...titled }} />
                               <Stack.Screen name="flow-add-step" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
@@ -149,9 +154,7 @@ export default function Layout() {
                                   // The Chat clears its own header (topClear) and fades the transcript under it, on Android too.
                                   headerTransparent: true,
                                   headerStyle: { backgroundColor: "transparent" },
-                                  ...(enterUnderPanel(route.key) || (route.params as { via?: string } | undefined)?.via === TAB_SWITCH
-                                    ? { animation: "none" as const }
-                                    : {}),
+                                  ...((route.params as { via?: string } | undefined)?.via === TAB_SWITCH ? { animation: "none" as const } : {}),
                                 })}
                               />
                               <Stack.Screen name="context-sheet" options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: "fitToContents" }} />
@@ -163,14 +166,6 @@ export default function Layout() {
                               <Stack.Screen
                                 name="agents"
                                 options={popover ? popoverPresentation : { ...sheet, ...titled, sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0 }}
-                              />
-                              <Stack.Screen
-                                name="inbox"
-                                options={
-                                  popover
-                                    ? popoverPresentation
-                                    : { ...sheet, ...titled, sheetAllowedDetents: "fitToContents", contentStyle: { backgroundColor: palette.surface } }
-                                }
                               />
                               <Stack.Screen name="ports-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
                               <Stack.Screen name="documents-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />

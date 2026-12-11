@@ -52,8 +52,6 @@ const PATHS = Object.freeze({
   "chat-documents:attach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:detach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:set-note": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
-  "device-notes:read": denied,
-  "device-notes:save": denied,
   "computer-use:settings:read": denied,
   "computer-use:settings:save": denied,
   "computer-use:status": denied,

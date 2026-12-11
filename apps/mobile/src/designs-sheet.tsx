@@ -409,7 +409,7 @@ export function DesignsSheet({
   const summary = ordered.find((design) => design.id === shownId);
   const row = rows.find((item) => item.designs.some((design) => design.id === shownId));
 
-  const remove = (design: Artifact) =>
+  const remove = (design: ArtifactRef) =>
     confirmSheet(`Delete ${design.title}?`, "Every version of this design and the comments on it are deleted.", [
       {
         text: "Delete",
@@ -435,12 +435,12 @@ export function DesignsSheet({
     ]);
 
   const canvasMode = view.mode === "canvas";
+  const shownRef = shown && refOf(shown);
   const latest = shown && "latest" in shown ? shown.latest : (summary?.versions ?? 1);
   const menu = designActionsMenu({
     shown,
     latest,
-    showResolved,
-    chosen: choice.isChosen(shown && refOf(shown)),
+    chosen: choice.isChosen(shownRef),
     sharing,
     presentation: shareActions.presentation,
     mode: shown && modes[shown.id],
@@ -454,16 +454,16 @@ export function DesignsSheet({
   };
   const choose = (action: string) => {
     if (action === "resolved") return setShowResolved(!showResolved);
-    if (action === "share") return openArtifactShare(hostId, chatId, "workspace");
-    if (!shown || shareActions.choose(action, shown.id)) return;
-    if (action === "choose") choice.choose(refOf(shown));
-    else if (action === "unchoose") choice.unchoose(refOf(shown));
-    else if (action === "delete") remove(shown);
-    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shown.id]: action.slice("mode:".length) as DesignMode }));
-    else if (isLibraryAdd(action)) addShownToLibrary(action, shown.id);
+    if (canvasMode && action === "share") return openArtifactShare(hostId, chatId, "workspace");
+    if (!shownRef || shareActions.choose(action, shownRef.id)) return;
+    if (action === "choose") choice.choose(shownRef);
+    else if (action === "unchoose") choice.unchoose(shownRef);
+    else if (action === "delete") remove(shownRef);
+    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shownRef.id]: action.slice("mode:".length) as DesignMode }));
+    else if (isLibraryAdd(action)) addShownToLibrary(action, shownRef.id);
     else if (action.startsWith("version:")) {
       const number = Number(action.slice("version:".length));
-      setVersions((current) => ({ ...current, [shown.id]: number >= latest ? null : number }));
+      setVersions((current) => ({ ...current, [shownRef.id]: number >= latest ? null : number }));
     }
   };
 

@@ -7,6 +7,7 @@ import type { ChatRowShow } from "@milagre/shared/chat-row";
 import { useEvent } from "../../lib/stable";
 import { ChatRow, type ChatRowActions, type RowComputer, type SidebarRecent } from "./ChatRow";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
+import { hiddenAsks, withoutSubchats } from "@milagre/shared/subchats";
 import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
 import { useSidebarLinks } from "./SidebarLinks";
 import { type FlatChat } from "../../lib/sidebar-scopes";
@@ -155,17 +156,22 @@ export function FlatChatList({
     return positions;
   }, [scopes, folds]);
   const shownFlat = useMemo(() => {
-    const free = chats.filter((chat) => !chat.row.pinned);
-    const nested = shownChats(free, {
-      key: (chat) => `${chat.scopeKey}#${chat.row.id}`,
-      parent: (chat) => (chat.row.parent === undefined ? undefined : `${chat.scopeKey}#${chat.row.parent}`),
-      folded: folds,
-      asking: (chat) => subchatAsks(chat.row),
-    });
-    if (free.length === chats.length) return nested;
-    const pinned: (ShownRow & { item: (typeof chats)[number] })[] = chats.filter((chat) => chat.row.pinned).map((item) => ({ item, subchat: false, depth: 0 }));
-    return [...pinned, ...nested];
-  }, [chats, folds]);
+    const key = (chat: (typeof chats)[number]) => `${chat.scopeKey}#${chat.row.id}`;
+    const byKey = new Map(chats.map((chat) => [key(chat), chat]));
+    const parentOf = (at: string) => {
+      const chat = byKey.get(at);
+      return chat?.row.parent === undefined ? undefined : `${chat.scopeKey}#${chat.row.parent}`;
+    };
+    const shown = withoutSubchats(chats, key, parentOf);
+    const carried = hiddenAsks(chats, key, parentOf, new Set(shown.map(key)), (chat) => subchatAsks(chat.row));
+    return [...shown.filter((chat) => chat.row.pinned), ...shown.filter((chat) => !chat.row.pinned)].map(
+      (item): ShownRow & { item: (typeof chats)[number]; mark?: SidebarRecent["mark"] } => {
+        const hidden = carried.get(key(item));
+        const mark = hidden && !subchatAsks(item.row) ? (hidden.some((chat) => chat.row.mark === "question") ? "question" : "waiting") : undefined;
+        return { item, subchat: false, depth: 0, ...(mark ? { mark } : {}) };
+      },
+    );
+  }, [chats]);
   const flatKeys = {
     key: (chat: (typeof chats)[number]) => `${chat.scopeKey}#${chat.row.id}`,
     parent: (chat: (typeof chats)[number]) => (chat.row.parent === undefined ? undefined : `${chat.scopeKey}#${chat.row.parent}`),
@@ -176,7 +182,7 @@ export function FlatChatList({
   useUnfoldActiveFamily(activeFamilyRoot(chats, flatKeys, isFlatActive), activeFlat && flatKeys.key(activeFlat));
   return (
     <div ref={listRef} data-chat-list-flat className="flex flex-col gap-px" onPointerDown={startDrag}>
-      {shownFlat.map(({ item: { scopeKey, row, offline }, subchat, depth, family }) => {
+      {shownFlat.map(({ item: { scopeKey, row, offline }, subchat, depth, family, mark }) => {
         const scope = scopes.get(scopeKey)!;
         const { list } = scope;
         const position = list.showHints ? (hintPositions.get(row) ?? -1) : -1;
@@ -184,7 +190,7 @@ export function FlatChatList({
         return (
           <div key={key} data-chat-key={key} data-offline={offline || undefined} className="contents">
             <ChatRow
-              item={row}
+              item={mark ? { ...row, mark } : row}
               active={list.isActive(row) || key === standIn}
               collapsed={false}
               actions={actionsOf(scopeKey, scope)}

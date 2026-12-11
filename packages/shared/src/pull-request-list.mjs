@@ -1,12 +1,14 @@
 export const PULL_REQUEST_SORTS = [
   { id: "updated", label: "Recently updated" },
-  { id: "readiness", label: "Merge readiness" },
+  { id: "readiness", label: "Ready to merge first" },
+  { id: "largest", label: "Largest first" },
+  { id: "smallest", label: "Smallest first" },
   { id: "blocked", label: "Blocked on me" },
   { id: "newest", label: "Newest" },
   { id: "oldest", label: "Oldest" },
-  { id: "largest", label: "Largest" },
-  { id: "smallest", label: "Smallest" },
 ];
+
+export const PULL_REQUEST_SORT_DEFAULT = "updated";
 
 export const PULL_REQUEST_FILTER_DEFAULTS = Object.freeze({
   state: "open",
@@ -25,12 +27,12 @@ export const PULL_REQUEST_FILTER_CHOICES = {
     { id: "open", label: "Open" },
     { id: "merged", label: "Merged" },
     { id: "closed", label: "Closed" },
-    { id: "all", label: "All" },
+    { id: "all", label: "All states" },
   ],
   involvement: [
-    { id: "all", label: "All" },
+    { id: "all", label: "All PRs" },
     { id: "review", label: "Review requested" },
-    { id: "authored", label: "Authored" },
+    { id: "authored", label: "Mine" },
   ],
   draft: [
     { id: "all", label: "All" },
@@ -55,12 +57,6 @@ export const PULL_REQUEST_FILTER_CHOICES = {
     { id: "none", label: "No Chat" },
   ],
 };
-
-export const PULL_REQUEST_GROUPS = [
-  { id: "review", label: "Review requested" },
-  { id: "authored", label: "Yours" },
-  { id: "other", label: "Others" },
-];
 
 const TOKEN = /(-?)(label|author|repo|is):("[^"]*"|\S+)/gi;
 
@@ -97,16 +93,9 @@ function matchesQuery(item, query) {
   return true;
 }
 
-export function pullRequestGroup(item) {
-  if (item.reviewRequested) return "review";
-  if (item.authored) return "authored";
-  return "other";
-}
-
 function matchesFilters(item, filters) {
-  const group = pullRequestGroup(item);
-  if (filters.involvement === "review" && group !== "review") return false;
-  if (filters.involvement === "authored" && group !== "authored") return false;
+  if (filters.involvement === "review" && !item.reviewRequested) return false;
+  if (filters.involvement === "authored" && !item.authored) return false;
   if (filters.author && (item.author?.login ?? "") !== filters.author) return false;
   if (filters.label && !item.labels.some((label) => label.name === filters.label)) return false;
   if (filters.draft === "hide" && item.isDraft) return false;
@@ -164,13 +153,6 @@ const COMPARE = {
 export function sortPullRequests(items, sort = "updated") {
   const compare = COMPARE[sort] ?? COMPARE.updated;
   return [...items].sort((a, b) => compare(a, b) || COMPARE.updated(a, b) || a.url.localeCompare(b.url));
-}
-
-/** Review requested, then yours, then the rest; empty groups are left out. */
-export function groupPullRequests(items) {
-  return PULL_REQUEST_GROUPS.map((group) => ({ ...group, items: items.filter((item) => pullRequestGroup(item) === group.id) })).filter(
-    (group) => group.items.length,
-  );
 }
 
 /** The short checks text a row shows: `9/9`, `4/9` while running, `1 failed`, or empty with no checks. */
@@ -243,4 +225,133 @@ export function mergePullRequestLists(lists) {
     }
   }
   return [...byUrl.values()];
+}
+
+const CHIP_FILTERS = [
+  { key: "state", title: "State" },
+  { key: "involvement", title: "Involvement" },
+  { key: "author", title: "Author" },
+  { key: "label", title: "Label" },
+];
+const MORE_FILTERS = [
+  { key: "review", title: "Review" },
+  { key: "checks", title: "Checks" },
+  { key: "draft", title: "Draft" },
+  { key: "chat", title: "Chat" },
+  { key: "project", title: "Project" },
+];
+
+function filterOptions(key, values) {
+  if (key === "author") return [{ value: null, label: "Anyone" }, ...values.authors.map((login) => ({ value: login, label: login }))];
+  if (key === "label") return [{ value: null, label: "Any label" }, ...values.labels.map((name) => ({ value: name, label: name }))];
+  if (key === "project") return [{ value: null, label: "All Projects" }, ...values.projects.map((project) => ({ value: project.path, label: project.name }))];
+  return PULL_REQUEST_FILTER_CHOICES[key].map((choice) => ({ value: choice.id, label: choice.label }));
+}
+
+function filterChip(filters, values, { key, title }) {
+  const current = filters[key] ?? null;
+  const options = filterOptions(key, values).map((option) => ({ ...option, checked: option.value === current }));
+  const picked = options.find((option) => option.checked)?.label ?? current ?? "";
+  const open = key === "author" || key === "label";
+  return { id: key, title, value: open && current === null ? title : picked, changed: current !== PULL_REQUEST_FILTER_DEFAULTS[key], options };
+}
+
+/** Whether the sort or any filter, State included, is off its default: the list shows Reset then. */
+export function pullRequestFiltersChanged(filters, sort) {
+  return sort !== PULL_REQUEST_SORT_DEFAULT || Object.keys(PULL_REQUEST_FILTER_DEFAULTS).some((key) => filters[key] !== PULL_REQUEST_FILTER_DEFAULTS[key]);
+}
+
+/** The chip row over the list: Sort, State, Involvement, Author and Label, then More holding the other filters. */
+export function pullRequestChips(filters, sort, values) {
+  const sortOptions = PULL_REQUEST_SORTS.map((choice) => ({ value: choice.id, label: choice.label, checked: choice.id === sort }));
+  const more = MORE_FILTERS.map((entry) => filterChip(filters, values, entry));
+  const count = more.filter((group) => group.changed).length;
+  return [
+    {
+      id: "sort",
+      title: "Sort",
+      value: "Sort",
+      changed: sort !== PULL_REQUEST_SORT_DEFAULT,
+      options: sortOptions,
+    },
+    ...CHIP_FILTERS.map((entry) => filterChip(filters, values, entry)),
+    { id: "more", title: "More", value: count ? `More · ${count}` : "More", changed: count > 0, options: [], groups: more },
+  ];
+}
+
+export const PULL_REQUEST_BADGES = {
+  conflict: "Conflicts",
+  failed: "Checks failed",
+  changes: "Changes requested",
+  running: "Checks running",
+  ready: "Approved, checks passed",
+};
+
+/** The one status an open PR's state icon carries in its corner, most urgent first; null when nothing stands out. */
+export function pullRequestBadge(item) {
+  if (item.state !== "OPEN") return null;
+  if (item.mergeable === "CONFLICTING") return "conflict";
+  if (item.checks.state === "fail") return "failed";
+  if (item.reviewDecision === "CHANGES_REQUESTED") return "changes";
+  if (item.checks.state === "running") return "running";
+  if (item.reviewDecision === "APPROVED" && item.checks.state === "pass") return "ready";
+  return null;
+}
+
+const branchKey = (repo, branch) => `${repo.toLowerCase()}\0${branch}`;
+
+/** For each stacked PR, the listed PR in the same repository whose head branch is its base; an open one wins over a closed one. */
+export function pullRequestParents(items) {
+  const heads = new Map();
+  for (const item of items) {
+    if (!item.headRefName) continue;
+    const key = branchKey(item.repo, item.headRefName);
+    const seen = heads.get(key);
+    if (!seen || (seen.state !== "OPEN" && item.state === "OPEN")) heads.set(key, item);
+  }
+  const parents = new Map();
+  for (const item of items) {
+    const parent = item.baseRefName ? heads.get(branchKey(item.repo, item.baseRefName)) : undefined;
+    if (parent && parent.url !== item.url) parents.set(item.url, parent);
+  }
+  return parents;
+}
+
+/** For each row of a shown list, whether a stack line joins it to the row below: one is the other's base PR. */
+export function pullRequestStackLinks(items, parents = pullRequestParents(items)) {
+  return items.map((item, index) => {
+    const next = items[index + 1];
+    if (!next) return false;
+    return parents.get(next.url)?.url === item.url || parents.get(item.url)?.url === next.url;
+  });
+}
+
+/**
+ * The stack a PR sits in, the tip first and the PR on the base branch last, with its place counted from the base
+ * ("2 of 3"); null when the PR isn't stacked. A PR with several stacked on it follows the one updated last.
+ */
+export function pullRequestStack(items, url) {
+  const parents = pullRequestParents(items);
+  const current = items.find((item) => item.url === url);
+  if (!current) return null;
+  const children = new Map();
+  for (const item of items) {
+    const parent = parents.get(item.url);
+    if (!parent) continue;
+    const seen = children.get(parent.url);
+    if (!seen || time(item.updatedAt) > time(seen.updatedAt)) children.set(parent.url, item);
+  }
+  const chain = [current];
+  const seen = new Set([current.url]);
+  for (let child = children.get(current.url); child && !seen.has(child.url); child = children.get(child.url)) {
+    seen.add(child.url);
+    chain.unshift(child);
+  }
+  for (let parent = parents.get(current.url); parent && !seen.has(parent.url); parent = parents.get(parent.url)) {
+    seen.add(parent.url);
+    chain.push(parent);
+  }
+  if (chain.length < 2) return null;
+  const last = chain[chain.length - 1];
+  return { items: chain, position: chain.length - chain.indexOf(current), base: last.baseRefName };
 }

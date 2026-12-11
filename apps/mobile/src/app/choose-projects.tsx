@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
-import { Search01Icon, Tick02Icon } from "../icon-data";
+import { Search01Icon } from "../icon-data";
 import { matchesProjectQuery } from "@milagre/shared/project-list";
 import { lineHeight, type } from "../design-tokens";
 import { useSession } from "../session";
@@ -9,7 +8,7 @@ import { allComputers, setOtherComputerProjectHidden, useComputerViews } from ".
 import type { HostView } from "../all-computers-store";
 import { ProjectIcon, ProjectIcons } from "../project-icon";
 import type { RecentProject } from "../client";
-import { CheckboxBox, CircleButton, ErrorNotice, Field, PageScroll, SectionLabel, SheetHeader, pressStyle, useStyles } from "../ui";
+import { CheckboxBox, ErrorNotice, Field, PageScroll, SectionLabel, SheetHeader, pressStyle, useStyles } from "../ui";
 import { useTheme } from "../theme";
 import { Icon } from "../icons";
 
@@ -64,7 +63,6 @@ export default function ChooseProjects() {
     }
   }
   const all = computers.flatMap((computer) => computer.projects.map((project) => ({ hostId: computer.hostId, project })));
-  const hiddenCount = all.filter(({ hostId, project }) => !shown(hostId, project.path, project.hidden)).length;
   const row = (hostId: string, project: RecentProject) => {
     const key = keyOf(hostId, project.path);
     const checked = shown(hostId, project.path, project.hidden);
@@ -116,9 +114,8 @@ export default function ChooseProjects() {
   const visible = searching ? computers.filter((computer) => computer.projects.some(matches)) : computers;
   return (
     <PageScroll style={styles.screen} contentContainerStyle={{ gap: 0, padding: 0 }}>
-      <SheetHeader title="Choose Projects" trailing={<CircleButton label="Done" icon={Tick02Icon} filled onPress={() => router.back()} />} />
+      <SheetHeader title="Choose Projects" />
       <View style={{ gap: 16, padding: 16, paddingTop: 8 }}>
-        <Text style={styles.muted}>Checked Projects and Links show in your Projects list on this phone.</Text>
         {all.length > 0 && (
           <Field
             label="Search Projects"
@@ -140,7 +137,6 @@ export default function ChooseProjects() {
               </View>
             ))
           : visible.map((computer) => list(computer))}
-        {all.length > 0 && <Text style={styles.caption}>{hiddenCount ? `${hiddenCount} hidden.` : "All Projects and Links are shown."}</Text>}
         {error ? <ErrorNotice message={error} /> : null}
       </View>
     </PageScroll>

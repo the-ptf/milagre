@@ -464,6 +464,8 @@ const DesignFrame = memo(function DesignFrame({
   const [chosenMode, setMode] = useDesignMode(chatId, design.id, modes);
   const mode = modes.includes(chosenMode) ? chosenMode : "light";
   const sentHere = choice.sent?.id === design.id && choice.sent.version === shown.version;
+  const choiceLabel = sentHere ? "Unchoose" : "Choose";
+  const toggleChoice = sentHere ? choice.onUnchoose : choice.onChoose;
   const framePins = comments.pins.filter((pin) => pin.design.id === design.id && pin.design.version === shown.version);
   const followsLayer = comments.sent.some((pin) => pin.design.id === design.id && pin.nodeId && shown.version >= pin.design.version);
   const pinDocument = artifact?.format === "design" ? artifact.document : undefined;
@@ -531,6 +533,8 @@ const DesignFrame = memo(function DesignFrame({
           modes={modes}
           mode={mode}
           onMode={setMode}
+          chosen={sentHere}
+          onToggleChoice={toggleChoice}
           onShare={onShare}
           onAddToLibrary={onAddToLibrary}
         />
@@ -546,26 +550,16 @@ const DesignFrame = memo(function DesignFrame({
           onError={setEditError}
         />
       )}
-      {sentHere && choice.onUnchoose && (
+      {toggleChoice && (
         <button
           type="button"
-          data-slot="artifact-unchoose"
-          aria-label={`Unchoose ${shown.title}, version ${shown.version}`}
-          onClick={() => choice.onUnchoose?.(shown)}
+          data-slot={sentHere ? "artifact-unchoose" : undefined}
+          aria-label={`${choiceLabel} ${shown.title}, version ${shown.version}`}
+          aria-pressed={sentHere}
+          onClick={() => toggleChoice(shown)}
           className="flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors bg-surface text-ink shadow-btn hover:bg-hover"
         >
-          Unchoose
-        </button>
-      )}
-      {!sentHere && choice.onChoose && (
-        <button
-          type="button"
-          aria-label={`Choose ${shown.title}, version ${shown.version}`}
-          aria-pressed={false}
-          onClick={() => choice.onChoose?.(shown)}
-          className="flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors bg-surface text-ink shadow-btn hover:bg-hover"
-        >
-          Choose
+          {choiceLabel}
         </button>
       )}
     </>

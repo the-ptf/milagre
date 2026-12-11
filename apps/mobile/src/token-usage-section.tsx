@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
+import { openChat } from "./tab-navigation";
 import { ArrowDown01Icon, ArrowRight01Icon, Cancel01Icon } from "./icon-data";
 import { mix } from "@milagre/shared/themes";
 import { providerName } from "@milagre/shared/providers";
@@ -293,9 +293,8 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
         <Text style={styles.muted}>Connect to a computer to see its token usage.</Text>
       </View>
     );
-  const openChat = (projectPath: string, sessionId: number) => {
-    router.dismissAll();
-    router.replace({ pathname: "/chat", params: { id: String(sessionId), projectPath, hostId: client.url } });
+  const openUsageChat = (projectPath: string, sessionId: number) => {
+    openChat({ pathname: "/chat", params: { id: String(sessionId), projectPath, hostId: client.url } });
   };
   const providers = report ? TOKEN_USAGE_PROVIDERS.filter((provider) => report.providers.some((entry) => entry.provider === provider)) : [];
   const whole = report ? metricOf(metric, report.totals) : 0;
@@ -443,7 +442,7 @@ export function TokenUsageSection({ navigation }: { navigation?: ReactNode }) {
                       now={now}
                       open={open}
                       onToggle={() => setToggled((current) => ({ ...current, [key]: !open }))}
-                      onOpenChat={openChat}
+                      onOpenChat={openUsageChat}
                     />
                   </View>
                 );

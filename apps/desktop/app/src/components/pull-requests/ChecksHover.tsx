@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { IconSvgElement } from "@hugeicons/react";
-import { CancelCircleIcon, CheckmarkCircle02Icon, CircleIcon, Loading03Icon, MinusSignCircleIcon } from "@hugeicons/core-free-icons";
+import { CancelCircleIcon, CheckmarkCircle02Icon, CircleIcon, DashedLineCircleIcon, MinusSignCircleIcon } from "@hugeicons/core-free-icons";
 import {
   pullRequestChecksLabel,
   pullRequestChecksSummary,
@@ -21,21 +21,21 @@ const CARD_WIDTH = 320;
 
 type Look = { icon: IconSvgElement; className: string };
 const CHECKS_LOOK: Record<PullRequestChecksState, Look> = {
-  pass: { icon: CheckmarkCircle02Icon, className: "text-green-ink" },
-  fail: { icon: CancelCircleIcon, className: "text-red-ink" },
-  running: { icon: Loading03Icon, className: "text-orange-ink" },
-  none: { icon: CircleIcon, className: "text-ink-3" },
-};
-const CHECK_LOOK: Record<PullRequestListCheck["state"], Look> = {
   pass: { icon: CheckmarkCircle02Icon, className: "text-green" },
   fail: { icon: CancelCircleIcon, className: "text-red" },
-  running: { icon: Loading03Icon, className: "text-orange motion-safe:animate-spin" },
+  running: { icon: DashedLineCircleIcon, className: "text-orange" },
+  none: { icon: CircleIcon, className: "text-ink-3" },
+};
+export const CHECK_LOOK: Record<PullRequestListCheck["state"], Look> = {
+  pass: { icon: CheckmarkCircle02Icon, className: "text-green" },
+  fail: { icon: CancelCircleIcon, className: "text-red" },
+  running: { icon: DashedLineCircleIcon, className: "text-orange" },
   skipped: { icon: MinusSignCircleIcon, className: "text-ink-3" },
   neutral: { icon: CircleIcon, className: "text-ink-3" },
 };
 
 /** How long a check ran, as `48s` or `2m 30s`; "running" while it runs, empty when GitHub gave no times. */
-function checkDuration(check: Pick<PullRequestListCheck, "state" | "startedAt" | "completedAt">): string {
+export function checkDuration(check: Pick<PullRequestListCheck, "state" | "startedAt" | "completedAt">): string {
   if (check.state === "running") return "running";
   const seconds = Math.round((Date.parse(check.completedAt ?? "") - Date.parse(check.startedAt ?? "")) / 1000);
   if (!Number.isFinite(seconds) || seconds < 0) return "";
@@ -45,7 +45,7 @@ function checkDuration(check: Pick<PullRequestListCheck, "state" | "startedAt" |
 
 type Read = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; checks: PullRequestListCheck[] };
 
-/** The row's checks label; hovering it (or focusing it) opens a card with every check, read when it first opens. */
+/** The row's checks icon; hovering it (or focusing it) opens a card with every check, read when it first opens. */
 export function ChecksHover({ row }: { row: Pick<PullRequestRow, "repo" | "number" | "computerId" | "checks"> }) {
   const label = pullRequestChecksLabel(row.checks);
   const button = useRef<HTMLButtonElement>(null);
@@ -103,10 +103,9 @@ export function ChecksHover({ row }: { row: Pick<PullRequestRow, "repo" | "numbe
         onFocus={(event) => {
           if (event.currentTarget.matches(":focus-visible")) show();
         }}
-        className={`relative flex h-6 shrink-0 items-center gap-1 rounded-chip px-1 text-12 font-medium tabular-nums transition-colors hover:bg-hover ${look.className}`}
+        className={`relative flex size-6 shrink-0 items-center justify-center rounded-chip transition-colors hover:bg-hover ${look.className}`}
       >
-        <Icon icon={look.icon} size={14} className={row.checks.state === "running" ? "motion-safe:animate-spin" : undefined} />
-        {label}
+        <Icon icon={look.icon} size={16} />
       </button>
       {open && (
         <Popover

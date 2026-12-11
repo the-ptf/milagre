@@ -10,7 +10,7 @@ export type Slots = { shown: Slot[]; overflow: Slot[]; room?: number };
 type MenuItem = MenuSection["items"][number];
 
 /** The ⋯ menu items that become their own buttons where a side rail has room for them, in this order. */
-const RAIL_ITEMS = ["changes", "agents", "routine", "linear", "undo", "checkpoints"];
+const RAIL_ITEMS = ["changes", "agents", "routine", "linear"];
 
 /**
  * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
@@ -65,7 +65,7 @@ export function railMenuItems(menu: MenuSection[], slots: Slots): MenuItem[] {
   return items.toSorted((a, b) => RAIL_ITEMS.indexOf(a.id) - RAIL_ITEMS.indexOf(b.id)).slice(0, fit);
 }
 
-/** The ⋯ menu without the pages and items that have a button, and with the overflowed actions at the top. */
+/** The ⋯ menu without the pages and items that have a button or empty sections, and with the overflowed actions at the top. */
 export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: number | null; tabs: number }, buttons: readonly MenuItem[] = []) {
   const extra: MenuSection["items"] = slots.overflow.flatMap((slot) =>
     slot === "pr" && labels.pr !== null
@@ -77,10 +77,12 @@ export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: numbe
           : [],
   );
   const shown = new Set<string>([...slots.shown, ...buttons.map((item) => item.id)]);
-  return menu.map((section, index) => ({
-    ...section,
-    items: [...(index === 0 ? extra : []), ...section.items.filter((item) => !shown.has(item.id))],
-  }));
+  return menu
+    .map((section, index) => ({
+      ...section,
+      items: [...(index === 0 ? extra : []), ...section.items.filter((item) => !shown.has(item.id))],
+    }))
+    .filter((section) => section.items.length > 0);
 }
 
 /** The Chat info the phone title opens: rename, the changes, the branch and the PR. */

@@ -1,6 +1,10 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { router } from "expo-router";
-import { Platform, Text, View } from "react-native";
+import { Platform, Text, View, type ImageSourcePropType } from "react-native";
+import PR_ICON from "../assets/header-icons/pr.png";
+import DESIGNS_ICON from "../assets/header-icons/designs.png";
+import ARTIFACT_ICON from "../assets/header-icons/artifact.png";
+import BROWSER_ICON from "../assets/header-icons/browser.png";
 import {
   Cancel01Icon,
   File01Icon,
@@ -14,7 +18,6 @@ import {
   PaintBoardIcon,
   Pulse01Icon,
   RepeatIcon,
-  Undo02Icon,
   UserMultipleIcon,
 } from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
@@ -46,12 +49,51 @@ const RAIL_ITEM_ICONS: Record<string, IconData> = {
   routine: RepeatIcon,
   heartbeat: Pulse01Icon,
   linear: Link01Icon,
-  undo: Undo02Icon,
-  checkpoints: Undo02Icon,
 };
 
 const railItemIcon = (item: MenuSection["items"][number]) =>
   (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? MoreHorizontalIcon;
+
+const SLOT_IMAGES: Record<Exclude<Slot, typeof OPEN_TABS>, ImageSourcePropType> = {
+  pr: PR_ICON,
+  [OPEN_PARADISE]: DESIGNS_ICON,
+  [OPEN_ARTIFACT]: ARTIFACT_ICON,
+  [OPEN_BROWSER]: BROWSER_ICON,
+};
+
+const slotLabel = (slot: Slot, pr: { number: number } | null | undefined, pages: MenuSection["items"], browser: { accessibilityLabel: string } | null) =>
+  slot === "pr"
+    ? `Pull request #${pr?.number}`
+    : slot === OPEN_BROWSER
+      ? (browser?.accessibilityLabel ?? "Browser")
+      : (pages.find((page) => page.id === slot)?.title ?? slot);
+
+/** The header's buttons, ⋯ menu and Close as data, for the native toolbar to rebuild only when one of them changes. */
+export type ChatToolbarModel = {
+  buttons: ({ id: Slot; label: string } & ({ icon: ImageSourcePropType } | { count: number }))[];
+  more: MenuSection[];
+  close: boolean;
+};
+
+export function chatToolbarModel({
+  slots,
+  pr,
+  pages,
+  browser,
+  tabCount,
+  menu,
+  closeToAngelo,
+}: Omit<Parameters<typeof chatHeaderActions>[0], "tabs" | "onSelect">): ChatToolbarModel {
+  return {
+    buttons: slots.shown.map((slot) =>
+      slot === OPEN_TABS
+        ? { id: slot, label: `Tabs, ${tabCount} open`, count: tabCount }
+        : { id: slot, label: slotLabel(slot, pr, pages, browser), icon: SLOT_IMAGES[slot] },
+    ),
+    more: phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }),
+    close: !!closeToAngelo,
+  };
+}
 
 /** The header's action capsule, drawn in the Chat's own render so its buttons and ⋯ menu are part of the Chat tree. */
 export function chatHeaderActions({
@@ -76,12 +118,9 @@ export function chatHeaderActions({
   closeToAngelo?: boolean;
 }) {
   const buttons = railMenuItems(menu, slots);
-  const label = (slot: Slot) =>
-    slot === "pr"
-      ? `Pull request #${pr?.number}`
-      : slot === OPEN_BROWSER
-        ? (browser?.accessibilityLabel ?? "Browser")
-        : (pages.find((page) => page.id === slot)?.title ?? slot);
+  const label = (slot: Slot) => slotLabel(slot, pr, pages, browser);
+  const more = phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons);
+  if (!slots.shown.length && !buttons.length && !more.length && !closeToAngelo) return null;
   return (
     <HeaderActionGroup>
       {slots.shown.map((slot) =>
@@ -100,9 +139,11 @@ export function chatHeaderActions({
           onPress={() => onSelect(item.id)}
         />
       ))}
-      <PullDown label={UI_COPY.chatActions} sections={phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons)} onSelect={onSelect}>
-        <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
-      </PullDown>
+      {more.length > 0 && (
+        <PullDown label={UI_COPY.chatActions} sections={more} onSelect={onSelect}>
+          <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
+        </PullDown>
+      )}
       {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}
     </HeaderActionGroup>
   );

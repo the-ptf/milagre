@@ -1,173 +1,38 @@
-import { useEffect, useRef, type Ref } from "react";
-import { Linking, Text, TextInput, View, type TextInputInstance } from "react-native";
-import { insertDictation, NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
-import { ArrowDown01Icon, FilterIcon, MoreHorizontalIcon, PencilEdit02Icon, Search01Icon, Settings01Icon } from "./icon-data";
+import { Platform, View } from "react-native";
+import { Stack } from "expo-router";
+import { Cancel01Icon, FilterIcon, MoreHorizontalIcon, PencilEdit02Icon, Search01Icon, Settings01Icon } from "./icon-data";
 import { Icon } from "./icons";
-import { lineHeight, radius, space, type } from "./design-tokens";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import type { MenuSection } from "./primitives/menu";
-import { useTheme } from "./theme";
-import { GlassIconButton, PillButton, PullDown } from "./ui";
+import { HeaderButton, PullDown } from "./ui";
+import { toolbarMenuSections } from "./toolbar-menu";
 import { UpdateSettingsBadge } from "./update-sheet";
-import { useVoiceDictation } from "./voice-dictation-hook";
-import { DictationCapsule, MIC_SIZE, VoiceMicButton } from "./voice-mic-button";
-import { DictationNotice } from "./dictation-notice";
 
-const FIELD_HEIGHT = 44;
-
-/** The Chats list's title: a pull-down with what the list shows, what its rows show, and adding or linking Projects. */
-export function ChatListTitle({
-  title,
-  sections,
-  onSelect,
-  size = "title2",
-}: {
-  title: string;
-  sections: MenuSection[];
-  onSelect: (id: string) => void;
-  size?: "title2" | "body";
-}) {
-  const { colors } = useTheme();
+/** The Chats list's bar buttons: a menu with what the list and its rows show and adding or linking Projects, and New Chat. */
+export function ChatListToolbar({ sections, onSelect, onNewChat }: { sections: MenuSection[]; onSelect: (id: string) => void; onNewChat: () => void }) {
+  const label = "Filters and more";
+  if (Platform.OS === "ios")
+    return (
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu icon="line.3.horizontal.decrease" accessibilityLabel={label}>
+          {toolbarMenuSections(sections, onSelect)}
+        </Stack.Toolbar.Menu>
+        <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel="New Chat" onPress={onNewChat} />
+      </Stack.Toolbar>
+    );
   return (
-    <PullDown label={`${title}, filters and more`} title={title} sections={sections} onSelect={onSelect}>
-      <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: FIELD_HEIGHT }}>
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink, fontSize: type[size], lineHeight: lineHeight[size], fontWeight: "600" }}>
-          {title}
-        </Text>
-        <Icon icon={ArrowDown01Icon} tone="ink2" size={size === "body" ? 16 : 20} />
-      </View>
-    </PullDown>
-  );
-}
-
-export function SearchButton({ onPress }: { onPress: () => void }) {
-  return <GlassIconButton label="Search" systemImage="magnifyingglass" icon={Search01Icon} onPress={onPress} />;
-}
-
-/** The search field Search opens under the header: it filters the list as you type, and Cancel clears and closes it. */
-export function ChatListSearchField({
-  query,
-  onQuery,
-  onCancel,
-  inputRef,
-  visible = true,
-}: {
-  query: string;
-  onQuery: (query: string) => void;
-  onCancel: () => void;
-  inputRef?: Ref<TextInputInstance>;
-  visible?: boolean;
-}) {
-  const { colors } = useTheme();
-  const caret = useRef<{ start: number; end: number } | null>(null);
-  const latest = useRef(query);
-  useEffect(() => {
-    latest.current = query;
-  });
-  const dictation = useVoiceDictation((text, anchor) => {
-    const edit = insertDictation(latest.current, anchor.selection, text);
-    if (edit) onQuery(edit.value);
-  });
-  const { cancel, dismiss, error: dictationError } = dictation;
-  useEffect(() => {
-    if (!visible) cancel();
-  }, [visible, cancel]);
-  useEffect(() => {
-    if (!dictationError || dictationError.kind === "permission") return;
-    const timer = setTimeout(dismiss, NOTICE_SECONDS * 1000);
-    return () => clearTimeout(timer);
-  }, [dictationError, dismiss]);
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-      <View
-        style={{
-          flex: 1,
-          minHeight: FIELD_HEIGHT,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space.md,
-          paddingLeft: space.lg,
-          borderRadius: radius.full,
-          borderCurve: "continuous",
-          backgroundColor: colors.field,
-        }}
-      >
-        <Icon icon={Search01Icon} tone="ink3" size={18} />
-        <TextInput
-          ref={inputRef}
-          autoFocus
-          accessibilityLabel="Search Chats, messages and Projects"
-          placeholder="Search"
-          placeholderTextColor={colors.ink3}
-          selectionColor={colors.accent}
-          value={query}
-          onChangeText={onQuery}
-          onSelectionChange={(event) => {
-            caret.current = event.nativeEvent.selection;
-          }}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          clearButtonMode="while-editing"
-          style={{ flex: 1, color: colors.ink, fontSize: type.body, paddingVertical: 0, height: FIELD_HEIGHT }}
-        />
-        {dictation.available ? (
-          <View>
-            {dictation.partial.text || dictation.phase === "preparing" ? (
-              <View
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  top: MIC_SIZE + 8,
-                  width: 260,
-                  padding: 12,
-                  borderRadius: radius.card,
-                  borderCurve: "continuous",
-                  backgroundColor: colors.surface,
-                  boxShadow: colors.shadowRaised,
-                }}
-              >
-                <Text
-                  accessibilityLabel={dictation.phase === "preparing" ? "Preparing the microphone" : `Dictation preview: ${dictation.partial.text}`}
-                  numberOfLines={3}
-                  style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}
-                >
-                  {dictation.partial.text || "Preparing the microphone…"}
-                </Text>
-              </View>
-            ) : null}
-            {dictationError ? (
-              <DictationNotice
-                error={dictationError}
-                micSize={MIC_SIZE}
-                onDismiss={dismiss}
-                onOpenSettings={() => {
-                  dismiss();
-                  void Linking.openSettings();
-                }}
-              />
-            ) : null}
-            {dictation.phase === "idle" ? (
-              <VoiceMicButton
-                onPress={() => {
-                  const end = query.length;
-                  void dictation.start({ draft: query, selection: caret.current ?? { start: end, end } });
-                }}
-              />
-            ) : (
-              <DictationCapsule
-                phase={dictation.phase}
-                level={dictation.level}
-                download={dictation.download}
-                onDiscard={() => void dictation.cancel()}
-                onStop={() => void dictation.stop()}
-              />
-            )}
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.View>
+        <PullDown label={label} title={label} sections={sections} onSelect={onSelect}>
+          <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
+            <Icon icon={FilterIcon} tone="ink" size={20} />
           </View>
-        ) : null}
-      </View>
-      <PillButton title="Cancel" variant="plain" muted onPress={onCancel} />
-    </View>
+        </PullDown>
+      </Stack.Toolbar.View>
+      <Stack.Toolbar.View>
+        <HeaderButton label="New Chat" icon={PencilEdit02Icon} onPress={onNewChat} />
+      </Stack.Toolbar.View>
+    </Stack.Toolbar>
   );
 }
 
@@ -184,12 +49,14 @@ function RailMenu({ label, icon, sections, onSelect }: { label: string; icon: ty
 /** The Chats list's actions down an iPhone Duo's side rail, which has no room for the bar at the list's bottom. */
 export function ChatListRail({
   onSearch,
+  searching,
   onNewChat,
   filters,
   onSettings,
   more,
 }: {
   onSearch: () => void;
+  searching: boolean;
   onNewChat: () => void;
   filters: { sections: MenuSection[]; onSelect: (id: string) => void; active: boolean };
   onSettings: () => void;
@@ -198,7 +65,7 @@ export function ChatListRail({
   return (
     <>
       <HeaderActionGroup>
-        <HeaderAction label="Search" icon={Search01Icon} onPress={onSearch} />
+        <HeaderAction label={searching ? "Cancel search" : "Search"} icon={searching ? Cancel01Icon : Search01Icon} onPress={onSearch} />
         <HeaderAction label="New Chat" icon={PencilEdit02Icon} onPress={onNewChat} />
       </HeaderActionGroup>
       <HeaderActionGroup>

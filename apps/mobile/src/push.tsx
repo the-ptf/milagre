@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { useGlobalSearchParams, usePathname } from "expo-router";
+import { openChat } from "./tab-navigation";
 import { createClient } from "./client";
 import { relayRuntime } from "./relay-native";
 import { lanRoutes } from "./routes-native";
@@ -165,8 +166,7 @@ function usePushState() {
       targetGeneration.current = sessionRef.current.navigationVersion();
       const opened = await opening;
       if (opened && pending.ticket === ticket.current) {
-        router.dismissAll();
-        router.replace({ pathname: "/chat", params: { id: String(target.sessionId), projectPath: target.projectPath, hostId: target.host.address } });
+        openChat({ pathname: "/chat", params: { id: String(target.sessionId), projectPath: target.projectPath, hostId: target.host.address } });
       }
     })()
       .catch((e) => {

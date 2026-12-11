@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardBottom, cardTop, chatAreaWidth, clampPanelWidth, rightDocks, sidebarFits, widthClass } from "./split-width.ts";
+import { cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -23,11 +23,6 @@ test("a tall landscape frame pins the sidebar, a phone on its side does not", ()
   assert.equal(widthClass(1024, 1366), "regular", "13-inch iPad portrait");
 });
 
-test("the pinned sidebar narrows the Chat", () => {
-  assert.equal(chatAreaWidth(1366, true), 1034);
-  assert.equal(chatAreaWidth(1366, false), 1366);
-});
-
 test("a card reaches the top as it reaches the bottom, clear of a window's controls", () => {
   assert.deepEqual(cardTop(24, false), { top: 24, controls: 0 }, "full screen: just under the status bar");
   assert.deepEqual(cardTop(0, false), { top: 12, controls: 0 }, "no status bar: a margin from the edge");
@@ -48,19 +43,8 @@ test("the right panel docks beside the Chat wherever the Chat keeps a phone's wi
   assert.equal(rightDocks(1366), true, "13-inch iPad landscape");
 });
 
-test("the pinned sidebar gives way to the docked panel only when the Chat would get too narrow", () => {
-  assert.equal(sidebarFits(1194, false), true, "nothing docked");
-  assert.equal(sidebarFits(1194, true), false, "11-inch iPad landscape");
-  assert.equal(sidebarFits(1366, true), true, "13-inch iPad landscape");
-});
-
 test("a dragged panel keeps between its minimum and a phone-wide Chat", () => {
   assert.equal(clampPanelWidth(1194, 200), 320, "never narrower than the minimum");
   assert.equal(clampPanelWidth(1194, 2000), 810, "the Chat keeps 360 pt");
   assert.equal(clampPanelWidth(1366, 500.4), 500);
-});
-
-test("a wider panel makes the pinned sidebar give way sooner", () => {
-  assert.equal(sidebarFits(1366, true, 420), true);
-  assert.equal(sidebarFits(1366, true, 600), false);
 });

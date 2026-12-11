@@ -52,7 +52,6 @@ function kitFor(scale: number): InboxKit {
   kits.set(scale, kit);
   return kit;
 }
-export const useInboxLayout = () => kitFor(useTheme().motionScale).layout;
 
 export function InboxPage({ pageKey, direction, children }: { pageKey: string; direction: number; children: ReactNode }) {
   const reduced = useReducedMotion();

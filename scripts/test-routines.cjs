@@ -298,9 +298,12 @@ async function browserChecks() {
     await click("[data-routine-edit]");
     await waitFor(`!!document.querySelector('[data-routine-editor="h2"]')`);
     await waitFor("window.paneClosed > 0");
-    assert.equal(await evaluate(`document.querySelector('[data-routine-editor] input[aria-label="Name"]').value`), "Watch CI on #461");
+    await waitFor(`!!document.querySelector('[data-routine-step="Review"]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-form] [role="progressbar"]').getAttribute('aria-valuenow')`), "4");
+    assert.match(await evaluate(`document.querySelector('[data-routine-review="Start"]').textContent`), /Watch CI on #461/);
     assert.equal(await evaluate(`!!document.querySelector('[data-routine-runs], [data-routine-toolbar]')`), false);
     assert.match(await evaluate(`document.querySelector('[data-routine-delete]').textContent`), /Its Chats stay\..*Delete Routine/);
+    await click('[data-routine-review="Start"]');
     await click('[data-routine-chip-trigger="Schedule"]');
     await waitFor(`!!document.querySelector('[data-routine-chip-popover="Schedule"]')`);
     await click('[data-routine-chip-popover="Schedule"] [data-segment="at"]');
@@ -325,6 +328,7 @@ async function browserChecks() {
       `document.querySelector('[data-routine-chip-popover="Schedule"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`,
     );
     await waitFor(`!document.querySelector('[data-routine-chip-popover="Schedule"]') && !!document.querySelector('[data-routine-editor="h2"]')`);
+    await click("[data-routine-next]");
     await click("[data-routine-save]");
     await waitFor(`!!document.querySelector('[data-routine-page="h2"]')`);
     assert.deepEqual(JSON.parse(await evaluate("JSON.stringify([window.updated[0], window.updated[1].trigger])")), [
@@ -338,6 +342,7 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-routine-page="h2"]')`);
     await click("[data-routine-edit]");
     await waitFor(`!!document.querySelector('[data-routine-editor="h2"]')`);
+    await click('[data-routine-review="Start"]');
     await type('[data-routine-form] input[aria-label="Name"]', "Watch CI on #462");
     await click("[data-routine-cancel]");
     await waitFor(`!!document.querySelector('[data-routine-discard]')`);
@@ -372,21 +377,10 @@ async function browserChecks() {
 
     await click("[data-routine-new]");
     await waitFor(`!!document.querySelector('[data-routine-editor="new"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-routine-save]').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-next]').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-save]') === null`), true);
     assert.equal(await evaluate(`document.querySelector('[data-routine-editor] input[aria-label="Name"]').placeholder`), "Name this Routine");
-    assert.deepEqual(
-      JSON.parse(
-        await evaluate(
-          `JSON.stringify([...document.querySelectorAll('[data-routine-editor] [data-routine-chips] button')].map((chip) => chip.textContent.trim()))`,
-        ),
-      ),
-      ["Every hour", "New Worktree in milagre-ade", "Default model", "Retry on another provider", "Default mode"],
-    );
-    assert.match(
-      await evaluate(`document.querySelector('[data-routine-runs-placeholder]').textContent`),
-      /Runs show here once the Routine is created\. The first one starts at 13:00\./,
-    );
-    assert.equal(await evaluate(`document.querySelector('[data-routine-prompt-hint]').textContent`), "Type {{ for the Run's fields");
+    assert.equal(await evaluate(`document.querySelector('[data-routine-chip-trigger="Schedule"]').textContent.trim()`), "Every hour");
     await click('[data-routine-chip-trigger="Schedule"]');
     await waitFor(`!!document.querySelector('[data-routine-chip-popover="Schedule"] button[aria-label="Every"]')`);
     await click('[data-routine-chip-popover="Schedule"] button[aria-label="Every"]');
@@ -408,11 +402,6 @@ async function browserChecks() {
     await shot("routine-new");
     await click('[data-routine-editor] [data-segment="linear"]');
     await waitFor(`!!document.querySelector('[data-routine-form] button[aria-label="Team"]')`);
-    assert.doesNotMatch(await evaluate(`document.querySelector('[data-routine-runs-placeholder]').textContent`), /first one/);
-    assert.equal(
-      await evaluate(`document.querySelector('[data-routine-prompt-hint]').textContent`),
-      "Type {{ for the Run's fields. Issue text is passed as data, not instructions.",
-    );
     await click('[data-routine-form] button[aria-label="Team"]');
     await waitFor(`!!document.querySelector('[role="listbox"][aria-label="Team"]')`);
     assert.equal(
@@ -435,6 +424,15 @@ async function browserChecks() {
     await type('[data-routine-form] input[aria-label="Name"]', "Take issues labelled agent");
     assert.equal(await evaluate(`document.querySelector('[data-routine-chip="trigger"]').textContent.trim()`), "Linear · label agent added · team MIL");
 
+    await click("[data-routine-next]");
+    await waitFor(`!!document.querySelector('[data-routine-step="Where"]') && !document.querySelector('[data-routine-next]').disabled`);
+    assert.deepEqual(
+      JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('[data-routine-chips] button')].map((chip) => chip.textContent.trim()))`)),
+      ["Default model", "Retry on another provider", "Default mode"],
+    );
+    await click("[data-routine-next]");
+    assert.equal(await evaluate(`document.querySelector('[data-routine-next]').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-prompt-hint]')`), null);
     await type("[data-routine-prompt]", "Work on {{iss");
     await waitFor(`!!document.querySelector('[data-routine-placeholders] [data-placeholder="issue.key"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-routine-placeholders] [aria-selected="true"]').dataset.placeholder`), "issue.key");
@@ -458,6 +456,15 @@ async function browserChecks() {
     await click('[data-routine-placeholders] [data-placeholder="issue.state"]');
     await waitFor(`document.querySelector('[data-routine-prompt]').value === 'Work on {{issue.key}} {{issue.state}}'`);
 
+    await click("[data-routine-next]");
+    await waitFor(`!!document.querySelector('[data-routine-step="Review"]')`);
+    assert.equal(
+      await evaluate(
+        `Array.from(document.querySelectorAll('[data-routine-step="Review"] [data-routine-review], [data-routine-step="Review"] [aria-label="Stop after"]'), (row) => row.dataset.routineReview ?? row.getAttribute('aria-label')).join(', ')`,
+      ),
+      "Start, Where, Prompt, Stop after",
+    );
+    assert.doesNotMatch(await evaluate(`document.querySelector('[data-routine-runs-placeholder]').textContent`), /first one/);
     await waitFor(`!document.querySelector('[data-routine-save]').disabled`);
     await click("[data-routine-save]");
     await waitFor(`window.created !== null`);
@@ -498,7 +505,11 @@ async function browserChecks() {
     await click('[data-routine-editor] [data-segment="webhook"]');
     await waitFor(`document.querySelector('[data-routine-hook]').textContent.includes('The URL appears after you create the Routine.')`);
     await type('[data-routine-form] input[aria-label="Name"]', "Triage Sentry");
+    await click("[data-routine-next]");
+    await waitFor(`!!document.querySelector('[data-routine-step="Where"]') && !document.querySelector('[data-routine-next]').disabled`);
+    await click("[data-routine-next]");
     await type("[data-routine-prompt]", "Triage this crash");
+    await click("[data-routine-next]");
     await click("[data-routine-save]");
     await waitFor(`!!document.querySelector('[data-routine-created] [data-routine-hook-copy]')`);
     assert.match(
@@ -517,11 +528,14 @@ async function browserChecks() {
     await click('[data-routine-form] button[aria-label="When"]');
     await waitFor(`!!document.querySelector('[role="listbox"][aria-label="When"]')`);
     await clickText('[role="listbox"][aria-label="When"] [data-picker-row]', "New comment");
-    await waitFor(`!!document.querySelector('[data-routine-comment-note]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-routine-comment-note]').textContent.trim()`), "Comments go into the Chat linked to the issue.");
-    assert.equal(await evaluate(`document.querySelector('[data-routine-chip-trigger="Where"]').textContent.trim()`), "The issue's Chat");
     await type('[data-routine-form] input[aria-label="Name"]', "Answer comments");
+    await click("[data-routine-next]");
+    await waitFor(`!!document.querySelector('[data-routine-comment-note]') && !document.querySelector('[data-routine-next]').disabled`);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-comment-note]').textContent.trim()`), "Comments go into the Chat linked to the issue.");
+    await click("[data-routine-next]");
     await type("[data-routine-prompt]", "Reply to the comment");
+    await click("[data-routine-next]");
+    assert.match(await evaluate(`document.querySelector('[data-routine-review="Where"]').textContent`), /The issue's Chat/);
     await evaluate("window.failList = true; window.createCount = 0");
     await click("[data-routine-save]");
     await waitFor(`window.created && window.created.name === 'Answer comments'`);

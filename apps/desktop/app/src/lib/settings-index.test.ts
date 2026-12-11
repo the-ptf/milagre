@@ -59,7 +59,6 @@ const pageSources = [
     "canvas.ts",
     "chat-display.ts",
     "context-settings.mjs",
-    "device-notes.mjs",
     "linear.ts",
     "main-sync.ts",
     "secrets.mjs",

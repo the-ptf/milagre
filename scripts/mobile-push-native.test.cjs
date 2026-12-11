@@ -58,7 +58,7 @@ function adapter({
         stored = value;
       },
     },
-    "react-native": { Platform: { OS: os } },
+    "react-native": { Platform: { OS: os }, Linking: { openSettings: async () => calls.push("open-settings") } },
     "./push-store": require("../apps/mobile/src/push-store.ts"),
     "./push-controller": require("../apps/mobile/src/push-controller.ts"),
     "@milagre/shared/notification-schedule": require("@milagre/shared/notification-schedule"),
@@ -159,4 +159,10 @@ test("the foreground phone handler silences pushes arriving outside its current 
   const result = await handler().handleNotification(notice);
   assert.equal(result.shouldShowBanner, false);
   assert.equal(result.shouldPlaySound, false);
+});
+
+test("a permission iOS won't ask for again opens system Settings instead of a prompt", async () => {
+  const { native, calls } = adapter({ permissions: { granted: false, canAskAgain: false, ios: { status: 1 } } });
+  assert.equal(await native.requestPermission(), "settings");
+  assert.deepEqual(calls, ["open-settings"]);
 });

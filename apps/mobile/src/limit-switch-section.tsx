@@ -7,7 +7,6 @@ import { space, radius, type, lineHeight } from "./design-tokens";
 import { useSession } from "./session";
 import type { Client } from "./client";
 import { ProviderLogo } from "./icons";
-import { Checkbox } from "./primitives/checkbox";
 import { ErrorNotice, InlineError, PillButton, SectionLabel, Toggle, useSheetBottomInset, useStyles } from "./ui";
 import { useTheme } from "./theme";
 
@@ -15,9 +14,7 @@ function BanRiskSheet({ visible, onCancel, onConfirm }: { visible: boolean; onCa
   const { colors } = useTheme();
   const styles = useStyles();
   const bottom = useSheetBottomInset();
-  const [understood, setUnderstood] = useState(false);
   const close = (confirm: boolean) => {
-    setUnderstood(false);
     if (confirm) onConfirm();
     else onCancel();
   };
@@ -40,20 +37,17 @@ function BanRiskSheet({ visible, onCancel, onConfirm }: { visible: boolean; onCa
         <Text accessibilityRole="header" style={styles.sheetTitle}>
           Switch accounts automatically?
         </Text>
-        <Text style={styles.caption}>When a Chat hits its plan&apos;s limit, Milagre moves the Project to your next signed-in account and keeps going.</Text>
         <View style={{ backgroundColor: colors.redTint, borderRadius: radius.card, borderCurve: "continuous", padding: space.lg, gap: 6 }}>
           <Text style={{ color: colors.redInk, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>
             This can get your accounts suspended or banned
           </Text>
           <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
             Anthropic and OpenAI don&apos;t allow using several accounts to get around usage limits. If they detect it, they can suspend or ban every account
-            involved. Milagre can&apos;t prevent that.
+            involved.
           </Text>
         </View>
-        <Text style={styles.caption}>Safer: Continue when the limit resets waits for the same account.</Text>
-        <Checkbox label="I understand the risk to these accounts" selected={understood} onPress={() => setUnderstood((value) => !value)} />
         <View style={{ gap: space.sm }}>
-          <PillButton title="Turn on anyway" destructive disabled={!understood} onPress={() => close(true)} />
+          <PillButton title="Turn on anyway" destructive onPress={() => close(true)} />
           <PillButton title="Keep it off" secondary onPress={() => close(false)} />
         </View>
       </View>

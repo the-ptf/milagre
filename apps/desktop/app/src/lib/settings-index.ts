@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import {
   LINEAR_ADD_WORKSPACE,
   LINEAR_ADD_WORKSPACE_HINT,
@@ -253,10 +252,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "chat",
     title: "While the agent works",
     group: "Messages during a turn",
-    description: "Send now steers the running turn; Queue waits for it to end.",
     keywords: "steer queue follow-up send now later",
   },
-  { page: "chat", title: DEVICE_NOTES_LABEL, description: DEVICE_NOTES_DESCRIPTION, keywords: "sent from phone ipad tokens" },
   { page: "chat", title: "Reasoning", keywords: "thinking" },
   {
     page: "chat",

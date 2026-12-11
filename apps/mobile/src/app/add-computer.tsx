@@ -1,10 +1,9 @@
-import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
 import { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft01Icon, Cancel01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
+import { ArrowLeft01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Icon } from "../icon-data";
 import { parsePairing, type Pairing } from "../pairing";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
 import { useSession } from "../session";
@@ -63,9 +62,7 @@ export default function AddComputer() {
               setError("");
             }}
           />
-        ) : (
-          <CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />
-        )
+        ) : null
       }
       trailing={
         manual ? (
@@ -86,7 +83,7 @@ export default function AddComputer() {
     />
   );
   return (
-    <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
+    <PageScroll style={[styles.screen, { flex: 0, flexShrink: 1 }]} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
         {manual ? (
@@ -159,11 +156,7 @@ export default function AddComputer() {
                 />
               )}
             </View>
-            <View style={{ gap: 6 }}>
-              <Text style={styles.label}>On your computer</Text>
-              <Text style={styles.text}>Open Milagre, go to Settings → Phone & sharing, turn on Allow devices to connect and scan the QR code it shows.</Text>
-            </View>
-            <Group footer="Automatic tries LAN and Tailscale before the remote connection. Private pairing needs both devices on the same network or tailnet.">
+            <Group>
               <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
             </Group>
             <Group>
@@ -194,22 +187,6 @@ export default function AddComputer() {
             </Group>
           </>
         )}
-        <Text style={styles.caption}>Pairing gives this device access to your computer&apos;s Projects and Chats. Keep pairing links private.</Text>
-        <View style={{ flexDirection: "row", gap: 24 }}>
-          {[
-            { title: "Privacy policy", url: PRIVACY_URL },
-            { title: "Support", url: SUPPORT_URL },
-          ].map(({ title, url }) => (
-            <Pressable
-              key={url}
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(url).catch(() => setError(`Could not open this page. Visit ${url} in your browser.`))}
-              style={{ paddingVertical: 12 }}
-            >
-              <Text style={[styles.text, { textDecorationLine: "underline" }]}>{title}</Text>
-            </Pressable>
-          ))}
-        </View>
         {busy && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
         {error ? <ErrorNotice message={error} /> : null}
       </View>

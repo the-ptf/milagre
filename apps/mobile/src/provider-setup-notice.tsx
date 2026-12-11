@@ -1,5 +1,4 @@
 import { StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
 import { Alert02Icon } from "./icon-data";
 import type { ModelProvider } from "@milagre/shared/model";
 import { providerSetup } from "@milagre/shared/providers";
@@ -8,6 +7,7 @@ import { Icon } from "./icons";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { PillButton, useAnnounce } from "./ui";
+import { openSettingsPage } from "./tab-navigation";
 
 /** Above the Chat composer: the next turn's provider isn't signed in or installed, and how to fix it. */
 export function ProviderSetupNotice({ provider }: { provider: ModelProvider }) {
@@ -53,7 +53,7 @@ export function ProviderSetupNotice({ provider }: { provider: ModelProvider }) {
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {setup.accounts && <PillButton size="small" title="Set up account" onPress={() => router.push("/accounts")} />}
+        {setup.accounts && <PillButton size="small" title="Set up account" onPress={() => openSettingsPage("/accounts")} />}
         <PillButton size="small" title="Check again" secondary onPress={() => void session.refreshProviders()} />
       </View>
     </View>

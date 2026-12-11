@@ -82,7 +82,7 @@ export function OrchestratorAttachButton({ disabled, onAttach, round = false }: 
     <PullDown
       label="Attach photos"
       style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
-      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", iconSize: round ? 18 : 16, disabled }}
+      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", image: round ? undefined : "attachment", iconSize: 18, disabled }}
       sections={[
         {
           items: [

@@ -11,6 +11,7 @@ import { Icon } from "./icons";
 import { HeaderButton, PullDown, pressStyle, type MenuSection } from "./ui";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { RailToolbar } from "./side-rail";
+import { openSettingsPage } from "./tab-navigation";
 
 const menu = (name: string) =>
   [
@@ -24,7 +25,7 @@ const menu = (name: string) =>
 function choose(id: string, onAssistant: () => Promise<void>) {
   if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open the Chat", error.message));
   else if (id === "profile") router.push("/orchestrator-profile");
-  else if (id === "settings") router.push("/orchestrator-settings");
+  else if (id === "settings") openSettingsPage("/orchestrator-settings");
   else if (id === "board") router.push("/orchestrator-board");
   else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }

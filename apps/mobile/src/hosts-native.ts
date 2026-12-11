@@ -71,32 +71,6 @@ export async function readPermission(): Promise<"ask" | "auto" | "full" | null> 
 }
 const muriloModeKey = "milagre.murilo-mode.v1";
 const toolCallDisplayKey = "milagre.tool-call-display.v1";
-const floatingInboxKey = "milagre.floating-inbox.v1";
-export async function readFloatingInbox(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(floatingInboxKey)) === "on";
-  } catch {
-    return false;
-  }
-}
-export async function saveFloatingInbox(on: boolean) {
-  try {
-    await preferences.setItemAsync(floatingInboxKey, on ? "on" : "off");
-  } catch {}
-}
-const floatingInboxActivityKey = "milagre.floating-inbox-activity.v1";
-export async function readFloatingInboxActivity(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(floatingInboxActivityKey)) !== "off";
-  } catch {
-    return true;
-  }
-}
-export async function saveFloatingInboxActivity(on: boolean) {
-  try {
-    await preferences.setItemAsync(floatingInboxActivityKey, on ? "on" : "off");
-  } catch {}
-}
 export async function readToolCallDisplay(): Promise<ToolCallDisplay> {
   try {
     const saved = await preferences.getItemAsync(toolCallDisplayKey);

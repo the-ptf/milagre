@@ -12,7 +12,7 @@ import type { HostHits } from "./host-search.ts";
 import { SETTINGS_PAGES, searchPhoneSettings } from "./settings-index.ts";
 import { chatsGroupChats, chatsGroupList } from "./chats-group.ts";
 import { mergeChatLists } from "./chat-list-order.ts";
-import { nestChatRows } from "./subchat-rows.ts";
+import { hideSubchatRows, nestChatRows } from "./subchat-rows.ts";
 import type { ChatEntry, ChatRow, HostBuild, HostTag, ProjectBuild, Row, SearchScope, Show } from "./navigation-build.ts";
 
 export const TREE_INDENT = 16;
@@ -402,7 +402,7 @@ export function computeRows(ctx: RowsInput): { rows: Row[]; searchable: SearchSc
       name: "No Chats match this filter.",
     });
   return {
-    rows: nestChatRows(result, subchatFolds),
+    rows: ctx.chatList === "list" && !needle ? hideSubchatRows(result) : nestChatRows(result, subchatFolds),
     searchable: found,
     projectHits: hits,
   };
@@ -423,6 +423,8 @@ export type SearchInput = {
   manyHosts: boolean;
   connected: boolean;
   ipad: boolean;
+  /** Lists the Settings it matches before Chats and messages, when Search was opened from Settings. */
+  settingsFirst?: boolean;
 };
 
 function hostRows({ hostHits, hosts = [], needle, archived = false, manyHosts, now = Date.now() }: SearchInput, found: Row[], notices: Row[]) {
@@ -462,7 +464,7 @@ function archivedFilterShown({ hostHits, hosts = [], needle }: SearchInput) {
 }
 
 export function searchRows(input: SearchInput): Row[] {
-  const { rows, needle, query, searchable, hostMatches, projectHits, manyHosts, connected, ipad, archived = false } = input;
+  const { rows, needle, query, searchable, hostMatches, projectHits, manyHosts, connected, ipad, archived = false, settingsFirst = false } = input;
   if (!needle) return rows;
   const found: Row[] = [];
   const notices: Row[] = [];
@@ -528,11 +530,12 @@ export function searchRows(input: SearchInput): Row[] {
       find: entry.row ? entry.title : undefined,
     }));
   const settingsSection: Row[] = settings.length ? [{ key: "section:Settings", path: "", kind: "section", name: "Settings" }, ...settings] : [];
-  if (!next.some((row) => row.kind === "chat" || row.kind === "message" || row.kind === "projectHit"))
+  if (!next.some((row) => row.kind === "chat" || row.kind === "message" || row.kind === "projectHit")) {
+    const start: Row = { key: "start", path: "", kind: "start", query };
     return [
       ...next.filter((row) => row.kind === "searchFilters" || row.kind === "notice"),
-      { key: "start", path: "", kind: "start" as const, query },
-      ...settingsSection,
+      ...(settingsFirst ? [...settingsSection, start] : [start, ...settingsSection]),
     ];
-  return [...next, ...settingsSection];
+  }
+  return settingsFirst ? [...settingsSection, ...next] : [...next, ...settingsSection];
 }

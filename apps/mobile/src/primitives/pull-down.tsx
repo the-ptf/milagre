@@ -15,6 +15,7 @@ import {
   shapes,
   rotationEffect,
   opacity,
+  resizable,
 } from "@expo/ui/swift-ui/modifiers";
 import { MenuView, type MenuAction } from "@expo/ui/community/menu";
 import { useTheme } from "../theme";
@@ -23,6 +24,7 @@ import { tap } from "./tap";
 import { pressStyle } from "./press-style";
 import type { MenuSection, NativeMenuTrigger } from "./menu";
 import { NativeMenuSection } from "./native-menu-section";
+import { nativePickerIcons } from "../native-picker-icons.gen";
 
 const edges = (slop: number | Insets = 0) =>
   typeof slop === "number" ? { top: slop, bottom: slop, left: slop, right: slop } : { top: 0, bottom: 0, left: 0, right: 0, ...slop };
@@ -58,7 +60,7 @@ export function PullDown({
   fill?: boolean;
   hitSlop?: number | Insets;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const slop = edges(hitSlop);
   const pullBack = hitSlop ? { marginTop: -slop.top, marginBottom: -slop.bottom, marginLeft: -slop.left, marginRight: -slop.right } : null;
   const padOut = hitSlop ? { paddingTop: slop.top, paddingBottom: slop.bottom, paddingLeft: slop.left, paddingRight: slop.right } : null;
@@ -112,6 +114,17 @@ export function PullDown({
         <IOSText modifiers={[font({ textStyle: "footnote", weight: "medium" }), foregroundStyle(colors.ink2), lineLimit(1)]}>{nativeTrigger.title}</IOSText>
         <IOSImage systemName="chevron.up.chevron.down" size={12} color={colors.ink3} />
       </IOSHStack>
+    ) : nativeTrigger.image ? (
+      <IOSImage
+        uiImage={nativePickerIcons[nativeTrigger.image][scheme]}
+        modifiers={[
+          resizable(),
+          frame({ width: nativeTrigger.iconSize ?? 20, height: nativeTrigger.iconSize ?? 20 }),
+          frame({ width: 44 - slop.left - slop.right, height: 44 - slop.top - slop.bottom }),
+          grow,
+          contentShape(shapes.rectangle()),
+        ]}
+      />
     ) : (
       <IOSImage
         systemName={nativeTrigger.systemImage as never}
