@@ -1286,6 +1286,62 @@ test("a fresh scope lookup survives a restart after Chat accepts it and delivers
     });
 });
 
+test("removing a queued scope lookup settles just its selection without another turn ending", async (t) => {
+  const { ChatHost } = require("../agents/chat-host.cjs");
+  const { ProjectStates } = require("../project-states.cjs");
+  for (const phase of ["live", "after restart", "during Retry"]) {
+    await t.test(phase, async (t) => {
+      const home = "/home/chats";
+      const key = home + "#7";
+      const { store, ports, dir } = setup(t, { extraPorts: { chatsHome: async () => home, chatExists: async () => true } });
+      const states = new ProjectStates({
+        read: async () => ({ worktrees: { 1: { path: home } }, sessions: { 7: { id: 7, worktree_id: 1 } }, messages: [] }),
+        save: async () => {},
+      });
+      let current = store;
+      let angelo;
+      const host = () => new ChatHost({ states, broadcast() {}, onQueuedRemoved: (id, entry) => angelo.queueRemoved(id, entry.clientMessageId) });
+      let chats = host();
+      chats.startingTurns.set(key, { provider: "claude" });
+      const accepted = Promise.withResolvers();
+      ports.send = (request) => {
+        const sending = chats.send(request);
+        sending.then(accepted.resolve, accepted.reject);
+        return sending;
+      };
+      const read = t.mock.fn(async () => null);
+      ports.replyAfter = read;
+      angelo = createOrchestrator({ store, ports });
+      const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
+      const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
+      const task = await angelo.send("All PRs", { replyTo: scope.id });
+      assert.equal((await accepted.promise).queued, true);
+      const [entry] = (await states.get(home)).sessions[7].queued;
+      if (phase !== "live") {
+        chats = host();
+        current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+        angelo = createOrchestrator({ store: current, ports });
+        assert.equal(current.task(task.id).state, "failed");
+        if (phase === "during Retry") {
+          await angelo.reroute(task.id);
+          await until(() => read.mock.callCount() > 0);
+        }
+      }
+      angelo.queueRemoved(key, "another-message");
+      assert.ok(current.task(task.id));
+      assert.equal(await chats.removeQueued(key, entry.id), true);
+      await until(() => !current.task(task.id));
+      assert.equal(await chats.removeQueued(key, entry.id), false);
+      const messages = current.read().messages;
+      assert.equal(messages.find((message) => message.id === entry.clientMessageId).pending, false);
+      assert.deepEqual(
+        messages.filter((message) => message.answers === entry.clientMessageId).map((message) => message.text),
+        ["The queued request was cancelled."],
+      );
+    });
+  }
+});
+
 test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {
   const { ChatHost } = require("../agents/chat-host.cjs");
   const { ProjectStates } = require("../project-states.cjs");

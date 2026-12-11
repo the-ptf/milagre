@@ -142,6 +142,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
       entry.at = chat;
       const { provider, model } = settings().assistant;
       const worktreeId = await ports.projectWorktree(chat.projectPath);
+      if (entry.cancelled) return;
       const sent = await ports.send({
         projectPath: chat.projectPath,
         sessionId: chat.sessionId,
@@ -153,6 +154,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         prompt,
         clientMessageId: messageId,
         delivery: "queue",
+        canStart: () => !entry.cancelled,
         images: [],
         files: [],
       });
@@ -277,7 +279,16 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     ];
   }
 
-  return { ask, run, observe, open, tools };
+  function cancelQueued(chatId, messageId, text) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    if (entry.chat ? entry.chat !== chatId : !ownChats().some((chat) => chatKeyOf(chat) === chatId)) return false;
+    entry.cancelled = true;
+    finish(entry, text);
+    return true;
+  }
+
+  return { ask, run, observe, open, tools, cancelQueued };
 }
 
 module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

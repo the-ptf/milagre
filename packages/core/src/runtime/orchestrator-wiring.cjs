@@ -372,6 +372,7 @@ function registerOrchestrator(
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
   });
   const watcher = {
+    queueRemoved: orchestrator.queueRemoved,
     observe(chatId, event) {
       autopilot.observe(chatId, event);
       orchestrator.observe(chatId, event);

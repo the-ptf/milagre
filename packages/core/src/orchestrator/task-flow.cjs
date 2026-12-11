@@ -151,6 +151,14 @@ function resumeLookup(store, taskId) {
   return message.id;
 }
 
+function queuedLookupTask(store, ports, chatId, messageId) {
+  const { assistant, messages } = store.read();
+  if (!assistant || ports.chatKey(assistant.projectPath, assistant.sessionId) !== chatId) return null;
+  const original = messages.find((message) => message.id === messageId && message.role === "user");
+  const task = original?.taskId && store.task(original.taskId);
+  return task?.scopeQuestion ? task : null;
+}
+
 function restoreTasks(store, schedule, settle) {
   for (const task of store.read().tasks) {
     if (task.state === "waiting" && task.startAt !== null) schedule(task.id, task.startAt);
@@ -436,7 +444,17 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return null;
     },
   };
-  return { say, announce, routeAndStart, go, warmCall, actions };
+  function queueRemoved(chatId, messageId) {
+    const text = "The queued request was cancelled.";
+    if (assistant.cancelQueued(chatId, messageId, text)) return;
+    const task = queuedLookupTask(store, ports, chatId, messageId);
+    if (!task) return;
+    settle(messageId);
+    say({ role: "bot", text, answers: messageId });
+    dropRouted({ store, ports }, task.id, messageId, null);
+  }
+
+  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

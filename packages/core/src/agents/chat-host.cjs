@@ -571,7 +571,7 @@ class ChatHost {
     const waiter = this.queueWaiters.get(id);
     this.queueWaiters.delete(id);
     if (waiter) waiter({ turnId: null, steered: false, cancelled: true, removed: true });
-    else this.onQueuedRemoved(chatId, removed);
+    this.onQueuedRemoved(chatId, removed, Boolean(waiter));
     return true;
   }
 

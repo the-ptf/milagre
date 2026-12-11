@@ -440,6 +440,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
     limitRouting: (chatKey) => limitWatch.routing(chatKey),
     openAssistant: () => assistant.open(),
+    queueRemoved: (chatId, messageId) => messageId && flow.queueRemoved(chatId, messageId),
     assistantTools: (chatId) => assistant.tools(chatId),
     taskForChat(projectPath, sessionId) {
       return store.read().tasks.find((task) => task.projectPath === projectPath && task.sessionId === sessionId) ?? null;
