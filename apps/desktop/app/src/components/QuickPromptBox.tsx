@@ -40,7 +40,7 @@ function dropFiles(event: DragEvent<HTMLElement>, take: (files: File[]) => void)
   take(Array.from(event.dataTransfer.files));
 }
 
-function PillAttach({ videos, onFiles }: { videos: boolean; onFiles: (files: File[]) => void }) {
+function PillAttach({ videos, disabled, onFiles }: { videos: boolean; disabled: boolean; onFiles: (files: File[]) => void }) {
   const files = useRef<HTMLInputElement>(null);
   const label = videos ? "Attach photos or videos" : "Attach photos";
   return (
@@ -60,8 +60,9 @@ function PillAttach({ videos, onFiles }: { videos: boolean; onFiles: (files: Fil
         <button
           type="button"
           aria-label={label}
+          disabled={disabled}
           onClick={() => files.current?.click()}
-          className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
+          className={`${PILL_BUTTON} text-ink-3 transition-colors enabled:hover:bg-hover enabled:hover:text-ink disabled:opacity-40`}
         >
           <Icon icon={Attachment01Icon} size={16} />
         </button>
@@ -331,7 +332,7 @@ export function QuickPromptBox<Result>({
           )}
           {videos.strip}
           <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
-            <PillAttach videos={videos.enabled} onFiles={take} />
+            <PillAttach videos={videos.enabled} disabled={sending} onFiles={take} />
             {textarea}
             <PillSend
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
