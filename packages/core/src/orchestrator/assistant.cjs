@@ -128,7 +128,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where }) {
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable }) {
     const entry = { messageId, rest, chat: null, status, failed, where };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
@@ -153,14 +153,20 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         files: [],
       });
     } catch (error) {
+      if (retryable) {
+        const index = waiting.indexOf(entry);
+        if (index === -1) return;
+        waiting.splice(index, 1);
+        throw error;
+      }
       finish(entry, `${failed} (${error?.message ?? error}).`);
     }
   }
 
   /** Sends the owner's question to the assistant Chat; its answer arrives through `observe`. */
-  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], lookupProject, status = null, rest = null }) {
-    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects, lookupProject });
-    return deliver({ messageId, text, permissionMode, status, rest, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
+  function ask(request) {
+    const prompt = assistantPrompt({ conversation: [], ...request, name: settings().name });
+    return deliver({ ...request, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
   }
 
   /** Runs what the owner asked in the Project's own Chat, under that Project's rules; the result arrives through `observe`. */

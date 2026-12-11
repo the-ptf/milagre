@@ -74,6 +74,17 @@ function replySelection(messages, replyTo, text) {
   return { quoted: parent, label, originalScope: scopeQuestion(messages, parent) };
 }
 
+function messageIntent(messages, options, words) {
+  const execution = options.execution === true;
+  const quoted = !execution && options.replyTo ? replySelection(messages, options.replyTo, words) : {};
+  if (quoted.label && options.analysis === undefined) return { selection: quoted };
+  const direct = !quoted.label && parseDirectRun(words);
+  if (direct) return { direct };
+  const requested = parseAnalysis(words, options.analysis);
+  const selection = execution || requested || options.replyTo ? { quoted: quoted.quoted } : replySelection(messages, null, words);
+  return { requested, selection };
+}
+
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
@@ -139,12 +150,11 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const attached = images.length + videos.length;
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !attached)) throw new Error("Type what you need first.");
-    const selection = execution ? {} : replySelection(store.read().messages, options?.replyTo, prompt);
-    const direct = selection.label ? null : parseDirectRun(prompt);
+    const words = prompt.trim() || attachedAsk(videos);
+    const { selection, direct, requested } = messageIntent(store.read().messages, options ?? {}, words);
     if (direct) return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
     if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
-    const words = prompt.trim() || attachedAsk(videos);
-    const requested = selection.label ? null : parseAnalysis(words, options?.analysis);
+
     if (execution && (requested || options.replyTo)) throw new Error("An execution task cannot also select analysis or reply to an existing task.");
     const analysis = requested ? await resolveAnalysis(requested.selection, ports.models) : null;
     const { quoted } = selection;

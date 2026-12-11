@@ -1197,17 +1197,53 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
   const persisted = createOrchestratorStore({ file: path.join(dir, "orchestrator.json"), emit() {} });
   assert.equal(persisted.task(choice.id).scopeQuestion, ask.text + "\n" + window.text);
   const selected = store.read().messages.find((message) => message.taskId === choice.id && message.role === "user");
+  const selectedMessage = () => store.read().messages.find((message) => message.id === selected.id);
+  assert.equal(selectedMessage().pending, false);
   ports.projects = projects;
+  ports.chatExists = async () => true;
+  const send = ports.send;
+  const attempts = [];
+  ports.send = async (request) => {
+    attempts.push(request.clientMessageId);
+    assert.equal(store.task(choice.id).state, "routing");
+    assert.equal(selectedMessage().pending, true);
+    if (attempts.length === 1) throw new Error("Queue unavailable");
+    return send(request);
+  };
   await orchestrator.reroute(choice.id);
-  await until(() => calls.sent.length === 1);
-  assert.equal(calls.sent[0].clientMessageId, selected.id);
+  await until(() => store.task(choice.id)?.error === "Queue unavailable");
+  assert.equal(selectedMessage().pending, false);
+  await orchestrator.reroute(choice.id);
+  await until(() => !store.task(choice.id));
+  assert.deepEqual(attempts, [selected.id, selected.id]);
   assert.equal(calls.sent[0].body, ask.text + "\n" + window.text + "\nSelected scope: All PRs");
   assert.equal(calls.sent[0].projectPath, "/home/chats");
-  assert.equal(store.task(choice.id), null);
+  assert.equal(selectedMessage().pending, true);
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => !selectedMessage().pending);
+  assert.equal(store.read().messages.at(-1).text, "Two PRs merged.");
+});
+
+test("a host restarted during scope delivery offers a retry using the selected message", async (t) => {
+  const { store, ports } = setup(t, {
+    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true, replyAfter: async () => "No PRs." },
+  });
+  const scopeQuestion = "Which PRs merged today?";
+  const request = scopeQuestion + "\nSelected scope: All PRs";
+  store.update((current) => ({ ...current, tasks: [{ id: "lookup", prompt: request, request, scopeQuestion, state: "routing" }] }));
+  const selection = store.addMessage({ role: "user", text: "All PRs", taskId: "lookup", pending: true });
+  const send = t.mock.fn(async () => {});
+  const restarted = createOrchestrator({ store, ports: { ...ports, send } });
+  assert.equal(store.task("lookup").state, "failed");
+  assert.equal(store.read().messages.at(-1).pending, false);
+  await restarted.reroute("lookup");
+  await until(() => !store.task("lookup"));
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
 });
 
 test("a tapped command-shaped option is a reply to its question", async (t) => {
-  const runDirect = t.mock.fn();
+  const runDirect = t.mock.fn(async () => ({ provider: "claude", model: "selected" }));
   const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Thanks." }, extraPorts: { runDirect } });
   const original = store.addMessage({ role: "user", text: "What options do I have?", at: 1 });
   const label = "run on claude: inspect the build";
@@ -1216,6 +1252,10 @@ test("a tapped command-shaped option is a reply to its question", async (t) => {
   await settled(orchestrator, task.id);
   assert.equal(runDirect.mock.callCount(), 0);
   assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, parent.id);
+  store.addMessage({ role: "bot", answers: original.id, choices: [label, "Later"], text: "Choose one.", at: 3 });
+  await orchestrator.send(label);
+  assert.equal(runDirect.mock.callCount(), 1);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo, null);
 });
 
 test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {
