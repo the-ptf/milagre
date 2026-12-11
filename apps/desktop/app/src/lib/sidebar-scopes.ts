@@ -10,7 +10,7 @@ import { warmRecentChats } from "./chat-messages.ts";
 import { chatSummary } from "@milagre/shared/chat-summary";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import type { SidebarRecent } from "../components/sidebar/ChatRow";
-import { chatMark, chatTitle, isChatListed, orderChats, type ChatOrder } from "./chat-list.ts";
+import { chatMark, chatTitle, freeRank, freeRanks, isChatListed, orderChats, type ChatOrdering } from "./chat-list.ts";
 import type { ProjectKind } from "@milagre/shared/chats-home";
 import { sessionsWithPins, type DevicePins } from "@milagre/shared/chat-pins";
 import { tabWorktree, workspaceKey } from "@milagre/shared/workspace-tabs";
@@ -70,7 +70,7 @@ const NO_PINS: DevicePins = {};
 export function scopeChats(
   key: string,
   state: CoordinatorState | LinkState,
-  order: ChatOrder,
+  order: ChatOrdering,
   { running, waiting, asking }: { running: Set<string>; waiting: Set<string>; asking: Set<string> },
   { gitless = false, pins = NO_PINS }: { gitless?: boolean; pins?: DevicePins } = {},
 ): SidebarRecent[] {
@@ -87,7 +87,7 @@ export function scopeChats(
     .filter(({ session, sessionMessages }) =>
       isChatListed(session, sessionMessages, waiting.has(`${key}#${session.id}`) || asking.has(`${key}#${session.id}`)),
     );
-  return orderChats(listed, order).map(({ session, sessionMessages }) => {
+  return orderChats(listed, order, key).map(({ session, sessionMessages }) => {
     const worktree = "worktree_id" in session && "worktrees" in state ? state.worktrees[session.worktree_id] : undefined;
     const path = gitless ? undefined : (worktree?.path ?? ("workspacePath" in session ? session.workspacePath : undefined));
     const chatKey = `${key}#${session.id}`;
@@ -130,16 +130,21 @@ export const rowTabSet = (scope: string, worktree: { id: number; path: string } 
 
 export type FlatChat = { scopeKey: string; row: SidebarRecent };
 
-export function mergeScopeChats(scopes: readonly { key: string; rows: readonly SidebarRecent[] }[], order: ChatOrder): FlatChat[] {
+export function mergeScopeChats(scopes: readonly { key: string; rows: readonly SidebarRecent[] }[], order: ChatOrdering, now = Date.now()): FlatChat[] {
   const merged: FlatChat[] = [];
-  const timeOf = (row: SidebarRecent) => (order === "created" ? (row.details?.firstAt ?? row.details?.lastAt) : row.details?.lastAt) ?? 0;
+  const ranks = freeRanks(order);
+  const timeOf = (row: SidebarRecent, key: string) =>
+    ranks
+      ? freeRank(ranks, `${key}#${row.id}`, row.details, now)
+      : ((order === "created" ? (row.details?.firstAt ?? row.details?.lastAt) : row.details?.lastAt) ?? 0);
   for (const pinned of [true, false]) {
     const queues = scopes.map(({ key, rows }, index) => ({ key, index, rows: rows.filter((row) => Boolean(row.pinned) === pinned), at: 0 }));
     type Queue = (typeof queues)[number];
-    const first = (a: SidebarRecent, b: SidebarRecent) => (pinned ? (a.pinOrder ?? 0) - (b.pinOrder ?? 0) : timeOf(b) - timeOf(a));
+    const first = (a: SidebarRecent, aKey: string, b: SidebarRecent, bKey: string) =>
+      pinned ? (a.pinOrder ?? 0) - (b.pinOrder ?? 0) : timeOf(b, bKey) - timeOf(a, aKey);
     const heap = queues.filter((queue) => queue.rows.length);
     const before = (a: Queue, b: Queue) => {
-      const rank = first(a.rows[a.at]!, b.rows[b.at]!);
+      const rank = first(a.rows[a.at]!, a.key, b.rows[b.at]!, b.key);
       return rank < 0 || (rank === 0 && a.index < b.index);
     };
     const down = (from: number) => {
@@ -169,7 +174,7 @@ export function mergeScopeChats(scopes: readonly { key: string; rows: readonly S
 
 export type ChatsGroupRow = FlatChat & { offline: boolean };
 
-export function chatsSidebarRows(homes: readonly { key: string; offline: boolean; rows: readonly SidebarRecent[] }[], order: ChatOrder): ChatsGroupRow[] {
+export function chatsSidebarRows(homes: readonly { key: string; offline: boolean; rows: readonly SidebarRecent[] }[], order: ChatOrdering): ChatsGroupRow[] {
   const offline = new Set(homes.filter((home) => home.offline).map((home) => home.key));
   return mergeScopeChats(
     homes.map(({ key, rows }) => ({ key, rows: rows.filter((row) => !row.pinned) })),

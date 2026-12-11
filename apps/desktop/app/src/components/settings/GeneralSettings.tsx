@@ -40,7 +40,7 @@ export function GeneralSettings() {
         </Row>
       </Group>
       <Group title="Sidebar">
-        <Row label="Chat order" description="Newest Chat first keeps Chats in place as replies arrive">
+        <Row label="Chat order" description="Newest Chat first keeps Chats in place as replies arrive. Free keeps the order you drag them into.">
           <Select<ChatOrder>
             label="Chat order"
             value={settings.chatOrder}
