@@ -374,6 +374,12 @@ export function chatPaneMenu({
       ? [
           {
             items: [
+              ...(chat.readOnlyReason || chat.archived
+                ? []
+                : [
+                    { id: "new-subchat", title: "New Subchat", systemImage: "plus.bubble" },
+                    { id: "ask-advisor", title: "Ask an advisor", systemImage: "lightbulb" },
+                  ]),
               { id: "reload", title: "Reload chat", systemImage: "arrow.clockwise", disabled: busy },
               ...(canLink
                 ? [

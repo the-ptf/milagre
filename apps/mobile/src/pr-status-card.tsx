@@ -372,7 +372,7 @@ export function StatusCard({
         <ChecksRow pr={pr} />
         {stack ? <StackRow stack={stack} number={pr.number} /> : null}
         <ReviewsRow pr={pr} onReviewers={open ? onReviewers : undefined} onReview={open ? onReview : undefined} />
-        {open && agent.enabled ? <AgentRow client={client} agent={agent} forMe={forMe} /> : null}
+        {open && (agent.enabled || forMe.available) ? <AgentRow client={client} agent={agent} forMe={forMe} /> : null}
         {open ? (
           <CardRow
             icon={conflicts.tone === "fail" ? Alert02Icon : conflicts.tone === "running" ? DashedLineCircleIcon : CheckmarkCircle02Icon}

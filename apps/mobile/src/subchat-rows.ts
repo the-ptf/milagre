@@ -1,4 +1,4 @@
-import { nestSubchats, withoutSubchats } from "@milagre/shared/subchats";
+import { hiddenAsks, nestSubchats, withoutSubchats } from "@milagre/shared/subchats";
 
 type Listed = { kind: string; key: string };
 type ChatLike = Listed & { kind: "chat"; chat: { id: number; parent?: number; pinned?: boolean }; mark?: string };
@@ -52,12 +52,16 @@ export function nestChatRows<R extends Listed>(rows: readonly R[], folded: { has
 
 export function hideSubchatRows<R extends Listed>(rows: readonly R[]): R[] {
   const byKey = new Map(rows.filter(isChat).map((row) => [row.key, row as unknown as ChatLike]));
-  return withoutSubchats(
-    rows,
-    (row) => row.key,
-    (key) => {
-      const row = byKey.get(key);
-      return row && parentKeyOf(row);
-    },
-  );
+  const parentOf = (key: string) => {
+    const row = byKey.get(key);
+    return row && parentKeyOf(row);
+  };
+  const kept = withoutSubchats(rows, (row) => row.key, parentOf);
+  const carried = hiddenAsks([...byKey.values()], (row) => row.key, parentOf, new Set(kept.map((row) => row.key)), asks);
+  if (!carried.size) return kept;
+  return kept.map((row) => {
+    const hidden = carried.get(row.key);
+    if (!hidden || !isChat(row) || asks(row)) return row;
+    return { ...row, mark: hidden.some((child) => child.mark === "question") ? "question" : "waiting" };
+  });
 }

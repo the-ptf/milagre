@@ -6057,16 +6057,13 @@ test("Add project from the + menu opens the computer search, and a pick opens it
   const nav = navigationHost(deferred().promise);
   chatListToolbar(nav).props.onSelect("add");
   await settleAll();
-  const search = find(nav.render(), (node) => node.type === "ProjectSearch");
+  const page = (tree) => find(tree, (node) => node.type?.name === "AddProjectPage");
+  const search = page(nav.render());
   assert.ok(search, "the search replaces the project list");
   search.props.onOpen("/Users/me/Code/app");
   assert.deepEqual(nav.opened, [], "the Chat opens the Project, not the navigation");
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/Users/me/Code/app", hostId: "mac" } }]));
-  assert.equal(
-    find(nav.render(), (node) => node.type === "ProjectSearch"),
-    undefined,
-    "the search is put away",
-  );
+  assert.equal(page(nav.render()), undefined, "the search is put away");
 });
 
 test("the sidebar lists no archived Chats, a hidden Run Chat a sweep archived included", () => {
@@ -16545,15 +16542,15 @@ function chatMenuEntries(tree) {
 const chatMenuEntry = (tree, label) => chatMenuEntries(tree).find((entry) => entry.props.children === label);
 const menuEntry = (screen, label) => chatMenuEntry(screen.render(), label);
 
-test("the Chat header gives iOS its ⋯ menu as native toolbar data, keeping Reload and leaving out what moved elsewhere", async () => {
+test("the Chat header gives iOS its ⋯ menu as native toolbar data, keeping Reload and the agent starts, and leaving out what moved elsewhere", async () => {
   const chat = chatHost();
   chat.params.id = "7";
   chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1 };
   const header = find(chat.render(), (node) => node.props?.toolbar && node.props.onSelect);
   const ids = new Set(header.props.toolbar.more.flatMap((section) => section.items.map((item) => item.id)));
+  assert.ok(ids.has("new-subchat") && ids.has("ask-advisor"), "a Chat with no agents can still start one");
   assert.ok(ids.has("reload"));
-  for (const gone of ["undo", "checkpoints", "new-subchat", "ask-advisor", "rename", "fork", "report-bug", "done", "archive"])
-    assert.equal(ids.has(gone), false, gone);
+  for (const gone of ["undo", "checkpoints", "rename", "fork", "report-bug", "done", "archive"]) assert.equal(ids.has(gone), false, gone);
   assert.ok(
     header.props.toolbar.more.every((section) => section.items.length > 0),
     "no empty sections",

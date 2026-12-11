@@ -5,7 +5,19 @@ import { hideRevealed } from "./chat-swipe-row";
 import { useDoneRetention } from "./done-retention";
 import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ReactElement,
+} from "react";
 import { useRailItems } from "./side-rail";
 import { setUnreadRuns } from "./tab-badges";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
@@ -531,21 +543,12 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
     onNavigate,
   });
   const actionsOnRail = useRailItems(page || search ? null : rail);
-  if (page)
-    return (
-      <View style={[styles.screen, { backgroundColor: background }]}>
-        <Stack.Screen options={{ headerShown: false }} />
-        <SheetHeader
-          title="Add project"
-          style={{ paddingTop: insets.top + 8 }}
-          leading={<CircleButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} onPress={() => setPage(null)} />}
-        />
-        <ProjectSearch onOpen={addProject} />
-      </View>
-    );
+  const header = <Stack.Screen options={{ headerShown: !page }} />;
+  if (page) return <AddProjectPage header={header} onBack={() => setPage(null)} onOpen={addProject} />;
   const notice = error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null;
   return (
     <View style={{ flex: 1, flexDirection: "column-reverse" }}>
+      {header}
       <FlatList
         data={displayedRows}
         CellRendererComponent={HeaderOverCell}
@@ -616,6 +619,23 @@ type ChromeContext = {
 };
 
 /** The Chats list's title menu, and the side rail's buttons where the window has one. */
+function AddProjectPage({ header, onBack, onOpen }: { header: ReactElement; onBack: () => void; onOpen: ComponentProps<typeof ProjectSearch>["onOpen"] }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.page }]}>
+      {header}
+      <SheetHeader
+        title="Add project"
+        style={{ paddingTop: insets.top + 8 }}
+        leading={<CircleButton label={`Back to ${ALL_CHATS_LABEL}`} icon={ArrowLeft01Icon} onPress={onBack} />}
+      />
+      <ProjectSearch onOpen={onOpen} />
+    </View>
+  );
+}
+
 function listChrome({ filtering, filterSections, menuChoice, filterChoice, startNewChat, routines, hasComputers, setPage, onNavigate }: ChromeContext) {
   const openPage = (target: "routines" | "pull-requests" | "settings") => onNavigate(`/${target}`);
   const openSearch = () => {

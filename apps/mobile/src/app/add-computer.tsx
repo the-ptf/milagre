@@ -83,7 +83,7 @@ export default function AddComputer() {
     />
   );
   return (
-    <PageScroll style={styles.screen} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
+    <PageScroll style={[styles.screen, { flex: 0, flexShrink: 1 }]} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
         {manual ? (

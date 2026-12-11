@@ -1,5 +1,4 @@
 import { useRenderValues } from "../render-values";
-import { UI_COPY } from "@milagre/shared/model-copy";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
 import { chrome, lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
@@ -158,7 +157,7 @@ import { SubchatBookmarkHost } from "../subchat-bookmark";
 import { BESIDE_PARENT } from "../subchat-family";
 import { BesideSession, touchPane } from "../beside-session";
 import { SENT_FROM } from "../sent-from";
-import { promptText } from "../text-prompt";
+import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
@@ -1460,11 +1459,9 @@ function ChatPane({
     else if (id === "link-issue") linkIssue();
     else if (id === "unlink-issue") void unlinkWorktreeIssue();
     else if (id === "pr" && pr) openPr(pr.number);
+    else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
-    else if (id === "rename" && chat)
-      void promptText(UI_COPY.renameChat, { value: title }).then((value) =>
-        value?.trim() ? action(() => client.call("chat:patch", [project.path, chat.id, { title: value.trim() }])) : undefined,
-      );
+    else if (id === "rename" && chat) void promptRename(title, (value) => action(() => client.call("chat:patch", [project.path, chat.id, { title: value }])));
     else if (id === "reload" && chat)
       void action(() => client.call("chat:reload", [chatId]), true).then((done) => done && showToast("Chat reloaded. Your next message starts a fresh agent."));
   }

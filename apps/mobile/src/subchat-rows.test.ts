@@ -63,3 +63,15 @@ test("one list leaves Subchats inside their parent, with no family badge; a Subc
     ],
   );
 });
+
+test("one list carries a hidden Subchat's question or approval onto the parent it sits inside", () => {
+  const asking = { ...chat(3, { parent: 2 }), mark: "waiting" };
+  const rows = [chat(2, { parent: 1 }), { ...chat(1), mark: "idle" }, asking, chat(5)];
+  assert.deepEqual(
+    hideSubchatRows(rows).map((row) => [row.key, "mark" in row ? row.mark : undefined]),
+    [
+      ["mac|/p#1", "waiting"],
+      ["mac|/p#5", undefined],
+    ],
+  );
+});
