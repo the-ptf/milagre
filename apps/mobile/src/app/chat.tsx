@@ -605,12 +605,9 @@ function ChatPane({
     },
     [targetHost, secondary],
   );
+  const { rememberChat } = session;
   const canRemember = !secondary && !!params.id && !!session.snapshot?.project.state.sessions[Number(params.id)] && targetMatches;
-  useFocusEffect(
-    useCallback(() => {
-      if (canRemember) session.rememberChat(Number(params.id));
-    }, [canRemember, params.id, session.rememberChat]),
-  );
+  useFocusEffect(useCallback(() => void (canRemember && rememberChat(Number(params.id))), [canRemember, params.id, rememberChat]));
   const savedChatKey = targetMatches && projectPath && params.id ? `${projectPath}#${params.id}` : undefined;
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
   const [workspaceTabsOn] = useWorkspaceTabs();
