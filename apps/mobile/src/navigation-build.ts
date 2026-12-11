@@ -1,4 +1,4 @@
-import { isSnoozed } from "@milagre/shared/snooze";
+import { isSnoozed, withoutSleepingFamilies } from "@milagre/shared/snooze";
 import { withSnoozeMark, type SnoozeMark } from "./snooze-actions";
 import { chatSummary } from "@milagre/shared/chat-summary";
 import type { Href } from "expo-router";
@@ -252,14 +252,20 @@ function buildProject(view: HostView, project: RecentProject, ctx: BuildContext,
           .map(toEntry)
       : [];
   const now = Date.now();
+  const awake = withoutSleepingFamilies(
+    entries,
+    ({ chat }) => chat.id,
+    ({ chat }) => chat.parent,
+    ({ chat }) => isSnoozed(chat, now),
+  );
   const snoozed =
     ctx.show === "all"
-      ? entries
+      ? awake
           .filter(({ chat }) => isSnoozed(chat, now) && !ctx.archiving(copy?.project.path ?? project.path, chat.id))
           .filter(({ chat }) => !ctx.hidden(copy?.project.path ?? project.path, chat.id))
           .map(toEntry)
       : [];
-  const listed = entries.filter(({ chat, run, count }) => {
+  const listed = (ctx.show === "archived" ? entries : awake).filter(({ chat, run, count }) => {
     if (ctx.hidden(copy?.project.path ?? project.path, chat.id)) return false;
     if (ctx.show === "archived") return !!chat.archived && shownChat(chat, run, count, { archived: true });
     if (chat.archived && !ctx.archiving(copy?.project.path ?? project.path, chat.id)) return false;

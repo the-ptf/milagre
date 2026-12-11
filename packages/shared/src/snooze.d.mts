@@ -19,6 +19,8 @@ export function normalizeSnoozeMinutes(value: unknown): number;
 export function snoozeDurationLabel(minutes: number): string;
 export function isSnoozed(session: SnoozeSession | undefined | null, now?: number): boolean;
 export function snoozeDue(session: SnoozeSession | undefined | null, now?: number): boolean;
+export function asleepAbove<K>(key: K, parentOf: (key: K) => K | undefined, asleep: (key: K) => boolean): K[];
+export function withoutSleepingFamilies<T, K>(rows: readonly T[], keyOf: (row: T) => K, parentOf: (row: T) => K | undefined, asleep: (row: T) => boolean): T[];
 export function wakesSnoozed(event: { type?: string } | undefined | null): boolean;
 export function snoozeWakeLabel(until: number, now?: number): string;
 export const SNOOZE_PRESET_DAYS: readonly SnoozePresetDay[];
