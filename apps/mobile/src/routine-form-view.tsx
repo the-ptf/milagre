@@ -86,14 +86,21 @@ function askDiscard(onDiscard: () => void) {
   ]);
 }
 
-function useFormSteps(id: string, resolved: RoutineFormState, routine: RoutineWithRuns | undefined, flow: boolean, blocked: boolean) {
+function useFormSteps(
+  id: string,
+  resolved: RoutineFormState,
+  routine: RoutineWithRuns | undefined,
+  flow: boolean,
+  blocked: boolean,
+  skillNames: readonly string[],
+) {
   const [{ step, direction }, setPosition] = useState<{ step: RoutineFormStep; direction: "forward" | "backward" | null }>({
     step: id ? "Review" : "Start",
     direction: null,
   });
   const motion = useRoutineStepMotion();
   const [returnToReview, setReturnToReview] = useState(false);
-  const validation = routineStepProblem(resolved, step, { routine, flow });
+  const validation = routineStepProblem(resolved, step, { routine, flow, skillNames });
   const adjacentStep = (offset: number) => ROUTINE_FORM_STEPS[ROUTINE_FORM_STEPS.indexOf(step) + offset] ?? step;
   const moveTo = (next: RoutineFormStep) => {
     if (next !== step) setPosition({ step: next, direction: motion.prepare(step, next) });
@@ -214,7 +221,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const hook = useRpc<Hook>(routine?.trigger.kind === "webhook" && client ? client : null, "routines:hook", [routine?.id ?? ""]);
   const resolved = resolveForm(form, linearOptions, projectPath);
   const blocked = !client || !!routines.unavailable || saving;
-  const navigation = useFormSteps(id, resolved, routine, flow, blocked);
+  const navigation = useFormSteps(id, resolved, routine, flow, blocked, skills.map((skill) => skill.name));
   const { step, validation, editStep } = navigation;
   const [headerFor, setHeaderFor] = useState("");
   if (hook.data && routine && loadedFor === routine.id && headerFor !== routine.id) {

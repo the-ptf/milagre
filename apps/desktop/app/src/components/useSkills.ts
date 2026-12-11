@@ -42,3 +42,9 @@ export function useSkills(projectPath: string | null, open: boolean, revision = 
   const catalog = result?.bridge === bridge && result.path === projectPath ? result.catalog : EMPTY_CATALOG;
   return { skills: catalog.skills, shadowed: catalog.shadowed ?? [], warnings: catalog.warnings, loading };
 }
+
+/** Skill names for the Routine form, loaded only while the trigger is a skill. */
+export function useSkillNames(projectPath: string, trigger: string) {
+  const { skills } = useSkills(projectPath || null, trigger === "skill");
+  return skills.map((skill) => skill.name);
+}

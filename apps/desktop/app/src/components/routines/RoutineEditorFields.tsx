@@ -25,7 +25,6 @@ import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { PlaceholderTextarea } from "./PlaceholderTextarea";
 import { Chip, PopoverChip, Segmented } from "./RoutineChips";
-import { useSkills } from "../useSkills";
 import { timezones, type RoutineFormApi } from "./use-routine-form";
 import { routineIcon } from "./routine-icon";
 import type { RoutineWithRuns } from "../../lib/routines";
@@ -213,35 +212,21 @@ function RunNote({ form }: { form: RoutineFormApi }) {
 
 function SkillRows({ form }: { form: RoutineFormApi }) {
   const { state, update } = form;
-  const { skills, loading } = useSkills(state.projectPath || null, true);
-  const names = skills.map((skill) => skill.name);
   const value = state.skill.name;
-  const choices = [...(value && !names.includes(value) ? [value] : []), ...names];
-  const setName = (name: string) => update({ skill: { name } });
   return (
     <div data-routine-skill className="space-y-2">
-      {choices.length > 0 ? (
-        <Select
-          label="Skill"
-          value={value}
-          options={choices.map((name) => ({
-            value: name,
-            label: `/${name}`,
-            description: skills.find((skill) => skill.name === name)?.description,
-          }))}
-          onChange={setName}
-          triggerClassName="w-full"
-        />
-      ) : (
-        <input
-          aria-label="Skill"
-          placeholder={loading ? "Loading skills…" : "Skill name"}
-          className={FIELD}
-          value={value}
-          onChange={(event) => setName(event.target.value.trim())}
-        />
-      )}
-      <p className="text-12 text-ink-2">Starts when a Chat in this Project uses /{value || "skill"}.</p>
+      <input
+        aria-label="Skill"
+        placeholder="New skill name"
+        autoCapitalize="off"
+        spellCheck={false}
+        className={FIELD}
+        value={value}
+        onChange={(event) => update({ skill: { name: event.target.value.trim() } })}
+      />
+      <p className="text-12 text-ink-2">
+        Creates /{value || "name"} for this {form.flow ? "flow" : "Routine"}. The name can't match a skill you already have. A Chat that uses it starts a Run.
+      </p>
     </div>
   );
 }

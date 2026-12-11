@@ -386,46 +386,28 @@ export function WebhookAddress({ url, colors, styles, rotate }: FormContext) {
   );
 }
 
-export function skillCard({ form, skills, change }: FormContext) {
+export function skillCard({ form, flow, change }: FormContext) {
   const name = form.skill.name;
-  const known = skills.some((skill) => skill.name === name);
-  const choices = [...(name && !known ? [{ name }] : []), ...skills];
   return (
     <Card>
-      {choices.length > 0 ? (
-        <PullDown
+      <FormRow icon={MagicWand01Icon} label="Skill">
+        <Field
+          bare
           label="Skill"
-          title="Skill"
-          searchable={{ placeholder: "Search skills", emptyLabel: "No matching skills" }}
-          nativeTrigger={shows(name ? `/${name}` : "Choose")}
-          sections={[
-            {
-              items: choices.map((skill) => ({
-                id: skill.name,
-                title: `/${skill.name}`,
-                subtitle: "description" in skill ? skill.description : undefined,
-                checked: skill.name === name,
-              })),
-            },
-          ]}
-          onSelect={(picked) => change({ skill: { name: picked } })}
-        >
-          <FormRow icon={MagicWand01Icon} label="Skill" value={name ? `/${name}` : "Choose"} />
-        </PullDown>
-      ) : (
-        <FormRow icon={MagicWand01Icon} label="Skill">
-          <Field
-            bare
-            label="Skill"
-            hideLabel
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="Skill name"
-            value={name}
-            onChangeText={(next) => change({ skill: { name: next.trim() } })}
-          />
-        </FormRow>
-      )}
+          hideLabel
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="New skill name"
+          value={name}
+          onChangeText={(next) => change({ skill: { name: next.trim() } })}
+        />
+      </FormRow>
+      <FormRow
+        icon={MagicWand01Icon}
+        label="Creates"
+        value={`/${name || "name"} for this ${flow ? "flow" : "Routine"}`}
+        readOnly
+      />
     </Card>
   );
 }

@@ -11,6 +11,7 @@ import {
   isCommentRoutine,
   formToInput,
   formToUpdate,
+  routineStepProblem,
   scheduleCron,
   scheduleFromCron,
   withRunIn,
@@ -482,6 +483,8 @@ test("a skill trigger names the skill and starts a new Chat", () => {
   assert.equal(loaded.trigger, "skill");
   assert.equal(loaded.skill.name, "review");
   assert.deepEqual(formToUpdate(loaded, routine, NOW).patch.trigger, { kind: "skill", name: "review" });
+  assert.equal(routineStepProblem(form, "Start", { skillNames: ["Review"] }).error, "A skill named Review already exists");
+  assert.equal(routineStepProblem(form, "Start", { routine, skillNames: ["review"] }), null);
 });
 
 test("a comment Routine can run as Angelo tasks instead of going into the issue's Chat", () => {

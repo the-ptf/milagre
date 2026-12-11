@@ -219,7 +219,7 @@ function triggerOf(state) {
   if (state.trigger === "webhook") return { trigger: { kind: "webhook" } };
   if (state.trigger === "skill") {
     const name = text(state.skill?.name);
-    if (!name) return fail("skill", "Pick a skill");
+    if (!name) return fail("skill", "Name the skill");
     if (!SKILL_NAME.test(name)) return fail("skill", "A skill name uses letters, numbers, and . : _ -");
     return { trigger: { kind: "skill", name } };
   }
@@ -295,13 +295,24 @@ export function routineFormTriggerText(state, localZone) {
   return "Schedule";
 }
 
-export function routineStepProblem(state, step, { routine, flow } = {}) {
+/** A new skill name that matches one the Project already has, ignoring this Routine's own skill. */
+export function skillNameTaken(name, names, keep) {
+  const wanted = text(name).toLowerCase();
+  if (!wanted) return null;
+  if (keep && text(keep).toLowerCase() === wanted) return null;
+  return (names ?? []).find((entry) => text(entry).toLowerCase() === wanted) ?? null;
+}
+
+export function routineStepProblem(state, step, { routine, flow, skillNames, keepSkill } = {}) {
   switch (step) {
     case "Start": {
       const name = nameOf(state.name);
       if (name.error) return name;
       const trigger = triggerOf(state);
-      return trigger.error ? trigger : signatureProblem(state, routine?.trigger);
+      if (trigger.error) return trigger;
+      const taken = state.trigger === "skill" ? skillNameTaken(state.skill?.name, skillNames, keepSkill ?? routine?.trigger?.name) : null;
+      if (taken) return fail("skill", `A skill named ${taken} already exists`);
+      return signatureProblem(state, routine?.trigger);
     }
     case "Where": {
       const target = isCommentRoutine(state) && routine?.target.kind === "new-chat" ? routine.target : targetOf(state);

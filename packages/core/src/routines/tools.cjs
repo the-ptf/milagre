@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { z } = require("zod");
 const { clock, triggerText } = require("@milagre/shared/routines");
+const { withRoutineSkill } = require("./routine-skill.cjs");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
@@ -247,7 +248,7 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_CREATE,
-        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule, when something happens in Linear, or when a skill is used in that Project. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. trigger "skill" needs skill, the skill's name without the slash. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
+        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule, when something happens in Linear, or when a skill is used in that Project. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. trigger "skill" needs skill, a new skill name that does not already exist; Milagre creates that skill for the Routine. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
         input: {
           ...(linkChat
             ? { projectPath: z.string().min(1).max(8192).optional().describe("The Project each Run starts in; not needed for an Angelo task.") }
@@ -285,16 +286,18 @@ function createRoutineTools({
             await reachProject(home);
           }
           const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: home, workspace: mode });
-          const routine = store.create({
-            name,
-            prompt,
-            trigger: built,
-            target,
-            ...(orchestrated ? {} : { provider: settings.provider, model: settings.model }),
-            permissionMode: settings.permissionMode,
-            ...(fallback ? { fallback } : {}),
-            createdBy: { kind: "agent", chatId },
-          });
+          const routine = await withRoutineSkill({ name, trigger: built, target }, () =>
+            store.create({
+              name,
+              prompt,
+              trigger: built,
+              target,
+              ...(orchestrated ? {} : { provider: settings.provider, model: settings.model }),
+              permissionMode: settings.permissionMode,
+              ...(fallback ? { fallback } : {}),
+              createdBy: { kind: "agent", chatId },
+            }),
+          );
           if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Angelo task.`;
           const where = mode === "project" ? "in the Project folder" : "in a new Worktree";
           return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(target.projectPath)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
