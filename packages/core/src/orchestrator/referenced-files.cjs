@@ -14,19 +14,26 @@ const PATH_LIKE = /^(?:~[\\/]\S|[\\/][^\\/\s]+[\\/]\S|[A-Za-z]:[\\/]\S)/;
 const SEPARATOR = /[\\/]/;
 
 /**
- * Where a path written without quotes may end: after any word with a separator, up to the next path on its line. A
- * path may hold spaces ("Application Support"), so only a computer that has it knows which end is right.
+ * Where a path written without quotes may end, up to the next path on its line: after any word with a separator, or
+ * one word later ("New Folder.pdf"). A path may hold spaces, so only a computer that has it knows which end is right.
+ * Its file is the longest end at a word with a separator, so two files in one spaced folder stay two.
  */
 function possibleEnds(span) {
-  const words = span.split(/(?<=\S)(?=\s)/);
   const ends = [];
+  let file = null;
   let written = "";
-  for (const word of words) {
+  let previous = "";
+  for (const word of span.split(/(?<=\S)(?=\s)/)) {
     written += word;
     const candidate = written.replace(TRAILING, "");
-    if (SEPARATOR.test(word) && PATH_LIKE.test(candidate)) ends.unshift(candidate);
+    const separated = SEPARATOR.test(word);
+    if (PATH_LIKE.test(candidate) && (separated || (SEPARATOR.test(previous) && !TRAILING.test(previous)))) {
+      ends.unshift(candidate);
+      if (separated) file = candidate;
+    }
+    previous = word;
   }
-  return [...new Set(ends)].slice(0, MAX_ENDS);
+  return { ends: [...new Set(ends)].slice(0, MAX_ENDS), file };
 }
 
 /** The files a prompt names, each as the paths it could be (longest first); a path in quotes or backticks is exactly what's quoted. */
@@ -38,10 +45,10 @@ function fileMentions(text) {
       const closed = CLOSING[opener] ? line.indexOf(CLOSING[opener], at) : -1;
       const end = Math.min(closed > at ? closed : line.length, starts[index + 1]?.at ?? line.length, at + MAX_CHARS);
       const span = line.slice(at, end);
-      const ends = QUOTES.has(opener) && end === closed ? [span].filter((quoted) => PATH_LIKE.test(quoted)) : possibleEnds(span);
-      const key = ends.at(-1);
-      if (found.has(key)) found.set(key, [...new Set([...ends, ...found.get(key)])].slice(0, MAX_ENDS));
-      else if (ends.length && found.size < MAX_FILES) found.set(key, ends);
+      const quoted = QUOTES.has(opener) && end === closed;
+      const { ends, file } = quoted ? { ends: PATH_LIKE.test(span) ? [span] : [], file: span } : possibleEnds(span);
+      if (found.has(file)) found.set(file, [...new Set([...ends, ...found.get(file)])].slice(0, MAX_ENDS));
+      else if (ends.length && found.size < MAX_FILES) found.set(file, ends);
     });
   }
   return [...found.values()];

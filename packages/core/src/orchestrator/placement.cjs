@@ -86,7 +86,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
   /** Whether to look at other computers at all, or the reason the task stays here without asking them. */
   function looksElsewhere({ config, files, wanted, namedHere }) {
     const missingHere = files.some((file) => !file.here);
-    if (namedHere && !missingHere) return { stay: "You asked for this computer" };
+    if (namedHere && (!missingHere || !config.useOtherComputers)) return { stay: "You asked for this computer" };
     if (!wanted && files.length && !missingHere) return { stay: filesReason(files.length, files.length, "This computer") };
     if (!ports.remote?.enabled?.())
       return {
@@ -113,7 +113,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return wanted ? missed("this Project has no Git remote") : null;
-    const lookAround = !wanted || namedHere || files.length > 0;
+    const lookAround = config.useOtherComputers && (!wanted || namedHere || files.length > 0);
     const reachable = remote.list().filter((computer) => sameName(computer.name, wanted) || (lookAround && computer.online !== false));
     const ask = (computer, method, args) => ports.withTimeout(remote.invoke(computer.id, method, args), 4000).catch(() => null);
     const [capacityHere, needed, capacities] = await Promise.all([

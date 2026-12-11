@@ -105,6 +105,23 @@ test("with Use other computers off, files elsewhere don't move the task, and its
   assert.deepEqual(invoked, [], "no paired computer is asked anything");
 });
 
+test("with Use other computers off, naming a computer never sends the task to one that wasn't named", async (t) => {
+  const named = fleet(t, { computers: { Studio: {}, Mini: { files: ["shots/a.png"] } } });
+  saveSettings(named.here.store, { useOtherComputers: false });
+  const remote = await named.here.orchestrator.send("Crop ~/shots/a.png on @computer:Studio");
+  await until(() => named.others.Studio.calls.sent.length === 1);
+  assert.equal(named.others.Mini.calls.sent.length, 0);
+  assert.deepEqual(new Set(named.invoked.map(([id]) => id)), new Set(["Studio"]), "Mini is never asked");
+  assert.equal(named.here.store.task(remote.id).reason.computer, "You asked for it");
+
+  const here = fleet(t, { computers: { Studio: { files: ["shots/a.png"] } } });
+  saveSettings(here.here.store, { useOtherComputers: false });
+  const local = await here.here.orchestrator.send("Crop ~/shots/a.png on @computer:victor");
+  await settled(here.here.orchestrator, local.id);
+  assert.equal(here.others.Studio.calls.sent.length, 0);
+  assert.equal(here.here.store.task(local.id).reason.computer, "You asked for this computer");
+});
+
 test("a named computer without the files loses to the one that has them, whether that's this computer or a third", async (t) => {
   const local = fleet(t, { files: ["captures/a.scrawl/contact-sheet.png"], computers: { Studio: { cpu: 0.05 } } });
   const kept = await local.here.orchestrator.send("Look at ~/captures/a.scrawl/contact-sheet.png on @computer:Studio");
