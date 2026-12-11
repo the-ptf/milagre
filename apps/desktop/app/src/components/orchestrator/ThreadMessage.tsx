@@ -15,7 +15,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
 import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
-import { VideoChips } from "./VideoRecorder";
+import { VideoChips } from "./ComposerVideos";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 

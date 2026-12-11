@@ -885,9 +885,6 @@ const bridge = {
     onModel: (callback) => listenHere("app:dictation-model", callback),
     openSettings: () => ipcRenderer.invoke("app:dictation-open-settings"),
   },
-  camera: {
-    openSettings: () => ipcRenderer.invoke("app:camera-open-settings"),
-  },
   voice: {
     prepareTurns: () => ipcRenderer.invoke("app:voice-turns-prepare"),
     speech: (frames) => ipcRenderer.invoke("app:voice-speech", frames),

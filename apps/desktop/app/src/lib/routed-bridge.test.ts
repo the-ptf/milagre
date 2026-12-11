@@ -44,9 +44,8 @@ const ALLOWED: Record<string, string[]> = {
   // Notifications and milagre://chat links reach this Mac's window; a link's Chat on a paired computer is asked through computers.invoke.
   "lib/open-requests.ts": ["onOpenChat", "computers"],
   // The Orchestrator is this Mac's own: its host places tasks on paired computers itself and reports them back here.
-  // A video for Angelo uploads to this Mac's host, which places its task; the camera's privacy settings are this Mac's.
+  // A video for Angelo uploads to this Mac's host, which places its task.
   "lib/angelo-videos.ts": ["uploadAttachment"],
-  "components/orchestrator/VideoRecorder.tsx": ["camera"],
   "lib/orchestrator-store.ts": [
     "onOrchestrator",
     "readOrchestrator",
