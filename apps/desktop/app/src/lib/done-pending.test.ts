@@ -41,3 +41,31 @@ test("a failed Done puts the row back", async () => {
   await assert.rejects(patchChatShowingDone("/p", 3, { done: true }), /offline/);
   assert.equal(pendingDoneMarks().has("/p#3"), false);
 });
+
+test("a Done on a main Chat moves its open subchats with it before the host answers; a reopen stays on its own row", async () => {
+  (globalThis as { window?: unknown }).window = { milagre: { patchChat: async () => {} } };
+  const { patchChatShowingDone, pendingDoneMarks, settleDonePending, withDonePending } = await import("./done-pending.ts");
+  const rows = [
+    { id: "10", label: "Main" },
+    { id: "11", label: "Sub", parent: "10" },
+    { id: "12", label: "Sub of sub", parent: "11" },
+    { id: "13", label: "Done before", parent: "10", doneAt: 4 },
+    { id: "14", label: "Alone" },
+  ];
+  void patchChatShowingDone("/f", 10, { done: true });
+  const shown = withDonePending("/f", rows, pendingDoneMarks());
+  assert.deepEqual(
+    shown.map((row) => Boolean(row.doneAt)),
+    [true, true, true, true, false],
+  );
+  assert.equal(shown[3], rows[3], "a subchat already Done keeps its own time");
+  assert.equal(shown[4], rows[4], "a Chat outside the family is untouched");
+
+  void patchChatShowingDone("/f", 11, { done: false });
+  assert.equal(withDonePending("/f", rows, pendingDoneMarks())[1]!.doneAt, undefined, "a subchat's own reopen wins over its main Chat's Done");
+  settleDonePending("/f", [
+    { id: "10", label: "Main", doneAt: 9 },
+    { id: "11", label: "Sub" },
+  ]);
+  assert.equal(pendingDoneMarks().size, 0);
+});

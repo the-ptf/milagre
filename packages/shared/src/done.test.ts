@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { doneCountdown, doneDue, doneFromReply, isDone, normalizeDoneSettings, retentionLabel, DONE_RETENTION_OPTIONS } from "./done.mjs";
+import {
+  doneCountdown,
+  doneDue,
+  doneFromReply,
+  familyDoneMark,
+  isDone,
+  openSubchatsBelow,
+  normalizeDoneSettings,
+  retentionLabel,
+  DONE_RETENTION_OPTIONS,
+} from "./done.mjs";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -44,4 +54,48 @@ test("a reply offers Done only on an open, writable Chat with nothing queued", (
   assert.equal(doneFromReply({ archived: true }), false);
   assert.equal(doneFromReply({ readOnlyReason: "Worktree removed" }), false);
   assert.equal(doneFromReply({ queued: [{}] }), false);
+});
+
+test("a Chat's open subchats at any depth go to Done with it; Done, archived and unrelated Chats don't", () => {
+  const sessions = {
+    1: { id: 1 },
+    2: { id: 2, parent: 1 },
+    3: { id: 3, parent: 2 },
+    4: { id: 4, parent: 1, done_at: 7 },
+    5: { id: 5, parent: 1, archived: true },
+    6: { id: 6 },
+    7: { id: 7, parent: 8 },
+    8: { id: 8, parent: 7 },
+  };
+  assert.deepEqual(
+    openSubchatsBelow(sessions, 1).map(({ id }) => id),
+    [2, 3],
+  );
+  assert.deepEqual(openSubchatsBelow(sessions, 6), [], "a Chat without subchats moves alone");
+  assert.deepEqual(
+    openSubchatsBelow(sessions, 7).map(({ id }) => id),
+    [8],
+    "a loop in a broken chain stops where it repeats",
+  );
+});
+
+test("a pending Done above a Chat shows on it; its own mark wins and a reopen above doesn't reach down", () => {
+  const parents: Record<number, number | undefined> = { 2: 1, 3: 2 };
+  const parentOf = (id: number) => parents[id];
+  assert.equal(
+    familyDoneMark(3, parentOf, (id) => (id === 1 ? 9 : undefined)),
+    9,
+  );
+  assert.equal(
+    familyDoneMark(3, parentOf, (id) => (id === 1 ? 9 : id === 3 ? null : undefined)),
+    null,
+  );
+  assert.equal(
+    familyDoneMark(3, parentOf, (id) => (id === 1 ? null : undefined)),
+    undefined,
+  );
+  assert.equal(
+    familyDoneMark(1, parentOf, () => undefined),
+    undefined,
+  );
 });

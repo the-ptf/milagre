@@ -12,7 +12,7 @@ const { worktreeStatus } = require("../worktree-cleanup.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, archiveSubagent, deleteSession, patchSession } = require("@milagre/shared/project-edits");
 const { isRunChat, withRunChatsHidden } = require("../routines/runtime-adapter.cjs");
-const { doneDue } = require("@milagre/shared/done");
+const { doneDue, openSubchatsBelow } = require("@milagre/shared/done");
 const { isHiddenRunChat } = require("@milagre/shared/chats");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
@@ -476,14 +476,23 @@ function registerChatRetire({
     if (rest.archived) return { ...rest, snoozed_until: undefined };
     return rest;
   }
-  async function patchChat(projectPath, sessionId, raw) {
+  async function patchChat(projectPath, sessionId, raw, { family = false } = {}) {
     if (!scopeStates.has(projectPath)) return;
     const receivedAt = needsUserCount();
     const patch = sessionPatch(raw);
     if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
     if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
-    const edit = () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
+    let below = [];
+    const withBelow = (state) => {
+      below = family && patch.done_at ? openSubchatsBelow(state.sessions, Number(sessionId)).map(({ id }) => id) : [];
+      return below.reduce(
+        (next, id) => patchSession(next, id, { done_at: patch.done_at, snoozed_until: undefined, unread: false }),
+        patchSession(state, sessionId, patch),
+      );
+    };
+    const edit = () => editProject(projectPath, withBelow, { chats: [] });
     await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
+    for (const id of below) routines().chatDone(`${projectPath}#${id}`);
     if (patch.snoozed_until && familyAskedSince(projectPath, sessionId, receivedAt)) await wakeSnoozedChat(projectPath, sessionId);
   }
   async function reopenDoneChat(projectPath, sessionId) {
@@ -510,7 +519,7 @@ function registerChatRetire({
     return true;
   }
   commands.handle("chat:patch", async (_event, projectPath, sessionId, patch) => {
-    await patchChat(projectPath, sessionId, patch);
+    await patchChat(projectPath, sessionId, patch, { family: true });
     if (patch?.kept === true || patch?.pinned === true || patch?.archived === false || (typeof patch?.title === "string" && patch.title.trim() !== ""))
       await keepRunChat(projectPath, sessionId);
   });

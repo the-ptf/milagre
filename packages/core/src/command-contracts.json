@@ -10446,7 +10446,7 @@
         },
         "done": {
           "enum": [false, true],
-          "description": "Marks the chat Done (the host stamps `done_at` with its own clock) or reopens it."
+          "description": "Marks the chat Done, with its open subchats (the host stamps `done_at` with its own clock), or reopens it alone."
         },
         "snoozed_until": {
           "anyOf": [

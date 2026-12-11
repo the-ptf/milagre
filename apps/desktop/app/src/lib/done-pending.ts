@@ -3,6 +3,7 @@ import type { SessionPatch } from "@milagre/shared/project-edits";
 import type { SidebarRecent } from "../components/sidebar/ChatRow";
 import { bridgeForKey } from "./computer-bridge.ts";
 import { dropSnoozePending } from "./snooze-pending.ts";
+import { familyDoneMark } from "@milagre/shared/done";
 
 let pending: ReadonlyMap<string, number | null> = new Map();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -53,8 +54,10 @@ export function useDonePending(): ReadonlyMap<string, number | null> {
 export function withDonePending(scopeKey: string, rows: SidebarRecent[], marks: ReadonlyMap<string, number | null>): SidebarRecent[] {
   if (marks.size === 0) return rows;
   let changed = false;
+  const parents = new Map(rows.map((row) => [row.id, row.parent]));
+  const markOf = (id: string) => marks.get(`${scopeKey}#${id}`);
   const shown = rows.map((row) => {
-    const doneAt = marks.get(`${scopeKey}#${row.id}`);
+    const doneAt = familyDoneMark(row.id, (id) => parents.get(id), markOf);
     if (doneAt === undefined || Boolean(doneAt) === Boolean(row.doneAt)) return row;
     changed = true;
     if (doneAt) return { ...row, doneAt, unread: false };
