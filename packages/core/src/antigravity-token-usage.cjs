@@ -297,12 +297,21 @@ function readAntigravityCalls(file, { fallbackAt = 0 } = {}) {
 
 /** The folder Antigravity ran a session in, from the sidecar it writes next to the database. */
 function readAntigravityCwd(file) {
+  let text;
   try {
-    const meta = JSON.parse(fs.readFileSync(path.join(path.dirname(file), `${path.basename(file, ".db")}.meta`), "utf8"));
+    text = fs.readFileSync(antigravityMetaFile(file), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+  try {
+    const meta = JSON.parse(text);
     return typeof meta?.cwd === "string" ? meta.cwd : "";
   } catch {
     return "";
   }
 }
 
-module.exports = { antigravityModel, fields, readAntigravityCalls, readAntigravityCwd };
+const antigravityMetaFile = (file) => path.join(path.dirname(file), `${path.basename(file, ".db")}.meta`);
+
+module.exports = { antigravityMetaFile, antigravityModel, fields, readAntigravityCalls, readAntigravityCwd };

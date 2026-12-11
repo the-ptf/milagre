@@ -145,15 +145,36 @@ test("An Antigravity session that can't be read yet is read again on the next sc
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
   session(dir, "session-1", { steps: [[0, step(AT, usage({ model: 1036, input: 40, output: 4 }))]] });
   const file = path.join(dir, "session-1.db");
-  fs.chmodSync(file, 0);
-  t.after(() => fs.chmodSync(file, 0o600));
+  const { DatabaseSync } = database();
+  const writer = new DatabaseSync(file);
+  writer.exec("BEGIN EXCLUSIVE");
+  t.after(() => writer.isOpen && writer.close());
   t.mock.method(console, "warn", () => {});
   const scan = createTokenUsageScan({ cacheFile: path.join(dir, "cache.json"), roots: async () => [{ provider: "antigravity", dir, milagre: true }] });
   await scan.scan();
   assert.deepEqual(scan.rows(), []);
-  fs.chmodSync(file, 0o600);
+  writer.exec("COMMIT");
+  writer.close();
   assert.equal(await scan.scan(), true);
   assert.equal(scan.rows()[0]?.input, 40);
+});
+
+test("An Antigravity session's folder follows its sidecar, also when the sidecar couldn't be read at first", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
+  session(dir, "session-1", { steps: [[0, step(AT, usage({ model: 1036, input: 40, output: 4 }))]] });
+  const meta = path.join(dir, "session-1.meta");
+  fs.mkdirSync(meta);
+  t.mock.method(console, "warn", () => {});
+  const scan = createTokenUsageScan({ cacheFile: path.join(dir, "cache.json"), roots: async () => [{ provider: "antigravity", dir, milagre: true }] });
+  await scan.scan();
+  assert.deepEqual(scan.rows(), []);
+  fs.rmdirSync(meta);
+  fs.writeFileSync(meta, JSON.stringify({ cwd: "/first" }));
+  assert.equal(await scan.scan(), true);
+  assert.equal(scan.rows()[0]?.cwd, "/first");
+  fs.writeFileSync(meta, JSON.stringify({ cwd: "/second/project" }));
+  assert.equal(await scan.scan(), true);
+  assert.equal(scan.rows()[0]?.cwd, "/second/project");
 });
 
 test("agy 1.3.0 stores each request three times without ids: in its generation, its attempt list and its step", () => {

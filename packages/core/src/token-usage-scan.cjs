@@ -1,7 +1,7 @@
 // Token usage read from the agents' own records: Claude Code's and Codex's JSONL transcripts, Antigravity's session databases.
 const fs = require("node:fs");
 const path = require("node:path");
-const { readAntigravityCalls, readAntigravityCwd } = require("./antigravity-token-usage.cjs");
+const { antigravityMetaFile, readAntigravityCalls, readAntigravityCwd } = require("./antigravity-token-usage.cjs");
 
 const CACHE_VERSION = 3;
 const HOUR = 3_600_000;
@@ -263,10 +263,13 @@ function createTokenUsageScan({ cacheFile, roots, now = Date.now }) {
     return writing;
   }
 
-  // A session database is rewritten in place, so it is read whole again whenever it or its write-ahead log changes.
+  // A session database is rewritten in place, so it is read whole again whenever it, its write-ahead log or its sidecar changes.
   async function readDatabase(id, file, stats, milagre) {
-    const wal = await fs.promises.stat(`${file}-wal`).catch(() => null);
-    const fingerprint = `${stats.size}:${stats.mtimeMs}:${wal ? `${wal.size}:${wal.mtimeMs}` : ""}`;
+    const mark = async (other) => {
+      const found = await fs.promises.stat(other).catch(() => null);
+      return found ? `${found.size}:${found.mtimeMs}` : "";
+    };
+    const fingerprint = `${stats.size}:${stats.mtimeMs}:${await mark(`${file}-wal`)}:${await mark(antigravityMetaFile(file))}`;
     const previous = cache.files[id];
     if (previous?.file === file && previous.fingerprint === fingerprint) return false;
     const session = path.basename(file, ".db");
@@ -276,10 +279,11 @@ function createTokenUsageScan({ cacheFile, roots, now = Date.now }) {
       fingerprint,
       offset: 0,
       carry: {},
-      sessions: { [session]: { cwd: readAntigravityCwd(file), milagre } },
+      sessions: {},
       rows: {},
     };
     try {
+      entry.sessions[session] = { cwd: readAntigravityCwd(file), milagre };
       for (const call of readAntigravityCalls(file, { fallbackAt: stats.mtimeMs })) addRow(entry, Math.floor(call.at / HOUR), call.model, session, call);
     } catch (error) {
       if (error.code !== "ENOENT") console.warn("Milagre couldn't read an Antigravity session for token usage:", error.message);
