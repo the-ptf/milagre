@@ -13,6 +13,11 @@ import { ErrorNotice, IconButton } from "./ui";
 
 const drafts = new Map<string, string>();
 
+/** Forgets Other drafts for tasks no longer asking, such as a cancelled one. */
+export function keepDrafts(asking: ReadonlySet<string>) {
+  for (const draft of drafts.keys()) if (!asking.has(draft.split("\n")[0]!)) drafts.delete(draft);
+}
+
 /** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under until it is sent. */
 function OtherOption({ draft, index, busy, onSend }: { draft: string; index: number; busy: boolean; onSend: (text: string) => void }) {
   const { colors } = useTheme();

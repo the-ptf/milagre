@@ -24,6 +24,7 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
+import { keepDrafts } from "./orchestrator-asked-question";
 import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
@@ -186,6 +187,7 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
+  useEffect(() => keepDrafts(new Set(entries.flatMap((entry) => entry.asks.map((task) => task.id)))), [entries]);
   const askedShown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
   useEffect(() => {
     if (askedShown && asked.id) goTo(askedId(asked.id));
