@@ -11582,6 +11582,69 @@ test("Angelo's paperclip takes a video from the photo library: it uploads to the
   assert.match(render().error, /at most 3 videos/);
 });
 
+test("an Angelo pick keeps its photos and every video that uploaded when a later video fails, and a removal during an upload sticks", async () => {
+  const react = hookHost();
+  const photo = { id: "p", name: "Photo 1.jpg", uri: "file:///p.jpg", image: { id: "p", name: "Photo 1.jpg", dataUrl: "data:image/jpeg;base64,AA==" } };
+  const video = (name) => ({ id: name, name, uri: `file:///${name}`, base64: "AAAA", video: true });
+  let picked = [photo, video("A.mp4"), video("B.mp4")];
+  let release;
+  const uploads = { fail: new Set(["B.mp4"]), hold: null };
+  const { useOrchestratorImages } = load("orchestrator-images.tsx", {
+    react,
+    "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
+    "react-native": { Image: "Image", Text: "Text", View: "View" },
+    "./attachment-picker": { pickAttachments: async () => picked, recordVideo: async () => [], discardPastedImage() {}, preparePastedImage: async () => null },
+    "./icons": { Icon: "Icon" },
+    "./theme": { useTheme: () => ({ colors: {} }) },
+    "./ui": { IconButton: "IconButton", PullDown: "PullDown" },
+    "./primitives/press-style": { DISABLED_OPACITY: { control: 0.4 } },
+    "@milagre/shared/orchestrator": require("../packages/shared/src/orchestrator.mjs"),
+  });
+  const client = {
+    upload: async (_scope, name) => {
+      if (uploads.hold === name) await new Promise((resolve) => (release = resolve));
+      if (uploads.fail.has(name)) throw new Error(`${name} did not upload.`);
+      return { path: `/uploads/${name}` };
+    },
+  };
+  const render = () => (react.begin(), useOrchestratorImages(client));
+  assert.deepEqual([...(await render().attach("photos"))], [1]);
+  let state = render();
+  assert.equal(state.items.length, 1, "the photo stays");
+  assert.deepEqual(
+    Array.from(state.videos, (item) => item.name),
+    ["A.mp4"],
+    "the video that uploaded stays",
+  );
+  assert.equal(state.error, "B.mp4 did not upload.");
+
+  picked = [video("C.mp4")];
+  uploads.hold = "C.mp4";
+  const pending = render().attach("photos");
+  await new Promise((resolve) => setImmediate(resolve));
+  render().removeVideo("/uploads/A.mp4");
+  const pasted = { uri: "file:///paste.png", width: 1, height: 1 };
+  assert.deepEqual([...(await render().attach(pasted))], []);
+  assert.match(render().error, /Wait for the attachment above to finish, then paste again/);
+  release();
+  await pending;
+  state = render();
+  assert.deepEqual(
+    Array.from(state.videos, (item) => item.name),
+    ["C.mp4"],
+    "A stays removed after C finishes",
+  );
+
+  const second = { ...photo, id: "q", name: "Photo 2.jpg", image: { ...photo.image, id: "q" } };
+  picked = [second, video("D.mp4")];
+  uploads.hold = "D.mp4";
+  const numbered = render().attach("photos");
+  await new Promise((resolve) => setImmediate(resolve));
+  render().remove("p");
+  release();
+  assert.deepEqual([...(await numbered)], [1], "a photo removed during the upload renumbers the one just added");
+});
+
 test("revisited mobile transcripts render their cached messages before refresh, including offline", async () => {
   const react = hookHost();
   const { useChatPage, prefetchChatPage } = load("chat-pages.ts", {
