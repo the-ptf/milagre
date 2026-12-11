@@ -7,6 +7,7 @@ import type { OrchestratorSnapshot } from "@milagre/shared/orchestrator";
 import { useWorkSuggestion } from "@milagre/shared/work-suggestion";
 import { bridgeForKey, isRemoteKey, onComputerConnection } from "../../lib/computer-bridge";
 import { DURATION, EASE_OUT, useMotionScale } from "../../lib/ease";
+import { isModalOpen } from "../../lib/modal";
 import { shortcutModifier } from "../../lib/shortcut-hints";
 import { useEvent } from "../../lib/stable";
 import { Button } from "../primitives/Button";
@@ -53,7 +54,7 @@ export function WorkSuggestionTray({ source, onOpenChat, onOpenAngelo }: { sourc
     const wrap = row?.closest("[data-composer-wrap]");
     if (!row?.offsetWidth || !wrap || !entry || accepted || event.isComposing || event.repeat || event.defaultPrevented) return;
     if (!(wrap.contains(event.target as Node) || (event.target === document.body && document.querySelectorAll("[data-work-suggestion]").length === 1))) return;
-    if (document.querySelector('[aria-modal="true"],[role="menu"]') || wrap.querySelector("[data-prompt-menu]")) return;
+    if (isModalOpen() || document.querySelector('[role="menu"]') || wrap.querySelector("[data-prompt-menu]")) return;
     const accept = event.key === "Enter" && (event.metaKey || event.ctrlKey);
     if (!accept && event.key !== "Escape") return;
     event.preventDefault();

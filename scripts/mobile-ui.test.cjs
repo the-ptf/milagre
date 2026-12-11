@@ -811,6 +811,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       if (base === "comment-reply-card" && !(id in modules)) return { CommentReplyCard: "CommentReplyCard" };
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
+      if (base === "work-suggestion-tray" && !(id in modules)) return { WorkSuggestionTray: "WorkSuggestionTray" };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
@@ -12357,6 +12358,12 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
   find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
   assert.equal(state.chosen, null);
+});
+
+test("the phone composer mounts Angelo's suggestion tray for the existing Chat", () => {
+  const tray = (screen) => find(screen.render(), (node) => node.type === "WorkSuggestionTray");
+  assert.equal(tray(chatHost()), undefined);
+  assert.equal(tray(ongoingChatHost()).props.chatId, "/p#7");
 });
 
 test("new mobile Chat has no simulator pill; an existing Chat carries its identity", () => {
