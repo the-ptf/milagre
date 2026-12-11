@@ -69,8 +69,8 @@ export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer
   if (!task.question || mark?.state === "sent") return null;
   const question = answerQuestion(task).questions[0]!;
   const draft = `${task.id}\n${task.question.text}`;
-  const sendOther = async (text: string) => {
-    if ((await sentAnswers.send(key, () => answer(task.id, text))) === null) drafts.delete(draft);
+  const send = async (label: string) => {
+    if ((await sentAnswers.send(key, () => answer(task.id, label))) === null) drafts.delete(draft);
   };
   const error = sending.errors.get(key);
   return (
@@ -105,10 +105,10 @@ export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer
             busy={mark?.state === "sending"}
             scrolls={false}
             divided={false}
-            onChoose={(label) => void sentAnswers.send(key, () => answer(task.id, label))}
+            onChoose={(label) => void send(label)}
           />
         ) : null}
-        <OtherOption draft={draft} index={question.options.length} busy={mark?.state === "sending"} onSend={(text) => void sendOther(text)} />
+        <OtherOption draft={draft} index={question.options.length} busy={mark?.state === "sending"} onSend={(text) => void send(text)} />
       </View>
       {error ? <ErrorNotice message={error} /> : null}
     </View>
