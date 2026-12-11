@@ -44,16 +44,19 @@ function replyEnd(message) {
   return body.trim();
 }
 
-/**
- * The answer to the message sent with `clientMessageId`: the end of the last reply after it, past its tool steps; ""
- * when it has none yet, null when that message isn't in the Chat yet.
- */
+/** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
 function replyAfter(state, sessionId, clientMessageId) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
   const start = messages.findIndex((message) => message.role === "user" && message.clientMessageId === clientMessageId);
   if (start === -1) return null;
-  const last = messages.slice(start + 1).findLast((message) => message.role === "assistant" && !isNote(message) && message.body?.trim());
-  return last ? replyEnd(last) : "";
+  let text = "";
+  for (const message of messages.slice(start + 1)) {
+    if (message.role === "user") break;
+    if (message.role !== "assistant" || isNote(message)) continue;
+    if (message.body?.trim()) text = replyEnd(message);
+    if (message.outcome) return { outcome: message.outcome, text };
+  }
+  return { outcome: null, text };
 }
 
 function delegationReply(state, sessionId, delegationId) {

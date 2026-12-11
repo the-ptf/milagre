@@ -124,8 +124,11 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (index === -1) return;
     waiting.splice(index, 1);
     settle(entry.messageId);
-    entry.rest?.(text);
-    say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    if (!entry.recovered || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text)) {
+      entry.rest?.(text);
+      say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    }
+    entry.recovered?.resolve();
   }
 
   async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable }) {
@@ -138,7 +141,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
       entry.at = chat;
       const { provider, model } = settings().assistant;
       const worktreeId = await ports.projectWorktree(chat.projectPath);
-      await ports.send({
+      const sent = await ports.send({
         projectPath: chat.projectPath,
         sessionId: chat.sessionId,
         worktreeId: String(worktreeId),
@@ -152,6 +155,12 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         images: [],
         files: [],
       });
+      if (sent?.duplicate && waiting.includes(entry)) {
+        if (retryable) entry.recovered = Promise.withResolvers();
+        entry.at = { projectPath: chat.projectPath, sessionId: sent.sessionId };
+        entry.chat = chatKeyOf(entry.at);
+        await Promise.all([settleReply(entry), entry.recovered?.promise]);
+      }
     } catch (error) {
       if (retryable) {
         const index = waiting.indexOf(entry);
@@ -177,13 +186,12 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return deliver({ messageId, text, permissionMode, status, rest, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
   }
 
-  async function settleTurn(chatKey, event) {
-    const entry = waiting.find((item) => item.chat === chatKey);
-    if (!entry) return;
-    const answer = await ports.replyAfter(entry.at, entry.messageId).catch(() => null);
-    if (answer === null) return;
-    if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer), { sources: replySources(answer) });
-    const reason = event.type === "turn-cancelled" ? "it was stopped" : (event.message ?? "it didn't answer");
+  async function settleReply(entry, event = null) {
+    const result = await ports.replyAfter(entry.at, entry.messageId);
+    const outcome = result?.outcome ?? (entry.recovered ? null : event?.type.slice("turn-".length));
+    if (!result || !outcome) return;
+    if (outcome === "completed" && result.text) return finish(entry, plainAnswer(result.text), { sources: replySources(result.text) });
+    const reason = outcome === "cancelled" ? "it was stopped" : (result.outcome && result.text) || event?.message || "it didn't answer";
     finish(entry, `${entry.failed}: ${reason}. Open ${entry.where} to see what happened.`);
   }
 
@@ -209,8 +217,12 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   }
 
   function observe(chatKey, event) {
-    if (TURN_ENDS.has(event?.type)) void settleTurn(chatKey, event);
-    else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
+    if (TURN_ENDS.has(event?.type)) {
+      const entries = waiting.filter((entry) => entry.chat === chatKey);
+      for (const [index, entry] of entries.entries()) {
+        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.recovered?.reject(error));
+      }
+    } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
     else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
   }

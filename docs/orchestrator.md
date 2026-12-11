@@ -114,7 +114,9 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
+user message. A queued retry keeps its recovery record until the turn finishes. The owner's message stays `pending`
 until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
 passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
 "Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so

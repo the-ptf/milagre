@@ -1052,7 +1052,7 @@ test("a question that needs a look elsewhere goes to the Orchestrator's own Chat
       chatExists: async () => false,
       serviceNames: async () => ["Google Calendar", "Slack"],
       send: async (request) => sent.push(request),
-      replyAfter: async () => "Two meetings, the first at 10.",
+      replyAfter: async () => ({ outcome: "completed", text: "Two meetings, the first at 10." }),
     },
   });
   const task = await orchestrator.send("what's on my calendar today?", { call: "call-1", permissionMode: "auto" });
@@ -1076,7 +1076,7 @@ test("a request to run something runs in that Project's own Chat, under its rule
       routerCall: () => call,
       chatExists: async () => false,
       send: async (request) => sent.push(request),
-      replyAfter: async () => "All 212 tests passed.",
+      replyAfter: async () => ({ outcome: "completed", text: "All 212 tests passed." }),
     },
   });
   const task = await orchestrator.send("run the tests in rdfood", { permissionMode: "auto" });
@@ -1106,7 +1106,7 @@ test("a read-only question about merged PRs with no Project is answered in Angel
       chatExists: async () => false,
       createWorktree: async () => `wt-${(worktrees += 1)}`,
       send: async (request) => sent.push(request),
-      replyAfter: async () => "Four PRs merged in the last 24 hours.",
+      replyAfter: async () => ({ outcome: "completed", text: "Four PRs merged in the last 24 hours." }),
     },
   });
   const task = await orchestrator.send("list all PRs merged in the last 24 hours", { call: "call-1", permissionMode: "auto" });
@@ -1157,7 +1157,7 @@ test("when the router is unavailable, a merged-PR question and its selected scop
       chatsHome: async () => "/home/chats",
       chatExists: async () => false,
       send: async (request) => sent.push(request),
-      replyAfter: async () => "No PRs merged in that window.",
+      replyAfter: async () => ({ outcome: "completed", text: "No PRs merged in that window." }),
     },
   });
   const ask = await orchestrator.send("Which pull requests were merged in @project:happiergym in the last 24 hours?");
@@ -1182,7 +1182,11 @@ test("when the router is unavailable, a merged-PR question and its selected scop
 
 test("retrying a scope choice keeps the earlier PR question, its time refinement and its message", async (t) => {
   const { store, orchestrator, ports, calls, dir } = setup(t, {
-    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => false, replyAfter: async () => "Two PRs merged." },
+    extraPorts: {
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      replyAfter: async () => ({ outcome: "completed", text: "Two PRs merged." }),
+    },
   });
   const ask = store.addMessage({ role: "user", text: "Which PRs merged in @project:happiergym?", at: 1 });
   store.addMessage({ role: "bot", text: "Which time window?", answers: ask.id, at: 2 });
@@ -1226,7 +1230,7 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
 
 test("a host restarted during scope delivery offers a retry using the selected message", async (t) => {
   const { store, ports } = setup(t, {
-    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true, replyAfter: async () => "No PRs." },
+    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true, replyAfter: async () => ({ outcome: "completed", text: "No PRs." }) },
   });
   const scopeQuestion = "Which PRs merged today?";
   const request = scopeQuestion + "\nSelected scope: All PRs";
@@ -1240,6 +1244,44 @@ test("a host restarted during scope delivery offers a retry using the selected m
   await until(() => !store.task("lookup"));
   assert.equal(send.mock.callCount(), 1);
   assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
+});
+
+test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {
+  const { replyAfter } = require("../linked-tools.cjs");
+  for (const outcome of ["completed", "failed", "cancelled", "queued"]) {
+    const { store, ports } = setup(t, { extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true } });
+    const scopeQuestion = "Which PRs merged today?";
+    store.update((current) => ({ ...current, tasks: [{ id: "lookup", prompt: scopeQuestion, scopeQuestion, state: "routing" }] }));
+    const selection = store.addMessage({ role: "user", text: "All PRs", taskId: "lookup", pending: true });
+    const user = { session_id: 42, role: "user", clientMessageId: selection.id };
+    const reply = { session_id: 42, role: "assistant", outcome, body: outcome === "failed" ? "GitHub unavailable" : "Two PRs merged." };
+    const transcript = outcome === "queued" ? [] : [user, reply, { ...user, clientMessageId: "later" }, { ...reply, body: "Unrelated reply." }];
+    const read = t.mock.fn(async ({ projectPath, sessionId }, id) => {
+      assert.equal(projectPath, "/home/chats");
+      return replyAfter(transcript, sessionId, id);
+    });
+    const send = t.mock.fn(async () => ({ duplicate: true, sessionId: 42 }));
+    const restarted = createOrchestrator({ store, ports: { ...ports, send, replyAfter: read } });
+    await restarted.reroute("lookup");
+    await until(() => read.mock.callCount() > 0);
+    if (outcome === "queued") {
+      assert.equal(store.task("lookup").state, "routing");
+      assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, true);
+      transcript.push(user, { ...reply, outcome: undefined, body: "Checking…" });
+      restarted.observe("/home/chats#42", { type: "turn-completed" });
+      await until(() => read.mock.callCount() === 2);
+      assert.equal(store.task("lookup").state, "routing");
+      transcript.push({ ...reply, outcome: "completed" });
+      restarted.observe("/home/chats#42", { type: "turn-completed" });
+    }
+    await until(() => !store.task("lookup"));
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
+    const answers = store.read().messages.filter((message) => message.answers === selection.id);
+    assert.equal(answers.length, 1);
+    assert.match(answers[0].text, outcome === "failed" ? /GitHub unavailable/ : outcome === "cancelled" ? /stopped/ : /^Two PRs merged\.$/);
+    assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, false);
+  }
 });
 
 test("a tapped command-shaped option is a reply to its question", async (t) => {

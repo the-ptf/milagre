@@ -212,8 +212,9 @@ function registerOrchestrator(
         return sessionId;
       },
       send: async (request) => {
-        const { started } = await chats.send(request);
+        const { started, sessionId, duplicate } = await chats.send(request);
         void started?.catch?.((error) => console.warn("[orchestrator] a task's first turn failed to start:", error.message));
+        return { sessionId, duplicate };
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
