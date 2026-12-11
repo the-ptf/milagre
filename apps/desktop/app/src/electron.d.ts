@@ -989,7 +989,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getCachedUsage: (scopeKey?: string) => Promise<UsageSnapshot>;
   readAccountUsage: () => Promise<UsageSnapshot>;
   getCachedAccountUsage: () => Promise<UsageSnapshot>;
-  /** The Usage page: tokens and estimated cost from this computer's Claude Code and Codex transcripts. */
+  /** The Usage page: tokens and estimated cost from this computer's Claude Code, Codex and Antigravity sessions. */
   readTokenUsage: (request: import("@milagre/shared/token-usage").TokenUsageRequest) => Promise<import("@milagre/shared/token-usage").TokenUsageReport>;
   /** A transcript scan or a price refresh changed what readTokenUsage returns. */
   onTokenUsageChanged: (callback: () => void) => () => void;

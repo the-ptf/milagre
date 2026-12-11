@@ -1,0 +1,156 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { database } = require("./chat-db.cjs");
+const { antigravityModel } = require("./antigravity-token-usage.cjs");
+const { createTokenUsageScan } = require("./token-usage-scan.cjs");
+
+const AT = Date.parse("2026-10-30T11:00:00Z");
+
+function varint(value) {
+  const bytes = [];
+  while (value > 127) {
+    bytes.push((value % 128) | 128);
+    value = Math.floor(value / 128);
+  }
+  bytes.push(value);
+  return bytes;
+}
+
+function message(entries) {
+  const bytes = [];
+  for (const [field, value] of entries) {
+    if (typeof value === "number") bytes.push(...varint(field * 8), ...varint(value));
+    else {
+      const body = typeof value === "string" ? [...Buffer.from(value)] : [...value];
+      bytes.push(...varint(field * 8 + 2), ...varint(body.length), ...body);
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
+const time = (ms) => message([[1, Math.floor(ms / 1000)]]);
+const usage = ({ model, input, output, cacheRead = 0, thinking = 0, id }) =>
+  message([
+    [1, model],
+    [2, input],
+    [3, output],
+    [5, cacheRead],
+    [9, thinking],
+    [11, id],
+  ]);
+
+function session(dir, id, { generations = [], steps = [], cwd }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const { DatabaseSync } = database();
+  const db = new DatabaseSync(path.join(dir, `${id}.db`));
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_payload BLOB, metadata BLOB)",
+  );
+  for (const [idx, data] of generations) db.prepare("INSERT OR REPLACE INTO gen_metadata (idx, data) VALUES (?, ?)").run(idx, data);
+  for (const [idx, data] of steps) db.prepare("INSERT OR REPLACE INTO steps (idx, metadata) VALUES (?, ?)").run(idx, data);
+  db.close();
+  if (cwd) fs.writeFileSync(path.join(dir, `${id}.meta`), JSON.stringify({ cwd }));
+}
+
+// The counts of a real agy turn (T3 Code's fixture): input leaves out cache reads, output includes thinking.
+const proTurn = usage({ model: 1036, input: 2181, output: 23, cacheRead: 12119, thinking: 19, id: "msg-1" });
+const generation = message([
+  [
+    1,
+    message([
+      [3, 1036],
+      [4, proTurn],
+      [9, message([[4, time(AT)]])],
+      [19, "Gemini 3.1 Pro (High)"],
+    ]),
+  ],
+]);
+const step = (at, counts, name) => message([[1, time(at)], [9, counts], ...(name ? [[24, message([[12, name]])]] : [])]);
+
+test("Antigravity usage comes from its session databases, one row per model, each request once", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
+  const conversations = path.join(dir, "profile", "antigravity-acp", "conversations");
+  session(conversations, "session-1", {
+    cwd: "/repo",
+    generations: [[0, generation]],
+    steps: [
+      [0, step(AT, proTurn, "Gemini 3.1 Pro (High)")],
+      [1, step(AT + 60_000, usage({ model: 1018, input: 100, output: 10, id: "msg-2" }))],
+    ],
+  });
+  fs.writeFileSync(path.join(conversations, "notes.txt"), "not a session");
+  const scan = createTokenUsageScan({
+    cacheFile: path.join(dir, "cache.json"),
+    roots: async () => [{ provider: "antigravity", dir: conversations, milagre: true }],
+  });
+  assert.equal(await scan.scan(), true);
+  const rows = scan.rows().sort((a, b) => a.model.localeCompare(b.model));
+  assert.deepEqual(
+    rows.map(({ provider, model, session: id, cwd, milagre, input, cacheRead, output, reasoning, requests, hour }) => ({
+      provider,
+      model,
+      id,
+      cwd,
+      milagre,
+      input,
+      cacheRead,
+      output,
+      reasoning,
+      requests,
+      hour,
+    })),
+    [
+      {
+        provider: "antigravity",
+        model: "gemini-3-flash-preview",
+        id: "session-1",
+        cwd: "/repo",
+        milagre: true,
+        input: 100,
+        cacheRead: 0,
+        output: 10,
+        reasoning: 0,
+        requests: 1,
+        hour: Math.floor(AT / 3_600_000),
+      },
+      {
+        provider: "antigravity",
+        model: "gemini-3.1-pro",
+        id: "session-1",
+        cwd: "/repo",
+        milagre: true,
+        input: 2181,
+        cacheRead: 12119,
+        output: 23,
+        reasoning: 19,
+        requests: 1,
+        hour: Math.floor(AT / 3_600_000),
+      },
+    ],
+  );
+
+  assert.equal(await scan.scan(), false);
+  session(conversations, "session-1", { steps: [[2, step(AT + 120_000, usage({ model: 1036, input: 50, output: 5, id: "msg-3" }), "Gemini 3.1 Pro (Low)")]] });
+  assert.equal(await scan.scan(), true);
+  const pro = scan.rows().find((row) => row.model === "gemini-3.1-pro");
+  assert.equal(pro.requests, 2);
+  assert.equal(pro.input, 2231);
+  await scan.idle();
+
+  const reopened = createTokenUsageScan({
+    cacheFile: path.join(dir, "cache.json"),
+    roots: async () => [{ provider: "antigravity", dir: conversations, milagre: true }],
+  });
+  assert.equal(await reopened.scan(), false);
+  assert.equal(reopened.rows().length, 2);
+});
+
+test("Antigravity's effort and routing variants price as their base model", () => {
+  assert.equal(antigravityModel("gemini-3.1-pro-high"), "gemini-3.1-pro");
+  assert.equal(antigravityModel("gemini-3-flash-agent"), "gemini-3.5-flash");
+  assert.equal(antigravityModel("gemini-pro-orchestrator"), "gemini-4-carbon");
+  assert.equal(antigravityModel("claude-sonnet-4-6"), "claude-sonnet-4-6");
+});
