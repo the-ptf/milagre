@@ -13,9 +13,12 @@ import { ErrorNotice, IconButton } from "./ui";
 
 const drafts = new Map<string, string>();
 
-/** Forgets Other drafts for tasks no longer asking, such as a cancelled one. */
-export function keepDrafts(asking: ReadonlySet<string>) {
-  for (const draft of drafts.keys()) if (!asking.has(draft.split("\n")[0]!)) drafts.delete(draft);
+/** Forgets this computer's Other drafts for tasks no longer asking, such as a cancelled one. */
+export function keepDrafts(host: string, asking: ReadonlySet<string>) {
+  for (const draft of drafts.keys()) {
+    const [owner, taskId] = draft.split("\n");
+    if (owner === host && !asking.has(taskId!)) drafts.delete(draft);
+  }
 }
 
 /** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under until it is sent. */
@@ -66,14 +69,14 @@ function OtherOption({ draft, index, busy, onSend }: { draft: string; index: num
 }
 
 /** The question Angelo asks before starting a task, answered right in the conversation: tap an option, or type one in Other. */
-export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer: (taskId: string, label: string) => Promise<unknown> }) {
+export function AskedQuestion({ host, task, answer }: { host: string; task: OrchestratorTask; answer: (taskId: string, label: string) => Promise<unknown> }) {
   const { colors } = useTheme();
   const sending = useAnswers();
   const key = answerKey({ task, ask: null, kind: "needs-answer" });
   const mark = sending.marks.get(key);
   if (!task.question || mark?.state === "sent") return null;
   const question = answerQuestion(task).questions[0]!;
-  const draft = `${task.id}\n${task.question.text}`;
+  const draft = `${host}\n${task.id}\n${task.question.text}`;
   const send = async (label: string) => {
     if ((await sentAnswers.send(key, () => answer(task.id, label))) === null) drafts.delete(draft);
   };

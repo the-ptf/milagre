@@ -24,6 +24,8 @@ export type ThreadContext = {
   client: Client | null;
   projects: Projects;
   hostName: string;
+  /** The computer this thread is on, so its Other drafts stay apart from another computer's. */
+  host: string;
   name: string;
   color: string;
   fill: string;
@@ -135,7 +137,7 @@ export const ThreadRowView = memo(
         <ThreadRowBody entry={entry} highlighted={highlighted} context={context} />
         {entry.asks.map((task) => (
           <View key={`asked-${task.id}`} onLayout={(event) => context.place(askedId(task.id), event.nativeEvent.layout.y)}>
-            <AskedQuestion task={task} answer={context.answer} />
+            <AskedQuestion host={context.host} task={task} answer={context.answer} />
           </View>
         ))}
         {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} /> : null}

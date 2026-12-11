@@ -26,7 +26,7 @@ import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
 import { keepDrafts } from "./orchestrator-asked-question";
 import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
-import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
+import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
@@ -116,6 +116,25 @@ function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: n
   return { highlight, goTo, place };
 }
 
+/**
+ * Follows the Tasks sheet's Answer: opens the composer on that task and scrolls to its question. Also forgets this
+ * computer's Other drafts for tasks no longer asking.
+ */
+function useAskedQuestions(entries: readonly ThreadEntry[], host: string, goTo: (id: string) => void, onAsk: (taskId: string | null) => void) {
+  const asked = useAskedAbout();
+  const [turn, setTurn] = useState(asked.turn);
+  if (asked.turn !== turn) {
+    setTurn(asked.turn);
+    onAsk(asked.id);
+  }
+  useEffect(() => keepDrafts(host, new Set(entries.flatMap((entry) => entry.asks.map((task) => task.id)))), [host, entries]);
+  const shown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
+  useEffect(() => {
+    if (shown && asked.id) goTo(askedId(asked.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
+  }, [asked.turn]);
+}
+
 function Conversation({
   snapshot,
   store,
@@ -180,19 +199,11 @@ function Conversation({
   };
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
-  const asked = useAskedAbout();
-  const [askedTurn, setAskedTurn] = useState(asked.turn);
-  if (asked.turn !== askedTurn) {
-    setAskedTurn(asked.turn);
-    setFocus(asked.id);
+  const host = home.hostId ?? "home";
+  useAskedQuestions(entries, host, goTo, (id) => {
+    setFocus(id);
     setCollapsed(false);
-  }
-  useEffect(() => keepDrafts(new Set(entries.flatMap((entry) => entry.asks.map((task) => task.id)))), [entries]);
-  const askedShown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
-  useEffect(() => {
-    if (askedShown && asked.id) goTo(askedId(asked.id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
-  }, [asked.turn]);
+  });
   const needs = columnItems(items, "needs").filter((item) => item.kind !== "needs-answer");
   const index = Math.max(
     0,
@@ -225,6 +236,7 @@ function Conversation({
       client: home.client,
       projects,
       hostName,
+      host,
       name: settings.name,
       color,
       fill,
@@ -239,7 +251,7 @@ function Conversation({
       goTo,
       place,
     }),
-    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, answerTask, replyTo, goTo, place],
+    [home.client, projects, hostName, host, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, answerTask, replyTo, goTo, place],
   );
   const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
