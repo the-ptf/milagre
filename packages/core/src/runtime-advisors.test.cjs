@@ -224,8 +224,8 @@ test("an idle parent resumes when its advisor settles", async (t) => {
   assert.equal(f.sessions[0].turns[1].model, "cm");
 });
 
-test("advisor results for Antigravity stay queued through Stop and send once when resumed", async (t) => {
-  const f = await fixture(t, "antigravity");
+test("advisor results for Kiro stay queued through Stop and send once when resumed", async (t) => {
+  const f = await fixture(t, "kiro");
   const result = await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess", provider: "codex", model: "xm" });
   assert.equal(result.isError, false);
   await waitUntil(() => f.sessions.length === 2 && f.sessions[1].turns.length === 1);
@@ -247,7 +247,7 @@ test("advisor results for Antigravity stay queued through Stop and send once whe
   assert.equal(f.runtime.snapshot().projects[0].state.messages.filter((m) => m.context?.kind === "advisor-result").length, 1);
 });
 
-for (const provider of ["claude", "antigravity"]) {
+for (const provider of ["claude", "kiro"]) {
   test(`a shared Chat's ${provider} advisor result survives creating a Worktree`, async (t) => {
     const f = await fixture(t);
     const other = path.join(f.dir, "other");
@@ -282,7 +282,7 @@ for (const provider of ["claude", "antigravity"]) {
       if (state.sessions[sent.sessionId].queued?.length || parent.turns.length === 2) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    if (provider === "antigravity") {
+    if (provider === "kiro") {
       assert.equal(state.sessions[sent.sessionId].queued?.[0]?.context?.kind, "advisor-result");
       assert.equal(parent.turns.length, 1);
     } else {
