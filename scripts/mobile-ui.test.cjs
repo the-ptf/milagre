@@ -10400,6 +10400,7 @@ function simulatorHost(client, file = "simulator.tsx", { modules = {}, native: n
         CircleButton: "CircleButton",
         PageScroll: "PageScroll",
         PillButton: "PillButton",
+        PullDown: "PullDown",
         ErrorNotice: "ErrorNotice",
         colors: {},
         styles: {},
@@ -10526,7 +10527,7 @@ test("mobile simulator chooses the sole running device, but a list never starts 
   }
 });
 
-test("mobile simulator status messages update its header without reopening the cached viewer", async () => {
+test("mobile simulator status messages stay out of the RPC bridge and never reopen the cached viewer", async () => {
   const device = {
     id: "sim",
     name: "QA phone",
@@ -10534,8 +10535,7 @@ test("mobile simulator status messages update its header without reopening the c
     platform: "ios",
     version: "27",
   };
-  const updates = [],
-    calls = [];
+  const calls = [];
   const client = {
     call: async (method) => {
       calls.push(method);
@@ -10548,7 +10548,6 @@ test("mobile simulator status messages update its header without reopening the c
     deviceId: "sim",
     device,
     chatId: "/p#7",
-    onConnection: (value) => updates.push(value),
   };
   h.render("TestSimulatorWebView", props);
   await settle();
@@ -10580,10 +10579,6 @@ test("mobile simulator status messages update its header without reopening the c
       }),
     },
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(updates)), [
-    { deviceId: "sim", state: "connecting" },
-    { deviceId: "sim", state: "live" },
-  ]);
   assert.equal(calls.length, 0, "status events must not enter the RPC bridge");
   const changed = {
     ...props,
@@ -10601,7 +10596,7 @@ test("mobile simulator status messages update its header without reopening the c
   h.cleanup();
 });
 
-test("mobile simulator header follows background, resume and host loss without depending on WebView messages", async (t) => {
+test("mobile simulator header has no connection label; background shows Reconnect and host loss explains itself", async (t) => {
   const device = {
     id: "sim",
     name: "Pixel 9",
@@ -10623,32 +10618,33 @@ test("mobile simulator header follows background, resume and host loss without d
   const render = () => h.render("SimulatorSheet", props);
   render();
   await settle();
-  const viewer = find(render(), (node) => node.props?.deviceId === "sim");
-  viewer.props.onConnection({ deviceId: "sim", state: "live" });
-  assert.ok(find(render(), (node) => node.props?.accessibilityLabel === "Live"));
+  const live = render();
+  assert.ok(find(live, (node) => node.props?.deviceId === "sim"));
+  for (const label of ["Live", "Paused", "Connecting", "Disconnected"])
+    assert.equal(
+      find(live, (node) => node.props?.accessibilityLabel === label),
+      undefined,
+      `no ${label} label in the header`,
+    );
   h.background();
   const paused = render();
-  assert.ok(find(paused, (node) => node.props?.accessibilityLabel === "Paused"));
   assert.equal(
     find(paused, (node) => node.props?.deviceId === "sim"),
     undefined,
     "background unmounts the viewer before any paused message is required",
   );
-  h.foreground();
+  const reconnect = find(paused, (node) => node.props?.title === "Reconnect");
+  assert.ok(reconnect, "a paused viewer offers one Reconnect button");
+  reconnect.props.onPress();
   assert.ok(
-    find(render(), (node) => node.props?.accessibilityLabel === "Connecting"),
-    "a replacement viewer has not become live yet",
+    find(render(), (node) => node.props?.deviceId === "sim"),
+    "Reconnect mounts a fresh viewer",
   );
-  find(render(), (node) => node.props?.deviceId === "sim").props.onConnection({
-    deviceId: "sim",
-    state: "live",
-  });
   h.setClient(null);
-  assert.ok(find(render(), (node) => node.props?.accessibilityLabel === "Disconnected"));
+  assert.ok(find(render(), (node) => node.type === "Text" && String(node.props.children).startsWith("Reconnect to your computer")));
 });
 
-test("mobile simulator cache failures report disconnected, and Retry starts a fresh connecting state", async (t) => {
-  const updates = [];
+test("mobile simulator cache failures show one Reconnect button that starts a fresh viewer", async (t) => {
   const h = simulatorHost({ call: async () => null });
   t.after(() => h.cleanup());
   h.failWrites(new Error("Cache is unavailable"));
@@ -10656,17 +10652,19 @@ test("mobile simulator cache failures report disconnected, and Retry starts a fr
     client: {},
     deviceId: "sim",
     chatId: "/p#7",
-    onConnection: (value) => updates.push(value),
   };
   h.render("TestSimulatorWebView", props);
   await settle();
   const failure = h.render("TestSimulatorWebView", props);
-  assert.equal(find(failure, (node) => node.type === "ErrorNotice")?.props.message, "Cache is unavailable");
-  assert.equal(updates.at(-1)?.state, "error");
+  assert.equal(
+    find(failure, (node) => node.type === "ErrorNotice"),
+    undefined,
+    "no error banner, only Reconnect",
+  );
+  assert.equal(find(failure, (node) => node.props?.accessibilityHint === "Cache is unavailable")?.type, "View");
   h.failWrites(null);
-  find(failure, (node) => node.props?.title === "Retry").props.onPress();
+  find(failure, (node) => node.props?.title === "Reconnect").props.onPress();
   h.render("TestSimulatorWebView", props);
-  assert.equal(updates.at(-1)?.state, "connecting");
   await settle();
   assert.equal(h.render("TestSimulatorWebView", props).type, "DomWebView");
 });
@@ -12816,7 +12814,7 @@ test("mobile picker leases a model from the Simlock pool and returns it from the
   const render = () => h.render("SimulatorSheet", { hostId: "mac", chatId: "/p#7" });
   render();
   await settle();
-  find(render(), (n) => n.props.accessibilityLabel === "My iPhone, choose simulator").props.onPress();
+  find(render(), (n) => n.type === "PullDown" && n.props.label === "My iPhone, choose simulator").props.onSelect("all");
   find(render(), (n) => n.props.title === "Attach simulator").props.onPress();
   render();
   await settle();
@@ -12831,7 +12829,7 @@ test("mobile picker leases a model from the Simlock pool and returns it from the
     find(render(), (n) => n.props.deviceId === "simlock:l1"),
     "the leased device opens",
   );
-  find(render(), (n) => n.props.accessibilityLabel === "iPhone 17 (Simlock), choose simulator").props.onPress();
+  find(render(), (n) => n.type === "PullDown" && n.props.label === "iPhone 17 (Simlock), choose simulator").props.onSelect("all");
   find(render(), (n) => n.props.label === "Return iPhone 17 (Simlock) to the Simlock pool").props.onPress();
   await settle();
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(["simulator:detach", [{ chatId: "/p#7", deviceId: "simlock:l1" }]]));
@@ -12864,7 +12862,7 @@ test("mobile picker says why an enabled Simlock pool can't be reached, and shows
     const render = () => h.render("SimulatorSheet", { hostId: "mac", chatId: "/p#7" });
     render();
     await settle();
-    find(render(), (n) => n.props.accessibilityLabel === "My iPhone, choose simulator").props.onPress();
+    find(render(), (n) => n.type === "PullDown" && n.props.label === "My iPhone, choose simulator").props.onSelect("all");
     find(render(), (n) => n.props.title === "Attach simulator").props.onPress();
     render();
     await settle();
@@ -12904,7 +12902,13 @@ test("mobile picker exposes other devices only in Attach and detach updates this
     undefined,
     "the viewer has no back button",
   );
-  find(render(), (n) => n.props.accessibilityLabel === "My iPhone, choose simulator").props.onPress();
+  const menu = find(render(), (n) => n.type === "PullDown" && n.props.label === "My iPhone, choose simulator");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(menu.props.sections.flatMap((section) => section.items.map((item) => item.id)))),
+    ["a", "all", "attach"],
+    "the device name opens a menu of this Chat's simulators",
+  );
+  menu.props.onSelect("all");
   assert.equal(
     find(render(), (n) => n.props.accessibilityLabel === "Attach Other device"),
     undefined,
@@ -12913,7 +12917,7 @@ test("mobile picker exposes other devices only in Attach and detach updates this
   find(render(), (n) => n.props.accessibilityLabel === "Attach Other device").props.onPress();
   await settle();
   assert.ok(find(render(), (n) => n.props.deviceId === "b"));
-  find(render(), (n) => n.props.accessibilityLabel === "Other device, choose simulator").props.onPress();
+  find(render(), (n) => n.type === "PullDown" && n.props.label === "Other device, choose simulator").props.onSelect("all");
   find(render(), (n) => n.props.label === "Detach Other device from Chat").props.onPress();
   await settle();
   assert.equal(

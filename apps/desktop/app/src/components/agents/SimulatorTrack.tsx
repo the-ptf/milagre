@@ -56,6 +56,7 @@ import {
   type SimulatorConnectionState,
 } from "@milagre/shared/simulator-receiver";
 import { ScrollArea } from "../primitives/ScrollArea";
+import { MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import Tooltip from "../primitives/Tooltip";
 import { Icon } from "../primitives/Icon";
 import { IconButton } from "../primitives/Button";
@@ -260,26 +261,14 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   );
   const panelContent = (
     <>
-      {!selected && (
+      {attaching && !selected && (
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
-          {attaching ? (
-            <Tooltip label="Back to devices">
-              <IconButton
-                label="Back to devices"
-                icon={ArrowLeft01Icon}
-                size={24}
-                onClick={() => {
-                  setSelected(null);
-                  setAttaching(false);
-                }}
-              />
-            </Tooltip>
-          ) : (
-            <Icon icon={SmartphoneIcon} size={16} />
-          )}
+          <Tooltip label="Back to devices">
+            <IconButton label="Back to devices" icon={ArrowLeft01Icon} size={24} onClick={() => setAttaching(false)} />
+          </Tooltip>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-13">{attaching ? "Attach simulator" : selected ? "Simulator" : "Simulators"}</div>
-            {!selected && <div className="text-11 text-ink-3">{attaching ? `Other devices on ${thisComputer}` : "This Chat"}</div>}
+            <div className="truncate text-13">Attach simulator</div>
+            <div className="text-11 text-ink-3">Other devices on {thisComputer}</div>
           </div>
           <Tooltip label="Close simulator">
             <IconButton label="Close simulator" icon={Cancel01Icon} size={24} onClick={close} />
@@ -290,23 +279,16 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
         <>
           <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-4">
             <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                aria-label={`${selected.name}, choose simulator`}
-                onClick={() => setSelected(null)}
-                className="-ml-1 flex max-w-full items-center gap-1 rounded-chip px-1 text-13 font-medium transition-colors duration-fast hover:bg-hover"
-              >
-                <span className="truncate">{selected.name}</span>
-                <Icon icon={ArrowDown01Icon} size={14} className="shrink-0 text-ink-3" />
-              </button>
-              <DeviceRuntime device={selected} />
-            </div>
-            <div data-slot="simulator-connection" data-state={connectionState} className="flex shrink-0 items-center gap-1.5 text-11 text-ink-2">
-              <span
-                aria-hidden
-                className={`size-1.5 rounded-full ${connectionState === "live" ? "bg-green" : connectionState === "error" ? "bg-red" : "bg-ink-4"}`}
+              <DevicePicker
+                selected={selected}
+                devices={list.attached ?? []}
+                onPick={setSelected}
+                onList={(attach) => {
+                  setSelected(null);
+                  setAttaching(attach);
+                }}
               />
-              {SIMULATOR_CONNECTION_LABELS[connectionState]}
+              <DeviceRuntime device={selected} />
             </div>
             <SimulatorFocusButton focus={focus} />
             <Tooltip label="Close simulator">
@@ -397,13 +379,13 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
                   label="Resize simulator"
                   {...simulatorDockLayout(focus.focused, dock, resize.width)}
                   reserve="--simulator-dock"
-                  ref={panel}
                   id={panelId}
                   role="dialog"
                   aria-label="Simulator"
                   aria-modal="false"
                   tabIndex={-1}
                   data-slot="simulator-popover"
+                  data-connection={connectionState}
                   data-docked
                   panelClassName="overflow-hidden rounded-card bg-surface text-ink shadow-raised"
                 >
@@ -434,6 +416,71 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
         )}
       </PillSlot>
     </AnimatePresence>
+  );
+}
+
+function DevicePicker({
+  selected,
+  devices,
+  onPick,
+  onList,
+}: {
+  selected: SimulatorDevice;
+  devices: SimulatorDevice[];
+  onPick(device: SimulatorDevice): void;
+  onList(attach: boolean): void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${selected.name}, choose simulator`}
+        onClick={() => setOpen((value) => !value)}
+        className="-ml-1 flex max-w-full items-center gap-1 rounded-chip px-1 text-13 font-medium transition-colors duration-fast hover:bg-hover aria-expanded:bg-hover"
+      >
+        <span className="truncate">{selected.name}</span>
+        <Icon icon={ArrowDown01Icon} size={14} className="shrink-0 text-ink-3" />
+      </button>
+      {open && (
+        <Popover anchor={trigger} align="start" width={260} label="Choose simulator" onClose={() => setOpen(false)} data-simulator-picker>
+          {devices.map((device) => (
+            <MenuRow
+              key={device.id}
+              data-simulator-device={device.id}
+              role="menuitemradio"
+              checked={device.id === selected.id}
+              icon={KIND_ICONS[simulatorKind(device)]}
+              title={device.name}
+              trailing={simulatorRuntimeLabel(device)}
+              onClick={() => {
+                setOpen(false);
+                if (device.id !== selected.id) onPick(device);
+              }}
+            />
+          ))}
+          <MenuSeparator />
+          <MenuRow
+            title="All simulators"
+            onClick={() => {
+              setOpen(false);
+              onList(false);
+            }}
+          />
+          <MenuRow
+            title="Attach simulator"
+            onClick={() => {
+              setOpen(false);
+              onList(true);
+            }}
+          />
+        </Popover>
+      )}
+    </>
   );
 }
 

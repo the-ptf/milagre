@@ -288,6 +288,7 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "image",
     "canvas",
     "failure",
+    "failure-text",
     "message",
     "retry",
     "control",
@@ -307,7 +308,9 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "pose-laptop",
     "pose-tent",
     "hinge-angle",
-    "hinge-apply",
+    "hinge-value",
+    "fold",
+    "reconnect",
     "keyboard",
     "typing",
     "type-row",
@@ -495,13 +498,16 @@ test("Duo actions follow host capability, preserve reported pose, and pause touc
     await h.flush();
     assert.equal(h.elements[`pose-${pose}`]["aria-pressed"], "true");
   }
+  assert.equal(h.elements.hinge.hidden, false, "the hinge sits with the controls, not behind More");
+  assert.equal(h.elements["hinge-value"].textContent, `${state.hingeAngle}°`, "the model and value follow the reported angle");
   h.elements["hinge-angle"].value = "123";
   h.elements["hinge-angle"].emit("input");
-  h.document.activeElement = h.elements["hinge-apply"];
-  // Live frame/status rendering can land between the field's blur and Apply's click.
+  assert.equal(h.elements["hinge-value"].textContent, "123°", "dragging previews the angle on the model");
+  assert.equal(h.elements.fold.style["--hinge"], "123deg");
+  // Live frame/status rendering while the slider is held must not snap it back.
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.elements["hinge-angle"].value, "123");
-  h.elements["hinge-apply"].emit("click");
+  h.elements["hinge-angle"].emit("change");
   await h.flush();
   assert.deepEqual(calls.findLast(([method]) => method === "input")[1].event, { kind: "hinge", angle: 123 });
   assert.equal(
@@ -510,10 +516,13 @@ test("Duo actions follow host capability, preserve reported pose, and pause touc
   );
   for (const poll of h.intervals.values()) await poll();
   await h.flush();
-  for (const value of ["", "-1", "181", "NaN"]) {
+  assert.equal(h.elements["hinge-angle"].value, "123");
+  for (const value of ["123", "-1", "181", "NaN"]) {
     h.elements["hinge-angle"].value = value;
-    h.elements["hinge-apply"].emit("click");
+    h.elements["hinge-angle"].emit("change");
   }
+  await h.flush();
+  assert.equal(h.elements["hinge-angle"].value, "123", "a refused or unchanged angle returns the slider to the reported one");
   state.controlling = false;
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.elements["pose-book"].disabled, true);
@@ -626,10 +635,11 @@ test("Reconnect is available on a live stream and releases it before opening the
   const calls = [],
     h = browserHarness(fakeHost(calls));
   await h.flush();
-  assert.equal(h.elements.retry.hidden, false);
-  assert.equal(h.elements.retry.disabled, false);
+  assert.equal(h.elements.retry.hidden, true, "the centred Reconnect is only for a failure");
+  assert.equal(h.elements.reconnect.hidden, false);
+  assert.equal(h.elements.reconnect.disabled, false);
   assert.equal(h.elements.video.listenerCount("playing"), 1);
-  h.elements.retry.emit("click");
+  h.elements.reconnect.emit("click");
   await h.flush();
   const methods = calls.map(([method]) => method);
   assert.ok(methods.indexOf("close") < methods.lastIndexOf("open"));
@@ -657,10 +667,10 @@ test("Reconnect remains available if input becomes unready after a live stream",
   ready = false;
   for (const poll of h.intervals.values()) await poll();
   assert.equal(h.states.at(-1), "connecting");
-  assert.equal(h.elements.retry.hidden, false);
-  assert.equal(h.elements.retry.disabled, false, "a stalled input channel can be reopened");
+  assert.equal(h.elements.reconnect.hidden, false);
+  assert.equal(h.elements.reconnect.disabled, false, "a stalled input channel can be reopened");
   ready = true;
-  h.elements.retry.emit("click");
+  h.elements.reconnect.emit("click");
   await h.flush();
   assert.equal(calls.filter(([method]) => method === "open").length, 2);
   assert.equal(h.states.at(-1), "live");
@@ -835,7 +845,7 @@ test("a status poll during repair does not strand the viewer on the removed capa
   release();
   await h.flush();
   await h.flush();
-  assert.equal(h.elements.failure.hidden, true, h.elements.failure.textContent);
+  assert.equal(h.elements.failure.hidden, true, h.elements["failure-text"].textContent);
   assert.equal(h.elements.message.textContent, "You control this simulator");
 });
 for (const failingMethod of ["frame", "status"])
@@ -1039,7 +1049,7 @@ test("connection failures are visible in the screen area and retry clears them",
   });
   await h.flush();
   assert.equal(h.elements.failure.hidden, false);
-  assert.match(h.elements.failure.textContent, /helper could not start/);
+  assert.match(h.elements["failure-text"].textContent, /helper could not start/);
   h.elements.retry.emit("click");
   assert.equal(h.elements.failure.hidden, true);
   h.bridge.dispose();
@@ -1351,7 +1361,7 @@ test("a viewer without WebCodecs explains that it cannot show Simlock video", as
   });
   await h.flush();
   await h.flush();
-  assert.match(h.elements.failure.textContent, /cannot decode simulator video/);
+  assert.match(h.elements["failure-text"].textContent, /cannot decode simulator video/);
 });
 
 const formatsHost = (calls, frames, opens = []) => {
