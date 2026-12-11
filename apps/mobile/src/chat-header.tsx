@@ -9,7 +9,7 @@ import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
-import { useFrame } from "./safe-frame";
+import { useFrame, useSideColumn } from "./safe-frame";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
 import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth } from "./split-width";
@@ -26,16 +26,22 @@ const HEADER_BUTTON = 44;
 const HEADER_BUTTON_PITCH = 44;
 const HEADER_GAP = 12;
 const HEADER_TITLE_MAX = 230;
-function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER_TITLE_MAX) {
-  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + (HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH) + HEADER_GAP;
+/** The room the header's buttons take each side of the title: none where they stand in the window's side column. */
+function headerButtonRoom(actionCount: number, column: boolean) {
+  if (column) return { left: HEADER_EDGE, right: HEADER_EDGE };
+  return {
+    left: HEADER_EDGE + HEADER_BUTTON + HEADER_GAP,
+    right: HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP,
+  };
+}
+function headerTitleWidth(screenWidth: number, actionCount: number, column: boolean, max = HEADER_TITLE_MAX) {
+  const { left, right } = headerButtonRoom(actionCount, column);
   return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
+  const { left, right } = headerButtonRoom(actionCount, useSideColumn());
   return Math.max(0, useChatWidth() - left - right);
 }
 
@@ -50,8 +56,20 @@ function useChatWidth() {
 /** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount) }}>{children}</View>;
+  const column = useSideColumn();
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, column, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount, column) }}>{children}</View>;
+}
+
+/**
+ * Where the window's bars stand in a side column, the header spans the window and the right panel docks over its end:
+ * the title keeps to the Chat's part, left of the panel.
+ */
+function ChatTitleFrame({ children }: { children: ReactNode }) {
+  const chatWidth = useChatWidth();
+  const { width } = useFrame();
+  const over = useSideColumn() ? width - chatWidth : 0;
+  return <View style={over ? { alignItems: "flex-start", paddingRight: over } : undefined}>{children}</View>;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
@@ -63,7 +81,7 @@ function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotSto
   };
 }
 function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
-  const slot = useHeaderSlot(header);
+  const slot = useHeaderSlot(<ChatTitleFrame>{header}</ChatTitleFrame>);
   const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
   return <Stack.Screen options={options} />;
 }

@@ -109,6 +109,7 @@ export { default as LaptopIcon } from "@hugeicons/core-free-icons/LaptopIcon";
 export { default as Layers01Icon } from "@hugeicons/core-free-icons/Layers01Icon";
 export { default as LayersIcon } from "@hugeicons/core-free-icons/Layers01Icon";
 export { default as LayoutBottomIcon } from "@hugeicons/core-free-icons/LayoutBottomIcon";
+export { default as LayoutTwoColumnIcon } from "@hugeicons/core-free-icons/LayoutTwoColumnIcon";
 export { default as LeftToRightListBulletIcon } from "@hugeicons/core-free-icons/LeftToRightListBulletIcon";
 export { default as LibraryIcon } from "@hugeicons/core-free-icons/LibraryIcon";
 export { default as Link01Icon } from "@hugeicons/core-free-icons/Link01Icon";
