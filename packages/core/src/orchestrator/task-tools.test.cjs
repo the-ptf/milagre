@@ -163,10 +163,11 @@ test("a separate task cannot start in the source checkout when Worktree creation
   assert.equal(store.task(suggestionId), null);
 });
 
-for (const phase of ["reply lost", "request lost", "legacy reservation"]) {
+for (const phase of ["reply lost", "request lost", "peer swept", "legacy reservation", "replacement peer"]) {
   test(`Re-route reconciles a suggestion after a disconnected handoff (${phase})`, async (t) => {
-    const delivered = phase === "reply lost";
+    const delivered = phase === "reply lost" || phase === "peer swept";
     const peer = setupOrchestrator(t, { extraPorts: { capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }) } });
+    let receiver = peer.orchestrator;
     let connected = false;
     let supportsIds = true;
     const requests = [];
@@ -176,11 +177,11 @@ for (const phase of ["reply lost", "request lost", "legacy reservation"]) {
         enabled: () => true,
         list: () => [{ id: "peer", name: "Studio" }],
         invoke: async (_id, method, args) => {
-          if (method === "orchestrator:capacity") return { ...(await peer.orchestrator.capacity()), suggestionHandoffIds: supportsIds };
-          if (method === "orchestrator:read" && connected) return peer.orchestrator.snapshot();
+          if (method === "orchestrator:capacity") return { ...(await receiver.capacity()), suggestionHandoffIds: supportsIds };
+          if (method === "orchestrator:read" && connected) return receiver.snapshot();
           if (method === "orchestrator:start-here") {
             requests.push(args[0]);
-            if (connected) return peer.orchestrator.startHere(args[0]);
+            if (connected) return receiver.startHere(args[0]);
             if (delivered) await peer.orchestrator.startHere(args[0]);
             throw new Error("Connection closed");
           }
@@ -205,7 +206,36 @@ for (const phase of ["reply lost", "request lost", "legacy reservation"]) {
     await assert.rejects(origin.orchestrator.reroute(suggestionId));
     assert.equal(origin.store.task(suggestionId).state, "failed");
     connected = true;
-    if (phase === "legacy reservation") origin.store.updateTask(suggestionId, () => ({ pendingHandoff: null }));
+    if (phase === "peer swept") {
+      const { createTaskSweep } = require("./task-sweep.cjs");
+      const { createOrchestrator } = require("./service.cjs");
+      const sweep = createTaskSweep({
+        store: peer.store,
+        ports: {
+          ...peer.ports,
+          doneSettings: () => ({ retentionHours: 24 }),
+          busy: () => new Set(),
+          heldState: () => ({ sessions: { 7: { archived: true } } }),
+        },
+      });
+      assert.deepEqual(await sweep.sweep(), [suggestionId]);
+      receiver = createOrchestrator({ store: createOrchestratorStore({ file: path.join(peer.dir, "orchestrator.json") }), ports: peer.ports });
+      await assert.rejects(receiver.startHere({ ...requests[0], prompt: "Different work" }), /another task/);
+      assert.deepEqual(await receiver.startHere(requests[0]), { id: suggestionId, retired: true });
+      await origin.orchestrator.reroute(suggestionId);
+      assert.equal(origin.store.task(suggestionId), null);
+      assert.equal(peer.calls.emptyChats.length, 1);
+      assert.equal(origin.calls.emptyChats.length, 0);
+      return;
+    }
+    if (phase === "legacy reservation" || phase === "replacement peer") {
+      if (phase === "legacy reservation") origin.store.updateTask(suggestionId, () => ({ pendingHandoff: null }));
+      else receiver = setupOrchestrator(t).orchestrator;
+      await assert.rejects(origin.orchestrator.reroute(suggestionId), /Cannot verify the original handoff/);
+      assert.equal(requests.length, 1);
+      assert.equal(origin.store.task(suggestionId).state, "failed");
+      return;
+    }
     if (!delivered) {
       supportsIds = false;
       await assert.rejects(origin.orchestrator.reroute(suggestionId), /cannot receive this suggestion/);

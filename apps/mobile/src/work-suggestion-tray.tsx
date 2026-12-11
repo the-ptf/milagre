@@ -18,7 +18,7 @@ export function useChatWorkSuggestion(client: Client | null, chatId: string) {
     await client.call("orchestrator:suggestion:resolve", [id, action]);
     await store?.refresh();
   });
-  return { ...suggestion, settings: snapshot?.settings, readError, loading, refresh: store?.refresh };
+  return { ...suggestion, canResolve: snapshot?.canResolveSuggestions === true, settings: snapshot?.settings, readError, loading, refresh: store?.refresh };
 }
 
 export function WorkSuggestionTray({ suggestion }: { suggestion: ReturnType<typeof useChatWorkSuggestion> }) {
@@ -62,7 +62,9 @@ export function WorkSuggestionTray({ suggestion }: { suggestion: ReturnType<type
             {settings.name} · {accepted ? "Accepted as a separate task." : `Separate task? ${entry.title}`}
           </Text>
         </Pressable>
-        {accepted && <PillButton title="Undo" variant="plain" disabled={!!readError || busy || !canUndo} onPress={() => void act("undo")} />}
+        {suggestion.canResolve && accepted && (
+          <PillButton title="Undo" variant="plain" disabled={!!readError || busy || !canUndo} onPress={() => void act("undo")} />
+        )}
       </View>
       {expanded && (
         <ScrollView style={{ maxHeight: 120 }}>
@@ -72,7 +74,8 @@ export function WorkSuggestionTray({ suggestion }: { suggestion: ReturnType<type
           </Text>
         </ScrollView>
       )}
-      {!accepted && (
+      {!suggestion.canResolve && <Text style={styles.label}>Read-only on this phone</Text>}
+      {suggestion.canResolve && !accepted && (
         <View style={{ flexDirection: "row", gap: space.sm }}>
           <PillButton style={{ flex: 1 }} title="Not now" secondary disabled={!!readError || busy} onPress={() => void act("dismiss")} />
           <PillButton style={{ flex: 1 }} title="Accept" disabled={!!readError || busy} onPress={() => void accept()} />

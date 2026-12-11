@@ -421,6 +421,7 @@ function createConfinement({ allowedRoot, uploadsDir }) {
       const visibleMessages = new Set(messages.map((message) => message.id));
       return {
         ...result,
+        canResolveSuggestions: false,
         suggestions,
         tasks,
         messages: messages.map((message) => (message.replyTo && !visibleMessages.has(message.replyTo.id) ? { ...message, replyTo: null } : message)),

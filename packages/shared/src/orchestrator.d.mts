@@ -113,7 +113,7 @@ export interface OrchestratorTask {
   computer: string | null;
   remoteComputerId: string | null;
   remoteTaskId: string | null;
-  pendingHandoff?: { origin: string; doneChecks: boolean };
+  pendingHandoff?: { origin: string; doneChecks: boolean; ledgerId?: string | null };
   role: string;
   provider: OrchestratorProvider | null;
   model: string | null;
@@ -279,6 +279,7 @@ export interface WorkSuggestion {
   status: "pending" | "accepted" | "dismissed";
 }
 export interface OrchestratorSnapshot {
+  canResolveSuggestions?: boolean;
   suggestions?: WorkSuggestion[];
   settings: OrchestratorSettings;
   tasks: OrchestratorTask[];

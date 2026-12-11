@@ -12393,7 +12393,12 @@ test("a hidden suggestion keeps its original confirmation deadline and clears a 
 
 test("a stale phone suggestion offers to reread the snapshot without repeating the decision", async () => {
   let reads = 0;
-  const stale = { snapshot: { settings: { name: "Angelo" } }, error: "Host disconnected", loading: false, store: { refresh: async () => reads++ } };
+  const stale = {
+    snapshot: { canResolveSuggestions: true, settings: { name: "Angelo" } },
+    error: "Host disconnected",
+    loading: false,
+    store: { refresh: async () => reads++ },
+  };
   const { WorkSuggestionTray, useChatWorkSuggestion } = load("work-suggestion-tray.tsx", {
     ...primitiveModules,
     "react-native": { Text: "Text", View: "View", Pressable: "Pressable", ScrollView: "ScrollView" },
@@ -12412,6 +12417,16 @@ test("a stale phone suggestion offers to reread the snapshot without repeating t
   await error.props.retry();
   assert.equal(reads, 1);
   assert.equal(find(tree, (node) => node.props.title === "Accept").props.disabled, true);
+  stale.snapshot.canResolveSuggestions = false;
+  const suggestion = useChatWorkSuggestion({}, "/p#7");
+  for (const accepted of [false, true]) {
+    const confined = WorkSuggestionTray({ suggestion: { ...suggestion, accepted, canUndo: true } });
+    assert.ok(find(confined, (node) => node.props.children === "Read-only on this phone"));
+    assert.equal(
+      find(confined, (node) => ["Accept", "Not now", "Undo"].includes(node.props.title)),
+      undefined,
+    );
+  }
 });
 
 test("the phone composer mounts Angelo's suggestion tray for the existing Chat", () => {

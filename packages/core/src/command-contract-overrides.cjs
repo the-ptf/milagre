@@ -112,12 +112,10 @@ module.exports = {
   "orchestrator:files:held": request({ paths: array(s) }, ["paths"]),
   "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
-  "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any) }, [
-    "prompt",
-    "title",
-    "origin",
-    "role",
-  ]),
+  "orchestrator:start-here": request(
+    { prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any), sourceChatId: s, suggestionId: s, handoffLedgerId: s },
+    ["prompt", "title", "origin", "role"],
+  ),
   "delegation:prepare": request({ worktree: s, chat: s, mode: s, newWorktree: b, agent: delegationAgent }, ["worktree", "chat"]),
   "delegation:receive": request(
     { id: s, worktree: s, chat: s, message: s, mode: s, newWorktree: b, agent: delegationAgent, from: object({ label: s, computer: s }, []) },

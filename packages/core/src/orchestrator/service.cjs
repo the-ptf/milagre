@@ -193,7 +193,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, details = {}) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, { receipt, ...details } = {}) {
     const task = {
       id: randomUUID(),
       prompt,
@@ -209,11 +209,14 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       images: images.length,
     };
     if (images.length) ports.images.save(task.id, images);
-    store.update((current) => ({
-      ...current,
-      tasks: [...current.tasks, task],
-      suggestions: details.id ? current.suggestions.map((entry) => (entry.id === task.id ? { ...entry, status: "accepted" } : entry)) : current.suggestions,
-    }));
+    store.update(
+      (current) => ({
+        ...current,
+        tasks: [...current.tasks, task],
+        suggestions: details.id ? current.suggestions.map((entry) => (entry.id === task.id ? { ...entry, status: "accepted" } : entry)) : current.suggestions,
+      }),
+      receipt,
+    );
     ports.images.prune(store.read().tasks.map((entry) => entry.id));
     return task.id;
   }
@@ -330,7 +333,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   return {
-    snapshot: () => store.read(),
+    snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
     async projects() {
       const config = settings();
       return (await ports.projects()).map((project) => {

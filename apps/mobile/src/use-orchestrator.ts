@@ -20,7 +20,8 @@ function orchestratorStore(client: OrchestratorClient): OrchestratorStore {
   let store = stores.get(client);
   if (!store) {
     const url = urlOf(client);
-    store = createOrchestratorStore(client, nativeAppState, (url && lastRead.get(url)?.get().snapshot) || null);
+    const previous = url && lastRead.get(url)?.get().snapshot;
+    store = createOrchestratorStore(client, nativeAppState, previous ? { ...previous, canResolveSuggestions: false } : null);
     stores.set(client, store);
     if (url) lastRead.set(url, store);
   }

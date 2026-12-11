@@ -308,7 +308,13 @@ export function normalizeOrchestratorTask(raw) {
     computer: typeof raw.computer === "string" ? raw.computer : null,
     remoteComputerId: typeof raw.remoteComputerId === "string" ? raw.remoteComputerId : null,
     ...(typeof raw.pendingHandoff?.origin === "string"
-      ? { pendingHandoff: { origin: raw.pendingHandoff.origin, doneChecks: raw.pendingHandoff.doneChecks === true } }
+      ? {
+          pendingHandoff: {
+            origin: raw.pendingHandoff.origin,
+            doneChecks: raw.pendingHandoff.doneChecks === true,
+            ledgerId: text(raw.pendingHandoff.ledgerId, 64),
+          },
+        }
       : {}),
     remoteTaskId: typeof raw.remoteTaskId === "string" ? raw.remoteTaskId : null,
     role: typeof raw.role === "string" ? raw.role : "build",

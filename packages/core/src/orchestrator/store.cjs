@@ -38,10 +38,13 @@ function fresh() {
 
 function createOrchestratorStore({ file, emit = () => {} }) {
   let cache = null;
+  let ledger = null;
   function read() {
     if (cache) return cache;
     try {
       const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+      const saved = raw?.suggestionHandoffs;
+      if (typeof saved?.id === "string" && saved.received && typeof saved.received === "object") ledger = saved;
       cache = {
         settings: normalizeOrchestratorSettings(raw?.settings),
         suggestions: savedSuggestions(raw?.suggestions),
@@ -69,7 +72,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
     }
   }
-  function write(next) {
+  function write(next, receipt) {
     const value = {
       settings: normalizeOrchestratorSettings(next.settings),
       suggestions: savedSuggestions(next.suggestions).filter(
@@ -84,15 +87,27 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     keepCorrupt();
     const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(value));
+    const previous = ledger ?? { id: randomUUID(), received: {} };
+    const suggestionHandoffs = receipt ? { ...previous, received: { ...previous.received, [receipt.id]: receipt.digest } } : previous;
+    fs.writeFileSync(temp, JSON.stringify({ ...value, suggestionHandoffs }));
     fs.renameSync(temp, file);
+    ledger = suggestionHandoffs;
     cache = value;
     emit("orchestrator:changed", value);
     return value;
   }
   return {
     read,
-    update: (change) => write(change(read())),
+    update: (change, receipt) => write(change(read()), receipt),
+    handoffLedgerId() {
+      const state = read();
+      if (!ledger) write(state);
+      return ledger.id;
+    },
+    handoffReceipt(id) {
+      read();
+      return ledger?.received[id];
+    },
     task: (taskId) => read().tasks.find((task) => task.id === taskId) ?? null,
     updateTask: (taskId, change) => write({ ...read(), tasks: read().tasks.map((task) => (task.id === taskId ? { ...task, ...change(task) } : task)) }),
     addMessage(message) {
