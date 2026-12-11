@@ -46,6 +46,9 @@ export interface OrchestratorSettings {
   callLanguage: "en" | "pt";
   name: string;
   boardHidden: boolean;
+  /** Offer independent work above the Chat composer for the owner to accept. */
+  suggestSeparateWorkInChats: boolean;
+  suggestionScope: "personal" | "all";
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
@@ -94,6 +97,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  sourceChatId?: string;
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
   /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
@@ -191,6 +195,7 @@ export interface OrchestratorBrief {
 export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
 
 export interface OrchestratorMessage {
+  sourceChatId?: string | null;
   id: string;
   role: "user" | "bot" | "event";
   kind: OrchestratorMessageKind;
@@ -263,7 +268,21 @@ export interface OrchestratorComputer {
   takesTasks: boolean;
 }
 
+export const WORK_SUGGESTION_TOOL: "orchestrator_suggest_work";
+export function canRetractSuggestion(task: OrchestratorTask | null | undefined): boolean;
+export type SuggestionAction = "accept" | "accept-brief" | "dismiss" | "undo";
+export interface WorkSuggestion {
+  id: string;
+  chatId: string;
+  title: string;
+  brief: string;
+  permissionMode?: "ask" | "auto" | "full";
+  automated: boolean;
+  status: "pending" | "accepted" | "dismissed";
+}
 export interface OrchestratorSnapshot {
+  canResolveSuggestions?: boolean;
+  suggestions?: WorkSuggestion[];
   settings: OrchestratorSettings;
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;

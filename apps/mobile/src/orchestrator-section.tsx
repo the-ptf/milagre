@@ -209,6 +209,38 @@ export function OrchestratorSection({
       </View>
       <View pointerEvents={on ? "auto" : "none"} style={[{ gap: space.section }, dimmed(on)]}>
         {starting}
+        <Group title="Stepping into Chats" inset={0}>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle
+              title="Suggest separate work in Chats"
+              selected={!!settings.suggestSeparateWorkInChats}
+              onPress={() => save({ suggestSeparateWorkInChats: !settings.suggestSeparateWorkInChats })}
+            />
+            <Text style={styles.caption}>
+              When an agent finds work outside its Chat, Angelo offers to take it as a separate task. You approve each suggestion.
+            </Text>
+          </View>
+          <View
+            pointerEvents={settings.suggestSeparateWorkInChats ? "auto" : "none"}
+            accessibilityElementsHidden={!settings.suggestSeparateWorkInChats}
+            importantForAccessibility={settings.suggestSeparateWorkInChats ? "auto" : "no-hide-descendants"}
+            style={dimmed(!!settings.suggestSeparateWorkInChats)}
+          >
+            <MenuRow
+              title="Which Chats"
+              value={settings.suggestionScope === "all" ? "Every Chat" : "Chats I work in"}
+              sections={[
+                {
+                  items: [
+                    { id: "personal", title: "Chats I work in", checked: settings.suggestionScope !== "all" },
+                    { id: "all", title: "Every Chat", checked: settings.suggestionScope === "all" },
+                  ],
+                },
+              ]}
+              onSelect={(id) => save({ suggestionScope: id === "all" ? "all" : "personal" })}
+            />
+          </View>
+        </Group>
         <Group title="Routing" inset={0}>
           <MenuRow
             title="Router model"

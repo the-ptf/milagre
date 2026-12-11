@@ -77,6 +77,7 @@ const METHODS = new Set([
   "orchestrator:read",
   "orchestrator:projects",
   "orchestrator:computers",
+  "orchestrator:suggestion:resolve",
   "orchestrator:settings:save",
   "orchestrator:send",
   "voice:status",

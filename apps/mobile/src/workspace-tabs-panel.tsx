@@ -10,6 +10,7 @@ import {
   GitPullRequestIcon,
   Globe02Icon,
   GridViewIcon,
+  LayoutTwoColumnIcon,
   PaintBoardIcon,
   PlusSignIcon,
 } from "./icon-data";
@@ -464,7 +465,12 @@ export function WorkspaceTabStrip({
   const tabs = useTabs(where, activeChatId, undefined, undefined, actions);
   return (
     <View style={{ width, flexDirection: "row", alignItems: "center" }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs, alignItems: "center" }} style={{ flex: 1 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: space.xs, alignItems: "center" }}
+        style={{ flexGrow: 0, flexShrink: 1 }}
+      >
         {tabs.set.tabs.map((tab, index) => {
           const shown = tabs.describe(tab);
           const active = tabId(tab) === tabs.front;
@@ -482,8 +488,6 @@ export function WorkspaceTabStrip({
                 borderRadius: radius.full,
                 borderCurve: "continuous",
                 backgroundColor: active ? colors.hover2 : "transparent",
-                borderWidth: beside ? 1 : 0,
-                borderColor: colors.line,
               }}
             >
               <PullDown
@@ -525,6 +529,7 @@ export function WorkspaceTabStrip({
                     {shown.title}
                   </Text>
                   {shown.unread && !lit && <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.accent }} />}
+                  {beside && <Icon icon={LayoutTwoColumnIcon} tone="ink3" size={12} />}
                 </View>
               </PullDown>
               {active && <IconButton label={`Close ${shown.title}`} icon={Cancel01Icon} size={32} tone="ink3" onPress={() => void tabs.close(tabId(tab))} />}

@@ -158,6 +158,7 @@ async function readAssistantReply(states, chats, { projectPath, sessionId }, mes
 function registerOrchestrator(
   { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
+  { heldState, executionScopeForChat },
 ) {
   let memorySync = null;
   const store = createOrchestratorStore({
@@ -322,6 +323,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:files:held", (_event, request) => orchestrator.heldFiles(request ?? {}));
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
   commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
+  commands.handle("orchestrator:cancel-handoff", (_event, request) => orchestrator.cancelHandoff(request ?? {}));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
@@ -358,6 +360,13 @@ function registerOrchestrator(
     },
   });
   routines?.onApprovalWaiting((waiting) => autopilot.considerFlow(waiting));
+  const suggestions = require("../orchestrator/work-suggestions.cjs").createWorkSuggestions({
+    store,
+    orchestrator,
+    executionScopeForChat,
+    sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
+  });
+  commands.handle("orchestrator:suggestion:resolve", (_event, id, action) => suggestions.resolve(id, action));
   const taskTools = createTaskTools({
     taskOf: (chatId) => states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.orchestrator ?? null,
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
@@ -369,7 +378,7 @@ function registerOrchestrator(
       taskTools.observe(chatId, event);
     },
     limitRouting: (chatId) => orchestrator.limitRouting(chatId),
-    tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
+    tools: (chatId) => [...taskTools.definitions(chatId), ...suggestions.tools(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
   validation?.useTaskChecks(

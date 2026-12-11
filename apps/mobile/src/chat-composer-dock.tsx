@@ -11,6 +11,7 @@ import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionCh
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
+import { useChatWorkSuggestion, WorkSuggestionTray } from "./work-suggestion-tray";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -552,10 +553,23 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
     </>
   );
   const { settle, start, trayTarget } = props;
+  const activeChat = chat && !chat.archived && !start;
+  const workSuggestion = useChatWorkSuggestion(activeChat ? client : null, chatId);
   const hasQueued = queued.length > 0;
   const renderTray = (surface: ReactNode, suggestions?: ReactNode) => (
     <SettleDrag actions={settle} scrollSuggestions={!!suggestions}>
-      <ComposerTray start={start} target={trayTarget} queued={hasQueued} ledge={ledge} suggestions={suggestions}>
+      <ComposerTray
+        start={start}
+        target={trayTarget}
+        queued={hasQueued}
+        ledge={
+          <>
+            {ledge}
+            {activeChat && !question && !suggestions && !trayTarget.offline && <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />}
+          </>
+        }
+        suggestions={suggestions}
+      >
         {surface}
       </ComposerTray>
     </SettleDrag>

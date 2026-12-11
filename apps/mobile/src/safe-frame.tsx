@@ -1,6 +1,8 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Platform, View, useWindowDimensions } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
+import { barsInSideColumn } from "./split-width";
 import { useTheme } from "./theme";
 
 const SIDES: Edge[] = ["left", "right"];
@@ -16,6 +18,18 @@ export function useFrame(): Frame {
   const { left, right } = useSafeAreaInsets();
   return useMemo(() => ({ width: window.width - left - right, height: window.height, left, right }), [window.width, window.height, left, right]);
 }
+
+/** Whether iOS stands the window's bars in a side column (the iPhone Duo's sensor column), so a screen's header keeps no room for its buttons. */
+export function useSideColumn() {
+  const frame = useFrame();
+  return Platform.OS === "ios" && barsInSideColumn(frame);
+}
+
+/**
+ * The room the right panel takes where it docks over the screens instead of beside them: on a window with a side column,
+ * whose bars stay in that column only while the screens span the window.
+ */
+export const DockRoom = createContext<SharedValue<number> | null>(null);
 
 /** The window's screens. They span the whole window, so the system's bars stand in a side column (the iPhone Duo's sensor column) as they do in its own apps. */
 export function FrameShell({ children }: { children: ReactNode }) {
@@ -40,7 +54,10 @@ const WindowSides = createContext<{ left: number; right: number } | null>(null);
 export function SideInsets({ children }: { children: ReactNode }) {
   const own = useSafeAreaInsets();
   const { left, right } = useContext(WindowSides) ?? own;
-  return <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{children}</View>;
+  const none = useSharedValue(0);
+  const dock = useContext(DockRoom) ?? none;
+  const sides = useAnimatedStyle(() => ({ paddingLeft: left, paddingRight: Math.max(right, dock.get()) }));
+  return <Animated.View style={[{ flex: 1 }, sides]}>{children}</Animated.View>;
 }
 
 /**

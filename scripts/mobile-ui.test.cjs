@@ -549,13 +549,22 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
-      // The frame (safe-frame.tsx) is the test's whole window, with no side safe area.
-      if (base === "safe-frame" && !(id in modules))
+      // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
+      if (base === "safe-frame" && !(id in modules)) {
+        const frame = () => {
+          const { width = 390, height = 844, left = 0, right = 0 } = modules["react-native"]?.useWindowDimensions?.() ?? {};
+          return { width: width - left - right, height, left, right };
+        };
         return {
-          useFrame: () => ({ width: 390, height: 844, ...modules["react-native"]?.useWindowDimensions?.(), left: 0, right: 0 }),
+          useFrame: frame,
+          useSideColumn: () => {
+            const { left, right } = frame();
+            return modules["react-native"]?.Platform?.OS === "ios" && left > 0 !== right > 0;
+          },
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };
+      }
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
@@ -821,6 +830,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       if (base === "comment-reply-card" && !(id in modules)) return { CommentReplyCard: "CommentReplyCard" };
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
+      if (base === "work-suggestion-tray" && !(id in modules))
+        return { WorkSuggestionTray: "WorkSuggestionTray", useChatWorkSuggestion: (_client, chatId) => ({ chatId }) };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
@@ -3884,11 +3895,14 @@ function chatHost({
   alert = () => {},
   linear = { active: false },
   browserShortcut = null,
+  workSuggestion,
   routines = [],
   routinesOn = true,
   localOutbox,
   computers,
   screenWidth = 402,
+  // The window's right safe area: 84 pt is the unfolded iPhone Duo's sensor column, where iOS stands the header buttons.
+  sideColumn = 0,
   split = phoneSplit,
   contextPreferences = { showContextSize: true, compactButtonDisplay: "threshold" },
   contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false },
@@ -4020,7 +4034,7 @@ function chatHost({
     Linking: {},
     StyleSheet: { absoluteFill: {} },
     useColorScheme: () => "light",
-    useWindowDimensions: () => ({ width: screenWidth, height: 874 }),
+    useWindowDimensions: () => ({ width: screenWidth, height: 874, right: sideColumn }),
   };
   const icons = new Proxy({}, { get: (_, name) => String(name) });
   const router = {
@@ -4113,6 +4127,7 @@ function chatHost({
     "@milagre/shared/linked-message": require("@milagre/shared/linked-message"),
     "@milagre/shared/provider-capabilities": require("@milagre/shared/provider-capabilities"),
     "@milagre/shared/queued-messages": require("@milagre/shared/queued-messages"),
+    ...(workSuggestion ? { "../work-suggestion-tray": { useChatWorkSuggestion: workSuggestion, WorkSuggestionTray: "WorkSuggestionTray" } } : {}),
     "../queued-messages": { QueuedMessages: "QueuedMessages" },
     "../prompt-field": { PromptField: "PromptField" },
     "../context-ring": { ContextRing: "ContextRing" },
@@ -12405,6 +12420,109 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   assert.equal(state.chosen, null);
 });
 
+test("a hidden suggestion keeps its original confirmation deadline and clears a held hover", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useWorkSuggestion } = load("../../../packages/shared/src/work-suggestion.ts", {
+    react,
+    "./orchestrator.mjs": require("@milagre/shared/orchestrator"),
+  });
+  const item = { id: "s", chatId: "/p#7", status: "pending" };
+  const snapshot = { settings: { enabled: true, suggestSeparateWorkInChats: true }, suggestions: [item], tasks: [] };
+  const render = (hidden = false) => {
+    react.begin();
+    return useWorkSuggestion(snapshot, item.chatId, async () => {}, hidden);
+  };
+  render().setHovered(true);
+  item.status = "accepted";
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(5000);
+  assert.equal(render().accepted, true);
+  render(true);
+  render(true);
+  t.mock.timers.tick(2200);
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(799);
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(1);
+  assert.equal(render().entry, undefined);
+});
+
+test("a stale phone suggestion offers to reread the snapshot without repeating the decision", async () => {
+  let reads = 0;
+  const stale = {
+    snapshot: { canResolveSuggestions: true, settings: { name: "Angelo" } },
+    error: "Host disconnected",
+    loading: false,
+    store: { refresh: async () => reads++ },
+  };
+  const { WorkSuggestionTray, useChatWorkSuggestion } = load("work-suggestion-tray.tsx", {
+    ...primitiveModules,
+    "react-native": { Text: "Text", View: "View", Pressable: "Pressable", ScrollView: "ScrollView" },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native-reanimated": { default: { View: "AnimatedView" } },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useReducedMotion: () => true },
+    react: hookHost(),
+    "./use-orchestrator": { useOrchestrator: () => stale },
+    "./ui": { ErrorNotice: "ReadError", useStyles: () => ({}) },
+    "@milagre/shared/work-suggestion": { useWorkSuggestion: () => ({ entry: { title: "Fix rotation" } }) },
+  });
+  const tree = WorkSuggestionTray({ suggestion: useChatWorkSuggestion({}, "/p#7") });
+  const error = find(tree, (node) => node.props.message === "Host disconnected");
+  assert.equal(error.props.retryTitle, "Refresh");
+  await error.props.retry();
+  assert.equal(reads, 1);
+  assert.equal(find(tree, (node) => node.props.title === "Accept").props.disabled, true);
+  stale.snapshot.canResolveSuggestions = false;
+  const suggestion = useChatWorkSuggestion({}, "/p#7");
+  for (const accepted of [false, true]) {
+    const confined = WorkSuggestionTray({ suggestion: { ...suggestion, accepted, canUndo: true } });
+    assert.ok(find(confined, (node) => node.props.children === "Read-only on this phone"));
+    assert.equal(
+      find(confined, (node) => ["Accept", "Not now", "Undo"].includes(node.props.title)),
+      undefined,
+    );
+  }
+});
+
+test("the phone composer mounts Angelo's suggestion tray for the existing Chat", () => {
+  const tray = (screen) => find(screen.render(), (node) => node.type === "WorkSuggestionTray");
+  assert.equal(tray(chatHost()), undefined);
+  assert.equal(tray(ongoingChatHost()).props.suggestion.chatId, "/p#7");
+});
+
+test("a secret question replacing the phone composer preserves Undo until the original deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useWorkSuggestion } = load("../../../packages/shared/src/work-suggestion.ts", {
+    react,
+    "./orchestrator.mjs": require("@milagre/shared/orchestrator"),
+  });
+  const item = { id: "s", chatId: "/p#7", status: "pending" };
+  const snapshot = { settings: { enabled: true, suggestSeparateWorkInChats: true }, suggestions: [item], tasks: [] };
+  let state;
+  const screen = ongoingChatHost({
+    workSuggestion: (_client, chatId) => {
+      react.begin();
+      state = useWorkSuggestion(snapshot, chatId, async () => {});
+      return state;
+    },
+  });
+  const render = () => find(screen.render(), (node) => node.type === "WorkSuggestionTray");
+  render();
+  const runs = screen.session.snapshot.runs.runs;
+  runs["/p#7"] = { startedAt: 10, approvals: [], steps: [], questions: [{ requestId: "secret", secretRequest: { description: "Token" }, questions: [] }] };
+  item.status = "accepted";
+  assert.equal(render(), undefined);
+  assert.equal(state.accepted, true);
+  t.mock.timers.tick(2999);
+  runs["/p#7"].questions = [];
+  assert.equal(render().props.suggestion.accepted, true);
+  t.mock.timers.tick(1);
+  assert.equal(render().props.suggestion.entry, undefined);
+});
+
 test("new mobile Chat has no simulator pill; an existing Chat carries its identity", () => {
   const fresh = chatHost();
   assert.equal(
@@ -19276,8 +19394,8 @@ test("a phone Run Chat, hidden or kept, shows a Routine header button that opens
 
 test("the phone Chat header keeps its title on one line with an ellipsis, filling the room up to the toolbar group, as Browser and PR shortcuts appear", () => {
   const title = "Rotate staging API key before Friday";
-  const header = (screenWidth, { routines = [], routine, browserShortcut = null } = {}) => {
-    const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut });
+  const header = (screenWidth, { routines = [], routine, browserShortcut = null, sideColumn = 0 } = {}) => {
+    const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut, sideColumn });
     chat.params.id = "9";
     chat.session.snapshot.project.state.sessions[9] = { id: 9, worktree_id: 1, title, ...(routine ? { routine } : {}) };
     const tree = chat.render();
@@ -19299,6 +19417,9 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   assert.equal(header(402, runChat), 258, "a Run Chat keeps Routine inside ⋯");
   assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
   assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
+  // Where the window's bars stand in a side column (the unfolded iPhone Duo), the buttons leave the header to the title.
+  assert.equal(header(402, { sideColumn: 84 }), 286, "only the header's edges are kept, in the window less the column");
+  assert.equal(header(402, { sideColumn: 84, browserShortcut: { accessibilityLabel: "Browser", onPress() {} } }), 286);
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
   assert.equal(header(375, runChat), 231);
   assert.equal(header(375), 231);

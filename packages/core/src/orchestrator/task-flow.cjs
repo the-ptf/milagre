@@ -1,3 +1,4 @@
+const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
@@ -160,6 +161,23 @@ function restoreTasks(store, schedule, settle) {
   }
 }
 
+function routeForTask(task, routed, projects, computer) {
+  const route = task.analysis
+    ? {
+        ...routed,
+        intent: "task",
+        role: "research",
+        title: task.title,
+        brief: null,
+        question: null,
+        reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
+      }
+    : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, computer);
+  const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
+  if (sourceProject) route.projectPath = sourceProject.path;
+  return route;
+}
+
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
@@ -183,15 +201,19 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || task.remoteTaskId || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
       await access.allow(taskId, route.projectPath);
-      return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
+      const placed = await placeElsewhere(taskId, route).catch((error) => {
+        if (task.sourceChatId) throw error;
+        return null;
+      });
+      return announce(placed ? store.task(taskId) : await start(taskId, route));
     } catch (error) {
-      store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
+      store.updateTask(taskId, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
       return announce(store.task(taskId));
     } finally {
       starting.delete(taskId);
@@ -309,20 +331,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         name: config.name,
         services,
       });
+      if (!store.task(taskId)) return null;
       timings.enter(taskId, "reply");
-      const route = task.analysis
-        ? {
-            ...routed,
-            intent: "task",
-            role: "research",
-            title: task.title,
-            brief: null,
-            question: null,
-            reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
-          }
-        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
+      if (!store.task(taskId)) return null;
       settle(messageId);
       const brief = route.brief;
       const told = { reply, drafting, route, router: config.router };

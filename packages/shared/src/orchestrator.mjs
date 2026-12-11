@@ -153,6 +153,8 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   boardHidden: false,
   autoStart: true,
   startDelaySeconds: 10,
+  suggestSeparateWorkInChats: false,
+  suggestionScope: "personal",
   learnFromChat: true,
   tourDone: false,
 });
@@ -247,6 +249,8 @@ export function normalizeOrchestratorSettings(raw) {
     callLanguage: normalizeCallLanguage(value.callLanguage),
     name: savedName(value.name),
     boardHidden: value.boardHidden === true,
+    suggestSeparateWorkInChats: value.suggestSeparateWorkInChats === true,
+    suggestionScope: value.suggestionScope === "all" ? "all" : "personal",
     learnFromChat: value.learnFromChat !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
@@ -261,12 +265,17 @@ function routineRef(raw, withRun) {
   return { routineId: raw.routineId, name: raw.name, ...(withRun ? { runId: raw.runId } : {}) };
 }
 
+function sourceChat(raw) {
+  return typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {};
+}
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
+    ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     execution: raw.execution === true,
@@ -458,6 +467,7 @@ export function normalizeOrchestratorMessage(raw) {
     text: typeof raw.text === "string" ? raw.text.slice(0, MESSAGE_MAX) : "",
     at: Number.isFinite(raw.at) ? raw.at : 0,
     taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+    ...(raw.sourceChatId === null ? { sourceChatId: null } : sourceChat(raw)),
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
     videos: normalizeOrchestratorVideos(raw.videos),
     pending: raw.pending === true,
@@ -607,6 +617,14 @@ export function normalizeTaskOutcome(value, fallback = ORCHESTRATOR_DEFAULTS.out
     value,
     TASK_OUTCOMES.map((option) => option.value),
     fallback,
+  );
+}
+
+export const WORK_SUGGESTION_TOOL = "orchestrator_suggest_work";
+
+export function canRetractSuggestion(task) {
+  return Boolean(
+    task && task.sessionId === null && !task.remoteTaskId && !task.step && task.state !== "started" && !(task.state === "routing" && task.projectPath),
   );
 }
 
