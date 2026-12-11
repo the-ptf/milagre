@@ -22,7 +22,7 @@ import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuLabel, MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import { Mascot } from "./Mascot";
-import { ModelLabel, ProjectLabel } from "./TaskCards";
+import { ModelLabel, ProjectIcon } from "./TaskCards";
 
 function RerouteRows({ task, onPick }: { task: OrchestratorTask; onPick: (change: { projectPath?: string; role?: string }) => void }) {
   const { settings } = useOrchestrator();
@@ -139,11 +139,13 @@ function TaskMenu({
 
 export function OrchestratorTaskHeader({
   task,
+  title,
   chatKey,
   running,
   onClose,
 }: {
   task: OrchestratorTask;
+  title: string;
   chatKey: string;
   running: boolean;
   onClose: () => void;
@@ -157,18 +159,25 @@ export function OrchestratorTaskHeader({
   const inSidebar = session ? !session.orchestrator?.hidden : false;
   const role = roleById(settings.roles, task.role);
   const account = accountLabel(task.accountId);
+  const project = projectName(task.projectPath) || task.projectPath || "";
   return (
     <header data-orchestrator-task-header={task.id} className="flex shrink-0 flex-col gap-1.5 border-b border-line py-2 pr-2 pl-2">
       <div className="flex items-center gap-1">
         <button
           type="button"
           aria-expanded={why}
-          aria-label={`Routed to ${projectName(task.projectPath)}. Show how it was routed`}
+          aria-label={`${title}, in ${project}. Show how it was routed`}
           data-task-route
           onClick={() => setWhy((value) => !value)}
           className="flex h-7 min-w-0 shrink items-center gap-1.5 overflow-hidden rounded-full px-2 text-13 font-medium whitespace-nowrap text-ink transition-colors hover:bg-hover"
         >
-          <ProjectLabel path={task.projectPath} name={projectName(task.projectPath)} />
+          <ProjectIcon path={task.projectPath} name={project} />
+          <span data-task-chat-title className="min-w-0 truncate">
+            {title}
+          </span>
+          <span data-task-project className="max-w-40 shrink-0 truncate font-normal text-ink-3">
+            {project}
+          </span>
           <span className="shrink-0 text-ink-3">
             <Icon icon={why ? ArrowUp01Icon : ArrowDown01Icon} size={12} />
           </span>
