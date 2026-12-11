@@ -126,7 +126,7 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
 }
 
 /** Every task by state in sections that fold: the phone's Tasks sheet and the iPad's side panel. With `store`, rows swipe and hold to delete. */
-export function TasksOverview({
+function TasksOverview({
   items,
   projects,
   now,
