@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
@@ -69,13 +69,13 @@ function useRail(): Rail {
 const RailContext = createContext<Rail | undefined>(undefined);
 function useTitleRail(): Rail {
   const column = useSideColumn();
-  return use(RailContext) ?? (column ? "column" : null);
+  return useContext(RailContext) ?? (column ? "column" : null);
 }
 
 /** Whether the Chat's bar stands inside the top safe area, beside the clock, so the screen keeps no room under it for the bar. */
-export function useBarInTopStrip() {
+function useBarInTopStrip() {
   const { top } = useSafeAreaInsets();
-  const header = use(HeaderHeightContext) ?? 0;
+  const header = useContext(HeaderHeightContext) ?? 0;
   return Platform.OS === "ios" && barInTopStrip(top, header);
 }
 
