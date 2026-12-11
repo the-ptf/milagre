@@ -187,7 +187,7 @@ test("the sheets that keep a Chat viewed are the layout's sheets and transparent
   const layout = readFileSync(new URL("./app/_layout.tsx", import.meta.url), "utf8");
   const overlays = [
     ...layout.matchAll(
-      /name="([\w-]+)"\s*options=\{(?:\s*popover\s*\?\s*popoverPresentation\s*:\s*)?(?:\{\s*(?:\.\.\.(?:sheet|fullSheet)|presentation: "transparentModal")|fullSheet\})/g,
+      /name="([\w-]+)"\s*options=\{(?:\s*popover\s*\?\s*popoverPresentation\s*:\s*)?(?:\(\{\s*route\s*\}\)\s*=>\s*\()?(?:\{\s*(?:\.\.\.(?:sheet|fullSheet)|presentation: "transparentModal")|fullSheet\})/g,
     ),
   ].map((match) => match[1]);
   assert.ok(overlays.includes("permission-sheet"));
