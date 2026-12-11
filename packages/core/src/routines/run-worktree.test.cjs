@@ -31,8 +31,9 @@ function harness({
   moved,
   busy = [],
   onStatus = () => {},
+  onClose = () => {},
 } = {}) {
-  const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0 };
+  const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0, held: [], released: [] };
   const deps = {
     projectPath: PROJECT,
     worktreeId: 7,
@@ -48,7 +49,14 @@ function harness({
       calls.prChecks += 1;
       return pr;
     },
-    closeChat: async (chatKey) => calls.closed.push(chatKey),
+    closeChat: async (chatKey) => {
+      calls.closed.push(chatKey);
+      onClose(chatKey);
+    },
+    hold: (chatKeys) => {
+      calls.held.push(chatKeys);
+      return () => calls.released.push(calls.retired.length);
+    },
     retireChat: async (chatKey) => calls.retired.push({ chatKey, afterRemoval: calls.removed.length > 0 }),
     moveChats: async (projectPath, ids, change) => {
       calls.moves.push({ projectPath, ids, change });
@@ -207,4 +215,20 @@ test("a Chat that starts a turn while the Worktree is checked is never released,
   assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
   assert.deepEqual(calls.closed, []);
   assert.deepEqual(calls.moves, []);
+});
+
+test("sends to the Worktree's Chats wait from the first release until it is removed, and are let go before the Chats retire", async () => {
+  const { calls, run } = harness();
+  assert.deepEqual(await run(), { removed: true });
+  assert.deepEqual(calls.held, [[RUN_CHAT, `${PROJECT}#5`]]);
+  assert.equal(calls.released[0], 0, "released before any Chat is retired");
+});
+
+test("a send that arrives while a Chat is released waits and keeps the Worktree, so no turn is stopped", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy, onClose: (chatKey) => busy.push(chatKey) });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there is running" });
+  assert.deepEqual(calls.moves, []);
+  assert.deepEqual(calls.removed, []);
+  assert.ok(calls.released.length > 0, "the hold is let go so the send goes on");
 });

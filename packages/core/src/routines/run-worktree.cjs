@@ -13,7 +13,8 @@ const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || (st
  * Otherwise every Chat with messages there (the Run's, a retry's) or already archived lets go of the Worktree (`closeChat`), is archived and
  * moved to the Project folder's Worktree with `formerWorktree` naming where it ran (`moveChats`), since a Chat leaves the
  * Project with its Worktree; then `remove(worktreePath)` removes the Worktree the way worktree_remove does, and each moved
- * Chat is retired (`retireChat`). The move happens only if no Chat there was reopened, moved or archived since it was
+ * Chat is retired (`retireChat`). From the first release until the Worktree is gone, sends to its Chats wait (`hold`), and a
+ * waiting send counts as `busy`, so it keeps the Worktree instead of being stopped by the release. The move happens only if no Chat there was reopened, moved or archived since it was
  * read (`expect`); otherwise everything is kept. Only a never-used Chat (not archived, no messages) stays with the Worktree
  * and goes with it. A removal that fails moves back, not retired, the Chats still where the move put them (`restorable`). Resolves with
  * `{ removed: true }` or `{ removed: false, reason }`; never throws.
@@ -24,6 +25,7 @@ async function retireRunWorktree({
   chatIds,
   state: readState,
   busy,
+  hold = () => () => {},
   status,
   hasRemote,
   openPullRequest,
@@ -33,6 +35,7 @@ async function retireRunWorktree({
   remove,
 }) {
   const keep = (reason) => ({ removed: false, reason });
+  let release = () => {};
   try {
     const state = await readState(projectPath);
     const worktree = state?.worktrees?.[worktreeId];
@@ -66,6 +69,7 @@ async function retireRunWorktree({
       const current = await readState(projectPath);
       return !current || moveRefused(current, Object.keys(expect).map(Number), expect, running, empty);
     };
+    release = hold(sessions.map(keyOf));
     for (const session of moved) {
       if (await changed()) return keep("a Chat there changed while it was checked");
       await closeChat(keyOf(session));
@@ -84,10 +88,13 @@ async function retireRunWorktree({
       await moveChats(projectPath, Object.keys(before).map(Number), { restore: before }).catch(() => {});
       return keep(error?.message ?? String(error));
     }
+    release();
     for (const session of moved) await retireChat(keyOf(session));
     return { removed: true };
   } catch (error) {
     return keep(error?.message ?? String(error));
+  } finally {
+    release();
   }
 }
 

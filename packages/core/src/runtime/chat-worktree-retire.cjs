@@ -15,7 +15,8 @@ function createChatWorktreeRetire({ states, chats, environmentReady, git, readPu
       worktreeId,
       chatIds,
       state: async (scope) => (states.has(scope) ? states.get(scope) : null),
-      busy: (chatKey) => Boolean(chats.runs?.[chatKey] || chats.startingTurns?.has(chatKey) || chats.isBusy?.(chatKey)),
+      busy: (chatKey) => Boolean(chats.runs?.[chatKey] || chats.startingTurns?.has(chatKey) || chats.isBusy?.(chatKey) || chats.turnHolds?.sending(chatKey)),
+      hold: (chatKeys) => chats.turnHolds?.hold(chatKeys) ?? (() => {}),
       status: async (worktree) => {
         await environmentReady;
         const status = await worktreeStatus(worktree.path, worktree.base).catch(() => null);

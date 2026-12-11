@@ -3272,3 +3272,26 @@ test("a send whose permission mode drops while beforeSend waits commits nothing 
   assert.equal((await h.states.allMessages(ALPHA)).length, before);
   assert.equal((await h.states.get(ALPHA)).sessions[first.sessionId].permissionMode, "ask");
 });
+
+test("a send to a held Chat waits, counted as sending, and starts once the hold is released", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const first = await h.host.send(message(ALPHA, "start"));
+  await first.started;
+  const chatId = `${ALPHA}#${first.sessionId}`;
+  await h.host.receive(chatId, { type: "turn-completed" });
+  await waitUntil(() => !h.host.runs[chatId]);
+  const release = h.host.turnHolds.hold([chatId]);
+  let settled = false;
+  const later = h.host.send(message(ALPHA, "again", { sessionId: first.sessionId })).then((result) => ((settled = true), result));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.host.turnHolds.sending(chatId), true);
+  assert.equal(settled, false, "the send waits while the Chat is held");
+  assert.equal(h.session("/projects/alpha").turns.length, 1);
+  release();
+  await (
+    await later
+  ).started;
+  assert.equal(h.session("/projects/alpha").turns.length, 2);
+  assert.equal(h.host.turnHolds.sending(chatId), false);
+});
