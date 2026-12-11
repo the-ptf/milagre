@@ -620,7 +620,7 @@ function ChatPane({
   const tabCount = useTabCount(shownTabs);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
-    chatKey: prChatKey,
+    chatKey: savedChatKey,
     worktreeId: targetMatches && worktreeOf ? panelWorktree(session.snapshot?.project, worktreeOf.id) : undefined,
     pullRequest: prChatKey && pr && prCwd ? { number: pr.number, chatKey: prChatKey, choices: prChoices, ...(prPath ? {} : { cwd: prCwd }) } : undefined,
     passive: secondary,
