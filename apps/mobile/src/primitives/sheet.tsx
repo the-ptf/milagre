@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { lineHeight, space, type } from "../design-tokens";
 import { useTheme } from "../theme";
 import { useStyles } from "./styles";
-import { RAIL_ACTIONS, RAIL_NAVIGATION, useScopedRail } from "../rail-store";
 import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "../header-slot";
 
 export function useSheetBottomInset() {
@@ -14,23 +13,6 @@ export function useSheetBottomInset() {
 
 const items = (slot: React.ReactNode): React.ReactNode[] =>
   isValidElement<{ children?: React.ReactNode }>(slot) && slot.type === Fragment ? Children.toArray(slot.props.children) : Children.toArray(slot);
-
-const iconButton = (node: React.ReactNode) =>
-  isValidElement<{ icon?: unknown; title?: unknown; children?: unknown }>(node) && !!node.props.icon && node.props.title == null && node.props.children == null;
-
-const iconMenu = (node: React.ReactNode) =>
-  isValidElement<{ sections?: unknown; children?: React.ReactNode }>(node) &&
-  node.props.sections != null &&
-  Children.count(node.props.children) === 1 &&
-  iconButton(Children.toArray(node.props.children)[0]);
-
-const iconOnly = (node: React.ReactNode) => iconButton(node) || iconMenu(node);
-
-function railSplit(slot: React.ReactNode) {
-  const all = items(slot);
-  const rail = all.filter(iconOnly);
-  return { rail: rail.length ? rail : null, rest: all.filter((node) => !iconOnly(node)) };
-}
 
 /** Whether the enclosing screen is a route of its own whose native header the sheet's `SheetHeader` fills. A sheet drawn inside another screen, such as a side panel, has none. */
 export const OwnHeader = createContext(false);
@@ -46,11 +28,7 @@ type SheetHeaderProps = {
 };
 
 function useHeaderItems(leading: React.ReactNode, trailing: React.ReactNode) {
-  const lead = railSplit(leading);
-  const trail = railSplit(trailing);
-  const leadOnRail = useScopedRail(lead.rail, RAIL_NAVIGATION);
-  const trailOnRail = useScopedRail(trail.rail, RAIL_ACTIONS);
-  return { shownLeading: leadOnRail ? lead.rest : items(leading), shownTrailing: trailOnRail ? trail.rest : items(trailing) };
+  return { shownLeading: items(leading), shownTrailing: items(trailing) };
 }
 
 type TitleProps = Pick<SheetHeaderProps, "title" | "subtitle" | "subtitleEllipsis">;

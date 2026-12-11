@@ -26,7 +26,6 @@ import { setLinkPresenter } from "../link-chat-store";
 import { SplitProvider } from "../split-context";
 import { HardwareShortcuts, SplitShell } from "../split-layout";
 import { FrameShell } from "../safe-frame";
-import { SideRail, useHasRail } from "../side-rail";
 import { rootScreenLayout } from "../screen-layout";
 import { popoverPresentation, usePopover } from "../popover-frame";
 
@@ -41,7 +40,6 @@ export const unstable_settings = { anchor: "index" };
 export default function Layout() {
   const { colors: palette, scheme } = useTheme();
   const insets = useSafeAreaInsets();
-  const rail = useHasRail();
   const popover = usePopover();
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
@@ -80,12 +78,9 @@ export default function Layout() {
                     <StatusBar style="auto" />
                     <UpdateShell>
                       <ProviderUpdatesProvider>
-                        <FrameShell rail={<SideRail />}>
+                        <FrameShell>
                           <SplitShell>
-                            <Stack
-                              screenOptions={{ ...stackScreenOptions(palette), ...(rail ? { headerBackVisible: false } : {}) }}
-                              screenLayout={rootScreenLayout}
-                            >
+                            <Stack screenOptions={stackScreenOptions(palette)} screenLayout={rootScreenLayout}>
                               <Stack.Screen name="index" options={{ title: "Computers" }} />
                               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                               <Stack.Screen name="confirm-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />

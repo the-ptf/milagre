@@ -9,8 +9,6 @@ import { toggleSide } from "./orchestrator-side-pane";
 import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { HeaderButton, PullDown, pressStyle, type MenuSection } from "./ui";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
-import { RailToolbar } from "./side-rail";
 import { openSettingsPage } from "./tab-navigation";
 
 const menu = (name: string) =>
@@ -114,16 +112,8 @@ const sideLabel = (open: boolean) => (open ? "Hide the side panel" : "Show the s
 function MoreMenu({ name, board, side, onAssistant }: { name: string; board: boolean; side: boolean | null; onAssistant: () => Promise<void> }) {
   const items = menu(name).filter((item) => board || item.id !== "board");
   const sections: MenuSection[] = [{ items: items.map((item) => ({ ...item })) }];
-  const rail = (
-    <HeaderActionGroup>
-      {side !== null ? <HeaderAction label={sideLabel(side)} icon={side ? PanelRightCloseIcon : PanelRightOpenIcon} onPress={toggleSide} /> : null}
-      <PullDown label="More" sections={sections} onSelect={(id) => choose(id, onAssistant)}>
-        <HeaderAction label="More" icon={MoreHorizontalIcon} />
-      </PullDown>
-    </HeaderActionGroup>
-  );
   return (
-    <RailToolbar rail={rail}>
+    <>
       {Platform.OS === "ios" ? (
         <Stack.Toolbar placement="right">
           {side !== null ? <Stack.Toolbar.Button icon="sidebar.right" accessibilityLabel={sideLabel(side)} selected={side} onPress={toggleSide} /> : null}
@@ -151,7 +141,7 @@ function MoreMenu({ name, board, side, onAssistant }: { name: string; board: boo
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
-    </RailToolbar>
+    </>
   );
 }
 

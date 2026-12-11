@@ -114,7 +114,6 @@ import { LoadingLogo } from "../loading-logo";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
-import { useRailRoom } from "../side-rail";
 import {
   ChatHeaderPlace,
   chatHeaderActions,
@@ -292,7 +291,6 @@ function ChatPane({
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useSplitLayout();
-  const railRoom = useRailRoom(!paired);
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
   const [actionBusy, setBusy] = useState(false);
   const [sentAnswers, setSentAnswers] = useState<{ requestId: string; message: ChatMessage | null; count: number } | null>(null);
@@ -1532,7 +1530,7 @@ function ChatPane({
   };
   const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, room: railRoom, close: closeToAngelo });
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);

@@ -31,7 +31,7 @@ export default function TabsLayout() {
     if (origin) setSearchOrigin(origin);
   }, [tab]);
   return (
-    <NativeTabs tintColor={colors.ink} minimizeBehavior="onScrollDown">
+    <NativeTabs tintColor={colors.ink} minimizeBehavior="never">
       <NativeTabs.Trigger name="(chats)">
         <NativeTabs.Trigger.Icon src={CHATS_ICON} renderingMode="template" />
         <NativeTabs.Trigger.Label hidden>Chats</NativeTabs.Trigger.Label>
