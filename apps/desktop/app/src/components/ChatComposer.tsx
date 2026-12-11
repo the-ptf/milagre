@@ -540,7 +540,7 @@ export function ChatComposer({
                 />
                 <DocumentsTrack chatId={runtimeChat} hidden={isNewChat} readOnly={readOnlyHistory} onClosed={focusPrompt} />
                 <TaskTrack key={`tasks-${messages[0]?.session_id ?? "new"}`} plan={plan} />
-                {!isNewChat && runtimeChat && <SimulatorTrack key={`simulator-${runtimeChat}`} chatId={runtimeChat} />}
+                {!isNewChat && runtimeChat && <SimulatorTrack key={`simulator-${runtimeChat}`} chatId={runtimeChat} onSendComments={onSendPageComments} />}
                 {browserShown && (
                   <BrowserPanel
                     key={`browser-panel-${browserShown}`}

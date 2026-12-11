@@ -5,7 +5,7 @@ import { DURATION, EASE_OUT, useMotionScale } from "../../lib/ease";
 import { THEME_EVENT } from "../../lib/theme-sheet";
 import { useDismiss } from "../../lib/use-dismiss";
 import { morphFace, useSize, HIDDEN_FACE } from "../motion/morph";
-import { COMMENT_MENU, CommentCard, type CardControls } from "./CommentCard";
+import { COMMENT_MENU, CommentCard, type CardControls, type CommentCapture } from "./CommentCard";
 import { imageFilesOf, useCommentImages } from "./CommentImages";
 
 const MIN_AREA = 8;
@@ -132,13 +132,16 @@ export function CommentPin({
   comments,
   sent = false,
   offsetX = 0,
+  offsetY = 0,
 }: {
-  pin: Pick<DesignPin, "key" | "x" | "y" | "w" | "h" | "text" | "resolved" | "images" | "replies" | "createdAt"> & { design: { title: string } };
+  pin: Pick<DesignPin, "key" | "x" | "y" | "w" | "h" | "text" | "resolved" | "images" | "replies" | "createdAt"> & { design: { title: string } } & CommentCapture;
   number: number;
   open: boolean;
   scale: number;
   comments: Pick<PinControls, "onOpen" | "onRemove"> & CardControls;
   offsetX?: number;
+  /** Moves the open bubble, not the pin's place or its box, to keep it in view. */
+  offsetY?: number;
   sent?: boolean;
 }) {
   const reduce = useReducedMotion();
@@ -205,6 +208,7 @@ export function CommentPin({
           transform: `scale(${1 / scale})`,
           transformOrigin: "top left",
           marginLeft: open ? offsetX + shift : undefined,
+          marginTop: open ? offsetY : undefined,
         }}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
