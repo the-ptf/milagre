@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   ORCHESTRATOR_DEFAULTS,
   isMemoryImporting,
@@ -263,6 +263,23 @@ export function requestTaskOpen(key: string | null) {
 export function focusOrchestratorBox() {
   boxFocus += 1;
   navChanged();
+}
+
+const pageRequests = new Set<() => void>();
+
+/** Opens Angelo's page from anywhere in the window, such as an `@Angelo` tag in a message. */
+export function requestOrchestratorPage() {
+  pageRequests.forEach((open) => open());
+}
+
+/** The window's way to open Angelo's page with `show`, which `requestOrchestratorPage` also calls. */
+export function useOrchestratorPageRequests(show: (view: "orchestrator") => void) {
+  const open = useCallback(() => show("orchestrator"), [show]);
+  useEffect(() => {
+    pageRequests.add(open);
+    return () => void pageRequests.delete(open);
+  }, [open]);
+  return open;
 }
 
 export function useOrchestratorNav() {

@@ -68,7 +68,7 @@ export function PromptText({
             ) : part.kind === "project" ? (
               <ProjectChip name={part.name} />
             ) : part.kind === "orchestrator" ? (
-              <AngeloChip pickable />
+              <AngeloChip openable />
             ) : (
               <ImageChip index={part.index} name={imageNames?.[part.index - 1]} onOpen={onOpenImage ? () => onOpenImage(part.index) : undefined} />
             ),

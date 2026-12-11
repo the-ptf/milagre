@@ -157,7 +157,7 @@ function AngeloMentionChip() {
   const { colors, textPx } = useTheme();
   const look = useAngeloLook();
   return (
-    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={() => router.push("/angelo-avatar")} label={`${look.name}, choose the avatar`}>
+    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={() => router.push("/orchestrator")} label={`Open ${look.name}`}>
       <Mascot size={chipIcon(textPx)} color={look.color} avatar={look.avatar} />
       <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
         {look.name}

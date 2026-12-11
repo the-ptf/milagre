@@ -66,7 +66,7 @@ export function MenuRow({
   );
 }
 
-export function AvatarPicker({ avatar, color, onPick }: { avatar: string; color: string; onPick: (avatar: string) => void }) {
+function AvatarPicker({ avatar, color, onPick }: { avatar: string; color: string; onPick: (avatar: string) => void }) {
   const { colors } = useTheme();
   return (
     <Findable title="Mascot avatar">
