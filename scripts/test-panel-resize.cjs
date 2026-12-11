@@ -11,6 +11,7 @@ import { beginChatSwitch, commitChatSwitch, markChatSwitch } from "/src/lib/chat
 import { ChangesPanelSlot } from "/src/components/changes/ChangesPanelSlot";
 import { ResizableDockSlide } from "/src/components/agents/DockSlide";
 import { usePanelWidth } from "/src/components/agents/panel-width";
+import { useChatPaneFrame } from "/src/components/orchestrator/chat-pane-frame";
 import "/src/styles.css";
 document.documentElement.classList.add("dark");
 window.contentRenders = 0;
@@ -55,20 +56,36 @@ window.framesOf = (selector, run, ms = 700) =>
     };
     requestAnimationFrame(tick);
   });
+// As Angelo with a task's Chat open: the conversation and the task's Chat side by side in the workspace.
+function TaskSplit() {
+  const frame = useChatPaneFrame("orchestrator", true);
+  return (
+    <div data-routine-split className={\`flex h-full \${frame.row}\`}>
+      <div data-angelo-thread className={frame.page} />
+      <div data-run-chat-pane className={\`flex flex-col \${frame.className}\`} style={frame.style}>
+        {frame.handle}
+      </div>
+    </div>
+  );
+}
 window.chatSwitch = { begin: beginChatSwitch, commit: commitChatSwitch, mark: markChatSwitch };
 function App() {
   const [dock, setDock] = React.useState(false);
   const [changes, setChanges] = React.useState(true);
   const [chat, setChat] = React.useState({ id: 0, dock: false });
   const [instant, setInstant] = React.useState(false);
+  const [split, setSplit] = React.useState(false);
   window.setInstant = setInstant;
+  window.showSplit = setSplit;
   window.openDock = () => setDock(true);
   window.setDock = setDock;
   window.setChanges = setChanges;
   window.showChat = (id, open) => setChat({ id, dock: open });
   return (
     <div style={{ display: "flex", gap: 12, height: "100vh" }}>
-      <main data-workspace-main style={{ flex: 1, minWidth: 0 }} className="bg-surface" />
+      <main data-workspace-main style={{ flex: 1, minWidth: 0 }} className="bg-surface">
+        {split && <TaskSplit />}
+      </main>
       <ChangesPanelSlot open={changes}>
         <aside data-changes-panel className="w-[var(--changes-panel-width,320px)] shrink-0 rounded-window bg-surface" />
       </ChangesPanelSlot>
@@ -179,6 +196,26 @@ async function browserChecks() {
     assert.ok((await chat()) >= 419, "the chat keeps its room");
     await screenshot("dock-max");
 
+    const box = (selector) =>
+      evaluate(
+        `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { right: Math.round(r.right), width: Math.round(r.width) }; })()`,
+      );
+    const threadShown = 'getComputedStyle(document.querySelector("[data-angelo-thread]")).display !== "none"';
+    await evaluate("window.showSplit(true)");
+    await waitFor('!!document.querySelector("[data-run-chat-pane]")');
+    await delay(300);
+    const tight = { main: await box("[data-workspace-main]"), card: await box("[data-run-chat-pane]") };
+    assert.ok(tight.card.right <= tight.main.right, `an Angelo task's Chat stays out from under the dock: ${JSON.stringify(tight)}`);
+    assert.equal(tight.card.width, tight.main.width, "it takes the room the dock leaves");
+    assert.equal(await evaluate(threadShown), false, "and the conversation steps aside instead of squeezing into a sliver");
+    await screenshot("task-chat-beside-dock");
+    await evaluate("window.setDock(false)");
+    await waitFor(`!document.querySelector("[data-slot=dock]") && ${threadShown}`);
+    await delay(300);
+    assert.equal((await box("[data-run-chat-pane]")).width, 520, "with room again, the task's Chat is back at its width");
+    assert.ok((await box("[data-angelo-thread]")).width >= 360, "beside the conversation");
+    await evaluate("window.showSplit(false)");
+
     await window.loadURL(process.argv[2]);
     await waitFor('!!document.querySelector("[data-changes-panel]")');
     await settled("[data-changes-slot]");
@@ -229,9 +266,9 @@ async function browserChecks() {
     await evaluate("window.setInstant(true)");
     lands(await frames("[data-slot=dock]", "window.openDock()"), dockWidth, "a dock its Workspace tab brings forward lands at once");
     leaves(await frames("[data-slot=dock]", "window.setDock(false)"), dockWidth, "and goes at once when another tab comes forward");
-    console.log("Screenshots: changes-wide, dock-wide, dock-max in the temp directory");
+    console.log("Screenshots: changes-wide, dock-wide, dock-max, task-chat-beside-dock in the temp directory");
     console.log(
-      "PASS: changes panel and docked panel drag from their left edge, clamp, keep the chat's room, persist, reset, keyboard; land at once in a Chat switch or a Workspace tab switch",
+      "PASS: changes panel and docked panel drag from their left edge, clamp, keep the chat's room (an Angelo task's Chat too), persist, reset, keyboard; land at once in a Chat switch or a Workspace tab switch",
     );
     app.exit(0);
   } catch (error) {
