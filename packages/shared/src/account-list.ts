@@ -127,3 +127,16 @@ export function switchOrder(snapshot: AccountsSnapshot | null): { provider: Mode
     }))
     .filter((entry) => entry.names.length > 1);
 }
+
+export type AccountsRefresh = boolean | "terminal";
+
+/** Opening or returning to Accounts shows the saved list at once, then the default accounts rechecked on the computer that owns
+ * them: a terminal sign-in switches them without Milagre hearing of it. A computer too old to recheck keeps the saved list. */
+export async function openAccounts(
+  read: (refresh: AccountsRefresh) => Promise<AccountsSnapshot>,
+  show: (snapshot: AccountsSnapshot) => void,
+  fail: () => void,
+): Promise<void> {
+  await read(false).then(show, fail);
+  await read("terminal").then(show, () => {});
+}

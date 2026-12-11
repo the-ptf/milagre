@@ -49,6 +49,18 @@ const OPENCODE_SIGN_IN_MESSAGE =
   "OpenCode uses its own sign-in: run `opencode auth login` in a terminal and sign in to the OpenCode Console for your Go subscription. Zen's free models need none. Refresh after signing in.";
 const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, grok: GROK_SIGN_IN_MESSAGE, opencode: OPENCODE_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
 const DEFAULT_LABELS = { antigravity: "Default account", pi: "This computer" };
+const CODEX_CREDENTIALS = ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"];
+const CLAUDE_CREDENTIALS = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_PROFILE",
+];
+const sameIdentity = (a, b) => a.state === b.state && a.email === b.email && a.plan === b.plan;
 
 // Accounts saved under a provider's earlier id (Ollama's became Pi's) read under the current one.
 function withCurrentAccountProviders(raw) {
@@ -276,20 +288,7 @@ function createAccounts({
     }
     if (id === "default") return defaultEnvironment(provider, env, root);
     const next = { ...env };
-    const names =
-      provider === "codex"
-        ? ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
-        : [
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_VERTEX",
-            "CLAUDE_CODE_USE_FOUNDRY",
-            "ANTHROPIC_BASE_URL",
-            "ANTHROPIC_PROFILE",
-          ];
-    for (const name of names) next[name] = "";
+    for (const name of provider === "codex" ? CODEX_CREDENTIALS : CLAUDE_CREDENTIALS) next[name] = "";
     if (provider === "claude") next.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = "";
     next[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] = directory(provider, id);
     try {
@@ -342,12 +341,17 @@ function createAccounts({
       }),
     );
     if (refresh && checking) await checking;
-    if (refresh || !identities.size) {
+    const full = refresh === true || !identities.size;
+    if (full || refresh === "terminal") {
       checking ??= Promise.all(
         PROVIDERS.filter((provider) => installed.get(provider)).flatMap((provider) =>
-          [account(provider, "default"), ...saved.accounts.filter((a) => a.provider === provider)]
+          [account(provider, "default"), ...(full ? saved.accounts.filter((a) => a.provider === provider) : [])]
             .filter((a) => !logins.has(key(provider, a.id)))
-            .map((a) => check(provider, a.id)),
+            .map(async (a) => {
+              const previous = identities.get(key(provider, a.id));
+              const next = await check(provider, a.id);
+              if (previous && !sameIdentity(previous, next)) changed(provider);
+            }),
         ),
       ).finally(() => {
         checking = null;

@@ -9,11 +9,13 @@ import { createRoot } from 'react-dom/client';
 import { SettingsPanel, SettingsNav } from '/src/components/Settings';
 import '/src/styles.css';
 let snapshot = { providers: ['claude', 'codex', 'antigravity'].map(provider => ({ provider, selectedId: 'default', accounts: [
-  { id: 'default', provider, label: 'Connected CLI account', email: 'personal@example.test', plan: 'pro', state: 'ready' },
+  { id: 'default', provider, label: 'Connected CLI account', email: 'personal@example.test', plan: provider === 'claude' ? 'team' : 'pro', state: 'ready' },
   { id: 'work', provider, label: 'Work', email: 'work@example.test', plan: 'team', state: 'ready' },
   { id: 'business', provider, label: 'Business', email: 'business@example.test', plan: provider === 'claude' ? 'self_serve_business_polite' : 'business', state: 'ready' },
 ] })) };
 window.calls = [];
+window.reads = [];
+window.terminalPlan = 'pro';
 window.scopes = [
   { key: '/alpha', name: 'alpha', kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
   { key: 'milagre-link:1', name: 'Phone relay', kind: 'link', projects: [], accounts: { claude: 'business', codex: 'default', antigravity: 'default' } },
@@ -29,7 +31,11 @@ window.milagre = {
    window.cli = { state: 'ready' };
    return { ok: true, version: '1.3.0' };
  },
- listAccounts: async () => ({ providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) }),
+ listAccounts: async (refresh) => {
+   window.reads.push(refresh);
+   if (refresh === 'terminal') snapshot.providers[0].accounts[0].plan = window.terminalPlan;
+   return { providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) };
+ },
  listRecentProjects: async () => [],
  onAccountsChanged: () => () => {},
  listAccountScopes: async () => structuredClone(window.scopes),
@@ -77,8 +83,13 @@ async function browserChecks() {
     await win.loadURL(process.argv[2]);
     const row = (key) => `document.querySelector('[data-account-row="${key}"]')`;
     await waitFor(`!!${row("claude:default")}`);
+    // Claude signed in to another plan in a terminal: opening Accounts rechecks it on the computer after the saved list.
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Pro"`);
     await shot("accounts");
-    assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · TerminalDefaultCLI login · Pro");
+    assert.deepEqual(await evaluate("window.reads"), [false, "terminal"]);
+    await evaluate("window.terminalPlan = 'max'; window.dispatchEvent(new Event('focus'))");
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Max"`);
+    assert.deepEqual(await evaluate("window.reads"), [false, "terminal", false, "terminal"]);
     assert.equal(await evaluate(`${row("claude:work")}.textContent`), "Claude · WorkSigned in · Team");
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");

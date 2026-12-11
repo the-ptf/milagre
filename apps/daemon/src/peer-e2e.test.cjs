@@ -447,3 +447,58 @@ test("a paired computer's focus stays on this Mac: only this Mac's own window fo
   await mac.client.call("daemon:focus", [{ focused: false }]);
   assert.equal(told.at(-1), false);
 });
+
+test("a paired desktop and a phone opening Accounts see the terminal sign-in that changed on the computer", async (t) => {
+  const fs = require("node:fs/promises");
+  const os = require("node:os");
+  const path = require("node:path");
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "terminal-identity-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const statusFile = path.join(dir, "status.json");
+  const signIn = (plan) => fs.writeFile(statusFile, JSON.stringify({ loggedIn: true, email: "victor@example.test", subscriptionType: plan }));
+  const script = path.join(dir, "claude.cjs");
+  await fs.writeFile(script, `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(statusFile)}, "utf8"));\n`);
+  let command = path.join(dir, "claude");
+  if (process.platform === "win32") {
+    command += ".cmd";
+    await fs.writeFile(command, `@"${process.execPath}" "${script}" %*\r\n`);
+  } else await fs.writeFile(command, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o700 });
+  await signIn("team");
+  const mac = await startTestMac(t, {
+    runtime: { agentCli: async (provider) => (provider === "claude" ? { command } : { problem: "Provider CLI unavailable in this fixture" }) },
+  });
+  const desktop = mac.dial(connectDesktop, { name: "Accounts viewer" });
+  await desktop.hello();
+  const phone = mac.dial(connectPhone, { name: "Victor's iPhone" });
+  assert.ok((await phone.hello()).channel);
+  const plan = (snapshot) => snapshot.providers.find((group) => group.provider === "claude").accounts.find((account) => account.id === "default").plan;
+  const fromDesktop = async (refresh) => {
+    const reply = await desktop.call("accounts:list", [refresh]);
+    assert.equal(reply.error, undefined);
+    return plan(reply.result);
+  };
+  let request = 0;
+  const fromPhone = async (refresh) => {
+    phone.request(++request, {
+      method: "POST",
+      path: "/rpc",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ v: 1, method: "accounts:list", args: [refresh] }),
+    });
+    const body = JSON.parse(new TextDecoder().decode((await phone.response(request)).body));
+    assert.equal(body.error, undefined);
+    return plan(body.result);
+  };
+
+  assert.equal(await fromDesktop(false), "team");
+  await signIn("max");
+  assert.equal(await fromDesktop(false), "team", "a background read keeps the saved identity");
+  const changed = desktop.event("accounts:changed", () => true);
+  assert.equal(await fromDesktop("terminal"), "max");
+  await within(changed, "accounts:changed after the terminal identity changed");
+
+  await signIn("pro");
+  assert.equal(await fromPhone(false), "max");
+  assert.equal(await fromPhone("terminal"), "pro");
+  assert.equal(await fromDesktop(false), "pro");
+});

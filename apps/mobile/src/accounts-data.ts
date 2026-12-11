@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, UsageSnapshot } from "@milagre/shared/model";
-import type { AccountTone } from "@milagre/shared/account-list";
+import { openAccounts, type AccountTone } from "@milagre/shared/account-list";
 import { useAccountUsage } from "@milagre/shared/use-account-usage";
 import { allComputers, useComputerViews } from "./all-computers";
 import { useSession } from "./session";
@@ -28,28 +28,36 @@ export function useAccountsComputer(hostId?: string) {
   return { client, current, name: (current ? session.hostName : view?.name) || "your computer" };
 }
 
-export function useAccounts(client: Client | null, current: boolean) {
+const LOAD_FAILED = "Could not load accounts. Check the computer connection, then refresh.";
+
+/** `terminal` is for the Accounts screens: each visit, and each return to the app, rechecks the terminal sign-ins on the computer. */
+export function useAccounts(client: Client | null, current: boolean, { terminal = false } = {}) {
   const { refreshProviders } = useSession();
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const show = useCallback((value: AccountsSnapshot) => {
+    setSnapshot(value);
+    setError("");
+  }, []);
+  const fail = useCallback(() => setError(LOAD_FAILED), []);
   const load = useCallback(
-    (refresh = false) =>
-      client
-        ? client.call<AccountsSnapshot>("accounts:list", [refresh]).then(
-            (value) => {
-              setSnapshot(value);
-              setError("");
-            },
-            () => setError("Could not load accounts. Check the computer connection, then refresh."),
-          )
-        : Promise.resolve(),
-    [client],
+    (refresh = false) => (client ? client.call<AccountsSnapshot>("accounts:list", [refresh]).then(show, fail) : Promise.resolve()),
+    [client, show, fail],
   );
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      if (!terminal || !client) {
+        void load();
+        return;
+      }
+      const open = () => void openAccounts((refresh) => client.call<AccountsSnapshot>("accounts:list", [refresh]), show, fail);
+      open();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") open();
+      });
+      return () => subscription.remove();
+    }, [client, load, show, fail, terminal]),
   );
   const signingIn = snapshot?.providers.some((group) => group.accounts.some((account) => account.state === "signing-in"));
   useEffect(() => {

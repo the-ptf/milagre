@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
+import { openAccounts } from "@milagre/shared/account-list";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { AccountUsageSource } from "@milagre/shared/use-account-usage";
 import { bridgeFor } from "../../lib/computer-bridge";
@@ -11,25 +12,28 @@ export function useAccounts(computerId: string, computerName: string | null, onl
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(
-    async (refresh = false) => {
-      try {
-        setSnapshot(await bridge.listAccounts(refresh));
-        setError("");
-      } catch {
-        setError(
-          computerName
-            ? `Could not load accounts on ${computerName}. Check that it is online, then refresh.`
-            : "Could not load accounts. Check the computer connection, then refresh.",
-        );
-      }
-    },
-    [bridge, computerName],
+  const show = useCallback((next: AccountsSnapshot) => {
+    setSnapshot(next);
+    setError("");
+  }, []);
+  const fail = useCallback(
+    () =>
+      setError(
+        computerName
+          ? `Could not load accounts on ${computerName}. Check that it is online, then refresh.`
+          : "Could not load accounts. Check the computer connection, then refresh.",
+      ),
+    [computerName],
   );
+  const load = useCallback((refresh = false) => bridge.listAccounts(refresh).then(show, fail), [bridge, show, fail]);
   useEffect(() => {
-    if (online) void load();
-    return bridge.onAccountsChanged?.(() => void load());
-  }, [bridge, load, online]);
+    if (!online) return;
+    const open = () => void openAccounts((refresh) => bridge.listAccounts(refresh), show, fail);
+    open();
+    window.addEventListener("focus", open);
+    return () => window.removeEventListener("focus", open);
+  }, [bridge, show, fail, online]);
+  useEffect(() => bridge.onAccountsChanged?.(() => void load()), [bridge, load]);
   const signingIn = snapshot?.providers.some((group) => group.accounts.some((account) => account.state === "signing-in")) ?? false;
   useEffect(() => {
     if (!signingIn) return;
