@@ -283,7 +283,7 @@ function createTokenUsageScan({ cacheFile, roots, now = Date.now }) {
       for (const call of readAntigravityCalls(file, { fallbackAt: stats.mtimeMs })) addRow(entry, Math.floor(call.at / HOUR), call.model, session, call);
     } catch (error) {
       if (error.code !== "ENOENT") console.warn("Milagre couldn't read an Antigravity session for token usage:", error.message);
-      if (previous) return false;
+      return false;
     }
     pruneRows(entry, now());
     cache.files[id] = entry;

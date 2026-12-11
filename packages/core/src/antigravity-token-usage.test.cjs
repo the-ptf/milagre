@@ -141,6 +141,21 @@ test("Antigravity usage comes from its session databases, one row per model, eac
   assert.equal(reopened.rows().length, 2);
 });
 
+test("An Antigravity session that can't be read yet is read again on the next scan", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
+  session(dir, "session-1", { steps: [[0, step(AT, usage({ model: 1036, input: 40, output: 4 }))]] });
+  const file = path.join(dir, "session-1.db");
+  fs.chmodSync(file, 0);
+  t.after(() => fs.chmodSync(file, 0o600));
+  t.mock.method(console, "warn", () => {});
+  const scan = createTokenUsageScan({ cacheFile: path.join(dir, "cache.json"), roots: async () => [{ provider: "antigravity", dir, milagre: true }] });
+  await scan.scan();
+  assert.deepEqual(scan.rows(), []);
+  fs.chmodSync(file, 0o600);
+  assert.equal(await scan.scan(), true);
+  assert.equal(scan.rows()[0]?.input, 40);
+});
+
 test("agy 1.3.0 stores each request three times without ids: in its generation, its attempt list and its step", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
   const counts = usage({ model: 1036, input: 16026, output: 32, thinking: 30 });
