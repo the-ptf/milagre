@@ -100,7 +100,7 @@ test("a local MCP send stays queued through Stop and a retry after restart", asy
   const connection = await f.runtime.invoke("local-mcp:create", [{ label: "Local editor", grants }]);
   const id = Object.values(f.opened.state.sessions)[0].id;
   const chatId = `${f.project}#${id}`;
-  await f.runtime.invoke("chat:send", [{ projectPath: f.project, sessionId: id, body: "Working", provider: "antigravity", model: "fixture" }]);
+  await f.runtime.invoke("chat:send", [{ projectPath: f.project, sessionId: id, body: "Working", provider: "kiro", model: "fixture" }]);
   await waitUntil(() => f.sessions[0]?.turns.length === 1);
   const args = { projectPath: f.project, chatId, prompt: "Next task", requestId: "queued-task" };
   await call(connection, "chat_start", args);
