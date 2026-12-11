@@ -1,4 +1,5 @@
 import { pullRequestRefs } from "./chat-pull-requests.mjs";
+import { designsToPick } from "./design-choice.mjs";
 
 export const isGitNote = (message) => typeof message?.context === "object" && message.context?.kind === "git-action";
 
@@ -22,6 +23,8 @@ export function summarizeChat(messages) {
   if (lastReply?.outcome) summary.lastOutcome = lastReply.outcome;
   const refs = pullRequestRefs(messages);
   if (refs.length) summary.pullRequests = refs;
+  const designs = designsToPick(messages);
+  if (designs.length) summary.designsToPick = designs;
   if (lastModel) summary.lastModel = lastModel;
   if (openHandoff !== undefined) summary.openHandoff = openHandoff;
   const sent = messages

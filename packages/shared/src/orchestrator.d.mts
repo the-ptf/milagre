@@ -333,6 +333,18 @@ export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label:
 export function taskPermissionMode(setting: TaskPermissionMode, sent: unknown): "ask" | "auto" | "full";
 export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
+/** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
+export function designPickText(titles: readonly string[] | null | undefined): string | null;
+/** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
+export function designsOffered(session: { summary?: { designsToPick?: string[] } } | null | undefined): readonly string[];
+/**
+ * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
+ * waits on, which designs and why. `waiting`: it asks something else first.
+ */
+export function taskDesignPick(
+  offered: readonly string[],
+  input: { column: BoardColumn; pullRequest: BoardPullRequest; waiting: boolean },
+): { designs: readonly string[]; text: string | null };
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
 export const START_DELAY_MAX_SECONDS: number;
@@ -381,6 +393,8 @@ export function boardColumn(input: {
   active?: boolean;
   outcome?: TaskOutcome;
   placed?: BoardColumn | null;
+  /** Its Chat offered designs and waits for the owner to pick one: a finished task without a PR then needs them. */
+  picking?: boolean;
 }): BoardColumn;
 export function placedColumn(session: TaskChatSession | null | undefined): BoardColumn | null;
 export function isIrreversible(input?: { tool?: string; command?: string; text?: string }): boolean;
