@@ -646,6 +646,7 @@ test("Stop cancels the prompt and keeps the process when the agent honours it", 
   await session.interrupt();
   await ended(events);
   assert.deepEqual(events.at(-1), { type: "turn-cancelled" });
+  assert.equal(replyText(events), "Working");
   assert.equal(session.closed, false);
   assert.equal((await sent(session, "session/cancel")).length, 1);
 });

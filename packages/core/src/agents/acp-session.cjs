@@ -524,10 +524,15 @@ class AcpSession {
     const update = params.update ?? {};
     if (this.subagents?.route(update)) return;
     if (!this.turnActive && !STATE_UPDATES.has(update.sessionUpdate)) return;
-    // Once Stop is pressed, Antigravity answers with "The request was cancelled by the client." as reply text.
-    if (this.cancelRequested && update.sessionUpdate === "agent_message_chunk") return;
+    // Antigravity answers a cancel with "The request was cancelled by the client." as reply text: after Stop, and
+    // when a steered message or typed answer cancels the running prompt (where later text is still the agent's).
+    if (update.sessionUpdate === "agent_message_chunk" && (this.cancelRequested || (this.continuation && this.isCancelNotice(update.content)))) return;
     if (update.sessionUpdate === "tool_call") this.escalation?.called();
     this.mapUpdate(update);
+  }
+
+  isCancelNotice(content) {
+    return Boolean(this.config.cancelNotice) && content?.type === "text" && str(content.text) === this.config.cancelNotice;
   }
 
   mapUpdate(raw) {

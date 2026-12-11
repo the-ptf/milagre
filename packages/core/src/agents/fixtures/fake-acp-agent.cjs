@@ -393,6 +393,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return void prompted(id, params);
     case "session/cancel":
       if (scenario === "slow" && promptWaiter) {
+        text(promptWaiter.sessionId, "The request was cancelled by the client.");
         send({ id: promptWaiter.id, result: { stopReason: "cancelled" } });
         promptWaiter = null;
       }
