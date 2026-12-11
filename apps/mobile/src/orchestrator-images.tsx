@@ -75,7 +75,6 @@ export function useOrchestratorImages(client: Client) {
       const added = source === "video" ? await recordVideo() : typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const movies = added.filter((item) => item.video);
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      const start = committed.current.length;
       const refused = photos.length ? photoProblem([...committed.current, ...photos]) : "";
       if (photos.length && !refused) commit([...committed.current, ...photos]);
       const room = Math.max(0, ORCHESTRATOR_MAX_VIDEOS - recorded.current.length);
@@ -89,7 +88,8 @@ export function useOrchestratorImages(client: Client) {
             ? "Only photos and videos can go to Angelo."
             : "");
       setDraft((draft) => ({ ...draft, error: notice }));
-      return refused ? [] : photos.map((_, index) => start + index + 1);
+      if (refused) return [];
+      return photos.map((photo) => committed.current.findIndex((item) => item.id === photo.id) + 1).filter((number) => number > 0);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
       return [];

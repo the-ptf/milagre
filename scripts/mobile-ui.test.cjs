@@ -11614,6 +11614,15 @@ test("an Angelo pick keeps its photos and every video that uploaded when a later
     ["C.mp4"],
     "A stays removed after C finishes",
   );
+
+  const second = { ...photo, id: "q", name: "Photo 2.jpg", image: { ...photo.image, id: "q" } };
+  picked = [second, video("D.mp4")];
+  uploads.hold = "D.mp4";
+  const numbered = render().attach("photos");
+  await new Promise((resolve) => setImmediate(resolve));
+  render().remove("p");
+  release();
+  assert.deepEqual([...(await numbered)], [1], "a photo removed during the upload renumbers the one just added");
 });
 
 test("revisited mobile transcripts render their cached messages before refresh, including offline", async () => {
