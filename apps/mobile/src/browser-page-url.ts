@@ -46,11 +46,3 @@ export function originalPageUrl(url: string, original: string, loaded: string): 
     return original;
   }
 }
-
-export function externalPageUrl(url: string, bootstrap: string, proxyOrigin: string): string {
-  const page = new URL(url);
-  if (page.origin !== proxyOrigin) return url;
-  const login = new URL(bootstrap);
-  login.searchParams.set("path", page.pathname + page.search + page.hash);
-  return login.href;
-}

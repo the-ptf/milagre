@@ -89,7 +89,7 @@ When the person signs in on a Browser panel page themselves, the panel offers to
 
 ## Imported sign-ins
 
-Settings › Browser › Imported sign-ins, and the sign-in button in the Browser panel's toolbar and new page, bring every sign-in of one browser profile on this computer into the Browser panel's own session (`persist:milagre-browser`), so pages open signed in and agents can use those sessions. The whole profile comes in, as in Orca and T3 Code; nothing syncs.
+Settings › Browser › Imported sign-ins brings every sign-in of one browser profile on this computer into the Browser panel's own session (`persist:milagre-browser`), so pages open signed in and agents can use those sessions. The whole profile comes in, as in Orca and T3 Code; nothing syncs.
 
 - **Picking the profile:** the dialog opens on the profile used last, the one whose cookie database (or its write-ahead log) changed most recently, then the profile its browser opens with (`Local State` › `profile.last_used`). Nothing is read from a profile until Import, so macOS asks for the Keychain or for access to the browser only then.
 - **Sources:**
