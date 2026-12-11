@@ -1,16 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  accountSwitchText,
-  isAccountSwitch,
-  limitChoices,
-  limitHeadline,
-  limitNoticeOf,
-  replyWithoutLimitNotice,
-  resetTime,
-  switchedText,
-  usageLimitOf,
-} from "./usage-limit.mjs";
+import { accountSwitchText, isAccountSwitch, limitChoices, limitHeadline, limitReply, resetTime, switchedText, usageLimitOf } from "./usage-limit.mjs";
 import type { ProjectAccountsSnapshot, UsageLimitContext } from "./model.ts";
 
 const NOW = new Date(2026, 9, 13, 12, 0);
@@ -49,18 +39,14 @@ test("only a reply the usage limit stopped has a limit", () => {
 
 test("a limited reply shows only what the agent wrote before the limit, never the provider's limit message", () => {
   const notice = "You've hit your 5-hour limit · resets 9:30pm (America/Toronto)";
-  assert.equal(replyWithoutLimitNotice({ body: notice, context: { ...limit, notice } }), "");
-  assert.equal(replyWithoutLimitNotice({ body: `Half done\n\n${notice}`, context: { ...limit, notice } }), "Half done");
-  assert.equal(replyWithoutLimitNotice({ body: notice, context: limit }), "");
-  assert.equal(replyWithoutLimitNotice({ body: `Half done\n\n${notice}`, context: limit }), "Half done");
-  assert.equal(
-    replyWithoutLimitNotice({ body: "Agent error: The model gpt-x is not supported.", context: null }),
-    "Agent error: The model gpt-x is not supported.",
-  );
-  assert.equal(replyWithoutLimitNotice({ body: "Half done\n\nCodex stopped unexpectedly.", context: null }), "Half done\n\nCodex stopped unexpectedly.");
-  assert.equal(limitNoticeOf({ body: `Half done\n\n${notice}`, context: { ...limit, notice } }), notice);
-  assert.equal(limitNoticeOf({ body: `Half done\n\n${notice}`, context: limit }), notice);
-  assert.equal(limitNoticeOf({ body: "Half done", context: null }), "");
+  const step = { id: "s", kind: "shell", title: "Ran `ls`", status: "done" } as const;
+  assert.deepEqual(limitReply({ body: notice, context: { ...limit, notice } }), { reply: "", notice, only: true });
+  assert.deepEqual(limitReply({ body: `Half done\n\n${notice}`, context: { ...limit, notice } }), { reply: "Half done", notice, only: false });
+  assert.deepEqual(limitReply({ body: notice, context: limit }), { reply: "", notice, only: true }, "saved before notice existed");
+  assert.deepEqual(limitReply({ body: `Half done\n\n${notice}`, context: limit }), { reply: "Half done", notice, only: false });
+  assert.equal(limitReply({ body: notice, context: limit, steps: [step] }).only, false, "a reply with steps still shows them");
+  const failure = "Half done\n\nAgent error: The model gpt-x is not supported.";
+  assert.deepEqual(limitReply({ body: failure, context: null }), { reply: failure, notice: "", only: false });
 });
 
 test("the reset reads as a time today, a weekday and time later, and nothing once past", () => {

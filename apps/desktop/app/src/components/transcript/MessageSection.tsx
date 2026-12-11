@@ -1,5 +1,5 @@
 import { TranscriptDivider } from "../primitives/TranscriptDivider";
-import { quoteSegments } from "@milagre/shared/prompt-parts";
+import { onlyImageMentions, quoteSegments } from "@milagre/shared/prompt-parts";
 import { SentQuote } from "../QuoteChips";
 import { providerForId } from "../../lib/models";
 import { providerName } from "@milagre/shared/providers";
@@ -12,22 +12,20 @@ import { PullRequestActionCard } from "../agents/PullRequestActionCard";
 import { IssueCard } from "../agents/IssueCard";
 import { AdvisorResultCard } from "../agents/AdvisorResultCard";
 import { UsageLimitCard } from "../agents/UsageLimitCard";
-import { isAccountSwitch, isLimitReset, limitNoticeOf, limitResetText, replyWithoutLimitNotice, usageLimitOf } from "@milagre/shared/usage-limit";
+import { isAccountSwitch, isLimitReset, limitReply, limitResetText, usageLimitOf } from "@milagre/shared/usage-limit";
 import { isPullRequestAction } from "@milagre/shared/pr-action";
 import { issueCard } from "@milagre/shared/issue-start";
 import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
 import { CommentReplyCard } from "../agents/CommentReplyCard";
-import type { LimitResume, ImageAttachment } from "../../model";
 import { reportMarker } from "@milagre/shared/subchat-states";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { GitForkIcon, PencilEdit02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
 import type { RoutineRunContext } from "@milagre/shared/model";
-import type { AgentCliStatus, ChatMessage as AppChatMessage, ChatStep, ModelOption, ModelProvider } from "../../model";
+import type { AgentCliStatus, ChatMessage as AppChatMessage, ChatStep, ImageAttachment, LimitResume, ModelOption, ModelProvider } from "../../model";
 import { Attachments } from "../Attachments";
 import { MessageSettleButtons } from "./MessageSettleButtons";
 import { lazyView } from "../../lib/lazy-view";
 import { PromptText } from "../PromptText";
-import { onlyImageMentions } from "@milagre/shared/prompt-parts";
 import { useFilesRoot } from "../editor-links";
 import { useSentSkills } from "../useSentSkills";
 import { isRemoteKey, useScope } from "../../lib/computer-bridge";
@@ -559,6 +557,7 @@ function MessageBody({
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
   if (reply) return <CommentReplyCard reply={reply} />;
   if (answered) return <AnswerCard answered={answered} skills={mentions.described} files={mentions.isFile} />;
+  if (limitReply(message).only) return null;
   if (isUser)
     return message.body.trim() && !onlyImageMentions(message.body, message.images?.length ?? 0) ? (
       <UserBody
@@ -592,7 +591,7 @@ function MessageBody({
   return (
     <StepDetailsMessage id={message.id}>
       <ReplyContent
-        body={replyWithoutLimitNotice(message)}
+        body={limitReply(message).reply}
         steps={steps}
         attachments={message.images}
         streaming={streaming}
@@ -633,7 +632,7 @@ function ReplyFooter({
       {limit && (
         <UsageLimitCard
           limit={limit}
-          notice={limitNoticeOf(message)}
+          notice={limitReply(message).notice}
           sessionId={message.session_id}
           interactive={limitInteractive}
           pending={limitPending?.sourceMessageId === message.id ? limitPending : undefined}

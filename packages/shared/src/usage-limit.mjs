@@ -5,23 +5,19 @@ export function usageLimitOf(message) {
   return typeof context === "object" && context !== null && context.kind === "limit" ? context : null;
 }
 
-function splitLimitReply(message) {
+/**
+ * How a reply shows next to its limit card: `reply` is the body without the provider's own limit message (`notice`),
+ * and `only` says nothing but the card is left to show.
+ */
+export function limitReply(message) {
   const body = message?.body ?? "";
   const limit = usageLimitOf(message);
-  if (!limit) return { reply: body, notice: "" };
-  if (limit.notice && body.endsWith(limit.notice)) return { reply: body.slice(0, -limit.notice.length).trimEnd(), notice: limit.notice };
-  const cut = body.lastIndexOf("\n\n");
-  return cut === -1 ? { reply: "", notice: body.trim() } : { reply: body.slice(0, cut).trimEnd(), notice: body.slice(cut).trim() };
-}
-
-/** The reply a limited turn shows above its limit card: the body without the provider's limit message. */
-export function replyWithoutLimitNotice(message) {
-  return splitLimitReply(message).reply;
-}
-
-/** The provider's own limit message on a limited reply, which the limit card replaces. */
-export function limitNoticeOf(message) {
-  return splitLimitReply(message).notice;
+  if (!limit) return { reply: body, notice: "", only: false };
+  const known = Boolean(limit.notice) && body.endsWith(limit.notice);
+  const cut = known ? body.length - limit.notice.length : body.lastIndexOf("\n\n");
+  const reply = cut === -1 ? "" : body.slice(0, cut).trimEnd();
+  const notice = known ? limit.notice : body.slice(Math.max(cut, 0)).trim();
+  return { reply, notice, only: !reply && !message.steps?.length };
 }
 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();

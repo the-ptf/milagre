@@ -171,6 +171,11 @@ async function browserChecks(base) {
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons while a turn runs");
     const transcript = 'document.querySelector("[data-slot=message][data-from=assistant]").textContent';
     assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "the card replaces the provider's limit message");
+    assert.equal(
+      await evaluate('!!document.querySelector("[data-slot=message][data-from=assistant] [data-message-copy-footer]")'),
+      false,
+      "nothing but the card: no empty action row",
+    );
     await screenshot("static");
     await open("partial");
     assert.match(await evaluate(transcript), /Half the export is wired\./, "what the agent wrote before the limit stays");
