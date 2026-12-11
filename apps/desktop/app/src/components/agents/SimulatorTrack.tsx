@@ -281,7 +281,7 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
             <div className="min-w-0 flex-1">
               <DevicePicker
                 selected={selected}
-                devices={list.attached ?? []}
+                list={list}
                 onPick={setSelected}
                 onList={(attach) => {
                   setSelected(null);
@@ -421,12 +421,12 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
 
 function DevicePicker({
   selected,
-  devices,
+  list,
   onPick,
   onList,
 }: {
   selected: SimulatorDevice;
-  devices: SimulatorDevice[];
+  list: SimulatorList;
   onPick(device: SimulatorDevice): void;
   onList(attach: boolean): void;
 }) {
@@ -448,21 +448,25 @@ function DevicePicker({
       </button>
       {open && (
         <Popover anchor={trigger} align="start" width={260} label="Choose simulator" onClose={() => setOpen(false)} data-simulator-picker>
-          {devices.map((device) => (
-            <MenuRow
-              key={device.id}
-              data-simulator-device={device.id}
-              role="menuitemradio"
-              checked={device.id === selected.id}
-              icon={KIND_ICONS[simulatorKind(device)]}
-              title={device.name}
-              trailing={simulatorRuntimeLabel(device)}
-              onClick={() => {
-                setOpen(false);
-                if (device.id !== selected.id) onPick(device);
-              }}
-            />
-          ))}
+          {(list.attached ?? []).map((device) => {
+            const live = list.devices.some((d) => d.id === device.id);
+            return (
+              <MenuRow
+                key={device.id}
+                data-simulator-device={device.id}
+                role="menuitemradio"
+                checked={device.id === selected.id}
+                disabled={!live}
+                icon={KIND_ICONS[simulatorKind(device)]}
+                title={device.name}
+                trailing={live ? simulatorRuntimeLabel(device) : "Stopped"}
+                onClick={() => {
+                  setOpen(false);
+                  if (device.id !== selected.id) onPick(device);
+                }}
+              />
+            );
+          })}
           <MenuSeparator />
           <MenuRow
             title="All simulators"

@@ -257,7 +257,7 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
           ? deviceHeader({
               colors,
               device: selected,
-              devices: list?.attached ?? [],
+              list,
               onPick: (device) => setSelected(device),
               onList: (attach) => {
                 setChoosing(true);
@@ -396,8 +396,8 @@ const RECONNECT = { flex: 1, alignItems: "center", justifyContent: "center", pad
 
 function reconnectButton({ reason, onPress }: { reason: string; onPress: () => void }) {
   return (
-    <View accessibilityHint={reason} style={RECONNECT}>
-      <PillButton title="Reconnect" icon={Refresh01Icon} onPress={onPress} />
+    <View style={RECONNECT}>
+      <PillButton title="Reconnect" accessibilityLabel={`Reconnect. ${reason}`} icon={Refresh01Icon} onPress={onPress} />
     </View>
   );
 }
@@ -419,7 +419,7 @@ const ALL = "all";
 function deviceHeader({
   colors,
   device,
-  devices,
+  list,
   onPick,
   onList,
   onHandheld,
@@ -427,12 +427,14 @@ function deviceHeader({
 }: {
   colors: ReturnType<typeof useTheme>["colors"];
   device: SimulatorDevice;
-  devices: SimulatorDevice[];
+  list: SimulatorList | null;
   onPick: (device: SimulatorDevice) => void;
   onList: (attach: boolean) => void;
   onHandheld?: () => void;
   onClose?: () => void;
 }) {
+  const devices = list?.attached ?? [];
+  const running = list?.devices ?? [];
   const caption = { color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, gap: 8 }}>
@@ -441,7 +443,18 @@ function deviceHeader({
           label={`${device.name}, choose simulator`}
           hitSlop={12}
           sections={[
-            { items: devices.map((item) => ({ id: item.id, title: item.name, subtitle: simulatorRuntimeLabel(item), checked: item.id === device.id })) },
+            {
+              items: devices.map((item) => {
+                const live = running.some((d) => d.id === item.id);
+                return {
+                  id: item.id,
+                  title: item.name,
+                  subtitle: live ? simulatorRuntimeLabel(item) : "Stopped",
+                  checked: item.id === device.id,
+                  disabled: !live,
+                };
+              }),
+            },
             {
               items: [
                 { id: ALL, title: "All simulators", systemImage: "list.bullet" },

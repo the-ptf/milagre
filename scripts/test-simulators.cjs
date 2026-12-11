@@ -242,8 +242,6 @@ async function browserChecks() {
       "theme changes must preserve the receiver document",
     );
     await screenshot("docked-light");
-    // Real WebRTC video in the receiver, with deterministic pixels at the capture boundary.
-    await evaluate("window.simulatorVideo=true");
     const receiver = 'document.querySelector("[data-slot=simulator-frame]").contentDocument';
     const streamPixel = async (x, y) => {
       const point = await evaluate(`(()=>{
@@ -276,16 +274,13 @@ async function browserChecks() {
       }
       assert.equal(await evaluate(receiver + '.querySelectorAll("#hardware,#cutout").length'), 0);
     };
-    assert.equal(await evaluate(receiver + '.querySelector("#retry").hidden'), false, "a failed connection shows Reconnect");
-    assert.equal(await evaluate(receiver + '.querySelector("#extras").hidden'), true, "a failed connection keeps the extra controls closed");
-    assert.equal(
-      await evaluate(
-        `(()=>{const doc=${receiver},b=doc.querySelector("#retry").getBoundingClientRect(),s=doc.querySelector("#screen").getBoundingClientRect();return Math.abs(b.left+b.width/2-(s.left+s.width/2))<2&&Math.abs(b.top+b.height/2-(s.top+s.height/2))<2})()`,
-      ),
-      true,
-      "Reconnect sits in the center of the screen",
+    // A failed connection shows one Reconnect, centered on the screen, with the extra controls closed.
+    await waitFor(
+      `(()=>{const doc=${receiver},retry=doc.querySelector("#retry");if(retry.hidden||!doc.querySelector("#extras").hidden)return false;const b=retry.getBoundingClientRect(),s=doc.querySelector("#screen").getBoundingClientRect();return Math.abs(b.left+b.width/2-(s.left+s.width/2))<2&&Math.abs(b.top+b.height/2-(s.top+s.height/2))<2})()`,
     );
     await screenshot("failure-reconnect");
+    // Real WebRTC video in the receiver, with deterministic pixels at the capture boundary.
+    await evaluate("window.simulatorVideo=true");
     await evaluate(receiver + '.querySelector("#retry").click()');
     await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     await waitFor(receiver + '.querySelector("video").videoWidth>0');
@@ -515,6 +510,11 @@ async function browserChecks() {
     await waitFor('!!document.querySelector("[data-simulator-picker]")');
     assert.equal(await evaluate("!!document.querySelector(\"[aria-label='Back to devices']\")"), false, "the device name opens a menu, not the list");
     await screenshot("device-picker");
+    const pickerRow = "[data-simulator-picker] [data-simulator-device=device-0]";
+    await evaluate('window.stoppedIds=[0]; document.dispatchEvent(new Event("visibilitychange"))');
+    await waitFor(`(()=>{const row=document.querySelector("${pickerRow}");return !!row&&row.disabled&&row.textContent.includes("Stopped")})()`);
+    await evaluate('window.stoppedIds=[]; document.dispatchEvent(new Event("visibilitychange"))');
+    await waitFor(`document.querySelector("${pickerRow}")?.disabled===false`);
     const allSimulators = '[...document.querySelectorAll("[data-simulator-picker] button")].find(b=>b.textContent.includes("All simulators")).click()';
     await evaluate(allSimulators);
     await waitFor('!document.querySelector("[data-slot=simulator-popover][data-docked]") && !!document.querySelector("[data-simulator-device=device-2]")');

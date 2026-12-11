@@ -277,6 +277,20 @@ test("a Duo that folds slower than the display deadline and rests near a pose's 
   assert.equal(channel.status().hingePose, "closed");
 });
 
+test("a Duo hinge that keeps moving past the overall display deadline fails instead of holding input forever", async (t) => {
+  const f = await fixture(t, "duo-real", undefined, { displayTimeoutMs: 200, displayDeadlineMs: 300 }),
+    channel = await f.helper.connect(DEVICE);
+  await waitFor(() => channel.status().ready);
+  let after = (await channel.frame(0)).sequence;
+  await channel.send({ kind: "pose", pose: "open" });
+  await waitFor(async () => {
+    const frame = await channel.frame(after);
+    if (frame) after = frame.sequence;
+    return channel.status().error;
+  });
+  assert.match(channel.status().error, /did not settle/);
+});
+
 for (const mode of ["duo-failure", "duo-timeout"])
   test(`${mode} does not acknowledge a successful pose`, async (t) => {
     const f = await fixture(t, mode, undefined, { hingeTimeoutMs: 100 }),

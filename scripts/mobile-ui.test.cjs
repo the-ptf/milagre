@@ -10661,7 +10661,11 @@ test("mobile simulator cache failures show one Reconnect button that starts a fr
     undefined,
     "no error banner, only Reconnect",
   );
-  assert.equal(find(failure, (node) => node.props?.accessibilityHint === "Cache is unavailable")?.type, "View");
+  assert.equal(
+    find(failure, (node) => node.props?.title === "Reconnect").props.accessibilityLabel,
+    "Reconnect. Cache is unavailable",
+    "screen readers hear why the viewer stopped",
+  );
   h.failWrites(null);
   find(failure, (node) => node.props?.title === "Reconnect").props.onPress();
   h.render("TestSimulatorWebView", props);
@@ -12930,6 +12934,24 @@ test("mobile picker exposes other devices only in Attach and detach updates this
     calls.some(([method]) => method === "simlock:settings:read"),
     "Attach looks for a Simlock pool",
   );
+  h.cleanup();
+});
+
+test("mobile device menu keeps a stopped attached simulator disabled", async () => {
+  const a = { id: "a", name: "My iPhone", platform: "ios", version: "27" };
+  const b = { id: "b", name: "Stopped Duo", platform: "ios", version: "27" };
+  const h = simulatorHost({
+    url: "mac",
+    call: async () => ({ chatId: "/p#7", supported: true, devices: [a], attached: [a, b], available: [] }),
+  });
+  const render = () => h.render("SimulatorSheet", { hostId: "mac", chatId: "/p#7" });
+  render();
+  await settle();
+  const menu = find(render(), (n) => n.type === "PullDown" && n.props.label === "My iPhone, choose simulator");
+  const [running, stopped] = menu.props.sections[0].items;
+  assert.equal(running.disabled, false);
+  assert.equal(stopped.disabled, true, "a stopped simulator can't be opened from the menu");
+  assert.equal(stopped.subtitle, "Stopped");
   h.cleanup();
 });
 

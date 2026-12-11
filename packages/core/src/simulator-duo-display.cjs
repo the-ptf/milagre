@@ -18,8 +18,13 @@ function createDuoDisplay({ options, fail, discardMedia, read }) {
   };
   const arm = () => {
     clearTimeout(change.timer);
-    change.timer = setTimeout(() => fail("Simulator display did not settle. Reopen the viewer to retry."), options.displayTimeoutMs ?? 7000);
+    const idle = options.displayTimeoutMs ?? 7000;
+    change.timer = setTimeout(
+      () => fail("Simulator display did not settle. Reopen the viewer to retry."),
+      Math.max(0, Math.min(idle, change.deadline - Date.now())),
+    );
   };
+  const quiet = () => Date.now() - change.observedAt >= change.settleMs && Date.now() - change.geometryAt >= (options.displayQuietMs ?? 350);
   const check = () => {
     const { state, config } = read();
     if (!change?.acknowledged || !config) return;
@@ -59,13 +64,7 @@ function createDuoDisplay({ options, fail, discardMedia, read }) {
       arm();
       check();
     }
-    if (
-      change?.confirmed &&
-      change.painted &&
-      Date.now() - change.observedAt >= change.settleMs &&
-      Date.now() - change.geometryAt >= (options.displayQuietMs ?? 350)
-    )
-      clear();
+    if (change?.confirmed && change.painted && quiet()) clear();
   };
   return {
     get pending() {
@@ -92,6 +91,7 @@ function createDuoDisplay({ options, fail, discardMedia, read }) {
         settleMs: unchanged ? 0 : (options.displaySettleMs ?? 1500),
         observedAngle: config?.observedDeviceState?.hingeAngle,
         movedAt: Date.now(),
+        deadline: Date.now() + (options.displayDeadlineMs ?? 30000),
       };
       arm();
       discardMedia();
@@ -101,7 +101,7 @@ function createDuoDisplay({ options, fail, discardMedia, read }) {
       check();
     },
     painted(frame, format) {
-      if (frame && change?.confirmed && frame.sequence > (change.after?.[format === "video/avcc" ? "video" : "image"] ?? 0)) change.painted = true;
+      if (frame && change?.confirmed && quiet() && frame.sequence > (change.after?.[format === "video/avcc" ? "video" : "image"] ?? 0)) change.painted = true;
       settle();
     },
   };
