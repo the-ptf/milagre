@@ -38,6 +38,19 @@ test("snoozing a main Chat takes its subchats out of the sidebar with it; waking
   assert.deepEqual(ids(withoutSetAside([row("1", { doneAt: 3 }), row("2", { parent: "1" })])), ["2"], "Done is unchanged");
 });
 
+test("with tabs on, a Subchat asleep with its Snoozed Chat doesn't take an awake Chat of its Worktree out of sight", () => {
+  const rows = [row("1", { tabSet: "/p#wt:1", snoozedUntil: 99 }), row("2", { parent: "1" }), row("3", { mark: "question" })];
+  const shown = withoutSetAside(foldTabRows(rows, true));
+  assert.deepEqual(
+    shown.map((item) => [item.id, item.mark, item.tabChats]),
+    [["3", "question", undefined]],
+  );
+  assert.deepEqual(
+    snoozedRows(foldTabRows(rows, true)).map((item) => item.id),
+    ["1"],
+  );
+});
+
 test("a folded row opens the Chat whose tab was in front, or its own", () => {
   const folded = row("4", { tabChats: ["9"] });
   assert.equal(frontChat(folded), "4");
