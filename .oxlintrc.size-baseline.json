@@ -212,7 +212,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 339,
+            "max": 337,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -755,7 +755,7 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "complexity": ["error", 61]
+        "complexity": ["error", 58]
       }
     },
     {
