@@ -425,6 +425,7 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   await settled(orchestrator, task.id);
   assert.equal(store.task(task.id).computer ?? null, null);
   assert.equal(asked.includes("orchestrator:start-here"), false);
+  assert.deepEqual(store.task(task.id).room, { cpu: 0.7, memoryFree: 0.2, agents: 3 }, "keeps the room this computer had when the task stayed");
 });
 
 test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
@@ -474,6 +475,7 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.remoteTaskId, "remote-task");
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
+  assert.deepEqual(saved.room, { cpu: 0.1, memoryFree: 0.8, agents: 0 }, "keeps the room Studio reported when it was picked");
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
   assert.equal(
     invoked.some(([id]) => id === "away-id"),

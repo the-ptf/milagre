@@ -107,6 +107,8 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
+  /** The room Angelo measured on the computer it placed the task on, when it placed it. */
+  room?: OrchestratorTaskRoom | null;
   /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
@@ -131,6 +133,15 @@ export interface OrchestratorTask {
   /** The Orchestrator Routine whose Run started this task. */
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
+
+/** Fractions from 0 to 1: `cpu` is load per core, `memoryFree` the share of memory available; `agents` the busy Chats. */
+export interface OrchestratorTaskRoom {
+  cpu: number | null;
+  memoryFree: number | null;
+  agents: number | null;
+}
+export function normalizeTaskRoom(raw: unknown): OrchestratorTaskRoom | null;
+export function taskRoomFacts(room: OrchestratorTaskRoom | null | undefined): string[];
 
 export type OrchestratorStartStep = "access" | "computer" | "account" | "worktree" | "chat";
 export declare const START_STEPS: readonly OrchestratorStartStep[];

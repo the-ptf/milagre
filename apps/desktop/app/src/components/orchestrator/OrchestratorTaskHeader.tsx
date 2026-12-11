@@ -14,15 +14,15 @@ import {
 } from "@hugeicons/core-free-icons";
 import { activeRoles, roleById, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { bridgeForKey } from "../../lib/computer-bridge";
-import { routeReason, taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
+import { taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
 import { useScopeStates } from "../../lib/sidebar-scopes";
 import { useOrchestratorNames } from "../../lib/orchestrator-names";
 import { deleteTask, followTask, rerouteTask, showTaskInSidebar, useOrchestrator } from "../../lib/orchestrator-store";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuLabel, MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
-import { Mascot } from "./Mascot";
-import { ModelLabel, ProjectIcon } from "./TaskCards";
+import { ProjectIcon } from "./TaskCards";
+import { TaskRouteDetails } from "./TaskRouteDetails";
 
 function RerouteRows({ task, onPick }: { task: OrchestratorTask; onPick: (change: { projectPath?: string; role?: string }) => void }) {
   const { settings } = useOrchestrator();
@@ -186,27 +186,7 @@ export function OrchestratorTaskHeader({
         <TaskMenu task={task} chatKey={chatKey} running={running} inSidebar={inSidebar} onClose={onClose} />
         <IconButton label="Close" shortcut="Esc" icon={Cancel01Icon} side="bottom" data-run-chat-close onClick={onClose} />
       </div>
-      {why && (
-        <div data-task-route-details className="grid gap-1 px-2.5 pb-0.5" style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}>
-          <p className="flex min-w-0 items-center gap-1.5 text-12 whitespace-nowrap text-ink-2">
-            <Mascot size={14} color={settings.mascotColor} />
-            {role && (
-              <>
-                <span className="shrink-0">{role.name}</span>
-                <span className="text-ink-3">·</span>
-              </>
-            )}
-            <span className="flex min-w-16 items-center gap-1.5">
-              <ModelLabel route={task} />
-            </span>
-            <span className="text-ink-3">·</span>
-            <span data-task-account className="min-w-12 truncate">
-              {account}
-            </span>
-          </p>
-          <p className="text-12 text-ink-3">{routeReason(task, "this computer", account)}</p>
-        </div>
-      )}
+      {why && <TaskRouteDetails task={task} role={role} project={project} account={account} mascotColor={settings.mascotColor} />}
     </header>
   );
 }

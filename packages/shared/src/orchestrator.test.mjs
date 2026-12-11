@@ -6,6 +6,7 @@ import {
   checksEditable,
   checksSummary,
   normalizeBriefChecks,
+  taskRoomFacts,
   RULE_MAX,
   ORCHESTRATOR_DEFAULTS,
   MASCOT_COLORS,
@@ -388,6 +389,16 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     prompt: "In rd-bankline…",
   });
   assert.equal(half.brief, null);
+});
+
+test("a task keeps the room measured where it was placed, and says it as short facts", () => {
+  const task = normalizeOrchestratorTask({ id: "t1", prompt: "x", room: { cpu: 0.154, memoryFree: 1.4, agents: 2 } });
+  assert.deepEqual(task.room, { cpu: 0.154, memoryFree: 1, agents: 2 });
+  assert.deepEqual(taskRoomFacts(task.room), ["85% CPU free", "100% memory free", "2 agents running"]);
+  assert.deepEqual(taskRoomFacts({ cpu: null, memoryFree: null, agents: 0 }), ["No agents running"]);
+  assert.equal(normalizeOrchestratorTask({ id: "t2", prompt: "x", room: { cpu: "busy" } }).room, null);
+  assert.equal(normalizeOrchestratorTask({ id: "t3", prompt: "x" }).room, null);
+  assert.deepEqual(taskRoomFacts(null), []);
 });
 
 test("a task keeps the owner's own words, its question and when it starts", () => {
