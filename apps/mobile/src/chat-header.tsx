@@ -10,8 +10,6 @@ import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useFrame } from "./safe-frame";
-import { RailNavButton, useRailItems, useRailTaken } from "./side-rail";
-import { RAIL_NAVIGATION } from "./rail-store";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
 import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth } from "./split-width";
@@ -36,9 +34,8 @@ function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const shown = useRailTaken() ? 0 : actionCount;
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + HEADER_BUTTON + (shown - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
+  const right = HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
   return Math.max(0, useChatWidth() - left - right);
 }
 
@@ -53,9 +50,8 @@ function useChatWidth() {
 /** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
-  const shown = useRailTaken() ? 0 : actionCount;
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount) }}>{children}</View>;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
@@ -114,7 +110,7 @@ export function chatStackHeader({
   );
 }
 
-/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, or down the side rail where the window has one. */
+/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere. */
 function ChatToolbar({
   shape,
   toolbar,
@@ -127,7 +123,6 @@ function ChatToolbar({
   children: ReactNode;
 }) {
   const slot = useHeaderSlot(children);
-  const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
     latest.current = onSelect;
@@ -146,7 +141,7 @@ function ChatToolbar({
       ),
     [native, shape, slot, select],
   );
-  return onRail ? null : <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
 type ToolbarIcon = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
@@ -294,8 +289,7 @@ function BackToolbar() {
       ),
     [],
   );
-  const rail = useMemo(() => <RailNavButton kind="back" onPress={backToList} />, []);
-  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
 /** The header of a Chat paired beside another: Back on the first, the title, the actions and Close. */

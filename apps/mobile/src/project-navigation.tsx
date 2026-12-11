@@ -18,7 +18,6 @@ import {
   type ComponentProps,
   type ReactElement,
 } from "react";
-import { useRailItems } from "./side-rail";
 import { setUnreadRuns } from "./tab-badges";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { ArrowLeft01Icon } from "./icon-data";
@@ -32,7 +31,6 @@ import { ALL_CHATS_LABEL } from "@milagre/shared/chats-home";
 import { useComposer, useListSnapshot, usePendingChats, useSession, type MobilePendingChat, type Session } from "./session";
 import { savedChatPins } from "./hosts-native";
 import { useLinks } from "./use-links";
-import { useRoutinesAvailable } from "./use-routines";
 import { endNamer, linkedLabels } from "./chat-links";
 import { LoadingLogo } from "./loading-logo";
 import { CircleButton, ErrorNotice, SheetHeader, useStyles } from "./ui";
@@ -53,7 +51,7 @@ import { useChatRowShow } from "./chat-row-store";
 import { useChatList } from "./chat-display-setting";
 import { allComputers, useAllComputers, useFoldedProjects } from "./all-computers";
 import type { ProjectCopy } from "./all-computers-store";
-import { ChatListRail, ChatListToolbar } from "./chat-list-header";
+import { ChatListToolbar } from "./chat-list-header";
 import { sameDeps, buildHost, type Destination, type Row, type HostBuild, type Show } from "./navigation-build";
 import type { MenuSection } from "./primitives/menu";
 import { computeRows, searchRows } from "./navigation-rows";
@@ -111,15 +109,6 @@ const MORE_ITEMS = [
   { id: "link", title: "Link Projects", systemImage: "link" },
 ];
 const MORE_IDS = new Set(MORE_ITEMS.map((item) => item.id));
-
-/** The side rail's More menu, which also opens the pages the bar at the list's bottom holds elsewhere. */
-function railMoreMenu(routines: { unread: boolean } | null, pullRequests: boolean) {
-  const pages = [
-    ...(routines ? [{ id: "routines", title: "Routines", systemImage: "repeat", subtitle: routines.unread ? "Unread Runs" : undefined }] : []),
-    ...(pullRequests ? [{ id: "pull-requests", title: "Pull requests", systemImage: "arrow.triangle.pull" }] : []),
-  ];
-  return [{ items: MORE_ITEMS }, ...(pages.length ? [{ items: pages }] : [])];
-}
 
 const LIST_OPTIONS = {
   keyboardShouldPersistTaps: "handled",
@@ -183,7 +172,6 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
   const { colors } = useTheme();
   const styles = useStyles();
   const links = useLinks(session.client);
-  const routinesAvailable = useRoutinesAvailable(session.client);
   const insets = useSafeAreaInsets();
   const attention = useAttention();
   const { cachedProject } = session;
@@ -531,18 +519,13 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
         : session.hosts.length
           ? "Every computer is hidden. Show one in Settings."
           : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
-  const { openSearch, menuSections, menuSelect, rail } = listChrome({
-    filtering: hiddenProjects > 0 || session.hosts.some((host) => host.hidden),
+  const { openSearch, menuSections, menuSelect } = listChrome({
     filterSections,
     menuChoice,
     filterChoice,
-    startNewChat,
-    routines: routinesAvailable ? { unread: unreadRuns } : null,
-    hasComputers: views.length > 0,
     setPage,
     onNavigate,
   });
-  const actionsOnRail = useRailItems(page || search ? null : rail);
   const header = <Stack.Screen options={{ headerShown: !page }} />;
   if (page) return <AddProjectPage header={header} onBack={() => setPage(null)} onOpen={addProject} />;
   const notice = error || archives.notice ? <ErrorNotice message={error || archives.notice} /> : null;
@@ -582,7 +565,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
         extraData={rowView}
         renderItem={renderItem}
       />
-      {search || actionsOnRail ? null : <ChatListToolbar sections={menuSections} onSelect={menuSelect} onNewChat={() => void startNewChat()} />}
+      {search ? null : <ChatListToolbar sections={menuSections} onSelect={menuSelect} onNewChat={() => void startNewChat()} />}
       {historyToast ? <BottomToast key={historyToast.id} bottom={bottomInset + 8} {...historyToast} /> : null}
       {busy && (
         <View
@@ -607,18 +590,13 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
 });
 
 type ChromeContext = {
-  filtering: boolean;
   filterSections: MenuSection[];
   menuChoice: (id: string) => void;
   filterChoice: (id: string) => void;
-  startNewChat: () => unknown;
-  routines: { unread: boolean } | null;
-  hasComputers: boolean;
   setPage: (page: null) => void;
   onNavigate: Destination;
 };
 
-/** The Chats list's title menu, and the side rail's buttons where the window has one. */
 function AddProjectPage({ header, onBack, onOpen }: { header: ReactElement; onBack: () => void; onOpen: ComponentProps<typeof ProjectSearch>["onOpen"] }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -636,26 +614,12 @@ function AddProjectPage({ header, onBack, onOpen }: { header: ReactElement; onBa
   );
 }
 
-function listChrome({ filtering, filterSections, menuChoice, filterChoice, startNewChat, routines, hasComputers, setPage, onNavigate }: ChromeContext) {
-  const openPage = (target: "routines" | "pull-requests" | "settings") => onNavigate(`/${target}`);
+function listChrome({ filterSections, menuChoice, filterChoice, setPage, onNavigate }: ChromeContext) {
   const openSearch = () => {
     setPage(null);
     onNavigate("/search");
   };
   const menuSections = [...filterSections, { items: MORE_ITEMS }];
   const menuSelect = (id: string) => (MORE_IDS.has(id) ? menuChoice(id) : filterChoice(id));
-  const rail = (
-    <ChatListRail
-      onSearch={openSearch}
-      searching={false}
-      onNewChat={() => void startNewChat()}
-      filters={{ sections: filterSections, onSelect: filterChoice, active: filtering }}
-      onSettings={() => openPage("settings")}
-      more={{
-        sections: railMoreMenu(routines, hasComputers),
-        onSelect: (id) => (id === "routines" || id === "pull-requests" ? openPage(id) : menuChoice(id)),
-      }}
-    />
-  );
-  return { openSearch, menuSections, menuSelect, rail };
+  return { openSearch, menuSections, menuSelect };
 }

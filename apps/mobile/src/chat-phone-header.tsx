@@ -5,23 +5,9 @@ import PR_ICON from "../assets/header-icons/pr.png";
 import DESIGNS_ICON from "../assets/header-icons/designs.png";
 import ARTIFACT_ICON from "../assets/header-icons/artifact.png";
 import BROWSER_ICON from "../assets/header-icons/browser.png";
-import {
-  Cancel01Icon,
-  File01Icon,
-  FileDiffIcon,
-  Folder01Icon,
-  GitPullRequestIcon,
-  Globe02Icon,
-  LaptopIcon,
-  Link01Icon,
-  MoreHorizontalIcon,
-  PaintBoardIcon,
-  Pulse01Icon,
-  RepeatIcon,
-  UserMultipleIcon,
-} from "./icon-data";
+import { Cancel01Icon, File01Icon, Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, MoreHorizontalIcon, PaintBoardIcon } from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
-import { OPEN_BROWSER, OPEN_TABS, phoneMenu, railMenuItems, type Slot, type Slots } from "./chat-header-slots";
+import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./chat-header-slots";
 
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
@@ -42,17 +28,6 @@ const SLOT_ICONS: Record<Exclude<Slot, typeof OPEN_TABS>, IconData> = {
   [OPEN_ARTIFACT]: File01Icon,
   [OPEN_BROWSER]: Globe02Icon,
 };
-
-const RAIL_ITEM_ICONS: Record<string, IconData> = {
-  changes: FileDiffIcon,
-  agents: UserMultipleIcon,
-  routine: RepeatIcon,
-  heartbeat: Pulse01Icon,
-  linear: Link01Icon,
-};
-
-const railItemIcon = (item: MenuSection["items"][number]) =>
-  (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? MoreHorizontalIcon;
 
 const SLOT_IMAGES: Record<Exclude<Slot, typeof OPEN_TABS>, ImageSourcePropType> = {
   pr: PR_ICON,
@@ -117,10 +92,9 @@ export function chatHeaderActions({
   onSelect: (id: string) => void;
   closeToAngelo?: boolean;
 }) {
-  const buttons = railMenuItems(menu, slots);
   const label = (slot: Slot) => slotLabel(slot, pr, pages, browser);
-  const more = phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount }, buttons);
-  if (!slots.shown.length && !buttons.length && !more.length && !closeToAngelo) return null;
+  const more = phoneMenu(menu, slots, { pr: pr?.number ?? null, tabs: tabCount });
+  if (!slots.shown.length && !more.length && !closeToAngelo) return null;
   return (
     <HeaderActionGroup>
       {slots.shown.map((slot) =>
@@ -130,15 +104,6 @@ export function chatHeaderActions({
           <HeaderAction key={slot} label={label(slot)} icon={SLOT_ICONS[slot]} iconSize={slot === "pr" ? 24 : 20} onPress={() => onSelect(slot)} />
         ),
       )}
-      {buttons.map((item) => (
-        <HeaderAction
-          key={item.id}
-          label={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
-          icon={railItemIcon(item)}
-          disabled={item.disabled}
-          onPress={() => onSelect(item.id)}
-        />
-      ))}
       {more.length > 0 && (
         <PullDown label={UI_COPY.chatActions} sections={more} onSelect={onSelect}>
           <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />

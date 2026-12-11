@@ -228,7 +228,6 @@ export function DesignsSheet({
     },
     [command],
   );
-  const [railed, setRailed] = useState(false);
 
   const layout = useMemo(
     () =>
@@ -241,10 +240,10 @@ export function DesignsSheet({
   const layoutKey = JSON.stringify(layout);
   useEffect(() => {
     if (!summaries?.length) return;
-    const bottom = insets.bottom + (railed ? 0 : TOOLBAR_ROOM);
+    const bottom = insets.bottom + TOOLBAR_ROOM;
     command({ t: "set", rows: layout, focus: id, pad: { top: 0, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, insets.bottom, railed, colors.ink3, colors.accent, colors.orange, command, epoch]);
+  }, [layoutKey, insets.bottom, colors.ink3, colors.accent, colors.orange, command, epoch]);
 
   useEffect(() => {
     command({ t: "comment", on: commenting });
@@ -522,7 +521,6 @@ export function DesignsSheet({
     </PullDown>
   );
   const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
-  useEffect(() => setRailed(chrome.rail), [chrome.rail]);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
