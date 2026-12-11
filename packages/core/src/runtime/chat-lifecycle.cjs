@@ -420,7 +420,7 @@ function registerChatRetire({
       await editProject(
         projectPath,
         (state) => {
-          if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy)) {
+          if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy, archive)) {
             before = null;
             return state;
           }

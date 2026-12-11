@@ -60,17 +60,17 @@ async function retireRunWorktree({
     }
     const moved = sessions.filter((session) => session.archived || hasMessages(state, session));
     const expect = Object.fromEntries(sessions.map((session) => [session.id, { worktree_id: session.worktree_id, archived: Boolean(session.archived) }]));
+    const empty = sessions.filter((session) => !session.archived && !hasMessages(state, session)).map((session) => session.id);
     const running = (id) => busy(`${projectPath}#${id}`);
     const changed = async () => {
       const current = await readState(projectPath);
-      return !current || moveRefused(current, Object.keys(expect).map(Number), expect, running);
+      return !current || moveRefused(current, Object.keys(expect).map(Number), expect, running, empty);
     };
     for (const session of moved) {
       if (await changed()) return keep("a Chat there changed while it was checked");
       await closeChat(keyOf(session));
     }
     const formerWorktree = { path: worktree.path, name: worktree.name, ...(checked.branch ? { branch: checked.branch } : {}) };
-    const empty = sessions.filter((session) => !session.archived && !hasMessages(state, session)).map((session) => session.id);
     if ([...moved, ...sessions].some((session) => busy(keyOf(session)))) return keep("a Chat there is running");
     const before = await moveChats(
       projectPath,
@@ -93,14 +93,16 @@ async function retireRunWorktree({
 
 /**
  * Whether the move `retireRunWorktree` checked must be refused, read inside the same state update that makes it: a
- * Chat left or reopened, a Chat started running, or a new Chat joined the Worktree since the check.
+ * Chat left or reopened, a Chat started running, a new Chat joined the Worktree, or a Chat to archive in place (`empty`)
+ * got messages since the check.
  */
-function moveRefused(state, ids, expect, busy = () => false) {
+function moveRefused(state, ids, expect, busy = () => false, empty = []) {
   const worktrees = new Set(Object.values(expect).map((entry) => entry.worktree_id));
   const changed = (id) =>
     state.sessions[id]?.worktree_id !== expect[id]?.worktree_id || Boolean(state.sessions[id]?.archived) !== Boolean(expect[id]?.archived);
   const joined = Object.values(state.sessions).some((session) => worktrees.has(session.worktree_id) && !(session.id in expect));
-  return joined || [...new Set([...ids, ...Object.keys(expect).map(Number)])].some((id) => changed(id) || busy(id));
+  const used = empty.some((id) => state.sessions[id] && hasMessages(state, state.sessions[id]));
+  return joined || used || [...new Set([...ids, ...Object.keys(expect).map(Number)])].some((id) => changed(id) || busy(id));
 }
 
 /** Whether a failed removal may move `session` back to `previous`: only while it still sits where the move wrote it. */
