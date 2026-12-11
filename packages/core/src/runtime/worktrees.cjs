@@ -52,7 +52,7 @@ function createWorktreeBasics({
   const removals = new Map();
   commands.handle("worktree:remove", async (_event, worktreePath, options) => {
     if ((await linkStore.ownedWorktrees()).has(worktreePath)) throw new Error("This Worktree belongs to a shared Link Chat. Archive the Chat to hide it.");
-    const { force, projectPath, chatId, seen } = options && typeof options === "object" ? options : {};
+    const { force, projectPath, chatId, seen, mergedHeads } = options && typeof options === "object" ? options : {};
     if (typeof projectPath !== "string" || !states.has(projectPath)) throw new Error("Open this project in Milagre first.");
     if (typeof worktreePath !== "string" || !path.isAbsolute(worktreePath)) throw new Error("An absolute worktree path is required.");
     await ownProject(projectPath);
@@ -62,7 +62,8 @@ function createWorktreeBasics({
       const before = earlier ? await earlier.catch(() => null) : null;
       if (before?.removed && !worktreeAt(await states.get(projectPath), worktreePath))
         return { removed: false, alreadyRemoved: true, branch: before.branch, branchDeleted: false };
-      return removeOwnWorktree({ worktreePath, projectPath, chatId, seen, force: Boolean(force) });
+      const heads = Array.isArray(mergedHeads) ? mergedHeads.filter((head) => typeof head === "string") : [];
+      return removeOwnWorktree({ worktreePath, projectPath, chatId, seen, force: Boolean(force), mergedHeads: heads });
     })();
     removals.set(key, removal);
     try {
@@ -79,7 +80,7 @@ function createWorktreeBasics({
     }
     return false;
   }
-  async function removeOwnWorktree({ worktreePath, projectPath, chatId, seen, force }) {
+  async function removeOwnWorktree({ worktreePath, projectPath, chatId, seen, force, mergedHeads }) {
     const worktree = worktreeAt(await states.get(projectPath), worktreePath);
     if (!worktree) throw new Error(`${worktreePath} isn't a worktree of this project, so it is kept.`);
     if (!worktree.base) throw new Error(`Milagre didn't create ${worktreePath}, so it is kept.`);
@@ -106,6 +107,7 @@ function createWorktreeBasics({
       base: worktree.base,
       seen,
       force,
+      mergedHeads,
       closeSession: async () => {
         for (const gone of goneChats) await releaseChat(gone);
         if (typeof chatId === "string") await worktreeSetups().forget(worktreePath);

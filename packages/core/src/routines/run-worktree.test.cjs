@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { retireRunWorktree } = require("./run-worktree.cjs");
+const { retireRunWorktree, moveRefused, restorable } = require("./run-worktree.cjs");
 
 const PROJECT = "/code/app";
 const RUN_CHAT = `${PROJECT}#4`;
@@ -28,25 +28,39 @@ function harness({
   hasRemote = false,
   pr = { known: true, open: false },
   removeError,
+  moved,
   busy = [],
+  onStatus = () => {},
+  onClose = () => {},
 } = {}) {
-  const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0 };
+  const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0, held: [], released: [] };
   const deps = {
     projectPath: PROJECT,
     worktreeId: 7,
     chatIds: [RUN_CHAT],
     state: async () => state,
     busy: (chatKey) => busy.includes(chatKey),
-    status: async () => status,
+    status: async () => {
+      onStatus();
+      return status;
+    },
     hasRemote: async () => hasRemote,
     openPullRequest: async () => {
       calls.prChecks += 1;
       return pr;
     },
-    closeChat: async (chatKey) => calls.closed.push(chatKey),
+    closeChat: async (chatKey) => {
+      calls.closed.push(chatKey);
+      onClose(chatKey);
+    },
+    hold: (chatKeys) => {
+      calls.held.push(chatKeys);
+      return () => calls.released.push(calls.retired.length);
+    },
     retireChat: async (chatKey) => calls.retired.push({ chatKey, afterRemoval: calls.removed.length > 0 }),
     moveChats: async (projectPath, ids, change) => {
       calls.moves.push({ projectPath, ids, change });
+      if (moved !== undefined) return moved;
       return change.restore ? {} : { 4: { worktree_id: 7, archived: undefined }, 5: { worktree_id: 7, archived: undefined } };
     },
     remove: async (worktree) => {
@@ -65,7 +79,13 @@ test("a Run's clean Worktree goes, after its Chat is closed and moved, archived,
     {
       projectPath: PROJECT,
       ids: [4],
-      change: { worktreeId: 1, formerWorktree: { path: "/worktrees/chat-ab12", name: "chat-ab12", branch: "milagre/chat-ab12" }, archive: [5] },
+      change: {
+        worktreeId: 1,
+        formerWorktree: { path: "/worktrees/chat-ab12", name: "chat-ab12", branch: "milagre/chat-ab12" },
+        archive: [5],
+        expect: { 4: { worktree_id: 7, archived: false }, 5: { worktree_id: 7, archived: false } },
+        busy: calls.moves[0].change.busy,
+      },
     },
   ]);
   assert.deepEqual(calls.removed, ["/worktrees/chat-ab12"]);
@@ -129,4 +149,86 @@ test("a removal that fails moves the Chats back as they were, not retired, and k
   assert.deepEqual(calls.moves[1].change, { restore: { 4: { worktree_id: 7, archived: undefined }, 5: { worktree_id: 7, archived: undefined } } });
   assert.deepEqual(calls.moves[1].ids, [4, 5]);
   assert.deepEqual(calls.retired, []);
+});
+
+test("a Chat reopened, moved or archived while the Worktree was checked keeps the Worktree, and nothing is retired", async () => {
+  const { calls, run } = harness({ moved: null });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
+  assert.deepEqual(calls.removed, []);
+  assert.deepEqual(calls.retired, []);
+});
+
+test("the move is refused, in the same state update, when a checked Chat started running, changed, or a new Chat joined the Worktree", () => {
+  const state = project();
+  const expect = { 4: { worktree_id: 7, archived: false }, 5: { worktree_id: 7, archived: false } };
+  assert.equal(moveRefused(state, [4, 5], expect), false);
+  assert.equal(
+    moveRefused(state, [4, 5], expect, (id) => id === 4),
+    true,
+    "a Chat that started running",
+  );
+  assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 4: { ...state.sessions[4], archived: true } } }, [4, 5], expect), true);
+  assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 9: { id: 9, worktree_id: 7 } } }, [4, 5], expect), true, "a new Chat there");
+  const withArchived = { ...state, sessions: { ...state.sessions, 6: { id: 6, worktree_id: 7, archived: true } } };
+  const all = { ...expect, 6: { worktree_id: 7, archived: true } };
+  assert.equal(moveRefused(withArchived, [4], all), false);
+  assert.equal(
+    moveRefused(withArchived, [4], all, (id) => id === 6),
+    true,
+    "an archived, empty Chat that started a turn",
+  );
+  assert.equal(moveRefused(state, [4, 5], expect, undefined, [5]), false, "a Chat still empty is archived in place");
+  const used = { ...state, sessions: { ...state.sessions, 5: { ...state.sessions[5], summary: { count: 2 } } } };
+  assert.equal(moveRefused(used, [4, 5], expect, undefined, [5]), true, "a Chat that got messages since the check");
+});
+
+test("the move reads whether a Chat is running at the moment it applies, not when the Worktree was checked", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy });
+  await run();
+  const check = calls.moves[0].change.busy;
+  assert.equal(check(4), false);
+  busy.push(RUN_CHAT);
+  assert.equal(check(4), true);
+});
+
+test("an archived Chat with no messages moves to the Project folder too, so removing the Worktree doesn't delete it", async () => {
+  const state = project();
+  state.sessions[6] = { id: 6, worktree_id: 7, archived: true };
+  const { calls, run } = harness({ state });
+  assert.deepEqual(await run(), { removed: true });
+  assert.deepEqual(calls.moves[0].ids, [4, 6]);
+  assert.deepEqual(calls.moves[0].change.archive, [5]);
+});
+
+test("a failed removal moves back only the Chats still where the move put them", () => {
+  const previous = { worktree_id: 7, archived: false, written: 1 };
+  assert.equal(restorable({ worktree_id: 1, archived: true }, previous), true);
+  assert.equal(restorable({ worktree_id: 1, archived: false }, previous), false, "reopened in the Project folder");
+  assert.equal(restorable({ worktree_id: 3, archived: true }, previous), false, "moved somewhere else");
+  assert.equal(restorable(undefined, previous), false);
+});
+
+test("a Chat that starts a turn while the Worktree is checked is never released, so its turn keeps running", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy, onStatus: () => busy.push(RUN_CHAT) });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
+  assert.deepEqual(calls.closed, []);
+  assert.deepEqual(calls.moves, []);
+});
+
+test("sends to the Worktree's Chats wait from the first release until it is removed, and are let go before the Chats retire", async () => {
+  const { calls, run } = harness();
+  assert.deepEqual(await run(), { removed: true });
+  assert.deepEqual(calls.held, [[RUN_CHAT, `${PROJECT}#5`]]);
+  assert.equal(calls.released[0], 0, "released before any Chat is retired");
+});
+
+test("a send that arrives while a Chat is released waits and keeps the Worktree, so no turn is stopped", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy, onClose: (chatKey) => busy.push(chatKey) });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there is running" });
+  assert.deepEqual(calls.moves, []);
+  assert.deepEqual(calls.removed, []);
+  assert.ok(calls.released.length > 0, "the hold is let go so the send goes on");
 });

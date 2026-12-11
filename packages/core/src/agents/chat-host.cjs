@@ -1,5 +1,6 @@
 const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
+const { createTurnHolds } = require("./turn-holds.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
 const { ChatImages, queuedImages } = require("../chat-images.cjs");
@@ -175,6 +176,7 @@ class ChatHost {
     this.routineTurns = new Set();
     this.quitting = false;
     this.startingTurns = new Map();
+    this.turnHolds = createTurnHolds(this.pendingSends);
     this.queueWaiters = new Map();
     this.sendNext = new Map();
   }
@@ -811,18 +813,8 @@ class ChatHost {
     }
   }
 
-  async send(request) {
-    const key = JSON.stringify([request.projectPath, request.clientMessageId]);
-    const pending = this.pendingSends.get(key) ?? new Set();
-    const turn = this.sendMessage(request);
-    pending.add(turn);
-    this.pendingSends.set(key, pending);
-    try {
-      return await turn;
-    } finally {
-      pending.delete(turn);
-      if (!pending.size) this.pendingSends.delete(key);
-    }
+  send(request) {
+    return this.turnHolds.send(request, () => this.sendMessage(request));
   }
 
   async sendMessage(request) {
