@@ -170,6 +170,7 @@ export function pullRequestChips(filters: PullRequestFilters, sort: PullRequestS
 export type PullRequestBadge = "conflict" | "failed" | "changes" | "running" | "ready";
 export const PULL_REQUEST_BADGES: Record<PullRequestBadge, string>;
 export function pullRequestBadge(item: Pick<PullRequestListItem, "state" | "mergeable" | "checks" | "reviewDecision">): PullRequestBadge | null;
+export function pullRequestBadgeShows(badge: PullRequestBadge | null): { conflict: boolean; checks: boolean; review: boolean };
 
 type Stackable = Pick<PullRequestListItem, "url" | "repo" | "state" | "headRefName" | "baseRefName" | "updatedAt">;
 export function pullRequestParents<T extends Stackable>(items: readonly T[]): Map<string, T>;

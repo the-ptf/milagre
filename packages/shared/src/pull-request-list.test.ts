@@ -10,6 +10,7 @@ import {
   pullRequestChecksSummary,
   pullRequestFilterValues,
   pullRequestBadge,
+  pullRequestBadgeShows,
   pullRequestChips,
   pullRequestFiltersChanged,
   pullRequestParents,
@@ -194,6 +195,15 @@ test("the state icon's badge shows the most urgent status of an open PR", () => 
   assert.equal(pullRequestBadge(pr(1)), null);
   assert.equal(pullRequestBadge(pr(1, { isDraft: true, checks: checks(1, 1) })), "failed");
   assert.equal(pullRequestBadge(pr(1, { state: "MERGED", mergeable: "CONFLICTING" })), null);
+});
+
+test("the trailing icons leave out only the status the badge already shows", () => {
+  assert.deepEqual(pullRequestBadgeShows("conflict"), { conflict: true, checks: false, review: false });
+  assert.deepEqual(pullRequestBadgeShows("failed"), { conflict: false, checks: true, review: false });
+  assert.deepEqual(pullRequestBadgeShows("running"), { conflict: false, checks: true, review: false });
+  assert.deepEqual(pullRequestBadgeShows("changes"), { conflict: false, checks: false, review: true });
+  assert.deepEqual(pullRequestBadgeShows("ready"), { conflict: false, checks: true, review: true });
+  assert.deepEqual(pullRequestBadgeShows(null), { conflict: false, checks: false, review: false });
 });
 
 test("a PR based on another listed PR's branch is stacked on it", () => {
