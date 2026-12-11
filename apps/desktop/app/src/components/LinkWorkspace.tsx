@@ -597,7 +597,6 @@ export function LinkWorkspace({
   }
   const root = session?.workspacePath ?? "";
   const gitSession = gitDialog ? state.sessions[gitDialog.sessionId] : undefined;
-  const gitDialogTitle = gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat";
   return (
     <BridgeContext.Provider value={bridge}>
       <ScopeContext.Provider value={owner}>
@@ -785,6 +784,7 @@ export function LinkWorkspace({
                         backgroundTasks={session?.backgroundTasks}
                         ports={chatId ? ports[chatId] : undefined}
                         agentChatId={chatId ?? undefined}
+                        onOpenAngelo={onOpenOrchestrator}
                         onOpenLinkedChat={linkConversationTarget(owner, pick, onCanvasChat)}
                         onOpenDiff={(path, worktree) => {
                           const member = session?.worktrees.find((item) => item.worktreePath === worktree);
@@ -948,7 +948,7 @@ export function LinkWorkspace({
               cwd={gitDialog.member.worktreePath}
               base={gitDialog.member.base}
               provider={gitSession?.provider}
-              chat={gitChatContext(gitDialogTitle, chatMessagesOf(gitDialog.sessionId))}
+              chat={gitChatContext(gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat", chatMessagesOf(gitDialog.sessionId))}
               turnRunning={Boolean(runStatuses[chatKeyForScope(scope, gitDialog.sessionId)])}
               onClose={() => setGitDialog(null)}
               onSendToAgent={(text) => {

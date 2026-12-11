@@ -14,6 +14,7 @@ import type {
   OrchestratorSettings,
   OrchestratorSendOptions,
   OrchestratorSnapshot,
+  SuggestionAction,
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
@@ -487,6 +488,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   saveBabysitSettings: (patch: Partial<BabysitSettings>) => Promise<BabysitSettings>;
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
+  resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;

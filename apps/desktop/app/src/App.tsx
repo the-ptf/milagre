@@ -1892,8 +1892,7 @@ function App() {
       });
   }
   const startNewChatOnThisMac = useEvent(async (draftText: string = "") => {
-    const current = projectRef.current?.path;
-    const currentKind = projectRef.current?.kind;
+    const { path: current, kind: currentKind } = projectRef.current ?? {};
     if (!selectedLinkRef.current && current && currentKind !== "chats" && computerOfKey(current) === LOCAL_COMPUTER) {
       startNewChat(draftText);
       return;
@@ -2698,6 +2697,7 @@ function App() {
                             ? queueControls(bridgeForKey(project.path), chatKey(project.path, selectedSession.id), selectedSession, Boolean(run), setNotice)
                             : undefined
                         }
+                        onOpenAngelo={openOrchestrator}
                         onOpenLinkedChat={openLinkedChat}
                         onOpenAccounts={openAccounts}
                         models={models}

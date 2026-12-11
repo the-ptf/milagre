@@ -5,8 +5,21 @@ its work, runs builds, tests, deploys, analyzers and commands in any Project on 
 changes into task Chats, picking the Project, role, model, account and computer for each. Each
 computer's host owns its own Angelo in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
-gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Angelo › Show the
-board brings back a Chat | Board switch.
+gets the `orchestrator` signal). The Chat | Board switch is visible by default. Settings › Church › Angelo › Show the board controls its visibility.
+
+## Suggestions in other Chats
+
+Settings › Church › Angelo › Suggest separate work in Chats is off by default on each host. With Angelo and this preference enabled, the Chat agent can call
+`orchestrator_suggest_work` with a title and brief. The host binds the suggestion to the calling Chat. “Chats I work in” excludes Routine Runs, task Chats and
+Subchats. “Every Chat” includes them. Angelo's own assistant and runner Chats always stay out.
+
+Desktop and phone read the owning host's pending suggestion. Accept sends the visible title as the task. Selecting the title expands the brief and shows
+the permission mode. Accept with the brief open includes its text in the task. The host caps execution at the source Chat’s permission mode and Project grant.
+Accept commits the decision and the new task together in `orchestrator.json`, so another client
+or retry cannot start it twice. When placing the task on a paired computer, both hosts use the same task ID. If the reply is lost, the
+origin reads the peer’s task by that ID. The peer saves a receipt with the task. Re-route can repeat a lost start against that same receipt store. An archived task stays retired, and an older reservation without a receipt-store ID requires checking the peer’s history. The source Project stays selected when it is eligible. The new task requires a separate Worktree even if creation fails.
+Not now dismisses the suggestion. An accepted confirmation lasts three seconds, with a fresh countdown after the pointer leaves. Undo retracts a handoff
+before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted. A folder-confined phone can read suggestions for its allowed Chats. Decisions require an unrestricted connection. Angelo keeps the source Chat on task messages so the phone can still check access after the board row is dismissed.
 
 ## The conversation
 

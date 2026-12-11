@@ -610,6 +610,7 @@
       "types": "./src/outbox.d.mts",
       "default": "./src/outbox.mjs"
     },
+    "./work-suggestion": "./src/work-suggestion.ts",
     "./outbox-delivery": "./src/outbox-delivery.ts",
     "./design-preview": {
       "types": "./src/design-preview.d.mts",

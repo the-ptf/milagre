@@ -713,8 +713,7 @@ function createRuntime(options) {
   const projectStateReadOnly = (projectPath) => (states.has(projectPath) ? states.get(projectPath) : readRawState(projectPath));
   const titleModels = (projectPath) =>
     options.titleModels ?? createChatTitleModels({ cli: (provider) => agentCli(provider, projectPath), clientVersion: version });
-  const heldState = (scope) =>
-    isLinkScopeKey(scope) ? (linkStore.has(scopeFromKey(scope).linkId) ? linkStore.cached(scopeFromKey(scope).linkId) : undefined) : states.states.get(scope);
+  const heldState = (scope) => scopeStates.loaded(scope) ?? undefined;
   routines = createRoutines({
     file: path.join(dataDir, "routines.json"),
     chats,
@@ -1549,6 +1548,7 @@ function createRuntime(options) {
   const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
     { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
     { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
+    { heldState, executionScopeForChat: localMcp.executionScopeForChat },
   );
   autopilot = orchestratorAutopilot;
   const close = () => shutdown.run();
