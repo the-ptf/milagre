@@ -529,7 +529,7 @@ export function WorkspaceTabStrip({
                     {shown.title}
                   </Text>
                   {shown.unread && !lit && <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.accent }} />}
-                  {beside && <Icon icon={LayoutTwoColumnIcon} tone="ink3" size={14} />}
+                  {beside && <Icon icon={LayoutTwoColumnIcon} tone="ink3" size={12} />}
                 </View>
               </PullDown>
               {active && <IconButton label={`Close ${shown.title}`} icon={Cancel01Icon} size={32} tone="ink3" onPress={() => void tabs.close(tabId(tab))} />}
