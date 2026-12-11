@@ -26,7 +26,6 @@ import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
 import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
-import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
@@ -376,8 +375,6 @@ export function OrchestratorView() {
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
-  const sideShown = useOrchestratorSideShown();
-  const listed = useOrchestratorProjects(home.client);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -389,7 +386,6 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
-        side={paneWidth !== null && settings?.enabled ? sideShown : null}
         shown={!touring}
         onAssistant={() => openAssistantChat(home, session)}
       />
@@ -413,11 +409,8 @@ export function OrchestratorView() {
       ) : (
         <>
           {error ? <ErrorNotice message={error} /> : null}
-          <View style={{ flex: 1, flexDirection: "row" }}>
-            <View style={{ flex: 1 }}>
-              <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
-            </View>
-            {paneWidth !== null && sideShown ? <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} /> : null}
+          <View style={{ flex: 1 }}>
+            <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
           </View>
         </>
       )}

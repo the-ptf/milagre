@@ -7,7 +7,7 @@ const TASK_CHAT_MAX = 960;
 const THREAD_MIN = 360;
 
 /** The boxed look of a side panel, as the Chat's own panels have it. */
-export const SIDE_CARD = "panel-grain overflow-hidden rounded-window bg-surface shadow-card";
+const SIDE_CARD = "panel-grain overflow-hidden rounded-window bg-surface shadow-card";
 
 type Frame = { className: string; style: CSSProperties; handle: ReactNode; row: string; page: string };
 

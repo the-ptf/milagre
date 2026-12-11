@@ -126,7 +126,7 @@ function Row({ item, projects, now, store, onPress }: { item: BoardItem; project
 }
 
 /** Every task by state in sections that fold: the phone's Tasks sheet and the iPad's side panel. With `store`, rows swipe and hold to delete. */
-export function TasksOverview({
+function TasksOverview({
   items,
   projects,
   now,
@@ -175,7 +175,7 @@ export function TasksOverview({
 }
 
 /** A task picked from the list: a question waiting for the owner focuses its card over the composer, anything else opens the task. */
-export function openListedTask(item: BoardItem) {
+function openListedTask(item: BoardItem) {
   if (item.column === "needs") askAbout(item.task.id);
   else router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } });
 }

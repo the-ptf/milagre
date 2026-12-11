@@ -160,5 +160,5 @@ export function useAnswerQueue(cards: readonly TaskCard[]) {
     }
   };
   const act: Act = (run) => void send(run).catch(() => {});
-  return { shown, at, card, busy, error, step, key: card ? `${sentId(card)}:${at}` : "", move, act, send, focusOn: setFocus };
+  return { shown, at, card, busy, error, step, key: card ? `${sentId(card)}:${at}` : "", move, act, send };
 }
