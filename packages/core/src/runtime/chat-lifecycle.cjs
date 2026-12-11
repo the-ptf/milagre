@@ -8,7 +8,7 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { issueFirstMessage, linearIssueContext, linearIssuePrompt, linearIssueRequest } = require("@milagre/shared/linear-issue");
 const { createProviderUpdates, createCliUpdateQueue, releaseVersion } = require("../agents/provider-updates.cjs");
 const { runCliUpdate } = require("../agents/cli-update.cjs");
-const { moveRefused } = require("../routines/run-worktree.cjs");
+const { moveRefused, restorable } = require("../routines/run-worktree.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, archiveSubagent, deleteSession, patchSession } = require("@milagre/shared/project-edits");
 const { isRunChat, withRunChatsHidden } = require("../routines/runtime-adapter.cjs");
@@ -427,7 +427,7 @@ function registerChatRetire({
         for (const id of restore ? [] : archive) {
           const session = sessions[id];
           if (!session) continue;
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived };
+          before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: session.worktree_id };
           sessions[id] = { ...session, archived: true };
         }
         for (const id of sessionIds) {
@@ -435,12 +435,12 @@ function registerChatRetire({
           if (!session) continue;
           if (restore) {
             const previous = restore[id];
-            if (!previous) continue;
+            if (!restorable(session, previous)) continue;
             const { formerWorktree: _former, ...rest } = session;
             sessions[id] = { ...rest, worktree_id: previous.worktree_id, archived: previous.archived };
             continue;
           }
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived };
+          before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: worktreeId };
           sessions[id] = { ...session, worktree_id: worktreeId, archived: true, formerWorktree };
         }
         return { ...state, sessions };

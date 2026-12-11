@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { retireRunWorktree, moveRefused } = require("./run-worktree.cjs");
+const { retireRunWorktree, moveRefused, restorable } = require("./run-worktree.cjs");
 
 const PROJECT = "/code/app";
 const RUN_CHAT = `${PROJECT}#4`;
@@ -175,4 +175,21 @@ test("the move reads whether a Chat is running at the moment it applies, not whe
   assert.equal(check(4), false);
   busy.push(RUN_CHAT);
   assert.equal(check(4), true);
+});
+
+test("an archived Chat with no messages moves to the Project folder too, so removing the Worktree doesn't delete it", async () => {
+  const state = project();
+  state.sessions[6] = { id: 6, worktree_id: 7, archived: true };
+  const { calls, run } = harness({ state });
+  assert.deepEqual(await run(), { removed: true });
+  assert.deepEqual(calls.moves[0].ids, [4, 6]);
+  assert.deepEqual(calls.moves[0].change.archive, [5]);
+});
+
+test("a failed removal moves back only the Chats still where the move put them", () => {
+  const previous = { worktree_id: 7, archived: false, written: 1 };
+  assert.equal(restorable({ worktree_id: 1, archived: true }, previous), true);
+  assert.equal(restorable({ worktree_id: 1, archived: false }, previous), false, "reopened in the Project folder");
+  assert.equal(restorable({ worktree_id: 3, archived: true }, previous), false, "moved somewhere else");
+  assert.equal(restorable(undefined, previous), false);
 });

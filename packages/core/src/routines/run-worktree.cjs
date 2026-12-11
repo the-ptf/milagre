@@ -10,11 +10,12 @@ const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || (st
  * there is running (`busy`), when the Run's Chat was kept by the user (its `routine.hidden` is false), or when another
  * Chat with messages that isn't archived uses it.
  *
- * Otherwise every Chat with messages there (the Run's, a retry's) lets go of the Worktree (`closeChat`), is archived and
+ * Otherwise every Chat with messages there (the Run's, a retry's) or already archived lets go of the Worktree (`closeChat`), is archived and
  * moved to the Project folder's Worktree with `formerWorktree` naming where it ran (`moveChats`), since a Chat leaves the
  * Project with its Worktree; then `remove(worktreePath)` removes the Worktree the way worktree_remove does, and each moved
  * Chat is retired (`retireChat`). The move happens only if no Chat there was reopened, moved or archived since it was
- * read (`expect`); otherwise everything is kept. A removal that fails moves the Chats back as they were, not retired. Resolves with
+ * read (`expect`); otherwise everything is kept. Only a never-used Chat (not archived, no messages) stays with the Worktree
+ * and goes with it. A removal that fails moves back, not retired, the Chats still where the move put them (`restorable`). Resolves with
  * `{ removed: true }` or `{ removed: false, reason }`; never throws.
  */
 async function retireRunWorktree({
@@ -57,7 +58,7 @@ async function retireRunWorktree({
       if (!pr.known) return keep("its pull requests couldn't be checked");
       if (pr.open) return keep("its branch has an open pull request");
     }
-    const moved = sessions.filter((session) => hasMessages(state, session));
+    const moved = sessions.filter((session) => session.archived || hasMessages(state, session));
     for (const session of moved) await closeChat(keyOf(session));
     const formerWorktree = { path: worktree.path, name: worktree.name, ...(checked.branch ? { branch: checked.branch } : {}) };
     const empty = sessions.filter((session) => !session.archived && !hasMessages(state, session)).map((session) => session.id);
@@ -94,4 +95,7 @@ function moveRefused(state, ids, expect, busy = () => false) {
   return joined || [...new Set([...ids, ...Object.keys(expect).map(Number)])].some((id) => changed(id) || busy(id));
 }
 
-module.exports = { retireRunWorktree, moveRefused };
+/** Whether a failed removal may move `session` back to `previous`: only while it still sits where the move wrote it. */
+const restorable = (session, previous) => Boolean(session && previous && session.archived && session.worktree_id === previous.written);
+
+module.exports = { retireRunWorktree, moveRefused, restorable };
