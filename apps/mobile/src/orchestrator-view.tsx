@@ -24,7 +24,7 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
-import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
+import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
@@ -171,8 +171,8 @@ function Conversation({
     const next = Math.max(0, to);
     if (next < from) setFirst(windowAt(entries, next));
   };
-  const reveal = (messageId: string) => {
-    const at = entryOf(entries, messageId);
+  const reveal = (id: string) => {
+    const at = id.startsWith(askedId("")) ? entries.findIndex((entry) => entry.asks.some((task) => askedId(task.id) === id)) : entryOf(entries, id);
     if (at < 0 || at >= from) return false;
     earlier(at - 1);
     return true;
@@ -186,10 +186,9 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
-  const askedAt = entries.find((entry) => entry.asks.some((task) => task.id === asked.id))?.row;
-  const askedMessage = askedAt?.type === "message" ? askedAt.message.id : null;
+  const askedShown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
   useEffect(() => {
-    if (askedMessage) goTo(askedMessage);
+    if (askedShown && asked.id) goTo(askedId(asked.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
   }, [asked.turn]);
   const needs = columnItems(items, "needs").filter((item) => item.kind !== "needs-answer");

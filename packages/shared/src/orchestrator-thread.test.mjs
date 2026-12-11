@@ -295,4 +295,6 @@ test("a question Angelo asks before starting follows the last message row about 
     ],
   );
   assert.equal(askedAfter([], tasks).size, 0);
+  const onlyCall = [{ type: "call", key: "call-m9", call: "c2", messages: [{ id: "m9", taskId: null }] }];
+  assert.deepEqual([...askedAfter(onlyCall, tasks.slice(0, 1))], [["call-m9", ["t1"]]]);
 });

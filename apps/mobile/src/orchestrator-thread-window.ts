@@ -18,7 +18,7 @@ export type ThreadEntry = {
   quoted: OrchestratorMessage["role"] | undefined;
   /** A folded run of starts: the tasks it started. */
   started: readonly OrchestratorTask[];
-  /** Tasks whose question Angelo asks before starting follows this message. */
+  /** Tasks whose question Angelo asks before starting follows this row. */
   asks: readonly OrchestratorTask[];
 };
 
@@ -47,7 +47,7 @@ export function threadEntries(
       mentioned,
       quoted: message?.replyTo ? roles.get(message.replyTo.id) : undefined,
       started,
-      asks: message ? (asked.get(message.id)?.flatMap((id) => taskOf.get(id) ?? []) ?? NONE) : NONE,
+      asks: asked.get(row.key)?.flatMap((id) => taskOf.get(id) ?? []) ?? NONE,
     };
   });
 }

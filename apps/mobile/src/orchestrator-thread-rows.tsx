@@ -114,21 +114,31 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
   );
 }
 
+/** Where the Tasks sheet's Answer scrolls to: the question itself, not the message above it. */
+export const askedId = (taskId: string) => `asked-${taskId}`;
+
+function ThreadRowBody({ entry, highlighted, context }: { entry: ThreadEntry; highlighted: boolean; context: ThreadContext }) {
+  const { row } = entry;
+  if (row.type === "time") return <TimeLine label={row.label} />;
+  if (row.type === "started")
+    return <StartedGroup messages={row.messages} tasks={entry.started} client={context.client} projects={context.projects} hostName={context.hostName} />;
+  if (row.type === "call") return <OrchestratorCallDivider messages={row.messages} name={context.name} live={row.call === context.callId} />;
+  return <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />;
+}
+
 /** One row of Angelo's thread. It renders again only when its own data, the shared context or its highlight changes. */
 export const ThreadRowView = memo(
   function ThreadRowView({ entry, highlighted, context }: { entry: ThreadEntry; highlighted: boolean; context: ThreadContext }) {
     const { row } = entry;
-    if (row.type === "time") return <TimeLine label={row.label} />;
-    if (row.type === "started")
-      return <StartedGroup messages={row.messages} tasks={entry.started} client={context.client} projects={context.projects} hostName={context.hostName} />;
-    if (row.type === "call") return <OrchestratorCallDivider messages={row.messages} name={context.name} live={row.call === context.callId} />;
     return (
       <>
-        <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />
+        <ThreadRowBody entry={entry} highlighted={highlighted} context={context} />
         {entry.asks.map((task) => (
-          <AskedQuestion key={`asked-${task.id}`} task={task} answer={context.answer} />
+          <View key={`asked-${task.id}`} onLayout={(event) => context.place(askedId(task.id), event.nativeEvent.layout.y)}>
+            <AskedQuestion task={task} answer={context.answer} />
+          </View>
         ))}
-        <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} />
+        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} /> : null}
       </>
     );
   },

@@ -11,10 +11,17 @@ import { useAnswers } from "./use-orchestrator-board";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton } from "./ui";
 
-/** The last option: a gray "Other" the owner types their own answer into, text only. */
-function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; onSend: (text: string) => void }) {
+const drafts = new Map<string, string>();
+
+/** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under. */
+function OtherOption({ taskId, index, busy, onSend }: { taskId: string; index: number; busy: boolean; onSend: (text: string) => void }) {
   const { colors } = useTheme();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(taskId) ?? "");
+  const edit = (next: string) => {
+    setText(next);
+    if (next) drafts.set(taskId, next);
+    else drafts.delete(taskId);
+  };
   const typed = text.trim();
   const send = () => {
     if (typed && !busy) onSend(typed);
@@ -42,7 +49,7 @@ function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; on
         placeholderTextColor={colors.ink3}
         value={text}
         editable={!busy}
-        onChangeText={setText}
+        onChangeText={edit}
         returnKeyType="send"
         submitBehavior="blurAndSubmit"
         onSubmitEditing={send}
@@ -98,6 +105,7 @@ export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer
           />
         ) : null}
         <OtherOption
+          taskId={task.id}
           index={question.options.length}
           busy={mark?.state === "sending"}
           onSend={(text) => void sentAnswers.send(key, () => answer(task.id, text))}

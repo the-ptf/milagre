@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import { ArrowUp02Icon } from "@hugeicons/core-free-icons";
 import { answerTask } from "../../lib/orchestrator-store";
@@ -8,7 +8,17 @@ import { InlineError } from "../primitives/InlineError";
 import { BUBBLE } from "./BriefCard";
 
 /** The last option: a gray "Other" the owner types their own answer into, text only. */
-function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; onSend: (text: string) => void }) {
+function OtherOption({
+  index,
+  busy,
+  field,
+  onSend,
+}: {
+  index: number;
+  busy: boolean;
+  field: RefObject<HTMLInputElement | null>;
+  onSend: (text: string) => void;
+}) {
   const [text, setText] = useState("");
   const typed = text.trim();
   return (
@@ -23,6 +33,7 @@ function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; on
         {index < 9 ? index + 1 : ""}
       </span>
       <input
+        ref={field}
         aria-label="Other answer"
         placeholder="Other"
         autoComplete="off"
@@ -49,6 +60,7 @@ function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; on
 export function AskedQuestion({ task }: { task: OrchestratorTask }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
   const question = task.question;
   if (!question) return null;
   const send = (answer: string) => {
@@ -58,6 +70,16 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
     void answerTask(task.id, answer)
       .catch((failure: Error) => setError(failure.message || "Couldn't send your answer."))
       .finally(() => setBusy(false));
+  };
+  const pickWithKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
+    if (!/^[1-9]$/.test(event.key)) return;
+    const index = Number(event.key) - 1;
+    const option = question.options[index];
+    if (!option && index !== question.options.length) return;
+    event.preventDefault();
+    if (option) send(option.label);
+    else field.current?.focus();
   };
   return (
     <section
@@ -71,7 +93,7 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
         <span className="truncate">Before I start: {task.title}</span>
       </p>
       <h3 className="text-15 font-semibold text-ink">{question.text}</h3>
-      <div className="-mx-1.5 grid gap-0.5">
+      <div className="-mx-1.5 grid gap-0.5" onKeyDown={pickWithKey}>
         <div role="radiogroup" aria-label={question.text} className="grid gap-0.5">
           {question.options.map((option, index) => (
             <QuestionOptionRow
@@ -85,7 +107,7 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
             />
           ))}
         </div>
-        <OtherOption index={question.options.length} busy={busy} onSend={send} />
+        <OtherOption index={question.options.length} busy={busy} field={field} onSend={send} />
       </div>
       <InlineError size={12}>{error}</InlineError>
     </section>
