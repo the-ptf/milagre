@@ -327,6 +327,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Turn on Angelo",
     keywords: "orchestrator router one box route prompt project model account subchat board church",
   },
+  {
+    page: "orchestrator-settings",
+    title: "Suggest separate work in Chats",
+    group: "Stepping into Chats",
+    keywords: "suggest separate work opt in interventions scope",
+  },
+  { page: "orchestrator-settings", title: "Which Chats", group: "Stepping into Chats", keywords: "suggest separate work opt in interventions scope" },
   { page: "orchestrator-settings", title: "Name", group: "Look", keywords: "rename orchestrator" },
   { page: "orchestrator-settings", title: "Mascot color", group: "Look", keywords: "pebble avatar" },
   { page: "orchestrator-settings", title: "Mascot avatar", group: "Look", keywords: "pebble shape open bot avatar" },

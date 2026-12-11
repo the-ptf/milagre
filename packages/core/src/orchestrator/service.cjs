@@ -1,7 +1,14 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
+const {
+  normalizeOrchestratorSettings,
+  titleFromPrompt,
+  recordTrust,
+  normalizeTaskOutcome,
+  taskPermissionMode,
+  BOARD_COLUMNS,
+} = require("@milagre/shared/orchestrator");
 const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
@@ -209,7 +216,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       images: images.length,
     };
     if (images.length) ports.images.save(task.id, images);
-    store.update((current) => ({ ...current, tasks: [...current.tasks, task] }));
+    store.update((current) => ({
+      ...current,
+      tasks: [...current.tasks, task],
+      suggestions: details.id ? current.suggestions.map((entry) => (entry.id === task.id ? { ...entry, status: "accepted" } : entry)) : current.suggestions,
+    }));
     ports.images.prune(store.read().tasks.map((entry) => entry.id));
     return task.id;
   }
@@ -340,6 +351,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("Orchestrator settings must be an object");
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
+    },
+    acceptSuggestion(entry, permissionMode) {
+      const prompt = [entry.title, entry.brief, "Source Chat: " + entry.chatId].join("\n\n");
+      const id = addTask(prompt, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, prompt, null, {
+        id: entry.id,
+        sourceChatId: entry.chatId,
+        execution: true,
+      });
+      const message = say({ role: "user", text: prompt, taskId: id, pending: true });
+      void learning.after(routeAndStart(id, message?.id ?? null), message);
     },
     ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }),
     ...flow.actions,

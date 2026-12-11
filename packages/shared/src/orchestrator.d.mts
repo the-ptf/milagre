@@ -47,6 +47,8 @@ export interface OrchestratorSettings {
   name: string;
   boardHidden: boolean;
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
+  suggestSeparateWorkInChats: boolean;
+  suggestionScope: "personal" | "all";
   learnFromChat: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
   autoStart: boolean;
@@ -94,6 +96,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  sourceChatId?: string;
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
   /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
@@ -260,7 +263,19 @@ export interface OrchestratorComputer {
   takesTasks: boolean;
 }
 
+export const WORK_SUGGESTION_TOOL: "orchestrator_suggest_work";
+export function canRetractSuggestion(task: OrchestratorTask | null | undefined): boolean;
+export type SuggestionAction = "accept" | "dismiss" | "undo";
+export interface WorkSuggestion {
+  id: string;
+  chatId: string;
+  title: string;
+  brief: string;
+  automated: boolean;
+  status: "pending" | "accepted" | "dismissed";
+}
 export interface OrchestratorSnapshot {
+  suggestions?: WorkSuggestion[];
   settings: OrchestratorSettings;
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;

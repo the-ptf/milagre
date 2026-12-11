@@ -32,6 +32,7 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
+import { WorkSuggestionTray } from "./composer/WorkSuggestionTray";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { ProviderSetupBar } from "./composer/ProviderSetupBar";
@@ -67,6 +68,23 @@ import { useRunSteps } from "../lib/agent-runs-store";
 import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-questions";
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
+
+function composerKeys(
+  chatId: string | number,
+  projectPath: string,
+  isNewChat: boolean,
+  offScreen: boolean,
+  agentChatId?: string,
+  messageScope?: string,
+  scrollKey?: number | string,
+) {
+  const runtimeChat = typeof chatId === "number" && chatId > 0 && projectPath ? (agentChatId ?? `${messageScope ?? projectPath}#${chatId}`) : null;
+  const draftKey = scrollKey === undefined ? null : `view:${scrollKey}`;
+  const transcriptKey = isNewChat ? null : (agentChatId ?? runtimeChat ?? draftKey);
+  const browserChat = !isNewChat ? runtimeChat : null;
+  const browserShown = browserChat && !offScreen ? browserChat : null;
+  return { runtimeChat, transcriptKey, browserChat, browserShown };
+}
 
 function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
   if (placement === "hidden") return "hidden";
@@ -175,6 +193,7 @@ export function ChatComposer({
   runStartedAt,
   statusLabel,
   onOpenLinkedChat,
+  onOpenAngelo,
   onOpenAccounts,
   session,
   resume,
@@ -236,30 +255,21 @@ export function ChatComposer({
   const queued = visibleQueue(queue, isNewChat);
   const { topBandRef, dockRef, captureLaunch } = useComposerLayout(isNewChat, root);
   const reviewPill = !isNewChat && !!pullRequestReview && pullRequestReview.count > 0 && pullRequestReview;
-  const {
-    headingOpen,
-    setHeadingOpen,
-    newChatLink,
-    newChatScreen,
-    newChatProjectKey,
-    newChatProjectName,
-    projectGroups,
-    chatsDraft,
-    noProjectGroup,
-    projectCopies,
-    newChatChange,
-    changeComputer,
-  } = useNewChatSetup({ isNewChat, scopeKind, offlineName, newChatProject, projectPath });
+  const setup = useNewChatSetup({ isNewChat, scopeKind, offlineName, newChatProject, projectPath });
   const workingModelName = runModelName ?? selectedModel.name;
   const { steps: streamingSteps, phase } = useLiveSteps(givenSteps, streamingKey, statusLabel);
   const [jumpToBottom, setJumpToBottom] = useState<{ key: string | null | undefined; jump: () => void } | null>(null);
   const [transcriptAtEnd, setTranscriptAtEnd] = useState(true);
-  const runtimeChat = typeof chatId === "number" && chatId > 0 && projectPath ? (agentChatId ?? `${messageScope ?? projectPath}#${chatId}`) : null;
+  const { runtimeChat, transcriptKey, browserChat, browserShown } = composerKeys(
+    chatId,
+    projectPath,
+    isNewChat,
+    offScreen,
+    agentChatId,
+    messageScope,
+    scrollKey,
+  );
   const transcriptSession = useTranscriptSession(session, isSending, onSettle, { chat: runtimeChat, readOnly: readOnlyHistory });
-  const draftKey = scrollKey === undefined ? null : `view:${scrollKey}`;
-  const transcriptKey = isNewChat ? null : (agentChatId ?? runtimeChat ?? draftKey);
-  const browserChat = !isNewChat ? runtimeChat : null;
-  const browserShown = browserChat && !offScreen ? browserChat : null;
   const { review, undoIntent, onViewCheckpoints, highlightId, setHighlightId, undoable, openUndo, undoTask, previewRecovery } = useUndoFlow({
     runtimeChat,
     isSending,
@@ -271,7 +281,7 @@ export function ChatComposer({
   const focusPrompt = usePromptFocus(root);
   const moveDraft = useEvent((key: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => {
     root.current?.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
-    newChatChange?.(key, home, others);
+    setup.newChatChange?.(key, home, others);
   });
   const compactionFeedback = useCompactionFeedback(
     messages.findLast((item) => compactionContext(item)),
@@ -357,27 +367,27 @@ export function ChatComposer({
             </div>
           )}
           {isNewChat && !offScreen && <WelcomeSky />}
-          {newChatScreen && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
+          {setup.newChatScreen && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
           {!isNewChat && findOpen && onFindClose && <FindBar rootRef={root} focusSignal={findSignal} seed={findSeed} onClose={onFindClose} />}
-          {newChatScreen && (
+          {setup.newChatScreen && (
             <div
               className={[
                 "chat-gutter relative mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 flex-col items-center px-3 pb-6",
-                headingLayer(headingOpen),
+                headingLayer(setup.headingOpen),
               ]
                 .filter(Boolean)
                 .join(" ")}
               style={{ animation: "fade-up var(--duration-slow) var(--ease-enter) backwards" }}
             >
               <NewChatHeading
-                projectKey={newChatProjectKey}
-                projectName={newChatProjectName}
+                projectKey={setup.newChatProjectKey}
+                projectName={setup.newChatProjectName}
                 projectKind={newChatProject?.kind}
-                groups={projectGroups}
-                noProject={noProjectGroup}
-                onProjectChange={newChatChange ? moveDraft : undefined}
+                groups={setup.projectGroups}
+                noProject={setup.noProjectGroup}
+                onProjectChange={setup.newChatChange ? moveDraft : undefined}
                 onLinkPick={newChatProject?.onLinkPick}
-                onOpenChange={setHeadingOpen}
+                onOpenChange={setup.setHeadingOpen}
               />
             </div>
           )}
@@ -499,7 +509,7 @@ export function ChatComposer({
           >
             <div
               data-chat-width={appearance.chatWidth}
-              className={`chat-gutter mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 items-center justify-end gap-2 px-3 transition-[opacity,visibility] duration-fast empty:hidden [&:has(+[data-composer-wrap]_[data-picker-panel])]:invisible [&:has(+[data-composer-wrap]_[data-picker-panel])]:opacity-0 ${isNewChat ? "mb-2" : "pointer-events-none relative z-20 mb-3 has-[[data-expanded]]:z-[70] [&>*]:pointer-events-auto"}`}
+              className={`chat-gutter mx-auto flex w-full max-w-[var(--chat-width)] shrink-0 items-center justify-end gap-2 px-3 transition-[opacity,visibility] duration-fast empty:hidden [&:has(+[data-composer-wrap]_:is([data-picker-panel],[data-work-suggestion]))]:invisible [&:has(+[data-composer-wrap]_:is([data-picker-panel],[data-work-suggestion]))]:opacity-0 ${isNewChat ? "mb-2" : "pointer-events-none relative z-20 mb-3 has-[[data-expanded]]:z-[70] [&>*]:pointer-events-auto"}`}
             >
               <LayoutGroup>
                 <AnimatePresence initial={false}>
@@ -589,13 +599,16 @@ export function ChatComposer({
               />
               <PromptMenuFrame
                 placement={trayPlacement}
-                data-composer-tray={newChatScreen || undefined}
-                data-offline-composer={(!newChatScreen && offlineTray) || undefined}
+                data-composer-tray={setup.newChatScreen || undefined}
+                data-offline-composer={(!setup.newChatScreen && offlineTray) || undefined}
               >
+                {browserShown && !readOnlyHistory && !offlineName && !question && !approval && review.view === "closed" && (
+                  <WorkSuggestionTray key={browserShown} source={browserShown} onOpenChat={onOpenLinkedChat} onOpenAngelo={onOpenAngelo} />
+                )}
                 {approval && (isNewChat || messages.length === 0) && (
                   <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>
                 )}
-                <NewChatLedge shown={newChatScreen} offline={offlineTray}>
+                <NewChatLedge shown={setup.newChatScreen} offline={offlineTray}>
                   <NewChatHeader
                     worktrees={worktrees}
                     selectedWorktreeId={selectedWorktreeId}
@@ -608,11 +621,11 @@ export function ChatComposer({
                     linearActive={linearActive}
                     onStartFromIssue={onStartFromIssue}
                     noGit={noGit}
-                    chats={chatsDraft}
-                    link={newChatLink}
-                    copies={projectCopies}
-                    currentKey={newChatProjectKey}
-                    onComputerChange={changeComputer}
+                    chats={setup.chatsDraft}
+                    link={setup.newChatLink}
+                    copies={setup.projectCopies}
+                    currentKey={setup.newChatProjectKey}
+                    onComputerChange={setup.changeComputer}
                   />
                 </NewChatLedge>
                 {review.view !== "closed" && !isNewChat && (
@@ -626,8 +639,8 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!newChatScreen && offlineTray} />
-                <div className={composerSlotClass(trayPlacement, newChatScreen || Boolean(offlineTray), queued.length)}>
+                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!setup.newChatScreen && offlineTray} />
+                <div className={composerSlotClass(trayPlacement, setup.newChatScreen || Boolean(offlineTray), queued.length)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}
@@ -664,7 +677,7 @@ export function ChatComposer({
                     permissionMode={permissionMode}
                     onPermissionModeChange={onPermissionModeChange}
                     contextUsage={contextUsage}
-                    placeholder={chatsDraft && isNewChat ? newChatLook("chats").placeholder : undefined}
+                    placeholder={setup.chatsDraft && isNewChat ? newChatLook("chats").placeholder : undefined}
                   />
                 </div>
               </PromptMenuFrame>
@@ -674,7 +687,7 @@ export function ChatComposer({
               <ComposerFooter onViewCheckpoints={onViewCheckpoints} note={composerNote} onRestore={onRestoreChat} />
             </div>
           </div>
-          {newChatScreen && !offScreen && <div className="flex-1 basis-0" />}
+          {setup.newChatScreen && !offScreen && <div className="flex-1 basis-0" />}
         </div>
       </PullRequestLinkContext.Provider>
     </ReplyProviders>

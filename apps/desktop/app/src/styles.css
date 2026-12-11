@@ -708,7 +708,10 @@ a {
   background-color: oklch(from var(--label) 0.33 min(c, 0.06) h);
 }
 
-[data-composer-wrap]:has([data-prompt-menu]) [data-update-notice] {
+[data-composer-wrap]:has([data-prompt-menu], [data-work-suggestion]) [data-update-notice] {
+  display: none;
+}
+[data-tray-slot]:has([data-prompt-menu]) [data-work-suggestion] {
   display: none;
 }
 .prompt-menu-frame > [data-tray-slot] {

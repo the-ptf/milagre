@@ -1,3 +1,4 @@
+const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
@@ -110,6 +111,23 @@ function startEvent(task, answers) {
 function joinVideos(store, target, videos = []) {
   if (videos.length) store.updateTask(target.id, (current) => ({ videos: [...(current.videos ?? []), ...videos].slice(0, ORCHESTRATOR_MAX_VIDEOS) }));
   return videos.map((video) => video.path);
+}
+
+function routeForTask(task, routed, projects, computer) {
+  const route = task.analysis
+    ? {
+        ...routed,
+        intent: "task",
+        role: "research",
+        title: task.title,
+        brief: null,
+        question: null,
+        reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
+      }
+    : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, computer);
+  const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
+  if (sourceProject) route.projectPath = sourceProject.path;
+  return route;
 }
 
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
@@ -266,20 +284,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         name: config.name,
         services,
       });
+      if (!store.task(taskId)) return null;
       timings.enter(taskId, "reply");
-      const route = task.analysis
-        ? {
-            ...routed,
-            intent: "task",
-            role: "research",
-            title: task.title,
-            brief: null,
-            question: null,
-            reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
-          }
-        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
+      if (!store.task(taskId)) return null;
       settle(messageId);
       const brief = route.brief;
       const told = { reply, drafting, route, router: config.router };

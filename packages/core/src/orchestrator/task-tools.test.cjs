@@ -1,5 +1,9 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const path = require("node:path");
+const { createOrchestratorStore } = require("./store.cjs");
+const { createWorkSuggestions } = require("./work-suggestions.cjs");
+const { setup: setupOrchestrator, until } = require("./service-test-helpers.cjs");
 const { placedColumn, taskBlockedText } = require("@milagre/shared/orchestrator");
 const { withTaskChat } = require("../runtime/orchestrator-wiring.cjs");
 const { createTaskTools } = require("./task-tools.cjs");
@@ -60,4 +64,87 @@ test("a column the owner moved a task to holds until its next turn starts", asyn
   tools.observe("/p#2", { type: "turn-started" });
   await settled();
   assert.equal(placedColumn(session(2)), null);
+});
+
+test("separate work is opt-in, scoped to the calling Chat, and resolved once across clients", async (t) => {
+  const { store, orchestrator, calls, dir } = setupOrchestrator(t, { reply: { project: "/p/rdfood", role: "build", title: "Fix rotation", confidence: 0.95 } });
+  const session = { id: 1, permissionMode: "ask" };
+  const source = "/p/happiergym#1";
+  const service = createWorkSuggestions({ store, orchestrator, sessionOf: (key) => (key === source ? session : null) });
+  assert.deepEqual(service.tools(source), []);
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, autoStart: false });
+  const [tool] = service.tools(source);
+  const input = { title: "Fix rotation", brief: "Reconfigure the decoder when the screen rotates." };
+  const propose = async () => JSON.parse(await tool.run(input));
+  const { suggestionId } = await propose();
+  assert.equal((await propose()).suggestionId, suggestionId);
+  assert.equal(store.read().tasks.length, 0);
+  await Promise.all([service.resolve(suggestionId, "accept"), service.resolve(suggestionId, "accept")]);
+  await until(() => store.task(suggestionId)?.state === "waiting");
+  assert.equal(store.task(suggestionId).projectPath, "/p/happiergym");
+  const saved = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") }).read();
+  assert.equal(saved.suggestions[0].status, "accepted");
+  assert.equal(saved.tasks[0].sourceChatId, source);
+  assert.equal(store.read().tasks.length, 1);
+  assert.equal(calls.sent.length, 0);
+  await service.resolve(suggestionId, "undo");
+  assert.equal(store.read().tasks.length, 0);
+  const pending = store.read().suggestions[0];
+  assert.notEqual(pending.id, suggestionId);
+  assert.equal(pending.status, "pending");
+  await assert.rejects(service.resolve(suggestionId, "accept"), /no longer available/);
+  await service.resolve(pending.id, "dismiss");
+  assert.equal((await propose()).status, "dismissed");
+  session.routine = { runId: "run" };
+  assert.deepEqual(service.tools(source), []);
+  orchestrator.saveSettings({ suggestionScope: "all" });
+  const routine = JSON.parse(await tool.run({ title: "Follow up", brief: "Review the other decoder" }));
+  assert.equal(routine.status, "pending");
+  orchestrator.saveSettings({ suggestionScope: "personal" });
+  assert.deepEqual(store.read().suggestions, []);
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: false });
+  assert.equal((await propose()).status, "disabled");
+});
+
+test("undo while the router is running cannot resurrect the task", async (t) => {
+  let finish;
+  const { store, orchestrator, calls } = setupOrchestrator(t, {
+    extraPorts: {
+      routerCall: () => () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    },
+  });
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
+  const service = createWorkSuggestions({ store, orchestrator, sessionOf: () => ({ id: 1 }) });
+  const [tool] = service.tools("/p/happiergym#1");
+  const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Separate decoder change" }));
+  await service.resolve(suggestionId, "accept");
+  await until(() => Boolean(finish));
+  await service.resolve(suggestionId, "undo");
+  finish(JSON.stringify({ project: "/p/happiergym", role: "build", title: "Fix rotation", confidence: 1 }));
+  await until(() => !orchestrator.isStarting(suggestionId));
+  assert.equal(store.read().suggestions[0].status, "pending");
+  assert.deepEqual(store.read().tasks, []);
+  assert.deepEqual(calls.emptyChats, []);
+});
+
+test("a separate task cannot start in the source checkout when Worktree creation fails", async (t) => {
+  const { store, orchestrator, calls } = setupOrchestrator(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix rotation", confidence: 1 },
+    extraPorts: {
+      createWorktree: async () => {
+        throw new Error("Worktree unavailable");
+      },
+    },
+  });
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
+  const service = createWorkSuggestions({ store, orchestrator, sessionOf: () => ({ id: 1 }) });
+  const [tool] = service.tools("/p/happiergym#1");
+  const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Handle rotated frames" }));
+  await service.resolve(suggestionId, "accept");
+  await until(() => store.task(suggestionId)?.state === "failed");
+  assert.match(store.task(suggestionId).error, /Worktree unavailable/);
+  assert.deepEqual(calls.emptyChats, []);
 });

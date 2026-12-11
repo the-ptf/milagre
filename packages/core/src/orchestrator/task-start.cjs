@@ -63,7 +63,7 @@ function createTaskStart({ store, ports, settings, access, accounts, imagesOf, t
     let worktreeId = route.worktreeId;
     if (worktreeId == null) {
       step(taskId, "worktree");
-      worktreeId = await taskWorktree(ports, route);
+      worktreeId = taskBeforeStart.sourceChatId ? await ports.createWorktree(route.projectPath, route.title) : await taskWorktree(ports, route);
     }
     if (worktreeId === undefined || worktreeId === null) throw new Error("The Project folder is no longer in the Project.");
     step(taskId, "chat");

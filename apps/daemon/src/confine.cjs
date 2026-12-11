@@ -182,6 +182,7 @@ const PATHS = Object.freeze({
   "orchestrator:read": none,
   "orchestrator:projects": none,
   "orchestrator:computers": none,
+  "orchestrator:suggestion:resolve": denied,
   "orchestrator:settings:save": denied,
   "orchestrator:send": denied,
   "orchestrator:task:project": denied,

@@ -91,6 +91,7 @@ export interface ChatComposerProps {
   sessionProvider?: ModelProvider;
   runStartedAt?: number;
   statusLabel?: string;
+  onOpenAngelo?: () => void;
   onOpenLinkedChat?: (chatKey: string) => void;
   onOpenAccounts?: () => void;
   resume?: { onContinue: () => void };

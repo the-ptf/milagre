@@ -8,6 +8,17 @@ of the conversation); the desktop and phone read it with `orchestrator:read` and
 gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Angelo › Show the
 board brings back a Chat | Board switch.
 
+## Suggestions in other Chats
+
+Settings › Church › Angelo › Suggest separate work in Chats is off by default on each host. With Angelo and this preference enabled, the Chat agent can call
+`orchestrator_suggest_work` with a title and brief. The host binds the suggestion to the calling Chat. “Chats I work in” excludes Routine Runs, task Chats and
+Subchats. “Every Chat” includes them. Angelo's own assistant and runner Chats always stay out.
+
+Desktop and phone read the owning host's pending suggestion. Accept commits the decision and the new task together in `orchestrator.json`, so another client
+or retry cannot start it twice. The source Project stays selected when it is eligible. The new task requires a separate Worktree even if creation fails.
+Not now dismisses the suggestion. An accepted confirmation lasts three seconds, with a fresh countdown after the pointer leaves. Undo retracts a handoff
+before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted.
+
 ## The conversation
 
 Explicit `run on <provider>: <work>` requests take the [direct path](providers.md#direct-requests): a visible Chat,

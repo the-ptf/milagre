@@ -153,6 +153,8 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   boardHidden: true,
   autoStart: true,
   startDelaySeconds: 10,
+  suggestSeparateWorkInChats: false,
+  suggestionScope: "personal",
   learnFromChat: true,
   tourDone: false,
 });
@@ -247,6 +249,8 @@ export function normalizeOrchestratorSettings(raw) {
     callLanguage: normalizeCallLanguage(value.callLanguage),
     name: savedName(value.name),
     boardHidden: value.boardHidden !== false,
+    suggestSeparateWorkInChats: value.suggestSeparateWorkInChats === true,
+    suggestionScope: value.suggestionScope === "all" ? "all" : "personal",
     learnFromChat: value.learnFromChat !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
@@ -267,6 +271,7 @@ export function normalizeOrchestratorTask(raw) {
   return {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
+    ...(typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {}),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     execution: raw.execution === true,
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
@@ -600,6 +605,14 @@ export function normalizeTaskOutcome(value, fallback = ORCHESTRATOR_DEFAULTS.out
     value,
     TASK_OUTCOMES.map((option) => option.value),
     fallback,
+  );
+}
+
+export const WORK_SUGGESTION_TOOL = "orchestrator_suggest_work";
+
+export function canRetractSuggestion(task) {
+  return Boolean(
+    task && task.sessionId === null && !task.remoteTaskId && !task.step && task.state !== "started" && !(task.state === "routing" && task.projectPath),
   );
 }
 

@@ -10,8 +10,30 @@ const {
   normalizeOrchestratorRunners,
 } = require("@milagre/shared/orchestrator");
 
+function savedSuggestions(value) {
+  return Array.isArray(value)
+    ? value.filter(
+        (entry) =>
+          entry &&
+          typeof entry.id === "string" &&
+          typeof entry.chatId === "string" &&
+          typeof entry.title === "string" &&
+          typeof entry.brief === "string" &&
+          ["pending", "accepted", "dismissed"].includes(entry.status),
+      )
+    : [];
+}
+
 function fresh() {
-  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null, runners: {} };
+  return {
+    settings: normalizeOrchestratorSettings(null),
+    tasks: [],
+    suggestions: [],
+    memory: normalizeOrchestratorMemory(null),
+    messages: [],
+    assistant: null,
+    runners: {},
+  };
 }
 
 function createOrchestratorStore({ file, emit = () => {} }) {
@@ -22,6 +44,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       const raw = JSON.parse(fs.readFileSync(file, "utf8"));
       cache = {
         settings: normalizeOrchestratorSettings(raw?.settings),
+        suggestions: savedSuggestions(raw?.suggestions),
         tasks: normalizeOrchestratorTasks(raw?.tasks),
         memory: normalizeOrchestratorMemory(raw?.memory),
         messages: normalizeOrchestratorMessages(raw?.messages),
@@ -49,6 +72,9 @@ function createOrchestratorStore({ file, emit = () => {} }) {
   function write(next) {
     const value = {
       settings: normalizeOrchestratorSettings(next.settings),
+      suggestions: savedSuggestions(next.suggestions).filter(
+        (entry) => next.settings.enabled && next.settings.suggestSeparateWorkInChats && (!entry.automated || next.settings.suggestionScope === "all"),
+      ),
       tasks: normalizeOrchestratorTasks(next.tasks),
       memory: normalizeOrchestratorMemory(next.memory),
       messages: normalizeOrchestratorMessages(next.messages),

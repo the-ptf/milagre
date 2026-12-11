@@ -608,6 +608,24 @@
         }
       ]
     },
+    "orchestrator:suggestion:resolve": {
+      "parameters": [
+        {
+          "name": "id",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "action",
+          "optional": false,
+          "schema": {
+            "enum": ["accept", "dismiss", "undo"]
+          }
+        }
+      ]
+    },
     "orchestrator:read": {
       "parameters": []
     },
@@ -6060,9 +6078,15 @@
         "boardHidden": {
           "enum": [false, true]
         },
-        "learnFromChat": {
+        "suggestSeparateWorkInChats": {
           "enum": [false, true],
           "description": "Learn lasting preferences and decisions from what the owner tells it, into its memory."
+        },
+        "suggestionScope": {
+          "enum": ["all", "personal"]
+        },
+        "learnFromChat": {
+          "enum": [false, true]
         },
         "autoStart": {
           "enum": [false, true],
@@ -7910,7 +7934,7 @@
         "commands": {
           "type": "array",
           "items": {
-            "enum": ["paste", "copy", "selectAll", "cut", "undo", "redo"]
+            "enum": ["paste", "copy", "undo", "selectAll", "cut", "redo"]
           }
         }
       },

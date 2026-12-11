@@ -149,7 +149,11 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const eligible = reachable.flatMap((computer, index) => {
       const capacity = capacities[index];
       const project = capacity?.projects?.find((entry) => entry.origin === origin);
-      return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
+      return project &&
+        (!asked?.sourceChatId || capacity.workSuggestions === true) &&
+        (!analysis || capacity.analysisSelection === true) &&
+        (!executionGrant || capacity.executionGrants === true) &&
+        holdsSecrets(capacity)
         ? [{ ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }]
         : [];
     });
@@ -174,6 +178,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         outcome: task.outcome,
         analysis: task.analysis,
         execution: task.execution,
+        ...(task.sourceChatId ? { sourceChatId: task.sourceChatId } : {}),
         executionGrant: executionGrant ? { ...executionGrant, projectPaths: [pick.projectPath] } : null,
         images: imagesOf(task),
       },
@@ -222,6 +227,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
     return {
       ...(await ports.capacity()),
+      workSuggestions: true,
       analysisSelection: true,
       executionGrants: true,
       doneChecks: true,
@@ -238,6 +244,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     images,
     outcome,
     analysis = null,
+    sourceChatId,
     execution = false,
     executionGrant = null,
     checks = [],
@@ -249,7 +256,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     if (!project) throw new Error("That Project isn't on this computer.");
     assertExecutionGrant({ executionGrant, permissionMode }, project.path);
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
-    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
+    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant, sourceChatId });
     store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
     return start(taskId, { projectPath: project.path, role, title, reason });
   }
