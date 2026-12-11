@@ -557,7 +557,6 @@ function MessageBody({
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
   if (reply) return <CommentReplyCard reply={reply} />;
   if (answered) return <AnswerCard answered={answered} skills={mentions.described} files={mentions.isFile} />;
-  if (limitReply(message).only) return null;
   if (isUser)
     return message.body.trim() && !onlyImageMentions(message.body, message.images?.length ?? 0) ? (
       <UserBody
@@ -599,7 +598,7 @@ function MessageBody({
         waitingStepIds={waitingStepIds}
         credits={message.credits}
         actionsVisible={actionsVisible}
-        onFork={onFork}
+        onFork={limitReply(message).only ? undefined : onFork}
         onSettle={onSettle}
       />
     </StepDetailsMessage>

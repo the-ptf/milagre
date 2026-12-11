@@ -123,6 +123,7 @@ function Fixture() {
         imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
         projectPath="/fixture" store={draftStore} onSend={noop} isSending={scenario === "running"} sendBlocked={false}
         onOpenAccounts={() => { window.accountsOpened++; }}
+        onSettle={noop}
         models={MODEL_CATALOG} cliStatus={null} onModelPickerOpen={noop} selectedModel={MODEL_CATALOG[0]} onModelChange={noop}
         capability={capabilityFor(MODEL_CATALOG[0], null)} onEffortChange={noop} ultracode={false} onUltracodeChange={noop}
         fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
@@ -171,10 +172,11 @@ async function browserChecks(base) {
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons while a turn runs");
     const transcript = 'document.querySelector("[data-slot=message][data-from=assistant]").textContent';
     assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "the card replaces the provider's limit message");
+    const limitedReply = 'document.querySelector("[data-slot=message][data-from=assistant]")';
     assert.equal(
-      await evaluate('!!document.querySelector("[data-slot=message][data-from=assistant] [data-message-copy-footer]")'),
+      await evaluate(`!!${limitedReply}.querySelector("[data-fork-message], [aria-label='Copy message']")`),
       false,
-      "nothing but the card: no empty action row",
+      "nothing but the card: no Copy or Fork",
     );
     await screenshot("static");
     await open("partial");
@@ -192,6 +194,8 @@ async function browserChecks(base) {
     // Idle: the other accounts, the signed-out one greyed.
     await open("choices");
     await waitFor(`${buttons}.length === 3`);
+    assert.equal(await evaluate(`!!${limitedReply}.querySelector("[data-message-done]")`), true, "an idle Chat's limit-only reply keeps Mark Done");
+    assert.equal(await evaluate(`!!${limitedReply}.querySelector("[data-fork-message]")`), false, "but no Fork");
     assert.deepEqual(await evaluate(`${buttons}.map((button) => button.dataset.account)`), ["work", "flaky", "old"]);
     assert.deepEqual(await evaluate(`${buttons}.map((button) => button.disabled)`), [false, false, true], "a signed-out account can't be picked");
     assert.match(await evaluate(`${buttons}[0].textContent`), /Switch to work@example\.com/);
