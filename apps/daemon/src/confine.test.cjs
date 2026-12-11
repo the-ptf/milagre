@@ -998,4 +998,14 @@ test("a confined phone sees suggestion records and task messages only for reacha
   const messages = tasks.map(({ id }) => ({ taskId: id }));
   const snapshot = await confine.filterResult("orchestrator:read", { suggestions, tasks, messages });
   assert.deepEqual(snapshot, { suggestions: [suggestions[0]], tasks: [tasks[0]], messages: [messages[0]] });
+  const retained = [...messages, { taskIds: ["a", "b"], text: "Both tasks" }, { text: "Hello" }];
+  const dismissed = await confine.filterResult("orchestrator:read", { suggestions, tasks: [], messages: retained });
+  assert.deepEqual(dismissed.messages, [messages[0], { text: "Hello" }]);
+  const replaced = await confine.filterResult("orchestrator:read", { suggestions: [], tasks: [], messages: retained });
+  assert.deepEqual(replaced.messages, [{ text: "Hello" }]);
+  const tagged = tasks.map(({ id, sourceChatId }) => ({ id, taskId: id, sourceChatId }));
+  const quoted = { id: "c", text: "OK", replyTo: { id: "b", text: "private" } };
+  const ordinary = { taskId: "ordinary", sourceChatId: null };
+  const history = await confine.filterResult("orchestrator:read", { suggestions: [], tasks: [], messages: [...tagged, quoted, ordinary] });
+  assert.deepEqual(history.messages, [tagged[0], { ...quoted, replyTo: null }, ordinary]);
 });

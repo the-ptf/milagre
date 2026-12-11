@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useWorkSuggestion } from "@milagre/shared/work-suggestion";
@@ -10,21 +11,23 @@ import { useTheme } from "./theme";
 import { ErrorNotice, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
 
-export function WorkSuggestionTray({ client, chatId, hidden }: { client: Client; chatId: string; hidden: boolean }) {
+export function useChatWorkSuggestion(client: Client | null, chatId: string) {
   const { snapshot, store, error: readError, loading } = useOrchestrator(client);
-  const { entry, accepted, busy, error, act, accept, expanded, toggleBrief, setHovered, canUndo } = useWorkSuggestion(
-    snapshot,
-    chatId,
-    async (id, action) => {
-      await client.call("orchestrator:suggestion:resolve", [id, action]);
-      await store?.refresh();
-    },
-    hidden,
-  );
+  const suggestion = useWorkSuggestion(snapshot, chatId, async (id, action) => {
+    if (!client) return;
+    await client.call("orchestrator:suggestion:resolve", [id, action]);
+    await store?.refresh();
+  });
+  return { ...suggestion, settings: snapshot?.settings, readError, loading, refresh: store?.refresh };
+}
+
+export function WorkSuggestionTray({ suggestion }: { suggestion: ReturnType<typeof useChatWorkSuggestion> }) {
+  const { entry, accepted, busy, error, act, accept, expanded, toggleBrief, setHovered, canUndo, settings, readError, loading, refresh } = suggestion;
+  useEffect(() => () => setHovered(false), [setHovered]);
   const { colors, motionScale } = useTheme();
   const styles = useStyles();
   const reduced = useReducedMotion();
-  if (hidden || !entry || !snapshot) return null;
+  if (!entry || !settings) return null;
   const ms = Math.round(duration.slow * motionScale);
   return (
     <Animated.View
@@ -47,7 +50,7 @@ export function WorkSuggestionTray({ client, chatId, hidden }: { client: Client;
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <Mascot size={24} color={snapshot.settings.mascotColor} avatar={snapshot.settings.mascotAvatar} />
+        <Mascot size={24} color={settings.mascotColor} avatar={settings.mascotAvatar} />
         <Pressable
           style={{ flex: 1 }}
           disabled={accepted}
@@ -56,7 +59,7 @@ export function WorkSuggestionTray({ client, chatId, hidden }: { client: Client;
           onPress={toggleBrief}
         >
           <Text accessibilityLiveRegion="polite" style={styles.label}>
-            {snapshot.settings.name} · {accepted ? "Accepted as a separate task." : `Separate task? ${entry.title}`}
+            {settings.name} · {accepted ? "Accepted as a separate task." : `Separate task? ${entry.title}`}
           </Text>
         </Pressable>
         {accepted && <PillButton title="Undo" variant="plain" disabled={!!readError || busy || !canUndo} onPress={() => void act("undo")} />}
@@ -75,7 +78,7 @@ export function WorkSuggestionTray({ client, chatId, hidden }: { client: Client;
           <PillButton style={{ flex: 1 }} title="Accept" disabled={!!readError || busy} onPress={() => void accept()} />
         </View>
       )}
-      {!!readError && <ErrorNotice message={readError} retry={() => void store?.refresh()} retryTitle="Refresh" disabled={loading} />}
+      {!!readError && <ErrorNotice message={readError} retry={() => void refresh?.()} retryTitle="Refresh" disabled={loading} />}
       {!!error && <ErrorNotice message={error} />}
     </Animated.View>
   );

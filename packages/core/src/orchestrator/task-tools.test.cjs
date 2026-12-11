@@ -87,6 +87,7 @@ test("separate work is opt-in, scoped to the calling Chat, and resolved once acr
   const saved = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") }).read();
   assert.equal(saved.suggestions[0].status, "accepted");
   assert.equal(saved.tasks[0].sourceChatId, source);
+  assert.equal(saved.messages.find((message) => message.taskId === suggestionId && message.role === "user").sourceChatId, source);
   assert.equal(saved.tasks[0].request, input.title);
   assert.equal(saved.tasks[0].permissionMode, "ask");
   assert.deepEqual(saved.tasks[0].executionGrant.projectPaths, ["/p/happiergym"]);
@@ -162,39 +163,63 @@ test("a separate task cannot start in the source checkout when Worktree creation
   assert.equal(store.task(suggestionId), null);
 });
 
-test("a lost remote acceptance reply reconciles the original task without starting a second Chat", async (t) => {
-  const peer = setupOrchestrator(t, { extraPorts: { capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }) } });
-  let sent;
-  const origin = setupOrchestrator(t, {
-    reply: { project: "/p/happiergym", role: "build", title: "Fix rotation", confidence: 1 },
-    remote: {
-      enabled: () => true,
-      list: () => [{ id: "peer", name: "Studio" }],
-      invoke: async (_id, method, args) => {
-        if (method === "orchestrator:capacity") return peer.orchestrator.capacity();
-        if (method === "orchestrator:read") return peer.orchestrator.snapshot();
-        if (method === "orchestrator:start-here") {
-          sent = args[0];
-          await peer.orchestrator.startHere(sent);
-          throw new Error("Connection closed");
-        }
-        throw new Error(method);
+for (const phase of ["reply lost", "request lost", "legacy reservation"]) {
+  test(`Re-route reconciles a suggestion after a disconnected handoff (${phase})`, async (t) => {
+    const delivered = phase === "reply lost";
+    const peer = setupOrchestrator(t, { extraPorts: { capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }) } });
+    let connected = false;
+    let supportsIds = true;
+    const requests = [];
+    const origin = setupOrchestrator(t, {
+      reply: { project: "/p/happiergym", role: "build", title: "Fix rotation", confidence: 1 },
+      remote: {
+        enabled: () => true,
+        list: () => [{ id: "peer", name: "Studio" }],
+        invoke: async (_id, method, args) => {
+          if (method === "orchestrator:capacity") return { ...(await peer.orchestrator.capacity()), suggestionHandoffIds: supportsIds };
+          if (method === "orchestrator:read" && connected) return peer.orchestrator.snapshot();
+          if (method === "orchestrator:start-here") {
+            requests.push(args[0]);
+            if (connected) return peer.orchestrator.startHere(args[0]);
+            if (delivered) await peer.orchestrator.startHere(args[0]);
+            throw new Error("Connection closed");
+          }
+          throw new Error(method);
+        },
       },
-    },
+    });
+    origin.orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
+    const service = createWorkSuggestions({
+      store: origin.store,
+      orchestrator: origin.orchestrator,
+      executionScopeForChat,
+      sessionOf: () => ({ permissionMode: "ask" }),
+    });
+    const [tool] = service.tools("/p/happiergym#1");
+    const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Update the decoder" }));
+    await service.resolve(suggestionId, "accept");
+    await until(() => origin.store.task(suggestionId)?.state === "failed" && !origin.orchestrator.isStarting(suggestionId));
+    const persisted = createOrchestratorStore({ file: path.join(origin.dir, "orchestrator.json") }).task(suggestionId);
+    assert.equal(persisted.pendingHandoff.origin, requests[0].origin);
+    assert.equal(peer.calls.emptyChats.length, delivered ? 1 : 0);
+    await assert.rejects(origin.orchestrator.reroute(suggestionId));
+    assert.equal(origin.store.task(suggestionId).state, "failed");
+    connected = true;
+    if (phase === "legacy reservation") origin.store.updateTask(suggestionId, () => ({ pendingHandoff: null }));
+    if (!delivered) {
+      supportsIds = false;
+      await assert.rejects(origin.orchestrator.reroute(suggestionId), /cannot receive this suggestion/);
+      assert.equal(requests.length, 1);
+      assert.equal(origin.store.task(suggestionId).state, "failed");
+      supportsIds = true;
+    }
+    await origin.orchestrator.reroute(suggestionId);
+    await until(() => origin.store.task(suggestionId).state === "started");
+    assert.equal(origin.store.task(suggestionId).pendingHandoff, undefined);
+    assert.deepEqual(requests, delivered ? [requests[0]] : [requests[0], requests[0]]);
+    assert.equal(origin.store.task(suggestionId).remoteTaskId, suggestionId);
+    assert.equal((await peer.orchestrator.startHere(requests[0])).id, suggestionId);
+    assert.equal(peer.calls.emptyChats.length, 1);
+    assert.equal(origin.calls.emptyChats.length, 0);
   });
-  origin.orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
-  const service = createWorkSuggestions({
-    store: origin.store,
-    orchestrator: origin.orchestrator,
-    executionScopeForChat,
-    sessionOf: () => ({ permissionMode: "ask" }),
-  });
-  const [tool] = service.tools("/p/happiergym#1");
-  const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Update the decoder" }));
-  await service.resolve(suggestionId, "accept");
-  await until(() => origin.store.task(suggestionId)?.state === "started");
-  assert.equal(origin.store.task(suggestionId).remoteTaskId, suggestionId);
-  assert.equal((await peer.orchestrator.startHere(sent)).id, suggestionId);
-  assert.equal(peer.calls.emptyChats.length, 1);
-  assert.equal(origin.calls.emptyChats.length, 0);
-});
+}

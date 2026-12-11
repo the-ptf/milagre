@@ -113,6 +113,7 @@ export interface OrchestratorTask {
   computer: string | null;
   remoteComputerId: string | null;
   remoteTaskId: string | null;
+  pendingHandoff?: { origin: string; doneChecks: boolean };
   role: string;
   provider: OrchestratorProvider | null;
   model: string | null;
@@ -194,6 +195,7 @@ export interface OrchestratorBrief {
 export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
 
 export interface OrchestratorMessage {
+  sourceChatId?: string | null;
   id: string;
   role: "user" | "bot" | "event";
   kind: OrchestratorMessageKind;

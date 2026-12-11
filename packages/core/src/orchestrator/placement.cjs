@@ -22,7 +22,7 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     permissionMode: _permissionMode,
     ...fields
   } = remoteTask;
-  store.updateTask(task.id, () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }));
+  store.updateTask(task.id, () => ({ ...fields, pendingHandoff: null, reason: { ...fields.reason, computer: computerReason } }));
   if (remoteTask.limit && remoteTask.error && remoteTask.error !== task.error)
     store.addMessage({ role: "event", kind: "failed", taskId: task.id, text: remoteTask.error });
 }
@@ -80,6 +80,77 @@ function placeAmong({ config, files, candidates, named, wanted }) {
   return pick && { pick, why: roomReason(pick) };
 }
 
+function canReceiveTask(capacity, task) {
+  return (
+    (!task?.sourceChatId || capacity.suggestionHandoffIds === true) &&
+    (!task?.analysis || capacity.analysisSelection === true) &&
+    (!task?.executionGrant || capacity.executionGrants === true)
+  );
+}
+
+function sendHandoff(remote, computerId, projectPath, handoff, task, route, images) {
+  return remote.invoke(computerId, "orchestrator:start-here", [
+    {
+      ...(handoff.doneChecks ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
+      title: route.title,
+      origin: handoff.origin,
+      role: route.role,
+      reason: route.reason ?? null,
+      permissionMode: task.permissionMode,
+      outcome: task.outcome,
+      analysis: task.analysis,
+      execution: task.execution,
+      ...(task.sourceChatId ? { sourceChatId: task.sourceChatId, suggestionId: task.id } : {}),
+      executionGrant: task.executionGrant ? { ...task.executionGrant, projectPaths: [projectPath] } : null,
+      images,
+    },
+  ]);
+}
+
+function unconfirmedHandoff(task) {
+  return (
+    task.pendingHandoff ||
+    (task.sourceChatId &&
+      task.remoteTaskId === task.id &&
+      task.sessionId === null &&
+      (task.error?.startsWith("Could not confirm the task on ") || (task.state === "routing" && task.step === "computer")))
+  );
+}
+
+async function recoverHandoff({ ports, store, imagesOf }, task, role) {
+  const remote = ports.remote;
+  const computer = task.remoteComputerId;
+  const snapshot = await remote.invoke(computer, "orchestrator:read", []);
+  if (!Array.isArray(snapshot?.tasks)) throw new Error("Could not read the task list on " + task.computer);
+  const existing = snapshot.tasks.find((row) => row.id === task.remoteTaskId);
+  if (existing) return existing;
+  const capacity = await remote.invoke(computer, "orchestrator:capacity", []);
+  const project = capacity?.projects?.find((item) => item.path === task.projectPath);
+  if (
+    !project?.origin ||
+    !canReceiveTask(capacity, task) ||
+    (task.pendingHandoff && project.origin !== task.pendingHandoff.origin) ||
+    (task.pendingHandoff?.doneChecks && !capacity.doneChecks)
+  )
+    throw new Error(`${task.computer} cannot receive this suggestion for the original Project.`);
+  const handoff = task.pendingHandoff ?? { origin: project.origin, doneChecks: capacity.doneChecks === true };
+  if (!task.pendingHandoff && Array.isArray(task.executionGrant?.projectPaths)) {
+    const origins = await Promise.all(task.executionGrant.projectPaths.map((path) => ports.originOf(path).catch(() => null)));
+    if (!origins.includes(project.origin)) throw new Error("The peer Project is outside the original grant.");
+  }
+  const current = store.task(task.id);
+  if (current?.remoteComputerId !== computer || current.remoteTaskId !== task.remoteTaskId) throw new Error("The task moved before the handoff could resume.");
+  return sendHandoff(
+    remote,
+    computer,
+    task.projectPath,
+    handoff,
+    task,
+    { title: task.title, reason: task.reason.project, role: role ?? task.role },
+    imagesOf(task),
+  );
+}
+
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   const stayHere = (taskId, why) => {
     store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: why } }));
@@ -118,9 +189,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
   async function placeTask(taskId, route, measured) {
     const config = settings();
     const asked = store.task(taskId);
-    const executionGrant = asked?.executionGrant;
     assertExecutionGrant(asked, route.projectPath);
-    const analysis = asked?.analysis;
     const remote = ports.remote;
     const wanted = mentionedComputer(asked?.request ?? asked?.prompt);
     const namedHere = sameName(wanted, remote?.thisMac?.() ?? null);
@@ -149,11 +218,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const eligible = reachable.flatMap((computer, index) => {
       const capacity = capacities[index];
       const project = capacity?.projects?.find((entry) => entry.origin === origin);
-      return project &&
-        (!asked?.sourceChatId || capacity.suggestionHandoffIds === true) &&
-        (!analysis || capacity.analysisSelection === true) &&
-        (!executionGrant || capacity.executionGrants === true) &&
-        holdsSecrets(capacity)
+      return project && canReceiveTask(capacity, asked) && holdsSecrets(capacity)
         ? [{ ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }]
         : [];
     });
@@ -167,36 +232,22 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const { pick, why } = placed;
     if (pick.local) return stayHere(taskId, why);
     const task = store.task(taskId);
-    function recordPeer(peerId) {
+    function recordPeer(peerId, pendingHandoff = null) {
       store.updateTask(taskId, () => ({
         title: route.title,
         projectPath: pick.projectPath,
         computer: pick.name,
         remoteComputerId: pick.id,
         remoteTaskId: peerId,
+        pendingHandoff,
         room: roomOf(pick),
         state: "routing",
       }));
     }
-    const startPeer = () =>
-      remote.invoke(pick.id, "orchestrator:start-here", [
-        {
-          ...(pick.doneChecks === true ? { prompt: task.prompt, checks: task.checks } : { prompt: withDoneWhen(task.prompt, task.checks) }),
-          title: route.title,
-          origin,
-          role: route.role,
-          reason: route.reason ?? null,
-          permissionMode: task.permissionMode,
-          outcome: task.outcome,
-          analysis: task.analysis,
-          execution: task.execution,
-          ...(task.sourceChatId ? { sourceChatId: task.sourceChatId, suggestionId: taskId } : {}),
-          executionGrant: executionGrant ? { ...executionGrant, projectPaths: [pick.projectPath] } : null,
-          images: imagesOf(task),
-        },
-      ]);
+    const handoff = { origin, doneChecks: pick.doneChecks === true };
+    const startPeer = () => sendHandoff(remote, pick.id, pick.projectPath, handoff, task, route, imagesOf(task));
     if (task.sourceChatId) {
-      recordPeer(taskId);
+      recordPeer(taskId, handoff);
       try {
         await startPeer();
       } catch (error) {
@@ -223,6 +274,15 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
 
   async function rerouteThere(taskId, change) {
     const task = store.task(taskId);
+    if (unconfirmedHandoff(task)) {
+      const remoteTask = await recoverHandoff({ ports, store, imagesOf }, task, change.role);
+      if (remoteTask?.id !== task.remoteTaskId) throw new Error("Could not confirm the task on " + task.computer);
+      const current = store.task(taskId);
+      if (current?.remoteComputerId !== task.remoteComputerId || current.remoteTaskId !== task.remoteTaskId) return;
+      mirrorTask(store, current, remoteTask, current.reason.computer);
+      if (remoteTask.state === "routing") void follow(taskId, task.remoteComputerId, task.remoteTaskId, current.reason.computer);
+      return;
+    }
     await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:reroute", [task.remoteTaskId, change]);
     store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
     void follow(taskId, task.remoteComputerId, task.remoteTaskId, task.reason?.computer ?? null);
@@ -231,7 +291,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
   async function leave(taskId) {
     const task = store.task(taskId);
     await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:undo", [task.remoteTaskId]);
-    store.updateTask(taskId, () => ({ remoteComputerId: null, remoteTaskId: null, computer: null }));
+    store.updateTask(taskId, () => ({ remoteComputerId: null, remoteTaskId: null, computer: null, pendingHandoff: null }));
   }
 
   async function capacity() {

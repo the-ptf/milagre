@@ -398,18 +398,32 @@ function createConfinement({ allowedRoot, uploadsDir }) {
   async function filterResult(method, result) {
     if (method === "orchestrator:read" && result?.suggestions) {
       const allowed = new Set();
-      const sources = new Set([...result.suggestions.map((item) => item.chatId), ...result.tasks.map((task) => task.sourceChatId).filter(Boolean)]);
+      const sources = new Set([
+        ...result.suggestions.map((item) => item.chatId),
+        ...[...result.tasks, ...result.messages].map((item) => item.sourceChatId).filter(Boolean),
+      ]);
       await Promise.all(
         [...sources].map(async (key) => {
           if (await allows(chatProject(key))) allowed.add(key);
         }),
       );
-      const hidden = new Set(result.tasks.filter((task) => task.sourceChatId && !allowed.has(task.sourceChatId)).map((task) => task.id));
+      const suggestions = result.suggestions.filter((item) => allowed.has(item.chatId));
+      const tasks = result.tasks.filter((task) => !task.sourceChatId || allowed.has(task.sourceChatId));
+      const visibleIds = new Set([...tasks, ...suggestions].map((item) => item.id));
+      for (const message of result.messages)
+        if (message.taskId && (message.sourceChatId === null || allowed.has(message.sourceChatId))) visibleIds.add(message.taskId);
+      const messages = result.messages.filter(
+        (message) =>
+          (!message.sourceChatId || allowed.has(message.sourceChatId)) &&
+          (!message.taskId || visibleIds.has(message.taskId)) &&
+          (message.taskIds ?? []).every((id) => visibleIds.has(id)),
+      );
+      const visibleMessages = new Set(messages.map((message) => message.id));
       return {
         ...result,
-        suggestions: result.suggestions.filter((item) => allowed.has(item.chatId)),
-        tasks: result.tasks.filter((task) => !hidden.has(task.id)),
-        messages: result.messages.filter((message) => !hidden.has(message.taskId)),
+        suggestions,
+        tasks,
+        messages: messages.map((message) => (message.replyTo && !visibleMessages.has(message.replyTo.id) ? { ...message, replyTo: null } : message)),
       };
     }
     if (method === "skills:list" && result && Array.isArray(result.skills)) {

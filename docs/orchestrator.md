@@ -18,9 +18,9 @@ Desktop and phone read the owning host's pending suggestion. Accept sends the vi
 the permission mode. Accept with the brief open includes its text in the task. The host caps execution at the source Chat’s permission mode and Project grant.
 Accept commits the decision and the new task together in `orchestrator.json`, so another client
 or retry cannot start it twice. When placing the task on a paired computer, both hosts use the same task ID. If the reply is lost, the
-origin reads the peer’s task by that ID. The source Project stays selected when it is eligible. The new task requires a separate Worktree even if creation fails.
+origin reads the peer’s task by that ID. Re-route checks the reservation and repeats the original start on that peer if its task is missing. The source Project stays selected when it is eligible. The new task requires a separate Worktree even if creation fails.
 Not now dismisses the suggestion. An accepted confirmation lasts three seconds, with a fresh countdown after the pointer leaves. Undo retracts a handoff
-before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted.
+before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted. Angelo keeps the source Chat on task messages so a folder-confined phone can still check access after the board row is dismissed.
 
 ## The conversation
 

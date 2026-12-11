@@ -265,13 +265,17 @@ function routineRef(raw, withRun) {
   return { routineId: raw.routineId, name: raw.name, ...(withRun ? { runId: raw.runId } : {}) };
 }
 
+function sourceChat(raw) {
+  return typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {};
+}
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
-    ...(typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {}),
+    ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     execution: raw.execution === true,
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
@@ -303,6 +307,9 @@ export function normalizeOrchestratorTask(raw) {
     sessionId: Number.isInteger(raw.sessionId) ? raw.sessionId : null,
     computer: typeof raw.computer === "string" ? raw.computer : null,
     remoteComputerId: typeof raw.remoteComputerId === "string" ? raw.remoteComputerId : null,
+    ...(typeof raw.pendingHandoff?.origin === "string"
+      ? { pendingHandoff: { origin: raw.pendingHandoff.origin, doneChecks: raw.pendingHandoff.doneChecks === true } }
+      : {}),
     remoteTaskId: typeof raw.remoteTaskId === "string" ? raw.remoteTaskId : null,
     role: typeof raw.role === "string" ? raw.role : "build",
     provider: PROVIDER_IDS.has(currentProvider(raw.provider)) ? currentProvider(raw.provider) : null,
@@ -462,6 +469,7 @@ export function normalizeOrchestratorMessage(raw) {
     text: typeof raw.text === "string" ? raw.text.slice(0, MESSAGE_MAX) : "",
     at: Number.isFinite(raw.at) ? raw.at : 0,
     taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+    ...(raw.sourceChatId === null ? { sourceChatId: null } : sourceChat(raw)),
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
     videos: normalizeOrchestratorVideos(raw.videos),
     pending: raw.pending === true,

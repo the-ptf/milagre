@@ -96,7 +96,19 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     task: (taskId) => read().tasks.find((task) => task.id === taskId) ?? null,
     updateTask: (taskId, change) => write({ ...read(), tasks: read().tasks.map((task) => (task.id === taskId ? { ...task, ...change(task) } : task)) }),
     addMessage(message) {
-      const entry = { id: randomUUID(), at: Date.now(), kind: "text", text: "", taskId: null, images: 0, pending: false, brief: null, ...message };
+      const task = message.taskId && read().tasks.find((entry) => entry.id === message.taskId);
+      const entry = {
+        id: randomUUID(),
+        at: Date.now(),
+        kind: "text",
+        text: "",
+        taskId: null,
+        images: 0,
+        pending: false,
+        brief: null,
+        ...message,
+        ...(task ? { sourceChatId: task.sourceChatId ?? null } : {}),
+      };
       write({ ...read(), messages: [...read().messages, entry] });
       return read().messages.find((item) => item.id === entry.id) ?? null;
     },
