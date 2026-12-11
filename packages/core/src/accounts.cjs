@@ -207,20 +207,7 @@ async function sendSignInCode(entry, entered) {
   await Promise.race([entry.done, new Promise((resolve) => setTimeout(resolve, CODE_WAIT_MS).unref?.())]);
 }
 
-function createAccounts({
-  dataDir,
-  cli,
-  ready = () => {},
-  env = process.env,
-  home = os.homedir(),
-  inspect = inspectAccount,
-  spawn = spawnCommand,
-  changed = () => {},
-  signInAntigravity: antigravitySignIn = signInAntigravity,
-}) {
-  const root = path.join(dataDir, "accounts");
-  const file = path.join(root, "accounts.json");
-  let saved = { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+function readSaved(file) {
   try {
     const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
     if (
@@ -241,7 +228,7 @@ function createAccounts({
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
-    saved = {
+    return {
       scopes,
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
@@ -249,9 +236,27 @@ function createAccounts({
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Could not read saved accounts. Restore accounts/accounts.json before switching accounts.", { cause: error });
   }
+  return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+}
+
+function createAccounts({
+  dataDir,
+  cli,
+  ready = () => {},
+  env = process.env,
+  home = os.homedir(),
+  inspect = inspectAccount,
+  spawn = spawnCommand,
+  changed = () => {},
+  signInAntigravity: antigravitySignIn = signInAntigravity,
+}) {
+  const root = path.join(dataDir, "accounts");
+  const file = path.join(root, "accounts.json");
+  let saved = readSaved(file);
   const identities = new Map();
   const installed = new Map();
   const logins = new Map();
+  const signIns = new Map();
   let checking = null;
   let closed = false;
   const key = (provider, id) => `${provider}:${id}`;
@@ -348,9 +353,12 @@ function createAccounts({
           [account(provider, "default"), ...(full ? saved.accounts.filter((a) => a.provider === provider) : [])]
             .filter((a) => !logins.has(key(provider, a.id)))
             .map(async (a) => {
-              const previous = identities.get(key(provider, a.id));
-              const next = await check(provider, a.id);
-              if (previous && !sameIdentity(previous, next)) changed(provider);
+              const k = key(provider, a.id);
+              const previous = identities.get(k);
+              const signIn = signIns.get(k);
+              const current = () => signIns.get(k) === signIn;
+              const next = await check(provider, a.id, current);
+              if (previous && current() && !sameIdentity(previous, next)) changed(provider);
             }),
         ),
       ).finally(() => {
@@ -509,6 +517,7 @@ function createAccounts({
       entry = signInEntry(() => flow.cancel());
     } else entry = spawnCliSignIn(spawn, { provider, command: status.command, env: environment(provider, id), home }, (...result) => void finish(...result));
     logins.set(k, entry);
+    signIns.set(k, (signIns.get(k) ?? 0) + 1);
     async function finish(success, failure) {
       if (logins.get(k) !== entry) return;
       clearTimeout(entry.timer);

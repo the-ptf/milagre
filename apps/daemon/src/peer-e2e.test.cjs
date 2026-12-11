@@ -461,7 +461,7 @@ test("a paired desktop and a phone opening Accounts see the terminal sign-in tha
   let command = path.join(dir, "claude");
   if (process.platform === "win32") {
     command += ".cmd";
-    await fs.writeFile(command, `@"${process.execPath}" "${script}" %*\r\n`);
+    await fs.writeFile(command, `@"%~dp0\\claude.cjs" %*\r\n`);
   } else await fs.writeFile(command, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o700 });
   await signIn("team");
   const mac = await startTestMac(t, {

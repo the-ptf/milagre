@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, UsageSnapshot } from "@milagre/shared/model";
@@ -36,6 +36,7 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const actions = useRef(0);
   const show = useCallback((value: AccountsSnapshot) => {
     setSnapshot(value);
     setError("");
@@ -51,7 +52,14 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
         void load();
         return;
       }
-      const open = () => void openAccounts((refresh) => client.call<AccountsSnapshot>("accounts:list", [refresh]), show, fail);
+      const open = () => {
+        const at = actions.current;
+        void openAccounts(
+          (refresh) => client.call<AccountsSnapshot>("accounts:list", [refresh]),
+          (value) => actions.current === at && show(value),
+          fail,
+        );
+      };
       open();
       const subscription = AppState.addEventListener("change", (state) => {
         if (state === "active") open();
@@ -67,6 +75,7 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
   }, [load, signingIn]);
   const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
     if (!client) return null;
+    actions.current++;
     setBusy(true);
     setError("");
     try {

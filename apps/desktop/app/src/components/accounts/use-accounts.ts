@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
 import { openAccounts } from "@milagre/shared/account-list";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -12,6 +12,7 @@ export function useAccounts(computerId: string, computerName: string | null, onl
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const actions = useRef(0);
   const show = useCallback((next: AccountsSnapshot) => {
     setSnapshot(next);
     setError("");
@@ -28,7 +29,14 @@ export function useAccounts(computerId: string, computerName: string | null, onl
   const load = useCallback((refresh = false) => bridge.listAccounts(refresh).then(show, fail), [bridge, show, fail]);
   useEffect(() => {
     if (!online) return;
-    const open = () => void openAccounts((refresh) => bridge.listAccounts(refresh), show, fail);
+    const open = () => {
+      const at = actions.current;
+      void openAccounts(
+        (refresh) => bridge.listAccounts(refresh),
+        (next) => actions.current === at && show(next),
+        fail,
+      );
+    };
     open();
     window.addEventListener("focus", open);
     return () => window.removeEventListener("focus", open);
@@ -41,6 +49,7 @@ export function useAccounts(computerId: string, computerName: string | null, onl
     return () => window.clearInterval(timer);
   }, [load, signingIn]);
   const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
+    actions.current++;
     setBusy(true);
     setError("");
     try {

@@ -34,7 +34,9 @@ window.milagre = {
  listAccounts: async (refresh) => {
    window.reads.push(refresh);
    if (refresh === 'terminal') snapshot.providers[0].accounts[0].plan = window.terminalPlan;
-   return { providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) };
+   const read = { providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) };
+   if (refresh === 'terminal' && window.holdTerminal) await new Promise(resolve => { window.releaseTerminal = resolve; });
+   return read;
  },
  listRecentProjects: async () => [],
  onAccountsChanged: () => () => {},
@@ -110,8 +112,13 @@ async function browserChecks() {
     // A second account: make it the default, re-authenticate, cancel, then tick a Project onto it.
     await evaluate(`${row("codex:work")}.click()`);
     await waitFor(`!!document.querySelector('[data-account-detail="codex:work"]')`);
+    // A recheck still running when Make default lands can't put the old default back.
+    await evaluate("window.holdTerminal = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.releaseTerminal");
     await click("Make default");
     await waitFor(`${row("codex:work")}.textContent.includes('Default')`);
+    await evaluate("window.holdTerminal = false; window.releaseTerminal(); new Promise(resolve => setTimeout(resolve))");
+    assert.ok(await evaluate(`${row("codex:work")}.textContent.includes('Default')`), "a stale recheck put the old default back");
     await click("Re-authenticate");
     await waitFor(`${row("codex:work")}.textContent.includes('Signing in')`);
     await click("Cancel");

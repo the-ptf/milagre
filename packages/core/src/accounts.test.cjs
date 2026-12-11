@@ -541,3 +541,40 @@ test("opening Accounts rechecks only the terminal sign-ins, so a terminal switch
     "Refresh still rechecks every profile",
   );
 });
+
+test("a recheck that started before a sign-in finished never overwrites it", async (t) => {
+  const f = fixture(t);
+  let hold = false;
+  let release;
+  let reached;
+  const holding = new Promise((resolve) => (reached = resolve));
+  const accounts = createAccounts({
+    ...f.options,
+    inspect: async (p, opts) => {
+      if (hold && p === "claude" && opts.env.CLAUDE_CONFIG_DIR)
+        return new Promise((resolve) => {
+          release = resolve;
+          reached();
+        });
+      return { state: "ready", email: `${p}@example.test`, plan: "pro" };
+    },
+  });
+  t.after(() => accounts.close());
+  const moose = async () => group(await accounts.list(), "claude").accounts.find((a) => a.label === "Moose");
+  await accounts.list();
+  await accounts.add("claude", "Moose");
+  f.children[0].child.emit("close", 0);
+  for (let i = 0; i < 100 && (await moose()).state !== "ready"; i++) await tick();
+  hold = true;
+  const refreshing = accounts.list(true);
+  await holding;
+  hold = false;
+  await accounts.login("claude", (await moose()).id);
+  f.children[1].child.emit("close", 0);
+  for (let i = 0; i < 100 && (await moose()).state !== "ready"; i++) await tick();
+  f.changed.length = 0;
+  release({ state: "signed-out" });
+  await refreshing;
+  assert.equal((await moose()).state, "ready");
+  assert.deepEqual(f.changed, []);
+});
