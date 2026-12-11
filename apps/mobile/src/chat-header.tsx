@@ -1,7 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
+import { HeaderHeightContext } from "expo-router/react-navigation";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ELLIPSIS_ICON from "../assets/header-icons/ellipsis.png";
 import { ArrowLeft01Icon, ArrowLeft02Icon, Cancel01Icon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
@@ -12,7 +14,7 @@ import { useSession } from "./session";
 import { useFrame, useSideColumn } from "./safe-frame";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
-import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
@@ -26,23 +28,61 @@ const HEADER_BUTTON = 44;
 const HEADER_BUTTON_PITCH = 44;
 const HEADER_GAP = 12;
 const HEADER_TITLE_MAX = 230;
-/** The room the header's buttons take each side of the title: none where they stand in the window's side column. */
-function headerButtonRoom(actionCount: number, column: boolean) {
-  if (column) return { left: HEADER_EDGE, right: HEADER_EDGE };
+/** In the top strip iOS draws the buttons as one glass capsule, wider apart than in a bar, beside the clock and battery. */
+const STRIP_BUTTON_PITCH = 52;
+const STRIP_STATUS = 140;
+/**
+ * The room the header's buttons take each side of the title: none where they stand in the window's side column, and
+ * none on the left where Back joins them in the top strip.
+ */
+function headerButtonRoom(actionCount: number, rail: Rail) {
+  if (rail === "column") return { left: HEADER_EDGE, right: HEADER_EDGE };
+  if (rail === "strip") return { left: HEADER_EDGE, right: (actionCount + 1) * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
   return {
     left: HEADER_EDGE + HEADER_BUTTON + HEADER_GAP,
     right: HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP,
   };
 }
-function headerTitleWidth(screenWidth: number, actionCount: number, column: boolean, max = HEADER_TITLE_MAX) {
-  const { left, right } = headerButtonRoom(actionCount, column);
+function headerTitleWidth(screenWidth: number, actionCount: number, rail: Rail, max = HEADER_TITLE_MAX) {
+  const { left, right } = headerButtonRoom(actionCount, rail);
   return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const { left, right } = headerButtonRoom(actionCount, useSideColumn());
+  const { left, right } = headerButtonRoom(actionCount, useSideColumn() ? "column" : null);
   return Math.max(0, useChatWidth() - left - right);
+}
+
+/**
+ * Where iOS stands the Chat's bar: in the iPhone Duo's sensor column, in the strip along the top of its upright inner
+ * panel, or (null) in a bar of its own under the status bar.
+ */
+type Rail = "column" | "strip" | null;
+function useRail(): Rail {
+  const column = useSideColumn();
+  const strip = useBarInTopStrip();
+  return column ? "column" : strip ? "strip" : null;
+}
+
+/** The screen's rail, for the title: the bar renders it in its own tree, which has no header height to read. */
+const RailContext = createContext<Rail | undefined>(undefined);
+function useTitleRail(): Rail {
+  const column = useSideColumn();
+  return use(RailContext) ?? (column ? "column" : null);
+}
+
+/** Whether the Chat's bar stands inside the top safe area, beside the clock, so the screen keeps no room under it for the bar. */
+export function useBarInTopStrip() {
+  const { top } = useSafeAreaInsets();
+  const header = use(HeaderHeightContext) ?? 0;
+  return Platform.OS === "ios" && barInTopStrip(top, header);
+}
+
+/** The window's safe-area insets and the top the Chat's content clears: none where the bar stands in the top strip. */
+export function useChatInsets() {
+  const insets = useSafeAreaInsets();
+  return { ...insets, barTop: useBarInTopStrip() ? 0 : insets.top };
 }
 
 /** The Chat's own width: the window less the right panel docked beside it. */
@@ -59,9 +99,9 @@ function useChatWidth() {
  */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
-  const column = useSideColumn();
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, column, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount, column) }}>{children}</View>;
+  const rail = useTitleRail();
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, rail, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount, rail) }}>{children}</View>;
 }
 
 /**
@@ -84,7 +124,12 @@ function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotSto
   };
 }
 function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
-  const slot = useHeaderSlot(<ChatTitleFrame>{header}</ChatTitleFrame>);
+  const rail = useRail();
+  const slot = useHeaderSlot(
+    <RailContext value={rail}>
+      <ChatTitleFrame>{header}</ChatTitleFrame>
+    </RailContext>,
+  );
   const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
   return <Stack.Screen options={options} />;
 }
@@ -142,11 +187,11 @@ function ChatToolbar({
   shape: string;
   toolbar?: ChatToolbarModel;
   onSelect?: (id: string) => void;
-  /** Back joins the actions' group where they stand in a side column, so the column holds one group, not two. */
+  /** Back joins the actions' group where they stand in a side column or the top strip, so the rail holds one group, not two. */
   back?: boolean;
   children: ReactNode;
 }) {
-  const grouped = useSideColumn() && back;
+  const grouped = useRail() !== null && back;
   const slot = useHeaderSlot(children);
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
@@ -292,7 +337,7 @@ export function chatHeaderTitle({
 
 /**
  * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
- * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column.
+ * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column or the top strip.
  */
 export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
   if (back === "angelo")
@@ -307,7 +352,7 @@ export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grou
 }
 
 function BackToolbar({ grouped }: { grouped: boolean }) {
-  const column = useSideColumn();
+  const rail = useRail();
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
@@ -319,7 +364,7 @@ function BackToolbar({ grouped }: { grouped: boolean }) {
       ),
     [],
   );
-  if (grouped && column) return null;
+  if (grouped && rail) return null;
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 

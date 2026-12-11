@@ -16,7 +16,6 @@ import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { sessionForWorktree } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { compactButtonState } from "@milagre/shared/chat-display";
@@ -160,7 +159,7 @@ import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
+import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -288,7 +287,7 @@ function ChatPane({
   const ownProject = !sameSession(session, openSession);
   const composer = useComposer();
   const pendingStore = usePendingChats();
-  const insets = useSafeAreaInsets();
+  const insets = useChatInsets();
   const window = useWindowDimensions();
   const split = useSplitLayout();
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
@@ -348,7 +347,7 @@ function ChatPane({
   const targetHost = params.hostId || session.client?.url || "";
   const bookmark =
     !secondary && params.id && session.snapshot ? chatBookmark(session.snapshot.project.state.sessions, `${session.snapshot.project.path}#${params.id}`) : null;
-  const topClear = insets.top + (bookmark ? 100 : 84);
+  const topClear = insets.barTop + (bookmark ? 100 : 84);
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
@@ -1518,7 +1517,7 @@ function ChatPane({
     openFamilyChat(id);
   }
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
-  const topRamp = tabsInHeader ? 20 : topClear - insets.top - chrome.header;
+  const topRamp = tabsInHeader ? 20 : topClear - insets.barTop - chrome.header;
   const tabActions: TabActions = {
     openInPanel,
     terminal: () => setTerminalFor(chatId),
@@ -2047,7 +2046,7 @@ function ChatPane({
                 {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid ramp={topRamp} />}
                 {paneHeader}
                 {bookmark && (
-                  <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.top + chrome.header + 8} onBack={onOpenFamilyChat} />
+                  <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barTop + chrome.header + 8} onBack={onOpenFamilyChat} />
                 )}
                 {startingChat && (
                   <Animated.View
@@ -2057,7 +2056,7 @@ function ChatPane({
                         position: "absolute",
                         left: 24,
                         right: 24,
-                        top: insets.top + 56,
+                        top: insets.barTop + 56,
                         bottom: dockHeight,
                         alignItems: "center",
                         justifyContent: "center",
@@ -2139,8 +2138,8 @@ function ChatPane({
                     <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
-                {toast ? <TopToast top={insets.top + 64} text={toast.text} ms={3000} /> : null}
-                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.top + 64} {...historyToast} /> : null}
+                {toast ? <TopToast top={insets.barTop + 64} text={toast.text} ms={3000} /> : null}
+                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.barTop + 64} {...historyToast} /> : null}
                 <KeyboardStickyView
                   enabled={!terminalTyping}
                   pointerEvents="box-none"

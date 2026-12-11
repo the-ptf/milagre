@@ -34,6 +34,14 @@ export function barsInSideColumn({ left, right }: { left: number; right: number 
   return left > 0 !== right > 0;
 }
 
+/**
+ * A navigation bar that fits inside the window's top safe area: the strip along the top of the iPhone Duo's upright
+ * inner panel, where iOS stands the bar beside the clock. Elsewhere the bar sits below that area. A hidden header measures 0.
+ */
+export function barInTopStrip(top: number, headerHeight: number) {
+  return headerHeight > 0 && headerHeight <= top;
+}
+
 export function rightDocks(width: number) {
   return widthClass(width) !== "compact" && width - dockSlot(CHANGES_WIDTH) >= MIN_DOCKED_CHAT;
 }
