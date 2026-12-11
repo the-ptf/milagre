@@ -613,7 +613,7 @@ test("a usage limit marks the account, the limit card switches the Project and c
   await runtime.flush();
   await until(() => !created[0].turnActive);
   const failed = await lastMessage();
-  assert.deepEqual(failed.context, { kind: "limit", provider: "claude", resetsAt, accountId: ids.work });
+  assert.deepEqual(failed.context, { kind: "limit", provider: "claude", resetsAt, accountId: ids.work, notice: "You've hit your session limit" });
   const marked = claude(await runtime.invoke("accounts:scope", [project.path]));
   assert.equal(marked.accounts.find((account) => account.id === ids.work).limitedUntil, resetsAt);
 

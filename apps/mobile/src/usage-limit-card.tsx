@@ -13,6 +13,7 @@ import { InlineError, PillButton, pressStyle, useAnnounce } from "./ui";
 
 export function UsageLimitCard({
   limit,
+  notice,
   sessionId,
   projectPath,
   pending,
@@ -21,6 +22,7 @@ export function UsageLimitCard({
   resumeBlocked = false,
 }: {
   limit: UsageLimitContext;
+  notice?: string;
   sessionId: number;
   projectPath?: string;
   pending?: LimitResume;
@@ -72,7 +74,7 @@ export function UsageLimitCard({
     return invalidate;
   }, [interactive, load, invalidate, session.providerRevision]);
   useAnnounce(switched);
-  const { title, detail } = limitHeadline(limit);
+  const { title, detail } = limitHeadline(limit, undefined, notice);
   const choices = interactive ? limitChoices(snapshot, limit) : [];
   const loaded = interactive && snapshot !== null;
   const resumeLabel = limitResumeLabel(pending, limit);

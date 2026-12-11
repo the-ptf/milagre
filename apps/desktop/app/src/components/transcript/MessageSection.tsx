@@ -1,5 +1,5 @@
 import { TranscriptDivider } from "../primitives/TranscriptDivider";
-import { quoteSegments } from "@milagre/shared/prompt-parts";
+import { onlyImageMentions, quoteSegments } from "@milagre/shared/prompt-parts";
 import { SentQuote } from "../QuoteChips";
 import { providerForId } from "../../lib/models";
 import { providerName } from "@milagre/shared/providers";
@@ -12,22 +12,20 @@ import { PullRequestActionCard } from "../agents/PullRequestActionCard";
 import { IssueCard } from "../agents/IssueCard";
 import { AdvisorResultCard } from "../agents/AdvisorResultCard";
 import { UsageLimitCard } from "../agents/UsageLimitCard";
-import { isAccountSwitch, isLimitReset, limitResetText, usageLimitOf } from "@milagre/shared/usage-limit";
+import { isAccountSwitch, isLimitReset, limitReply, limitResetText, usageLimitOf } from "@milagre/shared/usage-limit";
 import { isPullRequestAction } from "@milagre/shared/pr-action";
 import { issueCard } from "@milagre/shared/issue-start";
 import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
 import { CommentReplyCard } from "../agents/CommentReplyCard";
-import type { LimitResume, ImageAttachment } from "../../model";
 import { reportMarker } from "@milagre/shared/subchat-states";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { GitForkIcon, PencilEdit02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
 import type { RoutineRunContext } from "@milagre/shared/model";
-import type { AgentCliStatus, ChatMessage as AppChatMessage, ChatStep, ModelOption, ModelProvider } from "../../model";
+import type { AgentCliStatus, ChatMessage as AppChatMessage, ChatStep, ImageAttachment, LimitResume, ModelOption, ModelProvider } from "../../model";
 import { Attachments } from "../Attachments";
 import { MessageSettleButtons } from "./MessageSettleButtons";
 import { lazyView } from "../../lib/lazy-view";
 import { PromptText } from "../PromptText";
-import { onlyImageMentions } from "@milagre/shared/prompt-parts";
 import { useFilesRoot } from "../editor-links";
 import { useSentSkills } from "../useSentSkills";
 import { isRemoteKey, useScope } from "../../lib/computer-bridge";
@@ -63,8 +61,7 @@ import { ValidationCard } from "./ValidationCard";
 import { type UndoIntent } from "../checkpoints/UndoPanel";
 import { messageSender } from "@milagre/shared/advisor-result";
 import { LinkedExchangeLine, LinkedMessageHeader, LinkedMessageLine, linkedContext, linkedLine } from "../LinkedMessage";
-import { type LinkedExchange } from "@milagre/shared/linked-message";
-import { linkedHeading } from "@milagre/shared/linked-message";
+import { type LinkedExchange, linkedHeading } from "@milagre/shared/linked-message";
 import { isHandoff } from "@milagre/shared/handoff";
 import { isCompaction } from "@milagre/shared/compaction";
 import { isWorktreeLinked } from "@milagre/shared/worktree-link";
@@ -593,7 +590,7 @@ function MessageBody({
   return (
     <StepDetailsMessage id={message.id}>
       <ReplyContent
-        body={message.body}
+        body={limitReply(message).reply}
         steps={steps}
         attachments={message.images}
         streaming={streaming}
@@ -601,7 +598,7 @@ function MessageBody({
         waitingStepIds={waitingStepIds}
         credits={message.credits}
         actionsVisible={actionsVisible}
-        onFork={onFork}
+        onFork={limitReply(message).only ? undefined : onFork}
         onSettle={onSettle}
       />
     </StepDetailsMessage>
@@ -634,6 +631,7 @@ function ReplyFooter({
       {limit && (
         <UsageLimitCard
           limit={limit}
+          notice={limitReply(message).notice}
           sessionId={message.session_id}
           interactive={limitInteractive}
           pending={limitPending?.sourceMessageId === message.id ? limitPending : undefined}
