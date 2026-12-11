@@ -10,6 +10,10 @@ import {
   speakReply,
   speechSentences,
   replyTimeout,
+  CONTINUATION_MS,
+  spokenRequest,
+  thinkingCueSamples,
+  THINKING_CUE,
   unsaid,
   type CallRefs,
   type CallWaiting,
@@ -233,4 +237,110 @@ test("speakReply starts on the draft's first clause and says only the rest after
   speakReply([user, { id: "b1", role: "bot", text: reply, answers: "u1" }], refs, out.speaker);
   assert.equal(out.said[0], "You have two meetings tomorrow,");
   assert.match(out.said[1], /^ design review and a 1:1\. .* The rest is in the chat\.$/);
+});
+
+const instant = () => Promise.resolve();
+
+test("the desktop call keeps the first phrase when VAD registers the continuation 657 ms after Smart Turn", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = spokenRequest({ holdMs: CONTINUATION_MS.desktop });
+  const sent: string[] = [];
+  const end = async (words: string) => {
+    const turn = request.end(Promise.resolve(words));
+    const text = await turn.text;
+    if (request.settle(turn.id)) sent.push(text);
+  };
+  const first = end("Which PRs were merged");
+  t.mock.timers.tick(657);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(request.resume(), true);
+  const second = end("in the last 24 hours?");
+  t.mock.timers.tick(CONTINUATION_MS.desktop);
+  await Promise.all([first, second]);
+  assert.deepEqual(sent, ["Which PRs were merged in the last 24 hours?"]);
+});
+
+test("spokenRequest sends a finished turn alone, and drops filler pieces from a joined one", async () => {
+  const request = spokenRequest({ holdMs: 0, wait: instant });
+  const alone = request.end(Promise.resolve(" what is running? "));
+  assert.equal(await alone.text, "what is running?");
+  assert.equal(request.settle(alone.id), true);
+  request.end(Promise.resolve("uh"));
+  request.resume();
+  const joined = request.end(Promise.resolve("last 24 hours"));
+  assert.equal(await joined.text, "last 24 hours");
+});
+
+test("spokenRequest holds a turn for the speaker to carry on, and sends what it held when the next turn is only a noise", async () => {
+  const waits: number[] = [];
+  const request = spokenRequest({ holdMs: 450, wait: (ms) => (waits.push(ms), Promise.resolve()) });
+  request.end(Promise.resolve("Which PRs were merged"));
+  assert.deepEqual(waits, [450]);
+  request.resume();
+  assert.equal(request.holding, true);
+  const noise = request.end(Promise.resolve(""), 0);
+  assert.equal(await noise.text, "Which PRs were merged");
+  assert.equal(request.holding, false);
+  assert.deepEqual(waits, [450]);
+});
+
+test("spokenRequest.clear forgets held words when the call hangs up", async () => {
+  const request = spokenRequest({ holdMs: 0, wait: instant });
+  request.end(Promise.resolve("Which PRs"));
+  request.resume();
+  request.clear();
+  assert.equal(await request.end(Promise.resolve("hello")).text, "hello");
+});
+
+test("a thinking turn starts one loop after the delay and releases it before the reply", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const signals: AbortSignal[] = [];
+  const wait = () => replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  const quick = wait();
+  t.mock.timers.tick(THINKING_CUE.delayMs - 1);
+  quick();
+  t.mock.timers.tick(THINKING_CUE.delayMs);
+  assert.equal(signals.length, 0);
+  const stop = wait();
+  t.mock.timers.tick(THINKING_CUE.delayMs);
+  t.mock.timers.tick(3 * THINKING_CUE.seconds * 1000);
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]?.aborted, false);
+  stop();
+  assert.equal(signals[0]?.aborted, true);
+});
+
+test("the thinking loop plays throughout its 20 seconds and wraps without a click", () => {
+  const samples = thinkingCueSamples();
+  assert.equal(samples.length, 20 * THINKING_CUE.rate);
+  const window = 4 * THINKING_CUE.rate;
+  for (let at = 0; at < samples.length; at += window) {
+    const peak = samples.subarray(at, at + window).reduce((loudest, value) => Math.max(loudest, Math.abs(value)), 0);
+    assert.ok(peak > 0.03 && peak < 0.1, `peak ${peak} at ${at / THINKING_CUE.rate}s`);
+  }
+  assert.ok(Math.abs(samples[0]! - samples.at(-1)!) < 0.001);
+});
+
+test("a call that pauses mid-question still sends the whole question, not only 'last 24 hours'", async () => {
+  const tracker = createTurnTracker({ maxSilenceMs: 650 });
+  const request = spokenRequest({ holdMs: 450, wait: instant });
+  const pieces = ["Which PRs were merged in the", "last 24 hours?"];
+  const sent: string[] = [];
+  const ended: Promise<void>[] = [];
+  const speak = (frames: number, chance: number) => {
+    for (let index = 0; index < frames; index += 1) {
+      const event = tracker.feed(frame(chance > 0.5 ? 0.1 : 0), chance);
+      if (event?.type === "start") request.resume();
+      if (event?.type !== "timeout") continue;
+      const turn = request.end(Promise.resolve(pieces.shift() ?? ""));
+      ended.push(turn.text.then((text) => void (request.settle(turn.id) && sent.push(text))));
+    }
+  };
+  speak(40, 0.9);
+  speak(21, 0.1);
+  speak(30, 0.9);
+  speak(21, 0.1);
+  await Promise.all(ended);
+  assert.deepEqual(sent, ["Which PRs were merged in the last 24 hours?"]);
 });

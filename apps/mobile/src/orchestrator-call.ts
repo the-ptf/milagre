@@ -10,6 +10,8 @@ import {
   heardOwnVoice,
   speakReply,
   replyTimeout,
+  CONTINUATION_MS,
+  spokenRequest,
   type CallRefs,
   type CallWaiting,
   onlyFiller,
@@ -20,7 +22,7 @@ import {
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
 import { readDictationModel } from "./hosts-native";
-import { createPhoneSpeaker, openCallMic, playCallChime, type CallMic, type PhoneSpeaker } from "./orchestrator-call-audio";
+import { createPhoneSpeaker, openCallMic, playCallChime, playThinkingCue, type CallMic, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
 import { askForMicrophone } from "./voice-recorder";
 import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whisper";
@@ -197,7 +199,7 @@ export function useOrchestratorCall(
   const echoGate = useRef(createEchoGate());
   const confirming = useRef<{ frames: number; voice: number } | null>(null);
   const spokenText = useRef("");
-  const turns = useRef(0);
+  const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.phone }));
   const fail = useCallback((text: string) => setError({ text, at: Date.now() }), []);
   const known = useRef(messages);
   const config = useRef({ voices, client, send, terms });
@@ -276,16 +278,15 @@ export function useOrchestratorCall(
 
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
-      const turn = (turns.current += 1);
       tracker.current.reset();
-      if (!playback.current?.paused) move("thinking");
-      const heard = await (written ?? transcribe(audio))
-        .then((text) => text.trim())
-        .catch((cause: unknown) => {
-          fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
-          return "";
-        });
-      if (turn !== turns.current || live.current === "off" || live.current === "muted") return;
+      const interrupted = Boolean(playback.current?.paused);
+      const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
+        fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return "";
+      });
+      const ended = request.current.end(text, interrupted || !audio.length ? 0 : undefined);
+      const heard = await ended.text;
+      if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       const echo = Boolean(playback.current?.paused) && heardOwnVoice(heard, spokenText.current);
       if (echo || onlyFiller(heard)) {
         if (!resumeSpeaking()) listen();
@@ -310,6 +311,7 @@ export function useOrchestratorCall(
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
+      if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void config.current.client?.call("orchestrator:call:warm", [{ voices: config.current.voices }]).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
@@ -323,6 +325,7 @@ export function useOrchestratorCall(
         tracker.current.reset();
         return;
       }
+      if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
       if (event.type === "misfire") return void resumeSpeaking();
       const turn = tracker.current.turn;
       if (event.type === "pause" && !confirming.current) early.current.start(turn, event.voiced, () => transcribe(tracker.current.heard()));
@@ -366,15 +369,15 @@ export function useOrchestratorCall(
 
   useEffect(() => speakReply(messages, refs, speaker), [messages, refs, speaker]);
   useEffect(() => {
-    if (phase !== "thinking") return;
-    return replyTimeout(refs, { listen, giveUpMs: REPLY_WAIT_MS });
-  }, [phase, refs, speaker, listen]);
+    if (phase === "thinking") return replyTimeout(refs, { listen, cue: (signal) => void playThinkingCue(signal).catch(() => {}), giveUpMs: REPLY_WAIT_MS });
+  }, [phase, refs, listen]);
 
   const end = useCallback(() => {
     const chime = live.current !== "off" && live.current !== "setup" ? playCallChime("end").catch(() => {}) : Promise.resolve();
     move("off");
     setCallId(null);
     waiting.current = null;
+    request.current.clear();
     stopSpeaking();
     tracker.current.reset();
     level.current = 0;
@@ -412,6 +415,7 @@ export function useOrchestratorCall(
   const toggleMute = useCallback(() => {
     if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
+    request.current.clear();
     if (live.current === "muted") return move("listening");
     level.current = 0;
     move("muted");

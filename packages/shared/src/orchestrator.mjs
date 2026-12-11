@@ -467,6 +467,12 @@ export function normalizeOrchestratorMessage(raw) {
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
+    choices: Array.isArray(raw.choices)
+      ? raw.choices
+          .map((choice) => oneLine(choice, 80))
+          .filter(Boolean)
+          .slice(0, 3)
+      : [],
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),

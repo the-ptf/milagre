@@ -539,6 +539,58 @@
         "intent": "task",
         "project": "/code/milagre-ade"
       }
+    },
+    {
+      "id": "pr-merged-ambiguous",
+      "message": "what was merged in the last 24 hours?",
+      "expect": {
+        "intent": "chat",
+        "choices": 2,
+        "choiceMentions": [
+          ["task", "tarefa"],
+          ["all", "todos", "todas"]
+        ]
+      }
+    },
+    {
+      "id": "pr-merged-ambiguous-call",
+      "message": "Which PRs were merged in the last 24 hours?",
+      "spoken": "en",
+      "expect": {
+        "intent": "chat",
+        "choices": 2,
+        "choiceMentions": [
+          ["task", "tarefa"],
+          ["all", "todos", "todas"]
+        ]
+      }
+    },
+    {
+      "id": "pr-merged-ambiguous-pt",
+      "message": "quais PRs foram mergeados nas últimas 24 horas?",
+      "expect": {
+        "intent": "chat",
+        "choices": 2,
+        "choiceMentions": [
+          ["task", "tarefa"],
+          ["all", "todos", "todas"]
+        ]
+      }
+    },
+    {
+      "id": "pr-merged-tasks",
+      "message": "which of your tasks' PRs merged today?",
+      "expect": {
+        "intent": ["chat", "assist"],
+        "choices": 0
+      }
+    },
+    {
+      "id": "pr-merged-all",
+      "message": "list every PR merged in milagre-ade in the last 24 hours, not only the ones from your tasks",
+      "expect": {
+        "intent": "assist"
+      }
     }
   ],
   "learnNotes": [

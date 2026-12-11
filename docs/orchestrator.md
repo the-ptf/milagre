@@ -158,6 +158,23 @@ becomes the reply.
 A run needs a Project on this computer. With no Project that fits, the router's run becomes a task, which asks for the
 Project. Explicit `run on <provider>: …` requests keep the [direct path](providers.md#direct-requests).
 
+A merged-PR lookup stays in Angelo's conversation. The router can answer from the task list when it covers the
+requested scope and time window. Otherwise Angelo's own Chat checks PR origins and merge dates. When the scope is
+ambiguous, Angelo asks whether to include PRs from the tasks it started or all PRs in the developer's Projects.
+Desktop and phone show the reply's `choices` until the developer answers. Tapping a choice quotes that reply, and a
+caller can answer aloud. If the router is unavailable, the host can still ask the scope of a simple merged-PR question
+and send the selected scope to the assistant Chat.
+
+## What a call hears
+
+Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
+continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
+next sound is only a cough, the call sends the words it already held.
+
+After 700 ms of thinking, desktop and phone play the same 20-second loop of soft keyboard notes. The audio player
+repeats the samples and releases the loop when Angelo starts speaking or the call ends.
+
 ## What a call says
 
 On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands

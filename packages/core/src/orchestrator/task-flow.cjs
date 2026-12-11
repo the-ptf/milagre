@@ -32,6 +32,23 @@ function replyPrompt(replyTo, text) {
   return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
 }
 
+function answersPrScope(history, said, text) {
+  const parent = said?.replyTo ? history.find((message) => message.id === said.replyTo.id) : history.findLast((message) => message.role !== "event");
+  if (parent?.role !== "bot" || !parent.choices?.some((choice) => /\b(?:PRs|pull requests)\b/i.test(choice))) return false;
+  const words = (value) =>
+    value
+      .trim()
+      .replace(/[.!?]+$/, "")
+      .toLowerCase();
+  return parent.choices.some((choice) => words(choice) === words(text));
+}
+
+function routingNotes(store, asked, projects) {
+  return notesFor(store.read().memory.notes, asked, (note) =>
+    note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
+  );
+}
+
 /** A message the router answered without a task: its placeholder task goes, and the message points at `targetId`. */
 function dropRouted({ store, ports }, taskId, messageId, targetId) {
   store.update((current) => ({
@@ -214,7 +231,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     dropRouted({ store, ports }, taskId, messageId, target?.id ?? null);
     if (!target) {
       drafting?.rest(route.reply);
-      reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [] });
+      reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [], choices: route.choices ?? [] });
     } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId, null, joinVideos(store, target, task.videos));
     else
       await messageTask(target.id, text, joinVideos(store, target, task.videos)).then(
@@ -242,9 +259,6 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");
       const asked = task.request ?? task.prompt;
-      const notes = notesFor(store.read().memory.notes, asked, (note) =>
-        note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
-      );
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
@@ -252,10 +266,11 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const routed = await routeTask({
         prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
         spoken: said?.call ? config.callLanguage : null,
+        answeredPrScope: answersPrScope(history, said, asked),
         onReply: drafting,
         projects,
         roles: config.roles,
-        notes,
+        notes: routingNotes(store, asked, projects),
         call: ports.routerCall(config.router),
         conversation: conversationLines(history),
         earlier: earlierLines(history, asked),

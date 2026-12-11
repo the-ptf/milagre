@@ -172,6 +172,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
                     setReplyFocus((count) => count + 1);
                   }}
                   onAtEndChange={setAtEnd}
+                  onChoose={(message, choice) => void sendOrchestratorTask(choice, [], message.id).catch((error: Error) => undoHistory.notify(error.message))}
                 />
                 <div
                   ref={dockRef}

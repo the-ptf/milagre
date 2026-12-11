@@ -149,6 +149,12 @@ export function threadTimeLabel(at, now = Date.now(), locale = undefined) {
 const isStart = (message) => message.role === "event" && message.kind === "started";
 const aboutTask = (message) => message.role !== "user" && Boolean(message.taskId);
 
+/** The latest unanswered choice, including spoken messages that the thread folds into a call row. */
+export function openChoice(messages) {
+  const last = messages.findLast((message) => message.role === "user" || (message.role === "bot" && message.choices?.length));
+  return last?.role === "bot" ? last.id : null;
+}
+
 /**
  * The conversation as rows: a time line before the first message and after any 15 minute gap, then each message. A task
  * shows its start once: the "Started" line is dropped when its brief already says so, and starts in a row fold into one

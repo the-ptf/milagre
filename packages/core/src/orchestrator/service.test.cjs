@@ -1095,6 +1095,85 @@ test("a request to run something runs in that Project's own Chat, under its rule
   assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "All 212 tests passed.");
 });
 
+test("a read-only question about merged PRs with no Project is answered in Angelo's own Chat, with no task and no Worktree", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Checking what merged in the last 24 hours.", project: null });
+  const sent = [];
+  let worktrees = 0;
+  const { orchestrator, store, calls } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      createWorktree: async () => `wt-${(worktrees += 1)}`,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => "Four PRs merged in the last 24 hours.",
+    },
+  });
+  const task = await orchestrator.send("list all PRs merged in the last 24 hours", { call: "call-1", permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  assert.equal(store.task(task.id), null, "no task is started");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(worktrees, 0, "no Worktree is made");
+  assert.equal(calls.emptyChats[0].projectPath, "/home/chats");
+  assert.equal(calls.emptyChats[0].options.orchestrator.hidden, true);
+  const said = store.read().messages.find((message) => message.role === "user");
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Four PRs merged in the last 24 hours.");
+});
+
+test("an ambiguous merged-PR question is answered with a choice between the PRs of Angelo's tasks and all PRs", async (t) => {
+  const call = async () =>
+    JSON.stringify({
+      intent: "chat",
+      reply: "Do you mean the PRs from tasks I started, or every PR in your Projects?",
+      tasks: [],
+      question: {
+        text: "Which PRs?",
+        options: [
+          { label: "Tasks you started", description: "Only PRs from the tasks I started." },
+          { label: "All PRs", description: "Every PR merged in your Projects." },
+        ],
+      },
+    });
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => call } });
+  const sent = await orchestrator.send("what was merged in the last 24 hours?");
+  await settled(orchestrator, sent.id);
+  assert.equal(store.read().tasks.length, 0);
+  const reply = store.read().messages.find((message) => message.role === "bot");
+  assert.equal(reply.text, "Do you mean the PRs from tasks I started, or every PR in your Projects?");
+  assert.deepEqual(reply.choices, ["Tasks you started", "All PRs"]);
+});
+
+test("when the router is unavailable, a merged-PR question and its selected scope create no Worktree", async (t) => {
+  const sent = [];
+  const createWorktree = t.mock.fn(async () => "wt-unexpected");
+  const { orchestrator, store } = setup(t, {
+    extraPorts: {
+      routerCall: () => async () => {
+        throw new Error("Signed out");
+      },
+      createWorktree,
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => "No PRs merged in that window.",
+    },
+  });
+  const ask = await orchestrator.send("Which pull requests were merged in the last 24 hours?");
+  await settled(orchestrator, ask.id);
+  const question = store.read().messages.find((message) => message.role === "bot");
+  assert.deepEqual(question.choices, ["PRs from Angelo's tasks", "All PRs"]);
+  await orchestrator.send(question.choices[1], { replyTo: question.id });
+  await until(() => sent.length === 1);
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.at(-1).text === "No PRs merged in that window.");
+  assert.match(sent[0].prompt, /last 24 hours/);
+  assert.equal(store.read().assistant.projectPath, "/home/chats");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(createWorktree.mock.callCount(), 0);
+});
+
 test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {
   const tasks = ["a", "b", "c"].map((id) => ({ id, prompt: `Task ${id}`, title: `Task ${id}`, state: "started", projectPath: "/p/milagre", sessionId: 1 }));
   const call = async () => JSON.stringify({ intent: "chat", reply: "Two PRs are ready to merge.", tasks: ["c", "a", "missing"] });

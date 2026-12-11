@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { agentOpening, lastStarted, newlyDone, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
+import { agentOpening, lastStarted, newlyDone, openChoice, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -40,6 +40,7 @@ export function OrchestratorThread({
   color,
   onOpen,
   onReply,
+  onChoose,
   onAtEndChange,
   activeCall = null,
   name = "Angelo",
@@ -53,6 +54,7 @@ export function OrchestratorThread({
   color: string;
   onOpen: (key: string) => void;
   onReply: (message: OrchestratorMessage) => void;
+  onChoose?: (message: OrchestratorMessage, choice: string) => void;
 }) {
   const scale = useMotionScale();
   const [initial] = useState(() => new Set(messages.map((message) => message.id)));
@@ -60,6 +62,7 @@ export function OrchestratorThread({
   const stick = useRef(true);
   const pinnedTop = useRef<number | null>(null);
   const rows = threadRows(messages, env.now);
+  const choice = openChoice(messages);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
   const last = messages.at(-1) ?? null;
   const cheers = useCheers(cards, last?.id ?? null);
@@ -147,6 +150,7 @@ export function OrchestratorThread({
               quoted={message.replyTo ? byId.get(message.replyTo.id) : undefined}
               onJump={jump}
               flashed={flashed === message.id}
+              onChoose={message.id === choice ? onChoose : undefined}
             />,
             ...cheersAfter(message.id),
           ];

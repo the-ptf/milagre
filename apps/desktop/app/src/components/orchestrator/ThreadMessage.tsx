@@ -9,7 +9,7 @@ import { readMessageImages } from "../../lib/orchestrator-store";
 import { Attachments } from "../Attachments";
 import { PromptText } from "../PromptText";
 import { modelName } from "../../lib/orchestrator-names";
-import { IconButton } from "../primitives/Button";
+import { Button, IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
@@ -292,6 +292,7 @@ export function ThreadMessage({
   quoted,
   onJump,
   flashed,
+  onChoose,
 }: {
   message: OrchestratorMessage;
   card: TaskCard | undefined;
@@ -306,6 +307,8 @@ export function ThreadMessage({
   quoted: OrchestratorMessage | undefined;
   onJump: (id: string) => void;
   flashed: boolean;
+  /** Sends one of the reply's choices as the answer to it; left out once the owner has answered. */
+  onChoose?: (message: OrchestratorMessage, choice: string) => void;
 }) {
   const ring = flashed ? RING : "";
   const quote = message.replyTo && <Quote quote={message.replyTo} quoted={quoted} color={color} onJump={onJump} />;
@@ -364,6 +367,15 @@ export function ThreadMessage({
       {listed.length > 1 && <BulkActions cards={listed} />}
       {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+      {onChoose && message.choices?.length ? (
+        <div data-reply-choices className="flex flex-wrap gap-1.5 self-start">
+          {message.choices.map((choice) => (
+            <Button key={choice} variant="secondary" size={28} shape="pill" onClick={() => onChoose(message, choice)}>
+              {choice}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -57,6 +57,7 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
     `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
     "Don't change code in this assistant Chat.",
+    "For pull requests (merged, open, waiting for review), read them with milagre's pull_requests_list (state merged for what merged) or gh in their Projects' folders. Keep the time window from the original question, verify merge dates and filter by the Chats of your tasks when that scope was chosen.",
     FINDINGS_HANDOFF,
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,

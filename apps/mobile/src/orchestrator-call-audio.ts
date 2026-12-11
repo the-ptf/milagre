@@ -1,6 +1,6 @@
 import { AudioModule, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync, type AudioPlayer } from "expo-audio";
 import { Directory, File, Paths } from "expo-file-system";
-import { FRAME, speechSentences } from "@milagre/shared/voice-turns";
+import { FRAME, THINKING_CUE, speechSentences, thinkingCueSamples } from "@milagre/shared/voice-turns";
 import { createPcmRecorder } from "./voice-stream-recorder";
 
 const folder = new Directory(Paths.cache, "orchestrator-call");
@@ -262,18 +262,46 @@ export async function playCallChime(kind: "start" | "end") {
     chimes = { ...chimes, [kind]: await soundFile(new Uint8Array(pcm.buffer), rate) };
   }
   const file = chimes[kind];
-  if (!file) return;
+  if (file) await playChimeFile(file);
+}
+
+async function playChimeFile(file: File) {
   const player = createAudioPlayer({ uri: file.uri });
-  await new Promise<void>((resolve) => {
-    const done = setTimeout(resolve, 900);
-    player.addListener("playbackStatusUpdate", (status) => {
-      if (!status.didJustFinish) return;
-      clearTimeout(done);
-      resolve();
+  try {
+    await new Promise<void>((resolve) => {
+      const done = setTimeout(resolve, 900);
+      player.addListener("playbackStatusUpdate", (status) => {
+        if (!status.didJustFinish) return;
+        clearTimeout(done);
+        resolve();
+      });
+      player.play();
     });
+  } finally {
+    player.remove();
+  }
+}
+
+let thinkingFile: File | null = null;
+
+/** The native player loops one cached WAV until the call leaves its thinking phase. */
+export async function playThinkingCue(signal: AbortSignal) {
+  if (!thinkingFile?.exists) {
+    const samples = thinkingCueSamples(THINKING_CUE.rate);
+    const pcm = Int16Array.from(samples, (value) => Math.round(value * 32767));
+    thinkingFile = await soundFile(new Uint8Array(pcm.buffer), THINKING_CUE.rate);
+  }
+  if (signal.aborted) return;
+  const player = createAudioPlayer({ uri: thinkingFile.uri });
+  const stop = () => player.remove();
+  try {
+    player.loop = true;
     player.play();
-  });
-  player.remove();
+    signal.addEventListener("abort", stop, { once: true });
+  } catch (error) {
+    stop();
+    throw error;
+  }
 }
 
 export type CallMic = Awaited<ReturnType<typeof openCallMic>>;

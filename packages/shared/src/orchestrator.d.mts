@@ -211,6 +211,8 @@ export interface OrchestratorMessage {
   status?: string | null;
   /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
   taskIds?: string[];
+  /** On a reply that asks the owner to pick ("Tasks you started" or "All PRs"), the answers they can tap to send. */
+  choices?: string[];
   /** Cards Angelo's own Chat attached to its answer (issues, events, messages, links). */
   cards?: ReplyCard[];
   /** Where Angelo's own Chat's answer came from, shown as chips. */

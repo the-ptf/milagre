@@ -213,6 +213,16 @@ function Conversation({
   );
   const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
+  const choose = useCallback(
+    (message: OrchestratorMessage, choice: string) => {
+      setSendError("");
+      following.current = true;
+      void readPermission()
+        .then((permissionMode) => store.send(choice, { ...(permissionMode ? { permissionMode } : {}), replyTo: { id: message.id, text: message.text } }))
+        .catch((failure: Error) => setSendError(failure.message || "Couldn't send that. Try again."));
+    },
+    [store],
+  );
   const context = useMemo<ThreadContext>(
     () => ({
       client: home.client,
@@ -228,10 +238,11 @@ function Conversation({
       startTask,
       openTask,
       reply: replyTo,
+      choose,
       goTo,
       place,
     }),
-    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
+    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, choose, goTo, place],
   );
   const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");

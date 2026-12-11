@@ -17,6 +17,17 @@ from each message instead. Real model calls: about 1 cent per case on Haiku.`;
 const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const URL = /https?:\/\/|\b[a-z0-9-]+\.(dev|com|io|app|cloud)\b/i;
 
+function gradeChoices(expect, route) {
+  const failures = [];
+  const choices = (route.choices ?? []).map((choice) => choice.toLowerCase());
+  if (expect.choices && choices.length < expect.choices) failures.push(`${choices.length} choices, expected ${expect.choices}`);
+  if (expect.choices === 0 && choices.length) failures.push(`asks "${route.reply}" though the message said which`);
+  for (const words of expect.choiceMentions ?? [])
+    if (!choices.some((choice) => [words].flat().some((word) => choice.includes(word.toLowerCase()))))
+      failures.push(`no choice mentions "${[words].flat().join(" or ")}"`);
+  return failures;
+}
+
 /** What's wrong with one routed answer, as short lines; empty when it passes. */
 function grade(expect, route, titles = new Map()) {
   const failures = [];
@@ -33,6 +44,7 @@ function grade(expect, route, titles = new Map()) {
   for (const words of expect.mentions ?? []) if (!shown.includes(words.toLowerCase())) failures.push(`reply doesn't mention "${words}"`);
   for (const id of expect.absentTasks ?? []) if ((route.tasks ?? []).includes(id)) failures.push(`lists task ${titles.get(id) ?? id}`);
   for (const words of expect.absent ?? []) if (reply.includes(words)) failures.push(`reply leaks "${words}"`);
+  failures.push(...gradeChoices(expect, route));
   if (route.intent === "task" && route.projectPath && !route.brief) failures.push("task without a brief");
   if (route.brief && URL.test(route.brief.prompt)) failures.push("brief prompt has a link");
   const brief = [route.title, route.brief?.summary, route.brief?.prompt].join(" ").toLowerCase();
@@ -131,6 +143,7 @@ async function main() {
         images: (entry.images ?? []).map((file) => ({ dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(__dirname, file)).toString("base64")}` })),
         name: "Bochecha",
         services: corpus.services ?? [],
+        spoken: entry.spoken ?? null,
       });
       const failures =
         route.by === "model"
