@@ -113,7 +113,7 @@ export function ProjectIcon({ path, name, size = 16, className }: { path: string
   return <ProjectAvatar name={name || "?"} src={path ? image(path) : null} size={size} className={className} />;
 }
 
-export function ProjectLabel({ path, name, size = 16 }: { path: string | null; name: string; size?: 16 | 20 }) {
+function ProjectLabel({ path, name, size = 16 }: { path: string | null; name: string; size?: 16 | 20 }) {
   return (
     <>
       <ProjectIcon path={path} name={name} size={size} />
