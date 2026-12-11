@@ -27,6 +27,8 @@ export function LoopFields({
   const set = (patch: Partial<FlowLoopStep>) => onChange({ ...step, ...patch });
   const flat = flattenSteps(steps).map((entry) => entry.step);
   const targets = flat.slice(0, flat.findIndex((item) => item.id === step.id));
+  const field = fields.find((item) => item.ref === step.field);
+  const options = field?.type === "choice" ? (field.choices ?? []) : field?.type === "yes-no" ? ["yes", "no"] : [];
   const unlimited = step.max == null;
   return (
     <>
@@ -45,7 +47,7 @@ export function LoopFields({
           searchable={{ placeholder: "Search fields", emptyLabel: "No earlier step gives a field yet" }}
           nativeTrigger={shows(step.field || "Choose")}
           sections={[{ items: fields.map((item) => ({ id: item.ref, title: item.ref, subtitle: item.stepName, checked: item.ref === step.field })) }]}
-          onSelect={(field) => set({ field, value: "" })}
+          onSelect={(ref) => set({ field: ref, value: "" })}
         >
           <FormRow icon={TextIcon} label="While" value={step.field || "Choose"} />
         </PullDown>
@@ -57,7 +59,16 @@ export function LoopFields({
         >
           <FormRow icon={TextIcon} label="Test" value={TESTS.find((item) => item.id === step.test)?.title ?? step.test} />
         </PullDown>
-        {step.test === "is-set" ? null : (
+        {step.test === "is-set" ? null : options.length ? (
+          <PullDown
+            label="Value"
+            title="Value"
+            sections={[{ items: options.map((option) => ({ id: option, title: option, checked: option === step.value })) }]}
+            onSelect={(value) => set({ value })}
+          >
+            <FormRow icon={TextIcon} label="Value" value={step.value || "Choose"} />
+          </PullDown>
+        ) : (
           <FormRow icon={TextIcon} label="Value">
             <Field label="Value" hideLabel placeholder="Value" value={step.value ?? ""} onChangeText={(value) => set({ value })} />
           </FormRow>

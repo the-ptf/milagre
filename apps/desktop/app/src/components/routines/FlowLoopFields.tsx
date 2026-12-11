@@ -42,6 +42,18 @@ export function LoopFields({
   const fieldOptions: SelectOption<string>[] = fields.map((field) => ({ value: field.ref, label: field.label, group: field.stepName }));
   if (step.field && !fields.some((field) => field.ref === step.field)) fieldOptions.unshift({ value: step.field, label: step.field });
   if (!step.field) fieldOptions.unshift({ value: "", label: "Choose a field", disabled: true });
+  const field = fields.find((entry) => entry.ref === step.field);
+  const valueChoices: SelectOption<string>[] | null =
+    field?.type === "choice" && field.choices?.length
+      ? field.choices.map((choice) => ({ value: choice, label: choice }))
+      : field?.type === "yes-no"
+        ? [
+            { value: "true", label: "yes" },
+            { value: "false", label: "no" },
+          ]
+        : null;
+  if (valueChoices && step.value && !valueChoices.some((option) => option.value === step.value)) valueChoices.unshift({ value: step.value, label: step.value });
+  if (valueChoices && !step.value) valueChoices.unshift({ value: "", label: "Choose a value", disabled: true });
   const unlimited = step.max == null;
   return (
     <>
@@ -50,7 +62,7 @@ export function LoopFields({
         <Select label="Return to" variant="text" value={step.to} options={targetOptions} onChange={(to) => set({ to })} width={240} />
       </Row>
       <Row label="While">
-        <Select label="Field" variant="text" value={step.field} options={fieldOptions} onChange={(field) => set({ field, value: "" })} width={220} />
+        <Select label="Field" variant="text" value={step.field} options={fieldOptions} onChange={(next) => set({ field: next, value: "" })} width={220} />
       </Row>
       <Row label="Test">
         <Select<FlowLoopStep["test"]>
@@ -69,7 +81,11 @@ export function LoopFields({
       </Row>
       {step.test !== "is-set" && (
         <Row label="Value">
-          <input aria-label="Value" className={`${input} w-40`} value={step.value ?? ""} onChange={(event) => set({ value: event.target.value })} />
+          {valueChoices && step.test !== "contains" ? (
+            <Select label="Value" variant="text" value={step.value ?? ""} options={valueChoices} onChange={(value) => set({ value })} width={200} />
+          ) : (
+            <input aria-label="Value" className={`${input} w-40`} value={step.value ?? ""} onChange={(event) => set({ value: event.target.value })} />
+          )}
         </Row>
       )}
       <Row label="Limit">
