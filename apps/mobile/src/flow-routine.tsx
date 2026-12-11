@@ -2,16 +2,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-  Folder01Icon,
-  GitBranchIcon,
-  MoreHorizontalIcon,
-  PauseCircleIcon,
-  PencilEdit02Icon,
-  TestTube01Icon,
-} from "./icon-data";
+import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, GitBranchIcon, PauseCircleIcon, PencilEdit02Icon, TestTube01Icon } from "./icon-data";
 import { currentStep, flowChanges, flowProblems, needsAnswer, stepTitle } from "@milagre/shared/routine-flows";
 import { canRunNow, routineTimes, routineWhereText, triggerChipText } from "@milagre/shared/routines";
 import type { ModelProvider, RoutineRun } from "@milagre/shared/model";
@@ -30,17 +21,18 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Chip, ErrorNotice, HeaderButton, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { RailToolbar } from "./side-rail";
+import { HEADER_MORE_ICON } from "./primitives/header-action-group";
 
 /** A flow page's ⋯ button: in the native header, or down the side rail where the window has one. */
 export function MoreToolbar({ onPress }: { onPress: () => void }) {
   return (
-    <RailToolbar buttons={[{ label: "More", icon: MoreHorizontalIcon, onPress }]}>
+    <RailToolbar buttons={[{ label: "More", icon: HEADER_MORE_ICON, onPress }]}>
       <Stack.Toolbar placement="right">
         {Platform.OS === "ios" ? (
           <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onPress} />
         ) : (
           <Stack.Toolbar.View>
-            <HeaderButton label="More" icon={MoreHorizontalIcon} onPress={onPress} />
+            <HeaderButton label="More" icon={HEADER_MORE_ICON} onPress={onPress} />
           </Stack.Toolbar.View>
         )}
       </Stack.Toolbar>

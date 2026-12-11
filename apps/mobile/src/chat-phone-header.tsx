@@ -14,7 +14,6 @@ import {
   Globe02Icon,
   LaptopIcon,
   Link01Icon,
-  MoreHorizontalIcon,
   PaintBoardIcon,
   Pulse01Icon,
   RepeatIcon,
@@ -26,7 +25,7 @@ import { OPEN_BROWSER, OPEN_TABS, phoneMenu, railMenuItems, type Slot, type Slot
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
+import { HEADER_MORE_ICON, HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useTheme } from "./theme";
 import { PullDown, type MenuSection } from "./ui";
 import { TabCountAction, type Where } from "./workspace-tabs-panel";
@@ -52,7 +51,7 @@ const RAIL_ITEM_ICONS: Record<string, IconData> = {
 };
 
 const railItemIcon = (item: MenuSection["items"][number]) =>
-  (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? MoreHorizontalIcon;
+  (item.systemImage === "waveform.path.ecg" ? RAIL_ITEM_ICONS.heartbeat : RAIL_ITEM_ICONS[item.id]) ?? HEADER_MORE_ICON;
 
 const SLOT_IMAGES: Record<Exclude<Slot, typeof OPEN_TABS>, ImageSourcePropType> = {
   pr: PR_ICON,
@@ -141,7 +140,7 @@ export function chatHeaderActions({
       ))}
       {more.length > 0 && (
         <PullDown label={UI_COPY.chatActions} sections={more} onSelect={onSelect}>
-          <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
+          <HeaderAction label={UI_COPY.chatActions} icon={HEADER_MORE_ICON} />
         </PullDown>
       )}
       {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}

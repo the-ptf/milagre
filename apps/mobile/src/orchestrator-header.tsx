@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Alert, Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "./icon-data";
+import { PanelRightCloseIcon, PanelRightOpenIcon } from "./icon-data";
 import { mix } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";
@@ -9,7 +9,7 @@ import { toggleSide } from "./orchestrator-side-pane";
 import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { HeaderButton, PullDown, pressStyle, type MenuSection } from "./ui";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
+import { HEADER_MORE_ICON, HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { RailToolbar } from "./side-rail";
 import { openSettingsPage } from "./tab-navigation";
 
@@ -118,7 +118,7 @@ function MoreMenu({ name, board, side, onAssistant }: { name: string; board: boo
     <HeaderActionGroup>
       {side !== null ? <HeaderAction label={sideLabel(side)} icon={side ? PanelRightCloseIcon : PanelRightOpenIcon} onPress={toggleSide} /> : null}
       <PullDown label="More" sections={sections} onSelect={(id) => choose(id, onAssistant)}>
-        <HeaderAction label="More" icon={MoreHorizontalIcon} />
+        <HeaderAction label="More" icon={HEADER_MORE_ICON} />
       </PullDown>
     </HeaderActionGroup>
   );
@@ -145,7 +145,7 @@ function MoreMenu({ name, board, side, onAssistant }: { name: string; board: boo
           <Stack.Toolbar.View>
             <PullDown label="More" sections={sections} onSelect={(id) => choose(id, onAssistant)}>
               <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
-                <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
+                <Icon icon={HEADER_MORE_ICON} tone="ink" size={20} />
               </View>
             </PullDown>
           </Stack.Toolbar.View>

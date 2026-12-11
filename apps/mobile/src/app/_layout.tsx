@@ -28,6 +28,7 @@ import { HardwareShortcuts, SplitShell } from "../split-layout";
 import { FrameShell } from "../safe-frame";
 import { SideRail, useHasRail } from "../side-rail";
 import { rootScreenLayout } from "../screen-layout";
+import { SHEET_CORNER_ANDROID } from "../android-sheet-frame";
 import { popoverPresentation, usePopover } from "../popover-frame";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
@@ -53,7 +54,19 @@ export default function Layout() {
     sheetGrabberVisible: true,
     headerShown: false,
     contentStyle: { backgroundColor: palette.page },
+    ...(Platform.OS === "android"
+      ? {
+          sheetCornerRadius: SHEET_CORNER_ANDROID,
+          contentStyle: {
+            backgroundColor: palette.page,
+            borderTopLeftRadius: SHEET_CORNER_ANDROID,
+            borderTopRightRadius: SHEET_CORNER_ANDROID,
+            overflow: "hidden" as const,
+          },
+        }
+      : {}),
   } as const;
+  const systemCorner = Platform.OS === "ios" ? { sheetCornerRadius: undefined } : {};
   // Android: react-native-screens 4.30 learns the status bar height only from a later insets change, so a full-height
   // reach the top and keep their content below the status bar themselves: a page with a native header (Settings, the
   const fullStackSheet = {
@@ -99,12 +112,13 @@ export default function Layout() {
                                   ...titled,
                                   sheetAllowedDetents: [0.75, 1],
                                   sheetInitialDetentIndex: 1,
-                                  ...((route.params as { presentation?: string } | undefined)?.presentation === "compact"
+                                  ...(Platform.OS === "android" ? { sheetAllowedDetents: "fitToContents" as const, sheetInitialDetentIndex: 0 } : {}),
+                                  ...(Platform.OS !== "android" && (route.params as { presentation?: string } | undefined)?.presentation === "compact"
                                     ? {
                                         headerTransparent: false,
                                         headerStyle: { backgroundColor: palette.page },
                                         sheetAllowedDetents: [0.5, 1],
-                                        sheetCornerRadius: undefined,
+                                        ...systemCorner,
                                       }
                                     : {}),
                                 })}
@@ -134,7 +148,7 @@ export default function Layout() {
                                   headerTransparent: false,
                                   headerStyle: { backgroundColor: palette.page },
                                   sheetAllowedDetents: "fitToContents",
-                                  sheetCornerRadius: undefined,
+                                  ...systemCorner,
                                 }}
                               />
                               <Stack.Screen name="flow-run" options={{ title: "Run" }} />

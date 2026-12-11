@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GitBranchIcon } from "../icon-data";
+import { GitBranchIcon, Search01Icon } from "../icon-data";
 import { EdgeFade } from "../bottom-fade";
 import { currentChoice, type ChoiceItem } from "../choice-store";
 import { Icon } from "../icons";
-import { CheckRow, Chip, EmptyState, InlineError, SectionLabel, useStyles } from "../ui";
+import { CheckRow, Chip, EmptyState, Field, InlineError, SectionLabel, SheetHeader, useStyles } from "../ui";
 import { useTheme } from "../theme";
 
 const SHEET_HEADER_HEIGHT = 76;
+const NATIVE_SEARCH = Platform.OS === "ios";
 
 function ChoiceSeparator() {
   const { colors } = useTheme();
@@ -30,6 +31,7 @@ export default function ChoiceSheet() {
   const chosen = useRef<string | null>(null);
   const closing = useRef(false);
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const remote = entry?.search;
   const [found, setFound] = useState<{ query: string; items: ChoiceItem[] } | null>(null);
   useEffect(() => {
@@ -105,10 +107,28 @@ export default function ChoiceSheet() {
   };
   return (
     <>
+      {!NATIVE_SEARCH && (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+          <SheetHeader title={entry.title} style={{ paddingHorizontal: 0, paddingTop: 4 }} />
+          <Field
+            label={entry.placeholder}
+            hideLabel
+            placeholder={entry.placeholder}
+            value={query}
+            onChangeText={setQuery}
+            leading={<Icon icon={Search01Icon} size={18} />}
+            returnKeyType="search"
+          />
+        </View>
+      )}
       <FlatList
         data={items}
         keyExtractor={(item) => item.id}
-        style={styles.screen}
+        style={
+          NATIVE_SEARCH
+            ? styles.screen
+            : [styles.screen, { flex: undefined, flexGrow: 0, maxHeight: window.height * 0.85 - insets.top - SHEET_HEADER_HEIGHT * 2 }]
+        }
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshControl={load ? <RefreshControl refreshing={refreshing} onRefresh={() => void reload(tab, true)} tintColor={colors.ink3} /> : undefined}
@@ -160,20 +180,22 @@ export default function ChoiceSheet() {
         }}
       />
       {/* Rows blur and fade under the transparent title bar, as in the Chat: the sheet doesn't get iOS's soft scroll edge. */}
-      {!compact && <EdgeFade edge="top" height={SHEET_HEADER_HEIGHT} />}
-      <Stack.Title>{entry.title}</Stack.Title>
-      <Stack.SearchBar
-        placeholder={entry.placeholder}
-        placement={compact ? "stacked" : "integrated"}
-        allowToolbarIntegration={!compact}
-        autoCapitalize="none"
-        hideWhenScrolling={false}
-        hideNavigationBar={false}
-        obscureBackground={false}
-        onChangeText={(event) => setQuery(event.nativeEvent.text)}
-        onCancelButtonPress={() => setQuery("")}
-      />
-      {!compact && (
+      {NATIVE_SEARCH && !compact && <EdgeFade edge="top" height={SHEET_HEADER_HEIGHT} />}
+      {NATIVE_SEARCH && <Stack.Title>{entry.title}</Stack.Title>}
+      {NATIVE_SEARCH && (
+        <Stack.SearchBar
+          placeholder={entry.placeholder}
+          placement={compact ? "stacked" : "integrated"}
+          allowToolbarIntegration={!compact}
+          autoCapitalize="none"
+          hideWhenScrolling={false}
+          hideNavigationBar={false}
+          obscureBackground={false}
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      )}
+      {NATIVE_SEARCH && !compact && (
         <Stack.Toolbar placement="bottom">
           <Stack.Toolbar.SearchBarSlot />
         </Stack.Toolbar>

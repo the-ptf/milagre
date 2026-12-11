@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import CHATS_ICON from "../../../assets/tab-icons/chats.png";
@@ -12,6 +13,7 @@ import { useUnreadRuns } from "../../tab-badges";
 import { updatePending, useAppUpdates } from "../../update-sheet";
 import { useTheme } from "../../theme";
 import { setSearchOrigin, type SearchOrigin } from "../../search-origin";
+import { AndroidTabs } from "../../android-tabs";
 
 const ORIGINS: Record<string, SearchOrigin> = { "(chats)": "chats", "(routines)": "routines", "(pull-requests)": "pull-requests", "(settings)": "settings" };
 
@@ -30,6 +32,18 @@ export default function TabsLayout() {
     const origin = tab && ORIGINS[tab];
     if (origin) setSearchOrigin(origin);
   }, [tab]);
+  if (Platform.OS === "android")
+    return (
+      <AndroidTabs
+        tabs={[
+          { name: "(chats)", label: "Chats", icon: CHATS_ICON, shown: true, badge: null },
+          { name: "(routines)", label: "Routines", icon: ROUTINES_ICON, shown: routines, badge: unreadRuns ? "unread" : null },
+          { name: "(pull-requests)", label: "Pull requests", icon: PULL_REQUESTS_ICON, shown: session.hosts.length > 0, badge: null },
+          { name: "(settings)", label: "Settings", icon: SETTINGS_ICON, shown: true, badge: update ? "update" : null },
+          { name: "(search)", label: "Search", icon: SEARCH_ICON, shown: true, badge: null },
+        ]}
+      />
+    );
   return (
     <NativeTabs tintColor={colors.ink} minimizeBehavior="onScrollDown">
       <NativeTabs.Trigger name="(chats)">

@@ -62,6 +62,7 @@ import { usePhoneMessageSearch } from "./host-search";
 import { useProjectReorder } from "./navigation-reorder";
 import { NavigationRow, HeaderOverCell, createNavigationRowCache, type RowView } from "./navigation-row";
 import { OrchestratorRow } from "./orchestrator-row";
+import { useTabBarInset } from "./tab-bar-inset";
 
 const FIELD_SYMBOLS: Record<string, string> = {
   pullRequests: "arrow.triangle.pull",
@@ -221,7 +222,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
   const [archiveRequests] = useState(() => new Set<string>());
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const bottomInset = Math.max(insets.bottom, 12);
+  const bottomInset = useTabBarInset() || Math.max(insets.bottom, 12);
   const background = colors.page;
   const selectedFill = colors.hover;
   const alive = useRef(true);

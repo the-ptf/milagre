@@ -304,9 +304,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         native.Platform ??= { OS: "ios", select: (choices) => choices.ios ?? choices.default };
         native.StyleSheet ??= { create: (styles) => styles };
         native.StyleSheet.hairlineWidth ??= 0.5;
+        native.useWindowDimensions ??= () => ({ width: 402, height: 874, scale: 3, fontScale: 1 });
       }
       // Image assets are opaque sources; any value stands in.
-      if (id.endsWith(".png") && !(id in modules)) return { uri: id };
+      if ((id.endsWith(".png") || id.endsWith(".xml")) && !(id in modules)) return { uri: id };
       // The Chats home helpers (project-surfaces.ts, chats-group.ts) are pure: tests get the real ones.
       if (relative === "project-surfaces" && !(id in modules)) return load("project-surfaces.ts", modules, "", cache);
       if (relative === "chats-group" && !(id in modules))
@@ -710,6 +711,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       // The composer's glass is a native blur behind its children; tests render none.
       if (base === "composer-glass" && !(id in modules)) return { ComposerGlass: () => null };
+      // Only Android's floating tab bar covers a page; an iPhone's pages have no inset.
+      if (base === "tab-bar-inset" && !(id in modules)) return { TabBarInset: ({ children }) => children, useTabBarInset: () => 0 };
+      // Android's Compose menu stands in for SwiftUI's; tests render an iPhone's.
+      if (base === "compose-menu" && !(id in modules)) return { ComposeMenu: "ComposeMenu" };
       // The composer's pull-up to settle is a native pan; tests render the composer inside it unchanged.
       if (base === "settle-drag" && !(id in modules)) return { SettleDrag: ({ children }) => children };
       if (base === "settled-marks" && !(id in modules)) return load("settled-marks.ts", modules, "", cache);
@@ -979,6 +984,7 @@ const primitiveModules = {
         (...args) => ({ [name]: args }),
     },
   ),
+  "@expo/ui/jetpack-compose": new Proxy({}, { get: (_target, name) => `Compose${String(name)}` }),
   "@expo/ui/jetpack-compose/modifiers": new Proxy(
     {},
     {
@@ -6761,8 +6767,12 @@ function pullDownHost(react = { forwardRef: (fn) => fn }) {
       ["Button", "Host", "Menu", "Picker", "Section", "Text", "Toggle", "HStack", "Image", "Label", "Rectangle"].map((name) => [name, `IOS${name}`]),
     ),
     "@expo/ui/swift-ui/modifiers": modifiers,
-    "@expo/ui/community/menu": { MenuView: "MenuView" },
-    "@expo/ui/jetpack-compose/modifiers": { semantics: (value) => ({ name: "semantics", value }) },
+    "@expo/ui/jetpack-compose": new Proxy({}, { get: (_target, name) => `Compose${String(name)}` }),
+    "@expo/ui/jetpack-compose/modifiers": {
+      semantics: (value) => ({ name: "semantics", value }),
+      padding: (...args) => ({ name: "padding", args }),
+      verticalScroll: () => ({ name: "verticalScroll" }),
+    },
     "expo-haptics": { selectionAsync: async () => {} },
     "@hugeicons/core-free-icons": {},
     "./theme": {

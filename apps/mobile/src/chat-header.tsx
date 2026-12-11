@@ -3,7 +3,7 @@ import { UI_COPY } from "@milagre/shared/model-copy";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import ELLIPSIS_ICON from "../assets/header-icons/ellipsis.png";
-import { ArrowLeft01Icon, Cancel01Icon, UnfoldMoreIcon } from "./icon-data";
+import { ArrowLeft01Icon, ArrowLeft02Icon, Cancel01Icon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
@@ -289,7 +289,7 @@ function BackToolbar() {
         <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={backToList} />
       ) : (
         <Stack.Toolbar.View>
-          <HeaderButton label="Back" icon={ArrowLeft01Icon} onPress={backToList} />
+          <HeaderButton label="Back" icon={ArrowLeft02Icon} onPress={backToList} />
         </Stack.Toolbar.View>
       ),
     [],
