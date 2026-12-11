@@ -6,6 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
+const { runTool } = require("./linked-tools.cjs");
+const { waitUntil } = require("./agents/test-helpers.cjs");
 
 const HOUR = 60 * 60 * 1000;
 
@@ -98,13 +100,11 @@ test("moving a main Chat to Done takes every open subchat with it and reopening 
   const opened = await runtime.openProject(project);
   const main = Object.values(opened.state.sessions)[0].id;
   await runtime.invoke("chat:send", [{ projectPath: project, sessionId: main, body: "Work", provider: "claude", model: "claude-opus-5-5" }]);
-  const started = async (count) => {
-    for (let i = 0; i < 200 && sessions.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 10));
-  };
-  await started(1);
+  await waitUntil(() => sessions.length === 1);
   const subchat = async (parent, body) => {
+    const expected = sessions.length + 1;
     const { chatKey } = await runtime.invoke("subchat:create", [`${project}#${parent}`, { body }]);
-    await started(sessions.length + 1);
+    await waitUntil(() => sessions.length === expected);
     return Number(chatKey.slice(chatKey.lastIndexOf("#") + 1));
   };
   const first = await subchat(main, "Check the tests");
@@ -123,7 +123,20 @@ test("moving a main Chat to Done takes every open subchat with it and reopening 
   const made = await runtime.invoke("worktree:create", [{ projectPath: project, baseBranch: "main", prompt: "alone" }]);
   const alone = Object.values(made.project.state.sessions).find((item) => item.worktree_id === made.worktreeId).id;
 
+  const heartbeat = sessions[1].options.linked.tools.find((tool) => tool.name === "heartbeat_create");
+  await runTool(heartbeat, { name: "Check tests", prompt: "Check CI", every: "5m" });
+  const listHeartbeats = async () => (await runtime.invoke("routines:list")).routines;
+  assert.equal((await listHeartbeats())[0].target.chatId, `${project}#${first}`);
+  const store = path.join(dir, "profile", "routines.json");
+  await fs.rename(store, `${store}.saved`);
+  await fs.mkdir(store);
+  await assert.rejects(runtime.invoke("chat:patch", [project, main, { done: true }]));
+  state = await read();
+  for (const id of [main, first, second, nested]) assert.equal(state[id].done_at, undefined, "a failed Heartbeat write leaves Done retryable");
+  await fs.rmdir(store);
+  await fs.rename(`${store}.saved`, store);
   await runtime.invoke("chat:patch", [project, main, { done: true, unread: false }]);
+  assert.deepEqual(await listHeartbeats(), []);
   state = await read();
   const mainAt = state[main].done_at;
   assert.ok(mainAt, "the main Chat is Done");

@@ -481,21 +481,19 @@ function registerChatRetire({
     const receivedAt = needsUserCount();
     const patch = sessionPatch(raw);
     if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
-    if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
-    let below = [];
     const withBelow = (state) => {
       const pick = !family ? null : patch.done_at ? openSubchatsBelow : raw?.done === false ? subchatsDoneWith : null;
-      below = pick ? pick(state.sessions, Number(sessionId)).map(({ id }) => id) : [];
+      const below = pick ? pick(state.sessions, Number(sessionId)) : [];
+      if (patch.done_at) {
+        routines().chatDone(`${projectPath}#${sessionId}`);
+        for (const { id } of below) routines().chatDone(`${projectPath}#${id}`);
+      }
       const doneAt = patch.done_at && ((family && state.sessions[sessionId]?.done_at) || patch.done_at);
       const belowPatch = doneAt ? { done_at: doneAt, snoozed_until: undefined, unread: false } : { done_at: undefined };
-      return below.reduce((next, id) => patchSession(next, id, belowPatch), patchSession(state, sessionId, doneAt ? { ...patch, done_at: doneAt } : patch));
+      return below.reduce((next, { id }) => patchSession(next, id, belowPatch), patchSession(state, sessionId, doneAt ? { ...patch, done_at: doneAt } : patch));
     };
     const edit = () => editProject(projectPath, withBelow, { chats: [] });
-    try {
-      await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
-    } finally {
-      if (patch.done_at) for (const id of below) routines().chatDone(`${projectPath}#${id}`);
-    }
+    await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
     if (patch.snoozed_until && familyAskedSince(projectPath, sessionId, receivedAt)) await wakeSnoozedChat(projectPath, sessionId);
   }
   async function reopenDoneChat(projectPath, sessionId) {
