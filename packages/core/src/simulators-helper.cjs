@@ -5,6 +5,7 @@ const path = require("node:path");
 const { createMjpegFrames, createAndroidSnapshots } = require("./simulator-frames.cjs");
 const { createHelperVideo, PROFILES } = require("./simulator-avcc.cjs");
 const { createSimulatorTyping, readJson } = require("./simulator-typing.cjs");
+const { createDuoDisplay } = require("./simulator-duo-display.cjs");
 
 const PREFIX = "/vendor/serve-sim/helper";
 const FAMILIES = { iPhone: "iPhone", iPad: "iPad", "Apple Watch": "Watch", "Apple TV": "TV", "Apple Vision": "Vision" };
@@ -12,8 +13,6 @@ const UUID = /^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa
 const EMULATOR = /^emulator-[0-9]{4,5}$/;
 const ORIENTATIONS = new Set(["portrait", "portrait-upside-down", "landscape-left", "landscape-right"]);
 const POSES = new Set(["closed", "open", "book", "laptop", "tent"]);
-const DUO_SCREENS = { closed: 1, open: 3, tent: 1 };
-const sameHingeAngle = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.01;
 
 function androidAdb() {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || path.join(require("node:os").homedir(), "Library/Android/sdk");
@@ -296,37 +295,13 @@ function createSimulatorHelper(options = {}) {
         inputTimer = null,
         media = null,
         snapshotSize = null,
-        nativeConfig = null,
-        displayChange = null;
-      const clearDisplayChange = () => {
-        clearTimeout(displayChange?.timer);
-        displayChange = null;
-      };
-      const checkDisplayChange = () => {
-        const change = displayChange;
-        if (!change?.acknowledged || !nativeConfig) return;
-        const observed = nativeConfig.observedDeviceState;
-        if (
-          !sameHingeAngle(state.hingeAngle, change.angle) ||
-          (change.pose && state.hingePose !== change.pose) ||
-          (observed &&
-            (!sameHingeAngle(observed.hingeAngle, change.angle) ||
-              (change.physical && observed.physicalOrientation?.replaceAll("_", "-") !== change.physical))) ||
-          (change.screenId !== undefined && nativeConfig.screenId !== change.screenId)
-        ) {
-          change.confirmed = false;
-          change.observedAt = change.geometry = null;
-          return;
-        }
-        change.confirmed = true;
-        change.observedAt ??= Date.now();
-        const geometry = `${nativeConfig.screenId}:${state.width}:${state.height}:${state.orientation}`;
-        if (change.geometry !== geometry) {
-          change.geometry = geometry;
-          change.geometryAt = Date.now();
-          change.after = discardMedia();
-        }
-      };
+        nativeConfig = null;
+      const display = createDuoDisplay({
+        options,
+        fail: (message) => fail(message),
+        discardMedia: () => discardMedia(),
+        read: () => ({ state, config: nativeConfig }),
+      });
       let rejectAdmission, resolveAdmission;
       let hingeRequestId = 0;
       const hingeRequests = new Map();
@@ -339,7 +314,7 @@ function createSimulatorHelper(options = {}) {
       });
       const fail = (message) => {
         state = { ...state, ready: false, error: state.error ?? message };
-        clearDisplayChange();
+        display.clear();
         closeMedia();
         rejectHingeRequests(message);
         rejectAdmission(new Error(message));
@@ -385,14 +360,7 @@ function createSimulatorHelper(options = {}) {
           const source = format === "video/avcc" ? video : media;
           try {
             const frame = await source.read(after, signal);
-            if (
-              frame &&
-              displayChange?.confirmed &&
-              frame.sequence > (displayChange.after?.[format === "video/avcc" ? "video" : "image"] ?? 0) &&
-              Date.now() - displayChange.observedAt >= displayChange.settleMs &&
-              Date.now() - displayChange.geometryAt >= (options.displayQuietMs ?? 350)
-            )
-              clearDisplayChange();
+            display.painted(frame, format);
             return frame;
           } catch (error) {
             fail("Simulator frame stream failed. Reopen the viewer to reconnect.");
@@ -400,51 +368,34 @@ function createSimulatorHelper(options = {}) {
           }
         },
         status() {
+          display.settle();
           return {
             ...state,
-            ready: state.ready && !displayChange,
+            ready: state.ready && !display.pending,
             ...(hubInputActive ? { deviceHubInputActive: true } : {}),
             ...typing.capabilities(),
           };
         },
         clipboard: (event) => typing.clipboard(event),
         send(event) {
-          if (!state.ready || displayChange) throw new Error("Simulator input is not ready.");
+          if (!state.ready || display.pending) throw new Error("Simulator input is not ready.");
           if (event.kind === "pose" || event.kind === "hinge") {
             if (android || !state.supportsHingeAngle) throw new Error("This simulator does not support hinge controls.");
             if (event.kind === "pose" ? !POSES.has(event.pose) : !Number.isFinite(event.angle) || event.angle < 0 || event.angle > 180)
               throw new Error("Invalid simulator hinge command.");
             if (hingeRequests.size) throw new Error("A simulator pose change is already pending.");
-            const physical = event.kind === "pose" ? (event.pose === "tent" ? "facedown" : event.pose === "laptop" ? "landscape-left" : "portrait") : null;
-            const angle = event.kind === "hinge" ? event.angle : { closed: 0, open: 180, book: 90, laptop: 90, tent: 80 }[event.pose];
-            const oldPhysical = nativeConfig?.physicalOrientation?.replaceAll("_", "-");
-            const screenId = event.kind === "pose" ? DUO_SCREENS[event.pose] : angle === 0 ? 1 : angle === 180 ? 3 : undefined;
-            const unchanged =
-              sameHingeAngle(state.hingeAngle, angle) &&
-              (screenId === undefined || screenId === nativeConfig?.screenId) &&
-              (!physical || (physical === oldPhysical && state.hingePose === event.pose));
-            displayChange = {
-              angle,
-              pose: event.kind === "pose" ? event.pose : null,
-              physical,
-              screenId,
-              // Rotation may follow panel activation, and its final orientation is not fixed by
-              settleMs: unchanged ? 0 : (options.displaySettleMs ?? 1500),
-              timer: setTimeout(() => fail("Simulator display did not settle. Reopen the viewer to retry."), options.displayTimeoutMs ?? 7000),
-            };
-            discardMedia();
+            display.begin(event);
             return new Promise((resolve, reject) => {
               const requestId = ++hingeRequestId;
               const settle = (error) => {
                 clearTimeout(timeout);
                 hingeRequests.delete(requestId);
                 if (error) {
-                  clearDisplayChange();
+                  display.clear();
                   if (!localClosed && !state.error) fail("Simulator pose change failed. Reopen the viewer to reconnect.");
                   reject(error);
                 } else {
-                  if (displayChange) displayChange.acknowledged = true;
-                  checkDisplayChange();
+                  display.acknowledge();
                   resolve();
                 }
               };
@@ -476,7 +427,7 @@ function createSimulatorHelper(options = {}) {
         async close() {
           if (localClosed) return;
           localClosed = true;
-          clearDisplayChange();
+          display.clear();
           rejectHingeRequests("Simulator viewer closed.");
           closeMedia();
           clearInterval(pollTimer);
@@ -593,7 +544,7 @@ function createSimulatorHelper(options = {}) {
             };
             if (previousGeometry !== `${config.screenId}:${state.width}:${state.height}:${state.orientation}`) discardMedia();
             nativeConfig = config;
-            checkDisplayChange();
+            display.check();
           } catch {
             return;
           }

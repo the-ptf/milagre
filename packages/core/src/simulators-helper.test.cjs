@@ -74,6 +74,24 @@ wss.on('connection', (socket, req) => {
   socket.on('message', (bytes) => {
     if (mode.startsWith('android')) { log({gesture:JSON.parse(bytes.toString())}); return; }
     log({ tag: bytes[0], data: JSON.parse(bytes.subarray(1).toString()) });
+    if(bytes[0]===16 && mode==='duo-real') {
+      // Like the real simulator: the hinge sweeps a few degrees per report, Book rests short of 90°, and Open from a partial angle keeps the cover.
+      const {requestId,command}=JSON.parse(bytes.subarray(1).toString());
+      const pose=command.control==='pose'?command.value:null;
+      const target=pose?({closed:0,open:180,book:90,laptop:90,tent:80})[pose]:command.value;
+      const rest=pose==='book'?target-4.62:target, from=panel.observedDeviceState.hingeAngle;
+      hinge=pose?{supportsHingeAngle:true,hingeAngle:target,hingePose:pose}:{supportsHingeAngle:true,hingeAngle:target};
+      config();
+      socket.send(Buffer.concat([Buffer.from([144]),Buffer.from(JSON.stringify({requestId,ok:true}))]));
+      let angle=from;
+      const step=setInterval(()=>{
+        angle=Math.abs(rest-angle)<=3?rest:angle+Math.sign(rest-angle)*3;
+        panel={...panel,observedDeviceState:{hingeAngle:Math.fround(angle),physicalOrientation:'portrait'}};
+        if(angle===rest){clearInterval(step);if(pose==='closed')panel.screenId=1;else if(pose==='open'&&from===0)panel.screenId=3;}
+        config();
+      },20);
+      return;
+    }
     if(bytes[0]===16 && duo && mode!=='duo-timeout') {
       const {requestId,command}=JSON.parse(bytes.subarray(1).toString());
       setTimeout(()=>{
@@ -234,6 +252,43 @@ test("a Duo ACK leaves input disabled until native panel observation and fresh p
     return channel.status().ready;
   });
   channel.send({ kind: "button", button: "home" });
+});
+
+test("a Duo that folds slower than the display deadline and rests near a pose's angle settles, even when Open keeps the cover", async (t) => {
+  const f = await fixture(t, "duo-real", undefined, { displayTimeoutMs: 200, displayRestMs: 100 }),
+    channel = await f.helper.connect(DEVICE);
+  await waitFor(() => channel.status().ready);
+  let after = (await channel.frame(0)).sequence;
+  for (const event of [
+    { kind: "pose", pose: "book" },
+    { kind: "hinge", angle: 120 },
+    { kind: "pose", pose: "open" },
+    { kind: "pose", pose: "closed" },
+  ]) {
+    await channel.send(event);
+    assert.equal(channel.status().ready, false, JSON.stringify(event));
+    await waitFor(async () => {
+      const frame = await channel.frame(after);
+      if (frame) after = frame.sequence;
+      return channel.status().ready || channel.status().error;
+    });
+    assert.equal(channel.status().error, undefined, JSON.stringify(event));
+  }
+  assert.equal(channel.status().hingePose, "closed");
+});
+
+test("a Duo hinge that keeps moving past the overall display deadline fails instead of holding input forever", async (t) => {
+  const f = await fixture(t, "duo-real", undefined, { displayTimeoutMs: 200, displayDeadlineMs: 300 }),
+    channel = await f.helper.connect(DEVICE);
+  await waitFor(() => channel.status().ready);
+  let after = (await channel.frame(0)).sequence;
+  await channel.send({ kind: "pose", pose: "open" });
+  await waitFor(async () => {
+    const frame = await channel.frame(after);
+    if (frame) after = frame.sequence;
+    return channel.status().error;
+  });
+  assert.match(channel.status().error, /did not settle/);
 });
 
 for (const mode of ["duo-failure", "duo-timeout"])

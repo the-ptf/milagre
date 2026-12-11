@@ -4,6 +4,7 @@ import { avcCodecString, avccEnvelopes, simulatorAvcConfig, simulatorFrameReques
 import { SIMULATOR_HANDHELD_STYLE, simulatorHandheldControls } from "./simulator-handheld.mjs";
 import { SIMULATOR_TYPING_CSS, SIMULATOR_TYPING_HTML, simulatorKeyUsage, simulatorTyping } from "./simulator-typing.mjs";
 import { simulatorHiddenControls } from "./simulator-controls.mjs";
+import { SIMULATOR_HINGE_CSS, SIMULATOR_HINGE_HTML, simulatorHinge } from "./simulator-hinge.mjs";
 export { SIMULATOR_RECEIVER_SCRIPT } from "./simulator-browser.mjs";
 
 export const SIMULATOR_CONNECTION_LABELS = {
@@ -139,7 +140,21 @@ const SIMULATOR_BRIDGE = {
 export const createSimulatorBridge = (call, respond, transform) => createViewerBridge(SIMULATOR_BRIDGE, call, respond, transform);
 
 // This function is serialized with its dependencies as arguments. It must not close over module state.
-function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, videoFor, imageFor, requestFor, usageFor, typingFor, handheldFor, hiddenFor) {
+function receiver(
+  config,
+  geometryFor,
+  pointFor,
+  inputQueue,
+  appearanceFor,
+  videoFor,
+  imageFor,
+  requestFor,
+  usageFor,
+  typingFor,
+  handheldFor,
+  hiddenFor,
+  hingeFor,
+) {
   window.simulatorTheme = (theme) => {
     if (!theme || typeof theme !== "object") return;
     const style = document.documentElement.style;
@@ -158,8 +173,10 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     screen = document.getElementById("screen"),
     waiting = document.getElementById("waiting");
   const message = document.getElementById("message"),
-    retry = document.getElementById("retry");
-  const failure = document.getElementById("failure");
+    retry = document.getElementById("retry"),
+    reconnect = document.getElementById("reconnect");
+  const failure = document.getElementById("failure"),
+    failureText = document.getElementById("failure-text");
   const back = document.getElementById("back");
   const control = document.getElementById("control"),
     home = document.getElementById("home"),
@@ -168,21 +185,17 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     blockedText = document.getElementById("blocked-text"),
     repair = document.getElementById("repair");
   const more = document.getElementById("more"),
-    extras = document.getElementById("extras"),
-    hinge = document.getElementById("hinge");
+    extras = document.getElementById("extras");
   extras.hidden = true;
   more.addEventListener("click", () => {
     extras.hidden = !extras.hidden;
     more.setAttribute("aria-expanded", String(!extras.hidden));
     render();
   });
-  const duo = document.getElementById("duo"),
-    hingeAngle = document.getElementById("hinge-angle"),
-    hingeApply = document.getElementById("hinge-apply");
-  const poses = ["closed", "open", "book", "laptop", "tent"].map((pose) => [pose, document.getElementById("pose-" + pose)]);
-  let hingeDraft = false;
-  hingeAngle.addEventListener("input", () => {
-    hingeDraft = true;
+  const hingeUi = hingeFor({
+    status: () => status,
+    change: (event) => changeGeometry(event),
+    render: () => render(),
   });
   let nextId = 0,
     epoch = 0,
@@ -324,17 +337,11 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     if (!(ready && status.controlling) && confirmRepair) resetRepair();
     blocked.hidden = !(inputHint || confirmRepair || repairing);
     back.disabled = home.disabled = rotate.disabled = !(ready && status.controlling);
-    duo.hidden = hinge.hidden = status?.supportsHingeAngle !== true;
     const hidden = hiddenFor(device, status);
     ({ back: back.hidden, home: home.hidden, rotate: rotate.hidden, repair: repair.hidden } = hidden);
     repair.disabled = !(ready && status.controlling) || repairing;
-    for (const [pose, button] of poses) {
-      button.disabled = !(ready && status.controlling);
-      button.setAttribute("aria-pressed", String(status?.hingePose === pose));
-    }
-    hingeAngle.disabled = hingeApply.disabled = !(ready && status.controlling);
+    hingeUi.render(status, !!(ready && status.controlling), ready && rotatingGeneration === null);
     typingUi.render(hidden.typingStatus, ready);
-    if (!hingeDraft && document.activeElement !== hingeAngle) hingeAngle.value = Number.isFinite(status?.hingeAngle) ? String(status.hingeAngle) : "";
     control.disabled = !ready || claiming;
     control.hidden = !ready || !!status?.controlling;
     waiting.hidden = frames || !active;
@@ -342,10 +349,8 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     image.hidden = !frames || !relaying || decoding;
     canvas.hidden = !frames || !decoding;
     retry.disabled = active && (!frames || rotatingGeneration !== null);
-    if (ready) {
-      retry.hidden = false;
-      retry.title = retry.ariaLabel = "Reconnect";
-    }
+    reconnect.hidden = !active;
+    reconnect.disabled = !frames || rotatingGeneration !== null;
     if (active)
       message.textContent = !frames
         ? "Connecting video..."
@@ -391,7 +396,7 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     heartbeat = deadline = disconnected = rotationTimer = rotatingGeneration = null;
     clearPeerListeners();
     clearPeerListeners = () => {};
-    hingeDraft = false;
+    hingeUi.reset();
     if (peer) {
       peer.close();
       peer = null;
@@ -412,17 +417,17 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     render(reportConnection);
     return closing;
   };
+  const showFailure = (reason) => {
+    failure.hidden = retry.hidden = false;
+    failureText.textContent = retry.title = reason;
+    extras.hidden = true;
+    more.setAttribute("aria-expanded", "false");
+  };
   const fail = (error) => {
     stop(false);
     reportState("error");
     message.textContent = error?.message || "Simulator connection lost. Retry to reconnect.";
-    failure.textContent = message.textContent;
-    failure.hidden = false;
-    retry.title = message.textContent + " Retry";
-    retry.ariaLabel = "Retry";
-    retry.hidden = false;
-    extras.hidden = false;
-    more.setAttribute("aria-expanded", "true");
+    showFailure(message.textContent);
     // Reopen with fresh ownership and ICE candidates after a network or host interruption.
     // Bound retries so a stopped simulator cannot churn capture forever.
     if (!disposed && !document.hidden && reconnectAttempts < 5) {
@@ -530,9 +535,13 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     if (!queue || pointers.size || !displayReady() || repairing || !status.controlling) return;
     rotatingGeneration = status.generation;
     const currentEpoch = epoch;
-    rotationTimer = setTimeout(() => {
-      if (currentEpoch === epoch) fail(new Error("The simulator did not finish changing its display. Retry to reconnect."));
-    }, 8000);
+    // A Duo folds at about 15° a second and its host restarts its own deadline while the hinge moves, so this backstop is longer.
+    rotationTimer = setTimeout(
+      () => {
+        if (currentEpoch === epoch) fail(new Error("The simulator did not finish changing its display. Retry to reconnect."));
+      },
+      event.kind === "rotate" ? 8000 : 30000,
+    );
     queue.push(event);
     // Wait for the new generation before accepting touches in the old geometry.
     back.disabled = home.disabled = rotate.disabled = true;
@@ -544,23 +553,6 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     if (!status) return;
     // iPhones do not support upside-down portrait. Always offer a usable next orientation.
     changeGeometry({ kind: "rotate", orientation: status.orientation.startsWith("landscape") ? "portrait" : "landscape-left" });
-  });
-  for (const [pose, button] of poses)
-    button.addEventListener("click", () => {
-      if (status?.supportsHingeAngle && changeGeometry({ kind: "pose", pose })) hingeDraft = false;
-    });
-  const applyHinge = () => {
-    const angle = Number(hingeAngle.value);
-    if (status?.supportsHingeAngle && hingeAngle.value.trim() && Number.isFinite(angle) && angle >= 0 && angle <= 180)
-      if (changeGeometry({ kind: "hinge", angle })) hingeDraft = false;
-  };
-  hingeApply.addEventListener("click", applyHinge);
-  hingeAngle.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      event.stopPropagation();
-      applyHinge();
-    }
   });
   const sendTouch = (phase) => {
     if (pointers.size && queue)
@@ -637,8 +629,7 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     claiming = false;
     sequence = 0;
     const currentEpoch = epoch;
-    retry.hidden = true;
-    failure.hidden = true;
+    failure.hidden = retry.hidden = true;
     render();
     deadline = setTimeout(() => {
       if (currentEpoch === epoch) fail(new Error("Video or input could not connect. Check that the simulator is running and retry."));
@@ -803,18 +794,20 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
     }
   };
   let resumeOnShow = false;
-  retry.addEventListener("click", () => {
+  const restart = () => {
     extras.hidden = true;
     more.setAttribute("aria-expanded", "false");
     resumeOnShow = false;
     reconnectAttempts = 0;
     void start();
-  });
+  };
+  retry.addEventListener("click", restart);
+  reconnect.addEventListener("click", restart);
   const pause = () => {
     resumeOnShow ||= !stopped || reconnectTimer !== null;
     stop();
     message.textContent = "Viewer paused while hidden.";
-    retry.hidden = false;
+    showFailure(message.textContent);
   };
   const resume = () => {
     if (disposed || !resumeOnShow || document.hidden) return;
@@ -843,7 +836,7 @@ function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, vide
 
 /** Build-time only. A checked-in string keeps script bytes stable across Vite/Metro minification and CSP hashing. */
 export function buildSimulatorReceiverScript() {
-  return `(${receiver.toString()})(JSON.parse(document.getElementById('config').dataset.config),${simulatorGeometry.toString()},${simulatorPoint.toString()},${createSimulatorInputQueue.toString()},${simulatorAppearance.toString()},((video, codec, config, envelopes) => (canvas, hooks) => video(canvas, hooks, codec, config, envelopes))(${simulatorVideo.toString()},${avcCodecString.toString()},${simulatorAvcConfig.toString()},${avccEnvelopes.toString()}),${simulatorImage.toString()},${simulatorFrameRequest.toString()},${simulatorKeyUsage.toString()},${simulatorTyping.toString()},${simulatorHandheldControls.toString()},${simulatorHiddenControls.toString()});`;
+  return `(${receiver.toString()})(JSON.parse(document.getElementById('config').dataset.config),${simulatorGeometry.toString()},${simulatorPoint.toString()},${createSimulatorInputQueue.toString()},${simulatorAppearance.toString()},((video, codec, config, envelopes) => (canvas, hooks) => video(canvas, hooks, codec, config, envelopes))(${simulatorVideo.toString()},${avcCodecString.toString()},${simulatorAvcConfig.toString()},${avccEnvelopes.toString()}),${simulatorImage.toString()},${simulatorFrameRequest.toString()},${simulatorKeyUsage.toString()},${simulatorTyping.toString()},${simulatorHandheldControls.toString()},${simulatorHiddenControls.toString()},${simulatorHinge.toString()});`;
 }
 
 /** No hosted asset or native resource: this string travels inside desktop and OTA JS bundles. */
@@ -863,12 +856,15 @@ body{font:12px -apple-system,BlinkMacSystemFont,sans-serif;background:var(--surf
 #screen{position:relative;width:100%;height:100%;overflow:hidden;background:#08090b}
 video,#image,#canvas{position:absolute;left:50%;top:50%;pointer-events:none}video,#image{object-fit:fill}
 #waiting{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#9199a4}
-#failure{position:absolute;left:24px;right:24px;top:50%;transform:translateY(-50%);margin:0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-align:center;line-height:1.5}
-#viewer{display:flex;flex:1;min-height:0;container-type:size;container-name:simulator-viewer}
-#viewport{display:flex;flex:1;min-width:0;min-height:0;gap:8px;padding-right:12px}
-#rail{display:flex;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:47px;padding:12px 0}
-html[data-touch-controls=true] #rail{width:56px}
-#rail nav{flex-direction:column}
+#failure{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+#failure #retry{pointer-events:auto;width:auto;height:36px;padding:0 16px 0 12px;gap:6px;grid-auto-flow:column;border-color:var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:500;box-shadow:0 4px 16px #0003}
+#failure-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#failure #retry:hover:not(:disabled){background:var(--hover)}
+html[data-touch-controls=true] #failure #retry{height:44px;padding:0 20px 0 16px;font-size:15px}
+#viewer{display:flex;flex:1;min-height:0}
+#viewport{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+#rail{display:flex;flex:0 0 auto;flex-direction:column;align-items:center;gap:8px;padding:4px 12px 12px}
+#controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 footer{flex-shrink:0}
 #message{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 nav{display:flex;gap:3px;align-items:center;justify-content:center;padding:3px 5px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--hover) 50%,var(--surface))}
@@ -879,17 +875,11 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 #blocked{display:flex;gap:8px;align-items:center;justify-content:center;padding:0 0 10px;color:var(--ink2);line-height:1.4;text-align:center}
 #blocked button{flex-shrink:0;width:auto;height:32px;padding:0 10px;border-color:var(--line);border-radius:8px;color:var(--ink)}
-#duo{display:flex;flex-direction:column;gap:12px;align-items:center}
 #extras{flex-shrink:0;padding:8px 16px 12px;border-top:1px solid var(--line)}
 .extra-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #extras button{width:auto;min-height:35px;padding:0 10px;border-color:var(--line);border-radius:9px;color:var(--ink);gap:8px;grid-auto-flow:column}
-html[data-touch-controls=true] #extras button,html[data-touch-controls=true] #hinge-angle{min-height:44px}
+html[data-touch-controls=true] #extras button{min-height:44px}
 #more[aria-expanded=true]{background:var(--hover);color:var(--accent)}
-#hinge{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:10px}
-@container simulator-viewer (max-height:500px){#viewport{flex-direction:column;padding-right:0}#rail{width:auto!important;flex-direction:row;flex-wrap:wrap;padding:0 12px 8px;gap:8px}#rail nav,#duo{flex-direction:row}#duo{gap:8px}}
-#duo button[aria-pressed=true]{background:var(--hover);color:var(--accent)}
-#hinge label{display:flex;align-items:center;gap:6px;color:var(--ink2)}
-#hinge-angle{font:inherit;width:52px;min-height:35px;box-sizing:border-box;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
-button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}${SIMULATOR_TYPING_CSS}${SIMULATOR_HANDHELD_STYLE}
-</style></head><body><div id="config" hidden data-config="${escaped}"></div><div id="viewer"><div id="viewport"><div id="stage" tabindex="0" aria-label="Simulator screen. Select it to type into the simulator."><div id="device"><div id="screen"><video id="video" autoplay muted playsinline></video><img id="image" alt="" hidden><canvas id="canvas" hidden></canvas><span id="waiting" aria-hidden="true">Connecting...</span></div></div><p id="failure" role="alert" hidden></p>${SIMULATOR_TYPING_HTML.stage}</div><aside id="rail" aria-label="Simulator controls"><nav aria-label="General controls"><button id="home" aria-label="Home" title="Home" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg></button><button id="back" aria-label="Back" title="Back" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button><button id="rotate" aria-label="Rotate" title="Rotate" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="5" width="9" height="14" rx="2" transform="rotate(30 12.5 12)"/><path d="M3 10a9 9 0 0 1 14-7M3 5v5h5m13 4a9 9 0 0 1-14 7m14-2v-5h-5"/></svg></button>${SIMULATOR_TYPING_HTML.button}<button id="more" type="button" aria-label="More simulator controls" title="More controls" aria-expanded="false" aria-controls="extras"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button><button id="control" aria-label="Take control" title="Take control" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v4c0 4-3 6-6 6h-1c-2 0-3-1-4-2l-5-6a2 2 0 0 1 3-2l1 1Z"/></svg></button></nav><div id="duo" role="group" aria-label="Duo pose" hidden><nav aria-label="Fold shape"><button id="pose-closed" type="button" aria-label="Closed" title="Closed" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M13 6h1"/></svg></button><button id="pose-book" type="button" aria-label="Book" title="Book" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 6-8-3v15l8 3 8-3V3l-8 3Zm0 0v15"/></svg></button><button id="pose-open" type="button" aria-label="Open" title="Open" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg></button></nav><nav aria-label="Device stand"><button id="pose-laptop" type="button" aria-label="Laptop" title="Laptop" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v10H5zM3 20l2-6h14l2 6H3Z"/></svg></button><button id="pose-tent" type="button" aria-label="Tent" title="Tent" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 19 8-14h2l8 14-9-3-9 3ZM12 5v11"/></svg></button></nav></div></aside></div></div><section id="extras" aria-label="Additional simulator controls" hidden><div class="extra-actions"><button id="retry" aria-label="Retry" title="Retry" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5m5 0a8 8 0 1 0-2 6"/></svg><span>Reconnect</span></button><button id="repair" type="button">Reset input</button></div><div id="blocked" hidden><span id="blocked-text">If touches don't respond, reset input.</span></div><div id="hinge" hidden><label>Hinge <input id="hinge-angle" type="number" min="0" max="180" step="1" inputmode="decimal" aria-label="Hinge angle in degrees">°</label><button id="hinge-apply" type="button" aria-label="Apply hinge angle" title="Apply hinge angle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button></div></section>${SIMULATOR_TYPING_HTML.section}<footer><p id="message" role="status" aria-live="polite">Connecting...</p></footer><script>${SIMULATOR_RECEIVER_SCRIPT}</script></body></html>`;
+button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}${SIMULATOR_TYPING_CSS}${SIMULATOR_HANDHELD_STYLE}${SIMULATOR_HINGE_CSS}
+</style></head><body><div id="config" hidden data-config="${escaped}"></div><div id="viewer"><div id="viewport"><div id="stage" tabindex="0" aria-label="Simulator screen. Select it to type into the simulator."><div id="device"><div id="screen"><video id="video" autoplay muted playsinline></video><img id="image" alt="" hidden><canvas id="canvas" hidden></canvas><span id="waiting" aria-hidden="true">Connecting...</span></div></div><div id="failure" hidden><button id="retry" type="button" aria-label="Reconnect" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5m5 0a8 8 0 1 0-2 6"/></svg><span>Reconnect</span></button><span id="failure-text" role="alert"></span></div>${SIMULATOR_TYPING_HTML.stage}</div><aside id="rail" aria-label="Simulator controls"><div id="controls"><nav aria-label="General controls"><button id="home" aria-label="Home" title="Home" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg></button><button id="back" aria-label="Back" title="Back" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button><button id="rotate" aria-label="Rotate" title="Rotate" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="5" width="9" height="14" rx="2" transform="rotate(30 12.5 12)"/><path d="M3 10a9 9 0 0 1 14-7M3 5v5h5m13 4a9 9 0 0 1-14 7m14-2v-5h-5"/></svg></button>${SIMULATOR_TYPING_HTML.button}<button id="more" type="button" aria-label="More simulator controls" title="More controls" aria-expanded="false" aria-controls="extras"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button><button id="control" aria-label="Take control" title="Take control" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V6a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v4c0 4-3 6-6 6h-1c-2 0-3-1-4-2l-5-6a2 2 0 0 1 3-2l1 1Z"/></svg></button></nav>${SIMULATOR_HINGE_HTML.poses}</div>${SIMULATOR_HINGE_HTML.slider}</aside></div></div><section id="extras" aria-label="Additional simulator controls" hidden><div class="extra-actions"><button id="reconnect" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5m5 0a8 8 0 1 0-2 6"/></svg><span>Reconnect</span></button><button id="repair" type="button">Reset input</button></div><div id="blocked" hidden><span id="blocked-text">If touches don't respond, reset input.</span></div></section>${SIMULATOR_TYPING_HTML.section}<footer><p id="message" role="status" aria-live="polite">Connecting...</p></footer><script>${SIMULATOR_RECEIVER_SCRIPT}</script></body></html>`;
 }
