@@ -33,7 +33,9 @@ export const simulatorCommentImageName = (id) => `simulator-comment-${id}.png`;
 export const isSimulatorCommentImage = (name) => /^simulator-comment-[a-f0-9]{8}\.png$/.test(name);
 
 const where = ({ point, area, drawn }) =>
-  drawn ? `Area at x ${fraction(area.x)}, y ${fraction(area.y)}, ${fraction(area.w)}×${fraction(area.h)} of the screen` : `Tap at x ${fraction(point.x)}, y ${fraction(point.y)}`;
+  drawn
+    ? `Area at x ${fraction(area.x)}, y ${fraction(area.y)}, ${fraction(area.w)}×${fraction(area.h)} of the screen`
+    : `Tap at x ${fraction(point.x)}, y ${fraction(point.y)}`;
 
 /** The agent's message for comments on a simulator, one block per device; parseSimulatorComments reads it back. */
 export function simulatorCommentsMessage(comments) {

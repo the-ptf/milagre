@@ -61,7 +61,14 @@ export function useSimulatorComments(onSend?: SendSimulatorComments) {
     setOpen((current) => (current === key ? null : current));
   }, []);
   const pin = useCallback(
-    (device: SimulatorDevice, screen: ScreenRect, capture: (area: SimulatorArea) => Promise<SimulatorCapture>, x: number, y: number, drawn?: { w: number; h: number }) => {
+    (
+      device: SimulatorDevice,
+      screen: ScreenRect,
+      capture: (area: SimulatorArea) => Promise<SimulatorCapture>,
+      x: number,
+      y: number,
+      drawn?: { w: number; h: number },
+    ) => {
       const key = newKey();
       const area = simulatorCommentArea({ x, y }, screen, drawn ? { x, y, ...drawn } : null);
       const runtime = simulatorRuntimeLabel(device);
@@ -174,11 +181,7 @@ export function SimulatorCommentOverlay({
   if (!pins.length && !commenting) return null;
   return (
     <div data-slot="simulator-comments" className={`absolute ${commenting || openHere ? "" : "pointer-events-none"}`} style={screen}>
-      <CommentLayer
-        commenting={commenting && !openHere}
-        title={device.name}
-        onPin={(x, y, area) => comments.pin(device, screen, capture, x, y, area)}
-      >
+      <CommentLayer commenting={commenting && !openHere} title={device.name} onPin={(x, y, area) => comments.pin(device, screen, capture, x, y, area)}>
         {openHere && <div aria-hidden className="pointer-events-auto absolute inset-0" />}
         {pins.map((draft, index) => {
           const isOpen = draft.key === open;
@@ -237,11 +240,7 @@ export function SimulatorCommentsCard({ comments, images }: { comments: ParsedSi
         </div>
       </div>
       {comments.map((comment) => (
-        <SimulatorCommentRow
-          key={comment.id}
-          comment={comment}
-          image={images?.find((item) => item.name === simulatorCommentImageName(comment.id))}
-        />
+        <SimulatorCommentRow key={comment.id} comment={comment} image={images?.find((item) => item.name === simulatorCommentImageName(comment.id))} />
       ))}
     </div>
   );

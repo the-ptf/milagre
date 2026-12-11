@@ -39,7 +39,14 @@ export function SimulatorCommentsCard({
       {comments.map((comment) => (
         <View
           key={comment.id}
-          style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line }}
+          style={{
+            flexDirection: "row",
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.line,
+          }}
         >
           {renderCapture(comment)}
           <View style={{ flex: 1, gap: 2 }}>

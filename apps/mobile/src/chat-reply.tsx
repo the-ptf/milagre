@@ -655,10 +655,24 @@ function userCards(message: ChatMessage | undefined, text: string) {
 
 type SentComments = { page: ParsedPageComment[] } | { simulator: ParsedSimulatorComment[] };
 
-function SentCommentsCard({ comments, message, media, chatId, moved }: { comments: SentComments; message: ChatMessage; media: MediaSource; chatId?: string; moved?: number }) {
+function SentCommentsCard({
+  comments,
+  message,
+  media,
+  chatId,
+  moved,
+}: {
+  comments: SentComments;
+  message: ChatMessage;
+  media: MediaSource;
+  chatId?: string;
+  moved?: number;
+}) {
   if ("page" in comments) return <PageCommentsCard comments={comments.page} chatId={chatId} moved={moved} />;
   const number = (id: string) => (message.images ?? []).findIndex((image) => image.name === simulatorCommentImageName(id)) + 1;
-  return <SimulatorCommentsCard comments={comments.simulator} renderCapture={(comment) => <Photos message={message} media={media} only={[number(comment.id)]} />} />;
+  return (
+    <SimulatorCommentsCard comments={comments.simulator} renderCapture={(comment) => <Photos message={message} media={media} only={[number(comment.id)]} />} />
+  );
 }
 
 function editAction(onEdit: ChatReplyProps["onEdit"], message: ChatMessage | undefined, run: AgentRun | undefined, cards: unknown[]) {

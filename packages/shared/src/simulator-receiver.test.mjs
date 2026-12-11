@@ -1577,14 +1577,17 @@ test("a comment's capture is cut from the frame on screen, upright, and the scre
   assert.deepEqual(screen.rect, { left: 162, top: 24, width: 276, height: 552 });
   h.window.simulatorCapture({ id: "c1", area: { x: 0.25, y: 0.5, w: 0.5, h: 0.25 } });
   await h.flush();
-  assert.deepEqual(h.events.findLast((event) => event.event === "capture"), {
-    channel: "milagre-simulator",
-    event: "capture",
-    id: "c1",
-    image: "data:image/png;base64,552x552",
-    width: 552,
-    height: 552,
-  });
+  assert.deepEqual(
+    h.events.findLast((event) => event.event === "capture"),
+    {
+      channel: "milagre-simulator",
+      event: "capture",
+      id: "c1",
+      image: "data:image/png;base64,552x552",
+      width: 552,
+      height: 552,
+    },
+  );
   assert.deepEqual(h.captures.at(-1).operations, [
     ["scale", 1, 1],
     ["translate", 276, 0],

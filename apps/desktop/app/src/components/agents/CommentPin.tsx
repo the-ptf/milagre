@@ -134,7 +134,9 @@ export function CommentPin({
   offsetX = 0,
   offsetY = 0,
 }: {
-  pin: Pick<DesignPin, "key" | "x" | "y" | "w" | "h" | "text" | "resolved" | "images" | "replies" | "createdAt"> & { design: { title: string } } & CommentCapture;
+  pin: Pick<DesignPin, "key" | "x" | "y" | "w" | "h" | "text" | "resolved" | "images" | "replies" | "createdAt"> & {
+    design: { title: string };
+  } & CommentCapture;
   number: number;
   open: boolean;
   scale: number;

@@ -53,7 +53,14 @@ test("the capture box uses the frame's own resolution, scales down past 1600 pix
 test("the message gives each comment's place and capture, and reads back as a card", () => {
   const device = { name: 'iPhone "QA"', runtime: "iOS 26.0" };
   const body = simulatorCommentsMessage([
-    { id: "a1b2c3d4", device, point: { x: 0.523, y: 0.4 }, area: { x: 0.323, y: 0.3, w: 0.4, h: 0.2 }, drawn: false, text: "Wrong color,\nuse the brand green." },
+    {
+      id: "a1b2c3d4",
+      device,
+      point: { x: 0.523, y: 0.4 },
+      area: { x: 0.323, y: 0.3, w: 0.4, h: 0.2 },
+      drawn: false,
+      text: "Wrong color,\nuse the brand green.",
+    },
     { id: "e5f6a7b8", device, point: { x: 0.1, y: 0.2 }, area: { x: 0.1, y: 0.2, w: 0.31, h: 0.18 }, drawn: true, text: "Too much padding" },
   ]);
   assert.equal(
