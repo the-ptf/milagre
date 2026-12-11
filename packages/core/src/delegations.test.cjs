@@ -371,7 +371,7 @@ test("a Delegation queued behind a Kiro turn survives a restart, runs after that
   assert.equal((await webChat()).queued, undefined);
   assert.deepEqual(
     (await fixture.messages(fixture.chatOf("web"))).filter((message) => message.role === "user").map((message) => message.context?.kind ?? "user"),
-    ["user", "user", "delegation"],
+    ["user", "chat-resume", "delegation"],
     "the resumed turn runs first, then the Delegation in a turn of its own",
   );
   assert.equal(

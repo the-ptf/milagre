@@ -724,6 +724,7 @@ test("answers to a question join the chat as the user's message, after the reply
     ],
   );
   assert.equal(recorded.messageId, 11);
+  assert.deepEqual(recorded.state.messages.at(-1)?.answered, []);
   assert.equal(recorded.state.next_id, 12);
   assert.deepEqual(recorded.runs[key(1)], { text: "", model: "gpt-6-sol", approvals: [], steps: [], questions: [], answered: {}, split: true });
 

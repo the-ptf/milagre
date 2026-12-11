@@ -1966,6 +1966,42 @@ test("a chat a quit stopped continues once on its saved session when its project
   assert.equal(manager.sessions.size, 1);
 });
 
+test("concurrent Continue requests queue one saved continuation during compaction and deliver it once after restart", async (t) => {
+  const { host, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const resumeTurn = { provider: "codex", model: "gpt-6", permissionMode: "auto", stoppedAt: NOW - 60_000 };
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    next_id: 9,
+    sessions: { 7: { id: 7, worktree_id: 1, agent_name: "main", status: "Created", provider: "codex", native_session_id: "thread-1", resumeTurn } },
+    messages: [{ id: 8, session_id: 7, role: "user", body: "Compact", context: { kind: "compaction" } }],
+  }));
+  await states.flush();
+  host.startingTurns.set(ALPHA + "#7", { provider: "codex" });
+  t.mock.method(
+    states,
+    "flush",
+    async () => {
+      throw new Error("disk full");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(host.resumeChat(ALPHA, 7), /disk full/);
+  assert.deepEqual((await states.get(ALPHA)).sessions[7].resumeTurn, resumeTurn);
+  assert.deepEqual((await Promise.all([host.resumeChat(ALPHA, 7), host.resumeChat(ALPHA, 7)])).sort(), [false, true]);
+  const stored = await states.get(ALPHA);
+  assert.equal(stored.sessions[7].queued.length, 1);
+  assert.equal(stored.sessions[7].resumeTurn, undefined);
+  const next = harness({ read: async () => structuredClone(stored) });
+  t.after(() => next.manager.closeAll());
+  await next.host.resumeInterrupted(ALPHA, stored);
+  await waitUntil(() => next.session(ALPHA)?.turns.length === 1);
+  await next.host.resumeInterrupted(ALPHA, stored);
+  assert.equal(next.session(ALPHA).turns.length, 1);
+  assert.match(next.session(ALPHA).turns[0].prompt, /closed while you were working/);
+  assert.equal((await next.states.get(ALPHA)).sessions[7].queued, undefined);
+});
+
 test("a chat the usage limit stopped continues on the turn's options after its account changes", async (t) => {
   const { host, manager, saved, session } = harness();
   t.after(() => manager.closeAll());
@@ -2519,6 +2555,35 @@ test("Send now promotes a queued Codex message into its running turn without sto
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
 });
 
+test("Send now racing a saved removal leaves the active turn running", async (t) => {
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  const { host, session, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "original", { provider: "codex" }));
+  await chat.started;
+  const chatId = ALPHA + "#" + chat.sessionId;
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID } } },
+  }));
+  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
+  const queued = await host.send(request);
+  const [entry] = (await states.get(ALPHA)).sessions[chat.sessionId].queued;
+  t.mock.method(
+    host,
+    "beforeSend",
+    async () => {
+      assert.equal(await host.removeQueued(chatId, entry.id), true);
+    },
+    { times: 1 },
+  );
+  assert.deepEqual(await host.sendQueuedNow(chatId, entry.id), { interrupt: false });
+  assert.equal((await queued.started).removed, true);
+  assert.equal(host.sendNext.has(chatId), false);
+  assert.equal(session(ALPHA).turns.length, 1);
+});
+
 test("queue requested after a turn ended starts immediately", async (t) => {
   const h = harness();
   t.after(() => h.manager.closeAll());
@@ -3064,7 +3129,7 @@ test("a quit doesn't resume a wake's turn: the requests it was woken for end wit
 test("a question open at a quit is asked again by the turn that resumes", async (t) => {
   const h = harness();
   t.after(() => h.manager.closeAll());
-  const sent = await h.host.send(message(ALPHA, "working"));
+  const sent = await h.host.send(message(ALPHA, "working", { clientMessageId: "lookup" }));
   await sent.started;
   const chatId = `${ALPHA}#${sent.sessionId}`;
   const session = h.session(ALPHA);
@@ -3076,17 +3141,40 @@ test("a question open at a quit is asked again by the turn that resumes", async 
   });
   await waitUntil(() => h.host.runs[chatId]?.questions.length === 1);
   await h.host.suspendRunning();
+  await h.host.receive(chatId, { type: "turn-cancelled" });
   await h.states.flush();
   const saved = structuredClone(await h.states.get(ALPHA));
   assert.deepEqual(saved.sessions[sent.sessionId].resumeTurn.openQuestions, ["Which badge?"]);
-  const restored = harness({ read: async () => saved });
+  const preparing = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const restored = harness({
+    read: async () => saved,
+    hooks: {
+      beforeSend: () => {
+        preparing.resolve();
+        return proceed.promise;
+      },
+    },
+  });
   t.after(() => restored.manager.closeAll());
-  await restored.host.resumeChat(ALPHA, sent.sessionId);
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const read = () => readAssistantReply(restored.states, restored.host, { projectPath: ALPHA, sessionId: sent.sessionId }, "lookup", true);
+  assert.equal((await read())?.outcome ?? null, null);
+  const resumes = Promise.all([restored.host.resumeChat(ALPHA, sent.sessionId), restored.host.resumeChat(ALPHA, sent.sessionId)]);
+  await preparing.promise;
+  const pending = await read();
+  proceed.resolve();
+  assert.equal(pending?.outcome ?? null, null);
+  assert.deepEqual((await resumes).sort(), [false, true]);
   await waitUntil(() => restored.created[0]?.turns.length === 1);
   const { prompt, openQuestions } = restored.created[0].turns[0];
   assert.match(prompt, /You were waiting for the user's answer to "Which badge\?"/);
   assert.match(prompt, /ask it again with your question tool/);
   assert.equal(openQuestions, undefined);
+  assert.deepEqual(await read(), { outcome: null, text: "" });
+  await restored.host.receive(chatId, { type: "text-delta", text: "Found two PRs." });
+  await restored.host.receive(chatId, { type: "turn-completed" });
+  assert.deepEqual(await read(), { outcome: "completed", text: "Found two PRs." });
 });
 
 test("a turn resumed with no open question hears nothing about one", async (t) => {

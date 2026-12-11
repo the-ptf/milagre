@@ -140,6 +140,28 @@ function useAskedQuestions(
   }, [asked.turn]);
 }
 
+function useConversationWindow(items: readonly BoardItem[], messages: readonly OrchestratorMessage[], tasks: readonly OrchestratorTask[]) {
+  const now = useTicker(60_000);
+  const [first, setFirst] = useState<WindowFirst | null>(null);
+  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
+  const rows = useMemo(() => threadRows(messages, now), [messages, now]);
+  const entries = useMemo(() => threadEntries(rows, messages, tasks, byTask), [rows, messages, tasks, byTask]);
+  const from = windowStart(entries, first);
+  if (!first && entries.length) setFirst(windowAt(entries, from));
+  const mounted = useMemo(() => entries.slice(from), [entries, from]);
+  const earlier = (to: number) => {
+    const next = Math.max(0, to);
+    if (next < from) setFirst(windowAt(entries, next));
+  };
+  const reveal = (id: string) => {
+    const at = id.startsWith(askedId("")) ? entries.findIndex((entry) => entry.asks.some((task) => askedId(task.id) === id)) : entryOf(entries, id);
+    if (at < 0 || at >= from) return false;
+    earlier(at - 1);
+    return true;
+  };
+  return { byTask, entries, from, mounted, earlier, reveal };
+}
+
 function Conversation({
   snapshot,
   store,
@@ -172,7 +194,6 @@ function Conversation({
     [projects],
   );
   const { settings, messages, tasks } = snapshot;
-  const now = useTicker(60_000);
   const fill = useUserBubbleFill(settings.mascotColor);
   const color = settings.mascotColor;
   const scroll = useRef<ScrollViewInstance>(null);
@@ -185,23 +206,7 @@ function Conversation({
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
-  const [first, setFirst] = useState<WindowFirst | null>(null);
-  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
-  const rows = useMemo(() => threadRows(messages, now), [messages, now]);
-  const entries = useMemo(() => threadEntries(rows, messages, tasks, byTask), [rows, messages, tasks, byTask]);
-  const from = windowStart(entries, first);
-  if (!first && entries.length) setFirst(windowAt(entries, from));
-  const mounted = useMemo(() => entries.slice(from), [entries, from]);
-  const earlier = (to: number) => {
-    const next = Math.max(0, to);
-    if (next < from) setFirst(windowAt(entries, next));
-  };
-  const reveal = (id: string) => {
-    const at = id.startsWith(askedId("")) ? entries.findIndex((entry) => entry.asks.some((task) => askedId(task.id) === id)) : entryOf(entries, id);
-    if (at < 0 || at >= from) return false;
-    earlier(at - 1);
-    return true;
-  };
+  const { byTask, entries, from, mounted, earlier, reveal } = useConversationWindow(items, messages, tasks);
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
   const host = home.hostId ?? "home";
@@ -224,7 +229,6 @@ function Conversation({
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
-  const hostName = home.hostName;
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
@@ -236,11 +240,21 @@ function Conversation({
   const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
   const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
+  const choose = useCallback(
+    (message: OrchestratorMessage, choice: string) => {
+      setSendError("");
+      following.current = true;
+      void readPermission()
+        .then((permissionMode) => store.send(choice, { ...(permissionMode ? { permissionMode } : {}), replyTo: { id: message.id, text: message.text } }))
+        .catch((failure: Error) => setSendError(failure.message || "Couldn't send that. Try again."));
+    },
+    [store],
+  );
   const context = useMemo<ThreadContext>(
     () => ({
       client: home.client,
       projects,
-      hostName,
+      hostName: home.hostName,
       host,
       name: settings.name,
       color,
@@ -253,10 +267,29 @@ function Conversation({
       answer: answerTask,
       openTask,
       reply: replyTo,
+      choose,
       goTo,
       place,
     }),
-    [home.client, projects, hostName, host, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, answerTask, replyTo, goTo, place],
+    [
+      home.client,
+      projects,
+      home.hostName,
+      host,
+      settings.name,
+      color,
+      fill,
+      session.models,
+      call.callId,
+      cheers,
+      act,
+      startTask,
+      answerTask,
+      replyTo,
+      choose,
+      goTo,
+      place,
+    ],
   );
   const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");

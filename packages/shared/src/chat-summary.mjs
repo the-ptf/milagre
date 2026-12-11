@@ -4,7 +4,9 @@ export const isGitNote = (message) => typeof message?.context === "object" && me
 
 export const isNote = (message) =>
   isGitNote(message) ||
-  ["worktree-linked", "reload", "checkpoint-restore", "validation", "babysit-stopped", "orchestrator-answer"].includes(message?.context?.kind);
+  ["worktree-linked", "reload", "checkpoint-restore", "validation", "babysit-stopped", "orchestrator-answer", "lookup-cancelled"].includes(
+    message?.context?.kind,
+  );
 
 export function summarizeChat(messages) {
   const input = messages.find((message) => message.role !== "assistant" && message.body?.trim());

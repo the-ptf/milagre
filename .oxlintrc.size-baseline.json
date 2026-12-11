@@ -828,7 +828,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1551,
+            "max": 1531,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -836,12 +836,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 338,
+            "max": 337,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 122]
+        "complexity": ["error", 121]
       }
     },
     {
@@ -1156,7 +1156,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1577,
+            "max": 1576,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1164,7 +1164,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1486,
+            "max": 1485,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1225,7 +1225,7 @@
     {
       "files": ["packages/shared/src/agent-runs.mjs"],
       "rules": {
-        "complexity": ["error", 96]
+        "complexity": ["error", 95]
       }
     },
     {

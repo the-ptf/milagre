@@ -349,6 +349,7 @@ export interface ChatMessage {
   /** The host's sidecar with the long details of these steps (each marked `hasDetail`); read with the chat:message command. */
   detailFile?: string;
   operationId?: string;
+  /** Present on an answer within the active turn, even when question details were unavailable. */
   answered?: AnsweredQuestion[];
   /** The host's handle on this message in the provider's own session, so editing it can rewind there. */
   native?: { provider: ModelProvider; prompt?: string; turn?: string; steered?: boolean };
@@ -706,8 +707,8 @@ export type ChatContext =
   | GithubIssueContext
   | UsageLimitContext
   | AccountSwitchContext
-  | { kind: "limit-reset" | "git-action" }
-  | { kind: "reload" }
+  | { kind: "limit-reset" | "git-action" | "reload" | "chat-resume" }
+  | { kind: "lookup-cancelled"; queueId: string }
   | { kind: "documents"; change: "attached" | "updated" | "detached"; url: string; title: string }
   | RoutineRunContext
   | BabysitStoppedContext

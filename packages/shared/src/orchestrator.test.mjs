@@ -356,10 +356,15 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     replyDraft: null,
     status: null,
     taskIds: [],
+    choices: [],
     cards: [],
     sources: [],
     routine: null,
   });
+  const [asking] = normalizeOrchestratorMessages([
+    { id: "q", role: "bot", text: "Which PRs?", choices: ["Tasks you started", "All PRs", " ", 7, "x".repeat(200), "Fourth"] },
+  ]);
+  assert.deepEqual(asking.choices, ["Tasks you started", "All PRs", "x".repeat(80)]);
   const [briefed, half] = normalizeOrchestratorMessages([
     {
       id: "b",

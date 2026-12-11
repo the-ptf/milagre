@@ -128,10 +128,20 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
-until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
-passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
-"Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
+request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
+message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
+Chat’s latest step (`stepStatus`, for example "Reading auth.ts…"), then "Writing the answer…".
+If the host restarts during a scope lookup, it clears `pending`, marks the lookup failed, and keeps the recovery record.
+Retry marks the original message pending again. A scoped lookup keeps the resolved Project path. If that Project is
+unavailable, Retry can still recover a request Chat already accepted. A new delivery needs the owner to choose the Project again.
+If Chat saved the input before the host stopped, Angelo waits while
+that lookup is queued, running, or due to resume. Removing it from the Chat queue saves a cancellation note with the
+owner’s message id and the removed queue entry’s id in the same Chat update. Retry reads that note even if the host
+quit before Angelo received the removal notification. If the work was abandoned, Angelo reports the interruption so the
+owner can ask again. Angelo removes the recovery record after saving the reply.
+The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
 
@@ -171,6 +181,23 @@ becomes the reply.
 
 A run needs a Project on this computer. With no Project that fits, the router's run becomes a task, which asks for the
 Project. Explicit `run on <provider>: …` requests keep the [direct path](providers.md#direct-requests).
+
+A merged-PR lookup stays in Angelo's conversation. The router can answer from the task list when it covers the
+requested scope and time window. Otherwise Angelo's own Chat checks PR origins and merge dates. When the scope is
+ambiguous, Angelo asks whether to include PRs from the tasks it started or all PRs in the developer's Projects.
+Desktop and phone show the reply's `choices` until the developer answers. Tapping a choice quotes that reply, and a
+caller can answer aloud. If the router is unavailable, the host can still ask the scope of a simple merged-PR question
+and send the selected scope to the assistant Chat.
+
+## What a call hears
+
+Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
+continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
+next sound is only a cough, the call sends the words it already held.
+
+After 700 ms of thinking, desktop and phone play the same 20-second loop of soft keyboard notes. The audio player
+repeats the samples and releases the loop when Angelo starts speaking or the call ends.
 
 ## What a call says
 

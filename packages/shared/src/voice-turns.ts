@@ -200,20 +200,118 @@ const FILLER = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+|hum+|é+|ã+|ahn|aham|uhum)
 const ECHOES = /^(?:thank you|thanks for watching|obrigad[oa]|legendas? pela comunidade.*|tchau|bye|you)$/i;
 const SOUNDS = /\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|[♪♫]/g;
 
-/**
- * Whether a transcript is only filler ("hmm", "uh", "é…"), a sound Whisper writes down instead of words ("*clears
- * throat*", "[coughs]", "(laughs)", "[BLANK_AUDIO]") or a phrase it invents from noise, so the turn is dropped.
- */
-export function onlyFiller(text: string): boolean {
-  const plain = text
+function speechWords(text: string) {
+  return text
     .replace(SOUNDS, " ")
     .toLowerCase()
-    .replace(/[^\p{L}\s']/gu, " ")
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!plain) return true;
-  if (ECHOES.test(plain)) return true;
-  return plain.split(" ").every((word) => FILLER.test(word));
+}
+
+function fillerWords(words: string) {
+  return !words || words.split(" ").every((word) => FILLER.test(word));
+}
+
+/** Whether the whole transcription is filler, a sound, or a phrase Whisper often invents from noise. */
+export function onlyFiller(text: string): boolean {
+  const words = speechWords(text);
+  return fillerWords(words) || ECHOES.test(words);
+}
+
+/** The words of one spoken request said in pieces, without the pieces that were only filler or a sound. */
+function joinSpeech(...parts: readonly string[]) {
+  return parts
+    .map((part) => part.trim())
+    .filter((part) => !fillerWords(speechWords(part)))
+    .join(" ");
+}
+
+/** Extra time after Smart Turn (desktop) or silence detection (phone) for a continuation to register as speech. */
+export const CONTINUATION_MS = { desktop: 900, phone: 450 } as const;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * One spoken request, even when the speaker paused in the middle of it. A turn that ended is held for `holdMs` (and
+ * until it is written down) before it is sent; when the speaker starts again in that time, `resume` keeps its words
+ * and the next turn's words join them, so "Which PRs merged…" and "…in the last 24 hours" go out as one message
+ * instead of the second half alone.
+ */
+export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?: (ms: number) => Promise<void> }) {
+  let held: Promise<string> | null = null;
+  let pending: { id: number; words: Promise<string> } | null = null;
+  let ids = 0;
+  return {
+    /** A turn ended: its words, after any held ones, ready once written down and `hold` ms have passed. */
+    end(text: Promise<string>, hold = holdMs) {
+      const before = held ?? Promise.resolve("");
+      held = null;
+      const words = Promise.all([before, text]).then(([first, next]) => joinSpeech(first, next));
+      pending = { id: (ids += 1), words };
+      return { id: pending.id, text: Promise.all([words, hold > 0 ? wait(hold) : null]).then(([said]) => said) };
+    },
+    /** The speaker started again before the last turn went out: its words wait for the next turn. */
+    resume() {
+      if (!pending) return false;
+      held = pending.words;
+      pending = null;
+      return true;
+    },
+    /** Whether the turn `id` is still the one to send, nothing having resumed it; the request is then empty again. */
+    settle(id: number) {
+      if (pending?.id !== id) return false;
+      pending = null;
+      return true;
+    },
+    /** Whether words from before are waiting for the turn under way, which must send them even if it was only a noise. */
+    get holding() {
+      return held !== null;
+    },
+    clear() {
+      held = null;
+      pending = null;
+    },
+  };
+}
+
+export const THINKING_CUE = { delayMs: 700, seconds: 20, rate: 24_000 } as const;
+
+/** A loop of felt-key notes. Each note's decay and room reflection can carry across the loop boundary. */
+export function thinkingCueSamples(rate: number = THINKING_CUE.rate): Float32Array<ArrayBuffer> {
+  const notes = [
+    { at: 0, hz: 293.665, gain: 0.065 },
+    { at: 1.24, hz: 220, gain: 0.045 },
+    { at: 3.06, hz: 329.628, gain: 0.056 },
+    { at: 4.78, hz: 369.994, gain: 0.044 },
+    { at: 6.62, hz: 293.665, gain: 0.051 },
+    { at: 8.48, hz: 246.942, gain: 0.043 },
+    { at: 9.9, hz: 329.628, gain: 0.05 },
+    { at: 11.96, hz: 293.665, gain: 0.043 },
+    { at: 13.75, hz: 220, gain: 0.05 },
+    { at: 15.32, hz: 293.665, gain: 0.046 },
+    { at: 17.05, hz: 369.994, gain: 0.047 },
+    { at: 18.54, hz: 329.628, gain: 0.04 },
+  ];
+  const out = new Float32Array(Math.round(rate * THINKING_CUE.seconds));
+  const decay = Math.round(rate * 2.3);
+  const reflection = Math.round(rate * 0.091);
+  for (const { at, hz, gain } of notes) {
+    const onset = Math.round(rate * at);
+    for (let index = 0; index < decay; index++) {
+      const t = index / rate;
+      const phase = 2 * Math.PI * hz * t;
+      const attack = 1 - Math.exp(-t / 0.042);
+      const release = Math.min(1, (decay - index) / (rate * 0.16));
+      const body = Math.sin(phase) + 0.18 * Math.sin(phase * 1.003) + 0.23 * Math.sin(2 * phase) * Math.exp(-3 * t);
+      const sample = gain * attack * release * Math.exp(-2.05 * t) * body;
+      const direct = (onset + index) % out.length;
+      const echo = (direct + reflection) % out.length;
+      out[direct] = (out[direct] ?? 0) + sample;
+      out[echo] = (out[echo] ?? 0) + 0.14 * sample;
+    }
+  }
+  return out;
 }
 
 const words = (text: string) =>
@@ -334,12 +432,20 @@ export function speakReply(messages: readonly CallMessage[], refs: CallRefs, spe
 }
 
 /** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */
-export function replyTimeout(refs: CallRefs, options: { listen: () => void; giveUpMs: number }) {
+export function replyTimeout(refs: CallRefs, options: { listen: () => void; cue?: (signal: AbortSignal) => void; giveUpMs: number }) {
   const { waiting, live } = refs;
+  const controller = new AbortController();
+  const startCue = setTimeout(() => {
+    if (live.current === "thinking" && (waiting.current || refs.playback.current)) options.cue?.(controller.signal);
+  }, THINKING_CUE.delayMs);
   const giveUp = setTimeout(() => {
     if (live.current !== "thinking") return;
     waiting.current = null;
     options.listen();
   }, options.giveUpMs);
-  return () => clearTimeout(giveUp);
+  return () => {
+    clearTimeout(startCue);
+    controller.abort();
+    clearTimeout(giveUp);
+  };
 }

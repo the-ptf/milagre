@@ -17,6 +17,7 @@ import { ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
 import { sameEntry, type ThreadEntry } from "./orchestrator-thread-window";
+import { Chip } from "./primitives/chip";
 import { useTheme } from "./theme";
 
 /** What every row of the thread shares. Its callbacks keep their identity, so it changes only with the data it holds. */
@@ -37,6 +38,7 @@ export type ThreadContext = {
   answer: (taskId: string, label: string) => Promise<unknown>;
   openTask: (taskId: string) => void;
   reply: (message: OrchestratorMessage) => void;
+  choose: (message: OrchestratorMessage, choice: string) => void;
   goTo: (messageId: string) => void;
   place: (messageId: string, y: number) => void;
 };
@@ -112,6 +114,13 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
       {mentioned.length > 1 ? <BulkActions items={mentioned} start={context.startTask} /> : null}
       {message.role === "bot" && message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.role === "bot" && message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+      {message.role === "bot" && entry.open && message.choices?.length ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          {message.choices.map((choice) => (
+            <Chip key={choice} label={choice} onPress={() => context.choose(message, choice)} />
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

@@ -44,16 +44,45 @@ function replyEnd(message) {
   return body.trim();
 }
 
-/**
- * The answer to the message sent with `clientMessageId`: the end of the last reply after it, past its tool steps; ""
- * when it has none yet, null when that message isn't in the Chat yet.
- */
-function replyAfter(state, sessionId, clientMessageId) {
+const INTERRUPTED_LOOKUP = Object.freeze({ outcome: "failed", text: "the lookup was interrupted before Chat saved a result" });
+
+function pendingContinuation(session, turnActive) {
+  if (turnActive === undefined || !session) return false;
+  return (turnActive && session.resumeTurn) || session.queued?.some((item) => item.context?.kind === "chat-resume");
+}
+
+/** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
+function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
-  const start = messages.findIndex((message) => message.role === "user" && message.clientMessageId === clientMessageId);
-  if (start === -1) return null;
-  const last = messages.slice(start + 1).findLast((message) => message.role === "assistant" && !isNote(message) && message.body?.trim());
-  return last ? replyEnd(last) : "";
+  const start = messages.findIndex(
+    (message) => message.clientMessageId === clientMessageId && (message.role === "user" || message.context?.kind === "lookup-cancelled"),
+  );
+  const receipt = messages[start];
+  if (receipt?.context?.kind === "lookup-cancelled") return { outcome: "cancelled", text: receipt.body, removedQueueId: receipt.context.queueId };
+  if (start === -1) {
+    if (turnActive === undefined || state.sessions?.[sessionId]?.queued?.some((entry) => entry.clientMessageId === clientMessageId)) return null;
+    return INTERRUPTED_LOOKUP;
+  }
+  let text = "";
+  let cancelled = null;
+  let compacting = false;
+  for (const message of messages.slice(start + 1)) {
+    if (message.role === "user") {
+      compacting = message.context?.kind === "compaction";
+      if (compacting) continue;
+      if (message.context?.kind === "chat-resume") cancelled = null;
+      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined && !text ? { outcome: null, text } : INTERRUPTED_LOOKUP);
+      text = "";
+      continue;
+    }
+    if (compacting || cancelled || message.role !== "assistant" || isNote(message)) continue;
+    if (message.body?.trim()) text = replyEnd(message);
+    if (message.outcome === "cancelled") cancelled = { outcome: "cancelled", text };
+    else if (message.outcome) return { outcome: message.outcome, text };
+  }
+  if (cancelled) return pendingContinuation(state.sessions?.[sessionId], turnActive) ? null : cancelled;
+  if (compacting && turnActive !== false) return null;
+  return turnActive === false ? INTERRUPTED_LOOKUP : { outcome: null, text };
 }
 
 function delegationReply(state, sessionId, delegationId) {

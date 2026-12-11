@@ -30,6 +30,7 @@ export type ThreadRow =
   | { type: "message"; key: string; message: OrchestratorMessage }
   | { type: "started"; key: string; messages: OrchestratorMessage[] }
   | { type: "call"; key: string; call: string; messages: OrchestratorMessage[] };
+export function openChoice(messages: readonly OrchestratorMessage[]): string | null;
 export function threadRows(messages: readonly OrchestratorMessage[], now?: number, locale?: string): ThreadRow[];
 export function startCountdown(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number): number | null;
 export function startLabel(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number, verb?: string): string | null;

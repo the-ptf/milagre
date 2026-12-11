@@ -143,6 +143,20 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
   };
 }
 
+async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
+  let result;
+  await states.update(
+    projectPath,
+    (state) => {
+      const active = duplicate ? Boolean(chats.activeTurn(chatKey(projectPath, sessionId)) || chats.willResume(state.sessions[sessionId])) : undefined;
+      result = replyAfter(state, sessionId, messageId, active);
+      return state;
+    },
+    { chats: [sessionId] },
+  );
+  return result;
+}
+
 /** The task sweep's ports for moving a task's Chat to Done once its pull requests merged. */
 function mergedTaskPorts({ states, patchChat, byUrls }) {
   return {
@@ -159,7 +173,7 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
     projectRegistry,
     projectName,
@@ -241,8 +255,9 @@ function registerOrchestrator(
         return sessionId;
       },
       send: async (request) => {
-        const { started } = await chats.send(request);
+        const { started, sessionId, duplicate } = await chats.send(request);
         void started?.catch?.((error) => console.warn("[orchestrator] a task's first turn failed to start:", error.message));
+        return { sessionId, duplicate };
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
@@ -261,7 +276,8 @@ function registerOrchestrator(
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
         return Boolean(session && !session.archived);
       },
-      replyAfter: async ({ projectPath, sessionId }, messageId) => replyAfter(await linkedMessages(projectPath, [sessionId]), sessionId, messageId),
+      sendStatus: (projectPath, messageId) => chats.sendStatus(projectPath, messageId),
+      replyAfter: (chat, messageId, duplicate) => readAssistantReply(states, chats, chat, messageId, duplicate),
       serviceNames: async () =>
         (
           (await commands
@@ -386,6 +402,7 @@ function registerOrchestrator(
     mark: (chatId, patch) => markTaskChat(updateProject, projectOfKey(chatId), sessionIdFromKey(chatId), patch),
   });
   const watcher = {
+    queueRemoved: orchestrator.queueRemoved,
     observe(chatId, event) {
       autopilot.observe(chatId, event);
       orchestrator.observe(chatId, event);
@@ -406,4 +423,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = { readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };

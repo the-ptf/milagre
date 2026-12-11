@@ -1,3 +1,4 @@
+const { openChoice } = require("@milagre/shared/orchestrator-thread");
 const { parseDirectRun } = require("@milagre/shared/direct-run");
 const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
@@ -7,6 +8,8 @@ const { executionMode } = require("./execution-grant.cjs");
 const { checkedVideos, withVideos } = require("./videos.cjs");
 
 async function runDirectMessage({ direct, prompt, images, videos, options, ports, store, say }) {
+  if (options?.execution === true) throw new Error("Choose a direct provider or an execution task, not both.");
+  if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
   if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
   const chat = await ports.runDirect({ ...direct, prompt: withVideos(direct.prompt, videos), images, permissionMode: options?.permissionMode });
   const message = say({ role: "user", text: prompt.trim(), images: images.length, videos });
@@ -17,6 +20,70 @@ async function runDirectMessage({ direct, prompt, images, videos, options, ports
 
 const checkedAttachments = (options, ports) => ({ images: checkedImages(options?.images), videos: checkedVideos(options?.videos, ports.uploadsRoot?.()) });
 const attachedAsk = (videos) => (videos.length ? "Look at the attached video." : "Look at the attached images.");
+
+const timeWords = new Set(
+  "only just in over during for from since the within last past today yesterday this hours hour days day weeks week months month years year no nos na nas desde hoje ontem ultima ultimas ultimo ultimos hora horas dia dias semana semanas mes meses ano anos".split(
+    " ",
+  ),
+);
+
+function isTimeWindow(text) {
+  const words = text
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[.?!]+$/, "")
+    .split(/\s+/);
+  return (
+    words.some((word) => /^(?:today|yesterday|hoje|ontem|hours?|days?|weeks?|months?|years?|horas?|dias?|semanas?|mes|meses|anos?)$/.test(word)) &&
+    words.every((word) => timeWords.has(word) || /^\d+$/.test(word))
+  );
+}
+
+function scopeQuestion(messages, parent) {
+  if (!parent.choices.some((choice) => /\b(?:prs?|pull requests?)\b/i.test(choice))) return null;
+  let at = messages.findIndex((message) => message.role === "user" && message.id === parent.answers);
+  const parts = [];
+  while (at >= 0) {
+    const turn = messages[at];
+    parts.unshift(turn.text);
+    if (/\b(?:merged|mergead[oa]s?)\b/i.test(turn.text)) return parts.join("\n");
+    if (!isTimeWindow(turn.text)) return null;
+    const earlier = messages.slice(0, at);
+    const quote = turn.replyTo && earlier.find((message) => message.id === turn.replyTo.id);
+    const target = quote?.role === "bot" ? quote.answers : quote?.id;
+    at = earlier.findLastIndex((message) => message.role === "user" && !message.routine && (!turn.replyTo || message.id === target));
+  }
+  return null;
+}
+
+function replySelection(messages, replyTo, text) {
+  const open = openChoice(messages);
+  const parent = messages.find((message) => message.id === (replyTo ?? open));
+  if (replyTo && !parent) throw new Error("The message you replied to is no longer available.");
+  const words = (value) =>
+    value
+      .trim()
+      .replace(/[.!?]+$/, "")
+      .toLowerCase();
+  const label = parent?.choices?.find((choice) => words(choice) === words(text));
+  if (!label) return { quoted: replyTo ? parent : null };
+  if (parent.id !== open) throw new Error("This choice is no longer open.");
+  if (parent.answers && !messages.some((message) => message.id === parent.answers)) throw new Error("The original question is no longer available.");
+  return { quoted: parent, label, originalScope: scopeQuestion(messages, parent) };
+}
+
+function messageIntent(messages, options, words) {
+  const execution = options.execution === true;
+  const quoted = !execution && options.replyTo ? replySelection(messages, options.replyTo, words) : {};
+  if (quoted.label && options.analysis === undefined) return { selection: quoted };
+  const direct = !quoted.label && parseDirectRun(words);
+  if (direct) return { direct };
+  const requested = parseAnalysis(words, options.analysis);
+  const selection = execution || requested || options.replyTo ? { quoted: quoted.quoted } : replySelection(messages, null, words);
+  return { requested, selection };
+}
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
   const { say, routeAndStart } = flow;
@@ -83,30 +150,27 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const attached = images.length + videos.length;
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !attached)) throw new Error("Type what you need first.");
-    const direct = parseDirectRun(prompt);
-    if (direct) {
-      if (execution) throw new Error("Choose a direct provider or an execution task, not both.");
-      if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
-      return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
-    }
-    if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
     const words = prompt.trim() || attachedAsk(videos);
-    const requested = parseAnalysis(words, options?.analysis);
+    const { selection, direct, requested } = messageIntent(store.read().messages, options ?? {}, words);
+    if (direct) return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
+    if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
+
     if (execution && (requested || options.replyTo)) throw new Error("An execution task cannot also select analysis or reply to an existing task.");
     const analysis = requested ? await resolveAnalysis(requested.selection, ports.models) : null;
-    const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
+    const { quoted } = selection;
+    const request = selection.originalScope ? selection.originalScope + "\nSelected scope: " + selection.label : words;
     const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
-    const target = quoted?.taskId ? store.task(quoted.taskId) : null;
+    const target = !selection.label && quoted?.taskId ? store.task(quoted.taskId) : null;
     if (!analysis && target && !attached && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
       return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
     const taskId = addTask(
-      withVideos(withoutRoutingMentions(requested?.prompt ?? words), videos),
+      withVideos(withoutRoutingMentions(requested?.prompt ?? request), videos),
       executionMode(taskPermissionMode(settings().permissionMode, options?.permissionMode), executionGrant),
       images,
       analysis ? "reply" : settings().outcome,
-      withVideos(words, videos),
+      withVideos(request, videos),
       analysis,
-      { execution, executionGrant, handoff: handoff.key, videos },
+      { execution, executionGrant, handoff: handoff.key, videos, scopeQuestion: attached ? null : selection.originalScope },
     );
     access.bind(taskId, handoff.requestAccess);
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;

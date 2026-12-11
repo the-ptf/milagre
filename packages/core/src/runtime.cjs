@@ -615,15 +615,14 @@ function createRuntime(options) {
       }
       if (request.context?.kind !== "advisor-result" && request.sessionId != null) await advisorDelivery?.resume(`${request.projectPath}#${request.sessionId}`);
     },
-    onUnblocked: (chatId) => {
-      void advisorDelivery?.drain(chatId).catch((error) => console.warn("Advisor delivery failed:", error.message));
-    },
+    onUnblocked: (chatId) => void advisorDelivery?.drain(chatId).catch((error) => console.warn("Advisor delivery failed:", error.message)),
     onQueuedStart: (chatId, entry, started) => {
       if (!["delegation", "delegation-report"].includes(entry.context?.kind)) return;
       void linked.queuedStarted(chatId, entry.context, started).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },
-    onQueuedRemoved: (chatId, entry) => {
-      if (!["delegation", "delegation-report"].includes(entry?.context?.kind)) return;
+    onQueuedRemoved: (chatId, entry, hadWaiter, receipt) => {
+      autopilot?.queueRemoved(chatId, entry, receipt);
+      if (hadWaiter || !["delegation", "delegation-report"].includes(entry.context?.kind)) return;
       void linked.queuedRemoved(chatId, entry.context).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },
     states: scopeStates,
@@ -1530,7 +1529,7 @@ function createRuntime(options) {
     dataOwner.release();
   });
   const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
-    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
+    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
     {
       projectRegistry,
       projectName,
