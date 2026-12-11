@@ -109,6 +109,7 @@ module.exports = {
   // Another computer's daemon delegating to this Mac's Projects (spec 2026-10-23).
   "delegation:targets": [],
   "orchestrator:capacity": [],
+  "orchestrator:files:held": request({ paths: array(s) }, ["paths"]),
   "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
   "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any) }, [

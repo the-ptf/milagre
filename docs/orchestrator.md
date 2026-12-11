@@ -297,6 +297,16 @@ Project with more room, starts it there with `orchestrator:start-here`. Only com
 message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
+Files the task names outrank room (`referenced-files.cjs`). An absolute or `~/` path in the message or brief only exists
+on some computers, and its agent can't open a file that isn't there. A path may hold spaces ("Application Support"), so
+the host sends each mention, from where the path starts to the end of its line, to `orchestrator:files:held`; each
+computer answers which ones resolve there, taking the longest start of the mention that exists. The task runs where the
+most of them resolve, then where there's the most room. When this computer holds them all, no one else is asked. Files
+inside the task's Project don't count, since Git carries them. Files held only elsewhere send the task there even with
+Use other computers off, and a computer the message names loses to one that holds files it lacks; the task's computer
+reason says which. Files aren't copied between computers: a capture folder can be hundreds of megabytes. A computer
+too old to answer counts as holding none.
+
 ## Completion
 
 Settings › Church › Angelo › Starting tasks sets the required outcome for new tasks: **PR created** (the default),

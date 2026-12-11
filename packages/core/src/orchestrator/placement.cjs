@@ -4,6 +4,7 @@ const { checkedImages } = require("./images.cjs");
 const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { withDoneWhen } = require("./checks.cjs");
+const { referencedFiles, heldFiles } = require("./referenced-files.cjs");
 
 function mirrorTask(store, task, remoteTask, computerReason) {
   const {
@@ -24,11 +25,40 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     store.addMessage({ role: "event", kind: "failed", taskId: task.id, text: remoteTask.error });
 }
 
+function filesReason(held, total, holder) {
+  if (held < total) return `${holder} has ${held} of the ${total} files the task names`;
+  return total === 1 ? `${holder} has the file the task names` : `${holder} has the ${total} files the task names`;
+}
+
+const roomReason = (pick) =>
+  pick.local ? "This computer has the most room" : `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
+
+/** Where a task runs: a named computer, unless it lacks files the task names that another has; else whoever holds the most of those files, then the most room. */
+function placeAmong({ config, files, most, holders, filesDecide, named, wanted, candidates }) {
+  const preferences = config.computerPreferences;
+  const holderName = (pick) => (pick.local ? "This computer" : pick.name);
+  if (named && (!filesDecide || named.files === most)) return { pick: named, why: "You asked for it" };
+  if (named) {
+    const pick = pickComputer({ candidates: holders, preferences });
+    if (!pick) return null;
+    return { pick, why: `${wanted} doesn't have the files the task names, so it runs ${pick.local ? "here" : `on ${pick.name}`}` };
+  }
+  if (filesDecide) {
+    const local = holders.find((candidate) => candidate.local);
+    const pick = !config.useOtherComputers && local ? local : pickComputer({ candidates: holders, preferences });
+    return pick ? { pick, why: filesReason(most, files.length, holderName(pick)) } : null;
+  }
+  if (!config.useOtherComputers || candidates.length < 2) return null;
+  const pick = pickComputer({ candidates, preferences });
+  return pick ? { pick, why: roomReason(pick) } : null;
+}
+
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   const stayHere = (taskId, why) => {
     store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: why } }));
     return null;
   };
+  const where = () => (ports.home ? { home: ports.home() } : undefined);
 
   async function placeElsewhere(taskId, route) {
     const config = settings();
@@ -40,17 +70,23 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const wanted = mentionedComputer(asked?.request ?? asked?.prompt);
     const here = remote?.thisMac?.() ?? null;
     if (wanted && here && wanted.toLowerCase() === here.toLowerCase()) return stayHere(taskId, "You asked for this computer");
+    const files = referencedFiles([asked?.request, asked?.prompt], route.projectPath, where());
+    const filesHere = files.filter((file) => file.here).length;
+    if (!wanted && files.length && filesHere === files.length) return stayHere(taskId, filesReason(files.length, files.length, "This computer"));
     const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
     if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
-    if (!wanted && !config.useOtherComputers) return null;
+    if (!wanted && !config.useOtherComputers && !files.length) return null;
     store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return missed("this Project has no Git remote");
     const reachable = remote.list().filter((computer) => (wanted ? computer.name.toLowerCase() === wanted.toLowerCase() : computer.online !== false));
-    const [capacityHere, needed, capacities] = await Promise.all([
+    const ask = (computer, method, args) => ports.withTimeout(remote.invoke(computer.id, method, args), 4000).catch(() => null);
+    const paths = files.map((file) => file.mention);
+    const [capacityHere, needed, capacities, holdings] = await Promise.all([
       ports.capacity(),
       ports.requiredSecrets?.(origin).catch(() => []),
-      Promise.all(reachable.map((computer) => ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null))),
+      Promise.all(reachable.map((computer) => ask(computer, "orchestrator:capacity", []))),
+      paths.length ? Promise.all(reachable.map((computer) => ask(computer, "orchestrator:files:held", [{ paths }]))) : [],
     ]);
     const required = needed ?? [];
     const holdsSecrets = (capacity) => {
@@ -61,16 +97,29 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const answers = reachable.map((computer, index) => {
       const capacity = capacities[index];
       const project = capacity?.projects?.find((entry) => entry.origin === origin);
+      const held = holdings[index]?.held;
       return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
-        ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
+        ? {
+            ...capacity,
+            id: computer.id,
+            name: computer.name,
+            local: false,
+            online: true,
+            projectPath: project.path,
+            files: Array.isArray(held) ? paths.filter((_, at) => held[at] === true).length : 0,
+          }
         : null;
     });
-    const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true }, ...answers.filter(Boolean)];
+    const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true, files: filesHere }, ...answers.filter(Boolean)];
+    const most = Math.max(...candidates.map((candidate) => candidate.files));
+    const holders = candidates.filter((candidate) => candidate.files === most);
+    const filesDecide = most > 0 && holders.length < candidates.length;
     const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
     if (wanted && !named) return missed("it's offline, or doesn't have this Project");
-    if (!named && candidates.length < 2) return null;
-    const pick = named ?? pickComputer({ candidates, preferences: config.computerPreferences });
-    if (!pick || pick.local) return stayHere(taskId, "This computer has the most room");
+    const placed = placeAmong({ config, files, most, holders, filesDecide, named, wanted, candidates });
+    if (!placed) return null;
+    const { pick, why } = placed;
+    if (pick.local) return stayHere(taskId, why);
     const task = store.task(taskId);
     const started = await remote.invoke(pick.id, "orchestrator:start-here", [
       {
@@ -87,7 +136,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         images: imagesOf(task),
       },
     ]);
-    const computerReason = named ? "You asked for it" : `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
+    const computerReason = why;
     store.updateTask(taskId, () => ({
       title: route.title,
       projectPath: pick.projectPath,
@@ -183,7 +232,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     );
   }
 
-  return { placeElsewhere, rerouteThere, leave, capacity, startHere, computers };
+  return { placeElsewhere, rerouteThere, leave, capacity, startHere, computers, heldFiles: (request) => heldFiles(request, where()) };
 }
 
 module.exports = { createPlacement, mirrorTask };
