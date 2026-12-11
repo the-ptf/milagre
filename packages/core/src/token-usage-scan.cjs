@@ -1,6 +1,7 @@
-// Token usage read from the agent CLIs' own transcripts: Claude Code's projects/**/*.jsonl and Codex's
+// Token usage read from the agents' own records: Claude Code's and Codex's JSONL transcripts, Antigravity's session databases.
 const fs = require("node:fs");
 const path = require("node:path");
+const { antigravityMetaFile, readAntigravityCalls, readAntigravityCwd } = require("./antigravity-token-usage.cjs");
 
 const CACHE_VERSION = 3;
 const HOUR = 3_600_000;
@@ -176,7 +177,7 @@ async function readFrom(entry, provider, size) {
   }
 }
 
-async function walk(directory, depth, found) {
+async function walk(directory, depth, found, extension = ".jsonl") {
   let children;
   try {
     children = await fs.promises.readdir(directory, { withFileTypes: true });
@@ -186,8 +187,8 @@ async function walk(directory, depth, found) {
   for (const child of children) {
     const full = path.join(directory, child.name);
     if (child.isDirectory()) {
-      if (depth > 0) await walk(full, depth - 1, found);
-    } else if (child.isFile() && child.name.endsWith(".jsonl")) {
+      if (depth > 0) await walk(full, depth - 1, found, extension);
+    } else if (child.isFile() && child.name.endsWith(extension)) {
       found.push(full);
     }
   }
@@ -200,7 +201,7 @@ async function walk(directory, depth, found) {
 async function listFiles(roots) {
   const files = new Map();
   const seen = new Set();
-  for (const { provider, dir } of roots) {
+  for (const { provider, dir, milagre } of roots) {
     let real;
     try {
       real = await fs.promises.realpath(dir);
@@ -210,10 +211,11 @@ async function listFiles(roots) {
     if (seen.has(`${provider}:${real}`)) continue;
     seen.add(`${provider}:${real}`);
     const found = [];
-    await walk(real, 5, found);
+    if (provider === "antigravity") await walk(real, 0, found, ".db");
+    else await walk(real, 5, found);
     for (const file of found) {
-      const id = provider === "claude" ? `claude:${path.relative(real, file)}` : `codex:${path.basename(file)}`;
-      if (!files.has(id)) files.set(id, { provider, file });
+      const id = provider === "claude" ? `claude:${path.relative(real, file)}` : `${provider}:${path.basename(file)}`;
+      if (!files.has(id)) files.set(id, { provider, file, milagre: Boolean(milagre) });
     }
   }
   return files;
@@ -261,15 +263,51 @@ function createTokenUsageScan({ cacheFile, roots, now = Date.now }) {
     return writing;
   }
 
+  // A session database is rewritten in place, so it is read whole again whenever it, its write-ahead log or its sidecar changes.
+  async function readDatabase(id, file, stats, milagre) {
+    const mark = async (other) => {
+      const found = await fs.promises.stat(other).catch(() => null);
+      return found ? `${found.size}:${found.mtimeMs}` : "";
+    };
+    const fingerprint = `${stats.size}:${stats.mtimeMs}:${await mark(`${file}-wal`)}:${await mark(antigravityMetaFile(file))}`;
+    const previous = cache.files[id];
+    if (previous?.file === file && previous.fingerprint === fingerprint) return false;
+    const session = path.basename(file, ".db");
+    const entry = {
+      provider: "antigravity",
+      file,
+      fingerprint,
+      offset: 0,
+      carry: {},
+      sessions: {},
+      rows: {},
+    };
+    try {
+      entry.sessions[session] = { cwd: readAntigravityCwd(file), milagre };
+      for (const call of readAntigravityCalls(file, { fallbackAt: stats.mtimeMs })) addRow(entry, Math.floor(call.at / HOUR), call.model, session, call);
+    } catch (error) {
+      if (error.code !== "ENOENT") console.warn("Milagre couldn't read an Antigravity session for token usage:", error.message);
+      return false;
+    }
+    pruneRows(entry, now());
+    cache.files[id] = entry;
+    await new Promise((resolve) => setImmediate(resolve));
+    return true;
+  }
+
   async function run() {
     ensure();
     const files = await listFiles(await roots());
     let changed = false;
-    for (const [id, { provider, file }] of files) {
+    for (const [id, { provider, file, milagre }] of files) {
       let stats;
       try {
         stats = await fs.promises.stat(file);
       } catch {
+        continue;
+      }
+      if (provider === "antigravity") {
+        changed = (await readDatabase(id, file, stats, milagre)) || changed;
         continue;
       }
       let entry = cache.files[id];
@@ -307,7 +345,8 @@ function createTokenUsageScan({ cacheFile, roots, now = Date.now }) {
     finished: () => Boolean(ensure().finishedAt),
     /**
      * Every row: { provider, hour, model, session, cwd, title, milagre, input, cacheRead, cacheWrite, output, reasoning,
-     * requests }. `milagre` marks a session Milagre started (Claude Code's SDK entrypoint, Codex's "milagre" originator).
+     * requests }. `milagre` marks a session Milagre started (Claude Code's SDK entrypoint, Codex's "milagre" originator, an Antigravity
+     * session in one of Milagre's Antigravity profiles).
      */
     rows() {
       const out = [];

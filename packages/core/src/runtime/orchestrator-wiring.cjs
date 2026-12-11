@@ -1,4 +1,5 @@
 const { createDirectRunner } = require("./direct-run.cjs");
+const { antigravityWindowQuota } = require("../antigravity-usage.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
@@ -104,19 +105,32 @@ function routerModels({ accounts, routing, clientVersion, now = Date.now }) {
   };
 }
 
-/** A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full. */
+function windowsUsage(windows) {
+  const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
+  return {
+    usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
+    ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
+  };
+}
+
+/**
+ * A cached window whose reset has passed is skipped: its reading is from before the reset, so it would show a free account as full.
+ * An Antigravity account also carries each quota's usage, since its Gemini and partner models have separate limits.
+ */
 function signedInAccountUsage(snapshot, now = Date.now()) {
   return (snapshot?.providers ?? [])
     .filter((entry) => entry.account?.state === "ready")
     .map((entry) => {
       const windows = (entry.windows ?? []).filter((window) => Number.isFinite(window.usedPercent) && !(Date.parse(window.resetsAt) <= now));
-      const resets = windows.filter((window) => window.usedPercent >= 100).map((window) => Date.parse(window.resetsAt));
-      return {
-        provider: entry.provider,
-        accountId: entry.account.id,
-        usedPercent: windows.length ? Math.max(0, ...windows.map((window) => window.usedPercent)) : null,
-        ...(resets.length && resets.every(Number.isFinite) ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {}),
-      };
+      const quotas =
+        entry.provider === "antigravity"
+          ? {
+              quotas: Object.fromEntries(
+                ["gemini", "partner"].map((quota) => [quota, windowsUsage(windows.filter((window) => antigravityWindowQuota(window) === quota))]),
+              ),
+            }
+          : {};
+      return { provider: entry.provider, accountId: entry.account.id, ...windowsUsage(windows), ...quotas };
     });
 }
 

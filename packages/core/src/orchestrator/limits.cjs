@@ -1,5 +1,6 @@
 const { pickAccount, roleById } = require("@milagre/shared/orchestrator");
 const { providerName } = require("@milagre/shared/providers");
+const { antigravityModelQuota } = require("../antigravity-usage.cjs");
 
 const UNKNOWN_RESET_MS = 60 * 60_000;
 
@@ -45,6 +46,7 @@ function createAccounts({ ports, settings, now }) {
     const projectAccountId = ports.selectedAccount(provider, projectPath);
     const accounts = usage
       .filter((entry) => entry.provider === provider)
+      .map((entry) => ({ accountId: entry.accountId, ...(entry.quotas?.[antigravityModelQuota(role.model)] ?? entry) }))
       .map((entry) => {
         const observed = observedLimit(provider, entry.accountId);
         const full = entry.usedPercent >= 100;
@@ -72,8 +74,9 @@ function createAccounts({ ports, settings, now }) {
     const checked = new Set();
     const exhausted = [];
     for (const candidate of candidates) {
-      if (checked.has(candidate.provider)) continue;
-      checked.add(candidate.provider);
+      const quota = candidate.provider === "antigravity" ? `antigravity:${antigravityModelQuota(candidate.model)}` : candidate.provider;
+      if (checked.has(quota)) continue;
+      checked.add(quota);
       const { picked, limit } = chooseAccount(candidate, projectPath, usage, mode);
       if (limit) {
         exhausted.push(limit);
