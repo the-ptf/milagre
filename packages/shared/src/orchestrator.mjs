@@ -292,6 +292,7 @@ export function normalizeOrchestratorTask(raw) {
     model: typeof raw.model === "string" ? raw.model : null,
     effort: typeof raw.effort === "string" ? raw.effort : null,
     accountId: typeof raw.accountId === "string" ? raw.accountId : null,
+    room: normalizeTaskRoom(raw.room),
     reason: {
       project: text(reason.project, 200),
       role: text(reason.role, 200),
@@ -311,6 +312,27 @@ export function normalizeOrchestratorTask(raw) {
         : null,
     routine: routineRef(raw.routine, true),
   };
+}
+
+const fraction = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null);
+
+/** The room Angelo measured on the computer a task was placed on, when it placed it; `null` when it measured none. */
+export function normalizeTaskRoom(raw) {
+  if (!isObject(raw)) return null;
+  const cpu = fraction(raw.cpu);
+  const memoryFree = fraction(raw.memoryFree);
+  const agents = Number.isInteger(raw.agents) && raw.agents >= 0 ? raw.agents : null;
+  return cpu === null && memoryFree === null && agents === null ? null : { cpu, memoryFree, agents };
+}
+
+/** A task's measured room as short facts, e.g. `["85% CPU free", "40% memory free", "2 agents running"]`. */
+export function taskRoomFacts(room) {
+  if (!room) return [];
+  const facts = [];
+  if (room.cpu !== null) facts.push(`${Math.round((1 - room.cpu) * 100)}% CPU free`);
+  if (room.memoryFree !== null) facts.push(`${Math.round(room.memoryFree * 100)}% memory free`);
+  if (room.agents !== null) facts.push(room.agents === 0 ? "No agents running" : room.agents === 1 ? "1 agent running" : `${room.agents} agents running`);
+  return facts;
 }
 
 /** What a task's card says while its provider is at its usage limit; `null` when it isn't. */

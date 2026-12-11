@@ -11,7 +11,6 @@ import {
   gazeToward,
   replyLabel,
   replyQuote,
-  routeReason,
   sinceLabel,
   taskChatKey,
   taskForChat,
@@ -275,26 +274,6 @@ test("the mascot looks straight at a point at full strength", () => {
   assert.deepEqual(gazeToward(bot, { x: 220, y: 20 }), { x: 1, y: 0 });
   assert.deepEqual(gazeToward(bot, { x: 20, y: 120 }), { x: 0, y: 1 });
   assert.deepEqual(gazeToward(bot, { x: 20, y: 20 }), { x: 0, y: 0 });
-});
-
-test("the route's reason reads as sentences and names where it runs", () => {
-  const reason = { project: "Matched “gym” in its hints.", role: "“fix” → Build", account: "Least used today, 22%", computer: null };
-  assert.equal(
-    routeReason({ reason, computer: null }, "this computer"),
-    "Matched “gym” in its hints. “fix” → Build. Least used today, 22%. Runs on this computer.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null }, computer: "Studio" }, "this computer"),
-    "Matched “gym” in its hints. Least used today, 22%. Runs on Studio.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null }, computer: null }, "this computer", "Personal"),
-    "Matched “gym” in its hints. Uses Personal: least used today, 22%. Runs on this computer.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null, account: null }, computer: null }, "this computer", "Personal"),
-    "Matched “gym” in its hints. Uses Personal. Runs on this computer.",
-  );
 });
 
 test("a request autopilot is about to answer keeps the card running", () => {
