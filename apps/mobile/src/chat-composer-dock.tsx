@@ -563,8 +563,8 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
         ledge={
           <>
             {ledge}
-            {chat && !chat.archived && !start && !question && !suggestions && !trayTarget.offline && (
-              <WorkSuggestionTray key={chatId} client={client} chatId={chatId} />
+            {chat && !chat.archived && !start && (
+              <WorkSuggestionTray key={chatId} client={client} chatId={chatId} hidden={Boolean(question || suggestions || trayTarget.offline)} />
             )}
           </>
         }

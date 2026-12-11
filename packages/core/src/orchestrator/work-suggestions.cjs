@@ -1,8 +1,15 @@
 const { randomUUID } = require("node:crypto");
 const { z } = require("zod");
-const { ASSISTANT_TASK_ID, WORK_SUGGESTION_TOOL, canRetractSuggestion } = require("@milagre/shared/orchestrator");
+const { ASSISTANT_TASK_ID, WORK_SUGGESTION_TOOL, canRetractSuggestion, taskPermissionMode } = require("@milagre/shared/orchestrator");
 
-function createWorkSuggestions({ store, orchestrator, sessionOf }) {
+const { callerMode } = require("../agents/permissions.cjs");
+const { executionMode } = require("./execution-grant.cjs");
+
+function createWorkSuggestions({ store, orchestrator, sessionOf, executionScopeForChat }) {
+  function modeFor(scope) {
+    const mode = callerMode(scope.permissionMode);
+    return executionMode(taskPermissionMode(store.read().settings.permissionMode, mode), { permissionMode: mode });
+  }
   function eligible(chatId) {
     const { settings } = store.read();
     const session = sessionOf(chatId);
@@ -20,12 +27,16 @@ function createWorkSuggestions({ store, orchestrator, sessionOf }) {
     const current = store.read().suggestions.find((entry) => entry.chatId === chatId);
     if (current?.title === title && current.brief === brief) return { status: current.status, suggestionId: current.id };
     if (current?.status === "pending") throw new Error("This Chat already has a suggestion waiting for a decision.");
+    if (current?.status === "accepted" && canRetractSuggestion(store.task(current.id))) throw new Error("The previous suggestion can still be undone.");
     const session = sessionOf(chatId);
+    const scope = executionScopeForChat(chatId, session.permissionMode);
+    if (!scope) return { status: "disabled" };
     const entry = {
       id: randomUUID(),
       chatId,
       title,
       brief,
+      permissionMode: modeFor(scope),
       automated: Boolean(session.orchestrator || session.routine || session.parent),
       status: "pending",
     };
@@ -67,8 +78,13 @@ function createWorkSuggestions({ store, orchestrator, sessionOf }) {
       }
       if (entry.status !== "pending") return;
       if (action === "dismiss") replace(id, { status: "dismissed" });
-      else if (action === "accept") orchestrator.acceptSuggestion(entry, sessionOf(entry.chatId).permissionMode);
-      else throw new Error("Unknown suggestion action.");
+      else if (action === "accept" || action === "accept-brief") {
+        const scope = executionScopeForChat(entry.chatId, sessionOf(entry.chatId).permissionMode);
+        if (!scope) throw new Error("This Chat cannot create tasks in a Project.");
+        const mode = executionMode(modeFor(scope), { permissionMode: entry.permissionMode ?? "ask" });
+        const prompt = action === "accept-brief" ? [entry.title, entry.brief].join("\n\n") : entry.title;
+        orchestrator.acceptSuggestion(entry, prompt, { projectPaths: scope.projectPaths, permissionMode: mode });
+      } else throw new Error("Unknown suggestion action.");
     },
   };
 }

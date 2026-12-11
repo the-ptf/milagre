@@ -144,7 +144,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 function registerOrchestrator(
   { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
-  heldState,
+  { heldState, executionScopeForChat },
 ) {
   let memorySync = null;
   const store = createOrchestratorStore({
@@ -347,6 +347,7 @@ function registerOrchestrator(
   const suggestions = require("../orchestrator/work-suggestions.cjs").createWorkSuggestions({
     store,
     orchestrator,
+    executionScopeForChat,
     sessionOf: (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)],
   });
   commands.handle("orchestrator:suggestion:resolve", (_event, id, action) => suggestions.resolve(id, action));

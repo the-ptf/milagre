@@ -66,13 +66,15 @@ test("a column the owner moved a task to holds until its next turn starts", asyn
   assert.equal(placedColumn(session(2)), null);
 });
 
+const executionScopeForChat = (_chat, permissionMode = "ask") => ({ projectPaths: ["/p/happiergym"], permissionMode });
+
 test("separate work is opt-in, scoped to the calling Chat, and resolved once across clients", async (t) => {
   const { store, orchestrator, calls, dir } = setupOrchestrator(t, { reply: { project: "/p/rdfood", role: "build", title: "Fix rotation", confidence: 0.95 } });
   const session = { id: 1, permissionMode: "ask" };
   const source = "/p/happiergym#1";
-  const service = createWorkSuggestions({ store, orchestrator, sessionOf: (key) => (key === source ? session : null) });
+  const service = createWorkSuggestions({ store, orchestrator, executionScopeForChat, sessionOf: (key) => (key === source ? session : null) });
   assert.deepEqual(service.tools(source), []);
-  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, autoStart: false });
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, autoStart: false, permissionMode: "full" });
   const [tool] = service.tools(source);
   const input = { title: "Fix rotation", brief: "Reconfigure the decoder when the screen rotates." };
   const propose = async () => JSON.parse(await tool.run(input));
@@ -85,6 +87,10 @@ test("separate work is opt-in, scoped to the calling Chat, and resolved once acr
   const saved = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") }).read();
   assert.equal(saved.suggestions[0].status, "accepted");
   assert.equal(saved.tasks[0].sourceChatId, source);
+  assert.equal(saved.tasks[0].request, input.title);
+  assert.equal(saved.tasks[0].permissionMode, "ask");
+  assert.deepEqual(saved.tasks[0].executionGrant.projectPaths, ["/p/happiergym"]);
+  await assert.rejects(tool.run({ title: "Another fix", brief: "Different work" }), /can still be undone/);
   assert.equal(store.read().tasks.length, 1);
   assert.equal(calls.sent.length, 0);
   await service.resolve(suggestionId, "undo");
@@ -93,7 +99,11 @@ test("separate work is opt-in, scoped to the calling Chat, and resolved once acr
   assert.notEqual(pending.id, suggestionId);
   assert.equal(pending.status, "pending");
   await assert.rejects(service.resolve(suggestionId, "accept"), /no longer available/);
-  await service.resolve(pending.id, "dismiss");
+  await service.resolve(pending.id, "accept-brief");
+  assert.equal(store.task(pending.id).request, input.title + "\n\n" + input.brief);
+  await until(() => store.task(pending.id)?.state === "waiting");
+  await service.resolve(pending.id, "undo");
+  await service.resolve(store.read().suggestions[0].id, "dismiss");
   assert.equal((await propose()).status, "dismissed");
   session.routine = { runId: "run" };
   assert.deepEqual(service.tools(source), []);
@@ -117,7 +127,7 @@ test("undo while the router is running cannot resurrect the task", async (t) => 
     },
   });
   orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
-  const service = createWorkSuggestions({ store, orchestrator, sessionOf: () => ({ id: 1 }) });
+  const service = createWorkSuggestions({ store, orchestrator, executionScopeForChat, sessionOf: () => ({ id: 1 }) });
   const [tool] = service.tools("/p/happiergym#1");
   const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Separate decoder change" }));
   await service.resolve(suggestionId, "accept");
@@ -140,11 +150,51 @@ test("a separate task cannot start in the source checkout when Worktree creation
     },
   });
   orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
-  const service = createWorkSuggestions({ store, orchestrator, sessionOf: () => ({ id: 1 }) });
+  const service = createWorkSuggestions({ store, orchestrator, executionScopeForChat, sessionOf: () => ({ id: 1 }) });
   const [tool] = service.tools("/p/happiergym#1");
   const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Handle rotated frames" }));
   await service.resolve(suggestionId, "accept");
   await until(() => store.task(suggestionId)?.state === "failed");
   assert.match(store.task(suggestionId).error, /Worktree unavailable/);
   assert.deepEqual(calls.emptyChats, []);
+  assert.equal(store.task(suggestionId).step, null);
+  await service.resolve(suggestionId, "undo");
+  assert.equal(store.task(suggestionId), null);
+});
+
+test("a lost remote acceptance reply reconciles the original task without starting a second Chat", async (t) => {
+  const peer = setupOrchestrator(t, { extraPorts: { capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }) } });
+  let sent;
+  const origin = setupOrchestrator(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix rotation", confidence: 1 },
+    remote: {
+      enabled: () => true,
+      list: () => [{ id: "peer", name: "Studio" }],
+      invoke: async (_id, method, args) => {
+        if (method === "orchestrator:capacity") return peer.orchestrator.capacity();
+        if (method === "orchestrator:read") return peer.orchestrator.snapshot();
+        if (method === "orchestrator:start-here") {
+          sent = args[0];
+          await peer.orchestrator.startHere(sent);
+          throw new Error("Connection closed");
+        }
+        throw new Error(method);
+      },
+    },
+  });
+  origin.orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
+  const service = createWorkSuggestions({
+    store: origin.store,
+    orchestrator: origin.orchestrator,
+    executionScopeForChat,
+    sessionOf: () => ({ permissionMode: "ask" }),
+  });
+  const [tool] = service.tools("/p/happiergym#1");
+  const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Update the decoder" }));
+  await service.resolve(suggestionId, "accept");
+  await until(() => origin.store.task(suggestionId)?.state === "started");
+  assert.equal(origin.store.task(suggestionId).remoteTaskId, suggestionId);
+  assert.equal((await peer.orchestrator.startHere(sent)).id, suggestionId);
+  assert.equal(peer.calls.emptyChats.length, 1);
+  assert.equal(origin.calls.emptyChats.length, 0);
 });

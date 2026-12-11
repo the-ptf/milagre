@@ -396,6 +396,22 @@ function createConfinement({ allowedRoot, uploadsDir }) {
   }
 
   async function filterResult(method, result) {
+    if (method === "orchestrator:read" && result?.suggestions) {
+      const allowed = new Set();
+      const sources = new Set([...result.suggestions.map((item) => item.chatId), ...result.tasks.map((task) => task.sourceChatId).filter(Boolean)]);
+      await Promise.all(
+        [...sources].map(async (key) => {
+          if (await allows(chatProject(key))) allowed.add(key);
+        }),
+      );
+      const hidden = new Set(result.tasks.filter((task) => task.sourceChatId && !allowed.has(task.sourceChatId)).map((task) => task.id));
+      return {
+        ...result,
+        suggestions: result.suggestions.filter((item) => allowed.has(item.chatId)),
+        tasks: result.tasks.filter((task) => !hidden.has(task.id)),
+        messages: result.messages.filter((message) => !hidden.has(message.taskId)),
+      };
+    }
     if (method === "skills:list" && result && Array.isArray(result.skills)) {
       const kept = await Promise.all(result.skills.map((skill) => skill.scope === "bundled" || (skill.scope === "workspace" && allows(skill.path))));
       return {

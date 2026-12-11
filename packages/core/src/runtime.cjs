@@ -1548,7 +1548,7 @@ function createRuntime(options) {
   const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
     { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
     { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
-    heldState,
+    { heldState, executionScopeForChat: localMcp.executionScopeForChat },
   );
   autopilot = orchestratorAutopilot;
   const close = () => shutdown.run();

@@ -986,3 +986,16 @@ test("a confined phone reads page comments of its own Chats but never sends one,
   });
   assert.equal((await f.rpc("browser-comments:list", [{ chatId: `${f.outside}#1` }])).status, 403);
 });
+
+test("a confined phone sees suggestion records and task messages only for reachable source Chats", async () => {
+  const root = await fs.realpath(os.tmpdir());
+  const confine = createConfinement({ allowedRoot: root });
+  const suggestions = [
+    { id: "a", chatId: root + "#2" },
+    { id: "b", chatId: "/#3", brief: "private" },
+  ];
+  const tasks = suggestions.map(({ id, chatId }) => ({ id, sourceChatId: chatId }));
+  const messages = tasks.map(({ id }) => ({ taskId: id }));
+  const snapshot = await confine.filterResult("orchestrator:read", { suggestions, tasks, messages });
+  assert.deepEqual(snapshot, { suggestions: [suggestions[0]], tasks: [tasks[0]], messages: [messages[0]] });
+});

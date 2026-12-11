@@ -153,15 +153,19 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || task.remoteTaskId || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
       await access.allow(taskId, route.projectPath);
-      return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
+      const placed = await placeElsewhere(taskId, route).catch((error) => {
+        if (task.sourceChatId) throw error;
+        return null;
+      });
+      return announce(placed ?? (await start(taskId, route)));
     } catch (error) {
-      store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
+      store.updateTask(taskId, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
       return announce(store.task(taskId));
     } finally {
       starting.delete(taskId);

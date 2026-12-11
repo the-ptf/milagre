@@ -260,15 +260,8 @@ export function ChatComposer({
   const { steps: streamingSteps, phase } = useLiveSteps(givenSteps, streamingKey, statusLabel);
   const [jumpToBottom, setJumpToBottom] = useState<{ key: string | null | undefined; jump: () => void } | null>(null);
   const [transcriptAtEnd, setTranscriptAtEnd] = useState(true);
-  const { runtimeChat, transcriptKey, browserChat, browserShown } = composerKeys(
-    chatId,
-    projectPath,
-    isNewChat,
-    offScreen,
-    agentChatId,
-    messageScope,
-    scrollKey,
-  );
+  const keys = composerKeys(chatId, projectPath, isNewChat, offScreen, agentChatId, messageScope, scrollKey);
+  const { runtimeChat, transcriptKey, browserChat, browserShown } = keys;
   const transcriptSession = useTranscriptSession(session, isSending, onSettle, { chat: runtimeChat, readOnly: readOnlyHistory });
   const { review, undoIntent, onViewCheckpoints, highlightId, setHighlightId, undoable, openUndo, undoTask, previewRecovery } = useUndoFlow({
     runtimeChat,
@@ -602,8 +595,14 @@ export function ChatComposer({
                 data-composer-tray={setup.newChatScreen || undefined}
                 data-offline-composer={(!setup.newChatScreen && offlineTray) || undefined}
               >
-                {browserShown && !readOnlyHistory && !offlineName && !question && !approval && review.view === "closed" && (
-                  <WorkSuggestionTray key={browserShown} source={browserShown} onOpenChat={onOpenLinkedChat} onOpenAngelo={onOpenAngelo} />
+                {browserShown && (
+                  <WorkSuggestionTray
+                    key={browserShown}
+                    source={browserShown}
+                    hidden={Boolean(readOnlyHistory || offlineName || question || approval || review.view !== "closed")}
+                    onOpenChat={onOpenLinkedChat}
+                    onOpenAngelo={onOpenAngelo}
+                  />
                 )}
                 {approval && (isNewChat || messages.length === 0) && (
                   <ScrollArea className={`mb-2 max-h-[60cqh] w-full ${approvalHidden ? "hidden" : ""}`}>{approval}</ScrollArea>

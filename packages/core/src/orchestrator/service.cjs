@@ -1,14 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const {
-  normalizeOrchestratorSettings,
-  titleFromPrompt,
-  recordTrust,
-  normalizeTaskOutcome,
-  taskPermissionMode,
-  BOARD_COLUMNS,
-} = require("@milagre/shared/orchestrator");
+const { normalizeOrchestratorSettings, titleFromPrompt, recordTrust, normalizeTaskOutcome, BOARD_COLUMNS } = require("@milagre/shared/orchestrator");
 const { analysisPrompt } = require("./analysis.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch, markExhausted } = require("./limits.cjs");
@@ -352,11 +345,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
     },
-    acceptSuggestion(entry, permissionMode) {
-      const prompt = [entry.title, entry.brief, "Source Chat: " + entry.chatId].join("\n\n");
-      const id = addTask(prompt, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, prompt, null, {
+    acceptSuggestion(entry, prompt, executionGrant) {
+      const id = addTask(prompt, executionGrant.permissionMode, [], settings().outcome, prompt, null, {
         id: entry.id,
         sourceChatId: entry.chatId,
+        executionGrant,
         execution: true,
       });
       const message = say({ role: "user", text: prompt, taskId: id, pending: true });

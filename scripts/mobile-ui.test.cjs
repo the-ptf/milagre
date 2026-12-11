@@ -12360,6 +12360,56 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   assert.equal(state.chosen, null);
 });
 
+test("a hidden suggestion keeps its original confirmation deadline and clears a held hover", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useWorkSuggestion } = load("../../../packages/shared/src/work-suggestion.ts", {
+    react,
+    "./orchestrator.mjs": require("@milagre/shared/orchestrator"),
+  });
+  const item = { id: "s", chatId: "/p#7", status: "pending" };
+  const snapshot = { settings: { enabled: true, suggestSeparateWorkInChats: true }, suggestions: [item], tasks: [] };
+  const render = (hidden = false) => {
+    react.begin();
+    return useWorkSuggestion(snapshot, item.chatId, async () => {}, hidden);
+  };
+  render().setHovered(true);
+  item.status = "accepted";
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(5000);
+  assert.equal(render().accepted, true);
+  render(true);
+  render(true);
+  t.mock.timers.tick(2200);
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(799);
+  assert.equal(render().accepted, true);
+  t.mock.timers.tick(1);
+  assert.equal(render().entry, undefined);
+});
+
+test("a stale phone suggestion offers to reread the snapshot without repeating the decision", async () => {
+  let reads = 0;
+  const stale = { snapshot: { settings: { name: "Angelo" } }, error: "Host disconnected", loading: false, store: { refresh: async () => reads++ } };
+  const { WorkSuggestionTray } = load("work-suggestion-tray.tsx", {
+    ...primitiveModules,
+    "react-native": { Text: "Text", View: "View", Pressable: "Pressable", ScrollView: "ScrollView" },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native-reanimated": { default: { View: "AnimatedView" } },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useReducedMotion: () => true },
+    "./use-orchestrator": { useOrchestrator: () => stale },
+    "./ui": { ErrorNotice: "ReadError", useStyles: () => ({}) },
+    "@milagre/shared/work-suggestion": { useWorkSuggestion: () => ({ entry: { title: "Fix rotation" } }) },
+  });
+  const tree = WorkSuggestionTray({ client: {}, chatId: "/p#7", hidden: false });
+  const error = find(tree, (node) => node.props.message === "Host disconnected");
+  assert.equal(error.props.retryTitle, "Refresh");
+  await error.props.retry();
+  assert.equal(reads, 1);
+  assert.equal(find(tree, (node) => node.props.title === "Accept").props.disabled, true);
+});
+
 test("the phone composer mounts Angelo's suggestion tray for the existing Chat", () => {
   const tray = (screen) => find(screen.render(), (node) => node.type === "WorkSuggestionTray");
   assert.equal(tray(chatHost()), undefined);

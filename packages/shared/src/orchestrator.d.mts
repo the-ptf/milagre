@@ -46,9 +46,10 @@ export interface OrchestratorSettings {
   callLanguage: "en" | "pt";
   name: string;
   boardHidden: boolean;
-  /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
+  /** Offer independent work above the Chat composer for the owner to accept. */
   suggestSeparateWorkInChats: boolean;
   suggestionScope: "personal" | "all";
+  /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
   autoStart: boolean;
@@ -265,12 +266,13 @@ export interface OrchestratorComputer {
 
 export const WORK_SUGGESTION_TOOL: "orchestrator_suggest_work";
 export function canRetractSuggestion(task: OrchestratorTask | null | undefined): boolean;
-export type SuggestionAction = "accept" | "dismiss" | "undo";
+export type SuggestionAction = "accept" | "accept-brief" | "dismiss" | "undo";
 export interface WorkSuggestion {
   id: string;
   chatId: string;
   title: string;
   brief: string;
+  permissionMode?: "ask" | "auto" | "full";
   automated: boolean;
   status: "pending" | "accepted" | "dismissed";
 }
