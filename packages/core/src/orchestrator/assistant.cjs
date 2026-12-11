@@ -122,17 +122,18 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   function finish(entry, text, extra = {}) {
     const index = waiting.indexOf(entry);
     if (index === -1) return;
-    waiting.splice(index, 1);
     settle(entry.messageId);
-    if (!entry.recovered || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text)) {
+    if (!entry.duplicate || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text)) {
       entry.rest?.(text);
       say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
     }
-    entry.recovered?.resolve();
+    waiting.splice(index, 1);
+    entry.completion?.resolve();
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable }) {
-    const entry = { messageId, rest, chat: null, status, failed, where };
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted }) {
+    const completion = retryable ? Promise.withResolvers() : null;
+    const entry = { messageId, rest, chat: null, status, failed, where, completion };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
@@ -155,12 +156,15 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         images: [],
         files: [],
       });
+      onAccepted?.();
       if (sent?.duplicate && waiting.includes(entry)) {
-        if (retryable) entry.recovered = Promise.withResolvers();
+        entry.duplicate = true;
         entry.at = { projectPath: chat.projectPath, sessionId: sent.sessionId };
         entry.chat = chatKeyOf(entry.at);
-        await Promise.all([settleReply(entry), entry.recovered?.promise]);
+        await settleReply(entry);
       }
+      const failure = await completion?.promise;
+      if (failure) throw failure;
     } catch (error) {
       if (retryable) {
         const index = waiting.indexOf(entry);
@@ -188,7 +192,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
 
   async function settleReply(entry, event = null) {
     const result = await ports.replyAfter(entry.at, entry.messageId);
-    const outcome = result?.outcome ?? (entry.recovered ? null : event?.type.slice("turn-".length));
+    const outcome = result?.outcome ?? (entry.duplicate ? null : event?.type.slice("turn-".length));
     if (!result || !outcome) return;
     if (outcome === "completed" && result.text) return finish(entry, plainAnswer(result.text), { sources: replySources(result.text) });
     const reason = outcome === "cancelled" ? "it was stopped" : (result.outcome && result.text) || event?.message || "it didn't answer";
@@ -220,7 +224,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (TURN_ENDS.has(event?.type)) {
       const entries = waiting.filter((entry) => entry.chat === chatKey);
       for (const [index, entry] of entries.entries()) {
-        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.recovered?.reject(error));
+        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.completion?.resolve(error));
       }
     } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));

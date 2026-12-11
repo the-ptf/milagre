@@ -4,9 +4,19 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { createLinkedReads, inputSchema, linkedToolDefinitions, runTool } = require("./linked-tools.cjs");
+const { createLinkedReads, inputSchema, linkedToolDefinitions, replyAfter, runTool } = require("./linked-tools.cjs");
 const { createLinkedMcpServer } = require("./linked-mcp-server.cjs");
 const { configuredHelper } = require("./git/test-helpers.cjs");
+
+test("a lookup continues through in-turn answers and stops at the next independent request", () => {
+  const ask = { session_id: 2, role: "user", body: "Which PRs merged?", clientMessageId: "lookup" };
+  const question = { session_id: 2, role: "assistant", body: "Which repository?" };
+  const answer = { session_id: 2, role: "user", body: "Milagre", answered: [] };
+  const next = { session_id: 2, role: "user", body: "Another question" };
+  const result = { session_id: 2, role: "assistant", outcome: "completed", body: "Two PRs merged." };
+  assert.deepEqual(replyAfter([ask, question, answer, result], 2, "lookup"), { outcome: "completed", text: result.body });
+  assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: null, text: "" });
+});
 
 async function linkedRepo(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-linked-tools-")));

@@ -1218,32 +1218,61 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
   await until(() => store.task(choice.id)?.error === "Queue unavailable");
   assert.equal(selectedMessage().pending, false);
   await orchestrator.reroute(choice.id);
-  await until(() => !store.task(choice.id));
+  await until(() => calls.sent.length === 1);
+  assert.equal(store.task(choice.id).state, "routing");
   assert.deepEqual(attempts, [selected.id, selected.id]);
   assert.equal(calls.sent[0].body, ask.text + "\n" + window.text + "\nSelected scope: All PRs");
   assert.equal(calls.sent[0].projectPath, "/home/chats");
   assert.equal(selectedMessage().pending, true);
   orchestrator.observe("/home/chats#7", { type: "turn-completed" });
-  await until(() => !selectedMessage().pending);
+  await until(() => !store.task(choice.id));
+  assert.equal(selectedMessage().pending, false);
   assert.equal(store.read().messages.at(-1).text, "Two PRs merged.");
 });
 
-test("a host restarted during scope delivery offers a retry using the selected message", async (t) => {
-  const { store, ports } = setup(t, {
-    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true, replyAfter: async () => ({ outcome: "completed", text: "No PRs." }) },
+test("a fresh scope lookup survives a restart after Chat accepts it and delivers its final answer", async (t) => {
+  const { replyAfter } = require("../linked-tools.cjs");
+  const transcript = [];
+  const accepted = t.mock.fn(async (request) => {
+    const duplicate = transcript.some((message) => message.clientMessageId === request.clientMessageId);
+    if (!duplicate) transcript.push({ session_id: request.sessionId, role: "user", clientMessageId: request.clientMessageId });
+    return { sessionId: request.sessionId, duplicate };
   });
-  const scopeQuestion = "Which PRs merged today?";
-  const request = scopeQuestion + "\nSelected scope: All PRs";
-  store.update((current) => ({ ...current, tasks: [{ id: "lookup", prompt: request, request, scopeQuestion, state: "routing" }] }));
-  const selection = store.addMessage({ role: "user", text: "All PRs", taskId: "lookup", pending: true });
-  const send = t.mock.fn(async () => {});
-  const restarted = createOrchestrator({ store, ports: { ...ports, send } });
-  assert.equal(store.task("lookup").state, "failed");
-  assert.equal(store.read().messages.at(-1).pending, false);
-  await restarted.reroute("lookup");
-  await until(() => !store.task("lookup"));
-  assert.equal(send.mock.callCount(), 1);
-  assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
+  const { orchestrator, store, ports, dir } = setup(t, {
+    extraPorts: {
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => true,
+      send: accepted,
+      replyAfter: async ({ sessionId }, id) => replyAfter(transcript, sessionId, id),
+    },
+  });
+  const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
+  const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
+  const task = await orchestrator.send("All PRs", { replyTo: scope.id });
+  await until(() => accepted.mock.callCount() === 1);
+  const { sessionId, clientMessageId } = accepted.mock.calls[0].arguments[0];
+  const reopened = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+  const restarted = createOrchestrator({ store: reopened, ports });
+  assert.equal(reopened.task(task.id)?.state, "failed");
+  transcript.push(
+    { session_id: sessionId, role: "assistant", body: "Which repository?" },
+    { session_id: sessionId, role: "user", body: "Milagre", answered: [{ header: "Repo", question: "Which repository?", answers: ["Milagre"] }] },
+    { session_id: sessionId, role: "assistant", outcome: "completed", body: "Two PRs merged." },
+    { session_id: sessionId, role: "user", body: "Something else" },
+    { session_id: sessionId, role: "assistant", outcome: "completed", body: "Another answer." },
+  );
+  await restarted.reroute(task.id);
+  await until(() => !reopened.task(task.id));
+  assert.equal(accepted.mock.callCount(), 2);
+  assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
+  assert.equal(transcript.filter((message) => message.clientMessageId === clientMessageId).length, 1);
+  assert.deepEqual(
+    reopened
+      .read()
+      .messages.filter((message) => message.answers === clientMessageId)
+      .map((message) => message.text),
+    ["Two PRs merged."],
+  );
 });
 
 test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {

@@ -461,7 +461,7 @@ export function recordAnswers(state, runs, projectPath, chatId, body, answered, 
     context: null,
     role: "user",
     model: run.model,
-    ...(answered?.length ? { answered } : {}),
+    answered: answered ?? [],
     ...(images?.length ? { images } : {}),
   };
   return {

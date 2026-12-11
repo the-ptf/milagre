@@ -118,7 +118,7 @@ function joinVideos(store, target, videos = []) {
   return videos.map((video) => video.path);
 }
 
-async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects }) {
+async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects, decided }) {
   const request = {
     messageId,
     text: task.request ?? task.prompt,
@@ -130,7 +130,13 @@ async function deliverAnswer(assistant, project, route, { task, messageId, said,
   };
   await (project
     ? assistant.run({ ...request, project })
-    : assistant.ask({ ...request, projects, lookupProject: route.lookupProject, retryable: Boolean(task.scopeQuestion) }));
+    : assistant.ask({
+        ...request,
+        projects,
+        lookupProject: route.lookupProject,
+        retryable: Boolean(task.scopeQuestion),
+        onAccepted: task.scopeQuestion ? decided : null,
+      }));
 }
 
 function lookupMessage(store, taskId) {
@@ -237,13 +243,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     const text = task.request ?? task.prompt;
     const project = route.intent === "run" ? projects.find((entry) => entry.path === route.projectPath) : null;
     if (assistant && (project || route.intent === "assist")) {
-      const accepted = () => {
+      if (!task.scopeQuestion) {
         dropRouted({ store, ports }, taskId, messageId, null);
         decided();
-      };
-      if (!task.scopeQuestion) accepted();
+      }
       await deliverAnswer(assistant, project, route, context);
-      if (task.scopeQuestion) accepted();
+      if (task.scopeQuestion) dropRouted({ store, ports }, taskId, messageId, null);
       return true;
     }
     if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;
@@ -277,7 +282,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     try {
       if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
-      const others = store.read().tasks.filter((entry) => entry.id !== taskId);
+      const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");
       const asked = task.request ?? task.prompt;

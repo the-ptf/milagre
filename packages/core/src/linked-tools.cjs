@@ -51,7 +51,11 @@ function replyAfter(state, sessionId, clientMessageId) {
   if (start === -1) return null;
   let text = "";
   for (const message of messages.slice(start + 1)) {
-    if (message.role === "user") break;
+    if (message.role === "user") {
+      if (!Array.isArray(message.answered)) break;
+      text = "";
+      continue;
+    }
     if (message.role !== "assistant" || isNote(message)) continue;
     if (message.body?.trim()) text = replyEnd(message);
     if (message.outcome) return { outcome: message.outcome, text };
