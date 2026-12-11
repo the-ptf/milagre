@@ -545,7 +545,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
       // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
       if (base === "safe-frame" && !(id in modules)) {
-        const frame = () => ({ width: 390, height: 844, left: 0, right: 0, ...modules["react-native"]?.useWindowDimensions?.() });
+        const frame = () => {
+          const { width = 390, height = 844, left = 0, right = 0 } = modules["react-native"]?.useWindowDimensions?.() ?? {};
+          return { width: width - left - right, height, left, right };
+        };
         return {
           useFrame: frame,
           useSideColumn: () => {
@@ -19224,8 +19227,8 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
   assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
   // Where the window's bars stand in a side column (the unfolded iPhone Duo), the buttons leave the header to the title.
-  assert.equal(header(402, { sideColumn: 84 }), 370, "only the header's edges are kept");
-  assert.equal(header(402, { sideColumn: 84, browserShortcut: { accessibilityLabel: "Browser", onPress() {} } }), 370);
+  assert.equal(header(402, { sideColumn: 84 }), 286, "only the header's edges are kept, in the window less the column");
+  assert.equal(header(402, { sideColumn: 84, browserShortcut: { accessibilityLabel: "Browser", onPress() {} } }), 286);
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
   assert.equal(header(375, runChat), 231);
   assert.equal(header(375), 231);
