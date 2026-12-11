@@ -10,6 +10,14 @@ const {
   normalizeOrchestratorRunners,
 } = require("@milagre/shared/orchestrator");
 
+const { qualifyKey } = require("@milagre/shared/chat-scopes");
+
+function qualifyReceivedSources(rows, received) {
+  return Array.isArray(rows)
+    ? rows.map((row) => (row?.sourceChatId && received?.[row.taskId ?? row.id] ? { ...row, sourceChatId: qualifyKey("peer", row.sourceChatId) } : row))
+    : rows;
+}
+
 function savedSuggestions(value) {
   return Array.isArray(value)
     ? value.filter(
@@ -45,12 +53,17 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       const raw = JSON.parse(fs.readFileSync(file, "utf8"));
       const saved = raw?.suggestionHandoffs;
       if (typeof saved?.id === "string" && saved.received && typeof saved.received === "object") ledger = saved;
+      for (const task of Array.isArray(raw?.tasks) ? raw.tasks : []) {
+        if (!task?.pendingHandoff?.origin) continue;
+        ledger ??= { id: randomUUID(), received: {} };
+        ledger.outgoing = { ...ledger.outgoing, [task.id]: task.pendingHandoff };
+      }
       cache = {
         settings: normalizeOrchestratorSettings(raw?.settings),
         suggestions: savedSuggestions(raw?.suggestions),
-        tasks: normalizeOrchestratorTasks(raw?.tasks),
+        tasks: normalizeOrchestratorTasks(qualifyReceivedSources(raw?.tasks, ledger?.received)),
         memory: normalizeOrchestratorMemory(raw?.memory),
-        messages: normalizeOrchestratorMessages(raw?.messages),
+        messages: normalizeOrchestratorMessages(qualifyReceivedSources(raw?.messages, ledger?.received)),
         assistant: normalizeOrchestratorAssistant(raw?.assistant),
         runners: normalizeOrchestratorRunners(raw?.runners),
       };
@@ -72,7 +85,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
     }
   }
-  function write(next, receipt) {
+  function write(next, { receipt, reservation } = {}) {
     const value = {
       settings: normalizeOrchestratorSettings(next.settings),
       suggestions: savedSuggestions(next.suggestions).filter(
@@ -88,8 +101,11 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     keepCorrupt();
     const temp = `${file}.${randomUUID()}.tmp`;
     const previous = ledger ?? { id: randomUUID(), received: {} };
-    const suggestionHandoffs = receipt ? { ...previous, received: { ...previous.received, [receipt.id]: receipt.digest } } : previous;
-    fs.writeFileSync(temp, JSON.stringify({ ...value, suggestionHandoffs }));
+    const outgoing = { ...previous.outgoing };
+    if (reservation) outgoing[reservation.id] = reservation.handoff;
+    for (const id of Object.keys(outgoing)) if (!outgoing[id] || !value.tasks.some((task) => task.id === id && task.remoteTaskId)) delete outgoing[id];
+    const suggestionHandoffs = { ...previous, outgoing, received: receipt ? { ...previous.received, [receipt.id]: receipt } : previous.received };
+    fs.writeFileSync(temp, JSON.stringify({ ...value, suggestionHandoffs }), { mode: 0o600 });
     fs.renameSync(temp, file);
     ledger = suggestionHandoffs;
     cache = value;
@@ -98,7 +114,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
   }
   return {
     read,
-    update: (change, receipt) => write(change(read()), receipt),
+    update: (change, options) => write(change(read()), options),
     handoffLedgerId() {
       const state = read();
       if (!ledger) write(state);
@@ -106,10 +122,25 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     },
     handoffReceipt(id) {
       read();
-      return ledger?.received[id];
+      const receipt = ledger?.received[id];
+      return typeof receipt === "string" ? { digest: receipt } : receipt;
+    },
+    pendingHandoff(id) {
+      read();
+      return ledger?.outgoing?.[id];
     },
     task: (taskId) => read().tasks.find((task) => task.id === taskId) ?? null,
-    updateTask: (taskId, change) => write({ ...read(), tasks: read().tasks.map((task) => (task.id === taskId ? { ...task, ...change(task) } : task)) }),
+    updateTask(taskId, change, options) {
+      const current = read();
+      const tasks = current.tasks.map((task) => {
+        if (task.id !== taskId) return task;
+        const next = { ...task, ...change(task) };
+        const receipt = ledger?.received[taskId];
+        if (next.state !== "routing" && receipt?.route) options = { ...options, receipt: { id: taskId, digest: receipt.digest } };
+        return next;
+      });
+      return write({ ...current, tasks }, options);
+    },
     addMessage(message) {
       const task = message.taskId && read().tasks.find((entry) => entry.id === message.taskId);
       const entry = {

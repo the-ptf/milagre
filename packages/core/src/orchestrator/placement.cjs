@@ -1,7 +1,6 @@
-const { createHash } = require("node:crypto");
-const { normalizeBriefChecks, pickComputer, placesOnItsOwn } = require("@milagre/shared/orchestrator");
-const { resolveAnalysis } = require("./analysis.cjs");
-const { checkedImages } = require("./images.cjs");
+const { qualifyKey } = require("@milagre/shared/chat-scopes");
+const { createHandoffReceiver } = require("./suggestion-handoffs.cjs");
+const { pickComputer, placesOnItsOwn } = require("@milagre/shared/orchestrator");
 const { mentionedComputer } = require("./mentions.cjs");
 const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { withDoneWhen } = require("./checks.cjs");
@@ -18,14 +17,27 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     images: _images,
     room: _room,
     outcome: _outcome,
+    sourceChatId: _source,
     executionGrant: _executionGrant,
     handoff: _handoff,
     permissionMode: _permissionMode,
     ...fields
   } = remoteTask;
-  store.updateTask(task.id, () => ({ ...fields, pendingHandoff: null, reason: { ...fields.reason, computer: computerReason } }));
+  store.updateTask(
+    task.id,
+    () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }),
+    remoteTask.state === "routing" ? {} : { reservation: { id: task.id, handoff: null } },
+  );
+  if (remoteTask.state === "started") confirmWarning(store, task, `Confirmed that ${remoteTask.title} started on ${task.computer}.`);
   if (remoteTask.limit && remoteTask.error && remoteTask.error !== task.error)
     store.addMessage({ role: "event", kind: "failed", taskId: task.id, text: remoteTask.error });
+}
+
+function confirmWarning(store, task, text) {
+  const warning = store
+    .read()
+    .messages.findLast((message) => message.taskId === task.id && message.kind === "failed" && message.text.startsWith("Could not confirm the task on "));
+  if (warning) store.updateMessage(warning.id, () => ({ kind: "started", text }));
 }
 
 const sameName = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
@@ -89,14 +101,6 @@ function canReceiveTask(capacity, task) {
   );
 }
 
-function receivedHandoff(store, id, digest, sourceChatId, prompt) {
-  const receipt = store.handoffReceipt(id);
-  const existing = store.task(id);
-  if ((receipt && receipt !== digest) || (!receipt && existing && (existing.sourceChatId !== sourceChatId || existing.prompt !== prompt)))
-    throw new Error("This handoff ID belongs to another task.");
-  return existing ?? (receipt ? { id, retired: true } : null);
-}
-
 function sendHandoff(remote, computerId, projectPath, handoff, task, route, images) {
   return remote.invoke(computerId, "orchestrator:start-here", [
     {
@@ -109,16 +113,16 @@ function sendHandoff(remote, computerId, projectPath, handoff, task, route, imag
       outcome: task.outcome,
       analysis: task.analysis,
       execution: task.execution,
-      ...(task.sourceChatId ? { sourceChatId: task.sourceChatId, suggestionId: task.id, handoffLedgerId: handoff.ledgerId } : {}),
+      ...(task.sourceChatId ? { sourceChatId: handoff.sourceChatId ?? task.sourceChatId, suggestionId: task.id, handoffLedgerId: handoff.ledgerId } : {}),
       executionGrant: task.executionGrant ? { ...task.executionGrant, projectPaths: [projectPath] } : null,
       images,
     },
   ]);
 }
 
-function unconfirmedHandoff(task) {
+function unconfirmedHandoff(store, task) {
   return (
-    task.pendingHandoff ||
+    store.pendingHandoff(task.id) ||
     (task.sourceChatId &&
       task.remoteTaskId === task.id &&
       task.sessionId === null &&
@@ -126,33 +130,26 @@ function unconfirmedHandoff(task) {
   );
 }
 
-async function recoverHandoff({ ports, store, imagesOf }, task, role) {
+async function recoverHandoff({ ports, store, imagesOf }, task) {
   const remote = ports.remote;
   const computer = task.remoteComputerId;
   const snapshot = await remote.invoke(computer, "orchestrator:read", []);
   if (!Array.isArray(snapshot?.tasks)) throw new Error("Could not read the task list on " + task.computer);
   const existing = snapshot.tasks.find((row) => row.id === task.remoteTaskId);
-  if (existing) return existing;
+  if (existing && !(existing.state === "routing" && !existing.projectPath && store.pendingHandoff(task.id))) return existing;
   const capacity = await remote.invoke(computer, "orchestrator:capacity", []);
-  const handoff = task.pendingHandoff;
+  const handoff = store.pendingHandoff(task.id);
   if (!handoff?.ledgerId || capacity?.handoffLedgerId !== handoff.ledgerId)
     throw new Error(`Cannot verify the original handoff on ${task.computer}. Check its Chat history before starting this work again.`);
   if (!canReceiveTask(capacity, task) || (handoff.doneChecks && !capacity.doneChecks))
     throw new Error(`${task.computer} cannot receive this suggestion for the original Project.`);
   const current = store.task(task.id);
   if (current?.remoteComputerId !== computer || current.remoteTaskId !== task.remoteTaskId) throw new Error("The task moved before the handoff could resume.");
-  return sendHandoff(
-    remote,
-    computer,
-    task.projectPath,
-    handoff,
-    task,
-    { title: task.title, reason: task.reason.project, role: role ?? task.role },
-    imagesOf(task),
-  );
+  return sendHandoff(remote, computer, task.projectPath, handoff, task, { title: task.title, reason: task.reason.project, role: task.role }, imagesOf(task));
 }
 
-function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
+function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start, starting, rerouting, dropChat }) {
+  const receiver = createHandoffReceiver({ store, ports, projectList, addTask, start, starting, rerouting, dropChat });
   const stayHere = (taskId, why) => {
     store.updateTask(taskId, (task) => ({ reason: { ...task.reason, computer: why } }));
     return null;
@@ -234,18 +231,26 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     if (pick.local) return stayHere(taskId, why);
     const task = store.task(taskId);
     function recordPeer(peerId, pendingHandoff = null) {
-      store.updateTask(taskId, () => ({
-        title: route.title,
-        projectPath: pick.projectPath,
-        computer: pick.name,
-        remoteComputerId: pick.id,
-        remoteTaskId: peerId,
-        pendingHandoff,
-        room: roomOf(pick),
-        state: "routing",
-      }));
+      store.updateTask(
+        taskId,
+        () => ({
+          title: route.title,
+          projectPath: pick.projectPath,
+          computer: pick.name,
+          remoteComputerId: pick.id,
+          remoteTaskId: peerId,
+          room: roomOf(pick),
+          state: "routing",
+        }),
+        { reservation: { id: taskId, handoff: pendingHandoff } },
+      );
     }
-    const handoff = { origin, doneChecks: pick.doneChecks === true, ledgerId: pick.handoffLedgerId };
+    const handoff = {
+      sourceChatId: task.sourceChatId && qualifyKey(store.handoffLedgerId(), task.sourceChatId),
+      origin,
+      doneChecks: pick.doneChecks === true,
+      ledgerId: pick.handoffLedgerId,
+    };
     const startPeer = () => sendHandoff(remote, pick.id, pick.projectPath, handoff, task, route, imagesOf(task));
     if (task.sourceChatId) {
       recordPeer(taskId, handoff);
@@ -275,29 +280,48 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
 
   async function rerouteThere(taskId, change) {
     const task = store.task(taskId);
-    if (unconfirmedHandoff(task)) {
-      const remoteTask = await recoverHandoff({ ports, store, imagesOf }, task, change.role);
+    if (unconfirmedHandoff(store, task)) {
+      const remoteTask = await recoverHandoff({ ports, store, imagesOf }, task);
       if (remoteTask?.id !== task.remoteTaskId) throw new Error("Could not confirm the task on " + task.computer);
       const current = store.task(taskId);
       if (current?.remoteComputerId !== task.remoteComputerId || current.remoteTaskId !== task.remoteTaskId) return;
       if (remoteTask.retired === true) {
-        store.update((state) => ({ ...state, tasks: state.tasks.filter((row) => row.id !== taskId) }));
-        ports.images.drop(taskId);
-        return;
+        retireMirror(task);
+        return false;
       }
       mirrorTask(store, current, remoteTask, current.reason.computer);
-      if (remoteTask.state === "routing") void follow(taskId, task.remoteComputerId, task.remoteTaskId, current.reason.computer);
-      return;
+      if (remoteTask.state === "routing") {
+        void follow(taskId, task.remoteComputerId, task.remoteTaskId, current.reason.computer);
+        if (change.role) throw new Error("The peer is still starting this task. Try again after it starts.");
+      }
+      if (!change.role || change.role === remoteTask.role) return false;
     }
     await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:reroute", [task.remoteTaskId, change]);
     store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
     void follow(taskId, task.remoteComputerId, task.remoteTaskId, task.reason?.computer ?? null);
   }
 
+  function retireMirror(task) {
+    confirmWarning(store, task, `Confirmed that ${task.title} was already retired on ${task.computer}.`);
+    store.update((state) => ({ ...state, tasks: state.tasks.filter((row) => row.id !== task.id) }));
+    ports.images.drop(task.id);
+  }
+
   async function leave(taskId) {
     const task = store.task(taskId);
-    await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:undo", [task.remoteTaskId]);
-    store.updateTask(taskId, () => ({ remoteComputerId: null, remoteTaskId: null, computer: null, pendingHandoff: null }));
+    if (task.sourceChatId && task.remoteTaskId === taskId) {
+      const result = await ports.remote.invoke(task.remoteComputerId, "orchestrator:cancel-handoff", [
+        { id: taskId, ledgerId: store.pendingHandoff(taskId)?.ledgerId ?? null },
+      ]);
+      if (result?.id !== taskId) throw new Error("The peer did not confirm cancellation.");
+      if (result.retired) {
+        retireMirror(task);
+        return false;
+      }
+      if (!result.cancelled) throw new Error("The peer did not confirm cancellation.");
+    } else await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:undo", [task.remoteTaskId]);
+    store.updateTask(taskId, () => ({ remoteComputerId: null, remoteTaskId: null, computer: null }));
+    return true;
   }
 
   async function capacity() {
@@ -314,57 +338,6 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
-  async function startHere({
-    prompt,
-    title,
-    origin,
-    role,
-    reason,
-    permissionMode,
-    images,
-    outcome,
-    analysis = null,
-    sourceChatId,
-    suggestionId,
-    handoffLedgerId,
-    execution = false,
-    executionGrant = null,
-    checks = [],
-  }) {
-    let digest;
-    if (suggestionId) {
-      if (!sourceChatId || typeof suggestionId !== "string" || !/^[a-f0-9-]{36}$/i.test(suggestionId)) throw new Error("Invalid suggestion handoff.");
-      if (handoffLedgerId !== undefined && handoffLedgerId !== store.handoffLedgerId()) throw new Error("The original handoff receipt store is unavailable.");
-      digest = createHash("sha256")
-        .update(JSON.stringify([sourceChatId, prompt]))
-        .digest("hex");
-      const previous = receivedHandoff(store, suggestionId, digest, sourceChatId, prompt);
-      if (previous) return previous;
-    }
-    const checked = checkedImages(images);
-    const projects = await projectList();
-    const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
-    const project = projects.find((_, index) => origins[index] === origin);
-    if (!project) throw new Error("That Project isn't on this computer.");
-    assertExecutionGrant({ executionGrant, permissionMode }, project.path);
-    if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
-    const previous = suggestionId && receivedHandoff(store, suggestionId, digest, sourceChatId, prompt);
-    if (previous) return previous;
-    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, {
-      execution,
-      executionGrant,
-      sourceChatId,
-      ...(suggestionId ? { id: suggestionId, receipt: { id: suggestionId, digest } } : {}),
-    });
-    store.updateTask(taskId, () => ({ checks: normalizeBriefChecks(checks) }));
-    try {
-      return await start(taskId, { projectPath: project.path, role, title, reason });
-    } catch (error) {
-      store.updateTask(taskId, () => ({ state: "failed", step: null, error: String(error.message ?? error) }));
-      throw error;
-    }
-  }
-
   async function computers() {
     const remote = ports.remote;
     if (!remote?.enabled?.()) return [];
@@ -386,7 +359,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     );
   }
 
-  return { placeElsewhere, rerouteThere, leave, capacity, startHere, computers, heldFiles: (request) => heldFiles(request, where()) };
+  return { placeElsewhere, rerouteThere, leave, capacity, ...receiver, computers, heldFiles: (request) => heldFiles(request, where()) };
 }
 
 module.exports = { createPlacement, mirrorTask };

@@ -163,9 +163,9 @@ test("a separate task cannot start in the source checkout when Worktree creation
   assert.equal(store.task(suggestionId), null);
 });
 
-for (const phase of ["reply lost", "request lost", "peer swept", "legacy reservation", "replacement peer"]) {
+for (const phase of ["reply lost", "request lost", "peer swept", "move swept", "move missing", "another role", "legacy reservation", "replacement peer"]) {
   test(`Re-route reconciles a suggestion after a disconnected handoff (${phase})`, async (t) => {
-    const delivered = phase === "reply lost" || phase === "peer swept";
+    const delivered = ["reply lost", "peer swept", "move swept", "another role"].includes(phase);
     const peer = setupOrchestrator(t, { extraPorts: { capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }) } });
     let receiver = peer.orchestrator;
     let connected = false;
@@ -177,6 +177,8 @@ for (const phase of ["reply lost", "request lost", "peer swept", "legacy reserva
         enabled: () => true,
         list: () => [{ id: "peer", name: "Studio" }],
         invoke: async (_id, method, args) => {
+          if (connected && method === "orchestrator:cancel-handoff") return receiver.cancelHandoff(args[0]);
+          if (connected && method === "orchestrator:task:reroute") return receiver.reroute(...args);
           if (method === "orchestrator:capacity") return { ...(await receiver.capacity()), suggestionHandoffIds: supportsIds };
           if (method === "orchestrator:read" && connected) return receiver.snapshot();
           if (method === "orchestrator:start-here") {
@@ -200,13 +202,15 @@ for (const phase of ["reply lost", "request lost", "peer swept", "legacy reserva
     const { suggestionId } = JSON.parse(await tool.run({ title: "Fix rotation", brief: "Update the decoder" }));
     await service.resolve(suggestionId, "accept");
     await until(() => origin.store.task(suggestionId)?.state === "failed" && !origin.orchestrator.isStarting(suggestionId));
-    const persisted = createOrchestratorStore({ file: path.join(origin.dir, "orchestrator.json") }).task(suggestionId);
-    assert.equal(persisted.pendingHandoff.origin, requests[0].origin);
+    const persisted = createOrchestratorStore({ file: path.join(origin.dir, "orchestrator.json") });
+    assert.equal(persisted.pendingHandoff(suggestionId).origin, requests[0].origin);
+    assert.ok(!JSON.stringify(origin.orchestrator.snapshot()).includes(requests[0].origin));
+    assert.equal(requests[0].sourceChatId, origin.store.handoffLedgerId() + "|/p/happiergym#1");
     assert.equal(peer.calls.emptyChats.length, delivered ? 1 : 0);
     await assert.rejects(origin.orchestrator.reroute(suggestionId));
     assert.equal(origin.store.task(suggestionId).state, "failed");
     connected = true;
-    if (phase === "peer swept") {
+    if (phase === "peer swept" || phase === "move swept") {
       const { createTaskSweep } = require("./task-sweep.cjs");
       const { createOrchestrator } = require("./service.cjs");
       const sweep = createTaskSweep({
@@ -222,18 +226,32 @@ for (const phase of ["reply lost", "request lost", "peer swept", "legacy reserva
       receiver = createOrchestrator({ store: createOrchestratorStore({ file: path.join(peer.dir, "orchestrator.json") }), ports: peer.ports });
       await assert.rejects(receiver.startHere({ ...requests[0], prompt: "Different work" }), /another task/);
       assert.deepEqual(await receiver.startHere(requests[0]), { id: suggestionId, retired: true });
-      await origin.orchestrator.reroute(suggestionId);
+      await origin.orchestrator.reroute(suggestionId, phase === "move swept" ? { projectPath: "/p/happiergym" } : {});
       assert.equal(origin.store.task(suggestionId), null);
       assert.equal(peer.calls.emptyChats.length, 1);
       assert.equal(origin.calls.emptyChats.length, 0);
       return;
     }
     if (phase === "legacy reservation" || phase === "replacement peer") {
-      if (phase === "legacy reservation") origin.store.updateTask(suggestionId, () => ({ pendingHandoff: null }));
+      if (phase === "legacy reservation") origin.store.updateTask(suggestionId, () => ({}), { reservation: { id: suggestionId, handoff: null } });
       else receiver = setupOrchestrator(t).orchestrator;
       await assert.rejects(origin.orchestrator.reroute(suggestionId), /Cannot verify the original handoff/);
       assert.equal(requests.length, 1);
       assert.equal(origin.store.task(suggestionId).state, "failed");
+      return;
+    }
+    if (phase === "move missing") {
+      await origin.orchestrator.reroute(suggestionId, { projectPath: "/p/happiergym" });
+      assert.deepEqual(await receiver.startHere(requests[0]), { id: suggestionId, retired: true });
+      await until(() => origin.calls.sent.length === 1);
+      assert.equal(peer.calls.emptyChats.length, 0);
+      return;
+    }
+    if (phase === "another role") {
+      await until(() => !receiver.isStarting(suggestionId));
+      await origin.orchestrator.reroute(suggestionId, { role: "research" });
+      await until(() => peer.calls.sent.length === 2 && origin.store.task(suggestionId).role === "research");
+      assert.equal(origin.store.task(suggestionId).sourceChatId, "/p/happiergym#1");
       return;
     }
     if (!delivered) {
@@ -245,7 +263,9 @@ for (const phase of ["reply lost", "request lost", "peer swept", "legacy reserva
     }
     await origin.orchestrator.reroute(suggestionId);
     await until(() => origin.store.task(suggestionId).state === "started");
-    assert.equal(origin.store.task(suggestionId).pendingHandoff, undefined);
+    assert.equal(origin.store.pendingHandoff(suggestionId), undefined);
+    assert.ok(!origin.store.read().messages.some((message) => message.kind === "failed" && message.text.startsWith("Could not confirm")));
+    assert.ok(origin.store.read().messages.some((message) => message.kind === "started" && message.text.includes("Studio")));
     assert.deepEqual(requests, delivered ? [requests[0]] : [requests[0], requests[0]]);
     assert.equal(origin.store.task(suggestionId).remoteTaskId, suggestionId);
     assert.equal((await peer.orchestrator.startHere(requests[0])).id, suggestionId);
@@ -253,3 +273,82 @@ for (const phase of ["reply lost", "request lost", "peer swept", "legacy reserva
     assert.equal(origin.calls.emptyChats.length, 0);
   });
 }
+
+test("a reserved peer start survives a restart and simultaneous delivery", async (t) => {
+  const { createOrchestrator } = require("./service.cjs");
+  const peer = setupOrchestrator(t);
+  const id = require("node:crypto").randomUUID();
+  const request = {
+    suggestionId: id,
+    prompt: "Review the decoder",
+    title: "Decoder",
+    sourceChatId: "sender|/source#1",
+    role: "research",
+    origin: await peer.ports.originOf("/p/happiergym"),
+    reason: "Original route",
+    checks: ["Review complete"],
+  };
+  const file = path.join(peer.dir, "orchestrator.json");
+  const updateTask = peer.store.updateTask;
+  peer.store.updateTask = () => {
+    throw new Error("Interrupted before start");
+  };
+  await assert.rejects(peer.orchestrator.startHere(request), /Interrupted/);
+  peer.store.updateTask = updateTask;
+  const store = createOrchestratorStore({ file });
+  const receiver = createOrchestrator({ store, ports: peer.ports });
+  await Promise.all([receiver.startHere(request), receiver.startHere(request)]);
+  await until(() => peer.calls.sent.length === 1);
+  assert.equal(store.task(id).role, "research");
+  assert.equal(store.task(id).reason.project, "Original route");
+  assert.equal(peer.calls.emptyChats.length, 1);
+});
+
+test("a failed acceptance write leaves the conversation and suggestion retryable", async (t) => {
+  const { store, orchestrator, calls } = setupOrchestrator(t, { reply: { project: "/p/happiergym", role: "build", title: "Decoder", confidence: 1 } });
+  orchestrator.saveSettings({ suggestSeparateWorkInChats: true, startDelaySeconds: 0 });
+  const service = createWorkSuggestions({ store, orchestrator, executionScopeForChat, sessionOf: () => ({ id: 1 }) });
+  const [tool] = service.tools("/p/happiergym#1");
+  const { suggestionId } = JSON.parse(await tool.run({ title: "Review the decoder", brief: "Check the reader" }));
+  const update = store.update;
+  store.update = (change, options) =>
+    update((current) => {
+      const next = change(current);
+      if (next.messages.length > current.messages.length) throw new Error("Conversation write failed");
+      return next;
+    }, options);
+  await assert.rejects(service.resolve(suggestionId, "accept"), /Conversation write failed/);
+  assert.equal(store.read().suggestions[0].status, "pending");
+  assert.equal(store.task(suggestionId), null);
+  store.update = update;
+  await Promise.all([service.resolve(suggestionId, "accept"), service.resolve(suggestionId, "accept")]);
+  await until(() => calls.sent.length === 1);
+  assert.equal(store.read().messages.filter((message) => message.role === "user").length, 1);
+});
+
+test("a peer cancellation fences an in-flight start before the row exists", async (t) => {
+  const { orchestrator, ports, calls, store } = setupOrchestrator(t);
+  const projects = await ports.projects();
+  const validation = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  ports.projects = () => {
+    entered.resolve();
+    return validation.promise;
+  };
+  const id = require("node:crypto").randomUUID();
+  const ledgerId = store.handoffLedgerId();
+  const start = orchestrator.startHere({
+    suggestionId: id,
+    sourceChatId: "sender|/source#1",
+    prompt: "Review the decoder",
+    origin: await ports.originOf(projects[0].path),
+    role: "build",
+    title: "Decoder",
+    handoffLedgerId: ledgerId,
+  });
+  await entered.promise;
+  assert.deepEqual(await orchestrator.cancelHandoff({ id, ledgerId }), { id, cancelled: true });
+  validation.resolve(projects);
+  assert.deepEqual(await start, { id, retired: true });
+  assert.equal(calls.emptyChats.length, 0);
+});

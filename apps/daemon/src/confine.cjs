@@ -408,15 +408,22 @@ function createConfinement({ allowedRoot, uploadsDir }) {
         }),
       );
       const suggestions = result.suggestions.filter((item) => allowed.has(item.chatId));
-      const tasks = result.tasks.filter((task) => !task.sourceChatId || allowed.has(task.sourceChatId));
+      const readable = await Promise.all(
+        result.tasks.map(
+          (task) => !task.sourceChatId || (allowed.has(task.sourceChatId) && (!task.projectPath || task.remoteComputerId || allows(task.projectPath))),
+        ),
+      );
+      const tasks = result.tasks.filter((_, index) => readable[index]);
+      const hiddenIds = new Set(result.tasks.filter((_, index) => !readable[index]).map((task) => task.id));
       const visibleIds = new Set([...tasks, ...suggestions].map((item) => item.id));
       for (const message of result.messages)
-        if (message.taskId && (message.sourceChatId === null || allowed.has(message.sourceChatId))) visibleIds.add(message.taskId);
+        if (message.taskId && !hiddenIds.has(message.taskId) && (message.sourceChatId === null || allowed.has(message.sourceChatId)))
+          visibleIds.add(message.taskId);
       const messages = result.messages.filter(
         (message) =>
           (!message.sourceChatId || allowed.has(message.sourceChatId)) &&
-          (!message.taskId || visibleIds.has(message.taskId)) &&
-          (message.taskIds ?? []).every((id) => visibleIds.has(id)),
+          (!message.taskId || (!hiddenIds.has(message.taskId) && visibleIds.has(message.taskId))) &&
+          (message.taskIds ?? []).every((id) => !hiddenIds.has(id) && visibleIds.has(id)),
       );
       const visibleMessages = new Set(messages.map((message) => message.id));
       return {

@@ -112,6 +112,7 @@ module.exports = {
   "orchestrator:files:held": request({ paths: array(s) }, ["paths"]),
   "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
+  "orchestrator:cancel-handoff": request({ id: s, ledgerId: nullable(s) }, ["id", "ledgerId"]),
   "orchestrator:start-here": request(
     { prompt: s, title: s, origin: s, role: s, reason: nullable(s), checks: array(any), sourceChatId: s, suggestionId: s, handoffLedgerId: s },
     ["prompt", "title", "origin", "role"],

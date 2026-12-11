@@ -163,7 +163,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         if (task.sourceChatId) throw error;
         return null;
       });
-      return announce(placed ?? (await start(taskId, route)));
+      return announce(placed ? store.task(taskId) : await start(taskId, route));
     } catch (error) {
       store.updateTask(taskId, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
       return announce(store.task(taskId));

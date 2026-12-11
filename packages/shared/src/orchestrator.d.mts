@@ -113,7 +113,6 @@ export interface OrchestratorTask {
   computer: string | null;
   remoteComputerId: string | null;
   remoteTaskId: string | null;
-  pendingHandoff?: { origin: string; doneChecks: boolean; ledgerId?: string | null };
   role: string;
   provider: OrchestratorProvider | null;
   model: string | null;

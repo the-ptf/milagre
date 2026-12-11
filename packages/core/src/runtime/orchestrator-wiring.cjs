@@ -308,6 +308,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:files:held", (_event, request) => orchestrator.heldFiles(request ?? {}));
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
   commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
+  commands.handle("orchestrator:cancel-handoff", (_event, request) => orchestrator.cancelHandoff(request ?? {}));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
