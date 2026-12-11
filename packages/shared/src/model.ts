@@ -708,7 +708,7 @@ export type ChatContext =
   | UsageLimitContext
   | AccountSwitchContext
   | { kind: "limit-reset" | "git-action" }
-  | { kind: "reload" }
+  | { kind: "reload" | "chat-resume" }
   | { kind: "documents"; change: "attached" | "updated" | "detached"; url: string; title: string }
   | RoutineRunContext
   | BabysitStoppedContext

@@ -12,10 +12,11 @@ test("a lookup continues through in-turn answers and stops at the next independe
   const ask = { session_id: 2, role: "user", body: "Which PRs merged?", clientMessageId: "lookup" };
   const question = { session_id: 2, role: "assistant", body: "Which repository?" };
   const answer = { session_id: 2, role: "user", body: "Milagre", answered: [] };
-  const next = { session_id: 2, role: "user", body: "Another question" };
+  const next = { session_id: 2, role: "user", body: "Milagre restarted. Continue where you left off." };
   const result = { session_id: 2, role: "assistant", outcome: "completed", body: "Two PRs merged." };
   assert.deepEqual(replyAfter([ask, question, answer, result], 2, "lookup"), { outcome: "completed", text: result.body });
   assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: null, text: "" });
+  assert.equal(replyAfter([ask, next, result], 2, "lookup", true).outcome, "failed");
 });
 
 async function linkedRepo(t) {

@@ -224,6 +224,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (TURN_ENDS.has(event?.type)) {
       const entries = waiting.filter((entry) => entry.chat === chatKey);
       for (const [index, entry] of entries.entries()) {
+        if (event.quit && entry.completion) continue;
         void settleReply(entry, index === 0 ? event : null).catch((error) => entry.completion?.resolve(error));
       }
     } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);

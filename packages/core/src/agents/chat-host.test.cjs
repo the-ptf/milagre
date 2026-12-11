@@ -3064,7 +3064,7 @@ test("a quit doesn't resume a wake's turn: the requests it was woken for end wit
 test("a question open at a quit is asked again by the turn that resumes", async (t) => {
   const h = harness();
   t.after(() => h.manager.closeAll());
-  const sent = await h.host.send(message(ALPHA, "working"));
+  const sent = await h.host.send(message(ALPHA, "working", { clientMessageId: "lookup" }));
   await sent.started;
   const chatId = `${ALPHA}#${sent.sessionId}`;
   const session = h.session(ALPHA);
@@ -3076,17 +3076,40 @@ test("a question open at a quit is asked again by the turn that resumes", async 
   });
   await waitUntil(() => h.host.runs[chatId]?.questions.length === 1);
   await h.host.suspendRunning();
+  await h.host.receive(chatId, { type: "turn-cancelled" });
   await h.states.flush();
   const saved = structuredClone(await h.states.get(ALPHA));
   assert.deepEqual(saved.sessions[sent.sessionId].resumeTurn.openQuestions, ["Which badge?"]);
-  const restored = harness({ read: async () => saved });
+  const preparing = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const restored = harness({
+    read: async () => saved,
+    hooks: {
+      beforeSend: () => {
+        preparing.resolve();
+        return proceed.promise;
+      },
+    },
+  });
   t.after(() => restored.manager.closeAll());
-  await restored.host.resumeChat(ALPHA, sent.sessionId);
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const read = () => readAssistantReply(restored.states, restored.host, { projectPath: ALPHA, sessionId: sent.sessionId }, "lookup", true);
+  assert.equal((await read())?.outcome ?? null, null);
+  const resumes = Promise.all([restored.host.resumeChat(ALPHA, sent.sessionId), restored.host.resumeChat(ALPHA, sent.sessionId)]);
+  await preparing.promise;
+  const pending = await read();
+  proceed.resolve();
+  assert.equal(pending?.outcome ?? null, null);
+  assert.deepEqual((await resumes).sort(), [false, true]);
   await waitUntil(() => restored.created[0]?.turns.length === 1);
   const { prompt, openQuestions } = restored.created[0].turns[0];
   assert.match(prompt, /You were waiting for the user's answer to "Which badge\?"/);
   assert.match(prompt, /ask it again with your question tool/);
   assert.equal(openQuestions, undefined);
+  assert.deepEqual(await read(), { outcome: null, text: "" });
+  await restored.host.receive(chatId, { type: "text-delta", text: "Found two PRs." });
+  await restored.host.receive(chatId, { type: "turn-completed" });
+  assert.deepEqual(await read(), { outcome: "completed", text: "Found two PRs." });
 });
 
 test("a turn resumed with no open question hears nothing about one", async (t) => {

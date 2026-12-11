@@ -80,6 +80,10 @@ const SEND_ROLLBACK_FIELDS = Object.freeze([
 ]);
 
 function sentTwin(state, clientMessageId, request) {
+  if (Object.hasOwn(request, "resumeStoppedAt")) {
+    const saved = state.sessions[request.sessionId]?.resumeTurn;
+    if (!saved || saved.stoppedAt !== request.resumeStoppedAt) return { session_id: request.sessionId };
+  }
   if (!clientMessageId) return null;
   const twin = state.messages.find((item) => item.clientMessageId === clientMessageId);
   if (twin) return twin;

@@ -1376,23 +1376,19 @@ class ChatHost {
   async resumeChat(projectPath, sessionId) {
     if (this.runs[chatKey(projectPath, sessionId)]) return false;
     await this.states.executionContext?.(projectPath, sessionId);
-    let turn = null;
-    const { state, changed } = await this.states.update(
-      projectPath,
-      (latest) => {
-        const current = latest.sessions[sessionId];
-        if (!current?.resumeTurn) return latest;
-        const { resumeTurn, ...rest } = current;
-        turn = resumeTurn;
-        return { ...latest, sessions: { ...latest.sessions, [sessionId]: rest } };
-      },
-      { chats: [] },
-    );
+    const turn = (await this.states.get(projectPath)).sessions[sessionId]?.resumeTurn;
     if (!turn) return false;
-    if (changed) this.broadcast(projectPath, state);
-    const { prompt, stoppedAt: _stoppedAt, openQuestions, ...options } = turn;
-    await this.send({ ...options, projectPath, sessionId, body: RESUME_BODY, prompt: prompt ?? resumePrompt(openQuestions), images: [], files: [] });
-    return true;
+    const { prompt, stoppedAt, openQuestions, ...options } = turn;
+    const sent = await this.send({
+      ...options,
+      projectPath,
+      sessionId,
+      body: RESUME_BODY,
+      context: { kind: "chat-resume" },
+      resumeStoppedAt: stoppedAt,
+      prompt: prompt ?? resumePrompt(openQuestions),
+    });
+    return !sent.duplicate;
   }
 
   invalidateLimitResume(projectPath, sessionId, reason = "cancel") {

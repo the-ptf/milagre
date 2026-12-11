@@ -55,19 +55,20 @@ function replyAfter(state, sessionId, clientMessageId, turnActive) {
     return INTERRUPTED_LOOKUP;
   }
   let text = "";
+  let cancelled = null;
   for (const message of messages.slice(start + 1)) {
     if (message.role === "user") {
-      if (!Array.isArray(message.answered)) {
-        if (turnActive !== undefined) return INTERRUPTED_LOOKUP;
-        break;
-      }
+      if (message.context?.kind === "chat-resume") cancelled = null;
+      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined ? { outcome: null, text } : INTERRUPTED_LOOKUP);
       text = "";
       continue;
     }
-    if (message.role !== "assistant" || isNote(message)) continue;
+    if (cancelled || message.role !== "assistant" || isNote(message)) continue;
     if (message.body?.trim()) text = replyEnd(message);
-    if (message.outcome) return { outcome: message.outcome, text };
+    if (message.outcome === "cancelled") cancelled = { outcome: "cancelled", text };
+    else if (message.outcome) return { outcome: message.outcome, text };
   }
+  if (cancelled && !(turnActive && state.sessions?.[sessionId]?.resumeTurn)) return cancelled;
   return turnActive === false ? INTERRUPTED_LOOKUP : { outcome: null, text };
 }
 
