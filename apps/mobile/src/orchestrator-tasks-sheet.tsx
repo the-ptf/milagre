@@ -175,7 +175,7 @@ export function TasksOverview({
 }
 
 /** A task picked from the list: a question waiting for the owner focuses its card over the composer, anything else opens the task. */
-export function openListedTask(item: BoardItem) {
+function openListedTask(item: BoardItem) {
   if (item.column === "needs") askAbout(item.task.id);
   else router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } });
 }
