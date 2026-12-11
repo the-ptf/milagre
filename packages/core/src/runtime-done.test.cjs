@@ -71,6 +71,7 @@ test("moving a main Chat to Done takes every open subchat with it and reopening 
     cwd: project,
     dataDir: path.join(dir, "profile"),
     chatsHome: path.join(dir, "chats"),
+    worktreeRoot: path.join(dir, "worktrees"),
     environmentReady: Promise.resolve(),
     emit: () => {},
     titleModels: {},
@@ -141,6 +142,9 @@ test("moving a main Chat to Done takes every open subchat with it and reopening 
     [alone],
     "and moves alone",
   );
+
+  await runtime.invoke("chat:patch", [project, first, { done: true, unread: false }]);
+  assert.equal((await read())[first].done_at, mainAt, "Done again on a Subchat already Done keeps its time, as closing folded tabs sends");
 
   await runtime.invoke("chat:patch", [project, main, { done: false }]);
   state = await read();
