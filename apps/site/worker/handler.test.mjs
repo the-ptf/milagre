@@ -162,11 +162,11 @@ test("resolves the Linux AppImage, .deb and .rpm, never the repository archive",
   assert.equal(await latestDownload("linux-rpm", fetchImpl), "https://example.test/x86_64.rpm");
 });
 
-test("sends Windows to the latest release page until a Windows installer is published", async () => {
+test("an explicit stable Windows download only looks in the stable release", async () => {
   const { fetchImpl } = github(release);
-  assert.equal(await latestDownload("windows", fetchImpl), RELEASES_PAGE);
+  assert.equal(await latestDownload("windows", fetchImpl, { channel: "stable" }), RELEASES_PAGE);
   const withExe = { ...release, assets: [...release.assets, { name: "Milagre-0.92.0-x64.exe", browser_download_url: "https://example.test/x64.exe" }] };
-  assert.equal(await latestDownload("windows", github(withExe).fetchImpl), "https://example.test/x64.exe");
+  assert.equal(await latestDownload("windows", github(withExe).fetchImpl, { channel: "stable" }), "https://example.test/x64.exe");
 });
 
 test("finds the Android APK in the newest recent release that has one, skipping drafts", async () => {
@@ -186,10 +186,13 @@ test("finds the Android APK in the newest recent release that has one, skipping 
 test("the beta channel takes the installer from the newest release, prerelease or not", async () => {
   const exe = { name: "Milagre-Setup-0.93.0-beta.2-x64.exe", browser_download_url: "https://example.test/beta.exe" };
   const { fetchImpl, calls } = github([
-    { draft: true, assets: [] },
+    { draft: true, assets: [{ ...exe, browser_download_url: "https://example.test/draft.exe" }] },
+    { draft: false, assets: release.assets },
     { draft: false, prerelease: true, assets: [exe] },
     { draft: false, assets: release.assets },
   ]);
+  const direct = await handleRequest(new Request("https://milagre.cloud/download/windows"), { assets, fetchImpl });
+  assert.equal(direct.headers.get("location"), "https://example.test/beta.exe");
   const response = await handleRequest(new Request("https://milagre.cloud/download/windows?channel=beta"), { assets, fetchImpl });
   assert.equal(response.headers.get("location"), "https://example.test/beta.exe");
   assert.equal(calls[0].url, RECENT_RELEASES_API);

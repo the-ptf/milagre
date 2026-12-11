@@ -265,7 +265,7 @@ async function startDesktop() {
     loaded.logger = updateLog.logger;
     return loaded;
   });
-  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json") });
+  const releaseChannel = createReleaseChannelStore({ file: path.join(app.getPath("userData"), "release-channel.json"), version: app.getVersion() });
   const updates = createAppUpdates({
     updater,
     enabled: app.isPackaged,

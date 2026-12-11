@@ -33,7 +33,7 @@ export async function latestDownload(target, fetchImpl, { token, timeoutMs = 300
   const pattern = TARGETS[target];
   if (!pattern) return null;
   try {
-    const found = await releases(channel === "beta" || SEARCH_RECENT.has(target), fetchImpl, token, timeoutMs);
+    const found = await releases(channel === "beta" || (target === "windows" && !channel) || SEARCH_RECENT.has(target), fetchImpl, token, timeoutMs);
     for (const release of found || []) {
       const asset = (release.assets || []).find((item) => pattern.test(item.name));
       if (asset) return asset.browser_download_url;

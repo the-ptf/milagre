@@ -2,12 +2,12 @@
 const fs = require("node:fs");
 const CHANNELS = /** @type {const} */ (["stable", "beta"]);
 /**
- * @param {{ file: string }} options
+ * @param {{ file: string, platform?: string, version?: string }} options
  * @returns {{ get(): "stable" | "beta", set(channel: string): "stable" | "beta" }}
  */
-function createReleaseChannelStore({ file }) {
+function createReleaseChannelStore({ file, platform = process.platform, version = "" }) {
   /** @type {"stable" | "beta"} */
-  let channel = "stable";
+  let channel = platform === "win32" && Number.isFinite(versionKey(`v${version}`)?.[3]) ? "beta" : "stable";
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8")).channel;
     if (saved === "stable" || saved === "beta") channel = saved;
