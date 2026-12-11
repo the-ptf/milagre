@@ -343,7 +343,7 @@ export function chatPaneMenu({
 }: {
   chatsHomeOpen: boolean;
   diff: { added: number; removed: number } | null | undefined;
-  chat: unknown;
+  chat: { readOnlyReason?: string | null; archived?: boolean | number | null } | null | undefined;
   ownRoutine: unknown;
   ownHeartbeat: unknown;
   linearIssue: LinearIssue | null | undefined;
