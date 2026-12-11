@@ -131,7 +131,7 @@ export function createSimulatorInputQueue(send, failed, limit = 32) {
   };
 }
 
-const SIMULATOR_BRIDGE = {
+export const SIMULATOR_BRIDGE = {
   channel: "milagre-simulator",
   noun: "simulator",
   methods: ["open", "offer", "frame", "status", "control", "input", "repair", "close"],

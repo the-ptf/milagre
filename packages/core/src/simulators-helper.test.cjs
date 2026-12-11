@@ -59,7 +59,8 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('content-type', 'application/json');
   res.end(JSON.stringify(req.url.split('?')[0].endsWith('/webrtc/offer') ? {type:'answer',sdp:'v=0\\r\\nanswer'} : {}));
 });
-const wss = new WebSocketServer({ server, handleProtocols: (protocols) => [...protocols][0] });
+const webrtcOnly = mode.startsWith('android') && process.argv[process.argv.indexOf('--transport') + 1] === 'webrtc';
+const wss = new WebSocketServer({ server, handleProtocols: (protocols) => [...protocols][0], verifyClient: ({ req }, done) => done(!(webrtcOnly && !req.url.includes('video=0')), 409) });
 wss.on('connection', (socket, req) => {
   log({ url: req.url, authenticated: req.headers['sec-websocket-protocol'] === (mode.startsWith('android') ? 'serve-emu.token.' : 'serve-sim.token.') + token });
   if (mode.startsWith('android') && !req.url.includes('video=0')) socket.send(Buffer.from([0, 0, 0, 1, ...SPS, 0, 0, 0, 1, ...PPS, 0, 0, 1, ...IDR]));
