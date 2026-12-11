@@ -141,8 +141,22 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
   };
 }
 
+async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
+  let result;
+  await states.update(
+    projectPath,
+    (state) => {
+      const active = duplicate ? Boolean(chats.activeTurn(chatKey(projectPath, sessionId)) || chats.willResume(state.sessions[sessionId])) : undefined;
+      result = replyAfter(state, sessionId, messageId, active);
+      return state;
+    },
+    { chats: [sessionId] },
+  );
+  return result;
+}
+
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -233,7 +247,7 @@ function registerOrchestrator(
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
         return Boolean(session && !session.archived);
       },
-      replyAfter: async ({ projectPath, sessionId }, messageId) => replyAfter(await linkedMessages(projectPath, [sessionId]), sessionId, messageId),
+      replyAfter: (chat, messageId, duplicate) => readAssistantReply(states, chats, chat, messageId, duplicate),
       serviceNames: async () =>
         (
           (await commands
@@ -369,4 +383,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = { readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };

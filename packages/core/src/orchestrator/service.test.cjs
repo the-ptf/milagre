@@ -1287,30 +1287,48 @@ test("a fresh scope lookup survives a restart after Chat accepts it and delivers
 });
 
 test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {
-  const { replyAfter } = require("../linked-tools.cjs");
-  for (const outcome of ["completed", "failed", "cancelled", "queued"]) {
+  const { ChatHost } = require("../agents/chat-host.cjs");
+  const { ProjectStates } = require("../project-states.cjs");
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const { chatKey } = require("@milagre/shared/agent-runs");
+  const interrupted = /interrupted before Chat saved a result/;
+  const expected = {
+    completed: /^Two PRs merged\.$/,
+    failed: /GitHub unavailable/,
+    cancelled: /stopped/,
+    queued: /^Two PRs merged\.$/,
+    abandoned: interrupted,
+    superseded: interrupted,
+  };
+  for (const [outcome, answer] of Object.entries(expected)) {
     const { store, ports } = setup(t, { extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true } });
     const scopeQuestion = "Which PRs merged today?";
     store.update((current) => ({ ...current, tasks: [{ id: "lookup", prompt: scopeQuestion, scopeQuestion, state: "routing" }] }));
     const selection = store.addMessage({ role: "user", text: "All PRs", taskId: "lookup", pending: true });
     const user = { session_id: 42, role: "user", clientMessageId: selection.id };
     const reply = { session_id: 42, role: "assistant", outcome, body: outcome === "failed" ? "GitHub unavailable" : "Two PRs merged." };
-    const transcript = outcome === "queued" ? [] : [user, reply, { ...user, clientMessageId: "later" }, { ...reply, body: "Unrelated reply." }];
-    const read = t.mock.fn(async ({ projectPath, sessionId }, id) => {
-      assert.equal(projectPath, "/home/chats");
-      return replyAfter(transcript, sessionId, id);
-    });
-    const send = t.mock.fn(async () => ({ duplicate: true, sessionId: 42 }));
+    const next = { ...user, clientMessageId: "later" };
+    const transcript = { queued: [], abandoned: [user], superseded: [user, next] }[outcome] ?? [user, reply, next, { ...reply, body: "Unrelated reply." }];
+    const session = { id: 42, queued: outcome === "queued" ? [{ clientMessageId: selection.id }] : [] };
+    const states = new ProjectStates({ read: async () => ({ sessions: { 42: session }, messages: transcript }) });
+    const chats = new ChatHost({ states });
+    const key = chatKey("/home/chats", 42);
+    if (outcome === "superseded") chats.startingTurns.set(key, { provider: "claude" });
+    const read = t.mock.fn((chat, id, duplicate) => readAssistantReply(states, chats, chat, id, duplicate));
+    const send = t.mock.fn((request) => chats.send(request));
     const restarted = createOrchestrator({ store, ports: { ...ports, send, replyAfter: read } });
     await restarted.reroute("lookup");
     await until(() => read.mock.callCount() > 0);
     if (outcome === "queued") {
       assert.equal(store.task("lookup").state, "routing");
       assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, true);
+      session.queued = [];
+      chats.startingTurns.set(key, { provider: "claude" });
       transcript.push(user, { ...reply, outcome: undefined, body: "Checking…" });
       restarted.observe("/home/chats#42", { type: "turn-completed" });
       await until(() => read.mock.callCount() === 2);
       assert.equal(store.task("lookup").state, "routing");
+      chats.startingTurns.delete(key);
       transcript.push({ ...reply, outcome: "completed" });
       restarted.observe("/home/chats#42", { type: "turn-completed" });
     }
@@ -1319,7 +1337,7 @@ test("retry reconciles a deduplicated lookup in its original Chat before releasi
     assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
     const answers = store.read().messages.filter((message) => message.answers === selection.id);
     assert.equal(answers.length, 1);
-    assert.match(answers[0].text, outcome === "failed" ? /GitHub unavailable/ : outcome === "cancelled" ? /stopped/ : /^Two PRs merged\.$/);
+    assert.match(answers[0].text, answer);
     assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, false);
   }
 });

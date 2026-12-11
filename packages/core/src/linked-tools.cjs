@@ -44,15 +44,23 @@ function replyEnd(message) {
   return body.trim();
 }
 
+const INTERRUPTED_LOOKUP = Object.freeze({ outcome: "failed", text: "the lookup was interrupted before Chat saved a result" });
+
 /** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
-function replyAfter(state, sessionId, clientMessageId) {
+function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
   const start = messages.findIndex((message) => message.role === "user" && message.clientMessageId === clientMessageId);
-  if (start === -1) return null;
+  if (start === -1) {
+    if (turnActive === undefined || state.sessions?.[sessionId]?.queued?.some((entry) => entry.clientMessageId === clientMessageId)) return null;
+    return INTERRUPTED_LOOKUP;
+  }
   let text = "";
   for (const message of messages.slice(start + 1)) {
     if (message.role === "user") {
-      if (!Array.isArray(message.answered)) break;
+      if (!Array.isArray(message.answered)) {
+        if (turnActive !== undefined) return INTERRUPTED_LOOKUP;
+        break;
+      }
       text = "";
       continue;
     }
@@ -60,7 +68,7 @@ function replyAfter(state, sessionId, clientMessageId) {
     if (message.body?.trim()) text = replyEnd(message);
     if (message.outcome) return { outcome: message.outcome, text };
   }
-  return { outcome: null, text };
+  return turnActive === false ? INTERRUPTED_LOOKUP : { outcome: null, text };
 }
 
 function delegationReply(state, sessionId, delegationId) {
