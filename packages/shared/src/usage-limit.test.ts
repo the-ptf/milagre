@@ -45,6 +45,15 @@ test("a limited reply shows only what the agent wrote before the limit, never th
   assert.deepEqual(limitReply({ body: notice, context: limit }), { reply: "", notice, only: true }, "saved before notice existed");
   assert.deepEqual(limitReply({ body: `Half done\n\n${notice}`, context: limit }), { reply: "Half done", notice, only: false });
   assert.equal(limitReply({ body: notice, context: limit, steps: [step] }).only, false, "a reply with steps still shows them");
+  const split = "You've hit your usage limit.\n\nTry again at 3:05 PM.";
+  assert.deepEqual(
+    limitReply({ body: `Half done\n\n${split}`, context: limit }),
+    { reply: "Half done\n\nYou've hit your usage limit.", notice: "Try again at 3:05 PM.", only: false },
+    "saved before notice existed, a provider message with a blank line can't be told from agent text: only its last paragraph hides, never agent text",
+  );
+  assert.deepEqual(limitReply({ body: `Half done\n\n${split}`, context: { ...limit, notice: split } }), { reply: "Half done", notice: split, only: false });
+  const lines = "You've hit your usage limit.\nTry again at 3:05 PM.";
+  assert.deepEqual(limitReply({ body: lines, context: { ...limit, notice: lines } }), { reply: "", notice: lines, only: true });
   const failure = "Half done\n\nAgent error: The model gpt-x is not supported.";
   assert.deepEqual(limitReply({ body: failure, context: null }), { reply: failure, notice: "", only: false });
 });

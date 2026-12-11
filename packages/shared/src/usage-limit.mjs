@@ -7,7 +7,9 @@ export function usageLimitOf(message) {
 
 /**
  * How a reply shows next to its limit card: `reply` is the body without the provider's own limit message (`notice`),
- * and `only` says nothing but the card is left to show.
+ * and `only` says nothing but the card is left to show. A reply saved without `notice` drops only its last paragraph:
+ * the provider's message was always saved last, so agent text never hides, though a provider message with a blank line
+ * keeps its earlier paragraphs.
  */
 export function limitReply(message) {
   const body = message?.body ?? "";
