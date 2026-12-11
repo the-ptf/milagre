@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
 import { Alert02Icon } from "./icon-data";
 import type { ProjectAccountsSnapshot, UsageLimitContext, LimitResume } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
@@ -10,6 +9,7 @@ import { Icon, SpinnerRing } from "./icons";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { InlineError, PillButton, pressStyle, useAnnounce } from "./ui";
+import { openSettingsPage } from "./tab-navigation";
 
 export function UsageLimitCard({
   limit,
@@ -183,7 +183,7 @@ export function UsageLimitCard({
             )}
             {choices.every((choice) => choice.disabled) && (choices.length > 0 || providerCapabilities(limit.provider).addAccounts) && (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <PillButton title={choices.length ? "Manage accounts" : "Add account"} secondary onPress={() => router.push("/accounts")} />
+                <PillButton title={choices.length ? "Manage accounts" : "Add account"} secondary onPress={() => openSettingsPage("/accounts")} />
               </View>
             )}
           </>

@@ -1,4 +1,4 @@
-import { Linking, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { Notification01Icon } from "../../../icon-data";
 import { notificationChimeLabel } from "@milagre/shared/notification-chimes";
@@ -59,11 +59,7 @@ export function NotificationsView() {
           disabled={!state || push.busy || (!state.enabled && (!!push.unavailable || !session.hosts.length))}
           onPress={() => void (state?.enabled ? push.disable() : push.enable())}
         />
-        {push.unavailable ? (
-          <Text style={styles.muted}>{push.unavailable}</Text>
-        ) : !session.hosts.length ? (
-          <Text style={styles.muted}>Pair a computer to receive its Chat notifications.</Text>
-        ) : null}
+        {!push.unavailable && !session.hosts.length ? <Text style={styles.muted}>Pair a computer to receive its Chat notifications.</Text> : null}
       </View>
       <View style={styles.card}>
         <Toggle
@@ -72,7 +68,6 @@ export function NotificationsView() {
           disabled={!state || push.busy}
           onPress={() => void push.preferences({ notifyWhenWaiting: !state?.notifyWhenWaiting })}
         />
-        <Text style={styles.muted}>Approvals and questions that need your input.</Text>
         <View style={styles.separator} />
         <Toggle
           title="Notify when finished"
@@ -80,12 +75,10 @@ export function NotificationsView() {
           disabled={!state || push.busy}
           onPress={() => void push.preferences({ notifyOnCompletion: !state?.notifyOnCompletion })}
         />
-        <Text style={styles.muted}>Completed turns and turns that fail.</Text>
       </View>
       <NotificationScheduleSetting />
-      <View style={[styles.card, { gap: 4 }]}>
+      <View style={styles.card}>
         <ListRow title="Notification chime" onPress={() => router.push("/chime-sheet")} value={notificationChimeLabel(state?.chime)} />
-        <Text style={styles.muted}>Plays when a Chat finishes or needs you, on this phone. Picking one plays it.</Text>
       </View>
       <View style={styles.card}>
         <Toggle
@@ -131,10 +124,6 @@ export function NotificationsView() {
           Removal is pending for {state.pending.map((host) => host.name).join(", ")}. Milagre will retry when you open the app and the computer is online.
         </Text>
       ) : null}
-      <Text style={styles.muted}>
-        Alerts include Chat previews. Expo, Apple and Google process notification content. Your computer must stay online to send alerts.
-      </Text>
-      <PillButton title="Open system settings" secondary onPress={() => void Linking.openSettings()} />
     </SettingsScroll>
   );
 }

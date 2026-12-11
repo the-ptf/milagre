@@ -1,4 +1,4 @@
-import { nestSubchats } from "@milagre/shared/subchats";
+import { nestSubchats, withoutSubchats } from "@milagre/shared/subchats";
 
 type Listed = { kind: string; key: string };
 type ChatLike = Listed & { kind: "chat"; chat: { id: number; parent?: number; pinned?: boolean }; mark?: string };
@@ -48,4 +48,16 @@ export function nestChatRows<R extends Listed>(rows: readonly R[], folded: { has
   }
   flush();
   return result;
+}
+
+export function hideSubchatRows<R extends Listed>(rows: readonly R[]): R[] {
+  const byKey = new Map(rows.filter(isChat).map((row) => [row.key, row as unknown as ChatLike]));
+  return withoutSubchats(
+    rows,
+    (row) => row.key,
+    (key) => {
+      const row = byKey.get(key);
+      return row && parentKeyOf(row);
+    },
+  );
 }

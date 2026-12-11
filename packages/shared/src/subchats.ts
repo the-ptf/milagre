@@ -107,6 +107,14 @@ export function nestSubchats<T>(rows: readonly T[], keyOf: (row: T) => string, p
   return order;
 }
 
+export function withoutSubchats<T>(rows: readonly T[], keyOf: (row: T) => string, parentOf: ParentOf): T[] {
+  const listed = new Set(rows.map(keyOf));
+  return rows.filter((row) => {
+    const parent = parentOf(keyOf(row));
+    return parent === undefined || !listed.has(parent);
+  });
+}
+
 export type FamilySession = { id: number; parent?: number; archived?: boolean; done_at?: number };
 
 /**

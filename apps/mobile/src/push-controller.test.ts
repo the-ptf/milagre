@@ -63,6 +63,22 @@ test("denied permission never registers or enables notifications", async () => {
   assert.deepEqual(calls, []);
 });
 
+test("a trip to system Settings leaves notifications off without an error", async () => {
+  const { controller, calls, store } = fixture({
+    native: {
+      available: () => "",
+      permission: async () => false,
+      requestPermission: async () => "settings" as const,
+      token: async () => {
+        throw new Error("should not be called");
+      },
+    },
+  });
+  await controller.enable();
+  assert.equal((await store.read()).enabled, false);
+  assert.deepEqual(calls, []);
+});
+
 test("offline forget remains durable and retries before re-registration", async () => {
   let online = true;
   const methods: string[] = [];
@@ -148,8 +164,8 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
   assert.deepEqual(viewedChat("/chat", chat, null, host.id), chat);
   assert.deepEqual(viewedChat("/permission-sheet", null, chat, host.id), chat);
   assert.deepEqual(viewedChat("/viewer", null, chat, host.id), chat);
-  assert.deepEqual(viewedChat("/settings", null, chat, host.id), chat);
-  assert.deepEqual(viewedChat("/worktrees", null, chat, host.id), chat);
+  assert.equal(viewedChat("/settings", null, chat, host.id), null);
+  assert.equal(viewedChat("/worktrees", null, chat, host.id), null);
   assert.equal(viewedChat("/permission-sheet", null, chat, "https://other.example"), null);
   assert.equal(viewedChat("/terminal-sheet", null, chat, host.id), null);
   assert.equal(viewedChat("/changes", null, chat, host.id), null);

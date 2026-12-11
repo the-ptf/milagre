@@ -140,15 +140,21 @@ const makeS = (colors: Palette) =>
       overflow: "hidden",
     },
     inboxTitle: { flex: 1, fontSize: type.callout, lineHeight: lineHeight.callout },
+    inboxTrailing: {
+      width: 20,
+      alignItems: "center",
+      justifyContent: "center",
+    },
     inboxTime: {
       color: colors.ink3,
       fontSize: type.footnote,
       lineHeight: lineHeight.footnote,
       fontVariant: ["tabular-nums"],
     },
-    inboxText: { color: colors.ink2, fontSize: type.subheadline },
-    inboxSeparator: { color: colors.ink3, fontSize: type.subheadline },
+    inboxText: { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote },
+    inboxSeparator: { color: colors.ink4, fontSize: type.footnote, lineHeight: lineHeight.footnote },
     inboxPart: { flexDirection: "row", alignItems: "center", gap: 6 },
+    inlineSubchatBadge: { position: "relative", right: undefined, bottom: undefined, minWidth: 18, height: 18, borderWidth: 0 },
     chatTitle: { color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline },
     worktree: {
       minHeight: 32,

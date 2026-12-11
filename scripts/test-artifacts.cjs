@@ -643,9 +643,32 @@ async function browserChecks() {
     await waitFor(`!${shareDialog} && !!${dock}`);
 
     // One design shares on its own link, from its frame's menu.
-    await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
-    await waitFor('!!document.querySelector("[role=menu] [data-slot=artifact-share-design]")');
-    await evaluate('document.querySelector("[data-slot=artifact-share-design]").click()');
+    const frameMenu = `document.querySelector("[role=menu][aria-label='Home actions']")`;
+    const firstFrameAction = `${frameMenu}.querySelector("[data-menu-row]")`;
+    const openFrameMenu = async () => {
+      await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
+      await waitFor(`!!${frameMenu}`);
+    };
+    const scopeDialog = 'document.querySelector("[data-slot=design-share-scope]")';
+    const scopeButton = (title) => `[...${scopeDialog}.querySelectorAll("button")].find((button) => button.textContent === ${JSON.stringify(title)})`;
+    const openShareChooser = async () => {
+      await openFrameMenu();
+      assert.equal(await evaluate(`${firstFrameAction}.textContent`), "Choose this design");
+      assert.equal(await evaluate(`!!${firstFrameAction}.querySelector("svg")`), true);
+      assert.doesNotMatch(await evaluate(`${frameMenu}.textContent`), /Show resolved comments|Share this design/);
+      const shareRow = `${frameMenu}.querySelector("[data-slot=artifact-frame-share]")`;
+      assert.equal(await evaluate(`${shareRow}.textContent`), "Share");
+      await evaluate(`${shareRow}.click()`);
+      await waitFor(`${scopeDialog}?.open`);
+    };
+    await openShareChooser();
+    await evaluate(`${scopeButton("Share everything")}.click()`);
+    await waitFor(`${shareDialog}?.open && !!${shareDialog}.querySelector("a")`);
+    assert.equal(await evaluate(`${shareDialog}.querySelector("a").href`), "https://share.milagre.cloud/s/link-2");
+    await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
+    await waitFor(`!${shareDialog}`);
+    await openShareChooser();
+    await evaluate(`${scopeButton("Share this design")}.click()`);
     await waitFor(`${shareDialog}?.textContent.startsWith("Share this design") && !${publish}?.disabled`);
     assert.match(await evaluate(shareText), /Anyone with the link can see this design\./);
     await evaluate(`${publish}.click()`);
@@ -719,6 +742,7 @@ async function browserChecks() {
     const libraryFrame = `${dock}.querySelector('[data-slot=artifact-frame][data-artifact="library:home"]')`;
     await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
     await waitFor('!!document.querySelector("[role=menu] [data-slot=artifact-add-library]")');
+    assert.equal(await evaluate('document.querySelector("[data-slot=artifact-add-library]").textContent'), "Add to library");
     await evaluate('document.querySelector("[data-slot=artifact-add-library]").click()');
     await waitFor('!!document.querySelector("[data-slot=add-to-library] [data-slot=library-page-name]")');
     assert.equal(await evaluate('document.querySelector("[data-slot=library-add]").disabled'), true, "a page needs a name");
@@ -729,6 +753,7 @@ async function browserChecks() {
     await screenshot("library-add");
     await evaluate('document.querySelector("[data-slot=library-add]").click()');
     await waitFor(`!document.querySelector("[data-slot=add-to-library]") && ${dock}.dataset.page === "library:iphone" && !!${libraryFrame}`);
+    await waitFor(`${toastText}.includes("Added to library")`);
     assert.deepEqual(await evaluate('window.libraryCalls.find(([kind]) => kind === "add")[1]'), {
       chatId: "milagre-link:fixture#1",
       designId: "home",
@@ -1035,10 +1060,16 @@ async function browserChecks() {
     await screenshot("earlier-version");
 
     // Choosing a design tells the agent at once.
-    await evaluate(`${frame("home")}.querySelector("[aria-label='Choose Home, version 1']").click()`);
+    await openFrameMenu();
+    await evaluate(`${firstFrameAction}.click()`);
     await waitFor("window.sent.length === 1");
     assert.match(await evaluate("window.sent[0]"), /^I chose the design "Home" \(home, version 1\)\. Continue from this one\.$/);
     await waitFor(`!!${frame("home")}.querySelector("[data-slot=artifact-chosen], [aria-label=Chosen]")`);
+    await openFrameMenu();
+    assert.equal(await evaluate(`${firstFrameAction}.textContent`), "Unchoose this design");
+    assert.equal(await evaluate(`!!${firstFrameAction}.querySelector("svg")`), true);
+    await evaluate(`${frame("home")}.querySelector("[data-slot=artifact-more]").click()`);
+    await waitFor(`!${frameMenu}`);
     assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-send]")`), false, "no Send button waits in the header");
 
     // In comment mode a click on a design drops a numbered pin with its bubble open, Figma-like; the comment is written

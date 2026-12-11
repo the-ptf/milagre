@@ -8,6 +8,7 @@ export { default as AlarmClockOffIcon } from "@hugeicons/core-free-icons/AlarmCl
 export { default as Alert02Icon } from "@hugeicons/core-free-icons/Alert02Icon";
 export { default as AlertCircleIcon } from "@hugeicons/core-free-icons/AlertCircleIcon";
 export { default as AndroidIcon } from "@hugeicons/core-free-icons/AndroidIcon";
+export { default as ApiIcon } from "@hugeicons/core-free-icons/ApiIcon";
 export { default as Archive02Icon } from "@hugeicons/core-free-icons/Archive02Icon";
 export { default as ArrowDataTransferHorizontalIcon } from "@hugeicons/core-free-icons/ArrowDataTransferHorizontalIcon";
 export { default as ArrowDown01Icon } from "@hugeicons/core-free-icons/ArrowDown01Icon";
@@ -195,13 +196,13 @@ export { default as UserCircleIcon } from "@hugeicons/core-free-icons/UserCircle
 export { default as UserGroupIcon } from "@hugeicons/core-free-icons/UserGroupIcon";
 export { default as UserIcon } from "@hugeicons/core-free-icons/UserIcon";
 export { default as UserMultipleIcon } from "@hugeicons/core-free-icons/UserMultipleIcon";
+export { default as UserRemove01Icon } from "@hugeicons/core-free-icons/UserRemove01Icon";
 export { default as UserSwitchIcon } from "@hugeicons/core-free-icons/UserSwitchIcon";
 export { default as Video01Icon } from "@hugeicons/core-free-icons/Video01Icon";
 export { default as ViewIcon } from "@hugeicons/core-free-icons/ViewIcon";
 export { default as ViewOffIcon } from "@hugeicons/core-free-icons/ViewOffIcon";
 export { default as VolumeHighIcon } from "@hugeicons/core-free-icons/VolumeHighIcon";
 export { default as VrGlassesIcon } from "@hugeicons/core-free-icons/VrGlassesIcon";
-export { default as WebhookIcon } from "@hugeicons/core-free-icons/WebhookIcon";
 export { default as WifiDisconnected01Icon } from "@hugeicons/core-free-icons/WifiDisconnected01Icon";
 export { default as Wrench01Icon } from "@hugeicons/core-free-icons/Wrench01Icon";
 export { default as WrenchIcon } from "@hugeicons/core-free-icons/Wrench01Icon";

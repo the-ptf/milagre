@@ -2,6 +2,7 @@ import { useOutbox } from "../outbox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, RefreshControl, View } from "react-native";
 import { Stack, router, useFocusEffect } from "expo-router";
+import { openChat } from "../tab-navigation";
 import { Add01Icon, ComputerIcon, LaptopIcon, Settings01Icon } from "../icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession, type HostLink } from "../session";
@@ -67,7 +68,9 @@ export default function ComputersScreen() {
     try {
       if ("id" in host && !DEMO) {
         await session.restoreHost(host as SavedHost, resume ? session.lastLocation : null, (chat) =>
-          router.replace(chat ? { pathname: "/chat", params: { id: String(chat.chatId), projectPath: chat.projectPath, hostId: chat.hostId } } : "/projects"),
+          chat
+            ? openChat({ pathname: "/chat", params: { id: String(chat.chatId), projectPath: chat.projectPath, hostId: chat.hostId } })
+            : router.replace("/projects"),
         );
       } else if (await session.connect(host, !DEMO)) router.replace("/projects");
     } catch (e) {

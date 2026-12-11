@@ -11,13 +11,14 @@ import {
   Shield01Icon,
   SparklesIcon,
 } from "./icon-data";
-import { fallbackApplies, isCommentRoutine, promptHint, PROMPT_PLACEHOLDER, type RoutineFormState } from "@milagre/shared/routine-form";
+import { fallbackApplies, isCommentRoutine, PROMPT_PLACEHOLDER, type RoutineFormState } from "@milagre/shared/routine-form";
 import { placeholdersFor } from "@milagre/shared/routine-prompt";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
 import { providerName } from "@milagre/shared/providers";
 import type { ModelProvider, RoutineTrigger } from "@milagre/shared/model";
 import { PlaceholderField } from "./placeholder-field";
-import { Field, PullDown, SectionLabel } from "./ui";
+import { Field, ListRow, PullDown } from "./ui";
+import { showChoiceSheet } from "./choice-store";
 import { Card, DAY_MS, DEFAULT, FormRow, Problem, dateText, inlineField, shows, type FormContext, type Targets } from "./routine-form-parts";
 
 const ENDS_IN = [1, 3, 7, 14, 30];
@@ -37,6 +38,31 @@ function chatProject(chatId: string, projects: Targets["projects"]) {
   return projects.find((item) => item.chats.some((chat) => chat.chatId === chatId))?.path ?? chatId.slice(0, chatId.lastIndexOf("#"));
 }
 
+export function whereSummary({ form, targets, models, flow }: FormContext) {
+  const projects = targets?.projects ?? [];
+  const heartbeat = form.runIn === "chat";
+  const comments = isCommentRoutine(form);
+  const orchestrated = form.runIn === "orchestrator";
+  const where = (comments ? COMMENT_RUN_IN : RUN_IN).find((item) => item.id === form.runIn)?.title;
+  const path = heartbeat ? chatProject(form.chatId, projects) : form.projectPath;
+  const project = projects.find((item) => item.path === path);
+  const destination = heartbeat
+    ? (project?.chats.find((item) => item.chatId === form.chatId)?.title ?? path.split("/").at(-1))
+    : (project?.name ?? path.split("/").at(-1));
+  const model = models.find((item) => item.id === form.model && item.provider === form.provider)?.name ?? (form.model || "Default model");
+  const fallback = models.find((item) => item.id === form.fallbackModel && item.provider === form.fallbackProvider)?.name ?? form.fallbackModel;
+  const mode = PERMISSION_MODES.find((item) => item.id === form.permissionMode)?.name ?? (form.permissionMode || "Default mode");
+  return [
+    where,
+    orchestrated || comments ? "" : destination,
+    flow || orchestrated ? "" : model,
+    !flow && fallbackApplies(form) ? (fallback ? `Retry on ${fallback}` : "Retry on another provider") : "",
+    flow ? "" : mode,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 const effortName = (effort: string) => `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;
 
 function whereRows({ form, targets, editing, flow, change, changeRunIn }: FormContext) {
@@ -50,17 +76,30 @@ function whereRows({ form, targets, editing, flow, change, changeRunIn }: FormCo
   const lockedTo = (id: RoutineFormState["runIn"]) => (id === "orchestrator") !== orchestrated || (id === "chat") !== heartbeat;
   return [
     comments || orchestrated ? null : (
-      <PullDown
+      <ListRow
         key="project"
-        label="Project"
         title="Project"
-        searchable={{ placeholder: "Search Projects", emptyLabel: "No matching Projects" }}
-        nativeTrigger={shows(project?.name ?? "Choose", heartbeat && editing)}
-        sections={[{ items: projects.map((item) => ({ id: item.path, title: item.name, subtitle: item.path, checked: item.path === project?.path })) }]}
-        onSelect={(projectPath) => change({ projectPath, chatId: "" })}
-      >
-        <FormRow icon={Folder01Icon} label="Project" value={project?.name ?? "Choose"} />
-      </PullDown>
+        icon={Folder01Icon}
+        value={project?.name ?? "Choose"}
+        disabled={heartbeat && editing}
+        onPress={() =>
+          showChoiceSheet({
+            presentation: "compact",
+            title: "Project",
+            placeholder: "Search Projects",
+            emptyLabel: "No matching Projects",
+            icon: Folder01Icon,
+            items: projects.map((item) => ({
+              id: item.path,
+              title: item.name,
+              subtitle: item.path,
+              keywords: item.path,
+              checked: item.path === project?.path,
+            })),
+            onSelect: (projectPath) => change({ projectPath, chatId: "" }),
+          })
+        }
+      />
     ),
     <PullDown
       key="runIn"
@@ -252,9 +291,13 @@ export function promptSection({ form, resolved, flow, editing, styles, change, p
   );
   return (
     <>
-      <SectionLabel flush>Prompt</SectionLabel>
-      <PlaceholderField value={form.prompt} onChangeText={(prompt) => change({ prompt })} placeholders={placeholders} placeholder={PROMPT_PLACEHOLDER} />
-      <Text style={styles.caption}>{promptHint(form.trigger)}</Text>
+      <PlaceholderField
+        popover
+        value={form.prompt}
+        onChangeText={(prompt) => change({ prompt })}
+        placeholders={placeholders}
+        placeholder={PROMPT_PLACEHOLDER}
+      />
       <Problem text={problemFor("prompt")} />
     </>
   );
@@ -266,7 +309,6 @@ const stopText = (stop: RoutineFormState["stop"]) =>
 export function stopSection({ form, colors, change, problemFor }: FormContext) {
   return (
     <>
-      <SectionLabel>Stop after</SectionLabel>
       <Card>
         <PullDown
           label="Stop after"

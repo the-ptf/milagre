@@ -16,15 +16,16 @@ import {
 import { DesignChatsSection, DesignSystemSection } from "./designs-sections";
 import { useSession } from "./session";
 import { allComputers } from "./all-computers";
-import { editLibraryDesign, libraryEditSections, renameLibraryPage, useDesignLibrary } from "./design-library";
+import { editLibraryDesign, libraryEditSections, renameLibraryPage, useDesignLibrary, useLibraryToast } from "./design-library";
+import { BottomToast } from "./primitives/toast";
 import { confirm } from "./confirm-store";
 import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { LibrarySheet } from "./library-sheet";
-import { useSplit } from "./split-context";
+import { useSplitLayout } from "./split-context";
 import { useFrame } from "./safe-frame";
-import { chatAreaWidth, PANEL_MIN_WIDTH } from "./split-width";
+import { PANEL_MIN_WIDTH } from "./split-width";
 import { CircleButton, EmptyState, ErrorNotice, Group, PageScroll, PullDown, Segmented, SheetHeader, useStyles, type MenuSection } from "./ui";
 
 const RECENT = 6;
@@ -77,11 +78,12 @@ export function DesignLibraryScreen({
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const split = useSplit();
+  const split = useSplitLayout();
   const frame = useFrame();
-  const wide = split.widthClass !== "compact" && chatAreaWidth(frame.width, split.pinned) - LIST_WIDTH >= PANEL_MIN_WIDTH;
+  const wide = split.widthClass !== "compact" && frame.width - LIST_WIDTH >= PANEL_MIN_WIDTH;
   const { client } = useSession();
   const source = hostId && client?.url === hostId ? client : hostId ? allComputers.clientFor(hostId) : client;
+  const toast = useLibraryToast(source?.url, path);
   const [reads, setReads] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const reread = useCallback(() => {
@@ -117,7 +119,7 @@ export function DesignLibraryScreen({
       {section === "library" && library && !pages.length ? (
         <EmptyState icon={LibraryIcon} title="No designs in this Project's library yet">
           {
-            "Add one from a design's actions in a Chat's Artifact, choosing Add to Project library, or ask an agent to add it. Every Chat in this Project can then open it."
+            "Add one from a design's actions in a Chat's Artifact, choosing Add to library, or ask an agent to add it. Every Chat in this Project can then open it."
           }
         </EmptyState>
       ) : null}
@@ -194,6 +196,7 @@ export function DesignLibraryScreen({
       ) : (
         lists
       )}
+      {section === "chats" && toast && <BottomToast key={toast.id} bottom={insets.bottom + space.xl} {...toast} />}
     </>
   );
 }

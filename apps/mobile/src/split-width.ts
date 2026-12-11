@@ -6,7 +6,7 @@ const REGULAR_WIDTH = 700;
 const WIDE_WIDTH = 1080;
 /** A landscape frame this tall (an unfolded iPhone Duo, not a phone on its side) pins the sidebar once the Chat keeps MIN_CHAT_BETWEEN beside it. */
 const PINNED_MIN_HEIGHT = 600;
-export const SIDEBAR_WIDTH = 320;
+const SIDEBAR_WIDTH = 320;
 export const CARD_MARGIN = 12;
 /** The toolbar row at the top of a resizable iPad window, which holds its window controls. */
 const CONTROLS_ROW = 44;
@@ -30,17 +30,9 @@ export function rightDocks(width: number) {
   return widthClass(width) !== "compact" && width - dockSlot(CHANGES_WIDTH) >= MIN_DOCKED_CHAT;
 }
 
-export function sidebarFits(width: number, docked: boolean, panelWidth = CHANGES_WIDTH) {
-  return !docked || width - SIDEBAR_WIDTH - CARD_MARGIN - dockSlot(panelWidth) >= MIN_CHAT_BETWEEN;
-}
-
 export function clampPanelWidth(width: number, panelWidth: number) {
   const max = Math.max(PANEL_MIN_WIDTH, width - MIN_DOCKED_CHAT - DOCK_GUTTER - CARD_MARGIN);
   return Math.round(Math.min(max, Math.max(PANEL_MIN_WIDTH, panelWidth)));
-}
-
-export function chatAreaWidth(width: number, pinned: boolean) {
-  return pinned ? width - SIDEBAR_WIDTH - CARD_MARGIN : width;
 }
 
 export function cardTop(safeTop: number, windowed: boolean) {

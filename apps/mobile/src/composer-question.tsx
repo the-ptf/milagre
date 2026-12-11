@@ -363,7 +363,7 @@ function PhotoPicker({ busy, onPick }: { busy: boolean; onPick: (kind: "photos" 
   return (
     <PullDown
       label="Attach photos to your answer"
-      nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled: busy }}
+      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: busy }}
       sections={[
         {
           items: [

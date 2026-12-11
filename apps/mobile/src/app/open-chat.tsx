@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { openChat } from "../tab-navigation";
 import { parseChatLink } from "@milagre/shared/chat-link";
 import { createClient } from "../client";
 import { savedHosts } from "../hosts-native";
@@ -32,7 +33,7 @@ export default function OpenChatLinkScreen() {
       if (stopped) return;
       const opened = await session.openNotificationTarget(found.computer, found.projectPath, found.sessionId);
       if (!opened || stopped) return;
-      router.replace({ pathname: "/chat", params: { id: String(found.sessionId), projectPath: found.projectPath, hostId: found.computer.id } });
+      openChat({ pathname: "/chat", params: { id: String(found.sessionId), projectPath: found.projectPath, hostId: found.computer.id } });
     })().catch((e) => {
       if (!stopped) setError(e.message);
     });

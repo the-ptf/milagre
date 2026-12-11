@@ -11,19 +11,22 @@ import { useTheme } from "./theme";
  */
 /**
  * `solid`: the fade turns to solid page under a row of text labels (the iPad's tab strip), where blurred copy would read as
- * noise; `ramp` is how many points of it fade before it is solid, so a control over it sits on clean page.
+ * noise; `ramp` is how many points of it fade before it is solid, so a control over it sits on clean page. `soft` is a
+ * lighter fade for a floating bar the copy may still show through (the Chats list's bar).
  */
 export function EdgeFade({
   edge,
   height,
   width,
   solid = false,
+  soft = false,
   ramp,
 }: {
   edge: "top" | "bottom";
   height: number;
   width?: number;
   solid?: boolean;
+  soft?: boolean;
   ramp?: number;
 }) {
   const page = useTheme().colors.page;
@@ -34,7 +37,12 @@ export function EdgeFade({
   if (Platform.OS !== "ios")
     return (
       <View pointerEvents="none" style={{ position: "absolute", left: 0, ...across, [edge]: 0, height }}>
-        <LinearGradient {...flip} colors={[`${page}00`, page, page]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} />
+        <LinearGradient
+          {...flip}
+          colors={soft ? [`${page}00`, `${page}cc`] : [`${page}00`, page, page]}
+          locations={soft ? undefined : [0, 0.3, 1]}
+          style={StyleSheet.absoluteFill}
+        />
       </View>
     );
   return (
@@ -42,7 +50,7 @@ export function EdgeFade({
       <ProgressiveBlurView
         direction={edge === "top" ? "blurredTopClearBottom" : "blurredBottomClearTop"}
         startOffset={0}
-        blurAmount={10}
+        blurAmount={soft ? 4 : 10}
         style={StyleSheet.absoluteFill}
       />
       {solid ? (
@@ -53,7 +61,7 @@ export function EdgeFade({
           style={StyleSheet.absoluteFill}
         />
       ) : (
-        <LinearGradient {...flip} colors={[`${page}00`, `${page}${edge === "bottom" ? "99" : "e6"}`]} style={StyleSheet.absoluteFill} />
+        <LinearGradient {...flip} colors={[`${page}00`, `${page}${soft ? "4d" : edge === "bottom" ? "99" : "e6"}`]} style={StyleSheet.absoluteFill} />
       )}
     </View>
   );

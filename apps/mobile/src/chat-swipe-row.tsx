@@ -1,11 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { AlarmClockIcon, Archive02Icon, CircleIcon, Tick02Icon, Undo02Icon } from "./icon-data";
 import { Icon, type IconData } from "./icons";
 import { type } from "./design-tokens";
 import { useTheme } from "./theme";
-import { ReduceMotion, useDerivedValue, type SharedValue } from "react-native-reanimated";
+import { ReduceMotion } from "react-native-reanimated";
 import { useReducedMotion } from "./motion";
 import { PullDown } from "./ui";
 import { useSnoozePresets } from "./snooze-setting";
@@ -13,8 +13,6 @@ import { snoozeChoicesMenu } from "./snooze-actions";
 
 type SwipeAction = "done" | "archive" | "reopen" | "wake" | "snooze-for" | "read" | "unread";
 
-export const ClosesLeftContext = createContext<SharedValue<boolean> | null>(null);
-const CLOSE_EDGE = { right: -32 };
 let revealed: SwipeableMethods | null = null;
 export function hideRevealed() {
   revealed?.close();
@@ -22,7 +20,7 @@ export function hideRevealed() {
 }
 
 /**
- * A released swipe commits one action: left marks the Chat Done (in the sidebar, reveals it), right marks it read or unread.
+ * A released swipe commits one action: left marks the Chat Done, right marks it read or unread.
  * Where the Chat's computer keeps Done, the left swipe reveals Snooze beside Done instead: a tap on Done settles it, a tap
  * on Snooze opens the Snooze options (or snoozes for the Settings › Chat default when there are none). A Done Chat swipes right
  * to reopen and has nothing on the left; a snoozed Chat swipes right to wake, the same way. A Mac too old to keep Done (`doneable` false) archives on the left swipe, as
@@ -52,13 +50,11 @@ export function ChatSwipeRow({
 }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
-  const sidebar = useContext(ClosesLeftContext);
-  const closesLeft = sidebar !== null;
   const swipeable = useRef<SwipeableMethods>(null);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const idle = !disabled && !busy;
-  const enabled = useDerivedValue(() => idle && (sidebar?.get() ?? true), [idle, sidebar]);
+  const enabled = idle;
   const latest = useRef({
     disabled,
     onAction,
@@ -130,30 +126,28 @@ export function ChatSwipeRow({
             {action("Done", Tick02Icon, true, () => commit("left", "done"))}
           </View>
         );
-      const tap = closesLeft ? () => commit("left") : undefined;
-      return action("Archive", Archive02Icon, false, tap);
+      return action("Archive", Archive02Icon, false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `action` only reads the theme's colors.
-    [twoActions, colors, closesLeft, commit, snoozeMenu],
+    [twoActions, colors, commit, snoozeMenu],
   );
   const animationOptions = useMemo(() => ({ reduceMotion: reduced ? ReduceMotion.Always : ReduceMotion.System }), [reduced]);
   const childrenContainerStyle = useMemo(() => ({ backgroundColor: background }), [background]);
   const onOpen = useCallback(
     (direction: "left" | "right") => {
-      if (direction === "left" && (closesLeft || reveals.current)) {
+      if (direction === "left" && reveals.current) {
         if (revealed !== swipeable.current) hideRevealed();
         revealed = swipeable.current;
         return;
       }
       commit(direction);
     },
-    [closesLeft, commit],
+    [commit],
   );
   return (
     <Swipeable
       ref={swipeable}
       enabled={enabled}
-      hitSlop={closesLeft ? CLOSE_EDGE : undefined}
       animationOptions={animationOptions}
       leftThreshold={72}
       rightThreshold={72}

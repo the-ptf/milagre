@@ -2,7 +2,7 @@ import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Device from "expo-device";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import { createPushStore } from "./push-store";
 import { shouldPresentNotification, type PushView } from "./push-controller";
 import type { NotificationPermissionsStatus } from "expo-notifications";
@@ -54,7 +54,12 @@ export const pushNative = {
     await prepareChannel();
     const api = await notifications();
     const current = await api.getPermissionsAsync();
-    return allowed(current) || allowed(await api.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } }));
+    if (allowed(current)) return true;
+    if (current.canAskAgain === false) {
+      await Linking.openSettings();
+      return "settings" as const;
+    }
+    return allowed(await api.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } }));
   },
   async token() {
     await prepareChannel();

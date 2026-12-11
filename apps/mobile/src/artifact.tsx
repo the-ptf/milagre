@@ -47,6 +47,7 @@ import { ViewerToolbar, useViewerChrome } from "./viewer-toolbar";
 import { useCommentThreads } from "./comment-threads";
 import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
+import { DesignPreview, useDesignDocument } from "./design-preview";
 import { pageFileName } from "./page-file-name";
 
 let feedbackRequestId = 0;
@@ -334,6 +335,7 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
   const { id, version, title } = step.artifact;
   const openable = !!client && !!chatId && !chatId.includes("#new:");
   const isChosen = kind === "design" && chosen === `${id}:${version}`;
+  const document = useDesignDocument(kind === "design" ? client : null, chatId, id, version);
   return (
     <Pressable
       accessibilityRole="button"
@@ -351,41 +353,41 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
         })
       }
       style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space.lg,
-        padding: space.lg,
         borderRadius: radius.card,
         borderCurve: "continuous",
         borderWidth: 1,
         borderColor: isChosen ? colors.accent : colors.line,
         backgroundColor: pressed ? over(colors.hover, colors.surface) : colors.surface,
         opacity: openable ? 1 : DISABLED_OPACITY.row,
+        overflow: "hidden",
       })}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.canvas,
-        }}
-      >
-        <Icon icon={kind === "html" ? File01Icon : PaintBoardIcon} tone="ink2" size={18} />
+      {document && <DesignPreview document={document} />}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg, padding: space.lg }}>
+        <View
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: radius.control,
+            borderCurve: "continuous",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.canvas,
+          }}
+        >
+          <Icon icon={kind === "html" ? File01Icon : PaintBoardIcon} tone="ink2" size={18} />
+        </View>
+        <View style={{ flex: 1, gap: space.xxs }}>
+          <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
+            {title}
+          </Text>
+          <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+            {kind === "html" ? "Artifact" : `Design · version ${version}`}
+            {isChosen ? " · chosen" : ""}
+          </Text>
+        </View>
+        <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
       </View>
-      <View style={{ flex: 1, gap: space.xxs }}>
-        <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
-          {title}
-        </Text>
-        <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-          {kind === "html" ? "Artifact" : `Design · version ${version}`}
-          {isChosen ? " · chosen" : ""}
-        </Text>
-      </View>
-      <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
     </Pressable>
   );
 }

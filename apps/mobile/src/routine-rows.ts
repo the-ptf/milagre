@@ -1,4 +1,4 @@
-import { Clock01Icon, Comment01Icon, Exchange01Icon, Pulse01Icon, Tag01Icon, UserCheck01Icon, WebhookIcon } from "./icon-data.ts";
+import { ApiIcon, Clock01Icon, Comment01Icon, Exchange01Icon, Pulse01Icon, Tag01Icon, UserCheck01Icon } from "./icon-data.ts";
 import { clock, nextRunWhen, triggerText } from "@milagre/shared/routines";
 import { deleteWarning } from "@milagre/shared/routine-form";
 import { needsAnswer } from "@milagre/shared/routine-flows";
@@ -19,7 +19,7 @@ export function routineDeleteMessage(routine: Pick<Routine, "target">) {
 export function routineIcon(routine: Pick<Routine, "target" | "trigger">): IconData {
   if (isHeartbeat(routine)) return Pulse01Icon;
   const { trigger } = routine;
-  if (trigger.kind === "webhook") return WebhookIcon;
+  if (trigger.kind === "webhook") return ApiIcon;
   if (trigger.kind === "schedule") return Clock01Icon;
   if (trigger.event === "label-added") return Tag01Icon;
   if (trigger.event === "assigned") return UserCheck01Icon;

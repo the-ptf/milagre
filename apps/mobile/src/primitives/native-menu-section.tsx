@@ -29,38 +29,47 @@ export function NativeMenuSection({ section, onSelect }: { section: MenuSection;
       {section.items.map((item) =>
         item.submenu ? (
           // A nested Menu is SwiftUI's submenu: the item opens its own list of choices.
-          <IOSMenu key={item.id} label={item.title} systemImage={item.systemImage as never} modifiers={[nativeDisabled(!!item.disabled)]}>
-            {item.submenu.map((choice) => (
-              <IOSButton
-                key={choice.id}
-                label={rowLabel(choice)}
-                systemImage={choice.systemImage as never}
-                role={choice.destructive ? "destructive" : undefined}
-                onPress={() => onSelect(choice.id)}
-                modifiers={[nativeDisabled(!!choice.disabled)]}
-              />
-            ))}
+          <IOSMenu key={item.id} label={rowLabel(item)} systemImage={item.systemImage as never} modifiers={[nativeDisabled(!!item.disabled)]}>
+            {submenuRows(item.submenu, onSelect)}
           </IOSMenu>
-        ) : item.checked !== undefined ? (
-          <IOSToggle
-            key={item.id}
-            label={rowLabel(item)}
-            systemImage={item.systemImage as never}
-            isOn={item.checked}
-            onIsOnChange={() => onSelect(item.id)}
-            modifiers={[nativeDisabled(!!item.disabled)]}
-          />
         ) : (
-          <IOSButton
-            key={item.id}
-            label={rowLabel(item)}
-            systemImage={item.systemImage as never}
-            role={item.destructive ? "destructive" : undefined}
-            onPress={() => onSelect(item.id)}
-            modifiers={[nativeDisabled(!!item.disabled)]}
-          />
+          menuRow(item, onSelect)
         ),
       )}
     </IOSSection>
+  );
+}
+
+function submenuRows(items: MenuSection["items"], onSelect: (id: string) => void) {
+  const choices = items.filter((item) => item.checked !== undefined);
+  const actions = items.filter((item) => item.checked === undefined);
+  if (!choices.length || !actions.length) return items.map((item) => menuRow(item, onSelect));
+  return [
+    <IOSSection key="choices">{choices.map((item) => menuRow(item, onSelect))}</IOSSection>,
+    <IOSSection key="actions">{actions.map((item) => menuRow(item, onSelect))}</IOSSection>,
+  ];
+}
+
+function menuRow(item: MenuSection["items"][number], onSelect: (id: string) => void) {
+  if (item.checked !== undefined)
+    return (
+      <IOSToggle
+        key={item.id}
+        label={rowLabel(item)}
+        systemImage={item.systemImage as never}
+        isOn={item.checked}
+        onIsOnChange={() => onSelect(item.id)}
+        modifiers={[nativeDisabled(!!item.disabled)]}
+      />
+    );
+  return (
+    <IOSButton
+      key={item.id}
+      label={rowLabel(item)}
+      systemImage={item.systemImage as never}
+      role={item.destructive ? "destructive" : undefined}
+      onPress={() => onSelect(item.id)}
+      modifiers={[nativeDisabled(!!item.disabled)]}
+    />
   );
 }

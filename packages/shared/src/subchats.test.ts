@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatBookmark, chatFamily, MAX_SUBCHAT_DEPTH, nestSubchats, parentKey, subchatRoot } from "./subchats.ts";
+import { chatBookmark, chatFamily, MAX_SUBCHAT_DEPTH, nestSubchats, parentKey, subchatRoot, withoutSubchats } from "./subchats.ts";
 
 const parents: Record<string, string> = { "p#2": "p#1", "p#3": "p#1", "p#4": "p#3", "p#9": "p#8" };
 const parentOf = (key: string) => parents[key];
@@ -82,4 +82,8 @@ test("the bookmark points at the nearest listed ancestor, with the rest above it
   assert.equal(chatBookmark(sessions, "/a#1"), null);
   assert.equal(chatBookmark({ 1: { id: 1, archived: true }, 2: { id: 2, parent: 1 } }, "/a#2"), null);
   assert.equal(chatBookmark({ 1: { id: 1, parent: 2 }, 2: { id: 2, parent: 1 } }, "/a#1")?.parent, "/a#2");
+});
+
+test("one list keeps Subchats inside their parent: listed Subchats leave, ones whose parent isn't listed stay", () => {
+  assert.deepEqual(withoutSubchats(["p#1", "p#2", "p#3", "p#4", "p#9", "p#5"], key, parentOf), ["p#1", "p#9", "p#5"]);
 });

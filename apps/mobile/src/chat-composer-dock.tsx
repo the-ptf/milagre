@@ -205,7 +205,7 @@ function ComposerControls(props: ComposerControlsProps) {
     <>
       <PullDown
         label="Attach photos or files"
-        nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled: attachDisabled }}
+        nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
         sections={[
           {
             items: [

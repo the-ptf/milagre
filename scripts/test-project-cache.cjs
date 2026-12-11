@@ -132,7 +132,8 @@ const stubs = {
     'export const BottomToast = ({ text, action }) => <div role="status">{text}{action ? <button aria-label={action.label} onClick={action.onPress} /> : null}</div>;',
   "./primitives/glass-surface": "export const GlassSurface = () => null;",
   "@sbaiahmed1/react-native-blur": "export const LiquidGlassView = ({ children }) => <div>{children}</div>;",
-  "expo-router": "import { useEffect } from 'react'; export const useFocusEffect = effect => useEffect(effect, [effect]);",
+  "expo-router":
+    "import { useEffect } from 'react'; export const useFocusEffect = effect => useEffect(effect, [effect]); export const Stack = { Screen: () => null };",
   "expo-linking": "export const openURL = async () => {};",
   "expo-clipboard": "export const setStringAsync = async () => {};",
   "expo-file-system":
@@ -147,7 +148,7 @@ const stubs = {
   "./chat-list-controls":
     "export const useControlsBottomInset = () => 50 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
   "./chat-list-header":
-    "export const ChatListTitle = ({ title }) => <h1>{title}</h1>; export const SearchButton = () => null; export const ChatListSearchField = () => null; export const ChatListRail = () => null;",
+    "export const ChatListToolbar = () => null; export const SearchButton = () => null; export const ChatListSearchField = () => null; export const ChatListRail = () => null;",
   "./computer-actions": "export const isDesktopComputer = name => /studio|mini|imac/i.test(name);",
   "./chat-display-setting": "export const useChatList = () => ['grouped', () => {}];",
   "./status-indicators": "export const ChatMarkIcon = () => null;",

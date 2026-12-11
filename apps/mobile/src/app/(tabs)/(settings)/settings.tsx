@@ -1,4 +1,4 @@
-import { Alert, Linking, Platform, Pressable, Text, View } from "react-native";
+import { Alert, Linking, Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import {
   Archive02Icon,
@@ -19,7 +19,6 @@ import {
   Notification01Icon,
   PaintBoardIcon,
   Plug01Icon,
-  RepeatIcon,
   SecurityCheckIcon,
   UserCircleIcon,
   KeyboardIcon,
@@ -34,20 +33,17 @@ import { openHomeChat } from "../../../home-chat";
 import type { Client } from "../../../client";
 import { usePush } from "../../../push";
 import { updatePending, useAppUpdates } from "../../../update-sheet";
-import { Icon, type IconData } from "../../../icons";
 import { useSession } from "../../../session";
 import { ProjectIcon } from "../../../project-icon";
 import { useInternalBrowser } from "../../../browser-setting";
 import { useChatList } from "../../../chat-display-setting";
 import { useArchivedCount } from "../../../all-computers";
 import { useComputerStatus } from "../../../use-computer-status";
-import { useRoutines, useRoutinesAvailable } from "../../../use-routines";
 import { appVersionLine } from "../../../app-version";
 import { Group, Row } from "../../../settings-list";
 import { type SettingsRoute } from "../../../settings-index";
 import { useTheme } from "../../../theme";
-import { PageScroll, pressStyle, useStyles } from "../../../ui";
-import { lineHeight, radius, type } from "../../../design-tokens";
+import { PageScroll, useStyles } from "../../../ui";
 
 type SettingsPage = SettingsRoute;
 
@@ -65,56 +61,6 @@ export default function SettingsScreen() {
         <SettingsView onOpen={open} />
       </PageScroll>
     </>
-  );
-}
-
-function Tile({
-  title,
-  icon,
-  value,
-  dot,
-  disabled = false,
-  selected = false,
-  onPress,
-}: {
-  title: string;
-  icon: IconData;
-  value?: string;
-  dot?: string;
-  disabled?: boolean;
-  /** The page it opened shows beside it (the iPad sheet's sidebar). */
-  selected?: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  const styles = useStyles();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${title}. ${value}` : title}
-      accessibilityState={{ disabled, selected }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        { flex: 1, minHeight: 101, gap: 6, padding: 16 },
-        selected && { backgroundColor: colors.hover2 },
-        pressStyle({ pressed, disabled }),
-      ]}
-    >
-      <Icon icon={icon} tone="ink" size={20} />
-      <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600" }}>
-        {title}
-      </Text>
-      {value ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          {dot ? <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: dot }} /> : null}
-          <Text numberOfLines={1} style={[styles.footnote, { flex: 1 }]}>
-            {value}
-          </Text>
-        </View>
-      ) : null}
-    </Pressable>
   );
 }
 
@@ -140,7 +86,7 @@ export function SettingsView({
   /** Beside the page it opened (the iPad sheet's sidebar): that page's row, or `project:<path>`, shows selected. */
   selected?: string;
 }) {
-  const { colors, settings: theme } = useTheme();
+  const { settings: theme } = useTheme();
   const styles = useStyles();
   const push = usePush();
   const updates = useAppUpdates();
@@ -167,23 +113,8 @@ export function SettingsView({
         : offline === 0
           ? `${online} online`
           : `${online} online · ${offline} offline`;
-  const routinesAvailable = useRoutinesAvailable(client);
-  const routines = useRoutines(routinesAvailable ? client : null);
-  const routinesOn = routines.routines.filter((routine) => routine.enabled).length;
-  const routinesValue = !client ? "No computer connected" : !routinesAvailable ? "Update your computer" : routines.loading ? undefined : `${routinesOn} on`;
   return (
     <View style={{ gap: 24 }}>
-      <View style={{ flexDirection: "row", gap: 12 }}>
-        <Tile
-          title="Computers"
-          icon={ComputerIcon}
-          value={computersValue}
-          dot={online > 0 ? colors.green : colors.ink4}
-          selected={selected === "computers"}
-          onPress={() => onOpen("computers")}
-        />
-        <Tile title="Routines" icon={RepeatIcon} value={routinesValue} disabled={!routinesAvailable} onPress={() => onOpen("routines")} />
-      </View>
       {updateOnTop ? <Group>{updateRow}</Group> : null}
       <Group title={Platform.OS === "ios" && Platform.isPad ? "On this iPad" : Platform.OS === "ios" ? "On this iPhone" : "On this device"}>
         <Row
@@ -234,12 +165,13 @@ export function SettingsView({
           <Group title={`Code on ${macName}`}>
             <Row title="Worktrees" icon={FolderTreeIcon} selected={selected === "worktrees"} onPress={() => onOpen("worktrees")} />
           </Group>
-          <Group title={macName}>
-            <Row title="Phone & sharing" icon={SmartphoneIcon} selected={selected === "phone-sharing"} onPress={() => onOpen("phone-sharing")} />
-            <Row title="This computer" icon={LaptopIcon} selected={selected === "this-mac"} onPress={() => onOpen("this-mac")} />
-          </Group>
         </>
       ) : null}
+      <Group title="Computers & devices">
+        <Row title="Computers" icon={ComputerIcon} value={computersValue} selected={selected === "computers"} onPress={() => onOpen("computers")} />
+        {client ? <Row title="Phone & sharing" icon={SmartphoneIcon} selected={selected === "phone-sharing"} onPress={() => onOpen("phone-sharing")} /> : null}
+        {client ? <Row title="This computer" icon={LaptopIcon} selected={selected === "this-mac"} onPress={() => onOpen("this-mac")} /> : null}
+      </Group>
       {client && projects.length > 0 ? (
         <Group title="Projects">
           {projects.map((project) => (

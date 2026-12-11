@@ -1,6 +1,5 @@
 import { useRenderValues } from "../render-values";
 import { UI_COPY } from "@milagre/shared/model-copy";
-import { withReportPrompt } from "@milagre/shared/bug-report";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
 import { chrome, lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
@@ -16,6 +15,7 @@ import type Reanimated from "react-native-reanimated";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { sessionForWorktree } from "@milagre/shared/model";
@@ -112,10 +112,21 @@ import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
+import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
+import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
 import { useRailRoom } from "../side-rail";
-import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
-import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
+import {
+  ChatHeaderPlace,
+  chatHeaderActions,
+  chatToolbarModel,
+  OPEN_BROWSER,
+  OPEN_TABS,
+  chatHeaderSlots,
+  chatInfoSection,
+  isPhoneHeader,
+} from "../chat-phone-header";
+import { ErrorNotice, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { ProviderUpdatePane } from "../provider-update-notice";
@@ -125,12 +136,10 @@ import { useTheme } from "../theme";
 import { TopToast } from "../primitives/toast";
 import { useOpenActivity } from "../panel-page";
 import { useHistoryToast } from "../undo-history";
-import { leaveArchived, leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
-import { archiveFromPhone, showArchiveNotice } from "../archive";
+import { settleActions, SettleFlight } from "../settle-flight";
+import { backToList } from "../tab-navigation";
+import { showArchiveNotice } from "../archive";
 import { randomUUID } from "expo-crypto";
-import { runChatAction } from "../chat-actions";
-import { MessageNavigation } from "../message-navigation";
-import { FloatingInboxSlot } from "../attention";
 import { useLinear } from "../use-linear";
 import { useRoutines } from "../use-routines";
 import { useActivityClock } from "../chat-row-store";
@@ -154,7 +163,7 @@ import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
 import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader } from "../chat-header";
-import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
+import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
 
@@ -467,7 +476,6 @@ function ChatPane({
     ? pendingOnScreen(pendingStore.pendingChats, { hostId: connected?.url, projectPath, origin: originChatId, id: params.id })
     : undefined;
   const pendingCanonicalId = pending && session.snapshot ? pendingChatSessionId(session.snapshot.project.state, pending.preview) : null;
-  const archiveRequest = useRef(false);
   const unsent = !!pending && !pending.accepted;
   const sendingKey = `${connected?.url}|${originChatId}`;
   const busy = actionBusy || unsent || sendingKeys.includes(sendingKey);
@@ -578,38 +586,10 @@ function ChatPane({
   const handoffModels = useMemo(() => [...modelsFor("claude", session.models), ...modelsFor("codex", session.models)], [session.models]);
   const shownEntries = useMemo(() => groupedMessages.filter((entry) => !entry.hidden), [groupedMessages]);
   const messageActions = useTranscriptActions(scrollKey, shownEntries, [liveRun, pending, sendingKeys.includes(sendingKey)]);
-  const navigationItems = useMessageNavigation(shownEntries, handoffModels);
   const messagePositions = useRef(new Map<number, number>());
-  const navigationTarget = useRef<number | null>(null);
   useEffect(() => {
     messagePositions.current.clear();
-    navigationTarget.current = null;
   }, [params.id]);
-  const navigateToMessage = (stop: number) => {
-    const target = shownEntries[stop]?.message;
-    const index = target ? messages.indexOf(target) : -1;
-    if (!target || index < 0) return;
-    if (stop === shownEntries.length - 1) {
-      navigationTarget.current = null;
-      following.current = true;
-      scrollToBottom(true);
-      return;
-    }
-    following.current = false;
-    scrollingToBottom.current = false;
-    const id = target.id;
-    navigationTarget.current = id;
-    if (index < messages.length - visible) {
-      messagePositions.current.clear();
-      setShown({ key: scrollKey, count: messages.length - index });
-    } else {
-      const y = messagePositions.current.get(id);
-      if (y !== undefined) {
-        navigationTarget.current = null;
-        scroll.current?.scrollTo({ y: Math.max(0, y - topClear + 12), animated: true });
-      }
-    }
-  };
   const openBrief = useCallback((brief: string, title?: string) => {
     showBrief(brief, title);
     router.push("/handoff-brief");
@@ -690,8 +670,7 @@ function ChatPane({
   }, [leftDeleted, deletedLink]);
   const loaded = targetMatches && !!session.snapshot;
   const needsWorktree = !params.id && !params.worktreeId;
-  const candidates = loaded && needsWorktree ? Object.values(session.snapshot!.project.state.worktrees) : [];
-  const starterId = (candidates.find((item) => item.path === projectPath) || candidates[0])?.id;
+  const starterId = loaded && needsWorktree ? starterWorktreeId(session.snapshot!.project.state.worktrees, projectPath) : undefined;
   useEffect(() => {
     if (!needsWorktree || !loaded) return;
     if (starterId === undefined) router.replace("/projects");
@@ -714,7 +693,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <ChatLeftToolbar back={params.back} onOpenNavigation={panels.show} />;
+  const sidebar = <ChatLeftToolbar back={params.back} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);
@@ -792,41 +771,17 @@ function ChatPane({
   const forkRef = useRef<((messageId: number) => void) | undefined>(undefined);
   const forkFromMessage = useCallback((messageId: number) => forkRef.current?.(messageId), []);
   if (secondary && (!session.client || !session.snapshot || !targetMatches)) {
-    return (
-      <View style={[styles.screen, { alignItems: "center", justifyContent: "center", padding: 24 }]}>
-        <View
-          accessible={!session.error}
-          accessibilityRole="progressbar"
-          accessibilityLabel="Opening Chat…"
-          style={{ alignItems: "center", justifyContent: "center" }}
-        >
-          {session.error ? (
-            <ErrorNotice message={session.error} retry={() => void session.refresh().catch((e: Error) => session.setError(e.message))} retryTitle="Try again" />
-          ) : (
-            <LoadingLogo />
-          )}
-        </View>
-        <View style={{ position: "absolute", top: insets.top + 6, right: 12 }}>
-          <GlassIconButton label="Close Chat" systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
-        </View>
-      </View>
-    );
+    const retry = () => void session.refresh().catch((e: Error) => session.setError(e.message));
+    return <ClosableOpeningChat error={session.error || undefined} retry={retry} top={insets.top + 6} onClose={onClose} />;
   }
   if (!session.client || (!session.snapshot && !wanted)) return <Redirect href="/" />;
-  if (!session.snapshot || !targetMatches || needsWorktree) {
+  if (!session.snapshot || !targetMatches) {
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "", headerShown: true, headerBackVisible: false, gestureEnabled: false }} />
+        <Stack.Screen options={{ title: "", headerShown: true, headerBackVisible: false }} />
         {sidebar}
         <PanelSwipe panels={panels}>
-          <View
-            accessible={!openError}
-            accessibilityRole="progressbar"
-            accessibilityLabel="Opening Chat…"
-            style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}
-          >
-            {openError ? <ErrorNotice message={openError} retry={retryOpen} retryTitle="Try again" /> : wanted || needsWorktree ? <LoadingLogo /> : null}
-          </View>
+          <OpeningChat error={openError || undefined} retry={retryOpen} loading={!!wanted || needsWorktree} style={{ flex: 1, padding: 24 }} />
         </PanelSwipe>
       </View>
     );
@@ -835,7 +790,9 @@ function ChatPane({
   const { project } = session.snapshot;
   const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
-  const chatId = `${project.path}#${params.id ?? `new:${params.worktreeId}`}`;
+  const worktreeId = resolvedWorktreeId(chat?.worktree_id, params.worktreeId, starterId);
+  const worktree = project.state.worktrees[worktreeId];
+  const chatId = `${project.path}#${params.id ?? `new:${worktreeId}`}`;
   forkRef.current = messageForkAction({ client, projectPath: project.path, chat, offline, action, refresh: session.refresh, open: openOtherChat });
   const command = composerCommandHandler({
     chatId,
@@ -876,8 +833,6 @@ function ChatPane({
   const actualProvider = turn.provider;
   const model = selectedModel(actualProvider, turn.model || (chat && !turn.picked ? lastUserModel(project.state, chat.id) : ""), session.models);
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
-  const worktreeId = chat?.worktree_id ?? Number(params.worktreeId);
-  const worktree = project.state.worktrees[worktreeId];
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
     if (!number || !worktree) return false;
@@ -1504,78 +1459,17 @@ function ChatPane({
     else if (id === "linear" && linearIssue) openLinearIssue(linearIssue.url);
     else if (id === "link-issue") linkIssue();
     else if (id === "unlink-issue") void unlinkWorktreeIssue();
-    else if ((id === "undo" || id === "checkpoints") && chat) {
-      setUndoIntent("Undo");
-      void undo.open();
-    } else if (id === "pr" && pr) openPr(pr.number);
+    else if (id === "pr" && pr) openPr(pr.number);
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
-    else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "rename" && chat)
       void promptText(UI_COPY.renameChat, { value: title }).then((value) =>
         value?.trim() ? action(() => client.call("chat:patch", [project.path, chat.id, { title: value.trim() }])) : undefined,
       );
     else if (id === "reload" && chat)
       void action(() => client.call("chat:reload", [chatId]), true).then((done) => done && showToast("Chat reloaded. Your next message starts a fresh agent."));
-    else if (id === "report-bug" && chat) {
-      composer.setDrafts((current) => ({ ...current, [chatId]: withReportPrompt(current[chatId] ?? "") }));
-      setComposerFocusRequest((count) => count + 1);
-    } else if (id === "done" && chat) void markDone(chat);
-    else if (id === "reopen" && chat) void action(() => client.call("chat:patch", [project.path, chat.id, { done: false }]));
-    else if (id === "archive" && chat?.archived) void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]));
-    else if (id === "archive" && chat) void archive(chat);
   }
-  const leaveChat = () => (secondary ? closeBeside() : leaveToList(split.dockable, () => panels.show("left"), !!params.back));
-  const markDone = (finished: NonNullable<typeof chat>) => markChatDone({ client, projectPath: project.path, chat: finished, action, leave: leaveChat });
+  const leaveChat = () => (secondary ? closeBeside() : backToList());
   const settle = settleActions({ chat, messages, busy: { run, pending, offline } }, { client, projectPath: project.path, action, leave: leaveChat });
-  async function archive(target: NonNullable<typeof chat>) {
-    if (busy || archiveRequest.current) return;
-    archiveRequest.current = true;
-    let left = false;
-    const leave = () => {
-      left = true;
-      if (secondary) closeBeside();
-      else leaveArchived(!!params.back, split.dockable, () => panels.show("left"));
-    };
-    const refresh = () => Promise.all([session.refresh(), session.previewProject(project.path)]);
-    setError("");
-    try {
-      if (project.link)
-        await runChatAction({
-          action: "archive",
-          client,
-          projectPath: project.path,
-          state: project.state,
-          link: project.link,
-          chat: target,
-          running: !!run,
-          onConfirm: leave,
-          expectActivity: session.expectActivity,
-          refresh,
-          notify: showArchiveNotice,
-        });
-      else
-        await archiveFromPhone({
-          client,
-          projectPath: project.path,
-          state: project.state,
-          chat: target,
-          running: !!run,
-          chatsHome: chatsHomeOpen,
-          hostId: params.hostId || session.client?.url,
-          onConfirm: () => {
-            session.expectActivity();
-            leave();
-          },
-          notify: showArchiveNotice,
-          refresh,
-        });
-    } catch (e) {
-      if (left) showArchiveNotice(`Could not delete Chat: ${(e as Error).message}`);
-      else setError((e as Error).message);
-    } finally {
-      archiveRequest.current = false;
-    }
-  }
   const agents = (chat?.subagents || []).filter((agent) => !agent.archived);
   const diff = worktree?.diff;
   const linearIssue: LinearIssue | undefined = worktree ? linearIssues[worktree.path] : undefined;
@@ -1620,7 +1514,7 @@ function ChatPane({
   const family = chat && !secondary ? chatFamily(project.state.sessions, `${project.path}#${chat.id}`) : null;
   function openFamilyChat(key: string) {
     if (key === `${project.path}#${chat?.id}`) return;
-    openOtherChat(key);
+    openFamilyRoute(key, { stack: navigation.getState(), hostId: targetHost, secondary, beside: openOtherChat, closeBeside });
   }
   openFamilyRef.current = openFamilyChat;
   const besideParent = bookmark && split.widthClass === "wide" && !secondary ? sessionIdFromKey(bookmark.parent) : undefined;
@@ -1632,6 +1526,7 @@ function ChatPane({
     openFamilyChat(id);
   }
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
+  const topRamp = tabsInHeader ? 20 : topClear - insets.top - chrome.header;
   const tabActions: TabActions = {
     openInPanel,
     terminal: () => setTerminalFor(chatId),
@@ -1690,7 +1585,7 @@ function ChatPane({
       </HeaderTitleBox>
     </>
   );
-  const paneMenu = chatPaneMenu({ chatsHomeOpen, diff, chat, run, ownRoutine, ownHeartbeat, linearIssue, linkHint, agents, busy, canLink, storedIssue, pages });
+  const paneMenu = chatPaneMenu({ chatsHomeOpen, diff, chat, ownRoutine, ownHeartbeat, linearIssue, linkHint, agents, busy, canLink, storedIssue, pages });
   function onSelect(id: string) {
     touchPane(secondary ? "beside" : "routed");
     if (id === OPEN_BROWSER) browserShortcut?.onPress();
@@ -1698,6 +1593,7 @@ function ChatPane({
     else void (openPage(id) || headerAction(id));
   }
   const headerActions = chatHeaderActions({ slots, pr, pages, browser: browserShortcut, tabs: shownTabs, tabCount, menu: paneMenu, onSelect, closeToAngelo });
+  const headerToolbar = chatToolbarModel({ slots, pr, pages, browser: browserShortcut, tabCount, menu: paneMenu, closeToAngelo });
   const paneHeader = paired ? (
     <PaneHeader top={insets.top} secondary={secondary} title={startingChat ? null : header} actions={headerActions} onClose={onClose} />
   ) : null;
@@ -1920,7 +1816,18 @@ function ChatPane({
       <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
-            {chatStackHeader({ pane, title, starting: startingChat, header, sidebar, closeToAngelo, shape: slots.shown.join("|"), actions: headerActions })}
+            {chatStackHeader({
+              pane,
+              title,
+              starting: startingChat,
+              header,
+              sidebar,
+              closeToAngelo,
+              shape: slots.shown.join("|"),
+              actions: headerActions,
+              toolbar: headerToolbar,
+              onSelect,
+            })}
             <View style={{ flex: 1 }}>
               <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
                 {/* The header clearance is in paddingTop; an automatic iOS inset would add it a second time. */}
@@ -2058,10 +1965,6 @@ function ChatPane({
                                 scrollOffset.current = y;
                                 scroll.current?.scrollTo({ y, animated: false });
                               }
-                              if (navigationTarget.current === message.id) {
-                                navigationTarget.current = null;
-                                scroll.current?.scrollTo({ y: Math.max(0, layout.y - topClear + 12), animated: true });
-                              }
                             }}
                           >
                             {renderSubchatNote(message) ??
@@ -2148,11 +2051,8 @@ function ChatPane({
                   {error ? <ErrorNotice message={error} /> : null}
                   {session.error && !offline ? <ErrorNotice message={session.error} retry={() => router.dismissTo("/")} /> : null}
                 </KeyboardChatScrollView>
-                {/* The transcript blurs and fades under the transparent header, as under the composer. iOS's own soft edge can't
-        find this scroll view (it only follows each view's first child), so the blur is drawn here. It ends where the
-        transcript's top padding does and gradually strengthens toward the status bar. It shows only while the transcript
-        is under the header, so the dots run edge to edge otherwise. */}
-                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid={tabsInHeader} ramp={tabsInHeader ? 20 : undefined} />}
+                {/* Solid behind the title and Project line; drawn here because iOS's own soft edge only follows a view's first child. */}
+                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid ramp={topRamp} />}
                 {paneHeader}
                 {bookmark && (
                   <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.top + chrome.header + 8} onBack={onOpenFamilyChat} />
@@ -2247,17 +2147,8 @@ function ChatPane({
                     <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
-                {!secondary && <FloatingInboxSlot bottom={dockHeight + 12} />}
                 {toast ? <TopToast top={insets.top + 64} text={toast.text} ms={3000} /> : null}
                 {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.top + 64} {...historyToast} /> : null}
-                <MessageNavigation
-                  items={navigationItems}
-                  onSelect={navigateToMessage}
-                  top={topClear - 12}
-                  bottom={dockHeight + 12}
-                  keyboardOffset={lift}
-                  followKeyboard={!terminalTyping}
-                />
                 <KeyboardStickyView
                   enabled={!terminalTyping}
                   pointerEvents="box-none"

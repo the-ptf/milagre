@@ -144,7 +144,7 @@ export function DesignChatsSection({
                 sections={page ? [] : libraryAddSections(library)}
                 onSelect={(action) => {
                   if (!source || !library || !isLibraryAdd(action)) return;
-                  void addToLibrary(source, action, library.pages, { chatId: chat.chatId, designId: design.id }).then((entry) => entry && onChanged());
+                  void addToLibrary(source, action, library.pages, { chatId: chat.chatId, designId: design.id }, path).then((entry) => entry && onChanged());
                 }}
               >
                 <View style={{ minHeight: 48, justifyContent: "center", paddingVertical: space.sm }}>

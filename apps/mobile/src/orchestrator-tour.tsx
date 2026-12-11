@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
 import { ArrowUp01Icon, CheckmarkCircle02Icon, ComputerTerminal01Icon, GitMergeIcon, MinusSignIcon } from "./icon-data";
 import { activeRoles, isMemoryImporting, type OrchestratorMemoryNote, type OrchestratorSnapshot, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -15,6 +14,7 @@ import type { OrchestratorStore } from "./orchestrator-store";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { PageScroll, PillButton, pressStyle, useStyles } from "./ui";
+import { openSettingsPage } from "./tab-navigation";
 
 const PROMPT = "the rest timer skips on the lock screen in my gym app";
 const AT = { box: 3000, type: 3600, send: 5700, started: 6600, autopilot: 10600, answered: 11800, merge: 12800, end: 15200 } as const;
@@ -336,7 +336,7 @@ export function OrchestratorTour({ snapshot, store }: { snapshot: OrchestratorSn
   const caption = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote };
   let body;
   if (step > 2 && !asked) body = <Consent snapshot={snapshot} onRead={read} onSkip={() => void store.saveSettings({ tourDone: true })} />;
-  else if (step > 2 && !reading) body = <Summary snapshot={snapshot} store={store} onReview={() => router.push("/orchestrator-settings")} />;
+  else if (step > 2 && !reading) body = <Summary snapshot={snapshot} store={store} onReview={() => openSettingsPage("/orchestrator-settings")} />;
   else
     body = (
       <View style={{ flex: 1, paddingHorizontal: space.gutter, paddingBottom: Math.max(insets.bottom, space.xl), gap: space.xl }}>

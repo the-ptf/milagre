@@ -116,7 +116,7 @@ export default function DictationModelScreen() {
       <SettingsScroll>
         <Text style={styles.muted}>
           {Platform.OS === "ios"
-            ? "Whisper transcribes on this iPhone when Dictation language is Detect automatically. A picked language uses Apple's built-in recognizer, no download."
+            ? "Whisper transcribes on this iPhone when Dictation language is Automatic. A picked language uses Apple's built-in recognizer, no download."
             : "Whisper transcribes on this phone, so your voice never leaves it. Picking a model downloads it once."}
         </Text>
         <View style={[styles.card, { padding: 0, gap: 0, borderRadius: radius.card }]} accessibilityRole="radiogroup">

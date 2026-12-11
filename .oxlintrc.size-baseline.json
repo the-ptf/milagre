@@ -538,7 +538,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2273,
+            "max": 2169,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,7 +546,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2038,
+            "max": 1936,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -680,20 +680,6 @@
       }
     },
     {
-      "files": ["apps/mobile/src/pr-overview.tsx"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 325,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
-        "complexity": ["error", 54]
-      }
-    },
-    {
       "files": ["apps/mobile/src/primitives/list-row.tsx"],
       "rules": {
         "complexity": ["error", 45]
@@ -705,7 +691,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 476,
+            "max": 428,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -777,14 +763,6 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 259,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "complexity": ["error", 61]
       }
     },
