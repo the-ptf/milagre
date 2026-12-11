@@ -337,6 +337,21 @@ test("a reopened task with hundreds of merged PRs remembers every one of them", 
   assert.deepEqual(marked, []);
 });
 
+test("a Done move that took effect before its save failed keeps the merge acknowledged", async (t) => {
+  const sessions = { 1: withPrs(1) };
+  const { sweep, store } = setup(t, {
+    tasks: [{ id: "t", sessionId: 1, outcome: "merged" }],
+    sessions,
+    prs: [pr(1, "MERGED")],
+    onMark: () => {
+      sessions[1] = { ...sessions[1], done_at: NOW };
+      throw new Error("couldn't save");
+    },
+  });
+  await sweep.sweep();
+  assert.deepEqual(store.task("t").mergedDone, ["https://github.com/o/r/pull/1"]);
+});
+
 test("PRs are read in batches GitHub's lookup takes, so a merge past the first 60 still counts", async (t) => {
   const numbers = Array.from({ length: 70 }, (_, index) => index + 1);
   const batches = [];

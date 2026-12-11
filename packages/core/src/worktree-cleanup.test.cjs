@@ -391,7 +391,10 @@ test(
     const later = await fx.make("later");
     const laterHead = await squashMerge(later);
     await commit(later, "after-merge.txt");
-    assert.equal(await mergedClean(await worktreeStatus(later.path, later.base), later.path, [laterHead]), false, "a commit after the merge keeps it");
+    const laterStatus = await worktreeStatus(later.path, later.base);
+    assert.equal(await mergedClean(laterStatus, later.path, [laterHead]), false, "a commit after the merge keeps it");
+    later.git("switch", "--detach", laterHead);
+    assert.equal(await mergedClean(laterStatus, later.path, [laterHead]), false, "the checked commit counts, not a HEAD moved since");
 
     const dirty = await fx.make("dirty");
     const dirtyHead = await squashMerge(dirty);

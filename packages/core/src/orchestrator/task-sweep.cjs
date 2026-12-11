@@ -83,7 +83,7 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       try {
         await ports.markDone(task.projectPath, task.sessionId, Math.min(now(), Number.isFinite(mergedAt) ? mergedAt : now()));
       } catch (error) {
-        acknowledge(task.mergedDone ?? []);
+        if (!ports.heldState(task.projectPath)?.sessions?.[task.sessionId]?.done_at) acknowledge(task.mergedDone ?? []);
         console.warn("[orchestrator] couldn't move a merged task's Chat to Done:", error.message);
         continue;
       }

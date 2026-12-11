@@ -37,14 +37,16 @@ async function worktreeStatus(worktreePath, base) {
 const SHA = /^[0-9a-f]{40}$/;
 
 /**
- * Whether one of `heads` (the head commits of the worktree's merged pull requests) holds its HEAD. A squash or rebase
+ * Whether one of `heads` (the head commits of the worktree's merged pull requests) holds `commit`, the HEAD its status
+ * recorded (never the live HEAD, which another Git command may have moved since). A squash or rebase
  * merge leaves the branch's commits on no branch, and GitHub deletes the remote branch, so `worktreeStatus` counts
  * merged work as unpushed. False when git can't tell.
  */
-async function heldByMerged(worktreePath, heads) {
+async function heldByMerged(worktreePath, commit, heads) {
+  if (!SHA.test(commit ?? "")) return false;
   for (const head of new Set(heads)) {
     if (!SHA.test(head ?? "")) continue;
-    if ((await run(worktreePath, ["merge-base", "--is-ancestor", "--end-of-options", "HEAD", head]).catch(() => null))?.ok) return true;
+    if ((await run(worktreePath, ["merge-base", "--is-ancestor", "--end-of-options", commit, head]).catch(() => null))?.ok) return true;
   }
   return false;
 }
@@ -52,7 +54,7 @@ async function heldByMerged(worktreePath, heads) {
 /** Whether nothing in the worktree is lost without it: nothing uncommitted, and every commit pushed or in a merged PR. */
 async function mergedClean(status, worktreePath, heads) {
   if (!status || status.branch === null || status.uncommitted !== 0) return false;
-  return status.unpushed === 0 || heldByMerged(worktreePath, heads);
+  return status.unpushed === 0 || heldByMerged(worktreePath, status.head, heads);
 }
 
 function isInside(root, target) {

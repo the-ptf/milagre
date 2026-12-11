@@ -348,8 +348,8 @@ open until another PR merges. From there the Done retention runs as for any Done
 Done sweep archives the Chat and retires its Worktree through `chat-worktree-retire.cjs`, the path Routine Runs use. The
 Chat moves to the Project folder with `formerWorktree`, transcript and PR links intact, findable in search with Archived
 on; the Worktree and its `milagre/` branch go. The move applies only if no Chat there changed since the check, and the
-removal never passes `--force`, so a file saved meanwhile keeps the Worktree. A Worktree with uncommitted work, a commit
-after the merge or an open PR from its branch stays.
+removal never passes `--force`, so a file saved meanwhile keeps the Worktree. A Worktree with uncommitted work, an
+unpushed commit no merged PR includes, or an open PR from its branch stays.
 
 A turn that ends in prose can't say whether the work is finished, so a task's agent says it is blocked with the
 `task_blocked` milagre tool, which only task Chats get (every provider; the task prompt tells it when). It stores
