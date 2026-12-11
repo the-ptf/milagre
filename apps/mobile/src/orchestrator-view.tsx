@@ -24,8 +24,9 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
-import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
-import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
+import { dropEndedDrafts } from "./orchestrator-drafts";
+import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
+import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
@@ -115,6 +116,30 @@ function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: n
   return { highlight, goTo, place };
 }
 
+/**
+ * Follows the Tasks sheet's Answer: opens the composer on that task and scrolls to its question. Also forgets this
+ * computer's Other drafts once it reports their task answered or cancelled, not while a Cancel is still in flight.
+ */
+function useAskedQuestions(
+  { entries, messages, tasks }: { entries: readonly ThreadEntry[]; messages: readonly OrchestratorMessage[]; tasks: readonly OrchestratorTask[] },
+  host: string,
+  goTo: (id: string) => void,
+  onAsk: (taskId: string | null) => void,
+) {
+  const asked = useAskedAbout();
+  const [turn, setTurn] = useState(asked.turn);
+  if (asked.turn !== turn) {
+    setTurn(asked.turn);
+    onAsk(asked.id);
+  }
+  useEffect(() => dropEndedDrafts(host, messages, tasks), [host, messages, tasks]);
+  const shown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
+  useEffect(() => {
+    if (shown && asked.id) goTo(askedId(asked.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
+  }, [asked.turn]);
+}
+
 function Conversation({
   snapshot,
   store,
@@ -171,22 +196,20 @@ function Conversation({
     const next = Math.max(0, to);
     if (next < from) setFirst(windowAt(entries, next));
   };
-  const reveal = (messageId: string) => {
-    const at = entryOf(entries, messageId);
+  const reveal = (id: string) => {
+    const at = id.startsWith(askedId("")) ? entries.findIndex((entry) => entry.asks.some((task) => askedId(task.id) === id)) : entryOf(entries, id);
     if (at < 0 || at >= from) return false;
     earlier(at - 1);
     return true;
   };
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
-  const asked = useAskedAbout();
-  const [askedTurn, setAskedTurn] = useState(asked.turn);
-  if (asked.turn !== askedTurn) {
-    setAskedTurn(asked.turn);
-    setFocus(asked.id);
+  const host = home.hostId ?? "home";
+  useAskedQuestions({ entries, messages, tasks }, host, goTo, (id) => {
+    setFocus(id);
     setCollapsed(false);
-  }
-  const needs = columnItems(items, "needs");
+  });
+  const needs = columnItems(items, "needs").filter((item) => item.kind !== "needs-answer");
   const index = Math.max(
     0,
     needs.findIndex((item) => item.task.id === focus),
@@ -211,12 +234,14 @@ function Conversation({
     [store],
   );
   const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
+  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
   const context = useMemo<ThreadContext>(
     () => ({
       client: home.client,
       projects,
       hostName,
+      host,
       name: settings.name,
       color,
       fill,
@@ -225,12 +250,13 @@ function Conversation({
       cheers,
       act,
       startTask,
+      answer: answerTask,
       openTask,
       reply: replyTo,
       goTo,
       place,
     }),
-    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
+    [home.client, projects, hostName, host, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, answerTask, replyTo, goTo, place],
   );
   const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
@@ -339,7 +365,6 @@ function Conversation({
                     items={needs}
                     index={index}
                     name={settings.name}
-                    messages={messages}
                     projects={projects}
                     store={store}
                     session={session}
