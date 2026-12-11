@@ -105,7 +105,12 @@ function linearTrigger(trigger, { linearEvent, team, label, state }) {
   return next;
 }
 
-function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace }, { defaultTimezone, linearWorkspaces }) {
+function routineTrigger({ trigger, cron, every, timezone, linearEvent, team, label, state, workspace, skill }, { defaultTimezone, linearWorkspaces }) {
+  if (trigger === "skill") {
+    const name = typeof skill === "string" ? skill.trim() : "";
+    if (!/^[a-zA-Z0-9][\w.:-]*$/.test(name)) throw new Error("A skill trigger needs skill: the skill's name, without the slash.");
+    return { kind: "skill", name };
+  }
   if (trigger === "schedule") {
     if ((cron === undefined) === (every === undefined)) throw new Error("Give exactly one of cron or every, not both and not neither.");
     const zone = timezone ?? defaultTimezone();
@@ -242,14 +247,15 @@ function createRoutineTools({
       },
       {
         name: ROUTINE_CREATE,
-        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
+        description: `Set a Routine: Milagre starts a fresh Chat in ${linkChat ? "projectPath, one of this Link's Projects," : "this Project"} on a schedule, when something happens in Linear, or when a skill is used in that Project. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. trigger "skill" needs skill, the skill's name without the slash. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.`,
         input: {
           ...(linkChat
             ? { projectPath: z.string().min(1).max(8192).optional().describe("The Project each Run starts in; not needed for an Angelo task.") }
             : {}),
           name: z.string().min(1).max(80).describe("Short name."),
           prompt: z.string().min(1).max(4000).describe("What each Run's Chat should do."),
-          trigger: z.enum(["schedule", "linear"]).describe("What starts a Run."),
+          trigger: z.enum(["schedule", "linear", "skill"]).describe("What starts a Run."),
+          skill: z.string().min(1).max(200).optional().describe("For a skill trigger: the skill's name, without the slash."),
           cron: cronField.optional(),
           every: everyField.optional(),
           timezone: timezoneField.optional(),

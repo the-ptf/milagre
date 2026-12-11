@@ -52,6 +52,10 @@ const TRIGGER_FIELDS = {
   ],
   webhook: [{ path: "delivery.id", type: "text", label: "delivery.id" }],
   schedule: [{ path: "time", type: "text", label: "time" }],
+  skill: [
+    { path: "skill.name", type: "text", label: "skill.name" },
+    { path: "skill.text", type: "text", label: "skill.text" },
+  ],
 };
 
 export function triggerFields(triggerKind) {
@@ -410,6 +414,7 @@ export function triggerValues(event, at) {
     };
     if (event.comment) values.comment = { body: event.comment.body, author: event.comment.author };
   } else if (event?.kind === "webhook") values.delivery = { id: event.deliveryId };
+  else if (event?.kind === "skill") values.skill = { name: event.name, text: event.text };
   if (at !== undefined) values.time = new Date(at).toISOString();
   return values;
 }

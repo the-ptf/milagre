@@ -403,13 +403,15 @@ export type WorktreeLinkedContext = {
 };
 
 /**
- * What starts a Routine: the clock, a change in a Linear workspace, or a POST to its webhook URL. A webhook's `hookId` is
- * the hex sha256 of the secret in the URL, so the Routine never holds the secret itself; `signed` says an HMAC is checked.
+ * What starts a Routine: the clock, a change in a Linear workspace, a POST to its webhook URL, or someone using a skill.
+ * A webhook's `hookId` is the hex sha256 of the secret in the URL, so the Routine never holds the secret itself; `signed`
+ * says an HMAC is checked. A skill trigger's `name` is the skill, without the slash.
  */
 export type RoutineTrigger =
   | { kind: "schedule"; cron: string; timezone: string }
   | { kind: "linear"; workspace: string; event: "assigned" | "label-added" | "state" | "comment"; team?: string; label?: string; state?: string }
-  | { kind: "webhook"; hookId: string; signed: boolean };
+  | { kind: "webhook"; hookId: string; signed: boolean }
+  | { kind: "skill"; name: string };
 
 export type RoutineTarget =
   | { kind: "chat"; chatId: string }
@@ -443,7 +445,8 @@ export interface LinearCommentSnapshot {
 export type RoutineEvent =
   | { kind: "schedule" }
   | { kind: "linear"; key: string; change: "assigned" | "label-added" | "state" | "comment"; issue: LinearIssueSnapshot; comment?: LinearCommentSnapshot }
-  | { kind: "webhook"; key: string; deliveryId: string };
+  | { kind: "webhook"; key: string; deliveryId: string }
+  | { kind: "skill"; key: string; name: string; text: string };
 
 /**
  * How a Run ended or stands. `ended` is a flow Run that stopped without failing: an approval rejected or expired, or ended

@@ -18,6 +18,7 @@ import {
   type RoutineFormState,
   type RoutineFormStep,
 } from "@milagre/shared/routine-form";
+import type { SkillCatalog } from "@milagre/shared/model";
 import { pickerProviders } from "@milagre/shared/providers";
 import { useSession } from "./session";
 import { useRoutines, type RoutineWithRuns } from "./use-routines";
@@ -55,6 +56,12 @@ type Submitted = { problem: RoutineFormProblem } | { id: string; hookUrl?: strin
 function currentProjectOf(targets: Targets | null | undefined, path: string | undefined) {
   const projects = targets?.projects ?? [];
   return projects.find((item) => item.path === path)?.path ?? projects[0]?.path ?? "";
+}
+
+function useFormSkills(client: Client | null, trigger: RoutineFormState["trigger"], targets: Targets | null | undefined, path: string | undefined) {
+  const projectPath = currentProjectOf(targets, path);
+  const catalog = useRpc<SkillCatalog>(trigger === "skill" && client ? client : null, "skills:list", [projectPath || null]).data;
+  return { projectPath, skills: catalog?.skills ?? [] };
 }
 
 async function submitRoutine(client: Client, routine: RoutineWithRuns | undefined, resolved: RoutineFormState, flow: boolean): Promise<Submitted | null> {
@@ -200,11 +207,12 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const editing = !!routine;
   const flow = routine ? !!routine.flow : kind === "flow";
   const targets = useRpc<Targets>(client, "routines:targets", []).data;
+  const { projectPath, skills } = useFormSkills(client, form.trigger, targets, session.snapshot?.project.path);
   const linearOptions = useRpc<LinearOptions>(form.trigger === "linear" ? client : null, "routines:linear-options", [
     { workspace: form.linear.workspace || undefined, team: form.linear.team || undefined },
   ]).data;
   const hook = useRpc<Hook>(routine?.trigger.kind === "webhook" && client ? client : null, "routines:hook", [routine?.id ?? ""]);
-  const resolved = resolveForm(form, linearOptions, currentProjectOf(targets, session.snapshot?.project.path));
+  const resolved = resolveForm(form, linearOptions, projectPath);
   const blocked = !client || !!routines.unavailable || saving;
   const navigation = useFormSteps(id, resolved, routine, flow, blocked);
   const { step, validation, editStep } = navigation;
@@ -301,6 +309,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
     colors,
     styles,
     linearOptions,
+    skills,
     targets,
     url: hookUrl || hook.data?.url || "",
     change,

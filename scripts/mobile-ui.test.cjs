@@ -19692,7 +19692,7 @@ test("the phone New Routine validates each step, keeps choices on Back, and show
   heading("Start", 1);
   assert.deepEqual(
     allNodes(tree, (node) => node.props?.accessibilityRole === "radio").map((node) => node.props.accessibilityLabel),
-    ["Single prompt. One turn on a prompt", "Flow. Steps, checks and approvals", "On a schedule", "Linear event", "Webhook"],
+    ["Single prompt. One turn on a prompt", "Flow. Steps, checks and approvals", "On a schedule", "Linear event", "Webhook", "Skill"],
   );
   const input = find(tree, (node) => node.type === "Field" && node.props.label === "Name");
   assert.equal(input.props.placeholder, "Name this Routine");

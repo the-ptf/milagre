@@ -2,9 +2,10 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const util = require("node:util");
-const { normalizeBabysitSettings } = require("@milagre/shared/babysit");
 const { checkDraftSteps, checkFlowSteps } = require("@milagre/shared/routine-flows");
 const { everyToCron, nextRun } = require("./cron.cjs");
+const { bindSkillRoutines } = require("./skill-trigger.cjs");
+const { LINEAR_EVENTS, checkTrigger } = require("./trigger.cjs");
 
 const DEFAULT_EXPIRY_MS = 7 * 864e5;
 const MAX_EXPIRY_MS = 30 * 864e5;
@@ -35,9 +36,6 @@ const MAX_FAILED_IN_A_ROW = 3;
 const NAME_MAX = 80;
 const PROMPT_MAX = 4000;
 const MAX_RUNS_LIMIT = 1000;
-const LINEAR_EVENTS = ["assigned", "label-added", "state", "comment"];
-const HOOK_ID = /^[0-9a-f]{64}$/i;
-const PR_REPO = /^[^/\s]+(\/[^/\s]+){2,}$/;
 const PULL_REQUEST_RUNS = 1;
 const CONCURRENT_RUNS = 3;
 const QUEUE_MAX = 20;
@@ -88,43 +86,6 @@ function checkExpiresAt(value, at) {
   return value;
 }
 
-function isHttpUrl(value) {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-function checkTrigger(value) {
-  if (!isObject(value)) throw new Error("A Routine needs a trigger");
-  switch (value.kind) {
-    case "schedule":
-      return { kind: "schedule", cron: checkText(value.cron, "cron"), timezone: checkText(value.timezone, "timezone") };
-    case "linear": {
-      if (!LINEAR_EVENTS.includes(value.event)) throw new Error(`event must be one of ${LINEAR_EVENTS.join(", ")}`);
-      const trigger = { kind: "linear", workspace: checkText(value.workspace, "workspace"), event: value.event };
-      for (const key of ["team", "label", "state"]) if (value[key] !== undefined) trigger[key] = checkText(value[key], key);
-      if (trigger.event === "label-added" && trigger.label === undefined) throw new Error("A label-added trigger needs a label");
-      if (trigger.event === "state" && trigger.state === undefined) throw new Error("A state trigger needs a state");
-      return trigger;
-    }
-    case "webhook": {
-      if (typeof value.hookId !== "string" || !HOOK_ID.test(value.hookId)) throw new Error("hookId must be 64 hex characters");
-      return { kind: "webhook", hookId: value.hookId.toLowerCase(), signed: value.signed === undefined ? false : checkFlag(value.signed, "signed") };
-    }
-    case "pull-request": {
-      if (typeof value.url !== "string" || !isHttpUrl(value.url)) throw new Error("url must be an http(s) address");
-      if (typeof value.repo !== "string" || !PR_REPO.test(value.repo)) throw new Error("repo must look like host/owner/repo");
-      if (!Number.isInteger(value.number) || value.number < 1) throw new Error("number must be a positive whole number");
-      return { kind: "pull-request", url: value.url, repo: value.repo, number: value.number, settings: normalizeBabysitSettings(value.settings) };
-    }
-    default:
-      throw new Error("trigger kind must be schedule, linear, webhook or pull-request");
-  }
-}
-
 const HEADER_NAME = /^[a-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
 function checkSigningHeader(value, trigger) {
   if (trigger.kind !== "webhook") throw new Error("Only a webhook Routine has a signature header");
@@ -169,9 +130,9 @@ function issueNames(event) {
 }
 
 function assertEvent(value) {
-  const kinds = ["linear", "webhook", "pull-request"];
+  const kinds = ["linear", "webhook", "pull-request", "skill"];
   if (!isObject(value) || !kinds.includes(value.kind) || typeof value.key !== "string" || value.key === "") {
-    throw new Error("An event needs a kind of linear, webhook or pull-request, and a key");
+    throw new Error("An event needs a kind of linear, webhook, pull-request or skill, and a key");
   }
 }
 
@@ -249,6 +210,7 @@ function validTrigger(trigger) {
   if (trigger.kind === "schedule") return text(trigger.cron) && text(trigger.timezone);
   if (trigger.kind === "linear") return text(trigger.workspace) && LINEAR_EVENTS.includes(trigger.event);
   if (trigger.kind === "webhook") return text(trigger.hookId);
+  if (trigger.kind === "skill") return text(trigger.name);
   if (trigger.kind === "pull-request") {
     return text(trigger.url) && text(trigger.repo) && Number.isInteger(trigger.number) && trigger.number >= 1 && isObject(trigger.settings);
   }
@@ -665,7 +627,7 @@ function createRoutineStore({
     assertWritable();
     if (!isObject(input)) throw new Error("A Routine needs its settings");
     const at = now();
-    if (input.target?.kind === "chat" && (input.trigger?.kind === "linear" || input.trigger?.kind === "webhook")) {
+    if (input.target?.kind === "chat" && (input.trigger?.kind === "linear" || input.trigger?.kind === "webhook" || input.trigger?.kind === "skill")) {
       throw new Error("Only schedule triggers can target an existing Chat");
     }
     const name = checkText(input.name, "name", NAME_MAX);
@@ -1201,7 +1163,7 @@ function createRoutineStore({
     });
   }
 
-  return {
+  return bindSkillRoutines({
     list,
     get,
     runs,
@@ -1242,7 +1204,7 @@ function createRoutineStore({
     hookIds,
     expireDue,
     recoverInterrupted,
-  };
+  });
 }
 
 module.exports = { createRoutineStore };

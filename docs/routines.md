@@ -16,3 +16,5 @@ The Steps tab and an open Run draw the same canvas from `@milagre/shared/routine
 Rejected: a separate SQLite database for flow Runs. The store's single atomic file already gives each step its transaction, and one place keeps the Runs list, trimming and paired-computer routing as they are. Revisit if flow Runs make `routines.json` large.
 
 Open: no reservation stops two Routines from working the same issue. That needs a contract with the Routines that pick issues today.
+
+A skill trigger starts a Run when a Chat in the Routine's Project sends a message that invokes that skill (`/name`). The message is `{{skill.text}}` and the name is `{{skill.name}}`. A Run's own turn does not start another Run, so a prompt that mentions the skill does not loop. Using the skill in another Project does not start it. An Angelo skill Routine starts from any Chat on this computer.

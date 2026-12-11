@@ -37,6 +37,7 @@ export const TRIGGER_LOOK: StepLook = { icon: FlashIcon, tone: "purple", tint: "
 export function triggerTitle(trigger: RoutineTrigger | { kind: string }): string {
   if (trigger.kind === "schedule") return "On a schedule";
   if (trigger.kind === "webhook") return "Webhook";
+  if (trigger.kind === "skill") return "Skill";
   if (trigger.kind !== "linear") return "Trigger";
   const event = (trigger as Extract<RoutineTrigger, { kind: "linear" }>).event;
   if (event === "label-added") return "Linear label added";
@@ -114,6 +115,7 @@ export function triggerRunLine(run: RoutineRun) {
     return event.issue.state ? `Moved to ${event.issue.state} at ${at}` : `Moved at ${at}`;
   }
   if (event?.kind === "webhook") return `Delivery at ${at}`;
+  if (event?.kind === "skill") return `/${event.name} at ${at}`;
   return `Started at ${at}`;
 }
 

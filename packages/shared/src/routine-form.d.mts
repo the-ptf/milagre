@@ -23,10 +23,11 @@ export type RoutineLinearEvent = "assigned" | "label-added" | "state" | "comment
 /** Everything the Routines form holds. Empty strings mean "not chosen". */
 export type RoutineFormState = {
   name: string;
-  trigger: "schedule" | "linear" | "webhook";
+  trigger: "schedule" | "linear" | "webhook" | "skill";
   schedule: RoutineFormSchedule;
   linear: { workspace: string; event: RoutineLinearEvent; team: string; label: string; state: string };
   webhook: { signed?: boolean; signingHeader: string; signingSecret: string };
+  skill: { name: string };
   projectPath: string;
   /** "orchestrator": each Run is a new Orchestrator task, which picks the Project, role and model. */
   runIn: "worktree" | "project" | "chat" | "orchestrator";
@@ -53,6 +54,7 @@ export type RoutineFormField =
   | "label"
   | "state"
   | "signingSecret"
+  | "skill"
   | "project"
   | "runIn"
   | "chat"

@@ -46,6 +46,7 @@ export const FIELD_TYPE_WORDS: Record<FlowField["type"], string> = {
 export function triggerTitle(trigger: RoutineTrigger): string {
   if (trigger.kind === "schedule") return "Schedule";
   if (trigger.kind === "webhook") return "Webhook";
+  if (trigger.kind === "skill") return "Skill";
   if (trigger.kind !== "linear") return "Trigger";
   switch (trigger.event) {
     case "assigned":
@@ -86,6 +87,7 @@ export function triggerRunText(routine: Routine, run: RoutineRun): string {
     return change === "assigned" ? `${issue.key} assigned at ${at}` : `${what} ${issue.key} at ${at}`;
   }
   if (run.event?.kind === "webhook") return `Delivery at ${at}`;
+  if (run.event?.kind === "skill") return `/${run.event.name} at ${at}`;
   return run.flow?.dryRun ? `Test run at ${at}` : `Started at ${at}`;
 }
 
