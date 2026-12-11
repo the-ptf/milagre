@@ -82,6 +82,7 @@ const antigravityAcp = {
   isLoginError,
   isSubscriptionError,
   resolveModel,
+  steer: true,
   subagents: (options) => new AntigravitySubagents(options),
   subscriptionMessage: "Antigravity needs an eligible subscription for this Google account. Choose another account in Settings, then send your message again.",
   tempRoot: path.join(os.tmpdir(), "milagre-antigravity"),

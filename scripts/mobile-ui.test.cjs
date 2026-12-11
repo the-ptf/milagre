@@ -10986,7 +10986,7 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
       const screen = ongoingChatHost({ contextSettings: { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps } });
       screen.session.snapshot.project.state.sessions[7].provider = provider;
       screen.session.snapshot.runs.runs["/p#7"] = { startedAt: Date.now(), questions: [], approvals: [], steps: [] };
-      const label = followUps === "now" && ["claude", "codex"].includes(provider) ? "Send now" : "Queue message";
+      const label = followUps === "now" && ["claude", "codex", "antigravity"].includes(provider) ? "Send now" : "Queue message";
       const send = find(screen.render(), (node) => node.type === "IconButton" && node.props.label === label);
       assert.ok(send);
       void send.props.onPress();
@@ -11787,8 +11787,8 @@ test("a phone Chat on a provider that can't steer shows its queue over the compo
   const state = screen.session.snapshot.project.state;
   state.sessions[7] = {
     ...state.sessions[7],
-    provider: "antigravity",
-    queued: [{ id: "q1", body: "then add tests", model: "gemini-3-pro", provider: "antigravity", queuedAt: 1 }],
+    provider: "kiro",
+    queued: [{ id: "q1", body: "then add tests", model: "kiro:auto", provider: "kiro", queuedAt: 1 }],
   };
   screen.session.snapshot.runs.runs["/p#7"] = { startedAt: Date.now(), questions: [], approvals: [], steps: [] };
   const tree = screen.render();
