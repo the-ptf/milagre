@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Platform, View, useWindowDimensions } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
+import { barsInSideColumn } from "./split-width";
 import { useTheme } from "./theme";
 
 const SIDES: Edge[] = ["left", "right"];
@@ -18,12 +19,10 @@ export function useFrame(): Frame {
   return useMemo(() => ({ width: window.width - left - right, height: window.height, left, right }), [window.width, window.height, left, right]);
 }
 
-/** The narrowest side safe area iOS stands the system's bars in: the iPhone Duo's sensor column. */
-const SIDE_COLUMN = 44;
-
-/** Whether the window's bars stand in a side column, so a screen's header keeps no room for its buttons. */
+/** Whether iOS stands the window's bars in a side column (the iPhone Duo's sensor column), so a screen's header keeps no room for its buttons. */
 export function useSideColumn() {
-  return useFrame().right >= SIDE_COLUMN;
+  const frame = useFrame();
+  return Platform.OS === "ios" && barsInSideColumn(frame);
 }
 
 /**

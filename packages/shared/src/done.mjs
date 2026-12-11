@@ -40,3 +40,43 @@ export function doneCountdown(session, retentionHours, now = Date.now()) {
   const minutes = Math.min(retentionHours * 60, Math.max(0, Math.ceil((due - now) / 60_000)));
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
+
+/** Whether `ancestor` is above `id` in its subchat chain. A loop in a broken chain stops where it repeats. */
+function isBelow(id, ancestor, parentOf) {
+  const seen = new Set([id]);
+  for (let at = parentOf(id); at !== undefined && !seen.has(at); at = parentOf(at)) {
+    if (at === ancestor) return true;
+    seen.add(at);
+  }
+  return false;
+}
+
+/** The subchats under Chat `id`, at any depth, still open: moving a Chat to Done takes them with it. */
+export function openSubchatsBelow(sessions, id) {
+  const parentOf = (at) => sessions[at]?.parent;
+  return Object.values(sessions).filter((session) => !session.archived && !session.done_at && isBelow(session.id, id, parentOf));
+}
+
+/** The subchats under Done Chat `id` that went to Done with it (same `done_at`): reopening it brings them back too. */
+export function subchatsDoneWith(sessions, id) {
+  const doneAt = sessions[id]?.done_at;
+  const parentOf = (at) => sessions[at]?.parent;
+  return doneAt ? Object.values(sessions).filter((session) => !session.archived && session.done_at === doneAt && isBelow(session.id, id, parentOf)) : [];
+}
+
+/**
+ * The pending Done mark a Chat shows before the host answers: its own, else a mark on a Chat above it. Done above takes
+ * an open subchat along; a reopen above brings back a subchat that went to Done with it (`doneAtOf` equal).
+ */
+export function familyDoneMark(id, parentOf, markOf, doneAtOf) {
+  const own = markOf(id);
+  if (own !== undefined) return own;
+  const seen = new Set([id]);
+  for (let at = parentOf(id); at !== undefined && !seen.has(at); at = parentOf(at)) {
+    seen.add(at);
+    const mark = markOf(at);
+    if (mark) return mark;
+    if (mark === null && doneAtOf(id) && doneAtOf(id) === doneAtOf(at)) return null;
+  }
+  return undefined;
+}

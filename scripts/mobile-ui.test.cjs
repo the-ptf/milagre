@@ -548,7 +548,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         const frame = () => ({ width: 390, height: 844, left: 0, right: 0, ...modules["react-native"]?.useWindowDimensions?.() });
         return {
           useFrame: frame,
-          useSideColumn: () => frame().right >= 44,
+          useSideColumn: () => {
+            const { left, right } = frame();
+            return modules["react-native"]?.Platform?.OS === "ios" && left > 0 !== right > 0;
+          },
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };

@@ -494,3 +494,87 @@ test("a rejected sign-in code says why, and codes go only to a running Claude si
   await accounts.login("codex", "default");
   await assert.rejects(accounts.code("codex", "default", "abc"), /doesn't take a code/);
 });
+
+test("opening Accounts rechecks only the terminal sign-ins, so a terminal switch shows without touching profiles or Project choices", async (t) => {
+  const f = fixture(t);
+  let terminalPlan = "team";
+  const managed = (opts) => Boolean(opts.env.CLAUDE_CONFIG_DIR || opts.env.CODEX_HOME);
+  const accounts = createAccounts({
+    ...f.options,
+    inspect: async (p, opts) => {
+      f.seen.push({ p, managed: managed(opts) });
+      return { state: "ready", email: `${p}@example.test`, plan: p === "claude" && !managed(opts) ? terminalPlan : "pro" };
+    },
+  });
+  t.after(() => accounts.close());
+  const claude = async (refresh) => group(await accounts.list(refresh), "claude").accounts;
+  await accounts.list();
+  const moose = group(await accounts.add("claude", "Moose"), "claude").accounts[1];
+  f.children[0].child.emit("close", 0);
+  for (let i = 0; i < 100 && (await claude()).find((a) => a.id === moose.id).state !== "ready"; i++) await tick();
+  accounts.assign("/projects/milagre", "claude", moose.id);
+  const before = fs.readFileSync(path.join(f.options.dataDir, "accounts", "accounts.json"), "utf8");
+  terminalPlan = "max";
+  f.seen.length = 0;
+  f.changed.length = 0;
+
+  assert.equal((await claude()).find((a) => a.id === "default").plan, "team", "a background read stays on the saved identity");
+  assert.equal(f.seen.length, 0, "a background read runs no CLI");
+
+  const opened = await claude("terminal");
+  assert.equal(opened.find((a) => a.id === "default").plan, "max");
+  assert.equal(opened.find((a) => a.id === moose.id).plan, "pro");
+  assert.ok(f.seen.length > 0 && f.seen.every((call) => !call.managed), "only terminal sign-ins are rechecked");
+  assert.deepEqual(f.changed, ["claude"], "other windows and phones hear of the new identity");
+  assert.equal(fs.readFileSync(path.join(f.options.dataDir, "accounts", "accounts.json"), "utf8"), before);
+  assert.equal(accounts.selected("claude"), "default");
+  assert.equal(accounts.selected("claude", "/projects/milagre"), moose.id);
+
+  f.changed.length = 0;
+  await claude("terminal");
+  assert.deepEqual(f.changed, [], "an unchanged identity tells nobody");
+
+  f.seen.length = 0;
+  await claude(true);
+  assert.ok(
+    f.seen.some((call) => call.managed),
+    "Refresh still rechecks every profile",
+  );
+});
+
+test("a recheck that started before a sign-in finished never overwrites it", async (t) => {
+  const f = fixture(t);
+  let hold = false;
+  let release;
+  let reached;
+  const holding = new Promise((resolve) => (reached = resolve));
+  const accounts = createAccounts({
+    ...f.options,
+    inspect: async (p, opts) => {
+      if (hold && p === "claude" && opts.env.CLAUDE_CONFIG_DIR)
+        return new Promise((resolve) => {
+          release = resolve;
+          reached();
+        });
+      return { state: "ready", email: `${p}@example.test`, plan: "pro" };
+    },
+  });
+  t.after(() => accounts.close());
+  const moose = async () => group(await accounts.list(), "claude").accounts.find((a) => a.label === "Moose");
+  await accounts.list();
+  await accounts.add("claude", "Moose");
+  f.children[0].child.emit("close", 0);
+  for (let i = 0; i < 100 && (await moose()).state !== "ready"; i++) await tick();
+  hold = true;
+  const refreshing = accounts.list(true);
+  await holding;
+  hold = false;
+  await accounts.login("claude", (await moose()).id);
+  f.children[1].child.emit("close", 0);
+  for (let i = 0; i < 100 && (await moose()).state !== "ready"; i++) await tick();
+  f.changed.length = 0;
+  release({ state: "signed-out" });
+  await refreshing;
+  assert.equal((await moose()).state, "ready");
+  assert.deepEqual(f.changed, []);
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AccountsSnapshot, ProjectAccountScope } from "./model";
-import { accountRows, accountStatus, accountTitle, projectChoices, switchOrder, terminalRows, toggleTarget } from "./account-list.ts";
+import { accountRows, accountStatus, accountTitle, openAccounts, projectChoices, switchOrder, terminalRows, toggleTarget } from "./account-list.ts";
 
 const snapshot: AccountsSnapshot = {
   providers: [
@@ -148,4 +148,46 @@ test("the switch order lists each provider's signed-in accounts, only where ther
   } as AccountsSnapshot;
   assert.deepEqual(switchOrder(snapshot), [{ provider: "claude", names: ["Terminal", "Work"] }]);
   assert.deepEqual(switchOrder(null), []);
+});
+
+test("opening Accounts shows the saved list, then the terminal accounts rechecked on their computer", async () => {
+  const team: AccountsSnapshot = {
+    providers: [{ provider: "claude", selectedId: "default", accounts: [{ id: "default", provider: "claude", label: "CLI", state: "ready", plan: "team" }] }],
+  };
+  const max: AccountsSnapshot = { providers: [{ ...team.providers[0], accounts: [{ ...team.providers[0].accounts[0], plan: "max" }] }] };
+  const reads: unknown[] = [];
+  const shown: AccountsSnapshot[] = [];
+  let failed = 0;
+  await openAccounts(
+    async (refresh) => (reads.push(refresh), refresh === "terminal" ? max : team),
+    (value) => shown.push(value),
+    () => failed++,
+  );
+  assert.deepEqual(reads, [false, "terminal"]);
+  assert.deepEqual(shown, [team, max]);
+  assert.equal(failed, 0);
+
+  shown.length = 0;
+  await openAccounts(
+    async (refresh) => {
+      if (refresh === "terminal") throw new Error("Invalid arguments: refresh");
+      return team;
+    },
+    (value) => shown.push(value),
+    () => failed++,
+  );
+  assert.deepEqual(shown, [team], "a computer that refuses the recheck keeps its saved list and no error");
+  assert.equal(failed, 0);
+
+  shown.length = 0;
+  await openAccounts(
+    async (refresh) => {
+      if (refresh === false) throw new Error("offline");
+      return max;
+    },
+    (value) => shown.push(value),
+    () => failed++,
+  );
+  assert.deepEqual(shown, [max]);
+  assert.equal(failed, 1);
 });

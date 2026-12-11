@@ -39,7 +39,7 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
   const routing = createAccountRouting({ accounts, cli: baseCli, clientVersion: version });
   const agentCli = routing.cli;
   agentCli.invalidate = (provider) => baseCli.invalidate?.(provider);
-  commands.handle("accounts:list", (_event, refresh) => accounts.list(refresh === true));
+  commands.handle("accounts:list", (_event, refresh) => accounts.list(refresh === true || refresh === "terminal" ? refresh : false));
   let accountMutation = Promise.resolve();
   const queueAccountMutation = (run) => {
     const pending = accountMutation.then(run);
