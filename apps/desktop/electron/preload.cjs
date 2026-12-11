@@ -912,6 +912,7 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   onOpenTab: (callback) => listenHere("browser-panel:open-tab", callback),
   onKey: (callback) => listenHere("browser-panel:key", callback),
   onViewed: (callback) => listenHere("browser-panel:viewed", callback),
+  onHistory: (callback) => listenHere("browser-panel:history", callback),
   onOpenUrl: (callback) => listenHere("browser-panel:open-url", callback),
   onClosePage: (callback) => listenHere("browser-panel:close-page", callback),
   onCloseChatPages: (callback) => listenHere("browser-panel:close-chat-pages", callback),

@@ -1,7 +1,7 @@
 import { confirmSheet } from "./confirm-store";
 import { commentActivity } from "./comment-activity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, BackHandler, Platform, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSentToast } from "./comment-bar";
@@ -14,7 +14,7 @@ import type { BrowserList, BrowserTarget } from "@milagre/shared/browser";
 import { PAGE_PICK_CANCEL, pageDescribeAreaScript, pagePickScript, pagePinsScript, type PagePin, type PagePinPosition } from "@milagre/shared/page-picker";
 import { pageKey, type PageElement, type SavedPageComment } from "@milagre/shared/page-comments";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
-import { directPageUrl, externalPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url";
+import { directPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url";
 import type { Client } from "./client";
 import { useSession } from "./session";
 import { Icon } from "./icons";
@@ -180,7 +180,6 @@ export function BrowserSheet({
   const pages = [...(requested && !list?.targets.some((target) => target.url === requested.url) ? [requested] : []), ...(list?.targets ?? [])];
   const shown = selected ? (page ?? { title: selected.title, url: selected.url }) : null;
   const reachableHost = useReachableHost(source?.url) ?? pairedPageHost(source?.url);
-  const [externalUrl, setExternalUrl] = useState<string | null>(null);
   const [controls, setControls] = useState<PageControls | null>(null);
   // Android: the system back steps back through the page first, as a browser does, and closes the sheet only at the
   // first page. Docked beside the Chat (an iPad) there is no system back.
@@ -285,9 +284,6 @@ export function BrowserSheet({
     }
   };
 
-  const openExternally = () => {
-    if (externalUrl) void Linking.openURL(externalUrl).catch(() => Alert.alert("Could not open this page", "Try opening the page again."));
-  };
   const copyLink = () => {
     if (!shown) return;
     void Clipboard.setStringAsync(shown.url).then(() => announce("Link copied."));
@@ -327,7 +323,6 @@ export function BrowserSheet({
         {
           items: [
             { id: "copy", title: "Copy link", systemImage: "link" },
-            { id: "safari", title: Platform.OS === "ios" ? "Open in Safari" : "Open in browser", systemImage: "safari", disabled: !externalUrl },
             ...(controls?.viaMacAvailable ? [{ id: "mac", title: "Load through computer", systemImage: "desktopcomputer" }] : []),
           ],
         },
@@ -343,7 +338,6 @@ export function BrowserSheet({
     else if (id === "forward") controls?.forward();
     else if (id === "reload") controls?.reload();
     else if (id === "copy") copyLink();
-    else if (id === "safari") openExternally();
     else if (id === "mac") controls?.viaMac();
     else if (id === "pages") openPages();
   };
@@ -423,7 +417,6 @@ export function BrowserSheet({
                 url={selected.url}
                 host={reachableHost}
                 loopbackOnly={loopbackOnly}
-                onExternalUrl={setExternalUrl}
                 onControls={setControls}
                 onLoaded={setLoaded}
                 onPage={(next) => {
@@ -521,7 +514,7 @@ export function BrowserSheet({
   );
 }
 
-type Route = { uri: string; origin: string; external: string; via: "direct" | "mac" };
+type Route = { uri: string; origin: string; start: string; via: "direct" | "mac" };
 
 function BrowserWebView({
   client,
@@ -529,7 +522,6 @@ function BrowserWebView({
   host,
   loopbackOnly,
   onPage,
-  onExternalUrl,
   onControls,
   onLoaded,
   picking,
@@ -543,7 +535,6 @@ function BrowserWebView({
   host: string | null;
   loopbackOnly: ReadonlySet<number>;
   onPage(page: { title: string; url: string }): void;
-  onExternalUrl(url: string | null): void;
   onControls(controls: PageControls | null): void;
   onLoaded(loaded: boolean): void;
   picking: boolean;
@@ -566,7 +557,6 @@ function BrowserWebView({
     onPick,
     onPin,
     onPositions,
-    onExternalUrl,
     onLoaded,
     picking,
     pins,
@@ -581,7 +571,6 @@ function BrowserWebView({
       onPick,
       onPin,
       onPositions,
-      onExternalUrl,
       onLoaded,
       picking,
       pins,
@@ -608,20 +597,19 @@ function BrowserWebView({
     const heartbeat = setInterval(() => void renew(), 60_000);
     const subscription = AppState.addEventListener("change", () => void renew());
     ready.current = false;
-    latest.current.onExternalUrl(null);
     latest.current.onLoaded(false);
     const { host: routeHost, loopbackOnly: loopback } = routing.current;
     const direct = !forceProxy && directPageUrl(url, routeHost, loopback);
     const open = async (): Promise<Route | null> => {
       if (!/^https?:\/\//i.test(url)) throw new Error("Only HTTP and HTTPS pages open in Browser.");
-      if (direct) return { uri: direct, origin: new URL(direct).origin, external: direct, via: "direct" };
+      if (direct) return { uri: direct, origin: new URL(direct).origin, start: direct, via: "direct" };
       const result = await client.call<{ id: string; url: string; origin: string }>("browser:page-url", [{ url }]);
       lease = result.id;
       if (disposed) {
         void client.call("browser:release-page-url", [{ id: lease }]).catch(() => {});
         return null;
       }
-      return { uri: result.url, origin: result.origin, external: result.url, via: "mac" };
+      return { uri: result.url, origin: result.origin, start: result.url, via: "mac" };
     };
     void Promise.resolve()
       .then(() => {
@@ -632,10 +620,7 @@ function BrowserWebView({
       })
       .then(
         (result) => {
-          if (!disposed && result) {
-            setRoute(result);
-            latest.current.onExternalUrl(result.external);
-          }
+          if (!disposed && result) setRoute(result);
         },
         (failure) => {
           if (!disposed) setError(failure instanceof Error ? failure.message : "Could not reach this page.");
@@ -645,7 +630,6 @@ function BrowserWebView({
       disposed = true;
       clearInterval(heartbeat);
       subscription.remove();
-      latest.current.onExternalUrl(null);
       if (lease) void client.call("browser:release-page-url", [{ id: lease }]).catch(() => {});
     };
   }, [client, url, forceProxy, attempt]);
@@ -700,16 +684,7 @@ function BrowserWebView({
   }, []);
   const pinsKey = JSON.stringify(pins);
   useEffect(arm, [arm, picking, pinsKey]);
-  if (error)
-    return (
-      <PageError
-        url={url}
-        message={error}
-        viaMac={!forceProxy && privatePage(url) ? viaMac : undefined}
-        retry={retry}
-        openExternally={() => void Linking.openURL(url).catch(() => {})}
-      />
-    );
+  if (error) return <PageError url={url} message={error} viaMac={!forceProxy && privatePage(url) ? viaMac : undefined} retry={retry} />;
   if (!route)
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}>
@@ -722,7 +697,7 @@ function BrowserWebView({
   const failed = () => setError("The page stopped. Retry to reload it.");
   return (
     <DomWebView
-      key={route.external + attempt}
+      key={route.start + attempt}
       ref={view}
       source={{ uri: route.uri }}
       style={{ flex: 1 }}
@@ -765,7 +740,6 @@ function BrowserWebView({
             setRoute((current) => (current && current.uri !== message.url ? { ...current, uri: message.url } : current));
             const address = originalPageUrl(message.url, url, route.origin);
             latest.current.onPage({ title: String(message.title ?? ""), url: address });
-            latest.current.onExternalUrl(route.via === "mac" ? externalPageUrl(message.url, route.external, route.origin) : message.url);
             if (message.fresh === true || armedAt.current !== message.url) {
               armedAt.current = message.url;
               arm();
@@ -791,19 +765,7 @@ function BrowserWebView({
 }
 
 /** A page that didn't load: what happened, and the ways out (through the Mac, again, or in Safari). */
-function PageError({
-  url,
-  message,
-  viaMac,
-  retry,
-  openExternally,
-}: {
-  url: string;
-  message: string;
-  viaMac?: () => void;
-  retry(): void;
-  openExternally(): void;
-}) {
+function PageError({ url, message, viaMac, retry }: { url: string; message: string; viaMac?: () => void; retry(): void }) {
   const { colors } = useTheme();
   let address = url;
   try {
@@ -823,7 +785,6 @@ function PageError({
       <View style={{ gap: space.lg, alignSelf: "stretch", alignItems: "center", paddingTop: 6 }}>
         {viaMac && <PillButton title="Load through computer" icon={LaptopIcon} onPress={viaMac} style={{ minWidth: 240 }} />}
         <PillButton title="Retry" icon={Refresh01Icon} secondary={!!viaMac} onPress={retry} style={{ minWidth: 240 }} />
-        <PillButton title="Open in Safari" variant="plain" onPress={openExternally} />
       </View>
     </PageScroll>
   );
