@@ -1,4 +1,4 @@
-const { normalizeBriefChecks, pickComputer } = require("@milagre/shared/orchestrator");
+const { normalizeBriefChecks, pickComputer, placesOnItsOwn } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
 const { mentionedComputer } = require("./mentions.cjs");
@@ -25,6 +25,9 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     store.addMessage({ role: "event", kind: "failed", taskId: task.id, text: remoteTask.error });
 }
 
+const sameName = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+const holderName = (pick) => (pick.local ? "This computer" : pick.name);
+
 function filesReason(held, total, holder) {
   if (held < total) return `${holder} has ${held} of the ${total} files the task names`;
   return total === 1 ? `${holder} has the file the task names` : `${holder} has the ${total} files the task names`;
@@ -33,24 +36,44 @@ function filesReason(held, total, holder) {
 const roomReason = (pick) =>
   pick.local ? "This computer has the most room" : `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
 
-/** Where a task runs: a named computer, unless it lacks files the task names that another has; else whoever holds the most of those files, then the most room. */
-function placeAmong({ config, files, most, holders, filesDecide, named, wanted, candidates }) {
+/** How many of the task's files each eligible computer holds; a computer too old to answer holds none. */
+async function countHeld(computers, files, ask) {
+  const paths = [...new Set(files.flatMap((file) => file.paths))];
+  if (!paths.length) return computers.map(() => 0);
+  const answers = await Promise.all(computers.map((computer) => ask(computer, "orchestrator:files:held", [{ paths }])));
+  return answers.map((answer) => {
+    const held = new Set(Array.isArray(answer?.held) ? paths.filter((_, at) => answer.held[at] === true) : []);
+    return files.filter((file) => file.paths.some((written) => held.has(written))).length;
+  });
+}
+
+/**
+ * Where a task runs: the computer the owner named, unless it lacks files the task names that another holds; else the
+ * computer holding the most of them; else the most room. Computers set to Manual or Never only run what names them.
+ */
+function placeAmong({ config, files, candidates, named, wanted }) {
   const preferences = config.computerPreferences;
-  const holderName = (pick) => (pick.local ? "This computer" : pick.name);
-  if (named && (!filesDecide || named.files === most)) return { pick: named, why: "You asked for it" };
+  const automatic = candidates.filter((candidate) => candidate === named || placesOnItsOwn(candidate, preferences));
+  const most = Math.max(...automatic.map((candidate) => candidate.files));
+  const holders = automatic.filter((candidate) => candidate.files === most);
+  const filesDecide = most > 0 && holders.length < automatic.length;
+  if (named && (!filesDecide || named.files === most)) return { pick: named, why: named.local ? "You asked for this computer" : "You asked for it" };
   if (named) {
     const pick = pickComputer({ candidates: holders, preferences });
-    if (!pick) return null;
-    return { pick, why: `${wanted} doesn't have the files the task names, so it runs ${pick.local ? "here" : `on ${pick.name}`}` };
+    return (
+      pick && {
+        pick,
+        why: `${named.local ? "This computer" : wanted} doesn't have the files the task names, so it runs ${pick.local ? "here" : `on ${pick.name}`}`,
+      }
+    );
   }
   if (filesDecide) {
-    const local = holders.find((candidate) => candidate.local);
-    const pick = !config.useOtherComputers && local ? local : pickComputer({ candidates: holders, preferences });
-    return pick ? { pick, why: filesReason(most, files.length, holderName(pick)) } : null;
+    const pick = pickComputer({ candidates: holders, preferences });
+    return pick && { pick, why: filesReason(most, files.length, holderName(pick)) };
   }
-  if (!config.useOtherComputers || candidates.length < 2) return null;
+  if (candidates.length < 2) return null;
   const pick = pickComputer({ candidates, preferences });
-  return pick ? { pick, why: roomReason(pick) } : null;
+  return pick && { pick, why: roomReason(pick) };
 }
 
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
@@ -60,6 +83,20 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
   };
   const where = () => (ports.home ? { home: ports.home() } : undefined);
 
+  /** Whether to look at other computers at all, or the reason the task stays here without asking them. */
+  function looksElsewhere({ config, files, wanted, namedHere }) {
+    const missingHere = files.some((file) => !file.here);
+    if (namedHere && !missingHere) return { stay: "You asked for this computer" };
+    if (!wanted && files.length && !missingHere) return { stay: filesReason(files.length, files.length, "This computer") };
+    if (!ports.remote?.enabled?.())
+      return {
+        stay: namedHere ? "You asked for this computer" : wanted ? `${wanted} couldn't take it (Delegating to another computer is off), so it runs here` : null,
+      };
+    if (!wanted && !config.useOtherComputers)
+      return { stay: missingHere ? "A file the task names isn't on this computer, and Use other computers is off" : null };
+    return { stay: undefined };
+  }
+
   async function placeElsewhere(taskId, route) {
     const config = settings();
     const asked = store.task(taskId);
@@ -68,25 +105,21 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const analysis = asked?.analysis;
     const remote = ports.remote;
     const wanted = mentionedComputer(asked?.request ?? asked?.prompt);
-    const here = remote?.thisMac?.() ?? null;
-    if (wanted && here && wanted.toLowerCase() === here.toLowerCase()) return stayHere(taskId, "You asked for this computer");
-    const files = referencedFiles([asked?.request, asked?.prompt], route.projectPath, where());
-    const filesHere = files.filter((file) => file.here).length;
-    if (!wanted && files.length && filesHere === files.length) return stayHere(taskId, filesReason(files.length, files.length, "This computer"));
-    const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
-    if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
-    if (!wanted && !config.useOtherComputers && !files.length) return null;
+    const namedHere = sameName(wanted, remote?.thisMac?.() ?? null);
+    const files = referencedFiles([asked?.request, asked?.prompt], where());
+    const { stay } = looksElsewhere({ config, files, wanted, namedHere });
+    if (stay !== undefined) return stay === null ? null : stayHere(taskId, stay);
+    const missed = (why) => stayHere(taskId, namedHere ? "You asked for this computer" : `${wanted} couldn't take it (${why}), so it runs here`);
     store.updateTask(taskId, () => ({ step: "computer" }));
     const origin = await ports.originOf(route.projectPath).catch(() => null);
-    if (!origin) return missed("this Project has no Git remote");
-    const reachable = remote.list().filter((computer) => (wanted ? computer.name.toLowerCase() === wanted.toLowerCase() : computer.online !== false));
+    if (!origin) return wanted ? missed("this Project has no Git remote") : null;
+    const lookAround = !wanted || namedHere || files.length > 0;
+    const reachable = remote.list().filter((computer) => sameName(computer.name, wanted) || (lookAround && computer.online !== false));
     const ask = (computer, method, args) => ports.withTimeout(remote.invoke(computer.id, method, args), 4000).catch(() => null);
-    const paths = files.map((file) => file.mention);
-    const [capacityHere, needed, capacities, holdings] = await Promise.all([
+    const [capacityHere, needed, capacities] = await Promise.all([
       ports.capacity(),
       ports.requiredSecrets?.(origin).catch(() => []),
       Promise.all(reachable.map((computer) => ask(computer, "orchestrator:capacity", []))),
-      paths.length ? Promise.all(reachable.map((computer) => ask(computer, "orchestrator:files:held", [{ paths }]))) : [],
     ]);
     const required = needed ?? [];
     const holdsSecrets = (capacity) => {
@@ -94,29 +127,19 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       const there = ports.secretsReaching?.(capacity?.secrets, origin) ?? [];
       return required.every((name) => there.includes(name));
     };
-    const answers = reachable.map((computer, index) => {
+    const eligible = reachable.flatMap((computer, index) => {
       const capacity = capacities[index];
       const project = capacity?.projects?.find((entry) => entry.origin === origin);
-      const held = holdings[index]?.held;
       return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
-        ? {
-            ...capacity,
-            id: computer.id,
-            name: computer.name,
-            local: false,
-            online: true,
-            projectPath: project.path,
-            files: Array.isArray(held) ? paths.filter((_, at) => held[at] === true).length : 0,
-          }
-        : null;
+        ? [{ ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }]
+        : [];
     });
-    const candidates = [{ ...capacityHere, id: "local", name: null, local: true, online: true, files: filesHere }, ...answers.filter(Boolean)];
-    const most = Math.max(...candidates.map((candidate) => candidate.files));
-    const holders = candidates.filter((candidate) => candidate.files === most);
-    const filesDecide = most > 0 && holders.length < candidates.length;
-    const named = wanted ? candidates.find((candidate) => candidate.name?.toLowerCase() === wanted.toLowerCase()) : null;
+    const held = await countHeld(eligible, files, ask);
+    const local = { ...capacityHere, id: "local", name: null, local: true, online: true, files: files.filter((file) => file.here).length };
+    const candidates = [local, ...eligible.map((computer, index) => ({ ...computer, files: held[index] }))];
+    const named = namedHere ? local : wanted ? candidates.find((candidate) => sameName(candidate.name, wanted)) : null;
     if (wanted && !named) return missed("it's offline, or doesn't have this Project");
-    const placed = placeAmong({ config, files, most, holders, filesDecide, named, wanted, candidates });
+    const placed = placeAmong({ config, files, candidates, named, wanted });
     if (!placed) return null;
     const { pick, why } = placed;
     if (pick.local) return stayHere(taskId, why);

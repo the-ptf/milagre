@@ -297,15 +297,17 @@ Project with more room, starts it there with `orchestrator:start-here`. Only com
 message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
-Files the task names outrank room (`referenced-files.cjs`). An absolute or `~/` path in the message or brief only exists
-on some computers, and its agent can't open a file that isn't there. A path may hold spaces ("Application Support"), so
-the host sends each mention, from where the path starts to the end of its line, to `orchestrator:files:held`; each
-computer answers which ones resolve there, taking the longest start of the mention that exists. The task runs where the
-most of them resolve, then where there's the most room. When this computer holds them all, no one else is asked. Files
-inside the task's Project don't count, since Git carries them. Files held only elsewhere send the task there even with
-Use other computers off, and a computer the message names loses to one that holds files it lacks; the task's computer
-reason says which. Files aren't copied between computers: a capture folder can be hundreds of megabytes. A computer
-too old to answer counts as holding none.
+Files the task names outrank room (`referenced-files.cjs`). An absolute, `~/` or drive-letter path in the message or
+brief only exists on some computers, and its agent can't open a file that isn't there. A path may hold spaces
+("Application Support"), so each unquoted mention becomes its possible paths: every end at a word with a separator, up
+to where the next path starts. A quoted path is taken whole. The host asks only computers that can take the task
+(`orchestrator:files:held`, after `orchestrator:capacity`), sending those paths and never the sentence around them; a
+file counts as held where any of its paths exists. The task runs where the most of the files are, then where there's
+the most room, and its computer reason says which. When this computer holds them all, no one is asked. A named
+computer, this one included, loses to one that holds files it lacks. Computers set to Manual or Never only win when
+named. With Use other computers off, files elsewhere don't move the task; its reason says a file isn't here. Files
+aren't copied between computers, since a capture folder can be hundreds of megabytes. A computer too old to answer
+counts as holding none.
 
 ## Completion
 
