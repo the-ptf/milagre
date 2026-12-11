@@ -11,6 +11,9 @@ export type CardControls = Pick<PinControls, "onText"> & Partial<Pick<PinControl
 
 export const COMMENT_MENU = "data-comment-menu";
 
+/** What a comment pinned on a live screen shows of it: the part captured when it was pinned, or why there is none. */
+export type CommentCapture = { captureError?: string };
+
 /**
  * An open comment: a sent one shows its text, its thread and its actions (resolve, edit, delete, close) with a reply
  * row under it that sends at once; a draft is the row alone, kept by Enter or its check and sent with the others by
@@ -24,7 +27,7 @@ export function CommentCard({
   onClose,
   compact = false,
 }: {
-  pin: Pick<DesignPin, "key" | "text" | "images" | "resolved" | "replies" | "createdAt">;
+  pin: Pick<DesignPin, "key" | "text" | "images" | "resolved" | "replies" | "createdAt"> & CommentCapture;
   sent: boolean;
   label: string;
   comments: CardControls;
@@ -48,6 +51,11 @@ export function CommentCard({
   };
   return (
     <div className="flex flex-col gap-2">
+      {pin.captureError && (
+        <p role="alert" data-slot="comment-capture-error" className="px-1 text-11 text-red-ink">
+          {pin.captureError}
+        </p>
+      )}
       {sent && !compact && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
       {sent &&
         (editing === null ? (

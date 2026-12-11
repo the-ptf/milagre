@@ -73,8 +73,18 @@ import { SimulatorFocusButton, simulatorDockLayout, useSimulatorFocus } from "./
 import { onAnyAgentEvent, useBridge } from "../../lib/computer-bridge";
 import { isTurnEnd } from "@milagre/shared/agent-runs";
 import { thisComputer } from "../../lib/shortcut-hints";
+import type { SimulatorArea } from "@milagre/shared/simulator-comments";
+import {
+  SimulatorCommentControls,
+  SimulatorCommentOverlay,
+  useSimulatorComments,
+  type ScreenRect,
+  type SendSimulatorComments,
+  type SimulatorCapture,
+  type SimulatorComments,
+} from "./SimulatorComments";
 
-export function SimulatorTrack({ chatId }: { chatId: string }) {
+export function SimulatorTrack({ chatId, onSendComments }: { chatId: string; onSendComments?: SendSimulatorComments }) {
   const bridge = useBridge();
   const [api] = useState(() => bridge?.simulators);
   const [simlock] = useState(() => bridge?.simlock);
@@ -93,11 +103,14 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   const [loading, setLoading] = useState(true);
   const [attaching, setAttaching] = useState(false),
     [busy, setBusy] = useState(false);
+  const comments = useSimulatorComments(onSendComments);
+  const { setCommenting } = comments;
   const close = useCallback(() => {
     setOpened(false);
     setSelected(null);
     setAttaching(false);
-  }, []);
+    setCommenting(false);
+  }, [setCommenting]);
   // Docked, the viewer is a side panel: pressing the chat or focusing the iframe must not dismiss it.
   const dock = useDockArea();
   const reduced = useReducedMotion();
@@ -277,25 +290,17 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
       )}
       {selected ? (
         <>
-          <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-4">
-            <div className="min-w-0 flex-1">
-              <DevicePicker
-                selected={selected}
-                list={list}
-                onPick={setSelected}
-                onList={(attach) => {
-                  setSelected(null);
-                  setAttaching(attach);
-                }}
-              />
-              <DeviceRuntime device={selected} />
-            </div>
-            <SimulatorFocusButton focus={focus} />
-            <Tooltip label="Close simulator">
-              <IconButton label="Close simulator" icon={Cancel01Icon} size={32} onClick={close} />
-            </Tooltip>
-          </header>
-          <SimulatorFrame key={selected.id} api={api} device={selected} chatId={chatId} onClose={focus.closeFrame} onConnection={setConnection} />
+          <DeviceHeader
+            {...{ selected, list, focus, comments }}
+            connection={connectionState}
+            onPick={setSelected}
+            onList={(attach) => {
+              setSelected(null);
+              setAttaching(attach);
+            }}
+            onClose={close}
+          />
+          <SimulatorFrame key={selected.id} {...{ api, chatId, comments }} device={selected} onClose={focus.closeFrame} onConnection={setConnection} />
         </>
       ) : (
         <ScrollArea className="p-1">
@@ -416,6 +421,40 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
         )}
       </PillSlot>
     </AnimatePresence>
+  );
+}
+
+function DeviceHeader({
+  selected,
+  list,
+  focus,
+  comments,
+  connection,
+  onPick,
+  onList,
+  onClose,
+}: {
+  selected: SimulatorDevice;
+  list: SimulatorList;
+  focus: ReturnType<typeof useSimulatorFocus>;
+  comments: SimulatorComments;
+  connection: SimulatorConnectionState;
+  onPick(device: SimulatorDevice): void;
+  onList(attach: boolean): void;
+  onClose(): void;
+}) {
+  return (
+    <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-4">
+      <div className="min-w-0 flex-1">
+        <DevicePicker selected={selected} list={list} onPick={onPick} onList={onList} />
+        <DeviceRuntime device={selected} />
+      </div>
+      <SimulatorCommentControls comments={comments} connection={connection} />
+      <SimulatorFocusButton focus={focus} />
+      <Tooltip label="Close simulator">
+        <IconButton label="Close simulator" icon={Cancel01Icon} size={32} onClick={onClose} />
+      </Tooltip>
+    </header>
   );
 }
 
@@ -563,16 +602,43 @@ function SimulatorFrame({
   api,
   device,
   chatId,
+  comments,
   onClose,
   onConnection,
 }: {
   api: SimulatorApi;
   device: SimulatorDevice;
   chatId: string;
+  comments: SimulatorComments;
   onClose(): void;
   onConnection(connection: SimulatorConnection): void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const [screen, setScreen] = useState<ScreenRect | null>(null);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const captures = useRef(new Map<string, { resolve(value: SimulatorCapture): void; reject(error: Error): void }>());
+  const capture = useCallback(
+    (area: SimulatorArea, drawnOn: ScreenRect) =>
+      new Promise<SimulatorCapture>((resolve, reject) => {
+        const id = crypto.randomUUID();
+        captures.current.set(id, { resolve, reject });
+        const screen = { width: drawnOn.width, height: drawnOn.height };
+        frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-capture", id, area, screen }, "*");
+      }),
+    [],
+  );
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth, height: element.clientHeight }));
+    observer.observe(element);
+    const pending = captures.current;
+    return () => {
+      observer.disconnect();
+      for (const waiting of pending.values()) waiting.reject(new Error("The simulator closed."));
+      pending.clear();
+    };
+  }, []);
   const deviceId = device.id;
   const [html] = useState(() => createSimulatorReceiverHtml({ deviceId, device, theme: viewerTheme(), quality: simulatorQualityFor(chatId) }));
   const syncTheme = useCallback(() => frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-theme", theme: viewerTheme() }, "*"), []);
@@ -590,6 +656,18 @@ function SimulatorFrame({
       if (event.source !== frame.current?.contentWindow) return;
       if (event.data?.channel === "milagre-simulator" && event.data.event === "state" && Object.hasOwn(SIMULATOR_CONNECTION_LABELS, event.data.state)) {
         onConnection({ deviceId, state: event.data.state as SimulatorConnectionState });
+        return;
+      }
+      if (event.data?.channel === "milagre-simulator" && event.data.event === "screen") {
+        setScreen(event.data.rect && event.data.rect.width > 0 ? event.data.rect : null);
+        return;
+      }
+      if (event.data?.channel === "milagre-simulator" && event.data.event === "capture") {
+        const waiting = captures.current.get(event.data.id);
+        captures.current.delete(event.data.id);
+        if (typeof event.data.image === "string" && event.data.image.startsWith("data:image/png;base64,"))
+          waiting?.resolve({ image: event.data.image, width: event.data.width, height: event.data.height });
+        else waiting?.reject(new Error(typeof event.data.error === "string" ? event.data.error : "Could not capture the screen."));
         return;
       }
       if (event.data?.channel === "milagre-simulator" && event.data.event === "close") {
@@ -614,16 +692,19 @@ function SimulatorFrame({
     };
   }, [api, deviceId, chatId, onClose, onConnection]);
   return (
-    <iframe
-      ref={frame}
-      onLoad={syncTheme}
-      title="Live simulator"
-      data-slot="simulator-frame"
-      srcDoc={html}
-      // oxlint-disable-next-line react/iframe-missing-sandbox -- flagged for review, see PR body
-      sandbox="allow-scripts allow-same-origin"
-      allow="autoplay"
-      className="min-h-0 w-full flex-1 border-0 bg-surface"
-    />
+    <div className="relative min-h-0 w-full flex-1">
+      <iframe
+        ref={frame}
+        onLoad={syncTheme}
+        title="Live simulator"
+        data-slot="simulator-frame"
+        srcDoc={html}
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- flagged for review, see PR body
+        sandbox="allow-scripts allow-same-origin"
+        allow="autoplay"
+        className="absolute inset-0 size-full border-0 bg-surface"
+      />
+      {screen && <SimulatorCommentOverlay comments={comments} device={device} screen={screen} room={room} capture={capture} />}
+    </div>
   );
 }
