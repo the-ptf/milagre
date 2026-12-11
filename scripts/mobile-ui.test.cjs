@@ -200,6 +200,11 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "expo-haptics" && !(id in modules)) return { selectionAsync: async () => {} };
       if (id === "@sbaiahmed1/react-native-blur" && !(id in modules)) return { LiquidGlassView: "LiquidGlassView", BlurView: "BlurView" };
       if (file === "prompt-field.tsx" && id === "expo-router" && !(id in modules)) return { useFocusEffect() {} };
+      // The @Angelo chip reads Angelo's look from the home computer and opens its page; a test draws the defaults.
+      if (file === "prompt-chip.tsx" && id === "./angelo-chip" && !(id in modules))
+        return { useAngeloLook: () => ({ name: "Angelo", avatar: "pebble", color: "#3e9afd" }) };
+      if (file === "prompt-chip.tsx" && id === "./mascot" && !(id in modules)) return { Mascot: "Mascot" };
+      if (file === "prompt-chip.tsx" && id === "expo-router" && !(id in modules)) return { router: { push() {} } };
       // Follow the real primitive graph, including the compatibility barrel; keep native modules at the boundary.
       const relative = id.startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(file), id)) : null;
       if (["media-source", "viewed-images"].includes(relative) && !(id in modules))
