@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import type { TileMenuControls } from "../components/agents/TileFamilyMenu";
 import { projectOfKey, sessionIdFromKey, type RunStatuses } from "../lib/agent-runs";
-import { activeChatKeys, draftTileKey, gridChats, isDraftTileKey, readChatLayout, saveChatLayout, type ChatLayout } from "../lib/chat-grid";
+import { activeChatKeys, draftTileKey, gridChats, isDraftTileKey, keptMinimized, readChatLayout, saveChatLayout, type ChatLayout } from "../lib/chat-grid";
 import {
   dropSide,
   gridDrop,
@@ -83,7 +83,13 @@ function useGridTiles(state: LayoutState, gridOn: boolean, gridFocusKey: string 
   const [gridTiles, setGridTiles] = useState<readonly string[]>(NO_KEYS);
   const nextGridTiles = gridChats(gridTiles, activeKeys, gridOn ? gridFocusKey : null);
   if (nextGridTiles !== gridTiles) setGridTiles(nextGridTiles);
-  return { pinnedTiles, toggleGridPin, gridTiles, setGridTiles };
+  // Tiles minimized from their header wait as chips above the grid while their Chat stays in it (keptMinimized).
+  const [minimizedTiles, setMinimizedTiles] = useState<readonly string[]>(NO_KEYS);
+  const nextMinimized = keptMinimized(minimizedTiles, nextGridTiles, gridOn ? gridFocusKey : null);
+  if (nextMinimized !== minimizedTiles) setMinimizedTiles(nextMinimized);
+  const minimizeTile = useEvent((key: string) => setMinimizedTiles((keys) => (keys.includes(key) ? keys : [...keys, key])));
+  const gridShown = useMemo(() => (minimizedTiles.length ? gridTiles.filter((key) => !minimizedTiles.includes(key)) : gridTiles), [gridTiles, minimizedTiles]);
+  return { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile };
 }
 
 function useSplit(state: LayoutState, chatView: boolean, gridFocusKey: string | null, gridStates: States) {
@@ -208,9 +214,16 @@ export function useChatLayout(inputs: ChatLayoutInputs) {
   const toggleLayout = () => setLayout((current) => (current === "grid" ? "single" : "grid"));
   const gridOn = layout === "grid" && view === "chat";
   const gridFocusKey = focusedChatKey ?? (projectPath !== undefined && !linkOpen ? draftTileKey(projectPath) : null);
-  const { pinnedTiles, toggleGridPin, gridTiles, setGridTiles } = useGridTiles(state, gridOn, gridFocusKey, inputs.runs, inputs.linkedWork, gridStates);
+  const { pinnedTiles, toggleGridPin, gridShown, setGridTiles, minimizedTiles, minimizeTile } = useGridTiles(
+    state,
+    gridOn,
+    gridFocusKey,
+    inputs.runs,
+    inputs.linkedWork,
+    gridStates,
+  );
   const { splitOn, liveSplit } = useSplit(state, view === "chat", gridFocusKey, gridStates);
-  const shownTiles = splitOn ? liveSplit : gridOn && gridFocusKey ? gridTiles : NO_KEYS;
+  const shownTiles = splitOn ? liveSplit : gridOn && gridFocusKey ? gridShown : NO_KEYS;
   const shownTilesRef = useRef(shownTiles);
   shownTilesRef.current = shownTiles;
   const focusedChatKeyRef = useRef(focusedChatKey);
@@ -291,8 +304,13 @@ export function useChatLayout(inputs: ChatLayoutInputs) {
     shownTilesRef,
     splitOn,
     stackedTiles: stacked,
-    pinnedTiles,
-    toggleGridPin,
+    // ChatGrid's pin and minimize props; the split's tiles have Close instead of Minimize.
+    gridTileControls: {
+      pinned: pinnedTiles,
+      onTogglePin: toggleGridPin,
+      minimized: splitOn ? NO_KEYS : minimizedTiles,
+      onMinimize: splitOn ? undefined : minimizeTile,
+    },
     closeSplitTile,
     focusedFamily,
     openBeside,

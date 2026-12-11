@@ -1,6 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode, RefObject } from "react";
 import { Component, Fragment, memo, useEffect, useMemo, useRef } from "react";
-import { Cancel01Icon, PinIcon, PinOffIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, MinusSignIcon, PinIcon, PinOffIcon } from "@hugeicons/core-free-icons";
 import { createPortal } from "react-dom";
 import { projectOfKey, sessionIdFromKey, type AgentRun } from "@milagre/shared/agent-runs";
 import { useRuns } from "../lib/agent-runs-store";
@@ -12,7 +12,7 @@ import { BridgeContext, ScopeContext, bridgeForKey, isRemoteKey } from "../lib/c
 import { EditorLinks } from "./editor-links";
 import { ScrollArea } from "./primitives/ScrollArea";
 import { Button, IconButton } from "./primitives/Button";
-import { ChatMarkDot } from "./sidebar/ChatMarks";
+import { ChatMarkDot, ChatMarkDotInline } from "./sidebar/ChatMarks";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
@@ -58,6 +58,10 @@ type ChatGridProps = {
   panelMenu?: ReactNode;
   /** Stops a split pane's running agent from its reply box. */
   onStop?: (key: string) => void;
+  /** The grid's minimized Chats, shown as chips above the tiles; clicking one focuses it, which brings its tile back. */
+  minimized?: readonly string[];
+  /** The grid's Minimize button on every unfocused tile; the split has Close instead. */
+  onMinimize?: (key: string) => void;
 };
 
 const TILE_CONTROLS = "a, button, input, textarea, select, summary, label, img, video, [role=button], [role=link], [role=checkbox], [contenteditable]";
@@ -95,6 +99,8 @@ export function ChatGrid({
   menu,
   panelMenu,
   onStop,
+  minimized = NO_STACKED,
+  onMinimize,
 }: ChatGridProps) {
   const grid = useRef<HTMLElement>(null);
   const shown = keys.length > 0;
@@ -148,6 +154,13 @@ export function ChatGrid({
   }
   return (
     <div className="flex h-full flex-col pt-[var(--window-chrome-height)]">
+      {minimized.length > 0 && (
+        <div data-grid-minimized role="toolbar" aria-label="Minimized Chats" className="flex shrink-0 flex-wrap gap-1.5 pb-2">
+          {minimized.map((key) => (
+            <MinimizedTile key={key} chatKey={key} state={states[projectOfKey(key)]} run={runs[key]} delegated={delegated.has(key)} onFocus={onFocus} />
+          ))}
+        </div>
+      )}
       <ScrollArea ref={grid} data-chat-grid className="min-h-0 flex-1">
         <div className="grid h-full grid-cols-[repeat(auto-fit,minmax(440px,1fr))] auto-rows-[minmax(320px,1fr)] gap-3">
           {keys.map((key) => (
@@ -165,6 +178,7 @@ export function ChatGrid({
               pinned={pinned.has(key)}
               onTogglePin={onTogglePin}
               onClose={onClose}
+              onMinimize={onMinimize}
               menu={menu}
               tiles={keys}
               waitingBelow={
@@ -246,6 +260,47 @@ function SplitColumns({ columns, tile }: { columns: string[][]; tile: (key: stri
 }
 
 /** An unfocused tile whose transcript throws shows a note instead, so one Chat can't blank the window. */
+/** A tile's status mark, the one its sidebar row shows. */
+function tileMark(session: CoordinatorState["sessions"][string] | LinkState["sessions"][string] | undefined, run: AgentRun | undefined, delegated: boolean) {
+  const activity = chatActivity(session, run);
+  const mark: ChatMark = chatMark({
+    asking: Boolean(run && !run.approvals.length && run.questions.length),
+    waiting: Boolean(run && (run.approvals.length || run.questions.length)),
+    delegated,
+    running: Boolean(run),
+    background: activity.activity === "background",
+    unread: Boolean(session?.unread),
+  });
+  return { activity, mark };
+}
+
+/** A minimized tile's chip above the grid: its mark and title. Clicking it focuses the Chat, which brings its tile back. */
+function MinimizedTile({
+  chatKey,
+  state,
+  run,
+  delegated,
+  onFocus,
+}: {
+  chatKey: string;
+  state: CoordinatorState | LinkState | undefined;
+  run: AgentRun | undefined;
+  delegated: boolean;
+  onFocus: (key: string) => void;
+}) {
+  const id = sessionIdFromKey(chatKey);
+  const session = state?.sessions[id];
+  const { activity, mark } = tileMark(session, run, delegated);
+  const messages = state && !isLean(state) ? state.messages.filter((message) => message.session_id === id) : undefined;
+  const title = session ? chatTitle(session, messages) : "Chat";
+  return (
+    <Button variant="secondary" size={28} data-minimized-tile={chatKey} title={`Restore ${title}`} onClick={() => onFocus(chatKey)} className="max-w-64">
+      {mark !== "idle" && <ChatMarkDotInline mark={mark} failed={false} background={activity.background} />}
+      <span className="min-w-0 truncate">{title}</span>
+    </Button>
+  );
+}
+
 class TileBoundary extends Component<{ onOpen: () => void; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
@@ -287,6 +342,7 @@ const ChatTile = memo(function ChatTile({
   pinned,
   onTogglePin,
   onClose,
+  onMinimize,
   menu,
   tiles,
   waitingBelow,
@@ -307,6 +363,7 @@ const ChatTile = memo(function ChatTile({
   pinned: boolean;
   onTogglePin: (key: string) => void;
   onClose?: (key: string) => void;
+  onMinimize?: (key: string) => void;
   menu?: TileMenuControls;
   tiles: readonly string[];
   /** Subchats waiting on the user: an unfocused tile has no composer, so its header says it instead of the pill. */
@@ -325,15 +382,7 @@ const ChatTile = memo(function ChatTile({
   const mentionKey = JSON.stringify(state ? chatMentionChoices(state as CoordinatorState) : []);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const mentionContext = useMemo(() => ({ chats: mentionChats, project: scope, currentId: id, onOpen: onFocus }), [mentionChats, scope, id, onFocus]);
-  const activity = chatActivity(session, run);
-  const mark: ChatMark = chatMark({
-    asking: Boolean(run && !run.approvals.length && run.questions.length),
-    waiting: Boolean(run && (run.approvals.length || run.questions.length)),
-    delegated,
-    running: Boolean(run),
-    background: activity.activity === "background",
-    unread: Boolean(session?.unread),
-  });
+  const { activity, mark } = tileMark(session, run, delegated);
   const needsYou = mark === "question" || mark === "waiting";
   const worktree = session && "worktree_id" in session && "worktrees" in state! ? state.worktrees[session.worktree_id] : undefined;
   const branch = worktree?.name;
@@ -393,6 +442,19 @@ const ChatTile = memo(function ChatTile({
             <span data-tile-waiting className="shrink-0 font-medium text-orange-ink">
               {waitingBelow} {waitingBelow === 1 ? "needs" : "need"} you
             </span>
+          )}
+          {onMinimize && !focused && !isDraftTileKey(chatKey) && (
+            <IconButton
+              label="Minimize"
+              icon={MinusSignIcon}
+              size={24}
+              side="bottom"
+              data-tile-minimize
+              onClick={(event) => {
+                event.stopPropagation();
+                onMinimize(chatKey);
+              }}
+            />
           )}
           {!isDraftTileKey(chatKey) && (
             <IconButton

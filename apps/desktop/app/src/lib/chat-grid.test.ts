@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRuns } from "@milagre/shared/agent-runs";
 import type { CoordinatorState } from "../model";
-import { activeChatKeys, draftTileKey, gridChats, readChatLayout } from "./chat-grid.ts";
+import { activeChatKeys, draftTileKey, gridChats, keptMinimized, readChatLayout } from "./chat-grid.ts";
 
 const NO_WORK = { delegations: [], negotiations: [], receiveOnly: [] };
 
@@ -90,4 +90,15 @@ test("readChatLayout: single, grid or split, single for anything else", () => {
   assert.equal(read("split"), "split");
   assert.equal(read(null), "single");
   assert.equal(read("tiles"), "single");
+});
+
+test("keptMinimized: a minimized tile stays minimized while its Chat is in the grid and not focused", () => {
+  const minimized = ["/a#1", "/a#2"];
+  assert.equal(keptMinimized(minimized, ["/a#1", "/a#2", "/a#3"], "/a#3"), minimized);
+  // Focusing a minimized Chat brings its tile back.
+  assert.deepEqual(keptMinimized(minimized, ["/a#1", "/a#2", "/a#3"], "/a#2"), ["/a#1"]);
+  // A Chat that left the grid forgets it was minimized.
+  assert.deepEqual(keptMinimized(minimized, ["/a#2", "/a#3"], "/a#3"), ["/a#2"]);
+  // Turning the grid off clears every one.
+  assert.deepEqual(keptMinimized(minimized, [], null), []);
 });
