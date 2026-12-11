@@ -18,7 +18,7 @@ import { pressStyle, tap, useStyles } from "./ui";
 const COLLAPSED = 180;
 const FILES_SHOWN = 10;
 
-export function SectionHeading({ title, children }: { title: string; children?: React.ReactNode }) {
+function SectionHeading({ title, children }: { title: string; children?: React.ReactNode }) {
   const { colors } = useTheme();
   return (
     <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.md }}>

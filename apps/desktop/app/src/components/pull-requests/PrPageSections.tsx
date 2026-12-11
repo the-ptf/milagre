@@ -38,7 +38,7 @@ const ago = (iso: string) => {
   return text === "now" ? "just now" : text ? `${text} ago` : "";
 };
 
-export function SectionHeading({ title, children }: { title: string; children?: React.ReactNode }) {
+function SectionHeading({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="flex items-baseline gap-2">
       <h3 className="min-w-0 flex-1 text-15 font-semibold text-ink">{title}</h3>

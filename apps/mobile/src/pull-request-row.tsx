@@ -22,7 +22,7 @@ import { DISABLED_OPACITY, pressStyle, tap, useStyles } from "./ui";
 
 const MARK = 22;
 /** Where the hairline between rows starts: the text column's edge. */
-export const ROW_TEXT_INSET = space.gutter + MARK + space.lg;
+const ROW_TEXT_INSET = space.gutter + MARK + space.lg;
 
 const CHECKS: Partial<Record<PullRequestRow["checks"]["state"], { icon: IconData; tone: Tone }>> = {
   pass: { icon: CheckmarkCircle02Icon, tone: "green" },
