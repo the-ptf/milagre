@@ -319,6 +319,19 @@ test("the merge is acknowledged before the Chat moves to Done, and taken back wh
   );
 });
 
+test("a reopened task with hundreds of merged PRs remembers every one of them", async (t) => {
+  const numbers = Array.from({ length: 501 }, (_, index) => index + 1);
+  const urls = numbers.map((number) => `https://github.com/o/r/pull/${number}`);
+  const { sweep, marked, store } = setup(t, {
+    tasks: [{ id: "many", sessionId: 1, outcome: "merged", mergedDone: urls }],
+    sessions: { 1: withPrs(...numbers) },
+    prs: numbers.map((number) => pr(number, "MERGED")),
+  });
+  assert.equal(store.task("many").mergedDone.length, 501);
+  await sweep.sweep();
+  assert.deepEqual(marked, []);
+});
+
 test("PRs are read in batches GitHub's lookup takes, so a merge past the first 60 still counts", async (t) => {
   const numbers = Array.from({ length: 70 }, (_, index) => index + 1);
   const batches = [];
