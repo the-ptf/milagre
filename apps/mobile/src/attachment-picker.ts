@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 import { MAX_FILE_BYTES, MAX_PHOTO_BYTES, type Attachment } from "./attachments";
 import { askForMicrophone } from "./voice-recorder";
 
-export const RECORDED_VIDEO_SECONDS = 120;
+const RECORDED_VIDEO_SECONDS = 120;
 
 /** UIKit throws instead of opening a camera an iOS simulator doesn't have. */
 function needCamera(task: string) {

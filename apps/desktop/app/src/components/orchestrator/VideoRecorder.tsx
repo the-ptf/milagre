@@ -19,7 +19,7 @@ type Phase =
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /** Records from the camera and microphone, plays the take back, and saves it on the host once it's used. */
-export function VideoRecorder({ onUse, onClose }: { onUse: (video: OrchestratorVideo) => void; onClose: () => void }) {
+function VideoRecorder({ onUse, onClose }: { onUse: (video: OrchestratorVideo) => void; onClose: () => void }) {
   const live = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -207,7 +207,7 @@ export function useComposerVideos(enabled: boolean, sending: boolean) {
   };
 }
 
-export function PillRecord({ disabled, onRecord }: { disabled: boolean; onRecord: () => void }) {
+function PillRecord({ disabled, onRecord }: { disabled: boolean; onRecord: () => void }) {
   return (
     <Tooltip label={disabled ? `Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos` : "Record a video"}>
       <button
