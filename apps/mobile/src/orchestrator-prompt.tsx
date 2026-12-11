@@ -23,7 +23,6 @@ const drafts = new Map<string, string>();
 const noMention = () => {};
 
 const ROUND = { width: 40, height: 40, borderRadius: radius.full, alignItems: "center", justifyContent: "center" } as const;
-const ATTACH_OVERHANG = { margin: -2 } as const;
 
 /**
  * The conversation's composer, a pill like a chat app's: "+" for photos, the field growing as you type, the mic, and a
@@ -104,7 +103,16 @@ export function OrchestratorPrompt({
   const above = top || (reply && onClearReply) || attached.items.length;
   const corner = above || stacked ? radius.composer : radius.full;
   return (
-    <View style={{ borderRadius: corner, borderCurve: "continuous", padding: space.md, gap: space.xs, boxShadow: colors.shadowRaised }}>
+    <View
+      style={{
+        borderRadius: corner,
+        borderCurve: "continuous",
+        paddingVertical: space.sm,
+        paddingHorizontal: space.md,
+        gap: space.xs,
+        boxShadow: colors.shadowRaised,
+      }}
+    >
       <ComposerGlass radius={corner} />
       {above ? (
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>
@@ -139,11 +147,7 @@ export function OrchestratorPrompt({
           onRowHeight: (height) => {
             if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
           },
-          leading: (
-            <View style={ATTACH_OVERHANG}>
-              <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={attach} />
-            </View>
-          ),
+          leading: <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={attach} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               {dictating ? mic : <View style={[ROUND, { backgroundColor: colors.field, overflow: "hidden" }]}>{mic}</View>}
