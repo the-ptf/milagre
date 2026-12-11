@@ -38,8 +38,10 @@ import { ArtifactCards, DesignFeedbackCard } from "./artifact";
 import { AdvisorResultCard } from "./advisor-result-card";
 import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
 import { CommentReplyCard } from "./comment-reply-card";
-import { parsePageComments } from "@milagre/shared/page-comments";
+import { parsePageComments, type ParsedPageComment } from "@milagre/shared/page-comments";
 import { PageCommentsCard } from "./page-comments-card";
+import { parseSimulatorComments, simulatorCommentImageName, type ParsedSimulatorComment } from "@milagre/shared/simulator-comments";
+import { SimulatorCommentsCard } from "./simulator-comments-card";
 import { AnswerCard } from "./answer-card";
 import { useToolCallDisplay } from "./chat-display-setting";
 import { PullRequestActionCard } from "./pr-action-card";
@@ -88,13 +90,13 @@ function viewerPhotos(message: ChatMessage, media: MediaSource): ViewerImage[] {
 
 const hasCommentImages = (feedback: ReturnType<typeof parseDesignFeedback>) => !!feedback?.comments.some((comment) => comment.images?.length);
 
-function Photos({ message, media, only, hidden }: { message: ChatMessage; media: MediaSource; only?: number[]; hidden?: boolean }) {
+function Photos({ message, media, only, hidden, except }: { message: ChatMessage; media: MediaSource; only?: number[]; hidden?: boolean; except?: string[] }) {
   const { colors } = useTheme();
   const photos = viewerPhotos(message, media);
   const thumbs = useRef<(ViewInstance | null)[]>([]);
   if (!photos.length || hidden) return null;
   const single = !only && photos.length === 1;
-  const shown = photos.flatMap((photo, index) => (!only || only.includes(index + 1) ? [{ photo, index }] : []));
+  const shown = photos.flatMap((photo, index) => ((only ? only.includes(index + 1) : !except?.includes(photo.name)) ? [{ photo, index }] : []));
   if (!shown.length) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, justifyContent: only ? "flex-start" : "flex-end", maxWidth: 264 }}>
@@ -445,14 +447,14 @@ export const ChatReply = memo(function ChatReply({
   const reply = replyActivity(text, allSteps, { settled: settledReply(run, toolCallDisplay) });
   const heartbeats = reply.heartbeats;
   const waitingIds = waitingStepIds(run?.approvals);
-  const { feedback, commentReply, pageComments } = userCards(message, text);
+  const { feedback, commentReply, sentComments } = userCards(message, text);
   const prAction = message?.role === "user" && isPullRequestAction(message.context) ? message.context : null;
   const issue = message?.role === "user" ? issueCard(message.context) : null;
   const thought = !run || run.questions.length ? unspokenThought(text, allSteps) : "";
   const limit = !run && message?.role === "assistant" ? usageLimitOf(message) : null;
   const advisor = typeof message?.context === "object" && message.context?.kind === "advisor-result" ? message.context : null;
   const linked = linkedContext(message);
-  const editThis = editAction(onEdit, message, run, [feedback, commentReply, pageComments]);
+  const editThis = editAction(onEdit, message, run, [feedback, commentReply, sentComments]);
   if (typeof message?.context === "object" && message.context?.kind === "chat-fork") {
     const context = message.context;
     return <TranscriptDivider icon={GitForkIcon} label={`Forked from ${context.title}`} onPress={() => onOpenChat?.(context.from)} />;
@@ -506,7 +508,7 @@ export const ChatReply = memo(function ChatReply({
     };
     return (
       <SendLaunch clientMessageId={message.clientMessageId} style={{ alignSelf: "flex-end", alignItems: "flex-end", gap: 6, maxWidth: "88%" }}>
-        <Photos message={message} media={media} hidden={hasCommentImages(feedback)} />
+        <Photos message={message} media={media} hidden={hasCommentImages(feedback)} except={captureNames(sentComments)} />
         {message.files
           ?.filter((file) => !inline.has(file) && !message.images?.some((image) => image.path === file || image.sourcePath === file))
           .map((file) => (
@@ -525,8 +527,8 @@ export const ChatReply = memo(function ChatReply({
           />
         ) : commentReply ? (
           <CommentReplyCard reply={commentReply} chatId={chatId} />
-        ) : pageComments ? (
-          <PageCommentsCard comments={pageComments} chatId={chatId} moved={designsMoved} />
+        ) : sentComments ? (
+          <SentCommentsCard comments={sentComments} message={message} media={media} chatId={chatId} moved={designsMoved} />
         ) : message.answered?.length ? (
           <AnswerCard answered={message.answered} parts={answeredParts} actions={chipActions} />
         ) : (
@@ -642,10 +644,38 @@ function selectableReplyText({ key, onShowActions, ...markdown }: ComponentProps
 /** A Chat's reply row: the reply, or the one-line Pebble note autopilot leaves when it answers for the owner. */
 // The user's own typed message, shown as a bubble (not a design feedback or page comments card), once its turn is saved.
 function userCards(message: ChatMessage | undefined, text: string) {
-  if (message?.role !== "user") return { feedback: null, commentReply: null, pageComments: null };
+  if (message?.role !== "user") return { feedback: null, commentReply: null, sentComments: null };
   const feedback = parseDesignFeedback(text);
   const commentReply = feedback ? null : parseCommentReply(text);
-  return { feedback, commentReply, pageComments: feedback || commentReply ? null : parsePageComments(text) };
+  if (feedback || commentReply) return { feedback, commentReply, sentComments: null };
+  const page = parsePageComments(text);
+  const simulator = page ? null : parseSimulatorComments(text);
+  return { feedback, commentReply, sentComments: page ? { page } : simulator ? { simulator } : null };
+}
+
+type SentComments = { page: ParsedPageComment[] } | { simulator: ParsedSimulatorComment[] };
+
+const captureNames = (comments: SentComments | null) =>
+  comments && "simulator" in comments ? comments.simulator.map((comment) => simulatorCommentImageName(comment.id)) : undefined;
+
+function SentCommentsCard({
+  comments,
+  message,
+  media,
+  chatId,
+  moved,
+}: {
+  comments: SentComments;
+  message: ChatMessage;
+  media: MediaSource;
+  chatId?: string;
+  moved?: number;
+}) {
+  if ("page" in comments) return <PageCommentsCard comments={comments.page} chatId={chatId} moved={moved} />;
+  const number = (id: string) => (message.images ?? []).findIndex((image) => image.name === simulatorCommentImageName(id)) + 1;
+  return (
+    <SimulatorCommentsCard comments={comments.simulator} renderCapture={(comment) => <Photos message={message} media={media} only={[number(comment.id)]} />} />
+  );
 }
 
 function editAction(onEdit: ChatReplyProps["onEdit"], message: ChatMessage | undefined, run: AgentRun | undefined, cards: unknown[]) {

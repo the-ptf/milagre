@@ -6,6 +6,8 @@ import { providerName } from "@milagre/shared/providers";
 import { DelegationReportLine } from "../DelegationReportLine";
 import { isPageCommentImage, PageCommentsCard } from "../agents/BrowserComments";
 import { parsePageComments } from "@milagre/shared/page-comments";
+import { isSimulatorCommentImage, parseSimulatorComments } from "@milagre/shared/simulator-comments";
+import { SimulatorCommentsCard } from "../agents/SimulatorComments";
 import { ArtifactCards, DesignFeedbackCard } from "../agents/ArtifactCard";
 import { AnswerCard } from "../agents/AnswerCard";
 import { PullRequestActionCard } from "../agents/PullRequestActionCard";
@@ -439,15 +441,24 @@ function userCards(message: AppChatMessage, isUser: boolean, linked: Linked) {
   const plain = typed && !prAction && !issue;
   const feedback = plain ? parseDesignFeedback(message.body) : null;
   const pageFeedback = plain && !feedback ? parsePageComments(message.body) : null;
-  const reply = plain && !feedback && !pageFeedback ? parseCommentReply(message.body) : null;
-  const commentCard = !!(feedback || pageFeedback || reply);
+  const simulatorFeedback = plain && !feedback && !pageFeedback ? parseSimulatorComments(message.body) : null;
+  const reply = plain && !feedback && !pageFeedback && !simulatorFeedback ? parseCommentReply(message.body) : null;
+  const commentCard = !!(feedback || pageFeedback || simulatorFeedback || reply);
   const answered = typed && !commentCard && message.answered?.length ? message.answered : null;
   const bubble = plain && !commentCard && !answered;
-  const card = Boolean(feedback || pageFeedback || reply || answered || prAction || issue);
-  return { advisor, prAction, issue, feedback, pageFeedback, reply, answered, bubble, card };
+  const card = Boolean(feedback || pageFeedback || simulatorFeedback || reply || answered || prAction || issue);
+  return { advisor, prAction, issue, feedback, pageFeedback, simulatorFeedback, reply, answered, bubble, card };
 }
 
 type UserCards = ReturnType<typeof userCards>;
+
+/** The images a message shows under it: those its comment card doesn't already show beside a comment. */
+function attachedImages(message: AppChatMessage, { pageFeedback, simulatorFeedback, feedback }: UserCards, isUser: boolean) {
+  if (pageFeedback) return message.images?.filter((image) => !isPageCommentImage(image));
+  if (simulatorFeedback) return message.images?.filter((image) => !isSimulatorCommentImage(image.name));
+  if (feedback) return message.images?.filter((_, index) => !feedback.comments.some((comment) => comment.images?.includes(index + 1)));
+  return isUser ? message.images : message.images?.filter((image) => !image.sourcePath);
+}
 
 function bodyClass(cards: UserCards, isUser: boolean, highlighted: boolean, editing: boolean) {
   const shape = cards.advisor
@@ -547,7 +558,7 @@ function MessageBody({
   onFork?: () => void;
   onSettle?: (snoozeUntil?: number) => void;
 }) {
-  const { advisor, prAction, issue, feedback, pageFeedback, reply, answered } = cards;
+  const { advisor, prAction, issue, feedback, pageFeedback, simulatorFeedback, reply, answered } = cards;
   const recommendation = !isUser && !streaming ? parseRecommendation(message.body) : null;
   const steps = message.steps ?? [];
   if (advisor) return <AdvisorResultCard context={advisor} body={message.body} />;
@@ -555,6 +566,7 @@ function MessageBody({
   if (issue) return <IssueCard issue={issue} />;
   if (feedback) return <DesignFeedbackCard feedback={feedback} messageId={message.id} images={message.images} />;
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
+  if (simulatorFeedback) return <SimulatorCommentsCard comments={simulatorFeedback} images={message.images} />;
   if (reply) return <CommentReplyCard reply={reply} />;
   if (answered) return <AnswerCard answered={answered} skills={mentions.described} files={mentions.isFile} />;
   if (isUser)
@@ -701,7 +713,7 @@ export const MessageSection = memo(function MessageSection({
   const linkedArticle = linkedLineArticle(message, isUser, linked, { exchange, onOpenChat });
   if (linkedArticle) return linkedArticle;
   const cards = userCards(message, isUser, linked);
-  const { advisor, bubble, pageFeedback, feedback } = cards;
+  const { advisor, bubble } = cards;
   const copyUser = (bubble || (isUser && linked)) && !advisor && Boolean(message.body.trim()) && !onlyImageMentions(message.body, message.images?.length ?? 0);
   const forkThis = forkAction(onFork, message.id, streaming);
   const editThis = editAction(onEdit, message, bubble, streaming);
@@ -739,15 +751,7 @@ export const MessageSection = memo(function MessageSection({
           />
         )}
         <Attachments
-          images={
-            pageFeedback
-              ? message.images?.filter((image) => !isPageCommentImage(image))
-              : feedback
-                ? message.images?.filter((_, index) => !feedback.comments.some((comment) => comment.images?.includes(index + 1)))
-                : isUser
-                  ? message.images
-                  : message.images?.filter((image) => !image.sourcePath)
-          }
+          images={attachedImages(message, cards, isUser)}
           files={mentions.inline ? message.files?.filter((file) => !mentions.inline!.has(file)) : message.files}
         />
         <MessageBody

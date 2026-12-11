@@ -29,12 +29,11 @@ import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Chip, ErrorNotice, HeaderButton, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
-import { RailToolbar } from "./side-rail";
 
 /** A flow page's ⋯ button: in the native header, or down the side rail where the window has one. */
 export function MoreToolbar({ onPress }: { onPress: () => void }) {
   return (
-    <RailToolbar buttons={[{ label: "More", icon: MoreHorizontalIcon, onPress }]}>
+    <>
       <Stack.Toolbar placement="right">
         {Platform.OS === "ios" ? (
           <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onPress} />
@@ -44,7 +43,7 @@ export function MoreToolbar({ onPress }: { onPress: () => void }) {
           </Stack.Toolbar.View>
         )}
       </Stack.Toolbar>
-    </RailToolbar>
+    </>
   );
 }
 

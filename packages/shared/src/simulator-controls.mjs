@@ -13,3 +13,12 @@ export function simulatorHiddenControls(device, status) {
     typingStatus: status && !can("keyboard") ? { ...status, keyboard: false, copy: false } : status,
   };
 }
+
+/** Applies the viewer's theme colors to the receiver page's root style. */
+export function simulatorTheme(style, theme) {
+  if (!theme || typeof theme !== "object") return;
+  for (const key of ["surface", "ink", "ink2", "line", "hover", "accent", "green"]) {
+    if (typeof theme[key] === "string" && theme[key].length <= 128) style.setProperty("--" + key, theme[key]);
+  }
+  style.colorScheme = theme.scheme === "dark" ? "dark" : "light";
+}

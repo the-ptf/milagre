@@ -9,8 +9,6 @@ import { PrPending } from "../../pr-pending";
 import { chatPullRequestChoices, prChoiceKey, showChatChanges } from "../../pr-chat";
 import { space } from "../../design-tokens";
 import { useStyles } from "../../ui";
-import { RailNavButton, useRailItems } from "../../side-rail";
-import { RAIL_NAVIGATION } from "../../rail-store";
 import { openChat } from "../../tab-navigation";
 
 export default function PullRequestSheet() {
@@ -18,7 +16,6 @@ export default function PullRequestSheet() {
   const session = useSession();
   const { params, route, cwd, number, client, valid, waiting } = usePrRoute();
   const close = useCloseSheet();
-  const headerClose = useRailItems(<RailNavButton kind="close" onPress={close} />, RAIL_NAVIGATION) ? undefined : close;
   // Android: the sheet reaches under the status bar (fullStackSheet in app/_layout.tsx), and this page has no native header to clear it.
   const insets = useSafeAreaInsets();
   const top = Platform.OS === "android" ? insets.top : 0;
@@ -33,7 +30,7 @@ export default function PullRequestSheet() {
   if (!valid || !client || !cwd)
     return (
       <View style={[styles.screen, { paddingTop: top }]}>
-        <PrPending number={number} waiting={waiting} onClose={headerClose} />
+        <PrPending number={number} waiting={waiting} onClose={close} />
       </View>
     );
   return (
@@ -51,7 +48,7 @@ export default function PullRequestSheet() {
         cwd={cwd}
         number={number}
         chatKey={route.chat}
-        onClose={headerClose}
+        onClose={close}
         onPullDown={close}
         choices={choices}
         project={project}

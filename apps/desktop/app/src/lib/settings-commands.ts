@@ -65,6 +65,7 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
     appearanceChoice("providerIcons", "simplified", "Provider icons: Simplified", "appearance logos monochrome black white"),
     choice("chatOrder", "created", "Chat order: Newest Chat first", "sidebar sort created date"),
     choice("chatOrder", "recent", "Chat order: Latest message first", "sidebar sort recent activity"),
+    choice("chatOrder", "free", "Chat order: Free", "sidebar sort manual drag drop arrange custom"),
     choice("claudeReplies", "concise", "Claude replies: Concise", "short responses"),
     choice("claudeReplies", "normal", "Claude replies: Normal", "responses"),
     ...(

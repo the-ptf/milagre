@@ -275,7 +275,9 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     intervals = new Map(),
     intervalDelays = new Map(),
     peers = [],
-    states = [];
+    states = [],
+    events = [],
+    captures = [];
   let serial = 0;
   for (const id of [
     "config",
@@ -372,6 +374,21 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     documentElement: { style: rootStyle, dataset: {} },
     hidden: false,
     getElementById: (id) => elements[id],
+    createElement: () => {
+      const operations = [];
+      const capture = {
+        operations,
+        getContext: () => ({
+          scale: (...args) => operations.push(["scale", ...args]),
+          translate: (...args) => operations.push(["translate", ...args]),
+          rotate: (...args) => operations.push(["rotate", ...args]),
+          drawImage: (picture, ...args) => operations.push(["drawImage", Object.keys(elements).find((id) => elements[id] === picture), ...args]),
+        }),
+        toDataURL: () => `data:image/png;base64,${capture.width}x${capture.height}`,
+      };
+      captures.push(capture);
+      return capture;
+    },
     addEventListener: (name, fn) => {
       listeners[name] = fn;
     },
@@ -385,6 +402,7 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
         const message = JSON.parse(json);
         if (message.event === "state") states.push(message.state);
         else if (message.event === "clipboard") clipboard.push(message);
+        else if (message.event === "screen" || message.event === "capture") events.push(message);
         else void bridge.receive(message);
       },
     },
@@ -448,6 +466,8 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     states,
     drawn,
     clipboard,
+    events,
+    captures,
     timeout(delay) {
       for (const [id, value] of timers)
         if (value.delay === delay) {
@@ -1546,4 +1566,53 @@ test("a viewer without control sees typing disabled and a host error leaves the 
   await h.flush();
   assert.equal(h.elements["typing-note"].textContent, "Simulator clipboard is busy. Try again.");
   assert.equal(h.elements.failure.hidden, true);
+});
+
+test("a comment's capture is cut from the frame on screen, upright, and the screen's place is reported for overlays", async () => {
+  const h = browserHarness(fakeHost([]));
+  h.elements.video.videoWidth = 1104;
+  h.elements.video.videoHeight = 2208;
+  await h.flush();
+  const screen = h.events.findLast((event) => event.event === "screen");
+  assert.deepEqual(screen.rect, { left: 162, top: 24, width: 276, height: 552 });
+  h.window.simulatorCapture({ id: "c1", area: { x: 0.25, y: 0.5, w: 0.5, h: 0.25 }, screen: { width: 276, height: 552 } });
+  await h.flush();
+  assert.deepEqual(
+    h.events.findLast((event) => event.event === "capture"),
+    {
+      channel: "milagre-simulator",
+      event: "capture",
+      id: "c1",
+      image: "data:image/png;base64,552x552",
+      width: 552,
+      height: 552,
+    },
+  );
+  assert.deepEqual(h.captures.at(-1).operations, [
+    ["scale", 1, 1],
+    ["translate", 276, 0],
+    ["rotate", 0],
+    ["drawImage", "video", -552, -1104, 1104, 2208],
+  ]);
+  h.window.simulatorCapture({ id: "c2", area: { x: 0, y: 0, w: 0, h: 0.2 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "Nothing to capture there.");
+  h.window.simulatorCapture({ id: "moved", area: { x: 0, y: 0, w: 0.5, h: 0.5 }, screen: { width: 552, height: 276 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen changed. Comment again.");
+  h.elements.video.videoWidth = 2208;
+  h.elements.video.videoHeight = 1104;
+  h.window.simulatorCapture({ id: "c3", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen is still turning. Try again.");
+  h.bridge.dispose();
+});
+
+test("a capture fails plainly before the first frame", async () => {
+  const h = browserHarness(fakeHost([]), { playVideo: false });
+  await h.flush();
+  h.window.simulatorCapture({ id: "early", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen isn't showing yet.");
+  h.bridge.dispose();
 });

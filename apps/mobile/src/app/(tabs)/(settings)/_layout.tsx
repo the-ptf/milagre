@@ -3,7 +3,7 @@ import { Stack } from "expo-router";
 import { stackScreenOptions } from "../../../stack-options";
 import { useTheme } from "../../../theme";
 import { SettingsSplit } from "../../../settings-split";
-import { SheetRailScreen, useScopedRailOn } from "../../../side-rail";
+import { SideInsets } from "../../../safe-frame";
 
 export const unstable_settings = { anchor: "settings" };
 
@@ -11,19 +11,14 @@ export const unstable_settings = { anchor: "settings" };
  * Settings is a tab with a Stack of its own: a page opened from Settings slides in inside the tab and back pops it. On a
  * wide iPad the list sits beside the Stack instead of being its first page (SettingsSplit).
  */
-function settingsScreenLayout({ navigation, children }: { navigation: { getState: () => { index: number }; goBack: () => void }; children: ReactElement }) {
-  return <SheetRailScreen nav={navigation.getState().index > 0 ? { kind: "back", onPress: navigation.goBack } : undefined}>{children}</SheetRailScreen>;
+function settingsScreenLayout({ children }: { children: ReactElement }) {
+  return <SideInsets>{children}</SideInsets>;
 }
 
 export default function SettingsLayout() {
   const { colors } = useTheme();
-  const rail = useScopedRailOn();
   return (
-    <Stack
-      layout={SettingsSplit}
-      screenOptions={{ ...stackScreenOptions(colors), ...(rail ? { headerBackVisible: false } : {}) }}
-      screenLayout={settingsScreenLayout}
-    >
+    <Stack layout={SettingsSplit} screenOptions={stackScreenOptions(colors)} screenLayout={settingsScreenLayout}>
       <Stack.Screen name="settings" options={{ title: "Settings" }} />
       <Stack.Screen name="computers" options={{ title: "Computers" }} />
       <Stack.Screen name="computer" options={{ title: "" }} />

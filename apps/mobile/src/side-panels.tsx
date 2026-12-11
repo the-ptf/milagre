@@ -24,8 +24,7 @@ import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
 import { useCardMargins } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, rightDocks, widthClass } from "./split-width";
-import { useFrame } from "./safe-frame";
-import { PanelRail, RAIL_MIN_WIDTH } from "./rail-store";
+import { useFrame, type Frame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
 import type { BrowserTab, ChatTab, DesignsTab, PageTab, SimulatorTab } from "./panel-tabs";
@@ -308,8 +307,8 @@ function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTa
   return tabs;
 }
 
-function panelTravel(width: number) {
-  return widthClass(width) === "compact" ? width : CHANGES_WIDTH + CARD_MARGIN * 2;
+function panelTravel({ width, left, right }: Frame) {
+  return widthClass(width) === "compact" ? left + width + right : CHANGES_WIDTH + CARD_MARGIN * 2 + right;
 }
 /**
  * Offers the right panel while this screen is focused: a leftward drag opens Changes. A rightward drag is left to the
@@ -358,8 +357,7 @@ export function useSidePanels({
     }, [passive, attach]),
   );
   useEffect(() => () => detach(token), [detach, token]);
-  const { width } = useFrame();
-  const travel = panelTravel(width);
+  const travel = panelTravel(useFrame());
   // Android: a screen another one covers draws its panels under that screen, not over it: Android sheets live in the
   // app's own view tree, below the panels.
   const { setCovered } = panels;
@@ -470,11 +468,11 @@ export function SidePanelsHost() {
   const room = useFrame();
   const { width } = room;
   const insets = useSafeAreaInsets();
+  const between = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets]);
   const cardTop = useCardMargins();
-  const railFrame = useFrame();
   const scale = useMotionScale();
   const card = widthClass(width) !== "compact";
-  const travel = panelTravel(width);
+  const travel = panelTravel(room);
   const right = useAnimatedStyle(() => ({ transform: [{ translateX: (1 + Math.min(progress.get(), 0)) * travel }] }));
   const shade = useAnimatedStyle(() => ({ opacity: Math.abs(progress.get()) }));
   const close = useMemo(
@@ -492,13 +490,12 @@ export function SidePanelsHost() {
     [progress, from, travel, open, settled, scale],
   );
   if (!screen || !session.client) return null;
-  const railed = railFrame.right >= RAIL_MIN_WIDTH;
   const frame = card
     ? ({
         position: "absolute",
         top: cardTop.top,
         bottom: cardTop.bottom,
-        right: CARD_MARGIN,
+        right: CARD_MARGIN + room.right,
         width: CHANGES_WIDTH,
         borderRadius: radius.sheet,
         borderCurve: "continuous",
@@ -507,7 +504,7 @@ export function SidePanelsHost() {
         backgroundColor: colors.surface,
         overflow: "hidden",
       } as const)
-    : [StyleSheet.absoluteFill, { backgroundColor: colors.page }];
+    : [StyleSheet.absoluteFill, { backgroundColor: colors.page, paddingLeft: room.left, paddingRight: room.right }];
   return (
     <View
       pointerEvents={open ? "auto" : "none"}
@@ -518,7 +515,7 @@ export function SidePanelsHost() {
       {/* Outside a card (an iPad's panels), a tap on the dimmed screen closes the panel, as a sheet's backdrop does. */}
       <Animated.View
         pointerEvents={open && card ? "auto" : "none"}
-        style={[{ position: "absolute", top: 0, bottom: 0, left: card ? -room.left : 0, right: card ? -room.right : 0, backgroundColor: colors.scrim }, shade]}
+        style={[{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.scrim }, shade]}
       >
         <Pressable
           accessibilityLabel="Close panel"
@@ -532,16 +529,14 @@ export function SidePanelsHost() {
       <GestureDetector gesture={close}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
           {/* A card sits clear of the status bar already, so what it holds lays out with no safe area of its own. */}
-          <SafeAreaInsetsContext.Provider value={card ? cardTop.below : insets}>
+          <SafeAreaInsetsContext.Provider value={card ? cardTop.below : between}>
             {mounted.right && !docks && rightTabs(screen, chatTabs, true).length > 0 && (
               <Animated.View
                 accessibilityElementsHidden={open !== "right"}
                 importantForAccessibility={open === "right" ? "auto" : "no-hide-descendants"}
                 style={[frame, right]}
               >
-                <PanelRail open={railed && open === "right"}>
-                  <RightPanel screen={screen} card={card} visible={open === "right"} />
-                </PanelRail>
+                <RightPanel screen={screen} card={card} visible={open === "right"} />
               </Animated.View>
             )}
           </SafeAreaInsetsContext.Provider>

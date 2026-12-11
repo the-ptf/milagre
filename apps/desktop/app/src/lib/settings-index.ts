@@ -78,8 +78,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "general",
     title: "Chat order",
     group: "Sidebar",
-    description: "Newest Chat first keeps chats in place as replies arrive",
-    keywords: "sort newest latest message recent",
+    description: "Newest Chat first keeps chats in place as replies arrive; Free keeps the order you drag them into",
+    keywords: "sort newest latest message recent free manual drag arrange",
   },
   { page: "general", title: "Chat list", keywords: "sidebar layout" },
   {

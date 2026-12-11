@@ -11,7 +11,13 @@ import {
   UserIcon,
   UserRemove01Icon,
 } from "./icon-data";
-import { pullRequestChecksSummary, pullRequestReviewBadge, type PullRequestRow } from "@milagre/shared/pull-request-list";
+import {
+  pullRequestBadge,
+  pullRequestBadgeShows,
+  pullRequestChecksSummary,
+  pullRequestReviewBadge,
+  type PullRequestRow,
+} from "@milagre/shared/pull-request-list";
 import { Icon, type IconData, type Tone } from "./icons";
 import { Avatar } from "./pr-lists";
 import { ago } from "./pr-review";
@@ -38,15 +44,16 @@ const REVIEW: Partial<Record<NonNullable<PullRequestRow["reviewDecision"]>, { ic
 const repoName = (repo: string) => repo.slice(repo.lastIndexOf("/") + 1) || repo;
 const count = (value: number) => value.toLocaleString();
 
-/** The row's trailing status: conflicts, Angelo's findings, checks, review and size. */
+/** The row's trailing status: conflicts, Angelo's findings, checks, review and size, less what the state mark's badge already shows. */
 function StatusCluster({ row, findings }: { row: PullRequestRow; findings?: ReviewCounts }) {
   const { colors } = useTheme();
-  const checks = CHECKS[row.checks.state];
-  const review = row.reviewDecision ? REVIEW[row.reviewDecision] : undefined;
+  const shown = pullRequestBadgeShows(pullRequestBadge(row));
+  const checks = shown.checks ? undefined : CHECKS[row.checks.state];
+  const review = row.reviewDecision && !shown.review ? REVIEW[row.reviewDecision] : undefined;
   const done = row.state !== "OPEN";
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, flexShrink: 0, opacity: done ? DISABLED_OPACITY.row : 1 }}>
-      {row.mergeable === "CONFLICTING" && !done ? <Icon icon={Alert02Icon} tone="red" size={16} /> : null}
+      {row.mergeable === "CONFLICTING" && !done && !shown.conflict ? <Icon icon={Alert02Icon} tone="red" size={16} /> : null}
       {findings?.open ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs }}>
           <Icon icon={Message01Icon} tone="orange" size={16} />
