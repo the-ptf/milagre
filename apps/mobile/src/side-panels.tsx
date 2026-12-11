@@ -32,9 +32,15 @@ import { PanelPage } from "./panel-page";
 import { PANEL_SCREENS } from "./panel-page-screens";
 
 type Side = "left" | "right";
-type Screen = { token: object; chatId?: number; worktreeId?: number; pullRequest?: ScreenPullRequest };
+type Screen = { token: object; chatId?: number; chatKey?: string; worktreeId?: number; pullRequest?: ScreenPullRequest };
 type ScreenPullRequest = { number: number; chatKey: string; choices?: PrChoice[]; cwd?: string };
-type ChatTabs = { token: object; chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab; page?: PageTab };
+type ChatTabs = { chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab; page?: PageTab };
+type TabsByChat = ReadonlyMap<object | string, ChatTabs>;
+const tabsKey = (screen: Screen) => screen.chatKey ?? screen.token;
+const ownTabs = (screen: Screen, chatTabs: TabsByChat) => {
+  const own = chatTabs.get(tabsKey(screen));
+  return own && own.chatId === screen.chatId ? own : null;
+};
 type Panels = {
   screen: Screen | null;
   open: Side | null;
@@ -48,7 +54,7 @@ type Panels = {
   docks: boolean;
   docked: boolean;
   closeRight: () => void;
-  chatTabs: ChatTabs | null;
+  chatTabs: TabsByChat;
   openTab: (tab: ChatTab) => void;
   closeTab: (kind: ChatTab["kind"]) => void;
   tab: RightTab;
@@ -82,7 +88,7 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   const docking = useRef(docks);
   const [docked, setDocked] = useState(false);
   const dockedNow = useRef(false);
-  const [chatTabs, setChatTabs] = useState<ChatTabs | null>(null);
+  const [chatTabs, setChatTabs] = useState<TabsByChat>(() => new Map());
   const [pick, setPick] = useState<string | null>(null);
   const [covered, setCovered] = useState<object | null>(null);
   const [mounted, setMounted] = useState<Record<Side, boolean>>({ left: false, right: false });
@@ -114,6 +120,7 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   }, []);
   const detach = useCallback(
     (token: object) => {
+      setChatTabs((previous) => (previous.has(token) ? new Map([...previous].filter(([key]) => key !== token)) : previous));
       if (current.current?.token !== token) return;
       current.current = null;
       clear();
@@ -143,18 +150,21 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
     (next: ChatTab) => {
       const focused = current.current;
       if (!focused) return;
-      setChatTabs((previous) => {
-        const own =
-          previous && previous.token === focused.token && previous.chatId === focused.chatId ? previous : { token: focused.token, chatId: focused.chatId };
-        return { ...own, [next.kind]: next.target };
-      });
+      setChatTabs((previous) =>
+        new Map(previous).set(tabsKey(focused), { ...(ownTabs(focused, previous) ?? { chatId: focused.chatId }), [next.kind]: next.target }),
+      );
       setTab(next.kind);
       show("right");
     },
     [show],
   );
   const closeTab = useCallback((kind: ChatTab["kind"]) => {
-    setChatTabs((previous) => (previous ? { ...previous, [kind]: undefined } : previous));
+    const focused = current.current;
+    if (!focused) return;
+    setChatTabs((previous) => {
+      const own = ownTabs(focused, previous);
+      return own ? new Map(previous).set(tabsKey(focused), { ...own, [kind]: undefined }) : previous;
+    });
   }, []);
   useEffect(() => {
     docking.current = docks;
@@ -285,8 +295,8 @@ export function useRightPanelScreen() {
   return { screen, shown };
 }
 
-function rightTabs(screen: Screen, chatTabs: ChatTabs | null, phone = false): RightTab[] {
-  const own = chatTabs && chatTabs.token === screen.token && chatTabs.chatId === screen.chatId ? chatTabs : null;
+function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTab[] {
+  const own = ownTabs(screen, chatTabs);
   const tabs: RightTab[] = phone && workspaceTabsEnabled() && screen.worktreeId !== undefined ? ["tabs"] : [];
   if (screen.worktreeId !== undefined) tabs.push("changes");
   if (screen.pullRequest) tabs.push("pr");
@@ -307,35 +317,40 @@ function panelTravel({ width, left, right }: Frame) {
  */
 export function useSidePanels({
   chatId,
+  chatKey,
   worktreeId,
   pullRequest,
   passive = false,
 }: {
   chatId?: number;
+  chatKey?: string;
   worktreeId?: number;
   pullRequest?: ScreenPullRequest;
   passive?: boolean;
 }) {
   const panels = usePanels();
+  const host = useSession().client?.url;
+  const tabsChat = host && chatKey ? `${host}\n${chatKey}` : undefined;
   const [token] = useState(() => ({}));
   const { attach, update, detach, show, pull, settled, progress, from, setTab, setPick } = panels;
   const prNumber = pullRequest?.number;
   const prChat = pullRequest?.chatKey;
   const prChoices = pullRequest?.choices;
   const prCwd = pullRequest?.cwd;
-  const offer = useRef<Screen>({ token, chatId, worktreeId, pullRequest });
+  const offer = useRef<Screen>({ token, chatId, chatKey: tabsChat, worktreeId, pullRequest });
   useEffect(() => {
     if (passive) return;
     offer.current = {
       token,
       chatId,
+      chatKey: tabsChat,
       worktreeId,
       ...(prNumber && prChat
         ? { pullRequest: { number: prNumber, chatKey: prChat, ...(prChoices ? { choices: prChoices } : {}), ...(prCwd ? { cwd: prCwd } : {}) } }
         : {}),
     };
     update(offer.current);
-  }, [passive, update, token, chatId, worktreeId, prNumber, prChat, prChoices, prCwd]);
+  }, [passive, update, token, chatId, tabsChat, worktreeId, prNumber, prChat, prChoices, prCwd]);
   useFocusEffect(
     useCallback(() => {
       if (!passive) attach(offer.current);
@@ -545,7 +560,7 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
   const { worktreeId, pullRequest } = screen;
   const tabs = rightTabs(screen, chatTabs, !docks);
   const shownTab = tabs.includes(tab) ? tab : tabs[0];
-  const own = chatTabs && chatTabs.token === screen.token && chatTabs.chatId === screen.chatId ? chatTabs : null;
+  const own = ownTabs(screen, chatTabs);
   const changesKey = `${session.snapshot?.project.path}#${worktreeId}`;
   const [file, setFile] = useState<DiffTarget | null>(null);
   const [fileKey, setFileKey] = useState(changesKey);
