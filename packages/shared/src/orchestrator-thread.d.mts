@@ -14,6 +14,8 @@ export function agentOpening(
   run: { text?: string; steps?: readonly { kind?: string; title?: string; description?: string }[] } | null | undefined,
   session?: { summary?: { lastOutcome?: string | null } | null } | null,
 ): string | null;
+/** Where each question Angelo asks before starting sits in the thread: message id to the tasks whose question follows it. */
+export function askedAfter(rows: readonly ThreadRow[], tasks: readonly Pick<OrchestratorTask, "id" | "state" | "question">[]): Map<string, string[]>;
 export function lastStarted(messages: readonly Pick<OrchestratorMessage, "role" | "kind" | "taskId">[]): string | null;
 export function workingLine(
   pending: Pick<OrchestratorMessage, "status" | "at" | "call"> | null | undefined,

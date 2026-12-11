@@ -37,7 +37,8 @@ commands, which then runs once, as that command in its own folder; the rest stay
 with rules never joins another Chat's run in its Worktree: it waits for it and runs its own. The first failing run sends the agent one fix round through `messageTask` with the failing output and
 a note not to edit the checks, tests or lint to pass; failing again puts the task in Needs you through `blocked`. Looks
 are not judged yet. Ask mode records the run as not run, as for any validation. When one missing answer would change the work it asks a single question instead of
-starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
+starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. Desktop and phone show
+that question in the conversation, under the task's last message (`askedAfter`), never in the composer's Needs you card. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
 (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.

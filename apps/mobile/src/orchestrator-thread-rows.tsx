@@ -6,6 +6,7 @@ import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import type { Client } from "./client";
 import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
+import { AskedQuestion } from "./orchestrator-asked-question";
 import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, type Cheer } from "./orchestrator-cheers";
 import type { Projects } from "./orchestrator-cards";
@@ -31,6 +32,7 @@ export type ThreadContext = {
   cheers: readonly Cheer[];
   act: (method: string, args: unknown[]) => void;
   startTask: (taskId: string) => Promise<unknown>;
+  answer: (taskId: string, label: string) => Promise<unknown>;
   openTask: (taskId: string) => void;
   reply: (message: OrchestratorMessage) => void;
   goTo: (messageId: string) => void;
@@ -123,6 +125,14 @@ export const ThreadRowView = memo(
     return (
       <>
         <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />
+        {entry.asks.map((task) => (
+          <AskedQuestion
+            key={`asked-${task.id}`}
+            task={task}
+            answer={context.answer}
+            onType={row.message.id.startsWith("sending-") ? undefined : () => context.reply(row.message)}
+          />
+        ))}
         <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} />
       </>
     );

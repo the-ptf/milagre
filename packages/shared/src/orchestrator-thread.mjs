@@ -65,6 +65,21 @@ export function lastStarted(messages) {
 }
 
 /**
+ * Where each question Angelo asks before starting sits in the thread: after the last message row about its task, else
+ * after the thread's last message row. Maps a message id to the tasks whose question follows it, in task order.
+ */
+export function askedAfter(rows, tasks) {
+  const shown = rows.flatMap((row) => (row.type === "message" ? [row.message] : []));
+  const after = new Map();
+  for (const task of tasks) {
+    if (task.state !== "needs-answer" || !task.question) continue;
+    const anchor = shown.findLast((message) => message.taskId === task.id) ?? shown.at(-1);
+    if (anchor) after.set(anchor.id, [...(after.get(anchor.id) ?? []), task.id]);
+  }
+  return after;
+}
+
+/**
  * The working line under the thread and since when: the message Angelo is reading, the task it is placing, else the
  * agent it just started until that agent writes. Null while nothing is happening, and on a call, which speaks instead.
  */

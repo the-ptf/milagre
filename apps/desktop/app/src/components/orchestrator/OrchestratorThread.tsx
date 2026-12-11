@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { agentOpening, lastStarted, newlyDone, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
+import { agentOpening, askedAfter, lastStarted, newlyDone, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
+import { AskedQuestion } from "./AskedQuestion";
 import { CallGroup } from "./CallGroup";
 import { StartedGroup, ThreadMessage } from "./ThreadMessage";
 import { CheerGroup, WorkingLine, type Cheer } from "./WorkingLine";
@@ -61,6 +62,10 @@ export function OrchestratorThread({
   const pinnedTop = useRef<number | null>(null);
   const rows = threadRows(messages, env.now);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
+  const asked = askedAfter(
+    rows,
+    cards.map((card) => card.task),
+  );
   const last = messages.at(-1) ?? null;
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
@@ -148,6 +153,10 @@ export function OrchestratorThread({
               onJump={jump}
               flashed={flashed === message.id}
             />,
+            ...(asked.get(message.id) ?? []).flatMap((id) => {
+              const task = byTask.get(id)?.task;
+              return task ? [<AskedQuestion key={`asked-${id}`} task={task} />] : [];
+            }),
             ...cheersAfter(message.id),
           ];
         })}

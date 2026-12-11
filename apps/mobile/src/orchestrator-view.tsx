@@ -186,7 +186,13 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
-  const needs = columnItems(items, "needs");
+  const askedAt = entries.find((entry) => entry.asks.some((task) => task.id === asked.id))?.row;
+  const askedMessage = askedAt?.type === "message" ? askedAt.message.id : null;
+  useEffect(() => {
+    if (askedMessage) goTo(askedMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
+  }, [asked.turn]);
+  const needs = columnItems(items, "needs").filter((item) => item.kind !== "needs-answer");
   const index = Math.max(
     0,
     needs.findIndex((item) => item.task.id === focus),
@@ -211,6 +217,7 @@ function Conversation({
     [store],
   );
   const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
+  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
   const context = useMemo<ThreadContext>(
     () => ({
@@ -225,12 +232,13 @@ function Conversation({
       cheers,
       act,
       startTask,
+      answer: answerTask,
       openTask,
       reply: replyTo,
       goTo,
       place,
     }),
-    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
+    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, answerTask, replyTo, goTo, place],
   );
   const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
@@ -339,7 +347,6 @@ function Conversation({
                     items={needs}
                     index={index}
                     name={settings.name}
-                    messages={messages}
                     projects={projects}
                     store={store}
                     session={session}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentOpening,
+  askedAfter,
   warmWhileTyping,
   cheerLabel,
   lastStarted,
@@ -269,4 +270,29 @@ test("typing to Angelo warms its router once, then again after ten seconds", () 
   clock = 10_000;
   typed("fix the");
   assert.equal(warmed, 2);
+});
+
+test("a question Angelo asks before starting follows the last message row about its task", () => {
+  const question = { text: "Settings or the top bar?", options: [] };
+  const row = (id, taskId) => ({ type: "message", key: id, message: { id, taskId } });
+  const rows = [
+    row("m1", "t1"),
+    { type: "time", key: "time-m2", label: "Today" },
+    row("m2", null),
+    { type: "call", key: "call-m3", call: "c1", messages: [{ id: "m3", taskId: "t1" }] },
+    row("m4", null),
+  ];
+  const tasks = [
+    { id: "t1", state: "needs-answer", question },
+    { id: "t2", state: "needs-answer", question },
+    { id: "t3", state: "waiting", question: null },
+  ];
+  assert.deepEqual(
+    [...askedAfter(rows, tasks)],
+    [
+      ["m1", ["t1"]],
+      ["m4", ["t2"]],
+    ],
+  );
+  assert.equal(askedAfter([], tasks).size, 0);
 });

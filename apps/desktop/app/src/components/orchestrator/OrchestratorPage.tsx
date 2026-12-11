@@ -53,7 +53,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
   const boxFocus = useOpenRequests(cards, onOpenTask);
-  const queue = useAnswerQueue(cardsIn(cards, "needs"));
+  const queue = useAnswerQueue(cardsIn(cards, "needs").filter((card) => card.kind !== "answer"));
   const [view, setView] = useState<View>("chat");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
