@@ -216,8 +216,9 @@ function buildProject(view: HostView, project: RecentProject, ctx: BuildContext,
   }
   const doneMarkOf = (id: number) => ctx.doneMark(project.path, id)?.doneAt;
   const parentOf = (id: number) => copy?.project.state.sessions[id]?.parent;
+  const savedDoneAt = (id: number) => copy?.project.state.sessions[id]?.done_at;
   const entries = Object.values(copy ? sessionsWithPins(copy.project.state.sessions, copy.project.path, ctx.pins) : {}).map((saved) => {
-    const doneAt = saved.archived ? doneMarkOf(saved.id) : familyDoneMark(saved.id, parentOf, doneMarkOf);
+    const doneAt = saved.archived ? doneMarkOf(saved.id) : familyDoneMark(saved.id, parentOf, doneMarkOf, savedDoneAt);
     const chat = withSnoozeMark(withDoneMark(saved, doneAt === undefined ? undefined : { doneAt }), ctx.snoozeMark(project.path, saved.id));
     const run = copy?.runs.runs[`${copy.project.path}#${chat.id}`];
     const pending = pendingById.get(chat.id);

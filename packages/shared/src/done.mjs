@@ -57,17 +57,26 @@ export function openSubchatsBelow(sessions, id) {
   return Object.values(sessions).filter((session) => !session.archived && !session.done_at && isBelow(session.id, id, parentOf));
 }
 
+/** The subchats under Done Chat `id` that went to Done with it (same `done_at`): reopening it brings them back too. */
+export function subchatsDoneWith(sessions, id) {
+  const doneAt = sessions[id]?.done_at;
+  const parentOf = (at) => sessions[at]?.parent;
+  return doneAt ? Object.values(sessions).filter((session) => !session.archived && session.done_at === doneAt && isBelow(session.id, id, parentOf)) : [];
+}
+
 /**
- * The pending Done mark a Chat shows before the host answers: its own, else a Done mark on a Chat above it, since moving
- * a Chat to Done takes its open subchats along. A reopen (null) above does not reach down.
+ * The pending Done mark a Chat shows before the host answers: its own, else a mark on a Chat above it. Done above takes
+ * an open subchat along; a reopen above brings back a subchat that went to Done with it (`doneAtOf` equal).
  */
-export function familyDoneMark(id, parentOf, markOf) {
+export function familyDoneMark(id, parentOf, markOf, doneAtOf) {
   const own = markOf(id);
   if (own !== undefined) return own;
   const seen = new Set([id]);
   for (let at = parentOf(id); at !== undefined && !seen.has(at); at = parentOf(at)) {
     seen.add(at);
-    if (markOf(at)) return markOf(at);
+    const mark = markOf(at);
+    if (mark) return mark;
+    if (mark === null && doneAtOf(id) && doneAtOf(id) === doneAtOf(at)) return null;
   }
   return undefined;
 }

@@ -54,10 +54,15 @@ export function useDonePending(): ReadonlyMap<string, number | null> {
 export function withDonePending(scopeKey: string, rows: SidebarRecent[], marks: ReadonlyMap<string, number | null>): SidebarRecent[] {
   if (marks.size === 0) return rows;
   let changed = false;
-  const parents = new Map(rows.map((row) => [row.id, row.parent]));
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const markOf = (id: string) => marks.get(`${scopeKey}#${id}`);
   const shown = rows.map((row) => {
-    const doneAt = familyDoneMark(row.id, (id) => parents.get(id), markOf);
+    const doneAt = familyDoneMark(
+      row.id,
+      (id) => byId.get(id)?.parent,
+      markOf,
+      (id) => byId.get(id)?.doneAt,
+    );
     if (doneAt === undefined || Boolean(doneAt) === Boolean(row.doneAt)) return row;
     changed = true;
     if (doneAt) return { ...row, doneAt, unread: false };

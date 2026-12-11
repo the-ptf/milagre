@@ -5,6 +5,7 @@ import {
   doneDue,
   doneFromReply,
   familyDoneMark,
+  subchatsDoneWith,
   isDone,
   openSubchatsBelow,
   normalizeDoneSettings,
@@ -79,23 +80,59 @@ test("a Chat's open subchats at any depth go to Done with it; Done, archived and
   );
 });
 
-test("a pending Done above a Chat shows on it; its own mark wins and a reopen above doesn't reach down", () => {
+test("reopening a Chat brings back the subchats that went to Done with it, not ones Done on their own", () => {
+  const sessions = {
+    1: { id: 1, done_at: 9 },
+    2: { id: 2, parent: 1, done_at: 9 },
+    3: { id: 3, parent: 2, done_at: 9 },
+    4: { id: 4, parent: 1, done_at: 7 },
+    5: { id: 5, parent: 1, done_at: 9, archived: true },
+    6: { id: 6, done_at: 9 },
+  };
+  assert.deepEqual(
+    subchatsDoneWith(sessions, 1).map(({ id }) => id),
+    [2, 3],
+  );
+  assert.deepEqual(subchatsDoneWith(sessions, 6), [], "a Chat without subchats reopens alone");
+  assert.deepEqual(subchatsDoneWith({ 1: { id: 1 }, 2: { id: 2, parent: 1 } }, 1), [], "an open Chat brings back nothing");
+});
+
+test("a pending mark above a Chat shows on it: Done takes it along, a reopen brings it back only if it went with it", () => {
   const parents: Record<number, number | undefined> = { 2: 1, 3: 2 };
   const parentOf = (id: number) => parents[id];
+  const savedDone = (id: number) => (id === 1 || id === 3 ? 9 : undefined);
+  const savedApart = (id: number) => (id === 1 ? 9 : id === 3 ? 4 : undefined);
   assert.equal(
-    familyDoneMark(3, parentOf, (id) => (id === 1 ? 9 : undefined)),
+    familyDoneMark(
+      3,
+      parentOf,
+      (id) => (id === 1 ? 9 : undefined),
+      () => undefined,
+    ),
     9,
   );
   assert.equal(
-    familyDoneMark(3, parentOf, (id) => (id === 1 ? 9 : id === 3 ? null : undefined)),
+    familyDoneMark(
+      3,
+      parentOf,
+      (id) => (id === 1 ? 9 : id === 3 ? null : undefined),
+      () => undefined,
+    ),
     null,
+    "its own mark wins",
   );
   assert.equal(
-    familyDoneMark(3, parentOf, (id) => (id === 1 ? null : undefined)),
+    familyDoneMark(3, parentOf, (id) => (id === 1 ? null : undefined), savedDone),
+    null,
+    "Done with it: reopens with it",
+  );
+  assert.equal(
+    familyDoneMark(3, parentOf, (id) => (id === 1 ? null : undefined), savedApart),
     undefined,
+    "Done on its own: stays",
   );
   assert.equal(
-    familyDoneMark(1, parentOf, () => undefined),
+    familyDoneMark(1, parentOf, () => undefined, savedDone),
     undefined,
   );
 });

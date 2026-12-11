@@ -15,4 +15,10 @@ export function doneDueAt(session: DoneSession, retentionHours: number): number 
 export function doneDue(session: DoneSession, retentionHours: number, now?: number): boolean;
 export function doneCountdown(session: DoneSession, retentionHours: number, now?: number): string | null;
 export function openSubchatsBelow<S extends DoneSession & { id: number; parent?: number }>(sessions: Record<string, S>, id: number): S[];
-export function familyDoneMark<K>(id: K, parentOf: (at: K) => K | undefined, markOf: (at: K) => number | null | undefined): number | null | undefined;
+export function subchatsDoneWith<S extends DoneSession & { id: number; parent?: number }>(sessions: Record<string, S>, id: number): S[];
+export function familyDoneMark<K>(
+  id: K,
+  parentOf: (at: K) => K | undefined,
+  markOf: (at: K) => number | null | undefined,
+  doneAtOf: (at: K) => number | null | undefined,
+): number | null | undefined;

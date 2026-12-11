@@ -60,7 +60,7 @@ test("the Done sweep archives Chats past their retention, removes a clean worktr
   assert.equal(existsSync(reopened.path), true);
 });
 
-test("moving a main Chat to Done takes every open subchat with it; a Chat without subchats moves alone", async (t) => {
+test("moving a main Chat to Done takes every open subchat with it and reopening brings them back; a Chat without subchats moves alone", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-done-family-")));
   const project = path.join(dir, "project");
   await fs.mkdir(project);
@@ -145,5 +145,7 @@ test("moving a main Chat to Done takes every open subchat with it; a Chat withou
   await runtime.invoke("chat:patch", [project, main, { done: false }]);
   state = await read();
   assert.equal(state[main].done_at, undefined);
-  assert.equal(state[first].done_at, mainAt, "reopening the main Chat leaves its subchats in Done, each reopens on its own");
+  for (const id of [first, second, nested]) assert.equal(state[id].done_at, undefined, `subchat ${id} reopens with its main Chat`);
+  assert.equal(state[earlier].done_at, earlierAt, "a subchat Done on its own stays Done");
+  assert.ok(state[alone].done_at, "a Chat outside the family stays Done");
 });

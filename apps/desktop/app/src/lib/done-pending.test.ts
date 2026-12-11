@@ -42,7 +42,7 @@ test("a failed Done puts the row back", async () => {
   assert.equal(pendingDoneMarks().has("/p#3"), false);
 });
 
-test("a Done on a main Chat moves its open subchats with it before the host answers; a reopen stays on its own row", async () => {
+test("a Done on a main Chat moves its open subchats with it before the host answers; a subchat's own reopen stays on its row", async () => {
   (globalThis as { window?: unknown }).window = { milagre: { patchChat: async () => {} } };
   const { patchChatShowingDone, pendingDoneMarks, settleDonePending, withDonePending } = await import("./done-pending.ts");
   const rows = [
@@ -67,5 +67,23 @@ test("a Done on a main Chat moves its open subchats with it before the host answ
     { id: "10", label: "Main", doneAt: 9 },
     { id: "11", label: "Sub" },
   ]);
+  assert.equal(pendingDoneMarks().size, 0);
+});
+
+test("reopening a main Chat brings back the subchats that went to Done with it before the host answers", async () => {
+  (globalThis as { window?: unknown }).window = { milagre: { patchChat: async () => {} } };
+  const { patchChatShowingDone, pendingDoneMarks, settleDonePending, withDonePending } = await import("./done-pending.ts");
+  const rows = [
+    { id: "20", label: "Main", doneAt: 9 },
+    { id: "21", label: "Sub", parent: "20", doneAt: 9 },
+    { id: "22", label: "Sub of sub", parent: "21", doneAt: 9 },
+    { id: "23", label: "Done on its own", parent: "20", doneAt: 4 },
+  ];
+  void patchChatShowingDone("/r", 20, { done: false });
+  assert.deepEqual(
+    withDonePending("/r", rows, pendingDoneMarks()).map((row) => row.doneAt ?? null),
+    [null, null, null, 4],
+  );
+  settleDonePending("/r", [{ id: "20", label: "Main" }]);
   assert.equal(pendingDoneMarks().size, 0);
 });
