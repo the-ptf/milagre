@@ -152,7 +152,6 @@ export function AddComputerDialog({ onClose, onAdded }: { onClose: () => void; o
           }}
         />
       </div>
-      <p className="mt-1 text-12 text-ink-3">Automatic tries private routes first. Private pairing needs both devices on the same network or tailnet.</p>
       {preview && (
         <div data-add-computer-found className="mt-3 flex items-center gap-3 rounded-card bg-hover p-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-hover-2 text-ink-2">

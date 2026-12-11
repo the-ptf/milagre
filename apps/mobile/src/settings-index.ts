@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { CHAT_LIST_TITLE } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import { LINEAR_HINT, LINEAR_MOVE_TO_STARTED_HINT, LINEAR_MOVE_TO_STARTED_TITLE, LINEAR_TITLE } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
 import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
@@ -55,13 +54,11 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notify when waiting",
-    description: "Approvals and questions that need your input.",
     keywords: "alerts push approval question",
   },
   {
     page: "notifications",
     title: "Notify when finished",
-    description: "Completed turns and turns that fail.",
     keywords: "alerts push done complete failed",
   },
   {
@@ -72,7 +69,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notification chime",
-    description: "Plays when a Chat finishes or needs you, on this phone. Picking one plays it.",
     keywords: "sound alert tone",
   },
   {
@@ -152,12 +148,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "While the agent works",
     group: "Messages during a turn",
     keywords: "steer queue follow-up send now later",
-  },
-  {
-    page: "chat-display",
-    title: DEVICE_NOTES_LABEL,
-    description: DEVICE_NOTES_DESCRIPTION,
-    keywords: "sent from phone ipad tokens",
   },
   {
     page: "models",
@@ -257,18 +247,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     keywords: "device phone name",
   },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
-  {
-    page: "experimental",
-    title: "Floating inbox",
-    description: "A movable inbox button in the Chat. Tap to answer questions or approve requests. Flick it toward the left or right edge to tuck it away.",
-    keywords: "button questions approvals",
-  },
-  {
-    page: "experimental",
-    title: "Show Chat activity",
-    description: "Include working Chats with a progress summary and finished updates. Off: only questions and permission requests.",
-    keywords: "floating inbox progress",
-  },
   {
     page: "experimental",
     title: WORKSPACE_TABS_LABEL,

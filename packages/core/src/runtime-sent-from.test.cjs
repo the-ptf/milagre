@@ -6,7 +6,6 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
 const { waitUntil } = require("./agents/test-helpers.cjs");
-const { createSentFromNotes } = require("./sent-from.cjs");
 
 async function fixture(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-sent-from-")));
@@ -66,19 +65,8 @@ async function fixture(t) {
   return { send, messages, runtime };
 }
 
-test("device notes are on until the user turns them off in Settings › Chat", async (t) => {
-  const f = await fixture(t);
-  assert.deepEqual(await f.runtime.invoke("device-notes:read", []), { enabled: true });
-  assert.match(await f.send({ sentFrom: "phone" }), /sent this from their phone/);
-  assert.deepEqual(await f.runtime.invoke("device-notes:save", [false]), { enabled: false });
-  assert.equal(await f.send({ sentFrom: "phone" }), "check the build");
-  await f.runtime.invoke("device-notes:save", [true]);
-  assert.match(await f.send({ sentFrom: "phone" }), /sent this from their phone/);
-});
-
 test("the agent hears where each message was typed, and when the user is back at this computer", async (t) => {
   const f = await fixture(t);
-  await f.runtime.invoke("device-notes:save", [true]);
   assert.equal(await f.send({}), "check the build");
   const phone = await f.send({ sentFrom: "phone" });
   assert.ok(phone.startsWith("check the build\n\n<milagre_note>The user sent this from their phone, not from this computer."));
@@ -97,16 +85,5 @@ test("the agent hears where each message was typed, and when the user is back at
 
 test("an unknown device counts as this computer", async (t) => {
   const f = await fixture(t);
-  await f.runtime.invoke("device-notes:save", [true]);
   assert.equal(await f.send({ sentFrom: "watch" }), "check the build");
-});
-
-test("a note stays within the tokens Settings › Chat names", async () => {
-  const { DEVICE_NOTE_TOKENS, DEVICE_NOTES_DESCRIPTION } = await import("@milagre/shared/device-notes");
-  assert.ok(DEVICE_NOTES_DESCRIPTION.includes(`about ${DEVICE_NOTE_TOKENS} tokens`));
-  const notes = createSentFromNotes();
-  for (const sentFrom of ["phone", "tablet", "computer"]) {
-    const note = notes.message({ body: "x", prompt: "x", sentFrom }, null).prompt.slice("x\n\n".length);
-    assert.ok(Math.ceil(note.length / 4) <= DEVICE_NOTE_TOKENS, `the ${sentFrom} note is ${note.length} characters`);
-  }
 });

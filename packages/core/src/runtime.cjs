@@ -515,8 +515,7 @@ function createRuntime(options) {
   commands.handle("agent:stop-port", (_event, chatId, pid) => (typeof chatId === "string" && Number.isInteger(pid) ? ports.stopPort(chatId, pid) : false));
 
   const agentNotes = new Map();
-  const deviceNotes = require("./runtime/device-notes.cjs").registerDeviceNotes({ commands, dataDir, emit });
-  const sentFromNotes = createSentFromNotes({ enabled: () => deviceNotes.enabled() });
+  const sentFromNotes = createSentFromNotes();
   const turnDefaults = require("./turn-defaults.cjs").createTurnDefaults({ file: path.join(dataDir, "turn-defaults.json") });
   async function startAgentTurn(request) {
     const cancelled = () =>

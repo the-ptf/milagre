@@ -9,12 +9,11 @@ function sentFromDevice(value) {
   return typeof value === "string" && Object.hasOwn(PLACES, value) ? value : null;
 }
 
-function createSentFromNotes({ enabled = () => true } = {}) {
+function createSentFromNotes() {
   const away = new Set();
   return {
     message(request, chatId) {
       const { sentFrom, ...message } = request;
-      if (!enabled()) return message;
       const device = sentFromDevice(sentFrom);
       const note = device ? awayNote(PLACES[device]) : chatId && away.has(chatId) ? BACK_NOTE : null;
       const prompt = message.prompt || message.body;
