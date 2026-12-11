@@ -21,7 +21,7 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
 checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
 that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
-one "Done when N checks pass" row; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
+one "Done when N checks pass" row that unfolds inside its own box, never below it; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
 (`{ add }` or `{ remove }`, applied on the host to the latest list so two quick edits never undo each other) until the
 task starts, each edit restarting the wait. A rule keeps its command exactly and a look its words: a rule over 1,000
 characters or a look over 300 is refused, never cut. No MCP tool writes checks: agents don't set the bar they are held to. They stay apart from `task.prompt`; every
