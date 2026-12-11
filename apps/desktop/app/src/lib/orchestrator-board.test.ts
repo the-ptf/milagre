@@ -313,6 +313,31 @@ test("the board uses verified PR state and explains unmet outcomes", () => {
   assert.equal(boardCards([task("t1")], withPr as never, { "/p/app#1": run() } as AgentRuns, NOW, prSnapshot("OPEN") as never)[0]!.column, "running");
 });
 
+test("a finished task whose Chat offered designs asks for a pick instead of a missing PR, whatever its outcome", () => {
+  const offered = (summary: object) => ({ "/p/app": { sessions: { 1: { id: 1, summary: { lastOutcome: "completed", count: 4, ...summary } } } } });
+  const picking = offered({ designsToPick: ["Compact list", "Grouped rows"] });
+  const card = boardCards([task("t1")], picking, {}, NOW)[0]!;
+  assert.equal(card.column, "needs");
+  assert.equal(card.detail, "Pick a design to continue: 2 options are waiting (Compact list or Grouped rows).");
+  assert.deepEqual(card.designsToPick, ["Compact list", "Grouped rows"]);
+  const reply = boardCards([task("t1", { outcome: "reply" })], picking, {}, NOW)[0]!;
+  assert.deepEqual([reply.column, reply.designsToPick.length], ["needs", 2], "a reply-only task waits on the pick too");
+  const working = boardCards([task("t1")], picking, { "/p/app#1": run() } as AgentRuns, NOW)[0]!;
+  assert.deepEqual([working.column, working.designsToPick], ["running", []]);
+  assert.match(boardCards([task("t1")], offered({}), {}, NOW)[0]!.detail, /no PR verified/);
+  const blocked = boardCards([task("t1")], offered({ designsToPick: ["A", "B"] }), {}, NOW)[0]!;
+  assert.equal(blocked.designsToPick.length, 2);
+  const said = {
+    "/p/app": {
+      sessions: {
+        1: { id: 1, orchestrator: { blocked: { reason: "Pick A or B." } }, summary: { lastOutcome: "completed", count: 4, designsToPick: ["A", "B"] } },
+      },
+    },
+  };
+  const card2 = boardCards([task("t1")], said, {}, NOW)[0]!;
+  assert.deepEqual([card2.detail, card2.designsToPick], ["Blocked: Pick A or B.", ["A", "B"]], "the agent's block keeps its words and the options");
+});
+
 test("a task's PR reads from its Project's snapshot and meets the recorded outcome", () => {
   const card = (outcome: string, snapshots?: object) => boardCards([task("t1", { outcome } as never)], withPr as never, {}, NOW, snapshots as never)[0]!;
   assert.deepEqual([card("pull-request").column, card("pull-request").pullRequest], ["done", "open"], "unread yet: counts as open");

@@ -669,6 +669,29 @@ export function pullRequestState(states, recorded = 0) {
   return states.length === 0 && recorded > 0 ? "open" : null;
 }
 
+/** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
+export function designPickText(titles) {
+  if (!titles?.length) return null;
+  const named = titles.length > 3 ? `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more` : titles.join(titles.length === 2 ? " or " : ", ");
+  return `Pick a design to continue: ${titles.length} options are waiting (${named}).`;
+}
+
+const NO_DESIGNS = Object.freeze([]);
+
+/** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
+export function designsOffered(session) {
+  return session?.summary?.designsToPick ?? NO_DESIGNS;
+}
+
+/**
+ * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
+ * waits on, which designs and why. `waiting`: it asks something else first.
+ */
+export function taskDesignPick(offered, { column, pullRequest, waiting }) {
+  if (waiting || column !== "needs" || pullRequest || offered.length === 0) return { designs: NO_DESIGNS, text: null };
+  return { designs: offered, text: designPickText(offered) };
+}
+
 export function taskOutcomeDetail(outcome, pullRequest) {
   if (outcome === "reply") return null;
   if (pullRequest === "closed") return "The PR was closed without merging. Reopen it or create a replacement.";
@@ -684,11 +707,12 @@ export function placedColumn(session) {
   return column && column !== "done" && BOARD_COLUMNS.includes(column) && !session.archived ? column : null;
 }
 
-export function boardColumn({ done, needsYou, pullRequest, finished = false, active = false, outcome = "reply", placed = null }) {
+export function boardColumn({ done, needsYou, pullRequest, finished = false, active = false, outcome = "reply", placed = null, picking = false }) {
   if (placed) return placed;
   if (needsYou) return "needs";
   if (active) return "running";
   if (done) return "done";
+  if (picking && finished && !pullRequest) return "needs";
   if (outcome === "reply") return finished ? "done" : "running";
   if (pullRequest === "merged") return "done";
   if (pullRequest === "closed") return "needs";

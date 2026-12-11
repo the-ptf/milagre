@@ -235,6 +235,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
             <TaskDesigns
               key={item.task.id}
               task={item.task}
+              offered={item.designsToPick}
               onOpen={(design) =>
                 void openTaskChat(item.task, session, home.hostId, { fromSheet: true, design }).catch((failure: Error) => setError(failure.message))
               }

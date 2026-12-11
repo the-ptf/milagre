@@ -2,6 +2,7 @@ import { isDirectRun } from "@milagre/shared/direct-run";
 import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask, type OrchestratorVideo } from "@milagre/shared/orchestrator";
+import { requestDesignOpen } from "../../lib/design-open-request";
 import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
 import { pickTaskProject, sendOrchestratorTask, typingToOrchestrator, useSentPrompts } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
@@ -12,6 +13,7 @@ import { InlineError } from "../primitives/InlineError";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { CardBody, failedCard, kindIcon, useAnswerQueue } from "./answer-queue";
 import type { CardEnv } from "./TaskCards";
+import { TaskDesignStrip } from "./TaskDesignStrip";
 
 export type AnswerQueue = ReturnType<typeof useAnswerQueue>;
 
@@ -74,6 +76,16 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
         <ProjectQuestion card={card} env={env} queue={queue} />
       ) : (
         <CardBody card={card} projects={env.projects} busy={queue.busy} act={queue.act} />
+      )}
+      {card.designsToPick.length > 0 && (
+        <TaskDesignStrip
+          card={card}
+          onOpenDesign={(design) => {
+            if (!card.key) return;
+            requestDesignOpen(card.key, design);
+            onOpen(card.key);
+          }}
+        />
       )}
       <InlineError size={12} className="px-1">
         {queue.error || null}

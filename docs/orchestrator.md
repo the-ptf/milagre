@@ -400,6 +400,15 @@ Angelo row (tooltip on desktop, subtitle on the phone), and the Done sweep leave
 `turn-started` clears it; marking the Chat Done accepts the task as it is. Pending approvals, questions and secrets
 (questions with `secret`) already hold a task in Needs you without the tool.
 
+A task whose Chat offered designs to choose from waits on that pick, not on a PR it can't open yet. The host's Chat
+summary keeps `designsToPick` (`design-choice.mjs`): the titles of two or more designs in one group that `design_show`
+or `design_apply` showed since the last "I chose …" message, cleared by a choice and back after a take-back. While a
+finished task without a PR has them, it waits in Needs you whatever its outcome (`boardColumn` `picking`), and its card
+reads "Pick a design" with the options instead of "no PR verified", even when the agent also said `task_blocked`
+(whose reason stays the card's detail line). The composer's card and the sidebar's waiting panel on desktop show the
+options as thumbnails, and the phone's composer card as chips, each opening the task Chat on that design, so the owner
+sees what to do without opening the Chat first.
+
 Tasks saved before this setting existed require PR created, so a reply without a verified PR no longer appears Done.
 Without available PR evidence (including an unavailable computer), the board cannot infer successful completion.
 

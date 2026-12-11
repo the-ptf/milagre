@@ -1,9 +1,11 @@
 import {
   autopilotPending,
   boardColumn,
+  designsOffered,
   placedColumn,
   taskBlockedText,
   taskLimitText,
+  taskDesignPick,
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
@@ -37,6 +39,8 @@ export type BoardItem = {
   kind: BoardKind;
   mark: ChatMark | null;
   detail: string;
+  /** The titles of the designs its Chat offered and waits for the owner to pick from; empty when it waits on nothing of the kind. */
+  designsToPick: readonly string[];
   pullRequest: PullRequestState;
   pullRequestMark: BoardPullRequestMark | null;
   inSidebar: boolean;
@@ -58,7 +62,10 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening">;
+type Base = Pick<
+  BoardItem,
+  "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening" | "designsToPick"
+>;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
@@ -83,7 +90,18 @@ export function boardItem(
   pullRequestKnown = true,
   mergeTarget: BoardItem["mergeTarget"] = null,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, pullRequestKnown, mergeTarget, opening: null };
+  const base: Base = {
+    task,
+    pullRequest,
+    pullRequestMark,
+    inSidebar: false,
+    countdown: null,
+    ask: null,
+    pullRequestKnown,
+    mergeTarget,
+    opening: null,
+    designsToPick: [],
+  };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)
@@ -95,9 +113,12 @@ export function boardItem(
   const autopilot = NEEDS_YOU.has(mark) ? autopilotPending(task, chat.run, now) : null;
   const limit = chat.run ? null : taskLimitText(task, new Date(now));
   const blocked = taskBlockedText(chat.chat, Boolean(chat.run));
-  const needsYou = (NEEDS_YOU.has(mark) && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
+  const asks = (NEEDS_YOU.has(mark) && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit);
+  const needsYou = asks || Boolean(blocked);
   const active = Boolean(chat.run) || chatActivity(chat.chat, undefined).activity === "background";
+  const offered = designsOffered(chat.chat);
   const column = boardColumn({
+    picking: offered.length > 0,
     done,
     needsYou,
     active,
@@ -106,6 +127,7 @@ export function boardItem(
     placed: placedColumn(chat.chat),
     finished: !chat.run && (chat.chat.summary?.lastOutcome === "completed" || (chat.chat.summary?.count ?? chat.messages?.length ?? 0) > 1),
   });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks });
   return {
     ...base,
     opening: agentOpening(task, chat.run, chat.chat),
@@ -117,7 +139,12 @@ export function boardItem(
     ask: askUnless(chat.run, autopilot),
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
-      : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),
+      : (blocked ??
+        limit ??
+        pick.text ??
+        (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
+        state.detail),
+    designsToPick: pick.designs,
   };
 }
 

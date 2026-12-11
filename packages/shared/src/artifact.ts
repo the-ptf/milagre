@@ -4,6 +4,7 @@ import type { ArtifactAsset } from "./artifact-assets.mjs";
 import { ago } from "./main-sync.ts";
 import { projectOfKey, sessionIdFromKey } from "./agent-runs.mjs";
 import { formatImageMention } from "./prompt-parts.mjs";
+import { UNCHOICE } from "./design-choice.mjs";
 export { createDesignFontReader, restoreDesignFonts } from "./design-font-cache.mjs";
 
 export type { ArtifactAsset };
@@ -327,9 +328,6 @@ export type ArtifactComment = DesignComment & {
 const designName = (design: ArtifactRef) =>
   design.format === "html" ? `the artifact "${design.title}" (${design.id})` : `the design "${design.title}" (${design.id}, version ${design.version})`;
 
-const CHOICE = /^I chose the design ".*?" \(([a-z0-9-]+), version (\d+)\)\. Continue from this one\.(?:\n|$)/;
-const UNCHOICE = /^I took back my choice of the design "(.*)" \(([a-z0-9-]+), version (\d+)\)\. Don't continue from it\.$/;
-
 /** What a design feedback message carries: the design chosen or taken back, if any, then the comments. */
 export type DesignFeedback = { choice: ArtifactRef | null; unchoice?: ArtifactRef | null; comments: DesignComment[] };
 
@@ -491,16 +489,7 @@ export function parseCommentReply(body: string): { id: string; design: ArtifactR
   return { id: id!, design, said: said!, text: text!.trim() };
 }
 
-export function chosenDesign(bodies: string[]): { id: string; version: number } | null {
-  let chosen: { id: string; version: number } | null = null;
-  for (const body of bodies) {
-    const [, id, version] = CHOICE.exec(body) ?? [];
-    if (id && version) chosen = { id, version: Number(version) };
-    const [, , takenId, takenVersion] = UNCHOICE.exec(body) ?? [];
-    if (chosen && takenId === chosen.id && Number(takenVersion) === chosen.version) chosen = null;
-  }
-  return chosen;
-}
+export { chosenDesign } from "./design-choice.mjs";
 
 export {
   ARTIFACT_CSP,
