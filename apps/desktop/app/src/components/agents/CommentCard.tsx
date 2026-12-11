@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { ArrowTurnBackwardIcon, ArrowUp02Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { SpinnerRing } from "../primitives/SpinnerRing";
 import { activityAgo } from "@milagre/shared/chat-row";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -13,7 +12,7 @@ export type CardControls = Pick<PinControls, "onText"> & Partial<Pick<PinControl
 export const COMMENT_MENU = "data-comment-menu";
 
 /** What a comment pinned on a live screen shows of it: the part captured when it was pinned, or why there is none. */
-export type CommentCapture = { capture?: { src: string; label: string }; captureError?: string; capturing?: boolean };
+export type CommentCapture = { captureError?: string };
 
 /**
  * An open comment: a sent one shows its text, its thread and its actions (resolve, edit, delete, close) with a reply
@@ -52,27 +51,11 @@ export function CommentCard({
   };
   return (
     <div className="flex flex-col gap-2">
-      {pin.capture ? (
-        <img
-          data-slot="comment-capture"
-          src={pin.capture.src}
-          alt={pin.capture.label}
-          className="max-h-40 w-full rounded-chip border border-line bg-paper object-contain"
-        />
-      ) : pin.captureError ? (
+      {pin.captureError && (
         <p role="alert" data-slot="comment-capture-error" className="px-1 text-11 text-red-ink">
           {pin.captureError}
         </p>
-      ) : pin.capturing ? (
-        <div
-          data-slot="comment-capture-pending"
-          role="status"
-          aria-label="Capturing the screen"
-          className="grid h-24 w-full place-items-center rounded-chip bg-field"
-        >
-          <SpinnerRing size={16} />
-        </div>
-      ) : null}
+      )}
       {sent && !compact && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
       {sent &&
         (editing === null ? (

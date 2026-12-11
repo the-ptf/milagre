@@ -11,7 +11,6 @@ import {
 import { simulatorRuntimeLabel, type SimulatorDevice } from "@milagre/shared/simulator";
 import type { SimulatorConnectionState } from "@milagre/shared/simulator-receiver";
 import type { ImageAttachment } from "../../model";
-import { TOAST } from "../../lib/toast";
 import Tooltip from "../primitives/Tooltip";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -202,23 +201,13 @@ export function SimulatorCommentOverlay({
                 ...(draft.drawn ? { w: draft.area.w, h: draft.area.h } : {}),
                 text: draft.text,
                 design: { title: device.name },
-                capture: draft.capture ? { src: draft.capture.image, label: draft.drawn ? "Capture of the area drawn" : "Capture around the tap" } : undefined,
                 captureError: draft.error,
-                capturing: !draft.capture && !draft.error,
               }}
               comments={controls}
             />
           );
         })}
       </CommentLayer>
-      {commenting && !openHere && (
-        <div
-          data-slot="simulator-comment-hint"
-          className={`pointer-events-none absolute top-2 left-1/2 w-max max-w-[calc(100%-16px)] -translate-x-1/2 text-center ${TOAST}`}
-        >
-          Click to comment · Drag to capture an area · Esc to stop
-        </div>
-      )}
     </div>
   );
 }
