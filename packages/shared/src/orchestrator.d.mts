@@ -88,6 +88,8 @@ export interface OrchestratorRoutineRef {
 export interface OrchestratorTask {
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
+  /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
+  handoff?: string | null;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -130,7 +132,7 @@ export interface OrchestratorTask {
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
-export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+export type OrchestratorStartStep = "access" | "computer" | "account" | "worktree" | "chat";
 export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 

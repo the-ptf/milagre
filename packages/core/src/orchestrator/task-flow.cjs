@@ -105,7 +105,7 @@ function startEvent(task, answers) {
   return null;
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
+function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -133,6 +133,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
+      await access.allow(taskId, route.projectPath);
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
@@ -289,6 +290,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
       tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
+      await access.allow(taskId, store.task(taskId).projectPath);
       if (route.question) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
@@ -370,7 +372,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return null;
     },
   };
-  return { say, announce, routeAndStart, warmCall, actions };
+  return { say, announce, routeAndStart, go, warmCall, actions };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

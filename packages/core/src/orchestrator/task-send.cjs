@@ -14,9 +14,10 @@ async function runDirectMessage({ direct, prompt, images, options, ports, store,
   return chat;
 }
 
-function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
+function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
+  const handoffs = new Map();
   /**
    * A call's messages are routed one after another, each once the one before is decided: speech cut at a pause then
    * sees the task or reply its first half made, so it can join that task instead of starting another.
@@ -47,7 +48,33 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
     void learning.after(routeAndStart(taskId, message?.id ?? null), null);
     return store.task(taskId);
   }
-  async function send(prompt, options = {}, executionGrant = null) {
+  /** A handoff that failed before its Chat got a message, run again from where it stopped: its route when it has one. */
+  function restart(task) {
+    store.updateTask(task.id, () => ({ state: "routing", step: null, error: null }));
+    return task.projectPath ? flow.go(task.id) : routeAndStart(task.id);
+  }
+  /**
+   * An MCP execution handoff answers once Angelo has decided where it runs, so the Chat that sent it hears about an
+   * approval it needs or a task that didn't start. A retry of the same request joins it, or restarts it if it never ran.
+   */
+  function handOff(handoff, taskId, routed) {
+    const run = routed.then(() => store.task(taskId)).finally(() => handoffs.delete(handoff.key));
+    if (handoff.key) handoffs.set(handoff.key, run);
+    return run;
+  }
+  function rejoin(handoff) {
+    if (handoffs.has(handoff.key)) return handoffs.get(handoff.key);
+    const task = store.read().tasks.find((entry) => entry.handoff === handoff.key);
+    if (!task) return null;
+    if (task.state !== "failed" || task.sessionId !== null || task.remoteTaskId) return Promise.resolve(task);
+    access.bind(task.id, handoff.requestAccess);
+    return handOff(handoff, task.id, restart(task));
+  }
+  async function send(prompt, options = {}, executionGrant = null, handoff = null) {
+    if (!handoff) return sendNew(prompt, options, executionGrant, { key: null, requestAccess: null, wait: false });
+    return (handoff.key && rejoin(handoff)) || sendNew(prompt, options, executionGrant, { ...handoff, wait: true });
+  }
+  async function sendNew(prompt, options, executionGrant, handoff) {
     const images = checkedImages(options?.images);
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
@@ -74,13 +101,14 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
       analysis ? "reply" : settings().outcome,
       words,
       analysis,
-      { execution, executionGrant },
+      { execution, executionGrant, handoff: handoff.key },
     );
+    access.bind(taskId, handoff.requestAccess);
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-    void learning.after(routeTurn(call, taskId, message?.id ?? null), message);
-    return store.task(taskId);
+    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
+    return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);
   }
   return { send, sendFromRoutine };
 }

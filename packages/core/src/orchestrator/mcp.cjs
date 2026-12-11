@@ -1,8 +1,31 @@
+const crypto = require("node:crypto");
 const { isDirectRun } = require("@milagre/shared/direct-run");
 const { z } = require("zod");
 const { executionGrant } = require("./execution-grant.cjs");
 
-function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, callerMode }) {
+const handoffKey = (context, requestId, prompt) =>
+  requestId
+    ? crypto
+        .createHash("sha256")
+        .update(JSON.stringify([context?.caller ?? context?.connectionId ?? null, requestId, prompt]))
+        .digest("hex")
+    : null;
+
+/** The card in the calling Chat when Angelo routes its handoff outside the Chat's grant; approving it widens that task's grant only. */
+function accessAsk(context, requestScope, assertActive) {
+  if (!context?.caller || !requestScope) return null;
+  return async (projectPath, task) => {
+    assertActive();
+    await requestScope(context.caller, projectPath, context.grant, (name) => ({
+      title: `Let Angelo start this task in "${name}"?`,
+      description: `Angelo routed the task this Chat handed it to "${name}", which this Chat can't reach. Allow lets Angelo start it there.`,
+      detail: JSON.stringify({ projectPath, task: task?.title ?? null }, null, 2),
+    }));
+    assertActive();
+  };
+}
+
+function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, callerMode, requestScope }) {
   return {
     directRun: (request, assertActive) => {
       assertActive();
@@ -16,19 +39,20 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, c
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorSend: async ({ prompt, replyTo, analysis, execution }, assertActive, context) => {
+    orchestratorSend: async ({ prompt, replyTo, analysis, execution, requestId }, assertActive, context) => {
       assertActive();
       const grant = execution ? await executionGrant(context, callerMode, assertActive) : null;
-      return send(
-        prompt,
-        {
-          ...(replyTo ? { replyTo } : {}),
-          ...(analysis ? { analysis } : {}),
-          ...(execution ? { execution } : {}),
-          ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
-        },
-        grant,
-      );
+      const options = {
+        ...(replyTo ? { replyTo } : {}),
+        ...(analysis ? { analysis } : {}),
+        ...(execution ? { execution } : {}),
+        ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
+      };
+      if (!execution) return send(prompt, options, grant);
+      const handoff = { key: handoffKey(context, requestId, prompt), requestAccess: accessAsk(context, requestScope, assertActive) };
+      const task = await send(prompt, options, grant, handoff);
+      if (task?.state === "failed") throw new Error(`The task did not start: ${task.error ?? "Angelo couldn't start it."}`);
+      return task;
     },
     orchestratorOutcome: ({ outcome }, assertActive) => {
       assertActive();
@@ -41,7 +65,7 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, c
   };
 }
 
-function orchestratorTools({ read, act, host, assertActive, caller, currentScope }) {
+function orchestratorTools({ read, act, host, assertActive, caller, currentScope, connectionId, grant }) {
   return [
     act(
       "chat_run",
@@ -86,7 +110,7 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
     ),
     act(
       "orchestrator_send",
-      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. @project:Name or @computer:Name in the prompt makes that choice instead. Use execution: true to dispatch concrete, actionable analysis findings as a new execution task, including in the same Project; omit analysis and replyTo. Pure questions and explicit report-only requests must not dispatch execution. Pass analysis to choose the analysis provider and model: that Chat reports findings and dispatches actionable work to separate execution tasks. Fails while Angelo is off in Settings › Church.",
+      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. @project:Name or @computer:Name in the prompt makes that choice instead. Use execution: true to dispatch concrete, actionable analysis findings as a new execution task, including in the same Project; omit analysis and replyTo. With execution the call waits until Angelo has placed the task: if it picks a Project outside this Chat's access, the user approves on a card here first, and an error says when the task did not start. Pure questions and explicit report-only requests must not dispatch execution. Pass analysis to choose the analysis provider and model: that Chat reports findings and dispatches actionable work to separate execution tasks. Fails while Angelo is off in Settings › Church.",
       "create",
       {
         prompt: z.string().min(1).max(20000),
@@ -95,8 +119,16 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
           .object({ provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]), model: z.string().min(1).max(120).optional() })
           .optional(),
         replyTo: z.string().optional().describe("Id of a message in orchestrator_conversation this replies to; a reply to a task's message goes to that task"),
+        requestId: z
+          .string()
+          .min(1)
+          .max(128)
+          .optional()
+          .describe(
+            "With execution: reuse it when retrying the same prompt, so the retry returns that task, or starts it once if it never started, instead of dispatching another",
+          ),
       },
-      (args) => host.orchestratorSend(args, assertActive, { caller, currentScope }),
+      (args) => host.orchestratorSend(args, assertActive, { caller, currentScope, connectionId, grant }),
     ),
   ];
 }

@@ -9,6 +9,7 @@ const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
 const { createTaskStart } = require("./task-start.cjs");
+const { createTaskAccess } = require("./access.cjs");
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
@@ -171,6 +172,10 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
   const timings = createStartTimings({ now });
+  const access = createTaskAccess({
+    store,
+    projectName: async (projectPath) => (await ports.projects()).find((project) => project.path === projectPath)?.name,
+  });
   function settings() {
     return store.read().settings;
   }
@@ -214,6 +219,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     store,
     ports,
     settings,
+    access,
     accounts,
     imagesOf,
     timings,
@@ -254,6 +260,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     starting,
     timings,
     projectList,
+    access,
     start,
     async placeElsewhere(taskId, route) {
       timings.enter(taskId, "computers");
@@ -334,7 +341,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
     },
-    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow }),
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }),
     ...flow.actions,
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
     async pickProject(taskId, projectPath) {

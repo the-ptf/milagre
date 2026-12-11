@@ -40,7 +40,7 @@ async function retireReplaced(ports, route, sessionId) {
 }
 
 /** Starts a routed task on this computer: its model and account, a Worktree, an empty Chat, then its prompt. Each step shows on the task while it runs. */
-function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, now, sendFirst }) {
+function createTaskStart({ store, ports, settings, access, accounts, imagesOf, timings, now, sendFirst }) {
   const step = (taskId, name) => {
     timings.enter(taskId, name);
     store.updateTask(taskId, () => ({ step: name }));
@@ -48,6 +48,7 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, 
 
   async function run(taskId, route) {
     const config = settings();
+    await access.allow(taskId, route.projectPath);
     const taskBeforeStart = store.task(taskId);
     assertExecutionGrant(taskBeforeStart, route.projectPath);
     const analysis = taskBeforeStart.analysis;
@@ -111,6 +112,7 @@ function createTaskStart({ store, ports, settings, accounts, imagesOf, timings, 
       files: [],
     };
     await sendFirst(chatKey, () => ports.send(request));
+    access.forget(taskId);
     timings.sent(taskId);
     return store.task(taskId);
   }

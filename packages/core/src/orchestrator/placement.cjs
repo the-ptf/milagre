@@ -17,6 +17,7 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     images: _images,
     outcome: _outcome,
     executionGrant: _executionGrant,
+    handoff: _handoff,
     permissionMode: _permissionMode,
     ...fields
   } = remoteTask;

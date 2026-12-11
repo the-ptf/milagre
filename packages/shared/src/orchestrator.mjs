@@ -42,7 +42,7 @@ export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 /** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
-export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
+export const START_STEPS = Object.freeze(["access", "computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -257,6 +257,7 @@ export function normalizeOrchestratorTask(raw) {
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     execution: raw.execution === true,
+    handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
     executionGrant:
       raw.executionGrant == null
         ? null
