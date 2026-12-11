@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barsInSideColumn, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
+import { barInTopStrip, barsInSideColumn, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -28,6 +28,13 @@ test("only the iPhone Duo's sensor column takes the navigation bar's buttons", (
   assert.equal(barsInSideColumn({ left: 61, right: 0 }), true, "iPhone Duo turned the other way");
   assert.equal(barsInSideColumn({ left: 0, right: 0 }), false, "iPhone portrait");
   assert.equal(barsInSideColumn({ left: 59, right: 59 }), false, "iPhone landscape, camera insets at both sides");
+});
+
+test("only the iPhone Duo's upright inner panel stands the navigation bar in the top strip", () => {
+  assert.equal(barInTopStrip(82, 82), true, "iPhone Duo inner panel, bar beside the clock");
+  assert.equal(barInTopStrip(62, 116), false, "iPhone, bar below the status bar");
+  assert.equal(barInTopStrip(82, 0), false, "hidden header");
+  assert.equal(barInTopStrip(0, 52), false, "no top safe area");
 });
 
 test("a card reaches the top as it reaches the bottom, clear of a window's controls", () => {

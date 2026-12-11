@@ -899,6 +899,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return "expo-router" in modules ? load("toolbar-menu.tsx", modules, "", cache) : { toolbarMenuSections: () => [] };
       if (base === "tab-navigation" && !(id in modules))
         return "expo-router" in modules ? load("tab-navigation.ts", modules, "", cache) : { backToList() {}, openChat() {}, openFromList() {} };
+      // The header height tells the iPhone Duo's top strip from a bar below it; tests render no native header.
+      if (id === "expo-router/react-navigation" && !(id in modules)) return { HeaderHeightContext: modules.react?.createContext?.(undefined) ?? {} };
       assert.ok(id in modules, `Unexpected import: ${id}`);
       return modules[id];
     },
