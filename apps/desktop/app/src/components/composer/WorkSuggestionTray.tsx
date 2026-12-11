@@ -12,6 +12,7 @@ import { shortcutModifier } from "../../lib/shortcut-hints";
 import { useEvent } from "../../lib/stable";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
+import { ScrollArea } from "../primitives/ScrollArea";
 import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { Mascot } from "../orchestrator/Mascot";
 import { TraySlot } from "./PromptMenu";
@@ -133,12 +134,12 @@ export function WorkSuggestionTray({
             )}
           </div>
           {expanded && (
-            <div className="max-h-32 overflow-y-auto px-1 text-13 whitespace-pre-wrap">
+            <ScrollArea className="max-h-32 px-1 text-13 whitespace-pre-wrap">
               {entry.title}
               {"\n"}
               {entry.brief}
               {"\n"}Permission mode: {entry.permissionMode}
-            </div>
+            </ScrollArea>
           )}
           <InlineError>{error}</InlineError>
         </motion.div>
