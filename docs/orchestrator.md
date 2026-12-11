@@ -339,15 +339,17 @@ saved before outcomes existed count as Agent finished, so upgrading doesn't move
 precedence over completion. PR merged does not authorize an automatic merge: autopilot still asks the owner.
 
 A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
-forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks an idle task Chat Done, dated at the last merge, once all its
-PRs are read, none is open and one merged, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
+forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its
+PRs are read (in batches of 60), none is open and one merged, its last turn completed with no background work, every open
+Subchat Done would take along is idle too, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
 uncommitted, every commit pushed or under a merged PR's `headRefOid`, since a squash merge leaves the branch's commits on no
 branch and GitHub deletes the remote one). The task remembers those PRs in `mergedDone`, so a Chat the owner reopens stays
 open until another PR merges. From there the Done retention runs as for any Done Chat: the task leaves the board, and the
 Done sweep archives the Chat and retires its Worktree through `chat-worktree-retire.cjs`, the path Routine Runs use. The
 Chat moves to the Project folder with `formerWorktree`, transcript and PR links intact, findable in search with Archived
-on; the Worktree and its `milagre/` branch go. A Worktree with uncommitted work, a commit after the merge or an open PR
-from its branch stays.
+on; the Worktree and its `milagre/` branch go. The move applies only if no Chat there changed since the check, and the
+removal never passes `--force`, so a file saved meanwhile keeps the Worktree. A Worktree with uncommitted work, a commit
+after the merge or an open PR from its branch stays.
 
 A turn that ends in prose can't say whether the work is finished, so a task's agent says it is blocked with the
 `task_blocked` milagre tool, which only task Chats get (every provider; the task prompt tells it when). It stores

@@ -413,11 +413,17 @@ function registerChatRetire({
       edit: () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] }),
     });
   }
-  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore }) {
-    const before = {};
+  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore, expect }) {
+    let before = {};
     await editProject(
       projectPath,
       (state) => {
+        const changed = (id) =>
+          state.sessions[id]?.worktree_id !== expect[id]?.worktree_id || Boolean(state.sessions[id]?.archived) !== Boolean(expect[id]?.archived);
+        if (expect && !restore && [...sessionIds, ...archive].some(changed)) {
+          before = null;
+          return state;
+        }
         const sessions = { ...state.sessions };
         for (const id of restore ? [] : archive) {
           const session = sessions[id];

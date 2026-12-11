@@ -13,7 +13,8 @@ const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || (st
  * Otherwise every Chat with messages there (the Run's, a retry's) lets go of the Worktree (`closeChat`), is archived and
  * moved to the Project folder's Worktree with `formerWorktree` naming where it ran (`moveChats`), since a Chat leaves the
  * Project with its Worktree; then `remove(worktreePath)` removes the Worktree the way worktree_remove does, and each moved
- * Chat is retired (`retireChat`). A removal that fails moves the Chats back as they were, not retired. Resolves with
+ * Chat is retired (`retireChat`). The move happens only if no Chat there was reopened, moved or archived since it was
+ * read (`expect`); otherwise everything is kept. A removal that fails moves the Chats back as they were, not retired. Resolves with
  * `{ removed: true }` or `{ removed: false, reason }`; never throws.
  */
 async function retireRunWorktree({
@@ -60,11 +61,14 @@ async function retireRunWorktree({
     for (const session of moved) await closeChat(keyOf(session));
     const formerWorktree = { path: worktree.path, name: worktree.name, ...(checked.branch ? { branch: checked.branch } : {}) };
     const empty = sessions.filter((session) => !session.archived && !hasMessages(state, session)).map((session) => session.id);
+    if ([...moved, ...sessions].some((session) => busy(keyOf(session)))) return keep("a Chat there is running");
+    const expect = Object.fromEntries(sessions.map((session) => [session.id, { worktree_id: session.worktree_id, archived: Boolean(session.archived) }]));
     const before = await moveChats(
       projectPath,
       moved.map((session) => session.id),
-      { worktreeId: home.id, formerWorktree, archive: empty },
+      { worktreeId: home.id, formerWorktree, archive: empty, expect },
     );
+    if (!before) return keep("a Chat there changed while it was checked");
     try {
       await remove(worktree);
     } catch (error) {

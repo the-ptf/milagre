@@ -324,7 +324,7 @@ export function normalizeOrchestratorTask(raw) {
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
     routine: routineRef(raw.routine, true),
-    mergedDone: Array.isArray(raw.mergedDone) ? raw.mergedDone.filter((url) => typeof url === "string").slice(-20) : [],
+    mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))].slice(-500) : [],
   };
 }
 

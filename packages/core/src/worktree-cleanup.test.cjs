@@ -398,8 +398,17 @@ test(
     await fs.writeFile(path.join(dirty.path, "notes.txt"), "unsaved");
     assert.equal(await mergedClean(await worktreeStatus(dirty.path, dirty.base), dirty.path, [dirtyHead]), false, "uncommitted work keeps it");
 
-    const result = await remove(fx, merged, { force: true, seen: before });
+    const saved = await fx.make("saved-late");
+    const savedHead = await squashMerge(saved);
+    await assert.rejects(
+      remove(fx, saved, { mergedHeads: [savedHead], closeSession: () => fs.writeFile(path.join(saved.path, "late.txt"), "saved late") }),
+      /changed after it was checked/,
+    );
+    assert.equal(await exists(path.join(saved.path, "late.txt")), true, "a file saved while the Chat closed keeps the Worktree");
+
+    const result = await remove(fx, merged, { mergedHeads: [mergedHead] });
     assert.equal(result.removed, true);
+    assert.equal(result.branchDeleted, true, "the squash-merged branch goes too");
     assert.equal(await exists(merged.path), false);
   },
 );

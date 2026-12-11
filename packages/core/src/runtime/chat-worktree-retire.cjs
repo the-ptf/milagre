@@ -32,8 +32,7 @@ function createChatWorktreeRetire({ states, chats, environmentReady, git, readPu
       retireChat: (chatKey) => retireChat(chatKey, { mode: "run-cleanup" }),
       moveChats: (scope, sessionIds, change) => moveRunChats(scope, sessionIds, change),
       remove: async (worktree) => {
-        const merged = checked?.merged === true;
-        const result = await removeWorktree(worktree.path, { projectPath, ...(merged ? { force: true, seen: checked } : {}) });
+        const result = await removeWorktree(worktree.path, { projectPath, ...(checked?.merged ? { mergedHeads: heads } : {}) });
         if (!result?.removed && !result?.alreadyRemoved) throw new Error("The Worktree wasn't removed.");
       },
     });

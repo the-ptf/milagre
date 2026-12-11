@@ -9,7 +9,10 @@ const { createTaskSweep } = require("./task-sweep.cjs");
 const HOUR = 60 * 60 * 1000;
 const NOW = 100 * HOUR;
 
-function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionHours = 24, remoteTasks = {}, remoteInvoke, prs, kept = [] }) {
+function setup(
+  t,
+  { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionHours = 24, remoteTasks = {}, remoteInvoke, prs, kept = [], onRead = () => {} },
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-task-sweep-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
@@ -28,7 +31,10 @@ function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionH
       archive: async (projectPath, sessionId) => archived.push(`${projectPath}#${sessionId}`),
       images: { drop: (id) => dropped.push(id) },
       ...(prs && {
-        pullRequests: async (urls) => prs.filter((pr) => urls.includes(pr.url)),
+        pullRequests: async (urls) => {
+          onRead(urls);
+          return prs.filter((pr) => urls.includes(pr.url));
+        },
         pullRequestUrls: (session) => session?.summary?.pullRequests ?? [],
         workMerged: async (_projectPath, sessionId, heads) => !kept.includes(sessionId) && heads.length > 0,
         markDone: async (projectPath, sessionId, doneAt) => {
@@ -216,4 +222,63 @@ test("a merged task's Chat the owner reopened stays open until another of its PR
   await sweep.sweep();
   assert.deepEqual(marked, [["/p/a#1", NOW]]);
   assert.deepEqual(store.task("reopened").mergedDone, ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"]);
+});
+
+test("a merged task stays open while its last turn failed, background work runs, or a Subchat Done would take along is busy", async (t) => {
+  const advisor = { id: "adv", source: "milagre-advisor", status: "running", startedAt: 1 };
+  const { sweep, marked } = setup(t, {
+    tasks: [
+      { id: "failed", sessionId: 1, outcome: "merged" },
+      { id: "background", sessionId: 2, outcome: "merged" },
+      { id: "busy-subchat", sessionId: 3, outcome: "merged" },
+      { id: "idle-subchat", sessionId: 5, outcome: "merged" },
+    ],
+    sessions: {
+      1: { ...withPrs(1), summary: { ...withPrs(1).summary, lastOutcome: "failed" } },
+      2: { ...withPrs(2), subagents: [advisor] },
+      3: { id: 3, ...withPrs(3) },
+      4: { id: 4, parent: 3, summary: { lastOutcome: "completed" } },
+      5: { id: 5, ...withPrs(5) },
+      6: { id: 6, parent: 5, summary: { lastOutcome: "completed" } },
+    },
+    prs: [pr(1, "MERGED"), pr(2, "MERGED"), pr(3, "MERGED"), pr(5, "MERGED")],
+    busy: ["/p/a#4"],
+  });
+  await sweep.sweep();
+  assert.deepEqual(
+    marked.map(([key]) => key),
+    ["/p/a#5"],
+  );
+});
+
+test("a task dismissed while its PRs were read is left alone", async (t) => {
+  const prs = [pr(1, "MERGED")];
+  let read = () => {};
+  const { sweep, marked, store } = setup(t, { tasks: [{ id: "gone", sessionId: 1, outcome: "merged" }], sessions: { 1: withPrs(1) }, prs });
+  const reading = new Promise((resolve) => (read = resolve));
+  const original = prs.filter;
+  prs.filter = (...args) => {
+    store.update((current) => ({ ...current, tasks: [] }));
+    read();
+    return original.apply(prs, args);
+  };
+  await Promise.all([sweep.sweep(), reading]);
+  assert.deepEqual(marked, []);
+});
+
+test("PRs are read in batches GitHub's lookup takes, so a merge past the first 60 still counts", async (t) => {
+  const numbers = Array.from({ length: 70 }, (_, index) => index + 1);
+  const batches = [];
+  const { sweep, marked } = setup(t, {
+    tasks: numbers.map((number) => ({ id: `t${number}`, sessionId: number, outcome: "merged" })),
+    sessions: Object.fromEntries(numbers.map((number) => [number, withPrs(number)])),
+    prs: numbers.map((number) => pr(number, number === 70 ? "MERGED" : "OPEN")),
+    onRead: (urls) => batches.push(urls.length),
+  });
+  await sweep.sweep();
+  assert.deepEqual(batches, [60, 10]);
+  assert.deepEqual(
+    marked.map(([key]) => key),
+    ["/p/a#70"],
+  );
 });

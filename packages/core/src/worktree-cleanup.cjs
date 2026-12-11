@@ -62,7 +62,7 @@ function isInside(root, target) {
 
 const sameStatus = (now, seen) => Boolean(seen) && now.head === seen.head && now.uncommitted <= seen.uncommitted && now.unpushed <= seen.unpushed;
 
-async function removeWorktree({ path: worktreePath, root, projectPath, base, seen, force = false, closeSession, exec }) {
+async function removeWorktree({ path: worktreePath, root, projectPath, base, seen, force = false, mergedHeads = [], closeSession, exec }) {
   const client = exec ? createGit({ execFile: callbackExec(exec) }) : defaultClient;
   const g = client.read.text;
   const realRoot = await fs.realpath(root).catch(() => null);
@@ -82,14 +82,15 @@ async function removeWorktree({ path: worktreePath, root, projectPath, base, see
 
   await closeSession?.();
   const now = await worktreeStatus(real, base);
-  if (force ? !sameStatus(now, seen) : !now.removable) throw new Error(`${CHANGED_AFTER_CHECK}: ${worktreePath} changed after it was checked.`);
+  const merged = !force && !now.removable && (await mergedClean(now, real, mergedHeads));
+  if (force ? !sameStatus(now, seen) : !now.removable && !merged) throw new Error(`${CHANGED_AFTER_CHECK}: ${worktreePath} changed after it was checked.`);
 
   await client.write.checked(realMain, ["worktree", "remove", ...(force ? ["--force"] : []), real], { profile: "REMOVE" });
 
   let branchDeleted = false;
   if (now.branch?.startsWith("milagre/")) {
     try {
-      await client.write.checked(realMain, ["branch", force ? "-D" : "-d", now.branch], { profile: "REMOVE" });
+      await client.write.checked(realMain, ["branch", force || merged ? "-D" : "-d", now.branch], { profile: "REMOVE" });
       branchDeleted = true;
     } catch {}
   }

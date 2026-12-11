@@ -1,8 +1,11 @@
 const { placedColumn, taskBlockedText, taskSwept } = require("@milagre/shared/orchestrator");
+const { openSubchatsBelow } = require("@milagre/shared/done");
+const { chatActivity } = require("@milagre/shared/chat-activity");
 const { mirrorTask } = require("./placement.cjs");
 
 const REMOTE_READ_MS = 4000;
 const PR_READ_MS = 8000;
+const PR_BATCH = 60;
 
 function createTaskSweep({ store, ports, now = () => Date.now() }) {
   function localGone(retentionHours) {
@@ -20,11 +23,31 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
     return gone;
   }
 
+  const settled = (projectPath, session, busy) =>
+    !busy.has(ports.chatKey(projectPath, session.id)) &&
+    !session.queued?.length &&
+    !taskBlockedText(session) &&
+    chatActivity(session, undefined).activity !== "background";
+
+  /** The task's Chat when it, and every open Subchat that Done would take along, sits idle after a completed turn. */
   function idleOpen(task, busy) {
     if (task.remoteTaskId || task.state !== "started" || task.sessionId === null || !task.projectPath) return null;
-    const session = ports.heldState(task.projectPath)?.sessions?.[task.sessionId];
-    if (!session || session.archived || session.done_at || placedColumn(session) || taskBlockedText(session) || session.queued?.length) return null;
-    return busy.has(ports.chatKey(task.projectPath, task.sessionId)) ? null : session;
+    const sessions = ports.heldState(task.projectPath)?.sessions;
+    const session = sessions?.[task.sessionId];
+    if (!session || session.archived || session.done_at || placedColumn(session) || session.summary?.lastOutcome !== "completed") return null;
+    if (!settled(task.projectPath, { id: task.sessionId, ...session }, busy)) return null;
+    const below = openSubchatsBelow(sessions, task.sessionId);
+    return below.every((subchat) => settled(task.projectPath, subchat, busy) && subchat.summary?.lastOutcome !== "failed") ? session : null;
+  }
+
+  async function readPullRequests(urls) {
+    const unique = [...new Set(urls)];
+    const read = [];
+    for (let at = 0; at < unique.length; at += PR_BATCH) {
+      const batch = await ports.withTimeout(Promise.resolve(ports.pullRequests(unique.slice(at, at + PR_BATCH))), PR_READ_MS).catch(() => null);
+      read.push(...(batch ?? []));
+    }
+    return new Map(read.map((pr) => [pr.url, pr]));
   }
 
   /**
@@ -40,8 +63,7 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       if (urls?.length) candidates.push({ task, urls });
     }
     if (!candidates.length) return [];
-    const read = await ports.withTimeout(Promise.resolve(ports.pullRequests(candidates.flatMap(({ urls }) => urls))), PR_READ_MS).catch(() => null);
-    const prs = new Map((read ?? []).map((pr) => [pr.url, pr]));
+    const prs = await readPullRequests(candidates.flatMap(({ urls }) => urls));
     const marked = [];
     for (const { task, urls } of candidates) {
       if (urls.some((url) => !prs.has(url) || prs.get(url).state === "OPEN")) continue;
@@ -49,7 +71,8 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       if (!merged.length || merged.every((pr) => task.mergedDone?.includes(pr.url))) continue;
       const heads = merged.map((pr) => pr.headRefOid).filter(Boolean);
       if (!(await Promise.resolve(ports.workMerged(task.projectPath, task.sessionId, heads)).catch(() => false))) continue;
-      if (!idleOpen(store.task?.(task.id) ?? task, ports.busy())) continue;
+      const fresh = store.task(task.id);
+      if (!fresh || fresh.projectPath !== task.projectPath || fresh.sessionId !== task.sessionId || !idleOpen(fresh, ports.busy())) continue;
       const mergedAt = Math.max(...merged.map((pr) => Date.parse(pr.mergedAt ?? "")).filter(Number.isFinite));
       try {
         await ports.markDone(task.projectPath, task.sessionId, Math.min(now(), Number.isFinite(mergedAt) ? mergedAt : now()));

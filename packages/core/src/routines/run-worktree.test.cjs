@@ -28,6 +28,7 @@ function harness({
   hasRemote = false,
   pr = { known: true, open: false },
   removeError,
+  moved,
   busy = [],
 } = {}) {
   const calls = { closed: [], retired: [], moves: [], removed: [], prChecks: 0 };
@@ -47,6 +48,7 @@ function harness({
     retireChat: async (chatKey) => calls.retired.push({ chatKey, afterRemoval: calls.removed.length > 0 }),
     moveChats: async (projectPath, ids, change) => {
       calls.moves.push({ projectPath, ids, change });
+      if (moved !== undefined) return moved;
       return change.restore ? {} : { 4: { worktree_id: 7, archived: undefined }, 5: { worktree_id: 7, archived: undefined } };
     },
     remove: async (worktree) => {
@@ -65,7 +67,12 @@ test("a Run's clean Worktree goes, after its Chat is closed and moved, archived,
     {
       projectPath: PROJECT,
       ids: [4],
-      change: { worktreeId: 1, formerWorktree: { path: "/worktrees/chat-ab12", name: "chat-ab12", branch: "milagre/chat-ab12" }, archive: [5] },
+      change: {
+        worktreeId: 1,
+        formerWorktree: { path: "/worktrees/chat-ab12", name: "chat-ab12", branch: "milagre/chat-ab12" },
+        archive: [5],
+        expect: { 4: { worktree_id: 7, archived: false }, 5: { worktree_id: 7, archived: false } },
+      },
     },
   ]);
   assert.deepEqual(calls.removed, ["/worktrees/chat-ab12"]);
@@ -128,5 +135,12 @@ test("a removal that fails moves the Chats back as they were, not retired, and k
   assert.equal(calls.moves.length, 2);
   assert.deepEqual(calls.moves[1].change, { restore: { 4: { worktree_id: 7, archived: undefined }, 5: { worktree_id: 7, archived: undefined } } });
   assert.deepEqual(calls.moves[1].ids, [4, 5]);
+  assert.deepEqual(calls.retired, []);
+});
+
+test("a Chat reopened, moved or archived while the Worktree was checked keeps the Worktree, and nothing is retired", async () => {
+  const { calls, run } = harness({ moved: null });
+  assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
+  assert.deepEqual(calls.removed, []);
   assert.deepEqual(calls.retired, []);
 });
