@@ -93,6 +93,10 @@ function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colo
       <Text key={index} style={revising ? { color: colors.ink2, backgroundColor: colors.hover } : { color: colors.ink }}>
         {text}
       </Text>
+    ) : part.kind === "orchestrator" ? (
+      <Text key={index} style={{ color: colors.accentInk, backgroundColor: colors.accentTint }}>
+        {part.text}
+      </Text>
     ) : part.kind === "quote" ? (
       <Text key={index} style={{ color: colors.ink, backgroundColor: colors.hover }}>
         <Text style={glyphs ? { fontFamily: GLYPHS, color: colors.ink2 } : undefined}>{shownPart(shown, part)[0]}</Text>

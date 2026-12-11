@@ -74,6 +74,14 @@ export function useMascotAvatar(): string {
   return useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
 }
 
+/** How an `@Angelo` tag draws Angelo: its name, mascot shape and colour, re-rendering only when one of them changes. */
+export function useMascotLook(): { name: string; avatar: string; color: string } {
+  const name = useSyncExternalStore(subscribe, () => snapshot.settings.name);
+  const avatar = useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
+  const color = useSyncExternalStore(subscribe, () => snapshot.settings.mascotColor);
+  return useMemo(() => ({ name, avatar, color }), [name, avatar, color]);
+}
+
 /** The model and effort the Orchestrator started this Chat with, so its composer shows them until someone picks another. */
 export function useTaskTurn(key: string | null): { model: string | null; effort: string | null } {
   const model = useSyncExternalStore(subscribe, () => taskForChat(snapshot.tasks, key)?.model ?? null);

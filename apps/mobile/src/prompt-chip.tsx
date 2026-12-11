@@ -15,7 +15,10 @@ import {
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
 import { imageLabel, projectMentionLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
+import { router } from "expo-router";
+import { useAngeloLook } from "./angelo-chip";
 import { Icon, type IconData } from "./icons";
+import { Mascot } from "./mascot";
 import { lineHeight, radius, type } from "./design-tokens";
 import { useTheme } from "./theme";
 
@@ -150,6 +153,19 @@ function ProjectMentionChip({ name }: { name: string }) {
   );
 }
 
+function AngeloMentionChip() {
+  const { colors, textPx } = useTheme();
+  const look = useAngeloLook();
+  return (
+    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={() => router.push("/angelo-avatar")} label={`${look.name}, choose the avatar`}>
+      <Mascot size={chipIcon(textPx)} color={look.color} avatar={look.avatar} />
+      <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
+        {look.name}
+      </Text>
+    </Box>
+  );
+}
+
 export type PromptPartActions = {
   chatTitle: (id: number) => string;
   openChat?: (id: number) => (() => void) | undefined;
@@ -166,6 +182,7 @@ export function promptPartNode(part: PromptPart, index: number, actions: PromptP
   }
   if (part.kind === "computer") return <ComputerMentionChip key={index} name={part.name} />;
   if (part.kind === "project") return <ProjectMentionChip key={index} name={part.name} />;
+  if (part.kind === "orchestrator") return <AngeloMentionChip key={index} />;
   if (part.kind === "chat")
     return <ChatMentionChip key={`chat:${part.id}:${part.start}`} title={actions.chatTitle(part.id)} onOpen={actions.openChat?.(part.id)} />;
   if (part.kind === "image") {
