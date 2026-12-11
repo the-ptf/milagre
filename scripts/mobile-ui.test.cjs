@@ -22513,6 +22513,37 @@ test("switching existing iPad Chats keeps docked Changes open", () => {
   }
 });
 
+test("each iPad Chat keeps its own docked simulator tab across a switch to another Chat and back", () => {
+  const host = panelHost(1194);
+  try {
+    const simulatorOf = (screen) => host.render().chatTabs.get(screen.chatKey ?? screen.token)?.simulator;
+    const visit = (from, screen) => {
+      host.render().detach(from.token);
+      host.render().attach(screen);
+      host.paint();
+      return screen;
+    };
+    const first = visit(host.old, { token: {}, chatId: 1, chatKey: "mac\n/p#1" });
+    const target = { hostId: "mac", chatId: "/p#1" };
+    host.render().openTab({ kind: "simulator", target });
+    const other = visit(first, { token: {}, chatId: 1, chatKey: "mac\n/q#1" });
+    assert.equal(simulatorOf(other), undefined, "another Chat with the same number keeps its own, empty panel");
+    let back = visit(other, { token: {}, chatId: 1, chatKey: first.chatKey });
+    assert.deepEqual(simulatorOf(back), target, "the Chat finds its simulator again");
+    assert.equal(host.render().docked, true);
+    assert.equal(host.render().tab, "simulator");
+    host.render().closeTab("simulator");
+    back = visit(visit(back, { ...other, token: {} }), { ...back, token: {} });
+    assert.equal(simulatorOf(back), undefined, "a closed simulator stays closed when the Chat comes back");
+    const draft = visit(back, { token: {} });
+    host.render().openTab({ kind: "simulator", target });
+    host.render().detach(draft.token);
+    assert.equal(host.render().chatTabs.has(draft.token), false, "a screen without a Chat drops its tabs when it goes");
+  } finally {
+    host.cleanup();
+  }
+});
+
 test("the actual phone computer-use card receives the delayed first frame, opens the measured viewer and keeps the final image", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const react = hookHost({ effects: true });

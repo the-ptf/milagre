@@ -94,6 +94,8 @@ window.milagre = { simulators: {
 }};
 function Fixture() {
   const [count, setCount] = useState(2);
+  const [chat, setChat] = useState(1);
+  window.setChat = setChat;
   const [children, setChildren] = useState([
     {id:"review",title:"Review authentication",prompt:"Check auth for regressions",status:"running",startedAt:Date.now()-65000,updatedAt:Date.now(),latestActivity:"Reading auth.ts",transcript:[{id:"a",kind:"message",text:"Child-only finding"}]},
     {id:"tests",title:"Run tests",status:"failed",startedAt:Date.now()-40000,updatedAt:Date.now(),endedAt:Date.now(),transcript:[{id:"b",kind:"tool",text:"Tests failed"}]}
@@ -121,13 +123,13 @@ function Fixture() {
   window.setDraft = draftStore.setText;
   window.setModel = (id) => setModel(MODEL_CATALOG.find((item) => item.id === id));
   const messages = Array.from({ length: count }, (_, index) => ({
-    id: index + 1, session_id: 1, context: null, role: index === 0 ? "user" : "assistant",
+    id: index + 1, session_id: chat, context: null, role: index === 0 ? "user" : "assistant",
     body: index === 0 ? "Review authentication and run the relevant tests." : "I started two subagents. Their progress is available below.",
   }));
   return <div data-chat-pane style={{ height: "100%", padding: 12 }}>
     <ChatComposer messages={messages}
       imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
-      projectPath="/fixture/.worktrees/login" messageScope="/fixture" agentChatId="/fixture#1" store={draftStore} onSend={noop} isSending={sending} sendBlocked={false} tasks={tasks} subagents={children} onArchiveFinishedSubagents={archiveFinished} onArchiveSubagent={archive} waitingForSubagents={true}
+      projectPath="/fixture/.worktrees/login" messageScope="/fixture" agentChatId={"/fixture#" + chat} store={draftStore} onSend={noop} isSending={sending} sendBlocked={false} tasks={tasks} subagents={children} onArchiveFinishedSubagents={archiveFinished} onArchiveSubagent={archive} waitingForSubagents={true}
       models={MODEL_CATALOG} cliStatus={null} onModelPickerOpen={noop} selectedModel={model} onModelChange={noop}
       capability={capabilityFor(model, null)} onEffortChange={noop} ultracode={false} onUltracodeChange={noop}
       fastMode={fastMode} onFastModeChange={setFastMode} permissionMode="auto" onPermissionModeChange={noop}
@@ -530,6 +532,46 @@ async function browserChecks() {
     await waitFor('document.querySelector("[data-slot=simulator-track]").textContent.includes("2")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor('!document.querySelector("[data-slot=simulator-popover]")');
+    // Each Chat keeps its own viewer: switched away from and back, it is as it was left, whatever the other Chat did.
+    const viewing = (name) =>
+      `document.querySelector("[data-slot=simulator-popover]")?.dataset.docked==="true" && !!document.querySelector('[aria-label="${name}, choose simulator"]')`;
+    const closed = '!!document.querySelector("[data-slot=simulator-track]") && !document.querySelector("[data-slot=simulator-popover]")';
+    const openOn = async (id) => {
+      await click("[data-slot=simulator-track] button");
+      await waitFor(`!!document.querySelector("[data-simulator-device=${id}]")`);
+      await click(`[data-simulator-device=${id}]`);
+    };
+    await openOn("device-1");
+    await waitFor(viewing("Pixel 9"));
+    await screenshot("chat-1-viewer");
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await delay(300);
+    assert.ok(await evaluate(closed), "a Chat that never opened the viewer stays closed");
+    await screenshot("chat-2-closed");
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await screenshot("chat-1-returned");
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await openOn("device-0");
+    await waitFor(viewing("iPhone 17"));
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await evaluate("window.setChat(2)");
+    await waitFor(viewing("iPhone 17"));
+    await click('[aria-label="Close simulator"]');
+    await waitFor(closed);
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await delay(300);
+    assert.ok(await evaluate(closed), "a viewer closed in its Chat stays closed when the Chat comes back");
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await click('[aria-label="Close simulator"]');
+    await waitFor(closed);
     await evaluate('window.stoppedIds=[0,1]; document.dispatchEvent(new Event("visibilitychange"))');
     await click("[data-slot=simulator-track] button");
     await waitFor('document.querySelector("[data-slot=simulator-popover]")?.textContent.includes("Stopped")');
@@ -543,7 +585,7 @@ async function browserChecks() {
     await waitFor('!document.querySelector("[data-slot=simulator-track]") && !document.querySelector("[data-slot=simulator-popover]")');
     await screenshot("last-detached");
     console.log(
-      "PASS: icon/count and composer placement, on-demand capture, chooser, the viewer docked beside the chat, focus mode, close cleanup, Escape, light/dark screenshots",
+      "PASS: icon/count and composer placement, on-demand capture, chooser, the viewer docked beside the chat, focus mode, close cleanup, Escape, each Chat keeping its own viewer, light/dark screenshots",
     );
     app.exit(0);
   } catch (error) {

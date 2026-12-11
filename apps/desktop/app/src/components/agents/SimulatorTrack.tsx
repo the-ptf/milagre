@@ -67,6 +67,7 @@ import { useAnchoredPopover } from "./useAnchoredPopover";
 import { viewerTheme } from "./viewerTheme";
 import { dockLayer, useCloseWhenArtifactExpands, useDockArea, useSidePanelRoom } from "./dock-area";
 import { useSidePanel } from "./PanelToggles";
+import { simulatorShownDevice, simulatorWasOpen, useRememberSimulatorPanel } from "./simulator-panel-state";
 import { ResizableDockSlide } from "./DockSlide";
 import { usePanelWidth } from "./panel-width";
 import { SimulatorFocusButton, simulatorDockLayout, useSimulatorFocus } from "./simulator-focus";
@@ -85,8 +86,9 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   const panelId = useId();
   const revision = useRef(0);
   const [list, setList] = useState<SimulatorList>({ devices: [], supported: true });
-  const [opened, setOpened] = useState(false);
-  const [selected, setSelected] = useState<SimulatorDevice | null>(null);
+  const [opened, setOpened] = useState(() => simulatorWasOpen(chatId));
+  const [selected, setSelected] = useState<SimulatorDevice | null>(() => simulatorShownDevice(chatId));
+  useRememberSimulatorPanel(chatId, opened, selected);
   const [connection, setConnection] = useState<SimulatorConnection | null>(null);
   const connectionState = connection?.deviceId === selected?.id && connection ? connection.state : "connecting";
   const docked = !!selected;
@@ -237,10 +239,7 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   }, [polling]);
   const sole = list.devices.length === 1 ? list.devices[0] : null;
   const open = useCallback(() => {
-    if (opened) {
-      close();
-      return;
-    }
+    if (opened) return close();
     setSelected(sole ?? null);
     setOpened(true);
   }, [opened, close, sole]);
