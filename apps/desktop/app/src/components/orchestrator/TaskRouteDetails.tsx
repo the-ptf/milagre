@@ -194,7 +194,12 @@ export function TaskRouteDetails({
       <RouteHover
         part="computer"
         label={`Runs on ${computer}. Show why`}
-        chip={<Icon icon={ComputerIcon} size={14} />}
+        chip={
+          <>
+            <Icon icon={ComputerIcon} size={14} className="shrink-0" />
+            <span className="max-w-36 truncate">{computer}</span>
+          </>
+        }
         title={
           <>
             <Icon icon={ComputerIcon} size={16} className="shrink-0 text-ink-2" />
