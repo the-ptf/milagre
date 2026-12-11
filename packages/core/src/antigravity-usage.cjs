@@ -256,4 +256,8 @@ async function readAntigravityUsage(deps = {}) {
   }
 }
 
-module.exports = { readAntigravityUsage, quotaWindows, TOKEN_FILE };
+/** Gemini models draw on the Gemini group; Antigravity's Claude and GPT models on the other groups. */
+const antigravityModelQuota = (model) => (/^(antigravity:)?(claude|gpt)(-|$)/.test(`${model ?? ""}`) ? "partner" : "gemini");
+const antigravityWindowQuota = (window) => (`${window?.id ?? ""}`.startsWith("gemini:") ? "gemini" : "partner");
+
+module.exports = { readAntigravityUsage, quotaWindows, antigravityModelQuota, antigravityWindowQuota, TOKEN_FILE };
