@@ -79,6 +79,12 @@ export function normalizeOrchestratorVideos(raw) {
     .map((video) => ({ name: text(video.name, 180), path: video.path }));
 }
 
+/** A composer's videos with one more, unless a video saved at the same host path is already there; at most three. */
+export function withOrchestratorVideo(list, video) {
+  if (list.some((item) => item.path === video.path)) return list;
+  return [...list, video].slice(0, ORCHESTRATOR_MAX_VIDEOS);
+}
+
 /** Angelo's own `/` commands, listed before skills in its composer. */
 export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
 

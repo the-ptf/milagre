@@ -1,7 +1,13 @@
 import { useRef, useState } from "react";
 import { Image, Text, View } from "react-native";
 import { Add01Icon, Attachment01Icon, Cancel01Icon, Video01Icon } from "./icon-data";
-import { ANGELO_UPLOAD_SCOPE, ORCHESTRATOR_MAX_IMAGES, ORCHESTRATOR_MAX_VIDEOS, type OrchestratorVideo } from "@milagre/shared/orchestrator";
+import {
+  ANGELO_UPLOAD_SCOPE,
+  ORCHESTRATOR_MAX_IMAGES,
+  ORCHESTRATOR_MAX_VIDEOS,
+  withOrchestratorVideo,
+  type OrchestratorVideo,
+} from "@milagre/shared/orchestrator";
 import { discardPastedImage, pickAttachments, preparePastedImage, recordVideo, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
 import type { Client } from "./client";
@@ -19,17 +25,6 @@ export type OrchestratorVideoItem = OrchestratorVideo & { id: string };
 const SEND_CHARS = 900 * 1024;
 const TOO_BIG = "These photos are too big to send together. Remove one and try again.";
 
-/** Saves picked or recorded videos on the computer at once, so sending doesn't wait for the upload. */
-async function uploadVideos(client: Client, videos: Attachment[]): Promise<OrchestratorVideoItem[]> {
-  const saved: OrchestratorVideoItem[] = [];
-  for (const video of videos) {
-    if (!video.base64) continue;
-    const file = await client.upload(ANGELO_UPLOAD_SCOPE, video.name, video.base64);
-    saved.push({ id: file.path, name: video.name, path: file.path });
-  }
-  return saved;
-}
-
 export function useOrchestratorImages(client: Client) {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
   const [videos, setVideos] = useState<OrchestratorVideoItem[]>([]);
@@ -45,10 +40,31 @@ export function useOrchestratorImages(client: Client) {
     committed.current = next;
     setDraft({ items: next, error: notice });
   };
+  /** Saves each video on the computer at once, so sending doesn't wait, keeping every one that made it; resolves to the first failure. */
+  async function keepUploads(movies: Attachment[]): Promise<string> {
+    for (const movie of movies) {
+      if (!movie.base64) continue;
+      try {
+        const file = await client.upload(ANGELO_UPLOAD_SCOPE, movie.name, movie.base64);
+        keepVideos(withOrchestratorVideo(recorded.current, { id: file.path, name: movie.name, path: file.path }));
+      } catch (failure) {
+        return (failure as Error).message;
+      }
+    }
+    return "";
+  }
+  /** Why these photos can't all go: too many, or too large to send together. */
+  function photoProblem(next: Picked[]) {
+    if (next.length > ORCHESTRATOR_MAX_IMAGES) return `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`;
+    return next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS ? TOO_BIG : "";
+  }
   /** Resolves to the 1-based numbers the added photos took, counted when they were added, for `[Image #N]` chips. */
   async function attach(source: ImageSource | PastedImage): Promise<number[]> {
     if (preparing.current) {
-      if (typeof source !== "string") discardPastedImage(source);
+      if (typeof source !== "string") {
+        discardPastedImage(source);
+        setDraft((draft) => ({ ...draft, error: "Wait for the attachment above to finish, then paste again." }));
+      }
       return [];
     }
     preparing.current = true;
@@ -58,29 +74,22 @@ export function useOrchestratorImages(client: Client) {
       if (source === "video" && recorded.current.length >= ORCHESTRATOR_MAX_VIDEOS) throw new Error(`Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`);
       const added = source === "video" ? await recordVideo() : typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const movies = added.filter((item) => item.video);
-      const room = ORCHESTRATOR_MAX_VIDEOS - recorded.current.length;
-      if (movies.length) keepVideos([...recorded.current, ...(await uploadVideos(client, movies.slice(0, Math.max(0, room))))]);
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      const start = committed.current.length;
-      const next = [...committed.current, ...photos];
-      const refused =
-        next.length > ORCHESTRATOR_MAX_IMAGES
-          ? `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`
-          : next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS
-            ? TOO_BIG
-            : null;
-      if (refused) {
-        setDraft((draft) => ({ ...draft, error: refused }));
-        return [];
-      }
+      const refused = photos.length ? photoProblem([...committed.current, ...photos]) : "";
+      if (photos.length && !refused) commit([...committed.current, ...photos]);
+      const room = Math.max(0, ORCHESTRATOR_MAX_VIDEOS - recorded.current.length);
+      const failed = await keepUploads(movies.slice(0, room));
       const notice =
-        movies.length > room
+        refused ||
+        failed ||
+        (movies.length > room
           ? `Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`
           : photos.length + movies.length < added.length
             ? "Only photos and videos can go to Angelo."
-            : "";
-      commit(next, notice);
-      return photos.map((_, index) => start + index + 1);
+            : "");
+      setDraft((draft) => ({ ...draft, error: notice }));
+      if (refused) return [];
+      return photos.map((photo) => committed.current.findIndex((item) => item.id === photo.id) + 1).filter((number) => number > 0);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
       return [];

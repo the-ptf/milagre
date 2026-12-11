@@ -35,6 +35,7 @@ import {
   titleFromPrompt,
   trustScore,
   normalizeOrchestratorMessages,
+  withOrchestratorVideo,
 } from "./orchestrator.mjs";
 
 test("settings start off with the picked defaults and keep only known values", () => {
@@ -470,6 +471,15 @@ test("the folded checks row counts its rules and looks, and checks change only b
     ["waiting", "needs-answer", "needs-project", "routing", "started"].map((state) => checksEditable({ state })),
     [true, true, true, false, false],
   );
+});
+
+test("a composer keeps one video per host path, at most three", () => {
+  const video = (path) => ({ id: path, name: path.slice(1), path });
+  const one = withOrchestratorVideo([], video("/a.mp4"));
+  assert.deepEqual(one, [video("/a.mp4")]);
+  assert.equal(withOrchestratorVideo(one, video("/a.mp4")), one, "the same file saved twice stays one chip");
+  const three = ["/a.mp4", "/b.mp4", "/c.mp4"].map(video);
+  assert.deepEqual(withOrchestratorVideo(three, video("/d.mp4")), three);
 });
 
 test("videos on a task or message keep a name and an absolute path, at most three", async () => {

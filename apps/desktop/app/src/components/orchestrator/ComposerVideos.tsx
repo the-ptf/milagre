@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Cancel01Icon, Video01Icon } from "@hugeicons/core-free-icons";
-import { ORCHESTRATOR_MAX_VIDEOS, type OrchestratorVideo } from "@milagre/shared/orchestrator";
+import { ORCHESTRATOR_MAX_VIDEOS, withOrchestratorVideo, type OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { tooLong, uploadAngeloVideo } from "../../lib/angelo-videos";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -22,7 +22,7 @@ export function useComposerVideos(enabled: boolean, sending: boolean) {
       setUploads((current) => current.map((item) => (item.id === id ? { ...item, progress: total ? sent / total : 0 } : item)));
     try {
       const saved = await uploadAngeloVideo(file, progress);
-      setList((current) => [...current, { ...saved, id: saved.path }].slice(0, ORCHESTRATOR_MAX_VIDEOS));
+      setList((current) => withOrchestratorVideo(current, { ...saved, id: saved.path }));
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -31,7 +31,7 @@ export function useComposerVideos(enabled: boolean, sending: boolean) {
   }
 
   function add(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || sending) return;
     const room = ORCHESTRATOR_MAX_VIDEOS - list.length - uploads.length;
     const big = files.find((file) => tooLong(file.size));
     const usable = files.filter((file) => !tooLong(file.size)).slice(0, Math.max(0, room));
@@ -53,6 +53,7 @@ export function useComposerVideos(enabled: boolean, sending: boolean) {
     error,
     /** Starts uploading the videos among `files` and hands back the rest, which are photos or refused files. */
     take(files: File[]) {
+      if (sending) return [];
       const movies = enabled ? files.filter(isVideo) : [];
       add(movies);
       return files.filter((file) => !movies.includes(file));

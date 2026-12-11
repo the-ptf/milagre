@@ -319,6 +319,7 @@ export const ORCHESTRATOR_MAX_IMAGES: number;
 export const ORCHESTRATOR_MAX_VIDEOS: number;
 export const ANGELO_UPLOAD_SCOPE: string;
 export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
+export function withOrchestratorVideo<Video extends OrchestratorVideo>(list: readonly Video[], video: Video): Video[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
