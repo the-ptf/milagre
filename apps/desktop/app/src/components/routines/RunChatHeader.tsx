@@ -57,7 +57,7 @@ export function RunChatHeader({
   const { routines } = useRoutines();
   const { tasks, assistant, settings } = useOrchestrator();
   const task = taskForChat(tasks, chatKey);
-  if (task) return <OrchestratorTaskHeader task={task} chatKey={chatKey} running={running} onClose={onClose} />;
+  if (task) return <OrchestratorTaskHeader task={task} title={title} chatKey={chatKey} running={running} onClose={onClose} />;
   const run = routines.flatMap((routine) => routine.runs).find((entry) => entry.chatId === chatKey);
   return (
     <header data-run-chat-header={chatKey} className="flex shrink-0 items-center gap-3 border-b border-line py-2 pr-2 pl-4">
