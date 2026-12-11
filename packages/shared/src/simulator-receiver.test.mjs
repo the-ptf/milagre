@@ -321,7 +321,6 @@ function browserHarness(call, { playVideo = true, device, webCodecs, quality, ha
     "paste",
     "copy",
     "typing-note",
-    "keys-hint",
     "toast",
   ])
     elements[id] = {
@@ -1473,8 +1472,6 @@ test("a focused screen sends keys to the simulator, leaves Command chords alone 
   await h.flush();
   assert.equal(h.document.activeElement, h.elements.stage);
   h.elements.stage.emit("focus");
-  assert.equal(h.elements.stage.dataset.keys, "true");
-  assert.equal(h.elements["keys-hint"].hidden, false);
   const shift = key("ShiftLeft", "Shift", { shiftKey: true });
   h.elements.stage.emit("keydown", shift);
   const letter = key("KeyA", "A", { shiftKey: true });
@@ -1496,7 +1493,6 @@ test("a focused screen sends keys to the simulator, leaves Command chords alone 
     { kind: "key", phase: "up", usage: 4 },
     { kind: "key", phase: "up", usage: 225 },
   ]);
-  assert.equal(h.elements.stage.dataset.keys, "false");
 });
 test("older hosts without keyboard support keep keys with the page and hide typing controls", async () => {
   const calls = [];
