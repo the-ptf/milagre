@@ -249,11 +249,19 @@ function callOf(usage, entry, generation, learned, at) {
 }
 
 const COUNTS = ["input", "cacheRead", "cacheWrite", "output", "reasoning"];
+const signature = (call) => `${call.input}:${call.cacheRead}:${call.cacheWrite}:${call.output}`;
+
+function merge(into, call) {
+  for (const count of COUNTS) into[count] = Math.max(into[count], call[count]);
+  if (!isConcrete(into.model) && isConcrete(call.model)) into.model = call.model;
+}
 
 /**
- * One call per model request in a session database, steps and generations merged where they report the same request.
- * Each call: { at, model, input, cacheRead, cacheWrite, output, reasoning }, input without cache reads, reasoning part of
- * output, the model as a price list names it.
+ * One call per model request in a session database. agy 1.3.0 writes no request ids: a request is its generation's
+ * usage, again as that generation's last attempt, and again on the step it produced at another index. So within a
+ * session the same counts from a generation's attempts, or from a step and a generation, are one request; ids, where
+ * a newer agy writes them, merge the same way. Each call: { at, model, input, cacheRead, cacheWrite, output, reasoning },
+ * input without cache reads, reasoning part of output, the model as a price list names it.
  */
 function readAntigravityCalls(file, { fallbackAt = 0 } = {}) {
   const { generations, steps, started } = readTables(file);
@@ -261,20 +269,25 @@ function readAntigravityCalls(file, { fallbackAt = 0 } = {}) {
   const byGeneration = new Map(generations.map(({ idx, entry }) => [idx, entry]));
   const calls = [];
   const byKey = new Map();
+  const unclaimed = new Map();
   for (const [step, entries] of [
-    [true, steps],
     [false, generations],
+    [true, steps],
   ]) {
     for (const { idx, entry } of entries) {
+      const own = new Set();
       for (const usage of entry.usages) {
         const call = callOf(usage, entry, step ? byGeneration.get(idx) : undefined, learned, entry.at ?? started ?? fallbackAt);
-        if (COUNTS.every((count) => !call[count])) continue;
+        const counts = signature(call);
+        if (COUNTS.every((count) => !call[count]) || own.has(counts)) continue;
+        own.add(counts);
         const keys = [11, 12, 7].map((key) => textAt(usage, key)).filter(Boolean);
-        const same = keys.map((key) => byKey.get(key)).find(Boolean);
-        if (same) {
-          for (const count of COUNTS) same[count] = Math.max(same[count], call[count]);
-          if (!isConcrete(same.model) && isConcrete(call.model)) same.model = call.model;
-        } else calls.push(call);
+        const same = keys.map((key) => byKey.get(key)).find(Boolean) ?? (step ? unclaimed.get(counts)?.shift() : undefined);
+        if (same) merge(same, call);
+        else {
+          calls.push(call);
+          if (!step) unclaimed.set(counts, [...(unclaimed.get(counts) ?? []), call]);
+        }
         for (const key of keys) byKey.set(key, same ?? call);
       }
     }

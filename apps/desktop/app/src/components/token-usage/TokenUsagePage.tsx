@@ -180,7 +180,7 @@ function TotalCard({ report, metric, onClear }: { report: TokenUsageReport; metr
       {providers.length > 0 && (
         <div className="min-w-[280px] flex-1">
           <SplitBar values={providers.map((provider) => ({ provider, value: value(provider) }))} whole={whole} height={10} />
-          <div className="mt-3 flex justify-between gap-4">
+          <div className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-2 whitespace-nowrap">
             {providers.map((provider, index) => {
               const entry = report.providers.find((item) => item.provider === provider)!;
               return (

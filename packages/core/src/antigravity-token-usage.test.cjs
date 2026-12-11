@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { database } = require("./chat-db.cjs");
-const { antigravityModel } = require("./antigravity-token-usage.cjs");
+const { antigravityModel, readAntigravityCalls } = require("./antigravity-token-usage.cjs");
 const { createTokenUsageScan } = require("./token-usage-scan.cjs");
 
 const AT = Date.parse("2026-10-30T11:00:00Z");
@@ -33,14 +33,7 @@ function message(entries) {
 
 const time = (ms) => message([[1, Math.floor(ms / 1000)]]);
 const usage = ({ model, input, output, cacheRead = 0, thinking = 0, id }) =>
-  message([
-    [1, model],
-    [2, input],
-    [3, output],
-    [5, cacheRead],
-    [9, thinking],
-    [11, id],
-  ]);
+  message([[1, model], [2, input], [3, output], [5, cacheRead], [9, thinking], ...(id ? [[11, id]] : [])]);
 
 function session(dir, id, { generations = [], steps = [], cwd }) {
   fs.mkdirSync(dir, { recursive: true });
@@ -146,6 +139,38 @@ test("Antigravity usage comes from its session databases, one row per model, eac
   });
   assert.equal(await reopened.scan(), false);
   assert.equal(reopened.rows().length, 2);
+});
+
+test("agy 1.3.0 stores each request three times without ids: in its generation, its attempt list and its step", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "antigravity-usage-"));
+  const counts = usage({ model: 1036, input: 16026, output: 32, thinking: 30 });
+  const turn = message([
+    [
+      1,
+      message([
+        [3, 1036],
+        [4, counts],
+        [17, message([[2, counts]])],
+        [9, message([[4, time(AT)]])],
+      ]),
+    ],
+  ]);
+  session(dir, "session-1", {
+    generations: [
+      [0, turn],
+      [2, turn],
+    ],
+    steps: [
+      [1, step(AT, counts)],
+      [3, step(AT, counts)],
+    ],
+  });
+  const calls = readAntigravityCalls(path.join(dir, "session-1.db"));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    calls.map(({ model, input, output, reasoning }) => ({ model, input, output, reasoning })),
+    Array.from({ length: 2 }, () => ({ model: "gemini-3.1-pro", input: 16026, output: 32, reasoning: 30 })),
+  );
 });
 
 test("Antigravity's effort and routing variants price as their base model", () => {
