@@ -13,14 +13,14 @@ import { ErrorNotice, IconButton } from "./ui";
 
 const drafts = new Map<string, string>();
 
-/** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under. */
-function OtherOption({ taskId, index, busy, onSend }: { taskId: string; index: number; busy: boolean; onSend: (text: string) => void }) {
+/** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under until it is sent. */
+function OtherOption({ draft, index, busy, onSend }: { draft: string; index: number; busy: boolean; onSend: (text: string) => void }) {
   const { colors } = useTheme();
-  const [text, setText] = useState(() => drafts.get(taskId) ?? "");
+  const [text, setText] = useState(() => drafts.get(draft) ?? "");
   const edit = (next: string) => {
     setText(next);
-    if (next) drafts.set(taskId, next);
-    else drafts.delete(taskId);
+    if (next) drafts.set(draft, next);
+    else drafts.delete(draft);
   };
   const typed = text.trim();
   const send = () => {
@@ -68,6 +68,7 @@ export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer
   const mark = sending.marks.get(key);
   if (!task.question || mark?.state === "sent") return null;
   const question = answerQuestion(task).questions[0]!;
+  const draft = `${task.id}\n${task.question.text}`;
   const error = sending.errors.get(key);
   return (
     <View
@@ -105,10 +106,14 @@ export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer
           />
         ) : null}
         <OtherOption
-          taskId={task.id}
+          draft={draft}
           index={question.options.length}
           busy={mark?.state === "sending"}
-          onSend={(text) => void sentAnswers.send(key, () => answer(task.id, text))}
+          onSend={(text) =>
+            void sentAnswers.send(key, () => answer(task.id, text)).then((failure) => {
+              if (failure === null) drafts.delete(draft);
+            })
+          }
         />
       </View>
       {error ? <ErrorNotice message={error} /> : null}
