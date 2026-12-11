@@ -32,10 +32,11 @@ export function useAccounts(computerId: string, computerName: string | null, onl
     let live = true;
     const open = () => {
       const at = ++reads.current;
+      const current = () => live && reads.current === at;
       void openAccounts(
         (refresh) => bridge.listAccounts(refresh),
-        (next) => live && reads.current === at && show(next),
-        fail,
+        (next) => current() && show(next),
+        () => current() && fail(),
       );
     };
     open();

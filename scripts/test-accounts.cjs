@@ -33,6 +33,7 @@ window.milagre = {
  },
  listAccounts: async (refresh) => {
    window.reads.push(refresh);
+   if (refresh === false && window.holdSaved) await new Promise((_resolve, reject) => { window.failSaved = reject; });
    if (refresh === 'terminal') snapshot.providers[0].accounts[0].plan = window.terminalPlan;
    const read = { providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) };
    if (refresh === 'terminal' && window.holdTerminal) await new Promise(resolve => { window.releaseTerminal = resolve; });
@@ -101,6 +102,14 @@ async function browserChecks() {
     await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Ultra"`);
     await evaluate("window.releaseEarlier(); window.releaseTerminal = null; new Promise(resolve => setTimeout(resolve))");
     assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · TerminalDefaultCLI login · Ultra", "an earlier opening put Max back");
+    // Nor can an earlier opening that fails last show an error over a later one's list.
+    await evaluate("window.holdSaved = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.failSaved");
+    const before = await evaluate("window.reads.length");
+    await evaluate("window.holdSaved = false; window.dispatchEvent(new Event('focus'))");
+    await waitFor(`window.reads.length === ${before + 2}`);
+    await evaluate("window.failSaved(new Error('offline')); new Promise(resolve => setTimeout(resolve))");
+    assert.ok(!(await evaluate("document.body.textContent.includes('Could not load accounts')")), "an earlier opening's failure showed an error");
     assert.equal(await evaluate(`${row("claude:work")}.textContent`), "Claude · WorkSigned in · Team");
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");

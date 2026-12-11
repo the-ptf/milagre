@@ -55,10 +55,11 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
       let live = true;
       const open = () => {
         const at = ++reads.current;
+        const current = () => live && reads.current === at;
         void openAccounts(
           (refresh) => client.call<AccountsSnapshot>("accounts:list", [refresh]),
-          (value) => live && reads.current === at && show(value),
-          fail,
+          (value) => current() && show(value),
+          () => current() && fail(),
         );
       };
       open();
