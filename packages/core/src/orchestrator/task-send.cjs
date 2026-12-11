@@ -53,7 +53,7 @@ function scopeQuestion(messages, parent) {
     const earlier = messages.slice(0, at);
     const quote = turn.replyTo && earlier.find((message) => message.id === turn.replyTo.id);
     const target = quote?.role === "bot" ? quote.answers : quote?.id;
-    at = earlier.findLastIndex((message) => message.role === "user" && (!turn.replyTo || message.id === target));
+    at = earlier.findLastIndex((message) => message.role === "user" && !message.routine && (!turn.replyTo || message.id === target));
   }
   return null;
 }

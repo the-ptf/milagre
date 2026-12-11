@@ -1189,7 +1189,8 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
       replyAfter: async () => ({ outcome: "completed", text: "Two PRs merged." }),
     },
   });
-  const ask = store.addMessage({ role: "user", text: "Which PRs merged in @project:happiergym?", at: 1 });
+  const ask = store.addMessage({ role: "user", text: "Which PRs merged in @project:happiergym?", at: 0 });
+  store.addMessage({ role: "user", text: "Scheduled cleanup", routine: { routineId: "cleanup", name: "Cleanup" }, at: 1 });
   store.addMessage({ role: "bot", text: "Which time window?", answers: ask.id, at: 2 });
   const window = store.addMessage({ role: "user", text: "In the last 24 hours.", at: 3 });
   const scope = store.addMessage({ role: "bot", text: "Which PRs?", choices: ["All PRs", "PRs from my tasks"], answers: window.id, at: 4 });
