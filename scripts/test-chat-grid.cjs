@@ -79,7 +79,9 @@ function Harness() {
   const [pinned, setPinned] = useState(() => new Set(["/fixture#2"]));
   const [split, setSplit] = useState(false);
   const [stacked, setStacked] = useState([]);
+  const [minimized, setMinimized] = useState([]);
   window.setStacked = setStacked;
+  window.setMinimized = setMinimized;
   window.setFocused = setFocused;
   window.setSplit = setSplit;
   window.gridDrop = gridDrop;
@@ -87,8 +89,9 @@ function Harness() {
   const togglePin = (key) => setPinned((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
   return (
     <>
-      <ChatGrid keys={split === 2 ? ["/fixture#1", "/fixture#2"] : split === 3 ? ["/fixture#1", "/fixture#2", "/fixture#3"] : ["/fixture#1", "/fixture#2", "/fixture#3", "/fixture#4"]} focused={focused}
+      <ChatGrid keys={split === 2 ? ["/fixture#1", "/fixture#2"] : split === 3 ? ["/fixture#1", "/fixture#2", "/fixture#3"] : ["/fixture#1", "/fixture#2", "/fixture#3", "/fixture#4"].filter((key) => !minimized.includes(key))} focused={focused}
         stacked={stacked}
+        minimized={split ? [] : minimized} onMinimize={split ? undefined : (key) => setMinimized((current) => [...current, key])}
         onClose={split ? (key) => (window.closedTile = key) : undefined} onStop={(key) => (window.stopped = key)}
         menu={split ? { reads: () => ({ sessions: undefined, work: { delegations: [] } }), onOpenAlone: (key) => (window.alone = key), onReplace: noop } : undefined}
         panelMenu={split ? <button data-fixture-panel-menu aria-label="Panels" /> : undefined}
@@ -348,7 +351,22 @@ async function browserChecks() {
     await screenshot("chat-split-3.png");
     await evaluate("window.setStacked([])");
     await evaluate("window.setSplit(false)");
+    await waitFor(`!!document.querySelector("[data-chat-grid]")`);
 
+    // Minimize: every unfocused grid tile offers it; the tile leaves for a chip above the grid, and the chip focuses its Chat.
+    assert.equal(await evaluate(`document.querySelectorAll("[data-tile-minimize]").length`), 3, "Every unfocused tile offers Minimize");
+    assert.equal(await evaluate(`document.querySelector('[data-chat-tile="/fixture#1"] [data-tile-minimize]')`), null, "The focused tile has no Minimize");
+    await evaluate(`window.focusedTo = null; document.querySelector('[data-chat-tile="/fixture#2"] [data-tile-minimize]').click()`);
+    await waitFor(`!document.querySelector('[data-chat-tile="/fixture#2"]') && !!document.querySelector('[data-minimized-tile="/fixture#2"]')`);
+    assert.equal(await evaluate("window.focusedTo"), null, "Minimize does not focus the tile");
+    assert.match(await evaluate(`document.querySelector('[data-minimized-tile="/fixture#2"]').textContent`), /Refactor the sidebar/);
+    await screenshot("chat-grid-minimized.png");
+    await evaluate(`document.querySelector('[data-minimized-tile="/fixture#2"]').click()`);
+    assert.equal(await evaluate("window.focusedTo"), "/fixture#2", "A minimized Chat's chip focuses it");
+    await evaluate("window.setMinimized([])");
+    await waitFor(`!!document.querySelector('[data-chat-tile="/fixture#2"]') && !document.querySelector("[data-grid-minimized]")`);
+
+    console.log("PASS: Minimize moves an unfocused grid tile to a chip above the grid, and the chip focuses its Chat");
     console.log("PASS: a split's columns stack two Chats, with only the top header in the title bar");
     console.log("PASS: dragging a split's seam resizes its columns and keeps the sizes; focus keeps the one composer mounted");
     console.log("PASS: a split's panes sit on the window with name-only headers in the title bar row, buttons on hover, and a composer in each");
