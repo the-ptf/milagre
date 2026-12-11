@@ -572,6 +572,27 @@ test("End preserves a remote receipt that arrives late, without starting the nex
   assert.equal(ctx.calls.send.length, 1);
 });
 
+test("a loop returns to an earlier step while the condition holds, then continues at the limit", async () => {
+  const ctx = setup({
+    steps: [
+      { id: "work", name: "Work", kind: "agent", prompt: "Try", chat: "run", output: [{ name: "again", type: "yes-no" }], retries: 0, onInvalid: "stop" },
+      { id: "again", name: "Loop", kind: "loop", to: "work", field: "work.again", test: "is", value: "true", max: 1 },
+      { id: "after", name: "After", kind: "agent", prompt: "Done", chat: "run", output: [], retries: 0, onInvalid: "stop" },
+    ],
+  });
+  ctx.scheduler.enqueueEvent(ctx.routine.id, issueEvent());
+  await ctx.tick();
+  ctx.scheduler.flowOutput("chat1", { again: true });
+  await ctx.turn("chat1");
+  assert.equal(ctx.run().flow.state.again.loops, 1);
+  assert.equal(ctx.run().flow.state.work.status, "running");
+  ctx.scheduler.flowOutput("chat1", { again: true });
+  await ctx.turn("chat1");
+  assert.equal(ctx.run().flow.state.again.status, "done");
+  assert.match(ctx.run().flow.state.again.summary, /Stopped after 1/);
+  assert.equal(ctx.run().flow.state.after.status, "running");
+});
+
 test("a successful turn waits for background work before completing its step", async () => {
   const ctx = setup();
   ctx.scheduler.enqueueEvent(ctx.routine.id, issueEvent());

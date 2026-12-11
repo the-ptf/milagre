@@ -465,7 +465,7 @@ export interface FlowField {
   description?: string;
 }
 
-export type FlowStep = FlowAgentStep | FlowIfStep | FlowAskStep | FlowWaitStep | FlowPullRequestStep | FlowCommentStep;
+export type FlowStep = FlowAgentStep | FlowIfStep | FlowLoopStep | FlowAskStep | FlowWaitStep | FlowPullRequestStep | FlowCommentStep;
 export type FlowStepKind = FlowStep["kind"];
 
 /**
@@ -499,6 +499,22 @@ export interface FlowIfStep {
   value?: string;
   yes: FlowStep[];
   otherwise: FlowStep[];
+}
+
+/**
+ * Goes back to an earlier step while a field test holds. `max` is how many times it may go back; null means no limit.
+ * The steps from `to` up to this one run again, and their previous output is cleared.
+ */
+export interface FlowLoopStep {
+  id: string;
+  name: string;
+  kind: "loop";
+  /** An earlier step's id. */
+  to: string;
+  field: string;
+  test: "is" | "is-not" | "contains" | "is-set";
+  value?: string;
+  max: number | null;
 }
 
 export interface FlowAskStep {
@@ -561,6 +577,8 @@ export interface FlowStepRun {
   summary?: string;
   tries?: Array<{ startedAt: number; endedAt: number; error: string; chatId?: string }>;
   taken?: "yes" | "otherwise";
+  /** How many times a loop step has gone back. */
+  loops?: number;
   note?: string;
   askedForOutput?: boolean;
   turnEnded?: boolean;

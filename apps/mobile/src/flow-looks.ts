@@ -11,6 +11,7 @@ import {
   HourglassIcon,
   MinusSignCircleIcon,
   PauseCircleIcon,
+  RepeatIcon,
   SecurityCheckIcon,
   StopCircleIcon,
   UnavailableIcon,
@@ -25,6 +26,7 @@ export type StepLook = { icon: IconData; tone: Tone; tint: Tone };
 const LOOKS: Record<FlowStepKind, StepLook> = {
   agent: { icon: BotIcon, tone: "accent", tint: "accentTint" },
   if: { icon: GitForkIcon, tone: "ink2", tint: "field" },
+  loop: { icon: RepeatIcon, tone: "purple", tint: "purpleTint" },
   ask: { icon: SecurityCheckIcon, tone: "orange", tint: "orangeTint" },
   wait: { icon: HourglassIcon, tone: "purple", tint: "purpleTint" },
   "pull-request": { icon: GitPullRequestIcon, tone: "green", tint: "greenTint" },

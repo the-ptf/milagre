@@ -10,11 +10,19 @@ export const FLOW_LIMITS = Object.freeze({
   waitMinutes: 10080,
   timeoutHours: 168,
   retries: 5,
+  loop: 100,
 });
 
 export const FLOW_STEP_TYPES = Object.freeze([
   { kind: "agent", name: "Ask an agent", short: "Ask an agent", description: "A turn in a Chat that returns fields you define", icon: "bot" },
   { kind: "if", name: "If", short: "If", description: "Pick a path from a field of an earlier step", icon: "split" },
+  {
+    kind: "loop",
+    name: "Loop",
+    short: "Loop",
+    description: "Return to an earlier step while a condition holds, up to a limit",
+    icon: "repeat",
+  },
   { kind: "ask", name: "Ask me", short: "Ask me", description: "Waits for your approval on any device", icon: "shield-check" },
   { kind: "wait", name: "Wait for", short: "Wait for", description: "A Linear state, a PR review or a time", icon: "hourglass" },
   {
@@ -87,6 +95,7 @@ export function newStep(kind, steps = []) {
   const names = {
     agent: "Ask an agent",
     if: "If",
+    loop: "Loop",
     ask: "Ask before going on",
     wait: "Wait",
     "pull-request": "Open pull request",
@@ -96,6 +105,7 @@ export function newStep(kind, steps = []) {
   const id = newStepId(steps, kind === "agent" ? "agent" : kind === "if" ? "if" : name);
   if (kind === "agent") return { id, name, kind, prompt: "", chat: "run", output: [], retries: 1, onInvalid: "ask-once" };
   if (kind === "if") return { id, name, kind, field: "", test: "is", value: "", yes: [], otherwise: [] };
+  if (kind === "loop") return { id, name, kind, to: "", field: "", test: "is", value: "", max: 3 };
   if (kind === "ask") return { id, name, kind, message: "", expiresInHours: 24 };
   if (kind === "wait") return { id, name, kind, until: { kind: "time", minutes: 60 }, timeoutHours: 24 };
   if (kind === "pull-request") return { id, name, kind, title: "{{trigger.issue.key}} {{trigger.issue.title}}", body: "", draft: true, askFirst: true };
@@ -219,7 +229,7 @@ export function placeholders(value) {
 export function stepReads(step) {
   if (!step) return [];
   if (step.kind === "agent") return placeholders(step.prompt);
-  if (step.kind === "if") return step.field ? [step.field] : [];
+  if (step.kind === "if" || step.kind === "loop") return step.field ? [step.field] : [];
   if (step.kind === "ask") return placeholders(step.message);
   if (step.kind === "pull-request") return [...new Set([...placeholders(step.title), ...placeholders(step.body)])];
   if (step.kind === "linear-comment") return placeholders(step.body);
@@ -260,6 +270,16 @@ function cleanText(value, max, where, label, required = false) {
   return clean;
 }
 
+function cleanLoop(base, value, where) {
+  if (!TESTS.has(value.test)) throw new Error(`${where}: unknown test`);
+  const step = { ...base, to: text(value.to).trim(), field: text(value.field).trim(), test: value.test };
+  if (!step.to) throw new Error(`${where}: choose a step to return to`);
+  if (!step.field) throw new Error(`${where}: choose a field to test`);
+  if (value.test !== "is-set") step.value = cleanText(value.value, 200, where, "a value", true);
+  step.max = value.max == null ? null : boundedNumber(value.max, 1, FLOW_LIMITS.loop, where, "the repeat limit");
+  return step;
+}
+
 function cleanStep(value, depth) {
   if (!isObject(value)) throw new Error("A step must be an object");
   const id = text(value.id);
@@ -298,6 +318,8 @@ function cleanStep(value, depth) {
       step.otherwise = cleanSteps(value.otherwise ?? [], depth + 1);
       return step;
     }
+    case "loop":
+      return cleanLoop(base, value, where);
     case "ask":
       return {
         ...base,
@@ -387,6 +409,14 @@ export function flowProblems(steps, triggerKind) {
       if (!readable.has(ref)) problems.push({ stepId: step.id, message: `"${step.name}" reads ${ref}, which no earlier step gives` });
     }
     if (step.kind === "agent" && !text(step.prompt).trim()) problems.push({ stepId: step.id, message: `"${step.name}" needs a prompt` });
+    if (step.kind === "loop") {
+      const earlier = stepsBefore(steps, step.id);
+      const from = earlier.findIndex((item) => item.id === step.to);
+      if (!step.to) problems.push({ stepId: step.id, message: `"${step.name}" needs a step to return to` });
+      else if (from < 0) problems.push({ stepId: step.id, message: `"${step.name}" returns to a step that isn't before it` });
+      else if (step.max == null && !earlier.slice(from).some((item) => item.kind !== "if" && item.kind !== "loop"))
+        problems.push({ stepId: step.id, message: `"${step.name}" with no limit needs a step that waits or asks before it returns` });
+    }
     if (step.kind === "if" && !step.field) problems.push({ stepId: step.id, message: `"${step.name}" needs a field to test` });
     const needsIssue = step.kind === "linear-comment" || (step.kind === "wait" && step.until?.kind === "linear-state");
     if (needsIssue && triggerKind !== "linear") problems.push({ stepId: step.id, message: `"${step.name}" needs a Linear trigger` });
@@ -543,6 +573,8 @@ export function stepSubtitle(step, { modelName } = {}) {
     }
     case "if":
       return `Condition, reads ${step.field || "a field"}`;
+    case "loop":
+      return `Returns to ${step.to || "an earlier step"} while the test holds, ${step.max == null ? "no limit" : `${step.max} times`}`;
     case "ask":
       return `Approval, ${step.expiresInHours} h to answer, rejected or no answer ends the Run`;
     case "wait":
@@ -580,6 +612,8 @@ const SETTING_WORDS = {
   retries: "retries changed",
   onInvalid: "invalid output rule changed",
   field: "test changed",
+  to: "return step changed",
+  max: "repeat limit changed",
   test: "test changed",
   value: "test changed",
   message: "message changed",

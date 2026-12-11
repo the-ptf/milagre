@@ -27,6 +27,7 @@ import { PlaceholderTextarea } from "./PlaceholderTextarea";
 import { FIELD_ICON, FIELD_TYPE_WORDS, triggerTitle } from "./flow-look";
 import { Popover, usePopover } from "./FlowPopover";
 import { FieldChip, StepTile } from "./FlowSteps";
+import { LoopFields } from "./FlowLoopFields";
 
 const input = "h-8 w-full min-w-0 rounded-control border border-line-strong bg-surface px-2 text-13 text-ink outline-none placeholder:text-ink-3";
 const sectionLabel = "text-12 font-medium text-ink-2";
@@ -35,6 +36,7 @@ const FIELD_NAME = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
 const KIND_WORDS: Record<FlowStep["kind"], string> = {
   agent: "Agent step",
   if: "Condition",
+  loop: "Loop",
   ask: "Approval",
   wait: "Wait",
   "pull-request": "Action",
@@ -716,6 +718,7 @@ export function StepInspector({
       )}
       {step.kind === "agent" && <AgentFields step={step} steps={steps} fields={fields} models={models} capabilities={capabilities} set={set} />}
       {step.kind === "if" && <IfFields step={step} fields={fields} set={set} />}
+      {step.kind === "loop" && <LoopFields step={step} steps={steps} fields={fields} set={set} />}
       {step.kind === "ask" && <AskFields step={step} fields={fields} set={set} />}
       {step.kind === "wait" && <WaitFields step={step} set={set} />}
       {step.kind === "pull-request" && <PullRequestFields step={step} fields={fields} set={set} />}
