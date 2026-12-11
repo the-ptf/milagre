@@ -219,20 +219,18 @@ async function browserChecks() {
       const x = (pill.left + pill.right) / 2;
       return Math.abs(x - innerWidth / 2) < 1 && !!document.elementFromPoint(x, (pill.top + pill.bottom) / 2)?.closest('[data-angelo-pill]');
     })()`;
-    const sideToggle = `document.querySelector('[data-orchestrator-header-controls] button[aria-pressed]')`;
     await waitFor(pillCentered);
-    for (const pressed of ["false", "true"]) {
-      await evaluate(`${sideToggle}.click()`);
-      await waitFor(`${sideToggle}.getAttribute('aria-pressed') === '${pressed}'`);
-      assert.ok(
-        await evaluate(pillCentered),
-        `the Angelo pill stays at the window's centre, clickable, with the side panel ${pressed === "true" ? "open" : "closed"}`,
-      );
-    }
+    assert.equal(
+      await evaluate(
+        `document.querySelectorAll('[data-orchestrator-page] [data-orchestrator-side-panel], [data-orchestrator-page] button[aria-label*="side panel"], [data-orchestrator-page] button[aria-label^="Open "][aria-label$="Chat"]').length`,
+      ),
+      0,
+      "Angelo's header has no side panel toggle or Chat button, and no side panel: the board and the pill's menu cover both",
+    );
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, and its pill stays centred as the side panel opens and closes",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, and its pill sits centred with no side panel or header buttons beside it",
     );
     app.exit(0);
   } catch (error) {
