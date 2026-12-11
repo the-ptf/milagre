@@ -50,7 +50,7 @@ const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
 const { COMPACT_COMMAND } = require("@milagre/shared/compaction");
 
 // the stopReason that ends the turn. ACP has no system prompt, so Milagre's instructions go first in the
-// first prompt each process sends. ACP can't steer a running turn: a message sent while one runs waits
+// first prompt each process sends. ACP can't steer a running turn; see steer() and queue().
 
 const INITIALIZE_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 120_000;
@@ -58,6 +58,16 @@ const CONFIG_TIMEOUT_MS = 15_000;
 const STATE_UPDATES = new Set(["usage_update", "current_mode_update", "config_option_update", "available_commands_update"]);
 
 const str = (value) => (typeof value === "string" ? value.trim() : "");
+
+const typedAnswerPrompt = (question, answers) => `You asked: "${question}". Instead of one of your options, the user answered:\n\n${answers.join("\n")}`;
+
+function promptBlocks(prompt, images = []) {
+  return promptImageBlocks(prompt, images).map((block) =>
+    block.type === "text"
+      ? { type: "text", text: block.text }
+      : { type: "image", mimeType: block.image.mime, data: block.image.base64 ?? Buffer.from(block.image.bytes).toString("base64") },
+  );
+}
 
 const toolName = (call) => /^(?:Running|Run)\s+([\w.:-]+)\??$/.exec(str(call.title))?.[1] ?? (str(call.title) || "a tool");
 
@@ -189,6 +199,7 @@ class AcpSession {
     this.guard = null;
     this.escalation = null;
     this.refused = new Map();
+    this.continuation = null;
   }
 
   get nativeId() {
@@ -210,7 +221,7 @@ class AcpSession {
 
   async startTurn(request) {
     if (this.closed) throw sessionClosedError();
-    if (this.turnActive) return this.queue(request);
+    if (this.turnActive) return this.config.steer ? this.steer(request) : this.queue(request);
     if (!this.command) {
       this.emit(failedWith(missingCliMessage(this.provider)));
       return { turnId: null, steered: false };
@@ -236,6 +247,58 @@ class AcpSession {
     if (this.stops !== stops) return { turnId: null, steered: false, cancelled: true };
     if (this.closed) throw sessionClosedError();
     return this.startTurn(request);
+  }
+
+  // ACP has no steer, so Milagre cancels the running prompt and sends the message as the next prompt of the same
+  // turn. An agent that holds the cancel past the grace period is stopped, and the message starts a fresh turn.
+  async steer(request) {
+    const compactTurn = request.prompt.trim() === COMPACT_COMMAND || this.state.compactRequested;
+    if (compactTurn || request.guard || this.escalation || !this.ready || this.cancelRequested || this.closed) return this.queue(request);
+    const stops = this.stops;
+    if (request.permissionMode) this.permissions.setMode(request.permissionMode);
+    if (await this.continueWith(promptBlocks(request.prompt, request.images))) return { turnId: this.state.turnId, steered: true };
+    await this.turnEnded;
+    if (this.stops !== stops) return { turnId: null, steered: false, cancelled: true };
+    if (this.closed) throw sessionClosedError();
+    return this.startTurn(request);
+  }
+
+  // A typed answer has no turn to fall back on, so it waits for the agent instead of stopping it after the grace period.
+  continueWith(blocks, { stopAfterGrace = true } = {}) {
+    const first = !this.continuation;
+    this.continuation ??= { blocks: [], waiters: [], timed: false };
+    this.continuation.blocks.push(...blocks);
+    const sent = new Promise((resolve) => this.continuation.waiters.push(resolve));
+    if (first) {
+      this.permissions.cancelAll();
+      this.questions.cancelAll();
+      try {
+        this.rpc.notify("session/cancel", { sessionId: this.state.sessionId });
+      } catch {}
+    }
+    if (stopAfterGrace && !this.continuation.timed) {
+      this.continuation.timed = true;
+      clearTimeout(this.interruptTimer);
+      this.interruptTimer = setTimeout(() => void this.stopNow(), this.interruptGraceMs);
+      this.interruptTimer.unref?.();
+    }
+    return sent;
+  }
+
+  sendPrompt(turnId, blocks) {
+    this.rpc.request("session/prompt", { sessionId: this.state.sessionId, prompt: blocks }, { timeoutMs: 0 }).then(
+      (result) => this.promptEnded(turnId, result),
+      (error) => this.promptFailed(turnId, error),
+    );
+  }
+
+  continueTurn() {
+    const { blocks, waiters } = this.continuation;
+    this.continuation = null;
+    clearTimeout(this.interruptTimer);
+    this.state.textBreak = this.state.hasText;
+    this.sendPrompt(this.state.turnId, blocks);
+    waiters.forEach((resolve) => resolve(true));
   }
 
   async beginTurn({ prompt, images = [], model: wanted, effort, permissionMode, canStart }) {
@@ -293,22 +356,12 @@ class AcpSession {
         type: "text",
         text: `<milagre_instructions>\n${sessionInstructions(this)}\n\n${workspaceNote(this.cwd, this.access.roots)}\n</milagre_instructions>`,
       });
-    for (const block of promptImageBlocks(prompt, images)) {
-      if (block.type === "text") {
-        blocks.push({ type: "text", text: block.text });
-      } else {
-        const image = block.image;
-        blocks.push({ type: "image", mimeType: image.mime, data: image.base64 ?? Buffer.from(image.bytes).toString("base64") });
-      }
-    }
+    blocks.push(...promptBlocks(prompt, images));
     if (!compacting) this.instructionsSent = true;
     this.state.compactBefore = this.state.contextUsed;
     this.subagents?.beginTurn();
     this.emit({ type: "turn-started", turnId });
-    this.rpc.request("session/prompt", { sessionId: this.state.sessionId, prompt: blocks }, { timeoutMs: 0 }).then(
-      (result) => this.promptEnded(turnId, result),
-      (error) => this.promptFailed(turnId, error),
-    );
+    this.sendPrompt(turnId, blocks);
     return { turnId, steered: false };
   }
 
@@ -332,6 +385,7 @@ class AcpSession {
 
   promptEnded(turnId, result) {
     if (this.state.turnId !== turnId || !this.turnActive) return;
+    if (this.continuation && !this.cancelRequested && !this.closed) return void this.continueTurn();
     const end = this.cancelRequested ? { type: "turn-cancelled" } : stopReasonEvent(result?.stopReason, this.config.name);
     // What the turn cost, when the agent said (Kiro's credits).
     const credits = this.state.turnCredits;
@@ -598,14 +652,18 @@ class AcpSession {
           question,
           options: choices.map((option) => ({ label: str(option.name) })),
           multiSelect: false,
-          allowOther: false,
+          allowOther: Boolean(this.config.steer),
           secret: false,
         },
       ],
     };
     this.questions.add(request, (result, answers) => {
-      const label = result === "answered" ? answers["0"]?.[0] : null;
-      this.reply(id, outcome(label ? choices.find((option) => str(option.name) === label) : null));
+      const given = result === "answered" ? (answers["0"] ?? []) : [];
+      const picked = given.length === 1 ? choices.find((option) => str(option.name) === given[0]) : null;
+      this.reply(id, outcome(picked ?? null));
+      // ACP takes only one of the agent's options, so a typed answer cancels the question and follows as the next prompt.
+      if (!picked && given.length && this.turnActive && !this.cancelRequested)
+        void this.continueWith([{ type: "text", text: typedAnswerPrompt(question, given) }], { stopAfterGrace: false });
     });
   }
 
@@ -642,6 +700,8 @@ class AcpSession {
     const markEnded = this.markTurnEnded;
     this.markTurnEnded = null;
     clearTimeout(this.interruptTimer);
+    this.continuation?.waiters.forEach((resolve) => resolve(false));
+    this.continuation = null;
     this.permissions.cancelAll();
     this.questions.cancelAll();
     this.refused.clear();

@@ -194,6 +194,10 @@ function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked
     if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});
   };
 }
+function callerModeReader(permissionMode, chats) {
+  return (caller, saved, granted) => asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+}
+
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -286,8 +290,7 @@ function createLocalMcpHost({
       queued: session.queued?.length ?? 0,
     };
   };
-  const callerModeWith = (caller, saved, granted) =>
-    asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+  const callerModeWith = callerModeReader(permissionMode, chats);
   const callerMode = async (caller, granted) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask", granted);
   const confirm = async (caller, request) => {
     const action = request.title.replace(/\?$/, "");
@@ -399,6 +402,7 @@ function createLocalMcpHost({
       });
     },
     requestProjectScope,
+    callerModeWith,
     callerMode,
     importer: imports && { ...imports, confirm, callerMode },
     validateChat: validateDesignChat,

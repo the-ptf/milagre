@@ -16,6 +16,7 @@ export { default as ArrowDown02Icon } from "@hugeicons/core-free-icons/ArrowDown
 export { default as ArrowExpand01Icon } from "@hugeicons/core-free-icons/ArrowExpand01Icon";
 export { default as ArrowHorizontalIcon } from "@hugeicons/core-free-icons/ArrowHorizontalIcon";
 export { default as ArrowLeft01Icon } from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+export { default as ArrowLeft02Icon } from "@hugeicons/core-free-icons/ArrowLeft02Icon";
 export { default as ArrowMoveUpRightIcon } from "@hugeicons/core-free-icons/ArrowMoveUpRightIcon";
 export { default as ArrowRight01Icon } from "@hugeicons/core-free-icons/ArrowRight01Icon";
 export { default as ArrowRightToLineIcon } from "@hugeicons/core-free-icons/ArrowRightToLineIcon";
@@ -109,6 +110,7 @@ export { default as LaptopIcon } from "@hugeicons/core-free-icons/LaptopIcon";
 export { default as Layers01Icon } from "@hugeicons/core-free-icons/Layers01Icon";
 export { default as LayersIcon } from "@hugeicons/core-free-icons/Layers01Icon";
 export { default as LayoutBottomIcon } from "@hugeicons/core-free-icons/LayoutBottomIcon";
+export { default as LayoutTwoColumnIcon } from "@hugeicons/core-free-icons/LayoutTwoColumnIcon";
 export { default as LeftToRightListBulletIcon } from "@hugeicons/core-free-icons/LeftToRightListBulletIcon";
 export { default as LibraryIcon } from "@hugeicons/core-free-icons/LibraryIcon";
 export { default as Link01Icon } from "@hugeicons/core-free-icons/Link01Icon";
@@ -129,11 +131,10 @@ export { default as MinusSignCircleIcon } from "@hugeicons/core-free-icons/Minus
 export { default as MinusSignIcon } from "@hugeicons/core-free-icons/MinusSignIcon";
 export { default as Moon02Icon } from "@hugeicons/core-free-icons/Moon02Icon";
 export { default as MoreHorizontalIcon } from "@hugeicons/core-free-icons/MoreHorizontalIcon";
+export { default as MoreVerticalIcon } from "@hugeicons/core-free-icons/MoreVerticalIcon";
 export { default as NextIcon } from "@hugeicons/core-free-icons/NextIcon";
 export { default as Notification01Icon } from "@hugeicons/core-free-icons/Notification01Icon";
 export { default as PaintBoardIcon } from "@hugeicons/core-free-icons/PaintBoardIcon";
-export { default as PanelRightCloseIcon } from "@hugeicons/core-free-icons/PanelRightCloseIcon";
-export { default as PanelRightOpenIcon } from "@hugeicons/core-free-icons/PanelRightOpenIcon";
 export { default as PauseCircleIcon } from "@hugeicons/core-free-icons/PauseCircleIcon";
 export { default as PauseIcon } from "@hugeicons/core-free-icons/PauseIcon";
 export { default as PencilEdit01Icon } from "@hugeicons/core-free-icons/PencilEdit01Icon";

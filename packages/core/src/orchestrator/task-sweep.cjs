@@ -108,9 +108,10 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
         const task = store.read().tasks.find((entry) => entry.id === mirror.id);
         if (task?.remoteComputerId !== computerId || task.remoteTaskId !== mirror.remoteTaskId) continue;
         const remote = kept.get(task.remoteTaskId);
-        if (!remote) gone.push({ task, archive: false });
-        else if (
-          task.state !== "routing" &&
+        if (!remote) {
+          if (!(task.sourceChatId && !task.sessionId && task.remoteTaskId === task.id)) gone.push({ task, archive: false });
+        } else if (
+          (task.state !== "routing" || (task.sourceChatId && task.remoteTaskId === task.id)) &&
           remote.state &&
           remote.state !== "routing" &&
           (task.sessionId !== remote.sessionId ||

@@ -80,12 +80,13 @@ export const snoozedRows = <T extends SidebarRecent>(rows: T[]): T[] => withoutS
 
 /**
  * The sidebar while Workspace tabs are on: one row per Worktree or Link, its main Chat's, showing what its other Chats
- * (now only tabs) are doing. Done and Snoozed rows stay as they are, so each can be reopened on its own.
+ * (now only tabs) are doing. Done and Snoozed rows stay as they are, so each can be reopened on its own. Subchats asleep
+ * with a Snoozed Chat leave first, so none of them stands for a Worktree and takes its awake Chats out of sight with it.
  */
 export function foldTabRows<T extends SidebarRecent>(rows: T[], on: boolean): T[] {
   if (!on) return rows;
   return foldTabbedChats(
-    rows,
+    withoutSnoozedFamilies(rows),
     (row) =>
       row.tabSet && !row.doneAt && !inSnoozed(row)
         ? { id: Number(row.id), group: row.tabSet, ...(row.parent === undefined ? {} : { parent: Number(row.parent) }) }

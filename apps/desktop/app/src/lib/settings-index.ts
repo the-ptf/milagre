@@ -696,6 +696,9 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "desktop apps control screen",
   },
 
+  { page: "experimental", title: "Stepping into Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Suggest separate work in Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Which Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
   { page: "experimental", title: "Beta" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
   {

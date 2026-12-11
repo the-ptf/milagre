@@ -192,7 +192,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -202,6 +202,7 @@ function hostSettingsBridge(invoke, listen) {
     readDoneSettings: () => invoke("done:settings:read"),
     saveDoneSettings: (patch) => invoke("done:settings:save", patch),
     onDoneSettings: (callback) => listen("done:settings", callback),
+    resolveWorkSuggestion: (id, action) => invoke("orchestrator:suggestion:resolve", id, action),
     readOrchestrator: () => invoke("orchestrator:read"),
     readOrchestratorProjects: () => invoke("orchestrator:projects"),
     readOrchestratorComputers: () => invoke("orchestrator:computers"),
@@ -884,9 +885,6 @@ const bridge = {
     transcribe: (request) => ipcRenderer.invoke("app:dictation-transcribe", request),
     onModel: (callback) => listenHere("app:dictation-model", callback),
     openSettings: () => ipcRenderer.invoke("app:dictation-open-settings"),
-  },
-  camera: {
-    openSettings: () => ipcRenderer.invoke("app:camera-open-settings"),
   },
   voice: {
     prepareTurns: () => ipcRenderer.invoke("app:voice-turns-prepare"),

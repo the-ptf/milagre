@@ -5,14 +5,14 @@ import PR_ICON from "../assets/header-icons/pr.png";
 import DESIGNS_ICON from "../assets/header-icons/designs.png";
 import ARTIFACT_ICON from "../assets/header-icons/artifact.png";
 import BROWSER_ICON from "../assets/header-icons/browser.png";
-import { Cancel01Icon, File01Icon, Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, MoreHorizontalIcon, PaintBoardIcon } from "./icon-data";
+import { Cancel01Icon, File01Icon, Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, PaintBoardIcon } from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
 import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./chat-header-slots";
 
 export { OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection } from "./chat-header-slots";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
-import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
+import { HEADER_MORE_ICON, HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { useTheme } from "./theme";
 import { PullDown, type MenuSection } from "./ui";
 import { TabCountAction, type Where } from "./workspace-tabs-panel";
@@ -106,7 +106,7 @@ export function chatHeaderActions({
       )}
       {more.length > 0 && (
         <PullDown label={UI_COPY.chatActions} sections={more} onSelect={onSelect}>
-          <HeaderAction label={UI_COPY.chatActions} icon={MoreHorizontalIcon} />
+          <HeaderAction label={UI_COPY.chatActions} icon={HEADER_MORE_ICON} />
         </PullDown>
       )}
       {closeToAngelo && <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />}

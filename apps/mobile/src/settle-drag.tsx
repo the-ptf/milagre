@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, Extrapolation } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -29,6 +29,9 @@ const SETTLE = 0;
 const SNOOZE = 1;
 const SPRING = { duration: duration.slow, dampingRatio: 0.9, overshootClamping: true, reduceMotion: ReduceMotion.System };
 const MINUTE = 60 * 1000;
+/** Android's menu hosts its trigger in Compose, and a blur inside Compose redraws the window mid-recording and crashes
+ * on the next screen transition, so there the Snooze glass sits behind the menu instead of inside it. */
+const GLASS_OUTSIDE_MENU = Platform.OS === "android";
 
 function Half({
   icon,
@@ -36,12 +39,14 @@ function Half({
   index,
   chosen,
   onPress,
+  glass = true,
 }: {
   icon: typeof Tick02Icon;
   label: string;
   index: number;
   chosen: { get(): number };
   onPress?: () => void;
+  glass?: boolean;
 }) {
   const { colors } = useTheme();
   const fill = useAnimatedStyle(() => ({ opacity: chosen.get() === index ? 1 : 0 }));
@@ -59,7 +64,7 @@ function Half({
       onPress={onPress}
       style={{ flex: onPress ? 1 : undefined, height: HALF, borderRadius: radius.full, boxShadow: colors.shadowRaised }}
     >
-      <ComposerGlass radius={radius.full} />
+      {glass && <ComposerGlass radius={radius.full} />}
       <Animated.View style={[styles.half, { backgroundColor: colors.ink }, fill]} />
       <View style={styles.row}>{content(colors.ink)}</View>
       <Animated.View style={[styles.row, fill]}>{content(colors.onInk)}</Animated.View>
@@ -144,6 +149,19 @@ export function SettleDrag({ actions, scrollSuggestions, children }: { actions?:
     transform: [{ translateY: interpolate(lift.get(), [0, OPEN], [16, 0], Extrapolation.CLAMP) }],
   }));
   if (!actions) return <>{children}</>;
+  const snoozePullDown = (
+    <PullDown
+      label="Snooze"
+      style={{ flex: 1 }}
+      sections={snoozeMenu}
+      onSelect={(id) => {
+        const until = snoozeChoiceUntil(id);
+        if (until !== null) commit(SNOOZE, until);
+      }}
+    >
+      <Half icon={AlarmClockIcon} label="Snooze" index={SNOOZE} chosen={chosen} glass={!GLASS_OUTSIDE_MENU} />
+    </PullDown>
+  );
   return (
     <GestureDetector gesture={pan}>
       <View collapsable={false} onLayout={({ nativeEvent }) => width.set(nativeEvent.layout.width)}>
@@ -163,17 +181,14 @@ export function SettleDrag({ actions, scrollSuggestions, children }: { actions?:
         >
           <Half icon={Tick02Icon} label="Done" index={SETTLE} chosen={chosen} onPress={() => commit(SETTLE)} />
           {snoozeMenu.length ? (
-            <PullDown
-              label="Snooze"
-              style={{ flex: 1 }}
-              sections={snoozeMenu}
-              onSelect={(id) => {
-                const until = snoozeChoiceUntil(id);
-                if (until !== null) commit(SNOOZE, until);
-              }}
-            >
-              <Half icon={AlarmClockIcon} label="Snooze" index={SNOOZE} chosen={chosen} />
-            </PullDown>
+            GLASS_OUTSIDE_MENU ? (
+              <View style={{ flex: 1 }}>
+                <ComposerGlass radius={radius.full} />
+                {snoozePullDown}
+              </View>
+            ) : (
+              snoozePullDown
+            )
           ) : (
             <Half icon={AlarmClockIcon} label={`Snooze ${snoozeDurationLabel(minutes)}`} index={SNOOZE} chosen={chosen} onPress={() => commit(SNOOZE)} />
           )}

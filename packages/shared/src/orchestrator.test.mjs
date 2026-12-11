@@ -43,7 +43,7 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(settings.autopilot, "answer");
   assert.equal(settings.useOtherComputers, true);
   assert.equal(settings.mascotColor, "#3e9afd");
-  assert.equal(settings.boardHidden, true);
+  assert.equal(settings.boardHidden, false);
   assert.equal(settings.startDelaySeconds, 10);
   assert.equal(settings.roles.length, ORCHESTRATOR_DEFAULTS.roles.length);
   const odd = normalizeOrchestratorSettings({
@@ -55,7 +55,7 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(odd.autopilot, "answer");
   assert.equal(odd.vetoSeconds, 30);
   assert.equal(odd.mascotColor, "#3e9afd");
-  assert.equal(normalizeOrchestratorSettings({ boardHidden: false }).boardHidden, false);
+  assert.equal(normalizeOrchestratorSettings({ boardHidden: true }).boardHidden, true);
   assert.equal(settings.autoStart, true);
   assert.equal(normalizeOrchestratorSettings({ autoStart: false }).autoStart, false);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 7);

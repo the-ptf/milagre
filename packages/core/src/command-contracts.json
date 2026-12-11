@@ -608,6 +608,24 @@
         }
       ]
     },
+    "orchestrator:suggestion:resolve": {
+      "parameters": [
+        {
+          "name": "id",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "action",
+          "optional": false,
+          "schema": {
+            "enum": ["accept", "accept-brief", "dismiss", "undo"]
+          }
+        }
+      ]
+    },
     "orchestrator:read": {
       "parameters": []
     },
@@ -5045,9 +5063,6 @@
     "app:dictation-open-settings": {
       "parameters": []
     },
-    "app:camera-open-settings": {
-      "parameters": []
-    },
     "app:voice-turns-prepare": {
       "parameters": []
     },
@@ -5212,7 +5227,6 @@
   "native": [
     "app-icon:get",
     "app-icon:set",
-    "app:camera-open-settings",
     "app:dictation-cancel",
     "app:dictation-download",
     "app:dictation-open-settings",
@@ -6059,6 +6073,13 @@
         },
         "boardHidden": {
           "enum": [false, true]
+        },
+        "suggestSeparateWorkInChats": {
+          "enum": [false, true],
+          "description": "Offer independent work above the Chat composer for the owner to accept."
+        },
+        "suggestionScope": {
+          "enum": ["all", "personal"]
         },
         "learnFromChat": {
           "enum": [false, true],
@@ -7910,7 +7931,7 @@
         "commands": {
           "type": "array",
           "items": {
-            "enum": ["paste", "copy", "selectAll", "cut", "undo", "redo"]
+            "enum": ["paste", "copy", "undo", "selectAll", "cut", "redo"]
           }
         }
       },

@@ -168,9 +168,45 @@ async function moveTask({ store, ports, start, starting, announce }, task, room,
   }
 }
 
+function createReroute({ store, starting, rerouting, placement, learn, dropChat, routeAndStart, startInBackground }) {
+  return async function reroute(taskId, change = {}) {
+    const task = store.task(taskId);
+    if (!task) return task;
+    if (starting.has(taskId) || rerouting.has(taskId)) {
+      if (task.sourceChatId && (change.projectPath || change.role)) throw new Error("The task is still starting or changing. Try again after it starts.");
+      return task;
+    }
+    rerouting.add(taskId);
+    try {
+      if (task.remoteTaskId && !change.projectPath) {
+        if ((await placement.rerouteThere(taskId, change)) !== false) learn(change.role ? "role" : "project");
+        return store.task(taskId);
+      }
+      if (task.remoteTaskId) {
+        if (!(await placement.leave(taskId))) return null;
+      } else await dropChat(task);
+      learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
+      store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
+      if (!change.projectPath && !change.role) {
+        void routeAndStart(taskId);
+        return store.task(taskId);
+      }
+      return startInBackground(taskId, {
+        projectPath: change.projectPath ?? task.projectPath,
+        role: change.role ?? task.role,
+        title: task.title,
+        reason: change.projectPath ? "You picked it" : task.reason.project,
+      });
+    } finally {
+      rerouting.delete(taskId);
+    }
+  };
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
+  const rerouting = new Set();
   const timings = createStartTimings({ now });
   const access = createTaskAccess({
     store,
@@ -193,7 +229,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, details = {}) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, { receipt, message, ...details } = {}) {
     const task = {
       id: randomUUID(),
       prompt,
@@ -209,8 +245,16 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       images: images.length,
     };
     if (images.length) ports.images.save(task.id, images);
-    store.update((current) => ({ ...current, tasks: [...current.tasks, task] }));
-    ports.images.prune(store.read().tasks.map((entry) => entry.id));
+    ports.images.prune([...store.read().tasks.map((entry) => entry.id), task.id]);
+    store.update(
+      (current) => ({
+        ...current,
+        tasks: [...current.tasks, task],
+        messages: message ? [...current.messages, message] : current.messages,
+        suggestions: details.id ? current.suggestions.map((entry) => (entry.id === task.id ? { ...entry, status: "accepted" } : entry)) : current.suggestions,
+      }),
+      { receipt },
+    );
     return task.id;
   }
 
@@ -251,7 +295,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   const taskStatuses = createTaskStatuses({ store, ports });
   const assistant = createAssistant({ store, settings, ports, now });
-  const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground });
+  const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });
   const flow = createTaskFlow({
     store,
     ports,
@@ -313,20 +357,28 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     return task?.projectPath && task.sessionId !== null ? ports.chatKey(task.projectPath, task.sessionId) : null;
   }
 
-  async function dropChat(task) {
+  async function dropChat(task, requireConfirmation = false) {
     const chatKey = chatKeyOf(task);
     if (!chatKey) return;
     limitWatch.forget(chatKey);
+    if (requireConfirmation) {
+      await ports.stop(chatKey);
+      const archived = await ports.archive(task.projectPath, task.sessionId);
+      await archived?.stopped;
+      return;
+    }
     await ports.stop(chatKey).catch(() => {});
     await ports.archive(task.projectPath, task.sessionId).catch(() => {});
   }
+
+  placement.resumeReserved();
 
   function learn(kind) {
     store.update((current) => ({ ...current, memory: { ...current.memory, trust: recordTrust(current.memory.trust, kind, "corrected"), updatedAt: now() } }));
   }
 
   return {
-    snapshot: () => store.read(),
+    snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
     async projects() {
       const config = settings();
       return (await ports.projects()).map((project) => {
@@ -340,6 +392,17 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) throw new Error("Orchestrator settings must be an object");
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
+    },
+    acceptSuggestion(entry, prompt, executionGrant) {
+      const message = { id: randomUUID(), at: now(), role: "user", text: prompt, taskId: entry.id, sourceChatId: entry.chatId, pending: true };
+      const id = addTask(prompt, executionGrant.permissionMode, [], settings().outcome, prompt, null, {
+        id: entry.id,
+        message,
+        sourceChatId: entry.chatId,
+        executionGrant,
+        execution: true,
+      });
+      void learning.after(routeAndStart(id, message.id), message);
     },
     ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }),
     ...flow.actions,
@@ -356,29 +419,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       return startInBackground(taskId, { projectPath, role: task.role, title: task.title, reason: "You picked it" });
     },
     ...taskActions({ store, ports, chatKeyOf, dropChat, forget: limitWatch.forget }),
-    async reroute(taskId, change = {}) {
-      const task = store.task(taskId);
-      if (!task || starting.has(taskId)) return task;
-      if (task.remoteTaskId && !change.projectPath) {
-        await placement.rerouteThere(taskId, change);
-        learn(change.role ? "role" : "project");
-        return store.task(taskId);
-      }
-      if (task.remoteTaskId) await placement.leave(taskId);
-      else await dropChat(task);
-      learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
-      store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
-      if (!change.projectPath && !change.role) {
-        void routeAndStart(taskId);
-        return store.task(taskId);
-      }
-      return startInBackground(taskId, {
-        projectPath: change.projectPath ?? task.projectPath,
-        role: change.role ?? task.role,
-        title: task.title,
-        reason: change.projectPath ? "You picked it" : task.reason.project,
-      });
-    },
+    reroute: createReroute({ store, starting, rerouting, placement, learn, dropChat, routeAndStart, startInBackground }),
     importMemory() {
       if (!importing) importing = readMemory().finally(() => (importing = null));
       return store.read().memory;
@@ -394,6 +435,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     capacity: () => placement.capacity(),
     heldFiles: (request) => placement.heldFiles(request),
     startHere: (request) => placement.startHere(request),
+    cancelHandoff: (request) => placement.cancelHandoff(request),
     isStarting: (taskId) => starting.has(taskId),
     observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),
     limitRouting: (chatKey) => limitWatch.routing(chatKey),

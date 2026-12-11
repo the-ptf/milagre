@@ -151,20 +151,6 @@ export async function savePanelWidth(width: number) {
     await preferences.setItemAsync(panelWidthKey, String(Math.round(width)));
   } catch {}
 }
-const orchestratorSideKey = "milagre.ipad-orchestrator-side.v1";
-/** Whether the iPad shows the Orchestrator's Today and Tasks panel beside the conversation; shown until hidden. */
-export async function readOrchestratorSide(): Promise<boolean> {
-  try {
-    return (await preferences.getItemAsync(orchestratorSideKey)) !== "off";
-  } catch {
-    return true;
-  }
-}
-export async function saveOrchestratorSide(on: boolean) {
-  try {
-    await preferences.setItemAsync(orchestratorSideKey, on ? "on" : "off");
-  } catch {}
-}
 const dictationFixUpKey = "milagre.dictation-fix-up.v1";
 const dictationFixModelKey = "milagre.dictation-fix-model.v1";
 export async function readDictationFixUp(): Promise<boolean> {
