@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { AlarmClockIcon, Archive02Icon, CircleIcon, Tick02Icon, Undo02Icon } from "./icon-data";
 import { Icon, type IconData } from "./icons";
@@ -10,6 +10,10 @@ import { useReducedMotion } from "./motion";
 import { PullDown } from "./ui";
 import { useSnoozePresets } from "./snooze-setting";
 import { snoozeChoicesMenu } from "./snooze-actions";
+
+const ACTION_WIDTH = 96;
+const ANDROID = Platform.OS === "android";
+const SNOOZE_MENU_STYLE = ANDROID ? { flexDirection: "row" as const, width: ACTION_WIDTH } : { flexDirection: "row" as const };
 
 type SwipeAction = "done" | "archive" | "reopen" | "wake" | "snooze-for" | "read" | "unread";
 
@@ -87,7 +91,7 @@ export function ChatSwipeRow({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{
-        width: 96,
+        width: ACTION_WIDTH,
         minHeight: 44,
         flex: fill ? 1 : undefined,
         alignItems: "center",
@@ -117,7 +121,7 @@ export function ChatSwipeRow({
         return (
           <View style={{ flexDirection: "row" }}>
             {snoozeMenu.length ? (
-              <PullDown label="Snooze" style={{ flexDirection: "row" }} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
+              <PullDown label="Snooze" style={SNOOZE_MENU_STYLE} fill={ANDROID} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
                 {action("Snooze", AlarmClockIcon, true, undefined, colors.orange, true)}
               </PullDown>
             ) : (

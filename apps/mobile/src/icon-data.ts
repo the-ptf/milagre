@@ -16,6 +16,7 @@ export { default as ArrowDown02Icon } from "@hugeicons/core-free-icons/ArrowDown
 export { default as ArrowExpand01Icon } from "@hugeicons/core-free-icons/ArrowExpand01Icon";
 export { default as ArrowHorizontalIcon } from "@hugeicons/core-free-icons/ArrowHorizontalIcon";
 export { default as ArrowLeft01Icon } from "@hugeicons/core-free-icons/ArrowLeft01Icon";
+export { default as ArrowLeft02Icon } from "@hugeicons/core-free-icons/ArrowLeft02Icon";
 export { default as ArrowMoveUpRightIcon } from "@hugeicons/core-free-icons/ArrowMoveUpRightIcon";
 export { default as ArrowRight01Icon } from "@hugeicons/core-free-icons/ArrowRight01Icon";
 export { default as ArrowRightToLineIcon } from "@hugeicons/core-free-icons/ArrowRightToLineIcon";
@@ -129,6 +130,7 @@ export { default as MinusSignCircleIcon } from "@hugeicons/core-free-icons/Minus
 export { default as MinusSignIcon } from "@hugeicons/core-free-icons/MinusSignIcon";
 export { default as Moon02Icon } from "@hugeicons/core-free-icons/Moon02Icon";
 export { default as MoreHorizontalIcon } from "@hugeicons/core-free-icons/MoreHorizontalIcon";
+export { default as MoreVerticalIcon } from "@hugeicons/core-free-icons/MoreVerticalIcon";
 export { default as NextIcon } from "@hugeicons/core-free-icons/NextIcon";
 export { default as Notification01Icon } from "@hugeicons/core-free-icons/Notification01Icon";
 export { default as PaintBoardIcon } from "@hugeicons/core-free-icons/PaintBoardIcon";

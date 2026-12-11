@@ -1,13 +1,13 @@
 import { useMemo } from "react";
 import { Alert, Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { MoreHorizontalIcon } from "./icon-data";
 import { mix } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";
 import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { PullDown, pressStyle, type MenuSection } from "./ui";
+import { HEADER_MORE_ICON } from "./primitives/header-action-group";
 import { openSettingsPage } from "./tab-navigation";
 
 const menu = (name: string) =>
@@ -126,7 +126,7 @@ function MoreMenu({ name, board, onAssistant }: { name: string; board: boolean; 
           <Stack.Toolbar.View>
             <PullDown label="More" sections={sections} onSelect={(id) => choose(id, onAssistant)}>
               <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
-                <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
+                <Icon icon={HEADER_MORE_ICON} tone="ink" size={20} />
               </View>
             </PullDown>
           </Stack.Toolbar.View>

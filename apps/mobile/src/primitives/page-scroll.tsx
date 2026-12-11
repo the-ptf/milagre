@@ -1,9 +1,10 @@
 import React from "react";
 import RNCMaskedView from "@react-native-masked-view/masked-view";
 import { LinearGradient } from "expo-linear-gradient";
-import { Platform, ScrollView, type ScrollViewInstance, type ScrollViewProps, type ViewProps } from "react-native";
+import { Platform, ScrollView, StyleSheet, type ScrollViewInstance, type ScrollViewProps, type ViewProps } from "react-native";
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import { useStyles } from "./styles";
+import { TabBarInset, useTabBarInset } from "../tab-bar-inset";
 
 // The library still extends NativeMethods, which RN 0.88 removed; its native view props are unchanged.
 const MaskedView = RNCMaskedView as unknown as React.ComponentType<ViewProps & { maskElement: React.ReactElement }>;
@@ -14,6 +15,9 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
   ref,
 ) {
   const styles = useStyles();
+  const inset = useTabBarInset();
+  const tabBar = props.horizontal ? 0 : inset;
+  const contentStyle = [styles.content, contentContainerStyle];
   const metrics = React.useRef({ offset: props.contentOffset?.y ?? 0, height: 0, content: 0 });
   const current = React.useRef({ top: false, bottom: false, height: 0 });
   const [edges, setEdges] = React.useState({ top: false, bottom: false, height: 0 });
@@ -35,7 +39,9 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      contentContainerStyle={[styles.content, contentContainerStyle]}
+      contentContainerStyle={
+        tabBar ? [...contentStyle, { paddingBottom: (Number(StyleSheet.flatten(contentStyle)?.paddingBottom) || 0) + tabBar }] : contentStyle
+      }
       style={fading ? { flex: 1 } : style}
       scrollEventThrottle={fading ? 16 : undefined}
       onLayout={
@@ -67,7 +73,7 @@ export const PageScroll = React.forwardRef<ScrollViewInstance, ScrollViewProps &
       }
       {...props}
     >
-      {children}
+      {inset ? <TabBarInset value={0}>{children}</TabBarInset> : children}
     </NativeScroll>
   );
   if (!fading) return scroll;
