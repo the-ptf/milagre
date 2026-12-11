@@ -32,12 +32,14 @@ test("out-of-scope MCP execution never creates a local Chat or starts on another
   orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
   const { orchestratorMcpMethods } = require("./mcp.cjs");
   const mcp = orchestratorMcpMethods({ send: orchestrator.send, callerMode: async () => "ask" });
-  const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
-    currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }),
-  });
-  await settled(orchestrator, task.id);
-  assert.equal(store.task(task.id).state, "failed");
-  assert.match(store.task(task.id).error, /originating MCP grant/);
+  await assert.rejects(
+    mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
+      currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }),
+    }),
+    /The task did not start: Project is outside the originating MCP grant/,
+  );
+  const [task] = store.read().tasks;
+  assert.equal(task.state, "failed");
   assert.equal(calls.emptyChats.length, 0);
   assert.equal(calls.sent.length, 0);
   assert.equal(invoked.filter(([, method]) => method === "orchestrator:start-here").length, 0);

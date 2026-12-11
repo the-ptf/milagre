@@ -219,6 +219,12 @@ function sharedChatMode(session, asked) {
   return saved;
 }
 
+const accessCard = (name, projectPath) => ({
+  title: `Allow this Chat to access "${name}"?`,
+  description: "Its agent could inspect and manage Worktrees and Chats in that Project.",
+  detail: JSON.stringify({ projectPath }, null, 2),
+});
+
 function createLocalMcpHost({
   invoke,
   projects,
@@ -347,7 +353,7 @@ function createLocalMcpHost({
   };
   const sameEnd = (a, b) => a.project_id === b.project_id && a.worktree_path === b.worktree_path;
   const scopeRequests = new Map();
-  const requestProjectScope = async (caller, projectPath, onGrant) => {
+  const requestProjectScope = async (caller, projectPath, onGrant, card = (name) => accessCard(name, projectPath)) => {
     if (!caller) throw Error("Project is outside this connection's scope. Grant access to it (or select All Projects) in Milagre Settings > Milagre.");
     await validateProject(projectPath);
     if ((await callerMode(caller)) === "full") return;
@@ -362,9 +368,7 @@ function createLocalMcpHost({
           kind: "other",
           tool: "Milagre",
           allowForChat: true,
-          title: `Allow this Chat to access "${name}"?`,
-          description: "Its agent could inspect and manage Worktrees and Chats in that Project.",
-          detail: JSON.stringify({ projectPath }, null, 2),
+          ...card(name),
         });
         if (decision === "allow-for-chat") onGrant?.(projectPath);
         if (decision === "cancelled") throw Error("The approval card closed before the user answered.");
