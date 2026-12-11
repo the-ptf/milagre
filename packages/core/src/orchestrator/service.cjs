@@ -385,6 +385,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     statuses: () => taskStatuses.here(),
     warmCall: (options) => flow.warmCall(callOptions(options)),
     capacity: () => placement.capacity(),
+    heldFiles: (request) => placement.heldFiles(request),
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),
     observe: (chatKey, event) => [limitWatch, assistant, timings].forEach((watcher) => watcher.observe(chatKey, event)),

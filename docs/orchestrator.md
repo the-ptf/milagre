@@ -297,6 +297,18 @@ Project with more room, starts it there with `orchestrator:start-here`. Only com
 message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
+Files the task names outrank room (`referenced-files.cjs`). An absolute, `~/` or drive-letter path in the message or
+brief only exists on some computers, and its agent can't open a file that isn't there. A path may hold spaces
+("Application Support"), so each unquoted mention becomes its possible paths: every end at a word with a separator or
+the word after one, up to where the next path starts. A quoted path is taken whole. The host asks only computers that
+can take the task (`orchestrator:files:held`, after `orchestrator:capacity`), sending those paths, not the rest of the
+sentence; a file counts as held where any of its paths exists. The task runs where the most of the files are, then
+where there's the most room, and its computer reason says which. When this computer holds them all, no one is asked.
+A named computer, this one included, loses to one that holds files it lacks. Computers set to Manual or Never only win
+when named. With Use other computers off, only a named computer is asked and files never move the task to one that
+wasn't named; with no name, its reason says a file isn't here. Files aren't copied between computers, since a capture
+folder can be hundreds of megabytes. A computer too old to answer counts as holding none.
+
 ## Completion
 
 Settings › Church › Angelo › Starting tasks sets the required outcome for new tasks: **PR created** (the default),
