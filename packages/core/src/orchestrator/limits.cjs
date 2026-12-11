@@ -74,8 +74,9 @@ function createAccounts({ ports, settings, now }) {
     const checked = new Set();
     const exhausted = [];
     for (const candidate of candidates) {
-      if (checked.has(candidate.provider)) continue;
-      checked.add(candidate.provider);
+      const quota = candidate.provider === "antigravity" ? `antigravity:${antigravityModelQuota(candidate.model)}` : candidate.provider;
+      if (checked.has(quota)) continue;
+      checked.add(quota);
       const { picked, limit } = chooseAccount(candidate, projectPath, usage, mode);
       if (limit) {
         exhausted.push(limit);
