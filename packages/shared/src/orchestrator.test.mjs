@@ -346,6 +346,7 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     at: 159,
     taskId: null,
     images: 0,
+    videos: [],
     pending: false,
     brief: null,
     replyTo: null,
@@ -464,4 +465,17 @@ test("the folded checks row counts its rules and looks, and checks change only b
     ["waiting", "needs-answer", "needs-project", "routing", "started"].map((state) => checksEditable({ state })),
     [true, true, true, false, false],
   );
+});
+
+test("videos on a task or message keep a name and an absolute path, at most three", async () => {
+  const { normalizeOrchestratorVideos, normalizeOrchestratorMessage, normalizeOrchestratorTask } = await import("./orchestrator.mjs");
+  const four = Array.from({ length: 4 }, (_, index) => ({ name: `Video ${index}.mp4`, path: `/data/uploads/${index}/Video.mp4` }));
+  assert.equal(normalizeOrchestratorVideos(four).length, 3);
+  assert.deepEqual(
+    normalizeOrchestratorVideos([{ name: " Clip.mov ", path: "/a/Clip.mov" }, { name: "x", path: "relative.mp4" }, { path: "/a/b.mp4" }, null]),
+    [{ name: "Clip.mov", path: "/a/Clip.mov" }],
+  );
+  assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "", videos: four.slice(0, 1) }).videos, four.slice(0, 1));
+  assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "" }).videos, []);
+  assert.deepEqual(normalizeOrchestratorTask({ id: "t", prompt: "p", videos: four.slice(0, 2) }).videos, four.slice(0, 2));
 });

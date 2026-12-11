@@ -11358,6 +11358,9 @@ test("native pasted temporary images are deleted after compression fails", async
     "expo-document-picker": {},
     "expo-image-picker": {},
     "expo-clipboard": {},
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-file-system": {
       File: class {
         constructor(uri) {
@@ -11392,6 +11395,9 @@ test("clipboard screenshots use the same compressed image payload as picked phot
     "expo-image-picker": {},
     "expo-file-system": {},
     "expo-clipboard": { getImageAsync: async () => ({ data: "data:image/png;base64,c2NyZWVu", size: { width: 1170, height: 2532 } }) },
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-image-manipulator": {
       SaveFormat: { JPEG: "jpeg" },
       ImageManipulator: {
@@ -11450,6 +11456,9 @@ test("photo library includes videos, keeps their exported format and rejects ove
     },
     "expo-image-manipulator": {},
     "expo-clipboard": {},
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "./attachments": require("../apps/mobile/src/attachments.ts"),
   });
   const files = await pickAttachments("photos");
@@ -11477,10 +11486,39 @@ test("an empty or denied clipboard gives a useful error without adding an attach
     "expo-image-picker": {},
     "expo-file-system": {},
     "expo-clipboard": { getImageAsync: async () => null },
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-image-manipulator": {},
     "./attachments": require("../apps/mobile/src/attachments.ts"),
   });
   await assert.rejects(pickAttachments("paste"), /Copy an image.*paste access/);
+});
+
+test("a video for Angelo asks for the camera then the microphone, and an iOS simulator says it has no camera instead of crashing", async () => {
+  const asked = [];
+  const picker = (isDevice, mic = true) =>
+    load("attachment-picker.ts", {
+      "expo-document-picker": {},
+      "expo-image-picker": {
+        requestCameraPermissionsAsync: async () => (asked.push("camera"), { granted: true }),
+        launchCameraAsync: async (options) => (asked.push(options.mediaTypes.join()), { canceled: true }),
+        UIImagePickerControllerQualityType: { Medium: 1 },
+      },
+      "expo-file-system": {},
+      "expo-clipboard": {},
+      "expo-device": { isDevice },
+      "react-native": { Platform: { OS: "ios" } },
+      "./voice-recorder": { askForMicrophone: async () => (asked.push("microphone"), { granted: mic }) },
+      "expo-image-manipulator": {},
+      "./attachments": require("../apps/mobile/src/attachments.ts"),
+    });
+  await assert.rejects(picker(false).recordVideo(), /simulator has no camera/);
+  await assert.rejects(picker(false).pickAttachments("camera"), /simulator has no camera/);
+  assert.deepEqual(asked, []);
+  await assert.rejects(picker(true, false).recordVideo(), /Allow microphone access/);
+  assert.equal((await picker(true).recordVideo()).length, 0, "a cancelled recording attaches nothing");
+  assert.deepEqual(asked, ["camera", "microphone", "camera", "microphone", "videos"]);
 });
 
 test("revisited mobile transcripts render their cached messages before refresh, including offline", async () => {

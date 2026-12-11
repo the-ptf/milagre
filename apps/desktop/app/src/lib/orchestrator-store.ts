@@ -9,6 +9,7 @@ import {
   type BoardColumn,
   type OrchestratorChecksChange,
   type OrchestratorTask,
+  type OrchestratorVideo,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
 import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
@@ -99,10 +100,17 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
 /** Hears Angelo's composer: typing warms the router so the message routes without its start-up. */
 export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({ routerOnly: true }).catch(() => {}));
 
-export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string, call?: string) {
+export async function sendOrchestratorTask(
+  prompt: string,
+  images: { id: string; name: string; dataUrl: string }[] = [],
+  replyTo?: string,
+  call?: string,
+  videos: OrchestratorVideo[] = [],
+) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
     ...(images.length ? { images } : {}),
+    ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
   });

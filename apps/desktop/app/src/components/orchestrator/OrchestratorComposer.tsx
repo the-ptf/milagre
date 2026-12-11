@@ -1,7 +1,7 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
-import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask, type OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
 import { answerTask, pickTaskProject, sendOrchestratorTask, typingToOrchestrator, useSentPrompts } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
@@ -152,7 +152,13 @@ export function OrchestratorComposer({
   const history = useSentPrompts();
   const card = hidden ? null : queue.card;
   const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
-  const submit = async (text: string, images: { id: string; name: string; dataUrl: string }[]): Promise<OrchestratorTask | null> => {
+  const submit = async (
+    text: string,
+    images: { id: string; name: string; dataUrl: string }[],
+    _withMod: boolean,
+    videos: OrchestratorVideo[],
+  ): Promise<OrchestratorTask | null> => {
+    if (!isDirectRun(text) && typed && videos.length) throw new Error("Send the video as its own message: answer the question above first, or hide it.");
     if (!isDirectRun(text) && typed?.kind === "answer") {
       await queue.send(() => answerTask(typed.task.id, text));
       return null;
@@ -163,7 +169,7 @@ export function OrchestratorComposer({
       await queue.send(() => pickTaskProject(typed.task.id, project.path));
       return null;
     }
-    const task = await sendOrchestratorTask(text, images, reply?.id);
+    const task = await sendOrchestratorTask(text, images, reply?.id, undefined, videos);
     if (reply) onClearReply();
     return "id" in task ? task : null;
   };
@@ -175,6 +181,7 @@ export function OrchestratorComposer({
       voice={{ label: `Talk to ${name}`, color, onTalk }}
       size={size}
       submit={submit}
+      video
       maxImages={ORCHESTRATOR_MAX_IMAGES}
       label={`Message ${name}`}
       placeholder={typed?.kind === "answer" ? "Or type your own answer…" : typed ? "Or type the Project's name…" : `Message ${name}…`}

@@ -6,7 +6,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
-import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -233,11 +233,11 @@ function Conversation({
     }),
     [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
   );
-  const send = (prompt: string, images: OrchestratorImage[]) => {
+  const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
     following.current = true;
     const replying = reply;
-    const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
+    const answer = images.length || videos.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
     if (answer && current)
       return sentAnswers
         .send(answerKey(current), () => answer)
@@ -252,6 +252,7 @@ function Conversation({
         store.send(prompt, {
           ...(permissionMode ? { permissionMode } : {}),
           ...(images.length ? { images } : {}),
+          ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
           ...(replying ? { replyTo: { id: replying.id, text: replying.text } } : {}),
         }),
       )

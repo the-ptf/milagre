@@ -721,6 +721,9 @@ test("mobile uploads are private, bounded and scoped to an open Project", async 
   const upload = (value) => request("/attachments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   const payload = { projectPath: project, name: "../../notes.txt", base64: Buffer.from("Review this document").toString("base64") };
   assert.equal((await upload(payload)).status, 409);
+  const video = await upload({ projectPath: "angelo", name: "Clip.mp4", base64: Buffer.from("mp4 bytes").toString("base64") });
+  assert.equal(video.status, 200, "a video for Angelo needs no open Project");
+  assert.ok((await video.json()).result.path.startsWith(path.join(dataDir, "mobile-attachments") + path.sep));
   await rpc("project:open", [project]);
   const response = await upload(payload);
   assert.equal(response.status, 200);

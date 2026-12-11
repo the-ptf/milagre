@@ -66,6 +66,18 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_VIDEOS = 3;
+/** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
+export const ANGELO_UPLOAD_SCOPE = "angelo";
+
+/** Videos sent with a message: the name it shows and where the host saved it. */
+export function normalizeOrchestratorVideos(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((video) => isObject(video) && text(video.name, 180) && typeof video.path === "string" && video.path.startsWith("/") && video.path.length <= 4096)
+    .slice(0, ORCHESTRATOR_MAX_VIDEOS)
+    .map((video) => ({ name: text(video.name, 180), path: video.path }));
+}
 
 /** Angelo's own `/` commands, listed before skills in its composer. */
 export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
@@ -306,6 +318,7 @@ export function normalizeOrchestratorTask(raw) {
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
     answered: Array.isArray(raw.answered) ? raw.answered.filter(isObject).slice(-50) : [],
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     limit:
       isObject(raw.limit) && PROVIDER_IDS.has(raw.limit.provider)
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
@@ -445,6 +458,7 @@ export function normalizeOrchestratorMessage(raw) {
     at: Number.isFinite(raw.at) ? raw.at : 0,
     taskId: typeof raw.taskId === "string" ? raw.taskId : null,
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,

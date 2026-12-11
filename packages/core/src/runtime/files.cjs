@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { isLinkScopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
+const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { realpathSync } = require("node:fs");
 const { chatPage } = require("../chat-pages.cjs");
 const { discoverSkills, readDiscoveredSkill } = require("../skills.cjs");
@@ -32,7 +33,8 @@ function createFiles({
     upload: (request) => mobileUploads.upload(request),
   });
   commands.handle("attachment:upload", async (_event, request) => {
-    if (!scopeStates.has(request?.projectPath)) throw new Error("Open the Project or Link before uploading files.");
+    if (request?.projectPath !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(request?.projectPath))
+      throw new Error("Open the Project or Link before uploading files.");
     try {
       return { file: await attachmentTransfers.receive(request) };
     } catch (error) {
