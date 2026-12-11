@@ -12,7 +12,7 @@ export function useAccounts(computerId: string, computerName: string | null, onl
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const actions = useRef(0);
+  const reads = useRef(0);
   const show = useCallback((next: AccountsSnapshot) => {
     setSnapshot(next);
     setError("");
@@ -29,17 +29,21 @@ export function useAccounts(computerId: string, computerName: string | null, onl
   const load = useCallback((refresh = false) => bridge.listAccounts(refresh).then(show, fail), [bridge, show, fail]);
   useEffect(() => {
     if (!online) return;
+    let live = true;
     const open = () => {
-      const at = actions.current;
+      const at = ++reads.current;
       void openAccounts(
         (refresh) => bridge.listAccounts(refresh),
-        (next) => actions.current === at && show(next),
+        (next) => live && reads.current === at && show(next),
         fail,
       );
     };
     open();
     window.addEventListener("focus", open);
-    return () => window.removeEventListener("focus", open);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", open);
+    };
   }, [bridge, show, fail, online]);
   useEffect(() => bridge.onAccountsChanged?.(() => void load()), [bridge, load]);
   const signingIn = snapshot?.providers.some((group) => group.accounts.some((account) => account.state === "signing-in")) ?? false;
@@ -49,7 +53,7 @@ export function useAccounts(computerId: string, computerName: string | null, onl
     return () => window.clearInterval(timer);
   }, [load, signingIn]);
   const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
-    actions.current++;
+    reads.current++;
     setBusy(true);
     setError("");
     try {

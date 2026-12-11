@@ -36,7 +36,7 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const actions = useRef(0);
+  const reads = useRef(0);
   const show = useCallback((value: AccountsSnapshot) => {
     setSnapshot(value);
     setError("");
@@ -52,11 +52,12 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
         void load();
         return;
       }
+      let live = true;
       const open = () => {
-        const at = actions.current;
+        const at = ++reads.current;
         void openAccounts(
           (refresh) => client.call<AccountsSnapshot>("accounts:list", [refresh]),
-          (value) => actions.current === at && show(value),
+          (value) => live && reads.current === at && show(value),
           fail,
         );
       };
@@ -64,7 +65,10 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
       const subscription = AppState.addEventListener("change", (state) => {
         if (state === "active") open();
       });
-      return () => subscription.remove();
+      return () => {
+        live = false;
+        subscription.remove();
+      };
     }, [client, load, show, fail, terminal]),
   );
   const signingIn = snapshot?.providers.some((group) => group.accounts.some((account) => account.state === "signing-in"));
@@ -75,7 +79,7 @@ export function useAccounts(client: Client | null, current: boolean, { terminal 
   }, [load, signingIn]);
   const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
     if (!client) return null;
-    actions.current++;
+    reads.current++;
     setBusy(true);
     setError("");
     try {

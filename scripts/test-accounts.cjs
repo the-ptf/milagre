@@ -92,6 +92,15 @@ async function browserChecks() {
     await evaluate("window.terminalPlan = 'max'; window.dispatchEvent(new Event('focus'))");
     await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Max"`);
     assert.deepEqual(await evaluate("window.reads"), [false, "terminal", false, "terminal"]);
+    // An earlier opening that answers last can't replace what a later one showed.
+    await evaluate("window.holdTerminal = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.releaseTerminal");
+    await evaluate(
+      "window.releaseEarlier = window.releaseTerminal; window.holdTerminal = false; window.terminalPlan = 'ultra'; window.dispatchEvent(new Event('focus'))",
+    );
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Ultra"`);
+    await evaluate("window.releaseEarlier(); window.releaseTerminal = null; new Promise(resolve => setTimeout(resolve))");
+    assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · TerminalDefaultCLI login · Ultra", "an earlier opening put Max back");
     assert.equal(await evaluate(`${row("claude:work")}.textContent`), "Claude · WorkSigned in · Team");
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");
