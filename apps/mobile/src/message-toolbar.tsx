@@ -6,6 +6,7 @@ import type { ChatMessage } from "@milagre/shared/model";
 import type { AgentRun } from "@milagre/shared/agent-runs";
 import { space } from "./design-tokens";
 import { IconButton } from "./ui";
+import { limitReply } from "@milagre/shared/usage-limit";
 
 export function MessageToolbar({
   text,
@@ -33,7 +34,7 @@ export function MessageToolbar({
     },
     [],
   );
-  if (!visible || run || (!text?.trim() && !forkThis)) return null;
+  if (!visible || run || (!text?.trim() && !forkThis) || limitReply(message).only) return null;
   async function copy() {
     await Clipboard.setStringAsync(text ?? "");
     setCopied(true);

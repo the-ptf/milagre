@@ -363,7 +363,7 @@ export function applyAgentEvent(state, runs, projectPath, chatId, event) {
         id: state.next_id,
         session_id: sessionId,
         body: replyBody(run.text, event, run.steps.length > 0),
-        context: event.type === "turn-failed" && event.limit ? { kind: "limit", ...event.limit } : null,
+        context: event.type === "turn-failed" && event.limit ? { kind: "limit", ...event.limit, notice: replyBody("", event, false) } : null,
         role: "assistant",
         model: run.model,
         outcome: event.type === "turn-completed" ? "completed" : event.type === "turn-cancelled" ? "cancelled" : "failed",
