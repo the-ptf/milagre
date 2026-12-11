@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Alert02Icon, BubbleChatIcon, Layers01Icon, Message01Icon, UserCheck01Icon, UserIcon, UserRemove01Icon } from "@hugeicons/core-free-icons";
 import { findingsLabel, type ReviewCounts } from "@milagre/shared/pr-review";
-import type { PullRequestRow } from "@milagre/shared/pull-request-list";
+import { pullRequestBadge, pullRequestBadgeShows, type PullRequestRow } from "@milagre/shared/pull-request-list";
 import { age } from "../../lib/pull-request-view";
 import { Avatar } from "../changes/pr/Properties";
 import { Counts } from "../changes/DiffIndicators";
@@ -38,12 +38,13 @@ function ReviewIcon({ row }: { row: PullRequestRow }) {
   return null;
 }
 
-/** What the row's right side says: conflicts, Angelo's findings, checks, review and size; faded once the PR is done. */
+/** What the row's right side says: conflicts, Angelo's findings, checks, review and size, less what the state mark's badge already shows; faded once the PR is done. */
 function StatusCluster({ row, findings, narrow }: { row: PullRequestRow; findings?: ReviewCounts; narrow: boolean }) {
   const open = row.state === "OPEN";
+  const shown = pullRequestBadgeShows(pullRequestBadge(row));
   return (
     <span data-pr-row-status className={`flex shrink-0 items-center gap-2.5 ${open ? "" : "opacity-60"}`}>
-      {open && row.mergeable === "CONFLICTING" && (
+      {open && row.mergeable === "CONFLICTING" && !shown.conflict && (
         <span data-pr-row-conflict title="Conflicts" className="flex text-red">
           <Icon icon={Alert02Icon} size={16} />
         </span>
@@ -54,8 +55,8 @@ function StatusCluster({ row, findings, narrow }: { row: PullRequestRow; finding
           {findings!.open}
         </span>
       )}
-      <ChecksHover row={row} />
-      <ReviewIcon row={row} />
+      {!shown.checks && <ChecksHover row={row} />}
+      {!shown.review && <ReviewIcon row={row} />}
       {!narrow &&
         (row.statsPending ? (
           <span data-pr-row-sizes-pending className="w-20" />
