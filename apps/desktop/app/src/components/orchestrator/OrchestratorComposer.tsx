@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask, type OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
-import { answerTask, pickTaskProject, sendOrchestratorTask, typingToOrchestrator, useSentPrompts } from "../../lib/orchestrator-store";
+import { pickTaskProject, sendOrchestratorTask, typingToOrchestrator, useSentPrompts } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
 import { QuickPromptBox } from "../QuickPromptBox";
 import { Button, IconButton } from "../primitives/Button";
@@ -15,19 +15,8 @@ import type { CardEnv } from "./TaskCards";
 
 export type AnswerQueue = ReturnType<typeof useAnswerQueue>;
 
-function contextOf(card: TaskCard, env: CardEnv): string {
-  const { task } = card;
-  const asked = task.request ?? task.prompt;
-  const where = task.projectPath ? `In ${env.projectName(task.projectPath)}.` : (task.reason.project ?? "No Project yet.");
-  return `You asked: ${asked}\n${where}`;
-}
-
-function OwnQuestion({ card, env, queue }: { card: TaskCard; env: CardEnv; queue: AnswerQueue }) {
-  const { task } = card;
-  const options =
-    card.kind === "answer"
-      ? (task.question?.options ?? []).map((option) => ({ label: option.label, description: option.description, run: () => answerTask(task.id, option.label) }))
-      : env.projects.map((project) => ({ label: project.name, description: null, run: () => pickTaskProject(task.id, project.path) }));
+function ProjectQuestion({ card, env, queue }: { card: TaskCard; env: CardEnv; queue: AnswerQueue }) {
+  const options = env.projects.map((project) => ({ label: project.name, run: () => pickTaskProject(card.task.id, project.path) }));
   return (
     <>
       <h2 className="px-1 text-15 font-semibold text-ink">{card.detail}</h2>
@@ -39,7 +28,6 @@ function OwnQuestion({ card, env, queue }: { card: TaskCard; env: CardEnv; queue
                 key={option.label}
                 index={index}
                 label={option.label}
-                description={option.description}
                 picked={false}
                 disabled={queue.busy}
                 onPick={() => queue.act(option.run)}
@@ -52,12 +40,10 @@ function OwnQuestion({ card, env, queue }: { card: TaskCard; env: CardEnv; queue
   );
 }
 
-/** Above the prompt: everything that needs the owner, one at a time, with paging, its context and its Chat. */
+/** Above the prompt: everything that needs the owner, one at a time, with paging and its Chat. Angelo's own questions sit in the conversation. */
 function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env: CardEnv; onOpen: (key: string) => void; onHide: () => void }) {
-  const [context, setContext] = useState(false);
   const { card, shown, at } = queue;
   if (!card) return null;
-  const own = card.kind === "answer" || card.kind === "pick-project";
   return (
     <section
       key={queue.key}
@@ -84,23 +70,22 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
           Hide
         </Button>
       </div>
-      {own ? <OwnQuestion card={card} env={env} queue={queue} /> : <CardBody card={card} projects={env.projects} busy={queue.busy} act={queue.act} />}
+      {card.kind === "pick-project" ? (
+        <ProjectQuestion card={card} env={env} queue={queue} />
+      ) : (
+        <CardBody card={card} projects={env.projects} busy={queue.busy} act={queue.act} />
+      )}
       <InlineError size={12} className="px-1">
         {queue.error || null}
       </InlineError>
-      {context && <p className="px-1 text-12 whitespace-pre-wrap text-ink-2">{contextOf(card, env)}</p>}
-      <div className="flex gap-1">
-        <Button variant="quiet" size={24} aria-expanded={context} onClick={() => setContext((open) => !open)}>
-          <Icon icon={InformationCircleIcon} size={14} />
-          {context ? "Less context" : "More context"}
-        </Button>
-        {card.key && card.kind === "chat" && (
+      {card.key && card.kind === "chat" && (
+        <div className="flex gap-1">
           <Button variant="quiet" size={24} onClick={() => card.key && onOpen(card.key)}>
             <Icon icon={BubbleChatIcon} size={14} />
             Open Chat
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -168,7 +153,7 @@ export function OrchestratorComposer({
   const history = useSentPrompts();
   const card = hidden ? null : queue.card;
   const waiting = hidden && queue.card ? queue.shown.length : 0;
-  const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
+  const typed = !reply && card?.kind === "pick-project" ? card : null;
   const submit = async (
     text: string,
     images: { id: string; name: string; dataUrl: string }[],
@@ -176,10 +161,6 @@ export function OrchestratorComposer({
     videos: OrchestratorVideo[],
   ): Promise<OrchestratorTask | null> => {
     if (!isDirectRun(text) && typed && videos.length) throw new Error("Send the video as its own message: answer the question above first, or hide it.");
-    if (!isDirectRun(text) && typed?.kind === "answer") {
-      await queue.send(() => answerTask(typed.task.id, text));
-      return null;
-    }
     if (!isDirectRun(text) && typed) {
       const project = env.projects.find((entry) => entry.name.toLowerCase() === text.toLowerCase());
       if (!project) throw new Error("Pick one of the Projects above, or type its exact name.");
@@ -201,7 +182,7 @@ export function OrchestratorComposer({
       video
       maxImages={ORCHESTRATOR_MAX_IMAGES}
       label={`Message ${name}`}
-      placeholder={typed?.kind === "answer" ? "Or type your own answer…" : typed ? "Or type the Project's name…" : `Message ${name}…`}
+      placeholder={typed ? "Or type the Project's name…" : `Message ${name}…`}
       autoFocus={autoFocus}
       focusSignal={focusSignal + sent}
       onSent={() => setSent((count) => count + 1)}

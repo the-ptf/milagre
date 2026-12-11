@@ -275,6 +275,14 @@ function sourceChat(raw) {
   return typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {};
 }
 
+function normalizeExecutionGrant(grant) {
+  if (grant == null) return null;
+  return {
+    projectPaths: grant.projectPaths === "*" ? "*" : Array.isArray(grant.projectPaths) ? grant.projectPaths.filter((entry) => typeof entry === "string") : [],
+    permissionMode: ["ask", "auto", "full"].includes(grant.permissionMode) ? grant.permissionMode : "ask",
+  };
+}
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
@@ -286,18 +294,7 @@ export function normalizeOrchestratorTask(raw) {
     ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     execution: raw.execution === true,
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
-    executionGrant:
-      raw.executionGrant == null
-        ? null
-        : {
-            projectPaths:
-              raw.executionGrant.projectPaths === "*"
-                ? "*"
-                : Array.isArray(raw.executionGrant.projectPaths)
-                  ? raw.executionGrant.projectPaths.filter((entry) => typeof entry === "string")
-                  : [],
-            permissionMode: ["ask", "auto", "full"].includes(raw.executionGrant.permissionMode) ? raw.executionGrant.permissionMode : "ask",
-          },
+    executionGrant: normalizeExecutionGrant(raw.executionGrant),
     analysis:
       isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
         ? { provider: raw.analysis.provider, model: raw.analysis.model }
@@ -340,6 +337,7 @@ export function normalizeOrchestratorTask(raw) {
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
     routine: routineRef(raw.routine, true),
+    mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))] : [],
   };
 }
 

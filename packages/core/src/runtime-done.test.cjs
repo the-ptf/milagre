@@ -55,7 +55,10 @@ test("the Done sweep archives Chats past their retention, removes a clean worktr
 
   const state = (await runtime.invoke("project:current")).state;
   assert.equal(existsSync(clean.path), false, "a clean worktree goes with its Chat");
-  assert.equal(state.sessions[clean.id], undefined, "its Chat leaves with the worktree, as an archive's does");
+  const home = Object.values(state.worktrees).find((worktree) => worktree.path === folder);
+  assert.equal(state.sessions[clean.id].archived, true, "its Chat stays, archived, as a reference");
+  assert.equal(state.sessions[clean.id].worktree_id, home.id, "in the Project folder");
+  assert.equal(state.sessions[clean.id].formerWorktree.path, clean.path);
   assert.equal(existsSync(path.join(dirty.path, "notes.txt")), true, "unsaved work is kept");
   assert.equal(state.sessions[dirty.id].archived, true);
   assert.equal(state.sessions[reopened.id].archived, undefined, "a reopened Chat stays");

@@ -1,10 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { agentOpening, lastStarted, newlyDone, openChoice, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
+import {
+  agentOpening,
+  askedAfter,
+  lastStarted,
+  newlyDone,
+  openChoice,
+  pendingMessage,
+  threadRows,
+  workingLine,
+  type ThreadRow,
+} from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
+import { AskedQuestion } from "./AskedQuestion";
 import { CallGroup } from "./CallGroup";
 import { StartedGroup, ThreadMessage } from "./ThreadMessage";
 import { CheerGroup, WorkingLine, type Cheer } from "./WorkingLine";
@@ -64,6 +75,10 @@ export function OrchestratorThread({
   const rows = threadRows(messages, env.now);
   const choice = openChoice(messages);
   const byTask = new Map(cards.map((card) => [card.task.id, card]));
+  const asked = askedAfter(
+    rows,
+    cards.map((card) => card.task),
+  );
   const last = messages.at(-1) ?? null;
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
@@ -109,6 +124,36 @@ export function OrchestratorThread({
     return () => observer.disconnect();
   }, [pinToEnd]);
 
+  const threadRow = (row: ThreadRow, index: number) => {
+    if (row.type === "time")
+      return (
+        <p key={row.key} className="mt-4 mb-1.5 text-center text-12 text-ink-3">
+          {row.label}
+        </p>
+      );
+    if (row.type === "started") return <StartedGroup key={row.key} messages={row.messages} cards={byTask} env={env} />;
+    if (row.type === "call") return row.call === activeCall ? null : <CallGroup key={row.key} messages={row.messages} name={name} />;
+    const { message } = row;
+    const before = rows[index - 1];
+    return (
+      <ThreadMessage
+        key={row.key}
+        message={message}
+        card={message.taskId ? byTask.get(message.taskId) : undefined}
+        listed={(message.taskIds ?? []).flatMap((id) => byTask.get(id) ?? [])}
+        env={env}
+        color={color}
+        spaced={before?.type === "message" && before.message.role !== message.role}
+        fresh={scale > 0 && !initial.has(message.id)}
+        onOpen={onOpen}
+        onReply={onReply}
+        onChoose={message.id === choice ? onChoose : undefined}
+        quoted={message.replyTo ? byId.get(message.replyTo.id) : undefined}
+        onJump={jump}
+        flashed={flashed === message.id}
+      />
+    );
+  };
   return (
     <ScrollArea
       ref={scroller}
@@ -124,37 +169,14 @@ export function OrchestratorThread({
     >
       <div role="log" aria-label="Conversation" className="mx-auto flex max-w-[680px] flex-col gap-1.5 pt-3 pb-[calc(var(--composer-dock,0px)+24px)]">
         {cheersAfter(null)}
-        {rows.map((row, index) => {
-          if (row.type === "time")
-            return (
-              <p key={row.key} className="mt-4 mb-1.5 text-center text-12 text-ink-3">
-                {row.label}
-              </p>
-            );
-          if (row.type === "started") return <StartedGroup key={row.key} messages={row.messages} cards={byTask} env={env} />;
-          if (row.type === "call") return row.call === activeCall ? null : <CallGroup key={row.key} messages={row.messages} name={name} />;
-          const { message } = row;
-          const before = rows[index - 1];
-          return [
-            <ThreadMessage
-              key={row.key}
-              message={message}
-              card={message.taskId ? byTask.get(message.taskId) : undefined}
-              listed={(message.taskIds ?? []).flatMap((id) => byTask.get(id) ?? [])}
-              env={env}
-              color={color}
-              spaced={before?.type === "message" && before.message.role !== message.role}
-              fresh={scale > 0 && !initial.has(message.id)}
-              onOpen={onOpen}
-              onReply={onReply}
-              quoted={message.replyTo ? byId.get(message.replyTo.id) : undefined}
-              onJump={jump}
-              flashed={flashed === message.id}
-              onChoose={message.id === choice ? onChoose : undefined}
-            />,
-            ...cheersAfter(message.id),
-          ];
-        })}
+        {rows.flatMap((row, index) => [
+          threadRow(row, index),
+          ...(asked.get(row.key) ?? []).flatMap((id) => {
+            const task = byTask.get(id)?.task;
+            return task ? [<AskedQuestion key={`asked-${id}`} task={task} />] : [];
+          }),
+          ...(row.type === "message" ? cheersAfter(row.message.id) : []),
+        ])}
         {working && <WorkingLine since={working.since} color={color} status={working.status} />}
       </div>
     </ScrollArea>

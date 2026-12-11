@@ -50,7 +50,8 @@ commands, which then runs once, as that command in its own folder; the rest stay
 with rules never joins another Chat's run in its Worktree: it waits for it and runs its own. The first failing run sends the agent one fix round through `messageTask` with the failing output and
 a note not to edit the checks, tests or lint to pass; failing again puts the task in Needs you through `blocked`. Looks
 are not judged yet. Ask mode records the run as not run, as for any validation. When one missing answer would change the work it asks a single question instead of
-starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
+starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. Desktop and phone show
+that question in the conversation, under the task's last message (`askedAfter`), never in the composer's Needs you card. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
 (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.
@@ -375,6 +376,19 @@ finished work in Needs you, an open PR satisfies PR created but stays In review 
 PR needs attention. Marking the task's Chat Done accepts it as it is, for work that turned out to need no PR. Tasks
 saved before outcomes existed count as Agent finished, so upgrading doesn't move them. Running work, background tasks, approvals, failed turns and stopped turns take
 precedence over completion. PR merged does not authorize an automatic merge: autopilot still asks the owner.
+
+A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
+forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its
+PRs are read (in batches of 60), none is open and one merged, its last turn completed and nothing runs or waits in the background (an advisor
+asking for approval included), every open Subchat Done would take along completed and is idle too, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
+uncommitted, every commit pushed or under a merged PR's `headRefOid`, since a squash merge leaves the branch's commits on no
+branch and GitHub deletes the remote one). The task remembers those PRs in `mergedDone`, so a Chat the owner reopens stays
+open until another PR merges. From there the Done retention runs as for any Done Chat: the task leaves the board, and the
+Done sweep archives the Chat and retires its Worktree through `chat-worktree-retire.cjs`, the path Routine Runs use. The
+Chat moves to the Project folder with `formerWorktree`, transcript and PR links intact, findable in search with Archived
+on; the Worktree and its `milagre/` branch go. The move applies only if no Chat there changed since the check, and the
+removal never passes `--force`, so a file saved meanwhile keeps the Worktree. A Worktree with uncommitted work, an
+unpushed commit no merged PR includes, or an open PR from its branch stays.
 
 A turn that ends in prose can't say whether the work is finished, so a task's agent says it is blocked with the
 `task_blocked` milagre tool, which only task Chats get (every provider; the task prompt tells it when). It stores

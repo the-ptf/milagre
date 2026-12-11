@@ -1,9 +1,8 @@
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InformationCircleIcon } from "./icon-data";
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon } from "./icon-data";
 import type { AgentQuestion, QuestionRequest } from "@milagre/shared/model";
-import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { asksInComposer } from "@milagre/shared/question-composer";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -14,7 +13,7 @@ import type { Projects } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { useAnswers } from "./use-orchestrator-board";
-import { answerQuestion, projectQuestion } from "./orchestrator-waiting-sheet";
+import { projectQuestion } from "./orchestrator-waiting-sheet";
 import { ProjectIcon } from "./project-icon";
 import { Approval } from "./questions";
 import type { Session } from "./session";
@@ -25,7 +24,7 @@ import { ErrorNotice, IconButton, PillButton, pressStyle } from "./ui";
 let asked = { id: "", turn: 0 };
 const askedListeners = new Set<() => void>();
 
-/** The Tasks sheet's Answer: brings that task's card up in the conversation's composer. */
+/** The Tasks sheet's Answer: brings that task's card up in the composer, or scrolls to Angelo's own question in the conversation. */
 export function askAbout(id: string) {
   asked = { id, turn: asked.turn + 1 };
   for (const listener of askedListeners) listener();
@@ -60,15 +59,12 @@ function answerChat(item: BoardItem, session: Session, home: OrchestratorHost, l
 
 /** Whether what the owner types in the composer answers this card, and so the prompt's placeholder. */
 export function takesTypedAnswer(item: BoardItem | undefined) {
-  if (!item) return false;
-  if (item.kind === "needs-answer") return true;
-  return !!inlineQuestion(item)?.question.allowOther;
+  return !!item && !!inlineQuestion(item)?.question.allowOther;
 }
 
 /** Sends typed text as this card's answer; null when it doesn't take one, so the text goes to the Orchestrator instead. */
 export function answerTyped(item: BoardItem | undefined, text: string, store: OrchestratorStore, session: Session, home: OrchestratorHost, projects: Projects) {
   if (!item || !text) return null;
-  if (item.kind === "needs-answer") return store.act("orchestrator:task:answer", [item.task.id, text]);
   if (item.kind === "needs-project") {
     const project = projects.find((entry) => projectName(entry.path, projects).toLowerCase() === text.toLowerCase());
     return project ? store.act("orchestrator:task:project", [item.task.id, project.path]) : null;
@@ -95,20 +91,11 @@ function Link({ label, icon, onPress }: { label: string; icon: IconData; onPress
 }
 
 function heading(item: BoardItem) {
-  if (item.kind === "needs-answer") return item.task.question?.text ?? item.detail;
   if (item.kind === "needs-project") return "Which Project is this for?";
   if (item.kind === "failed") return `Couldn't start ${item.task.title}`;
   if (item.ask?.kind === "question") return item.ask.request.questions[0]?.question ?? item.detail;
   if (item.ask?.kind === "approval") return null;
   return item.detail;
-}
-
-function context(item: BoardItem, messages: readonly OrchestratorMessage[], projects: Projects) {
-  const brief = messages.findLast((message) => message.taskId === item.task.id && message.brief)?.brief;
-  if (item.kind === "needs-answer") return brief?.summary ?? item.task.request ?? item.task.prompt;
-  if (item.kind === "needs-project") return item.task.reason.project ?? item.task.request ?? item.task.prompt;
-  const where = item.task.projectPath ? `${projectName(item.task.projectPath, projects)}${item.task.computer ? ` · ${item.task.computer}` : ""}` : "";
-  return [item.detail, where].filter(Boolean).join("\n");
 }
 
 function Body({
@@ -130,12 +117,6 @@ function Body({
 }) {
   const { task } = item;
   const chatId = taskChatKey(task);
-  if (item.kind === "needs-answer" && task.question) {
-    const question = answerQuestion(task).questions[0]!;
-    return (
-      <QuestionOptions question={question} picked={[]} busy={busy} onChoose={(label) => act(() => store.act("orchestrator:task:answer", [task.id, label]))} />
-    );
-  }
   if (item.kind === "needs-project") {
     const question = projectQuestion(item, projects).questions[0]!;
     return (
@@ -193,7 +174,6 @@ export function QuestionCard({
   items,
   index,
   name,
-  messages,
   projects,
   store,
   session,
@@ -204,7 +184,6 @@ export function QuestionCard({
   items: readonly BoardItem[];
   index: number;
   name: string;
-  messages: readonly OrchestratorMessage[];
   projects: Projects;
   store: OrchestratorStore;
   session: Session;
@@ -214,7 +193,6 @@ export function QuestionCard({
 }) {
   const { colors } = useTheme();
   const sending = useAnswers();
-  const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const item = items[index];
   if (!item) return null;
@@ -225,14 +203,12 @@ export function QuestionCard({
   const own = task.state !== "started";
   const title = heading(item);
   const move = (by: number) => {
-    setMore(false);
     setError("");
     onIndex(Math.min(items.length - 1, Math.max(0, index + by)));
   };
   const act = (run: () => Promise<unknown>) => {
     if (busy) return;
     setError("");
-    setMore(false);
     void sentAnswers.send(key, run);
   };
   const text = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
@@ -267,34 +243,17 @@ export function QuestionCard({
           {title}
         </Text>
       ) : null}
-      {more ? (
-        <Text
-          style={{
-            color: colors.ink2,
-            fontSize: type.footnote,
-            lineHeight: lineHeight.footnote,
-            backgroundColor: colors.field,
-            borderRadius: radius.control,
-            borderCurve: "continuous",
-            paddingHorizontal: space.md,
-            paddingVertical: space.md,
-          }}
-        >
-          {context(item, messages, projects)}
-        </Text>
-      ) : null}
       <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
       {shownError ? <ErrorNotice message={shownError} /> : null}
-      <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
-        <Link label={more ? "Less context" : "More context"} icon={InformationCircleIcon} onPress={() => setMore(!more)} />
-        {task.sessionId !== null ? (
+      {task.sessionId !== null ? (
+        <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
           <Link
             label="Open Chat"
             icon={BubbleChatIcon}
             onPress={() => void openTaskChat(task, session, home.hostId).catch((failure: Error) => setError(failure.message))}
           />
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }

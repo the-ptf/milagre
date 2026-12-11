@@ -6,6 +6,7 @@ import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import type { Client } from "./client";
 import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
+import { AskedQuestion } from "./orchestrator-asked-question";
 import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, type Cheer } from "./orchestrator-cheers";
 import type { Projects } from "./orchestrator-cards";
@@ -24,6 +25,8 @@ export type ThreadContext = {
   client: Client | null;
   projects: Projects;
   hostName: string;
+  /** The computer this thread is on, so its Other drafts stay apart from another computer's. */
+  host: string;
   name: string;
   color: string;
   fill: string;
@@ -32,6 +35,7 @@ export type ThreadContext = {
   cheers: readonly Cheer[];
   act: (method: string, args: unknown[]) => void;
   startTask: (taskId: string) => Promise<unknown>;
+  answer: (taskId: string, label: string) => Promise<unknown>;
   openTask: (taskId: string) => void;
   reply: (message: OrchestratorMessage) => void;
   choose: (message: OrchestratorMessage, choice: string) => void;
@@ -121,18 +125,31 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
   );
 }
 
+/** Where the Tasks sheet's Answer scrolls to: the question itself, not the message above it. */
+export const askedId = (taskId: string) => `asked-${taskId}`;
+
+function ThreadRowBody({ entry, highlighted, context }: { entry: ThreadEntry; highlighted: boolean; context: ThreadContext }) {
+  const { row } = entry;
+  if (row.type === "time") return <TimeLine label={row.label} />;
+  if (row.type === "started")
+    return <StartedGroup messages={row.messages} tasks={entry.started} client={context.client} projects={context.projects} hostName={context.hostName} />;
+  if (row.type === "call") return <OrchestratorCallDivider messages={row.messages} name={context.name} live={row.call === context.callId} />;
+  return <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />;
+}
+
 /** One row of Angelo's thread. It renders again only when its own data, the shared context or its highlight changes. */
 export const ThreadRowView = memo(
   function ThreadRowView({ entry, highlighted, context }: { entry: ThreadEntry; highlighted: boolean; context: ThreadContext }) {
     const { row } = entry;
-    if (row.type === "time") return <TimeLine label={row.label} />;
-    if (row.type === "started")
-      return <StartedGroup messages={row.messages} tasks={entry.started} client={context.client} projects={context.projects} hostName={context.hostName} />;
-    if (row.type === "call") return <OrchestratorCallDivider messages={row.messages} name={context.name} live={row.call === context.callId} />;
     return (
       <>
-        <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />
-        <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} />
+        <ThreadRowBody entry={entry} highlighted={highlighted} context={context} />
+        {entry.asks.map((task) => (
+          <View key={`asked-${task.id}`} onLayout={(event) => context.place(askedId(task.id), event.nativeEvent.layout.y)}>
+            <AskedQuestion host={context.host} task={task} answer={context.answer} />
+          </View>
+        ))}
+        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} /> : null}
       </>
     );
   },

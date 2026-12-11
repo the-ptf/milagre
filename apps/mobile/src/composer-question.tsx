@@ -266,17 +266,19 @@ export function QuestionOptions({
   busy,
   onChoose,
   scrolls = true,
+  divided = true,
 }: {
   question: AgentQuestion;
   picked: string[];
   busy: boolean;
   onChoose: (label: string) => void;
   scrolls?: boolean;
+  divided?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
+    <View style={{ borderBottomWidth: divided ? 1 : 0, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
       {question.multiSelect && (
         <Text style={[styles.caption, { paddingHorizontal: space.xs, marginTop: -space.sm, marginBottom: space.md }]}>{COPY.pickAny}</Text>
       )}

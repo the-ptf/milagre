@@ -45,9 +45,12 @@ const remoteBridge = new Proxy({
   readUsage: async () => ({ providers: [] }),
 }, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
 const waitingTask = normalizeOrchestratorTask({ id: "t-asking", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
-const angeloMessages = normalizeOrchestratorMessages(
-  Array.from({ length: 14 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "bot" : "user", at: Date.now() - (14 - i) * 60000, text: "Message " + i + ": " + "a line long enough to wrap in the thread. ".repeat(4) })),
-);
+const placingTask = normalizeOrchestratorTask({ id: "t-placing", prompt: "Tidy the release notes", state: "needs-project", createdAt: Date.now() });
+const angeloMessages = normalizeOrchestratorMessages([
+  ...Array.from({ length: 14 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "bot" : "user", at: Date.now() - (14 - i) * 60000, text: "Message " + i + ": " + "a line long enough to wrap in the thread. ".repeat(4) })),
+  { id: "m14", role: "user", taskId: "t-asking", at: Date.now() - 30000, text: "Add a dark mode toggle" },
+  { id: "m15", role: "bot", kind: "brief", taskId: "t-asking", at: Date.now() - 20000, text: "", brief: { title: "Add a dark mode toggle", summary: "Add a switch between light and dark appearance.", assumptions: ["It follows the system appearance until changed"], checks: [], prompt: "Add a dark mode toggle." } },
+]);
 window.milagre = new Proxy({
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
@@ -66,7 +69,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
-  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true, tourDone: true }, tasks: [waitingTask], memory: normalizeOrchestratorMemory(null), messages: angeloMessages, assistant: null }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true, tourDone: true }, tasks: [waitingTask, placingTask], memory: normalizeOrchestratorMemory(null), messages: angeloMessages, assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -227,6 +230,17 @@ async function browserChecks() {
       0,
       "Angelo's header has no side panel toggle or Chat button, and no side panel: the board and the pill's menu cover both",
     );
+    const inline = `document.querySelector('[data-orchestrator-thread] [data-thread-question="t-asking"]')`;
+    await waitFor(`!!${inline}`);
+    await evaluate(`${inline}.scrollIntoView({ block: "center" })`);
+    assert.equal(
+      await evaluate(
+        `JSON.stringify({ heading: ${inline}.querySelector('h3')?.textContent, options: [...${inline}.querySelectorAll('[role=radio]')].map((option) => option.textContent), other: ${inline}.querySelector('input')?.placeholder ?? null, after: ${inline}.previousElementSibling?.getAttribute('data-thread-message'), composer: document.querySelector('[data-orchestrator-question]')?.textContent.includes('Settings or the top bar?') ?? false, more: [...document.querySelectorAll('[data-orchestrator-page] button')].some((button) => /More context/.test(button.textContent)) })`,
+      ),
+      JSON.stringify({ heading: "Settings or the top bar?", options: ["1Settings", "2Top bar"], other: "Other", after: "m15", composer: false, more: false }),
+      "Angelo's question sits in the conversation under its brief with its options and a typed Other as the last one; the composer card and More context never show it",
+    );
+    await screenshot("angelo-question-inline");
     const question = `!!document.querySelector('[data-orchestrator-page] [data-orchestrator-question]')`;
     const hiddenRow = `document.querySelector('[data-orchestrator-page] [data-orchestrator-hidden-questions]')`;
     await waitFor(question);
@@ -241,7 +255,7 @@ async function browserChecks() {
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, its pill sits centred with no side panel or header buttons beside it, and a hidden question comes back with Show",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, its pill sits centred with no side panel or header buttons beside it, and its own question is answered in the conversation instead of the composer, and a hidden question comes back with Show",
     );
     app.exit(0);
   } catch (error) {
