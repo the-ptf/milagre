@@ -126,12 +126,7 @@ export const ThreadRowView = memo(
       <>
         <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />
         {entry.asks.map((task) => (
-          <AskedQuestion
-            key={`asked-${task.id}`}
-            task={task}
-            answer={context.answer}
-            onType={row.message.id.startsWith("sending-") ? undefined : () => context.reply(row.message)}
-          />
+          <AskedQuestion key={`asked-${task.id}`} task={task} answer={context.answer} />
         ))}
         <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} />
       </>

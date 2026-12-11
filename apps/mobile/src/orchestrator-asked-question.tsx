@@ -1,26 +1,60 @@
-import { Pressable, Text, View } from "react-native";
+import { useState } from "react";
+import { Text, TextInput, View } from "react-native";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { PencilEdit02Icon } from "./icon-data";
-import { Icon } from "./icons";
+import { ArrowUp02Icon } from "./icon-data";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { bubbleRadius } from "./orchestrator-thread";
 import { answerQuestion } from "./orchestrator-waiting-sheet";
 import { useAnswers } from "./use-orchestrator-board";
 import { useTheme } from "./theme";
-import { ErrorNotice, pressStyle } from "./ui";
+import { ErrorNotice, IconButton } from "./ui";
 
-/** The question Angelo asks before starting a task, answered right in the conversation: tap an option, or reply with your own. */
-export function AskedQuestion({
-  task,
-  answer,
-  onType,
-}: {
-  task: OrchestratorTask;
-  answer: (taskId: string, label: string) => Promise<unknown>;
-  onType?: () => void;
-}) {
+/** The last option: a gray "Other" the owner types their own answer into, text only. */
+function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; onSend: (text: string) => void }) {
+  const { colors } = useTheme();
+  const [text, setText] = useState("");
+  const typed = text.trim();
+  const send = () => {
+    if (typed && !busy) onSend(typed);
+  };
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg, minHeight: 44, paddingHorizontal: 6 }}>
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: radius.chip,
+          borderCurve: "continuous",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: colors.field,
+        }}
+      >
+        <Text maxFontSizeMultiplier={1.3} style={{ color: colors.ink2, fontSize: type.caption1, fontWeight: "600" }}>
+          {index + 1}
+        </Text>
+      </View>
+      <TextInput
+        accessibilityLabel="Other answer"
+        placeholder="Other"
+        placeholderTextColor={colors.ink3}
+        value={text}
+        editable={!busy}
+        onChangeText={setText}
+        returnKeyType="send"
+        submitBehavior="blurAndSubmit"
+        onSubmitEditing={send}
+        style={{ flex: 1, paddingVertical: space.sm, color: colors.ink, fontSize: type.subheadline, fontWeight: "500" }}
+      />
+      {typed ? <IconButton label="Send answer" icon={ArrowUp02Icon} size={32} disabled={busy} onPress={send} /> : null}
+    </View>
+  );
+}
+
+/** The question Angelo asks before starting a task, answered right in the conversation: tap an option, or type one in Other. */
+export function AskedQuestion({ task, answer }: { task: OrchestratorTask; answer: (taskId: string, label: string) => Promise<unknown> }) {
   const { colors } = useTheme();
   const sending = useAnswers();
   const key = answerKey({ task, ask: null, kind: "needs-answer" });
@@ -52,30 +86,24 @@ export function AskedQuestion({
       <Text accessibilityRole="header" style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600" }}>
         {task.question.text}
       </Text>
-      {question.options.length ? (
-        <QuestionOptions
-          question={question}
-          picked={[]}
+      <View>
+        {question.options.length ? (
+          <QuestionOptions
+            question={question}
+            picked={[]}
+            busy={mark?.state === "sending"}
+            scrolls={false}
+            divided={false}
+            onChoose={(label) => void sentAnswers.send(key, () => answer(task.id, label))}
+          />
+        ) : null}
+        <OtherOption
+          index={question.options.length}
           busy={mark?.state === "sending"}
-          scrolls={false}
-          onChoose={(label) => void sentAnswers.send(key, () => answer(task.id, label))}
+          onSend={(text) => void sentAnswers.send(key, () => answer(task.id, text))}
         />
-      ) : null}
+      </View>
       {error ? <ErrorNotice message={error} /> : null}
-      {onType ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onType}
-          hitSlop={6}
-          style={({ pressed }) => [
-            { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 36, alignSelf: "flex-start" },
-            pressStyle({ pressed }),
-          ]}
-        >
-          <Icon icon={PencilEdit02Icon} tone="ink2" size={16} />
-          <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Type your own answer</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

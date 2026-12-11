@@ -235,10 +235,10 @@ async function browserChecks() {
     await evaluate(`${inline}.scrollIntoView({ block: "center" })`);
     assert.equal(
       await evaluate(
-        `JSON.stringify({ heading: ${inline}.querySelector('h3')?.textContent, options: [...${inline}.querySelectorAll('[role=radio]')].map((option) => option.textContent), field: !!${inline}.querySelector('input'), after: ${inline}.previousElementSibling?.getAttribute('data-thread-message'), composer: document.querySelector('[data-orchestrator-question]')?.textContent.includes('Settings or the top bar?') ?? false, more: [...document.querySelectorAll('[data-orchestrator-page] button')].some((button) => /More context/.test(button.textContent)) })`,
+        `JSON.stringify({ heading: ${inline}.querySelector('h3')?.textContent, options: [...${inline}.querySelectorAll('[role=radio]')].map((option) => option.textContent), other: ${inline}.querySelector('input')?.placeholder ?? null, after: ${inline}.previousElementSibling?.getAttribute('data-thread-message'), composer: document.querySelector('[data-orchestrator-question]')?.textContent.includes('Settings or the top bar?') ?? false, more: [...document.querySelectorAll('[data-orchestrator-page] button')].some((button) => /More context/.test(button.textContent)) })`,
       ),
-      JSON.stringify({ heading: "Settings or the top bar?", options: ["1Settings", "2Top bar"], field: true, after: "m15", composer: false, more: false }),
-      "Angelo's question sits in the conversation under its brief with its options and a typed answer; the composer card and More context never show it",
+      JSON.stringify({ heading: "Settings or the top bar?", options: ["1Settings", "2Top bar"], other: "Other", after: "m15", composer: false, more: false }),
+      "Angelo's question sits in the conversation under its brief with its options and a typed Other as the last one; the composer card and More context never show it",
     );
     await screenshot("angelo-question-inline");
     const question = `!!document.querySelector('[data-orchestrator-page] [data-orchestrator-question]')`;

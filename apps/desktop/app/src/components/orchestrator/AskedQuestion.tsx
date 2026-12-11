@@ -1,25 +1,61 @@
 import { useState } from "react";
-import { ArrowUp02Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
+import { ArrowUp02Icon } from "@hugeicons/core-free-icons";
 import { answerTask } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { BUBBLE } from "./BriefCard";
 
-/** The question Angelo asks before starting a task, answered right in the conversation: pick an option or type one. */
+/** The last option: a gray "Other" the owner types their own answer into, text only. */
+function OtherOption({ index, busy, onSend }: { index: number; busy: boolean; onSend: (text: string) => void }) {
+  const [text, setText] = useState("");
+  const typed = text.trim();
+  return (
+    <form
+      className="flex w-full items-center gap-2.5 rounded-control px-1.5 py-1 transition-colors focus-within:bg-hover hover:bg-hover"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (typed && !busy) onSend(typed);
+      }}
+    >
+      <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-chip bg-field text-11 font-semibold text-ink-2">
+        {index < 9 ? index + 1 : ""}
+      </span>
+      <input
+        aria-label="Other answer"
+        placeholder="Other"
+        autoComplete="off"
+        disabled={busy}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        className="min-h-6 min-w-0 flex-1 bg-transparent text-13 font-medium text-ink outline-none placeholder:text-ink-3"
+      />
+      {typed && (
+        <button
+          type="submit"
+          aria-label="Send answer"
+          disabled={busy}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:opacity-40"
+        >
+          <Icon icon={ArrowUp02Icon} size={14} />
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** The question Angelo asks before starting a task, answered right in the conversation: pick an option, or type one in Other. */
 export function AskedQuestion({ task }: { task: OrchestratorTask }) {
-  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const question = task.question;
   if (!question) return null;
   const send = (answer: string) => {
-    const text = answer.trim();
-    if (busy || !text) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
-    void answerTask(task.id, text)
+    void answerTask(task.id, answer)
       .catch((failure: Error) => setError(failure.message || "Couldn't send your answer."))
       .finally(() => setBusy(false));
   };
@@ -35,8 +71,8 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
         <span className="truncate">Before I start: {task.title}</span>
       </p>
       <h3 className="text-15 font-semibold text-ink">{question.text}</h3>
-      {question.options.length > 0 && (
-        <div role="radiogroup" aria-label={question.text} className="-mx-1.5 grid gap-0.5">
+      <div className="-mx-1.5 grid gap-0.5">
+        <div role="radiogroup" aria-label={question.text} className="grid gap-0.5">
           {question.options.map((option, index) => (
             <QuestionOptionRow
               key={option.label}
@@ -49,32 +85,8 @@ export function AskedQuestion({ task }: { task: OrchestratorTask }) {
             />
           ))}
         </div>
-      )}
-      <form
-        className="flex min-h-9 items-center gap-1 rounded-control bg-field pr-1 pl-2.5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(typed);
-        }}
-      >
-        <input
-          aria-label="Your answer"
-          placeholder={question.options.length ? "Or type your own answer…" : "Type your answer…"}
-          autoComplete="off"
-          disabled={busy}
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          className="min-w-0 flex-1 bg-transparent py-2 text-13 text-ink outline-none placeholder:text-ink-3"
-        />
-        <button
-          type="submit"
-          aria-label="Send answer"
-          disabled={busy || !typed.trim()}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Icon icon={ArrowUp02Icon} size={16} />
-        </button>
-      </form>
+        <OtherOption index={question.options.length} busy={busy} onSend={send} />
+      </div>
       <InlineError size={12}>{error}</InlineError>
     </section>
   );
