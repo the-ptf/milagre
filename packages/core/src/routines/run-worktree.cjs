@@ -66,7 +66,7 @@ async function retireRunWorktree({
     const before = await moveChats(
       projectPath,
       moved.map((session) => session.id),
-      { worktreeId: home.id, formerWorktree, archive: empty, expect },
+      { worktreeId: home.id, formerWorktree, archive: empty, expect, busy: (id) => busy(`${projectPath}#${id}`) },
     );
     if (!before) return keep("a Chat there changed while it was checked");
     try {
@@ -82,4 +82,16 @@ async function retireRunWorktree({
   }
 }
 
-module.exports = { retireRunWorktree };
+/**
+ * Whether the move `retireRunWorktree` checked must be refused, read inside the same state update that makes it: a
+ * Chat left or reopened, a Chat started running, or a new Chat joined the Worktree since the check.
+ */
+function moveRefused(state, ids, expect, busy = () => false) {
+  const worktrees = new Set(Object.values(expect).map((entry) => entry.worktree_id));
+  const changed = (id) =>
+    state.sessions[id]?.worktree_id !== expect[id]?.worktree_id || Boolean(state.sessions[id]?.archived) !== Boolean(expect[id]?.archived);
+  const joined = Object.values(state.sessions).some((session) => worktrees.has(session.worktree_id) && !(session.id in expect));
+  return joined || ids.some((id) => changed(id) || busy(id));
+}
+
+module.exports = { retireRunWorktree, moveRefused };

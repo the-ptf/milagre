@@ -8,6 +8,7 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { issueFirstMessage, linearIssueContext, linearIssuePrompt, linearIssueRequest } = require("@milagre/shared/linear-issue");
 const { createProviderUpdates, createCliUpdateQueue, releaseVersion } = require("../agents/provider-updates.cjs");
 const { runCliUpdate } = require("../agents/cli-update.cjs");
+const { moveRefused } = require("../routines/run-worktree.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, archiveSubagent, deleteSession, patchSession } = require("@milagre/shared/project-edits");
 const { isRunChat, withRunChatsHidden } = require("../routines/runtime-adapter.cjs");
@@ -413,14 +414,12 @@ function registerChatRetire({
       edit: () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] }),
     });
   }
-  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore, expect }) {
+  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore, expect, busy }) {
     let before = {};
     await editProject(
       projectPath,
       (state) => {
-        const changed = (id) =>
-          state.sessions[id]?.worktree_id !== expect[id]?.worktree_id || Boolean(state.sessions[id]?.archived) !== Boolean(expect[id]?.archived);
-        if (expect && !restore && [...sessionIds, ...archive].some(changed)) {
+        if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy)) {
           before = null;
           return state;
         }

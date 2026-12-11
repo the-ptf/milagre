@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { retireRunWorktree } = require("./run-worktree.cjs");
+const { retireRunWorktree, moveRefused } = require("./run-worktree.cjs");
 
 const PROJECT = "/code/app";
 const RUN_CHAT = `${PROJECT}#4`;
@@ -72,6 +72,7 @@ test("a Run's clean Worktree goes, after its Chat is closed and moved, archived,
         formerWorktree: { path: "/worktrees/chat-ab12", name: "chat-ab12", branch: "milagre/chat-ab12" },
         archive: [5],
         expect: { 4: { worktree_id: 7, archived: false }, 5: { worktree_id: 7, archived: false } },
+        busy: calls.moves[0].change.busy,
       },
     },
   ]);
@@ -143,4 +144,27 @@ test("a Chat reopened, moved or archived while the Worktree was checked keeps th
   assert.deepEqual(await run(), { removed: false, reason: "a Chat there changed while it was checked" });
   assert.deepEqual(calls.removed, []);
   assert.deepEqual(calls.retired, []);
+});
+
+test("the move is refused, in the same state update, when a checked Chat started running, changed, or a new Chat joined the Worktree", () => {
+  const state = project();
+  const expect = { 4: { worktree_id: 7, archived: false }, 5: { worktree_id: 7, archived: false } };
+  assert.equal(moveRefused(state, [4, 5], expect), false);
+  assert.equal(
+    moveRefused(state, [4, 5], expect, (id) => id === 4),
+    true,
+    "a Chat that started running",
+  );
+  assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 4: { ...state.sessions[4], archived: true } } }, [4, 5], expect), true);
+  assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 9: { id: 9, worktree_id: 7 } } }, [4, 5], expect), true, "a new Chat there");
+});
+
+test("the move reads whether a Chat is running at the moment it applies, not when the Worktree was checked", async () => {
+  const busy = [];
+  const { calls, run } = harness({ busy });
+  await run();
+  const check = calls.moves[0].change.busy;
+  assert.equal(check(4), false);
+  busy.push(RUN_CHAT);
+  assert.equal(check(4), true);
 });
