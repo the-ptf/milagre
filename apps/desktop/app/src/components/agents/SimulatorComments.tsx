@@ -64,7 +64,7 @@ export function useSimulatorComments(onSend?: SendSimulatorComments) {
     (
       device: SimulatorDevice,
       screen: ScreenRect,
-      capture: (area: SimulatorArea) => Promise<SimulatorCapture>,
+      capture: (area: SimulatorArea, screen: ScreenRect) => Promise<SimulatorCapture>,
       x: number,
       y: number,
       drawn?: { w: number; h: number },
@@ -77,7 +77,7 @@ export function useSimulatorComments(onSend?: SendSimulatorComments) {
         { key, deviceId: device.id, device: { name: device.name, ...(runtime ? { runtime } : {}) }, point: { x, y }, area, drawn: !!drawn, text: "" },
       ]);
       setOpen(key);
-      capture(area).then(
+      capture(area, screen).then(
         (result) => update(key, { capture: result }),
         (error: unknown) => update(key, { error: error instanceof Error ? error.message : "Could not capture the screen." }),
       );
@@ -157,7 +157,7 @@ export function SimulatorCommentOverlay({
   device: SimulatorDevice;
   screen: ScreenRect;
   room: { width: number; height: number };
-  capture: (area: SimulatorArea) => Promise<SimulatorCapture>;
+  capture: (area: SimulatorArea, screen: ScreenRect) => Promise<SimulatorCapture>;
 }) {
   const { drafts, open, commenting, setCommenting, setOpen } = comments;
   const pins = drafts.filter((draft) => draft.deviceId === device.id);

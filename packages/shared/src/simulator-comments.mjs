@@ -148,6 +148,10 @@ export function simulatorScreenComments({ post, stage, geometry, showing, media 
   const capture = async (request) => {
     const g = geometry();
     if (!g || !showing()) throw new Error("The simulator screen isn't showing yet.");
+    const drawnOn = request.screen;
+    if (drawnOn && (Math.abs(drawnOn.width - g.width) > 1 || Math.abs(drawnOn.height - g.height) > 1)) {
+      throw new Error("The simulator screen changed. Comment again.");
+    }
     let picture = media.find((item) => !item.hidden) ?? media.at(-1);
     if (typeof request.source === "string" && /^data:image\/(png|jpeg);base64,/.test(request.source)) {
       picture = new Image();

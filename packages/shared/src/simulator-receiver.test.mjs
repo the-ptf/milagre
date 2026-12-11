@@ -1575,7 +1575,7 @@ test("a comment's capture is cut from the frame on screen, upright, and the scre
   await h.flush();
   const screen = h.events.findLast((event) => event.event === "screen");
   assert.deepEqual(screen.rect, { left: 162, top: 24, width: 276, height: 552 });
-  h.window.simulatorCapture({ id: "c1", area: { x: 0.25, y: 0.5, w: 0.5, h: 0.25 } });
+  h.window.simulatorCapture({ id: "c1", area: { x: 0.25, y: 0.5, w: 0.5, h: 0.25 }, screen: { width: 276, height: 552 } });
   await h.flush();
   assert.deepEqual(
     h.events.findLast((event) => event.event === "capture"),
@@ -1597,6 +1597,9 @@ test("a comment's capture is cut from the frame on screen, upright, and the scre
   h.window.simulatorCapture({ id: "c2", area: { x: 0, y: 0, w: 0, h: 0.2 } });
   await h.flush();
   assert.equal(h.events.findLast((event) => event.event === "capture").error, "Nothing to capture there.");
+  h.window.simulatorCapture({ id: "moved", area: { x: 0, y: 0, w: 0.5, h: 0.5 }, screen: { width: 552, height: 276 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen changed. Comment again.");
   h.elements.video.videoWidth = 2208;
   h.elements.video.videoHeight = 1104;
   h.window.simulatorCapture({ id: "c3", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });

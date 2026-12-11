@@ -618,11 +618,12 @@ function SimulatorFrame({
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const captures = useRef(new Map<string, { resolve(value: SimulatorCapture): void; reject(error: Error): void }>());
   const capture = useCallback(
-    (area: SimulatorArea) =>
+    (area: SimulatorArea, drawnOn: ScreenRect) =>
       new Promise<SimulatorCapture>((resolve, reject) => {
         const id = crypto.randomUUID();
         captures.current.set(id, { resolve, reject });
-        frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-capture", id, area }, "*");
+        const screen = { width: drawnOn.width, height: drawnOn.height };
+        frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-capture", id, area, screen }, "*");
       }),
     [],
   );
