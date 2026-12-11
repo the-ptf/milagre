@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowTurnBackwardIcon, ArrowUp02Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { SpinnerRing } from "../primitives/SpinnerRing";
 import { activityAgo } from "@milagre/shared/chat-row";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -63,7 +64,14 @@ export function CommentCard({
           {pin.captureError}
         </p>
       ) : pin.capturing ? (
-        <div data-slot="comment-capture-pending" aria-label="Capturing the screen" className="h-24 w-full animate-pulse rounded-chip bg-field" />
+        <div
+          data-slot="comment-capture-pending"
+          role="status"
+          aria-label="Capturing the screen"
+          className="grid h-24 w-full place-items-center rounded-chip bg-field"
+        >
+          <SpinnerRing size={16} />
+        </div>
       ) : null}
       {sent && !compact && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
       {sent &&

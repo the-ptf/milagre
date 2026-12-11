@@ -37,13 +37,21 @@ const where = ({ point, area, drawn }) =>
     ? `Area at x ${fraction(area.x)}, y ${fraction(area.y)}, ${fraction(area.w)}×${fraction(area.h)} of the screen`
     : `Tap at x ${fraction(point.x)}, y ${fraction(point.y)}`;
 
-/** The agent's message for comments on a simulator, one block per device; parseSimulatorComments reads it back. */
-export function simulatorCommentsMessage(comments) {
+const byDevice = (comments) => {
   const devices = new Map();
   for (const comment of comments) {
     const key = `${comment.device.name}\u0000${comment.device.runtime ?? ""}`;
     devices.set(key, [...(devices.get(key) ?? []), comment]);
   }
+  return devices;
+};
+
+/** Comments in the order simulatorCommentsMessage numbers them, grouped by device: attach their captures in this order. */
+export const simulatorCommentsInOrder = (comments) => [...byDevice(comments).values()].flat();
+
+/** The agent's message for comments on a simulator, one block per device; parseSimulatorComments reads it back. */
+export function simulatorCommentsMessage(comments) {
+  const devices = byDevice(comments);
   let number = 0;
   const blocks = [...devices.values()].map((list) => {
     const { name, runtime } = list[0].device;
@@ -150,6 +158,9 @@ export function simulatorScreenComments({ post, stage, geometry, showing, media 
       width: picture.videoWidth || picture.naturalWidth || picture.width,
       height: picture.videoHeight || picture.naturalHeight || picture.height,
     };
+    if (Math.abs(natural.width * g.rawHeight - natural.height * g.rawWidth) > 0.02 * natural.width * g.rawHeight) {
+      throw new Error("The simulator screen is still turning. Try again.");
+    }
     const box = captureBoxFor(g, natural, request.area || {});
     if (!box) throw new Error("Nothing to capture there.");
     const out = document.createElement("canvas");

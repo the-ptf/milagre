@@ -3,6 +3,7 @@ import { CommentAdd01Icon, SmartphoneIcon } from "@hugeicons/core-free-icons";
 import {
   simulatorCommentArea,
   simulatorCommentImageName,
+  simulatorCommentsInOrder,
   simulatorCommentsMessage,
   type ParsedSimulatorComment,
   type SimulatorArea,
@@ -36,12 +37,11 @@ type Draft = {
 };
 
 /** A bubble's room under its pin: the capture, the text row and their padding. */
-const BUBBLE_HEIGHT = 250;
 const newKey = () => crypto.randomUUID().replace(/-/g, "").slice(0, 8);
 
 /**
  * Comments pinned on a simulator's screen, kept per Chat while its panel is closed: a click captures a standard square
- * around it, a drag captures the box drawn, and Send hands every written one to the agent with its capture.
+ * around it, a drag captures the box drawn, and Send hands every written one whose capture is ready to the agent with it.
  */
 export function useSimulatorComments(onSend?: SendSimulatorComments) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -86,7 +86,7 @@ export function useSimulatorComments(onSend?: SendSimulatorComments) {
   );
   const send = async () => {
     if (!onSend || sending) return;
-    const batch = latest.current.filter((draft) => draft.text.trim()).slice(0, SEND_AT_ONCE);
+    const batch = simulatorCommentsInOrder(latest.current.filter((draft) => draft.text.trim() && draft.capture)).slice(0, SEND_AT_ONCE);
     if (!batch.length) return;
     setSending(true);
     setFailed(false);
@@ -114,7 +114,7 @@ export type SimulatorComments = ReturnType<typeof useSimulatorComments>;
 /** The panel header's comment toggle and, while there are written drafts, Send with their count. */
 export function SimulatorCommentControls({ comments, connection }: { comments: SimulatorComments; connection: SimulatorConnectionState }) {
   const live = connection === "live" || connection === "view-only";
-  const written = comments.drafts.filter((draft) => draft.text.trim()).length;
+  const written = comments.drafts.filter((draft) => draft.text.trim() && draft.capture).length;
   const label = comments.commenting ? "Stop commenting" : "Comment on the simulator";
   return (
     <>
@@ -187,7 +187,6 @@ export function SimulatorCommentOverlay({
           const isOpen = draft.key === open;
           const left = screen.left + (draft.drawn ? (draft.area.x + draft.area.w) * screen.width + 6 : draft.point.x * screen.width);
           const top = screen.top + (draft.drawn ? draft.area.y : draft.point.y) * screen.height;
-          const lowest = Math.max(8, room.height - BUBBLE_HEIGHT);
           return (
             <CommentPin
               key={draft.key}
@@ -195,7 +194,7 @@ export function SimulatorCommentOverlay({
               open={isOpen}
               scale={1}
               offsetX={Math.max(8, Math.min(left, room.width - BUBBLE_WIDTH - 8)) - left}
-              offsetY={isOpen ? Math.min(0, lowest - top) : 0}
+              fit={{ above: Math.max(0, top - 8), below: room.height - 8 - top }}
               pin={{
                 key: draft.key,
                 x: draft.drawn ? draft.area.x : draft.point.x,
@@ -259,7 +258,7 @@ function SimulatorCommentRow({ comment, image }: { comment: ParsedSimulatorComme
         </span>
       </div>
       <div className="min-w-0 flex-1">
-        <div className="line-clamp-6 whitespace-pre-wrap break-words">{comment.text}</div>
+        <div className="whitespace-pre-wrap break-words">{comment.text}</div>
         <div className="mt-0.5 truncate text-12 text-ink-3">{comment.drawn ? "Area drawn" : "Tap"}</div>
       </div>
     </div>

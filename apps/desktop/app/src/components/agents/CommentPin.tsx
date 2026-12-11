@@ -132,7 +132,7 @@ export function CommentPin({
   comments,
   sent = false,
   offsetX = 0,
-  offsetY = 0,
+  fit,
 }: {
   pin: Pick<DesignPin, "key" | "x" | "y" | "w" | "h" | "text" | "resolved" | "images" | "replies" | "createdAt"> & {
     design: { title: string };
@@ -142,8 +142,8 @@ export function CommentPin({
   scale: number;
   comments: Pick<PinControls, "onOpen" | "onRemove"> & CardControls;
   offsetX?: number;
-  /** Moves the open bubble, not the pin's place or its box, to keep it in view. */
-  offsetY?: number;
+  /** Room above and below the pin's top, in pixels: the open bubble, not the pin or its box, moves up to stay in it. */
+  fit?: { above: number; below: number };
   sent?: boolean;
 }) {
   const reduce = useReducedMotion();
@@ -210,7 +210,7 @@ export function CommentPin({
           transform: `scale(${1 / scale})`,
           transformOrigin: "top left",
           marginLeft: open ? offsetX + shift : undefined,
-          marginTop: open ? offsetY : undefined,
+          marginTop: open && fit && bubble ? Math.max(-fit.above, Math.min(0, fit.below - bubble.height)) : undefined,
         }}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}

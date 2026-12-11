@@ -50,7 +50,7 @@ export function SimulatorCommentsCard({
         >
           {renderCapture(comment)}
           <View style={{ flex: 1, gap: 2 }}>
-            <Text selectable numberOfLines={8} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+            <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
               {comment.text}
             </Text>
             <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>

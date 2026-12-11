@@ -20,6 +20,7 @@ export type SimulatorComment = {
 
 export function simulatorCommentImageName(id: string): string;
 export function isSimulatorCommentImage(name: string): boolean;
+export function simulatorCommentsInOrder<T extends { device: { name: string; runtime?: string } }>(comments: T[]): T[];
 export function simulatorCommentsMessage(comments: SimulatorComment[]): string;
 
 export type ParsedSimulatorComment = {

@@ -6,6 +6,7 @@ import {
   simulatorCaptureBox,
   simulatorCommentArea,
   simulatorCommentImageName,
+  simulatorCommentsInOrder,
   simulatorCommentsMessage,
 } from "./simulator-comments.mjs";
 
@@ -100,6 +101,30 @@ test("the message gives each comment's place and capture, and reads back as a ca
   ]);
   assert.equal(parseSimulatorComments("Look at the simulator"), null);
   assert.equal(parseSimulatorComments(`Hi\n\n${body.split("\n").at(-1)}`), null, "a message ending like it still needs its comments");
+});
+
+test("comments on several simulators are numbered device by device, the order their captures are attached in", () => {
+  const on = (id: string, name: string) => ({
+    id,
+    device: { name },
+    point: { x: 0.5, y: 0.5 },
+    area: { x: 0.3, y: 0.4, w: 0.4, h: 0.2 },
+    drawn: false,
+    text: id,
+  });
+  const ordered = simulatorCommentsInOrder([on("a1aaaaaa", "A"), on("b1bbbbbb", "B"), on("a2aaaaaa", "A")]);
+  assert.deepEqual(
+    ordered.map((comment) => comment.id),
+    ["a1aaaaaa", "a2aaaaaa", "b1bbbbbb"],
+  );
+  assert.deepEqual(
+    parseSimulatorComments(simulatorCommentsMessage(ordered))?.map((comment) => [comment.number, comment.id]),
+    [
+      [1, "a1aaaaaa"],
+      [2, "a2aaaaaa"],
+      [3, "b1bbbbbb"],
+    ],
+  );
 });
 
 test("captures travel as images named after their comment", () => {

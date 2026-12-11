@@ -1597,6 +1597,11 @@ test("a comment's capture is cut from the frame on screen, upright, and the scre
   h.window.simulatorCapture({ id: "c2", area: { x: 0, y: 0, w: 0, h: 0.2 } });
   await h.flush();
   assert.equal(h.events.findLast((event) => event.event === "capture").error, "Nothing to capture there.");
+  h.elements.video.videoWidth = 2208;
+  h.elements.video.videoHeight = 1104;
+  h.window.simulatorCapture({ id: "c3", area: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+  await h.flush();
+  assert.equal(h.events.findLast((event) => event.event === "capture").error, "The simulator screen is still turning. Try again.");
   h.bridge.dispose();
 });
 
