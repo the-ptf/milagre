@@ -236,9 +236,10 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   }
 
   /** Routes a message's task and starts it; `decided` runs once the route is in the store, before the work it set off is done. */
-  async function routeAndStart(taskId, messageId = null, decided = () => {}, scopeQuestion = null) {
+  async function routeAndStart(taskId, messageId = null, decided = () => {}) {
     const task = store.task(taskId);
     if (!task) return null;
+    if (task.scopeQuestion && !messageId) messageId = store.read().messages.find((message) => message.role === "user" && message.taskId === taskId)?.id ?? null;
     const reply = (message) => say({ ...message, answers: messageId });
     starting.add(taskId);
     timings.begin(taskId);
@@ -253,9 +254,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
       const routed = await routeTask({
-        prompt: scopeQuestion ? scopeQuestion : replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
+        prompt: task.scopeQuestion ?? replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
         spoken: said?.call ? config.callLanguage : null,
-        answeredPrScope: Boolean(scopeQuestion),
+        answeredPrScope: Boolean(task.scopeQuestion),
         videos: task.videos?.length ?? 0,
         onReply: drafting,
         projects,

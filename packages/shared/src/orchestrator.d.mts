@@ -119,6 +119,7 @@ export interface OrchestratorTask {
   room?: OrchestratorTaskRoom | null;
   /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
+  scopeQuestion?: string;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */

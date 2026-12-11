@@ -21,6 +21,43 @@ async function runDirectMessage({ direct, prompt, images, videos, options, ports
 const checkedAttachments = (options, ports) => ({ images: checkedImages(options?.images), videos: checkedVideos(options?.videos, ports.uploadsRoot?.()) });
 const attachedAsk = (videos) => (videos.length ? "Look at the attached video." : "Look at the attached images.");
 
+const timeWords = new Set(
+  "only just in over during for from since the within last past today yesterday this hours hour days day weeks week months month years year no nos na nas desde hoje ontem ultima ultimas ultimo ultimos hora horas dia dias semana semanas mes meses ano anos".split(
+    " ",
+  ),
+);
+
+function isTimeWindow(text) {
+  const words = text
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[.?!]+$/, "")
+    .split(/\s+/);
+  return (
+    words.some((word) => /^(?:today|yesterday|hoje|ontem|hours?|days?|weeks?|months?|years?|horas?|dias?|semanas?|mes|meses|anos?)$/.test(word)) &&
+    words.every((word) => timeWords.has(word) || /^\d+$/.test(word))
+  );
+}
+
+function scopeQuestion(messages, parent) {
+  if (!parent.choices.some((choice) => /\b(?:prs?|pull requests?)\b/i.test(choice))) return null;
+  let at = messages.findIndex((message) => message.role === "user" && message.id === parent.answers);
+  const parts = [];
+  while (at >= 0) {
+    const turn = messages[at];
+    parts.unshift(turn.text);
+    if (/\b(?:merged|mergead[oa]s?)\b/i.test(turn.text)) return parts.join("\n");
+    if (!isTimeWindow(turn.text)) return null;
+    const earlier = messages.slice(0, at);
+    const quote = turn.replyTo && earlier.find((message) => message.id === turn.replyTo.id);
+    const target = quote?.role === "bot" ? quote.answers : quote?.id;
+    at = earlier.findLastIndex((message) => message.role === "user" && (!turn.replyTo || message.id === target));
+  }
+  return null;
+}
+
 function replySelection(messages, replyTo, text) {
   const open = openChoice(messages);
   const parent = messages.find((message) => message.id === (replyTo ?? open));
@@ -33,10 +70,8 @@ function replySelection(messages, replyTo, text) {
   const label = parent?.choices?.find((choice) => words(choice) === words(text));
   if (!label) return { quoted: replyTo ? parent : null };
   if (parent.id !== open) throw new Error("This choice is no longer open.");
-  const original = messages.find((message) => message.role === "user" && message.id === parent.answers);
-  const prScope = parent.choices.some((choice) => /\b(?:prs?|pull requests?)\b/i.test(choice)) && /\b(?:merged|mergead[oa]s?)\b/i.test(original?.text ?? "");
-  if (!original && parent.answers) throw new Error("The original question is no longer available.");
-  return { quoted: parent, label, originalScope: prScope ? original.text : null };
+  if (parent.answers && !messages.some((message) => message.id === parent.answers)) throw new Error("The original question is no longer available.");
+  return { quoted: parent, label, originalScope: scopeQuestion(messages, parent) };
 }
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
@@ -47,8 +82,8 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
    * A call's messages are routed one after another, each once the one before is decided: speech cut at a pause then
    * sees the task or reply its first half made, so it can join that task instead of starting another.
    */
-  function routeTurn(call, taskId, messageId, prScope) {
-    if (!call) return routeAndStart(taskId, messageId, undefined, prScope);
+  function routeTurn(call, taskId, messageId) {
+    if (!call) return routeAndStart(taskId, messageId);
     const before = callTurns.get(call) ?? Promise.resolve();
     let decided = () => {};
     const turn = new Promise((resolve) => {
@@ -56,7 +91,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     });
     callTurns.set(call, turn);
     void turn.then(() => callTurns.get(call) === turn && callTurns.delete(call));
-    return before.then(() => routeAndStart(taskId, messageId, decided, prScope)).finally(decided);
+    return before.then(() => routeAndStart(taskId, messageId, decided)).finally(decided);
   }
   /**
    * A Run of an Angelo Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
@@ -125,13 +160,13 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
       analysis ? "reply" : settings().outcome,
       withVideos(request, videos),
       analysis,
-      { execution, executionGrant, handoff: handoff.key, videos },
+      { execution, executionGrant, handoff: handoff.key, videos, scopeQuestion: attached ? null : selection.originalScope },
     );
     access.bind(taskId, handoff.requestAccess);
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null, attached ? null : selection.originalScope), message);
+    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);
   }
   return { send, sendFromRoutine };

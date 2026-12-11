@@ -268,6 +268,7 @@ export function normalizeOrchestratorTask(raw) {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
     execution: raw.execution === true,
     handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
     executionGrant:

@@ -1180,6 +1180,32 @@ test("when the router is unavailable, a merged-PR question and its selected scop
   assert.equal(createWorktree.mock.callCount(), 0);
 });
 
+test("retrying a scope choice keeps the earlier PR question, its time refinement and its message", async (t) => {
+  const { store, orchestrator, ports, calls, dir } = setup(t, {
+    extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => false, replyAfter: async () => "Two PRs merged." },
+  });
+  const ask = store.addMessage({ role: "user", text: "Which PRs merged in @project:happiergym?", at: 1 });
+  store.addMessage({ role: "bot", text: "Which time window?", answers: ask.id, at: 2 });
+  const window = store.addMessage({ role: "user", text: "In the last 24 hours.", at: 3 });
+  const scope = store.addMessage({ role: "bot", text: "Which PRs?", choices: ["All PRs", "PRs from my tasks"], answers: window.id, at: 4 });
+  const projects = ports.projects;
+  ports.projects = async () => {
+    throw new Error("Projects unavailable");
+  };
+  const choice = await orchestrator.send("All PRs", { replyTo: scope.id });
+  await until(() => store.task(choice.id)?.state === "failed");
+  const persisted = createOrchestratorStore({ file: path.join(dir, "orchestrator.json"), emit() {} });
+  assert.equal(persisted.task(choice.id).scopeQuestion, ask.text + "\n" + window.text);
+  const selected = store.read().messages.find((message) => message.taskId === choice.id && message.role === "user");
+  ports.projects = projects;
+  await orchestrator.reroute(choice.id);
+  await until(() => calls.sent.length === 1);
+  assert.equal(calls.sent[0].clientMessageId, selected.id);
+  assert.equal(calls.sent[0].body, ask.text + "\n" + window.text + "\nSelected scope: All PRs");
+  assert.equal(calls.sent[0].projectPath, "/home/chats");
+  assert.equal(store.task(choice.id), null);
+});
+
 test("a tapped command-shaped option is a reply to its question", async (t) => {
   const runDirect = t.mock.fn();
   const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Thanks." }, extraPorts: { runDirect } });
