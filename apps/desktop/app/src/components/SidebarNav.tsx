@@ -80,7 +80,7 @@ import { DoneSection, type DoneEntry } from "./sidebar/DoneSection";
 import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
-import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
+import { settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
 import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
@@ -89,7 +89,7 @@ import { sidebarModes, splitGroupRows } from "../lib/sidebar-modes";
 import { ScopeMenuItem, ScopeHeader, ScopeBody } from "./sidebar/ScopeHeader";
 import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, PinnedArea } from "./sidebar/ChatLists";
 import { dragScopeHeader } from "./sidebar/scope-drag";
-import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
+import { foldTabRows, frontChat, isRowOf, reopenFromDone, snoozedRows, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
@@ -526,7 +526,7 @@ export default memo(function SidebarNav({
           state,
           list,
           dimmed: scope.computerId !== LOCAL_COMPUTER && isDimmed(computers.find((computer) => computer.id === scope.computerId)),
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -553,7 +553,7 @@ export default memo(function SidebarNav({
           current,
           list,
           offline,
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -669,7 +669,7 @@ export default memo(function SidebarNav({
           {
             key: currentKey,
             list: { onPick: pickChat, actions: chatActions, computer: rowComputer(currentKey) },
-            snoozed: listedRecents.filter(inSnoozed),
+            snoozed: snoozedRows(listedRecents),
           },
         ]
   )

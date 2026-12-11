@@ -18,6 +18,7 @@ const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
 const { registerSubchatStart } = require("./subchat-start.cjs");
 const { createArchiveAndRelease } = require("./archive-release.cjs");
+const { createSnoozeWake } = require("./snooze-wake.cjs");
 
 function registerChatControls({
   commands,
@@ -405,6 +406,7 @@ function registerChatRetire({
   chatDocuments = () => null,
 }) {
   const { retireChat } = retirement;
+  const { familyAskedSince, wakeSnoozedChat } = createSnoozeWake({ scopeStates, heldState, editProject, needsUserAt });
   async function archiveChat(projectPath, sessionId, patch = { archived: true }) {
     if (!scopeStates.has(projectPath)) return { stopped: Promise.resolve() };
     await chats.cancelLimitResume(projectPath, sessionId);
@@ -482,26 +484,11 @@ function registerChatRetire({
     if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
     const edit = () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
     await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
-    if (patch.snoozed_until && (needsUserAt.get(`${projectPath}#${sessionId}`) ?? 0) > receivedAt) await wakeSnoozedChat(projectPath, sessionId);
+    if (patch.snoozed_until && familyAskedSince(projectPath, sessionId, receivedAt)) await wakeSnoozedChat(projectPath, sessionId);
   }
   async function reopenDoneChat(projectPath, sessionId) {
     if (!scopeStates.has(projectPath) || !heldState(projectPath)?.sessions[sessionId]?.done_at) return;
     await editProject(projectPath, (state) => patchSession(state, sessionId, { done_at: undefined }), { chats: [] });
-  }
-  async function wakeSnoozedChat(projectPath, sessionId, { due = false, byUser = false } = {}) {
-    if (!scopeStates.has(projectPath) || !heldState(projectPath)?.sessions[sessionId]?.snoozed_until) return false;
-    let woke = false;
-    await editProject(
-      projectPath,
-      (state) => {
-        const session = state.sessions[sessionId];
-        if (!session?.snoozed_until || (due && session.snoozed_until > Date.now())) return state;
-        woke = true;
-        return patchSession(state, sessionId, byUser ? { snoozed_until: undefined } : { snoozed_until: undefined, unread: true });
-      },
-      { chats: [] },
-    );
-    return woke;
   }
   const { archiveAndRelease, inReleaseOrder } = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
   async function archiveDoneChat(scope, sessionId, retentionHours) {
