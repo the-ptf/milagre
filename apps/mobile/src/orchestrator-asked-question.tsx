@@ -13,11 +13,11 @@ import { ErrorNotice, IconButton } from "./ui";
 
 const drafts = new Map<string, string>();
 
-/** Forgets this computer's Other drafts for tasks no longer asking, such as a cancelled one. */
-export function keepDrafts(host: string, asking: ReadonlySet<string>) {
+/** Forgets this computer's Other drafts for tasks the computer says stopped asking: answered, or cancelled. */
+export function dropDrafts(host: string, ended: ReadonlySet<string>) {
   for (const draft of drafts.keys()) {
     const [owner, taskId] = draft.split("\n");
-    if (owner === host && !asking.has(taskId!)) drafts.delete(draft);
+    if (owner === host && ended.has(taskId!)) drafts.delete(draft);
   }
 }
 

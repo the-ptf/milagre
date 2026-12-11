@@ -24,7 +24,7 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
-import { keepDrafts } from "./orchestrator-asked-question";
+import { dropDrafts } from "./orchestrator-asked-question";
 import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
@@ -118,16 +118,24 @@ function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: n
 
 /**
  * Follows the Tasks sheet's Answer: opens the composer on that task and scrolls to its question. Also forgets this
- * computer's Other drafts for tasks no longer asking.
+ * computer's Other drafts once it reports their task answered or cancelled, not while a Cancel is still in flight.
  */
-function useAskedQuestions(entries: readonly ThreadEntry[], host: string, goTo: (id: string) => void, onAsk: (taskId: string | null) => void) {
+function useAskedQuestions(
+  { entries, messages, tasks }: { entries: readonly ThreadEntry[]; messages: readonly OrchestratorMessage[]; tasks: readonly OrchestratorTask[] },
+  host: string,
+  goTo: (id: string) => void,
+  onAsk: (taskId: string | null) => void,
+) {
   const asked = useAskedAbout();
   const [turn, setTurn] = useState(asked.turn);
   if (asked.turn !== turn) {
     setTurn(asked.turn);
     onAsk(asked.id);
   }
-  useEffect(() => keepDrafts(host, new Set(entries.flatMap((entry) => entry.asks.map((task) => task.id)))), [host, entries]);
+  useEffect(() => {
+    const cancelled = messages.flatMap((message) => (message.kind === "cancelled" && message.taskId ? [message.taskId] : []));
+    dropDrafts(host, new Set([...cancelled, ...tasks.flatMap((task) => (task.state === "needs-answer" ? [] : [task.id]))]));
+  }, [host, messages, tasks]);
   const shown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
   useEffect(() => {
     if (shown && asked.id) goTo(askedId(asked.id));
@@ -200,7 +208,7 @@ function Conversation({
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
   const host = home.hostId ?? "home";
-  useAskedQuestions(entries, host, goTo, (id) => {
+  useAskedQuestions({ entries, messages, tasks }, host, goTo, (id) => {
     setFocus(id);
     setCollapsed(false);
   });
