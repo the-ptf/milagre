@@ -1,5 +1,6 @@
 import React, { useState, type ReactNode } from "react";
-import { Text, TextInput, View, type StyleProp, type TextInputInstance, type TextInputProps, type ViewStyle } from "react-native";
+import { Platform, Text, TextInput, View, type StyleProp, type TextInputInstance, type TextInputProps, type ViewStyle } from "react-native";
+import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import { lineHeight } from "../design-tokens";
 import { useTheme } from "../theme";
 import { useStyles } from "./styles";
@@ -32,7 +33,7 @@ export function Field({
     ? { borderWidth: 0, backgroundColor: "transparent" }
     : { borderColor: focused ? colors.accent : invalid ? colors.redInk : colors.lineStrong };
   const adorned = leading != null || trailing != null;
-  const input = (
+  const textInput = (
     <TextInput
       accessibilityLabel={label}
       autoCapitalize="none"
@@ -52,6 +53,7 @@ export function Field({
       style={[styles.input, props.multiline && { lineHeight: lineHeight.body }, adorned ? INNER : edge, props.style]}
     />
   );
+  const input = Platform.OS === "android" && props.multiline ? <SharedTouch>{textInput}</SharedTouch> : textInput;
   return (
     <View style={[{ gap: 8 }, containerStyle]}>
       {!hideLabel && <Text style={styles.label}>{label}</Text>}
@@ -66,6 +68,13 @@ export function Field({
       )}
     </View>
   );
+}
+
+/** Android's multiline input claims every touch on press, which cancels a swipe an ancestor is waiting to recognise (the
+ * composer's swipe up to Done); handing the input to the gesture system lets that swipe win once it starts. */
+function SharedTouch({ children }: { children: ReactNode }) {
+  const native = useNativeGesture({ disallowInterruption: false });
+  return <GestureDetector gesture={native}>{children}</GestureDetector>;
 }
 
 const INNER = { flex: 1, borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", paddingHorizontal: 0 } as const;

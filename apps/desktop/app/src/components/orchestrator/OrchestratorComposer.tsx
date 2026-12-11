@@ -118,6 +118,20 @@ function ReplyBar({ message, name, onClear }: { message: OrchestratorMessage; na
   );
 }
 
+function HiddenQuestions({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <div data-orchestrator-hidden-questions className="-mx-1 -mt-1 flex h-6 items-center gap-1 pl-1 text-12 text-ink-3">
+      <span className="flex text-orange">
+        <Icon icon={InformationCircleIcon} size={14} />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{count === 1 ? "1 question waiting" : `${count} questions waiting`}</span>
+      <Button variant="quiet" size={24} onClick={onShow}>
+        Show
+      </Button>
+    </div>
+  );
+}
+
 /** The page's prompt: a new message to the Orchestrator, or the typed answer to the question shown above it. */
 export function OrchestratorComposer({
   name,
@@ -131,6 +145,7 @@ export function OrchestratorComposer({
   reply = null,
   onClearReply,
   onHide,
+  onShow,
   onOpen,
   onTalk,
 }: {
@@ -145,12 +160,14 @@ export function OrchestratorComposer({
   reply?: OrchestratorMessage | null;
   onClearReply: () => void;
   onHide: () => void;
+  onShow: () => void;
   onOpen: (key: string) => void;
   onTalk?: () => void;
 }) {
   const [sent, setSent] = useState(0);
   const history = useSentPrompts();
   const card = hidden ? null : queue.card;
+  const waiting = hidden && queue.card ? queue.shown.length : 0;
   const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
   const submit = async (
     text: string,
@@ -190,9 +207,10 @@ export function OrchestratorComposer({
       onSent={() => setSent((count) => count + 1)}
       onEscape={reply ? onClearReply : undefined}
       header={
-        card || reply ? (
+        card || waiting || reply ? (
           <>
             {card && <QuestionCard queue={queue} env={env} onOpen={onOpen} onHide={onHide} />}
+            {waiting > 0 && <HiddenQuestions count={waiting} onShow={onShow} />}
             {reply && <ReplyBar message={reply} name={name} onClear={onClearReply} />}
           </>
         ) : undefined

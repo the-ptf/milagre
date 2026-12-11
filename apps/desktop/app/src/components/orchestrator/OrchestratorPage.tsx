@@ -101,6 +101,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
       onClearReply={() => setReply(null)}
       hidden={hiddenFor === waitingIds}
       onHide={() => setHiddenFor(waitingIds)}
+      onShow={() => setHiddenFor(null)}
       onOpen={onOpenTask}
       onTalk={() => void call.start()}
     />

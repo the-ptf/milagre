@@ -227,10 +227,21 @@ async function browserChecks() {
       0,
       "Angelo's header has no side panel toggle or Chat button, and no side panel: the board and the pill's menu cover both",
     );
+    const question = `!!document.querySelector('[data-orchestrator-page] [data-orchestrator-question]')`;
+    const hiddenRow = `document.querySelector('[data-orchestrator-page] [data-orchestrator-hidden-questions]')`;
+    await waitFor(question);
+    await evaluate(
+      `[...document.querySelectorAll('[data-orchestrator-page] [data-orchestrator-question] button')].find((button) => button.textContent === 'Hide').click()`,
+    );
+    await waitFor(`!${question} && ${hiddenRow}?.textContent.includes('1 question waiting')`);
+    await screenshot("angelo-question-hidden");
+    await evaluate(`[...${hiddenRow}.querySelectorAll('button')].find((button) => button.textContent === 'Show').click()`);
+    await waitFor(`${question} && !${hiddenRow}`);
+    await screenshot("angelo-question-shown-again");
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, and its pill sits centred with no side panel or header buttons beside it",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, its pill sits centred with no side panel or header buttons beside it, and a hidden question comes back with Show",
     );
     app.exit(0);
   } catch (error) {
