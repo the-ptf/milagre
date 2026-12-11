@@ -98,6 +98,8 @@ export interface OrchestratorTask {
   execution?: boolean;
   /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
   handoff?: string | null;
+  /** The merged PRs, by URL, that already moved its Chat to Done: reopening the Chat keeps it open until another merges. */
+  mergedDone?: string[];
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;

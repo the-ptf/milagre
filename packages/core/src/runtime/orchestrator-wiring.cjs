@@ -20,6 +20,8 @@ const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
+const { pullRequestUrls } = require("../merged-work.cjs");
+const { mergedClean, worktreeStatus } = require("../worktree-cleanup.cjs");
 
 const QUESTION_SCHEMA = {
   type: "object",
@@ -143,9 +145,23 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 
 function registerOrchestrator(
   { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
-  { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
+  {
+    projectRegistry,
+    projectName,
+    updateProject,
+    defaultProjectBase,
+    stopChat,
+    archiveChat,
+    patchChat,
+    respondPermission,
+    answerQuestion,
+    remote,
+    git,
+    routines,
+  },
 ) {
   let memorySync = null;
+  const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
   const store = createOrchestratorStore({
     file: path.join(dataDir, "orchestrator.json"),
     emit: (channel, value) => {
@@ -190,11 +206,8 @@ function registerOrchestrator(
         const key = chatKey(task.projectPath, task.sessionId);
         return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false, prs);
       },
-      taskPullRequests: (task) =>
-        (states.states.get(task.projectPath)?.sessions?.[task.sessionId]?.summary?.pullRequests ?? []).filter(
-          (ref) => typeof ref === "string" && ref.includes("/pull/"),
-        ),
-      pullRequests: async (urls) => (await pullRequests?.byUrls(urls)) ?? [],
+      taskPullRequests: (task) => pullRequestUrls(states.states.get(task.projectPath)?.sessions?.[task.sessionId]),
+      pullRequests: byUrls,
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
@@ -319,6 +332,15 @@ function registerOrchestrator(
       heldState: (projectPath) => states.states.get(projectPath),
       chatKey,
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
+      pullRequests: pullRequests ? byUrls : null,
+      pullRequestUrls,
+      workMerged: async (projectPath, sessionId, heads) => {
+        const state = await states.get(projectPath);
+        const worktree = state.worktrees[state.sessions[sessionId]?.worktree_id];
+        if (!worktree?.base || worktree.path === projectPath) return true;
+        return mergedClean(await worktreeStatus(worktree.path, worktree.base).catch(() => null), worktree.path, heads);
+      },
+      markDone: (projectPath, sessionId, mergedAt) => patchChat(projectPath, sessionId, { done: true }, { family: true, mergedAt }),
       images,
       remote,
       withTimeout,

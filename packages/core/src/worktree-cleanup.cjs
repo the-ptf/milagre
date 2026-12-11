@@ -2,7 +2,7 @@ const { createGit, callbackExec } = require("./git/client.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const defaultClient = createGit();
-const { text: git, commitOf } = defaultClient.read;
+const { text: git, commitOf, run } = defaultClient.read;
 
 const { WORKTREE_CHANGED: CHANGED_AFTER_CHECK } = require("@milagre/shared/git-codes").GIT_CODES;
 
@@ -32,6 +32,27 @@ async function worktreeStatus(worktreePath, base) {
     unpushed = Number((await git(worktreePath, ["rev-list", "--count", head, "--not", "--branches", "--remotes", ...reach, "--"])).trim());
   }
   return { uncommitted, unpushed, branch, head, removable: branch !== null && uncommitted === 0 && unpushed === 0 };
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether one of `heads` (the head commits of the worktree's merged pull requests) holds its HEAD. A squash or rebase
+ * merge leaves the branch's commits on no branch, and GitHub deletes the remote branch, so `worktreeStatus` counts
+ * merged work as unpushed. False when git can't tell.
+ */
+async function heldByMerged(worktreePath, heads) {
+  for (const head of new Set(heads)) {
+    if (!SHA.test(head ?? "")) continue;
+    if ((await run(worktreePath, ["merge-base", "--is-ancestor", "--end-of-options", "HEAD", head]).catch(() => null))?.ok) return true;
+  }
+  return false;
+}
+
+/** Whether nothing in the worktree is lost without it: nothing uncommitted, and every commit pushed or in a merged PR. */
+async function mergedClean(status, worktreePath, heads) {
+  if (!status || status.branch === null || status.uncommitted !== 0) return false;
+  return status.unpushed === 0 || heldByMerged(worktreePath, heads);
 }
 
 function isInside(root, target) {
@@ -75,4 +96,4 @@ async function removeWorktree({ path: worktreePath, root, projectPath, base, see
   return { removed: true, branch: now.branch, branchDeleted };
 }
 
-module.exports = { CHANGED_AFTER_CHECK, removeWorktree, worktreeStatus };
+module.exports = { CHANGED_AFTER_CHECK, removeWorktree, worktreeStatus, heldByMerged, mergedClean };

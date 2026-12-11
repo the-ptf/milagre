@@ -72,6 +72,8 @@ function toItem(node, viewer, sized) {
     deletions: Number(sizes?.deletions) || 0,
     createdAt: node.createdAt ?? "",
     updatedAt: node.updatedAt ?? "",
+    mergedAt: node.mergedAt ?? null,
+    headRefOid: node.headRefOid ?? "",
     mergeable: enumOr(node.mergeable, ["MERGEABLE", "CONFLICTING", "UNKNOWN"]),
     reviewDecision: enumOr(node.reviewDecision, ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"]),
     reviewRequested: Boolean(viewer) && reviewers.includes(viewer),

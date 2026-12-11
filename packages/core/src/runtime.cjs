@@ -32,6 +32,7 @@ const { DEFAULT_WORKTREE_ROOT } = require("./worktrees.cjs");
 const { branchPolicyNotes } = require("./branch-policy.cjs");
 const { registerChatEdit } = require("./runtime/chat-edit.cjs");
 const { removeWorktree, worktreeStatus } = require("./worktree-cleanup.cjs");
+const { createChatWorktreeRetire } = require("./runtime/chat-worktree-retire.cjs");
 const { WorktreeSetups } = require("./worktree-setup.cjs");
 const { SetupReview } = require("./setup-review.cjs");
 const { readDiffStat } = require("./diffstat.cjs");
@@ -56,7 +57,6 @@ const { createAccountsWiring, registerAccountScopes } = require("./runtime/accou
 const { recoverLimit } = require("./limit-switch.cjs");
 const { createUsage, registerTokenUsage } = require("./runtime/usage.cjs");
 const { registerOrchestrator } = require("./runtime/orchestrator-wiring.cjs");
-const { retireRunWorktree } = require("./routines/run-worktree.cjs");
 const { background: inBackgroundLane } = require("./process-lanes.cjs");
 const { emptyState, reconcileState, markDisconnectedSubagents, withWorktreeBases } = require("./project-state.cjs");
 const { migrateWorktreeChats } = require("./worktree-chats.cjs");
@@ -739,34 +739,7 @@ function createRuntime(options) {
         await environmentReady;
         return (await worktreeStatus(worktree.path, worktree.base).catch(() => null))?.removable === true;
       },
-      retire: (projectPath, worktreeId, chatIds) =>
-        track(
-          () =>
-            retireRunWorktree({
-              projectPath,
-              worktreeId,
-              chatIds,
-              state: async (scope) => (states.has(scope) ? states.get(scope) : null),
-              busy: (chatKey) => Boolean(chats.runs?.[chatKey] || chats.startingTurns?.has(chatKey) || chats.isBusy?.(chatKey)),
-              status: async (worktree) => {
-                await environmentReady;
-                return worktreeStatus(worktree.path, worktree.base).catch(() => null);
-              },
-              hasRemote: async (worktree) => Boolean((await git.text(worktree.path, ["remote"])).trim()),
-              openPullRequest: async (worktree) => {
-                const lookup = await readPullRequestStateOf(worktree.path).catch(() => ({ known: false, pr: null }));
-                return { known: lookup.known, open: lookup.pr?.state === "OPEN" };
-              },
-              closeChat: (chatKey) => releaseChat(chatKey),
-              retireChat: (chatKey) => retireChat(chatKey, { mode: "run-cleanup" }),
-              moveChats: (scope, sessionIds, change) => moveRunChats(scope, sessionIds, change),
-              remove: async (worktree) => {
-                const result = await handlers.get("worktree:remove")({}, worktree.path, { projectPath });
-                if (!result?.removed && !result?.alreadyRemoved) throw new Error("The Worktree wasn't removed.");
-              },
-            }),
-          background,
-        ),
+      retire: (projectPath, worktreeId, chatIds) => track(() => retireChatWorktree(projectPath, worktreeId, chatIds), background),
       base: defaultProjectBase,
       projectWorktree: async (projectPath) => Object.values((await linkedState(projectPath)).worktrees).find((worktree) => worktree.path === projectPath)?.id,
     },
@@ -1024,7 +997,6 @@ function createRuntime(options) {
     options,
     emit,
     commands,
-    handlers,
     agentCli,
     agents,
     antigravity,
@@ -1468,11 +1440,23 @@ function createRuntime(options) {
   const uploadSweepTimer = setInterval(sweepUploads, 24 * 60 * 60 * 1000);
   uploadSweepTimer.unref();
   void sweepUploads();
+  const retireChatWorktree = createChatWorktreeRetire({
+    states,
+    chats,
+    environmentReady,
+    git,
+    readPullRequestState: (cwd) => readPullRequestStateOf(cwd),
+    releaseChat,
+    retireChat,
+    moveRunChats,
+    removeWorktree: (worktreePath, options) => handlers.get("worktree:remove")({}, worktreePath, options),
+  });
   const doneSweep = createDoneSweep({
     settings: doneSettings,
     scopes: () => scopeStates.projects(),
     heldState,
-    archive: (scope, sessionId, retentionHours) => track(() => archiveDoneChat(scope, sessionId, retentionHours), background),
+    archive: (scope, sessionId, retentionHours) =>
+      track(() => archiveDoneChat(scope, sessionId, retentionHours, { retireWorktree: retireChatWorktree.done(pullRequests.byUrls) }), background),
     isClosing: () => closing,
   });
   doneSweep.start();
@@ -1548,7 +1532,20 @@ function createRuntime(options) {
   });
   const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
     { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages, validation },
-    { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
+    {
+      projectRegistry,
+      projectName,
+      updateProject,
+      defaultProjectBase,
+      stopChat,
+      archiveChat,
+      patchChat,
+      respondPermission,
+      answerQuestion,
+      remote,
+      git,
+      routines,
+    },
   );
   autopilot = orchestratorAutopilot;
   const close = () => shutdown.run();

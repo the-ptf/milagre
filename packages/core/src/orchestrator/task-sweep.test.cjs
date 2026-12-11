@@ -9,13 +9,14 @@ const { createTaskSweep } = require("./task-sweep.cjs");
 const HOUR = 60 * 60 * 1000;
 const NOW = 100 * HOUR;
 
-function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionHours = 24, remoteTasks = {}, remoteInvoke }) {
+function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionHours = 24, remoteTasks = {}, remoteInvoke, prs, kept = [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-task-sweep-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
   store.update((current) => ({ ...current, tasks: tasks.map((task) => ({ prompt: "do it", state: "started", projectPath: "/p/a", ...task })) }));
   const archived = [];
   const dropped = [];
+  const marked = [];
   const sweep = createTaskSweep({
     store,
     now: () => NOW,
@@ -26,6 +27,15 @@ function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionH
       chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
       archive: async (projectPath, sessionId) => archived.push(`${projectPath}#${sessionId}`),
       images: { drop: (id) => dropped.push(id) },
+      ...(prs && {
+        pullRequests: async (urls) => prs.filter((pr) => urls.includes(pr.url)),
+        pullRequestUrls: (session) => session?.summary?.pullRequests ?? [],
+        workMerged: async (_projectPath, sessionId, heads) => !kept.includes(sessionId) && heads.length > 0,
+        markDone: async (projectPath, sessionId, doneAt) => {
+          marked.push([`${projectPath}#${sessionId}`, doneAt]);
+          sessions[sessionId] = { ...sessions[sessionId], done_at: doneAt };
+        },
+      }),
       remote: {
         enabled: () => true,
         invoke:
@@ -40,7 +50,7 @@ function setup(t, { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionH
     },
   });
   const left = () => store.read().tasks.map((task) => task.id);
-  return { sweep, store, archived, dropped, left };
+  return { sweep, store, archived, dropped, marked, left };
 }
 
 const finished = (lastAt) => ({ summary: { lastOutcome: "completed", lastAt }, orchestrator: { hidden: true } });
@@ -136,4 +146,74 @@ test("a remote port that throws synchronously (daemon not fully wired yet) doesn
   });
   assert.deepEqual(await sweep.sweep(), ["archived"]);
   assert.deepEqual(left(), ["mirror"]);
+});
+
+const pr = (number, state, extra = {}) => ({ url: `https://github.com/o/r/pull/${number}`, state, headRefOid: `${number}`.padStart(40, "0"), ...extra });
+const withPrs = (...numbers) => ({
+  summary: { lastOutcome: "completed", lastAt: NOW - HOUR, pullRequests: numbers.map((number) => `https://github.com/o/r/pull/${number}`) },
+  orchestrator: { hidden: true },
+});
+
+test("a task whose PRs all merged moves its Chat to Done, dated at the merge, and leaves once the Done retention passed", async (t) => {
+  const mergedAt = new Date(NOW - 30 * HOUR).toISOString();
+  const { sweep, marked, left, store } = setup(t, {
+    tasks: [
+      { id: "old-merge", sessionId: 1, outcome: "merged" },
+      { id: "new-merge", sessionId: 2, outcome: "pull-request" },
+      { id: "open", sessionId: 3, outcome: "merged" },
+      { id: "one-open", sessionId: 4, outcome: "merged" },
+      { id: "unread", sessionId: 5, outcome: "merged" },
+      { id: "unmerged-work", sessionId: 6, outcome: "merged" },
+      { id: "running", sessionId: 7, outcome: "merged" },
+      { id: "placed", sessionId: 8, outcome: "merged" },
+      { id: "closed", sessionId: 9, outcome: "merged" },
+    ],
+    sessions: {
+      1: withPrs(1),
+      2: withPrs(2),
+      3: withPrs(3),
+      4: withPrs(4, 40),
+      5: withPrs(5),
+      6: withPrs(6),
+      7: withPrs(7),
+      8: { ...withPrs(8), orchestrator: { hidden: true, column: "review" } },
+      9: withPrs(9),
+    },
+    prs: [
+      pr(1, "MERGED", { mergedAt }),
+      pr(2, "MERGED", { mergedAt: new Date(NOW - HOUR).toISOString() }),
+      pr(3, "OPEN"),
+      pr(4, "MERGED"),
+      pr(40, "OPEN"),
+      pr(6, "MERGED"),
+      pr(7, "MERGED"),
+      pr(8, "MERGED"),
+      pr(9, "CLOSED"),
+    ],
+    kept: [6],
+    busy: ["/p/a#7"],
+  });
+  assert.deepEqual(await sweep.sweep(), ["old-merge"]);
+  assert.deepEqual(marked, [
+    ["/p/a#1", NOW - 30 * HOUR],
+    ["/p/a#2", NOW - HOUR],
+  ]);
+  assert.deepEqual(left(), ["new-merge", "open", "one-open", "unread", "unmerged-work", "running", "placed", "closed"]);
+  assert.deepEqual(store.task("new-merge").mergedDone, ["https://github.com/o/r/pull/2"]);
+});
+
+test("a merged task's Chat the owner reopened stays open until another of its PRs merges", async (t) => {
+  const prs = [pr(1, "MERGED")];
+  const { sweep, marked, store } = setup(t, {
+    tasks: [{ id: "reopened", sessionId: 1, outcome: "merged", mergedDone: ["https://github.com/o/r/pull/1"] }],
+    sessions: { 1: withPrs(1, 2) },
+    prs,
+  });
+  prs.push(pr(2, "OPEN"));
+  await sweep.sweep();
+  assert.deepEqual(marked, []);
+  prs[1] = pr(2, "MERGED");
+  await sweep.sweep();
+  assert.deepEqual(marked, [["/p/a#1", NOW]]);
+  assert.deepEqual(store.task("reopened").mergedDone, ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"]);
 });

@@ -1,7 +1,8 @@
-const { taskSwept } = require("@milagre/shared/orchestrator");
+const { placedColumn, taskBlockedText, taskSwept } = require("@milagre/shared/orchestrator");
 const { mirrorTask } = require("./placement.cjs");
 
 const REMOTE_READ_MS = 4000;
+const PR_READ_MS = 8000;
 
 function createTaskSweep({ store, ports, now = () => Date.now() }) {
   function localGone(retentionHours) {
@@ -17,6 +18,50 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       gone.push({ task, archive: hiddenIdle });
     }
     return gone;
+  }
+
+  function idleOpen(task, busy) {
+    if (task.remoteTaskId || task.state !== "started" || task.sessionId === null || !task.projectPath) return null;
+    const session = ports.heldState(task.projectPath)?.sessions?.[task.sessionId];
+    if (!session || session.archived || session.done_at || placedColumn(session) || taskBlockedText(session) || session.queued?.length) return null;
+    return busy.has(ports.chatKey(task.projectPath, task.sessionId)) ? null : session;
+  }
+
+  /**
+   * Moves to Done each idle task Chat whose pull requests are merged (none open) and whose Worktree holds nothing the
+   * merges didn't take in, dated when the last one merged: the Done sweep then archives it and removes its Worktree
+   * once the Done retention passes. A Chat the owner reopens stays open until another of its PRs merges.
+   */
+  async function doneOnMerge() {
+    const busy = ports.busy();
+    const candidates = [];
+    for (const task of store.read().tasks) {
+      const urls = idleOpen(task, busy) && ports.pullRequestUrls(ports.heldState(task.projectPath).sessions[task.sessionId]);
+      if (urls?.length) candidates.push({ task, urls });
+    }
+    if (!candidates.length) return [];
+    const read = await ports.withTimeout(Promise.resolve(ports.pullRequests(candidates.flatMap(({ urls }) => urls))), PR_READ_MS).catch(() => null);
+    const prs = new Map((read ?? []).map((pr) => [pr.url, pr]));
+    const marked = [];
+    for (const { task, urls } of candidates) {
+      if (urls.some((url) => !prs.has(url) || prs.get(url).state === "OPEN")) continue;
+      const merged = urls.map((url) => prs.get(url)).filter((pr) => pr.state === "MERGED");
+      if (!merged.length || merged.every((pr) => task.mergedDone?.includes(pr.url))) continue;
+      const heads = merged.map((pr) => pr.headRefOid).filter(Boolean);
+      if (!(await Promise.resolve(ports.workMerged(task.projectPath, task.sessionId, heads)).catch(() => false))) continue;
+      if (!idleOpen(store.task?.(task.id) ?? task, ports.busy())) continue;
+      const mergedAt = Math.max(...merged.map((pr) => Date.parse(pr.mergedAt ?? "")).filter(Number.isFinite));
+      try {
+        await ports.markDone(task.projectPath, task.sessionId, Math.min(now(), Number.isFinite(mergedAt) ? mergedAt : now()));
+      } catch (error) {
+        console.warn("[orchestrator] couldn't move a merged task's Chat to Done:", error.message);
+        continue;
+      }
+      const done = [...new Set([...(task.mergedDone ?? []), ...merged.map((pr) => pr.url)])];
+      store.update((current) => ({ ...current, tasks: current.tasks.map((entry) => (entry.id === task.id ? { ...entry, mergedDone: done } : entry)) }));
+      marked.push(task.id);
+    }
+    return marked;
   }
 
   // async so a port that throws before it's wired (the daemon's first sweep runs mid-startup) reads as offline, not a failed sweep
@@ -52,6 +97,7 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
   }
 
   async function sweep() {
+    if (ports.pullRequests) await doneOnMerge().catch((error) => console.warn("[orchestrator] the merged-task check failed:", error.message));
     const { retentionHours } = ports.doneSettings();
     const remote = await remoteGone();
     const gone = [...localGone(retentionHours), ...remote];

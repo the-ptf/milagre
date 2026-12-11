@@ -32,6 +32,10 @@ export type PullRequestListItem = {
   deletions: number;
   createdAt: string;
   updatedAt: string;
+  /** When it was merged (ISO); null while it isn't. */
+  mergedAt?: string | null;
+  /** The commit its branch pointed at when last read: for a merged PR, the work it took in. */
+  headRefOid?: string;
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   reviewRequested: boolean;

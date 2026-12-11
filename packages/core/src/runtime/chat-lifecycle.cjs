@@ -8,7 +8,6 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { issueFirstMessage, linearIssueContext, linearIssuePrompt, linearIssueRequest } = require("@milagre/shared/linear-issue");
 const { createProviderUpdates, createCliUpdateQueue, releaseVersion } = require("../agents/provider-updates.cjs");
 const { runCliUpdate } = require("../agents/cli-update.cjs");
-const { worktreeStatus } = require("../worktree-cleanup.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, archiveSubagent, deleteSession, patchSession } = require("@milagre/shared/project-edits");
 const { isRunChat, withRunChatsHidden } = require("../routines/runtime-adapter.cjs");
@@ -389,7 +388,6 @@ function createChatRetirement({
 
 function registerChatRetire({
   commands,
-  handlers,
   chats,
   editProject,
   environmentReady,
@@ -476,10 +474,11 @@ function registerChatRetire({
     if (rest.archived) return { ...rest, snoozed_until: undefined };
     return rest;
   }
-  async function patchChat(projectPath, sessionId, raw, { family = false } = {}) {
+  async function patchChat(projectPath, sessionId, raw, { family = false, mergedAt } = {}) {
     if (!scopeStates.has(projectPath)) return;
     const receivedAt = needsUserCount();
     const patch = sessionPatch(raw);
+    if (patch.done_at && Number.isFinite(mergedAt)) patch.done_at = Math.min(patch.done_at, mergedAt);
     if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
     const withBelow = (state) => {
       const pick = !family ? null : patch.done_at ? openSubchatsBelow : raw?.done === false ? subchatsDoneWith : null;
@@ -501,22 +500,18 @@ function registerChatRetire({
     await editProject(projectPath, (state) => patchSession(state, sessionId, { done_at: undefined }), { chats: [] });
   }
   const { archiveAndRelease, inReleaseOrder } = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
-  async function archiveDoneChat(scope, sessionId, retentionHours) {
+  async function archiveDoneChat(scope, sessionId, retentionHours, { retireWorktree } = {}) {
     if (!scopeStates.has(scope)) return false;
     const session = (await scopeStates.get(scope)).sessions[sessionId];
     if (!doneDue(session, retentionHours)) return false;
     const { released } = await archiveAndRelease(scope, sessionId, { archived: true, unread: false }, { done: true });
-    if (!(await released) || isLinkScopeKey(scope) || !states.has(scope)) return true;
+    if (!(await released) || isLinkScopeKey(scope) || !states.has(scope) || !retireWorktree) return true;
     const state = await states.get(scope);
     const worktree = state.worktrees[session.worktree_id];
     if (!worktree?.base || worktree.path === scope) return true;
     if (Object.values(state.sessions).some((other) => other.worktree_id === worktree.id && !other.archived && other.id !== session.id)) return true;
     await environmentReady;
-    const status = await worktreeStatus(worktree.path, worktree.base).catch(() => null);
-    if (!status?.removable) return true;
-    await handlers
-      .get("worktree:remove")({}, worktree.path, { projectPath: scope, chatId: `${scope}#${sessionId}`, seen: status })
-      .catch((error) => console.warn("Milagre kept a Done Chat's worktree:", error.message));
+    await retireWorktree(scope, worktree.id, session);
     return true;
   }
   commands.handle("chat:patch", async (_event, projectPath, sessionId, patch) => {
@@ -647,7 +642,6 @@ function registerChatLifecycle({
   options,
   emit,
   commands,
-  handlers,
   agentCli,
   agents,
   antigravity,
@@ -754,7 +748,6 @@ function registerChatLifecycle({
   });
   const { archiveChat, moveRunChats, archiveRunChat, keepRunChat, patchChat, reopenDoneChat, wakeSnoozedChat, archiveDoneChat } = registerChatRetire({
     commands,
-    handlers,
     chats,
     editProject,
     environmentReady,
