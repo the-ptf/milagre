@@ -549,13 +549,22 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
-      // The frame (safe-frame.tsx) is the test's whole window, with no side safe area.
-      if (base === "safe-frame" && !(id in modules))
+      // The frame (safe-frame.tsx) is the test's whole window; its side safe area is the window's `right`, none unless set.
+      if (base === "safe-frame" && !(id in modules)) {
+        const frame = () => {
+          const { width = 390, height = 844, left = 0, right = 0 } = modules["react-native"]?.useWindowDimensions?.() ?? {};
+          return { width: width - left - right, height, left, right };
+        };
         return {
-          useFrame: () => ({ width: 390, height: 844, ...modules["react-native"]?.useWindowDimensions?.(), left: 0, right: 0 }),
+          useFrame: frame,
+          useSideColumn: () => {
+            const { left, right } = frame();
+            return modules["react-native"]?.Platform?.OS === "ios" && left > 0 !== right > 0;
+          },
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };
+      }
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
@@ -3889,6 +3898,8 @@ function chatHost({
   localOutbox,
   computers,
   screenWidth = 402,
+  // The window's right safe area: 84 pt is the unfolded iPhone Duo's sensor column, where iOS stands the header buttons.
+  sideColumn = 0,
   split = phoneSplit,
   contextPreferences = { showContextSize: true, compactButtonDisplay: "threshold" },
   contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false },
@@ -4020,7 +4031,7 @@ function chatHost({
     Linking: {},
     StyleSheet: { absoluteFill: {} },
     useColorScheme: () => "light",
-    useWindowDimensions: () => ({ width: screenWidth, height: 874 }),
+    useWindowDimensions: () => ({ width: screenWidth, height: 874, right: sideColumn }),
   };
   const icons = new Proxy({}, { get: (_, name) => String(name) });
   const router = {
@@ -19276,8 +19287,8 @@ test("a phone Run Chat, hidden or kept, shows a Routine header button that opens
 
 test("the phone Chat header keeps its title on one line with an ellipsis, filling the room up to the toolbar group, as Browser and PR shortcuts appear", () => {
   const title = "Rotate staging API key before Friday";
-  const header = (screenWidth, { routines = [], routine, browserShortcut = null } = {}) => {
-    const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut });
+  const header = (screenWidth, { routines = [], routine, browserShortcut = null, sideColumn = 0 } = {}) => {
+    const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut, sideColumn });
     chat.params.id = "9";
     chat.session.snapshot.project.state.sessions[9] = { id: 9, worktree_id: 1, title, ...(routine ? { routine } : {}) };
     const tree = chat.render();
@@ -19299,6 +19310,9 @@ test("the phone Chat header keeps its title on one line with an ellipsis, fillin
   assert.equal(header(402, runChat), 258, "a Run Chat keeps Routine inside ⋯");
   assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
   assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
+  // Where the window's bars stand in a side column (the unfolded iPhone Duo), the buttons leave the header to the title.
+  assert.equal(header(402, { sideColumn: 84 }), 286, "only the header's edges are kept, in the window less the column");
+  assert.equal(header(402, { sideColumn: 84, browserShortcut: { accessibilityLabel: "Browser", onPress() {} } }), 286);
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
   assert.equal(header(375, runChat), 231);
   assert.equal(header(375), 231);

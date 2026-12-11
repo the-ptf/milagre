@@ -4,12 +4,12 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { openTab } from "./tab-navigation";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
+import Animated, { Easing, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { RightPanel, usePanelScreen, useRightPanelScreen } from "./side-panels";
 import { useCardMargins } from "./split-context";
-import { useFrame } from "./safe-frame";
+import { DockRoom, useFrame, useSideColumn } from "./safe-frame";
 import { CARD_MARGIN, CHANGES_WIDTH, DOCK_GUTTER, PANEL_MIN_WIDTH, clampPanelWidth } from "./split-width";
 import { setPanelWidth, usePanelWidth } from "./panel-width";
 import type { KeybindingCommandId } from "@milagre/shared/keybindings";
@@ -28,13 +28,18 @@ import { scaledTiming, useMotionScale } from "./motion";
 /**
  * The app's frame: on an iPad the right panel (Changes, a PR, a simulator, designs) docks beside the screen, pushing it
  * over as desktop's panels do. Narrower, the screen has the whole window and the panel slides over it (side-panels.tsx).
+ * Where the window's bars stand in a side column (the unfolded iPhone Duo), the screens keep spanning the window, so iOS
+ * keeps their header buttons in that column: the panel lies over them and they keep its room clear instead.
  */
 export function SplitShell({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme();
+  const room = useSharedValue(0);
   return (
     <View style={{ flex: 1, flexDirection: "row", overflow: "hidden", backgroundColor: colors.page }}>
-      <View style={{ flex: 1 }}>{children}</View>
-      <RightDock />
+      <View style={{ flex: 1 }}>
+        <DockRoom value={room}>{children}</DockRoom>
+      </View>
+      <RightDock room={room} />
     </View>
   );
 }
@@ -42,9 +47,10 @@ export function SplitShell({ children }: { children: React.ReactNode }) {
 /** iOS's own sidebar timing: quick off the mark, settling gently. */
 const SLIDE = { duration: duration.slow, easing: Easing.bezier(...easing.slide), reduceMotion: ReduceMotion.System };
 
-function RightDock() {
+function RightDock({ room }: { room: SharedValue<number> }) {
   const { colors } = useTheme();
   const window = useFrame();
+  const over = useSideColumn();
   const card = useCardMargins();
   const scale = useMotionScale();
   const { screen, shown } = useRightPanelScreen();
@@ -77,6 +83,11 @@ function RightDock() {
   const resize = useMemo(() => resizeGesture(width, preview, start, dragging, max, detents), [width, preview, start, dragging, max, detents]);
   const side = window.right;
   const slot = useAnimatedStyle(() => ({ width: progress.get() * (DOCK_GUTTER + width.get() + CARD_MARGIN + side) }));
+  useAnimatedReaction(
+    () => (over ? progress.get() * (DOCK_GUTTER + width.get() + CARD_MARGIN + side) : 0),
+    (next) => room.set(next),
+    [over, side],
+  );
   const sized = useAnimatedStyle(() => ({ width: width.get() }));
   const divider = useAnimatedStyle(() => ({ transform: [{ translateX: dragging.get() ? start.get() - preview.get() : 0 }] }));
   const standIn = useAnimatedStyle(() => ({ width: preview.get(), opacity: withTiming(dragging.get() ? 1 : 0, { duration: dragging.get() ? 100 : 200 }) }));
@@ -90,7 +101,7 @@ function RightDock() {
       pointerEvents={shown ? "auto" : "none"}
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
-      style={[s.dockSlot, slot]}
+      style={[s.dockSlot, over && s.overScreens, slot]}
     >
       <Animated.View
         style={[
@@ -248,6 +259,7 @@ const CARD_CORNERS = { borderRadius: radius.sheet, borderCurve: "continuous" } a
 
 const s = StyleSheet.create({
   dockSlot: { zIndex: 1 },
+  overScreens: { position: "absolute", top: 0, right: 0, bottom: 0 },
   grabber: { position: "absolute", left: 0, width: DOCK_GUTTER, alignItems: "center", justifyContent: "center" },
   standIn: {
     position: "absolute",
