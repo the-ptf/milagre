@@ -284,8 +284,11 @@ export function chatHeaderTitle({
   );
 }
 
-/** A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list. */
-export function ChatLeftToolbar({ back }: { back?: string }) {
+/**
+ * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
+ * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column.
+ */
+export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
   if (back === "angelo")
     return (
       <ChatToolbar shape="close">
@@ -294,10 +297,10 @@ export function ChatLeftToolbar({ back }: { back?: string }) {
         </HeaderActionGroup>
       </ChatToolbar>
     );
-  return <BackToolbar />;
+  return <BackToolbar grouped={grouped} />;
 }
 
-function BackToolbar() {
+function BackToolbar({ grouped }: { grouped: boolean }) {
   const column = useButtonsInColumn();
   const items = useMemo(
     () =>
@@ -310,7 +313,7 @@ function BackToolbar() {
       ),
     [],
   );
-  if (column) return null;
+  if (grouped && column) return null;
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
