@@ -1,6 +1,7 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
+const { ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -105,7 +106,13 @@ function startEvent(task, answers) {
   return null;
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
+/** A follow-up's videos join the task it continues; their paths go to that task's Chat with its words. */
+function joinVideos(store, target, videos = []) {
+  if (videos.length) store.updateTask(target.id, (current) => ({ videos: [...(current.videos ?? []), ...videos].slice(0, ORCHESTRATOR_MAX_VIDEOS) }));
+  return videos.map((video) => video.path);
+}
+
+function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -133,6 +140,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
+      await access.allow(taskId, route.projectPath);
       return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
     } catch (error) {
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
@@ -207,9 +215,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     if (!target) {
       drafting?.rest(route.reply);
       reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [] });
-    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId);
+    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId, null, joinVideos(store, target, task.videos));
     else
-      await messageTask(target.id, text).then(
+      await messageTask(target.id, text, joinVideos(store, target, task.videos)).then(
         () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
         (error) =>
           reply({
@@ -289,6 +297,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
       tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
+      await access.allow(taskId, store.task(taskId).projectPath);
       if (route.question) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
@@ -325,7 +334,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return waitOrStart(taskId, true);
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
-    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null) {
+    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = []) {
       if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
       if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting" || task.state === "needs-project") {
@@ -335,7 +344,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);
       }
-      await messageTask(task.id, text).then(
+      await messageTask(task.id, text, files).then(
         () => say({ role: "bot", taskId: task.id, text: reply ?? `Sent to ${task.title}.`, answers }),
         (error) =>
           say({
@@ -370,7 +379,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return null;
     },
   };
-  return { say, announce, routeAndStart, warmCall, actions };
+  return { say, announce, routeAndStart, go, warmCall, actions };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

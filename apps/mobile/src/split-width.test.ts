@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
+import { barsInSideColumn, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -21,6 +21,13 @@ test("a tall landscape frame pins the sidebar, a phone on its side does not", ()
   assert.equal(widthClass(788, 402), "regular", "iPhone landscape, less its camera insets");
   assert.equal(widthClass(744, 1133), "regular", "iPad mini portrait");
   assert.equal(widthClass(1024, 1366), "regular", "13-inch iPad portrait");
+});
+
+test("only the iPhone Duo's sensor column takes the navigation bar's buttons", () => {
+  assert.equal(barsInSideColumn({ left: 0, right: 61 }), true, "iPhone Duo cover");
+  assert.equal(barsInSideColumn({ left: 61, right: 0 }), true, "iPhone Duo turned the other way");
+  assert.equal(barsInSideColumn({ left: 0, right: 0 }), false, "iPhone portrait");
+  assert.equal(barsInSideColumn({ left: 59, right: 59 }), false, "iPhone landscape, camera insets at both sides");
 });
 
 test("a card reaches the top as it reaches the bottom, clear of a window's controls", () => {

@@ -5,6 +5,9 @@ import { Icon } from "../primitives/Icon";
 import { SectionLabel } from "../primitives/SectionLabel";
 import type { ChatRowShow } from "@milagre/shared/chat-row";
 import { useEvent } from "../../lib/stable";
+import { useSettings } from "../../lib/settings";
+import { freeDrop, freeRank } from "../../lib/chat-list";
+import { getFreeOrder, placeChats } from "../../lib/chat-pins";
 import { ChatRow, type ChatRowActions, type RowComputer, type SidebarRecent } from "./ChatRow";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { hiddenAsks, withoutSubchats } from "@milagre/shared/subchats";
@@ -47,10 +50,26 @@ export type FlatScope = {
   rows: SidebarRecent[];
 };
 
-function dragRowToGrid(event: ReactPointerEvent<HTMLElement>, key: string, onDragging: (key: string | null) => void) {
+type FlatTarget = { key: string; top: number; zone: "before" | "after" };
+
+/** Free order's part of a flat list drag: where the row would land among the list's rows, shown as a line and saved on drop. */
+type FlatReorder = {
+  hit: (x: number, y: number) => FlatTarget | null;
+  show: (target: FlatTarget | null) => void;
+  drop: (target: FlatTarget) => void;
+};
+
+function dragFlatRow(
+  event: ReactPointerEvent<HTMLElement>,
+  key: string,
+  onDragging: (key: string | null) => void,
+  reorder: FlatReorder | null,
+  toGrid: boolean,
+) {
   const start = { x: event.clientX, y: event.clientY };
   let started = false;
   let target: GridDropTarget | null = null;
+  let placed: FlatTarget | null = null;
   const move = (moveEvent: PointerEvent) => {
     if (!started) {
       if (Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < DRAG_THRESHOLD) return;
@@ -60,7 +79,9 @@ function dragRowToGrid(event: ReactPointerEvent<HTMLElement>, key: string, onDra
       document.body.style.userSelect = "none";
       window.getSelection()?.removeAllRanges();
     }
-    target = gridDrop.hit(moveEvent.clientX, moveEvent.clientY, key);
+    placed = reorder?.hit(moveEvent.clientX, moveEvent.clientY) ?? null;
+    reorder?.show(placed);
+    target = !placed && toGrid ? gridDrop.hit(moveEvent.clientX, moveEvent.clientY, key) : null;
     gridDrop.show(target);
   };
   const stop = () => {
@@ -69,6 +90,7 @@ function dragRowToGrid(event: ReactPointerEvent<HTMLElement>, key: string, onDra
     window.removeEventListener("pointercancel", stop);
     window.removeEventListener("keydown", escape, true);
     gridDrop.show(null);
+    reorder?.show(null);
     onDragging(null);
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
@@ -82,7 +104,8 @@ function dragRowToGrid(event: ReactPointerEvent<HTMLElement>, key: string, onDra
     };
     window.addEventListener("click", swallow, { capture: true, once: true });
     window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
-    if (target) gridDrop.drop(key, target);
+    if (placed) reorder?.drop(placed);
+    else if (target) gridDrop.drop(key, target);
   };
   const escape = (keyEvent: KeyboardEvent) => {
     if (keyEvent.key !== "Escape" || !started) return;
@@ -123,14 +146,6 @@ export function FlatChatList({
   const keys = useSidebarKeys();
   const listRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const pressed = event.target as HTMLElement;
-    const row = pressed.closest<HTMLElement>("[data-chat-key]");
-    const key = row?.dataset.chatKey;
-    if (!key || isLinkScopeKey(key.slice(0, key.lastIndexOf("#"))) || pressed.closest("a, input, [aria-haspopup]")) return;
-    dragRowToGrid(event, key, setDragging);
-  };
   const sidebarLinks = useSidebarLinks();
   const readScope = useEvent((scopeKey: string): RowActionsNow => {
     const scope = scopes.get(scopeKey);
@@ -172,6 +187,50 @@ export function FlatChatList({
       },
     );
   }, [chats]);
+  const [line, setLine] = useState<number | null>(null);
+  const free = useSettings().chatOrder === "free";
+  const readShown = useEvent(() => shownFlat);
+  const reorder = (source: string): FlatReorder => {
+    let last: FlatTarget | null = null;
+    return {
+      hit: (x, y) => {
+        const box = listRef.current?.getBoundingClientRect();
+        if (!box || x < box.left || x > box.right || y < box.top - 4 || y > box.bottom + 4) return (last = null);
+        const row = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-chat-id]");
+        const key = row?.closest<HTMLElement>("[data-chat-key]")?.dataset.chatKey;
+        if (!row || !key || !listRef.current!.contains(row)) return last;
+        if (key === source) return (last = null);
+        const rect = row.getBoundingClientRect();
+        const zone = y < rect.top + rect.height / 2 ? "before" : "after";
+        return (last = { key, zone, top: (zone === "before" ? rect.top : rect.bottom) - box.top });
+      },
+      show: (target) => setLine(target?.top ?? null),
+      drop: (target) => {
+        const saved = getFreeOrder();
+        const now = Date.now();
+        const others = readShown()
+          .map(({ item }) => item)
+          .filter((chat) => !chat.row.pinned && `${chat.scopeKey}#${chat.row.id}` !== source);
+        const at = others.findIndex((chat) => `${chat.scopeKey}#${chat.row.id}` === target.key);
+        if (at === -1) return;
+        const list = others.map((chat) => {
+          const key = `${chat.scopeKey}#${chat.row.id}`;
+          return { key, rank: freeRank(saved, key, chat.row.details, now) };
+        });
+        placeChats(freeDrop(list, at + (target.zone === "after" ? 1 : 0), source));
+      },
+    };
+  };
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const pressed = event.target as HTMLElement;
+    const row = pressed.closest<HTMLElement>("[data-chat-key]");
+    const key = row?.dataset.chatKey;
+    if (!key || pressed.closest("a, input, [aria-haspopup]")) return;
+    const toGrid = !isLinkScopeKey(key.slice(0, key.lastIndexOf("#")));
+    if (!toGrid && !free) return;
+    dragFlatRow(event, key, setDragging, free ? reorder(key) : null, toGrid);
+  };
   const flatKeys = {
     key: (chat: (typeof chats)[number]) => `${chat.scopeKey}#${chat.row.id}`,
     parent: (chat: (typeof chats)[number]) => (chat.row.parent === undefined ? undefined : `${chat.scopeKey}#${chat.row.parent}`),
@@ -181,7 +240,7 @@ export function FlatChatList({
   const standIn = standInRow(shownFlat, chats, flatKeys, isFlatActive);
   useUnfoldActiveFamily(activeFamilyRoot(chats, flatKeys, isFlatActive), activeFlat && flatKeys.key(activeFlat));
   return (
-    <div ref={listRef} data-chat-list-flat className="flex flex-col gap-px" onPointerDown={startDrag}>
+    <div ref={listRef} data-chat-list-flat className="relative flex flex-col gap-px" onPointerDown={startDrag}>
       {shownFlat.map(({ item: { scopeKey, row, offline }, subchat, depth, family, mark }) => {
         const scope = scopes.get(scopeKey)!;
         const { list } = scope;
@@ -212,6 +271,9 @@ export function FlatChatList({
           </div>
         );
       })}
+      {line !== null && (
+        <div data-drop-line className="pointer-events-none absolute inset-x-3 z-30 h-0.5 -translate-y-1/2 rounded-full bg-accent" style={{ top: line }} />
+      )}
     </div>
   );
 }

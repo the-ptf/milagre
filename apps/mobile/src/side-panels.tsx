@@ -24,8 +24,7 @@ import { getMotionScale, useTheme } from "./theme";
 import { dragTo, entered, settle } from "./panel-motion";
 import { useCardMargins } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, rightDocks, widthClass } from "./split-width";
-import { useFrame } from "./safe-frame";
-import { PanelRail, RAIL_MIN_WIDTH } from "./rail-store";
+import { useFrame, type Frame } from "./safe-frame";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
 import type { BrowserTab, ChatTab, DesignsTab, PageTab, SimulatorTab } from "./panel-tabs";
@@ -33,9 +32,15 @@ import { PanelPage } from "./panel-page";
 import { PANEL_SCREENS } from "./panel-page-screens";
 
 type Side = "left" | "right";
-type Screen = { token: object; chatId?: number; worktreeId?: number; pullRequest?: ScreenPullRequest };
+type Screen = { token: object; chatId?: number; chatKey?: string; worktreeId?: number; pullRequest?: ScreenPullRequest };
 type ScreenPullRequest = { number: number; chatKey: string; choices?: PrChoice[]; cwd?: string };
-type ChatTabs = { token: object; chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab; page?: PageTab };
+type ChatTabs = { chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab; page?: PageTab };
+type TabsByChat = ReadonlyMap<object | string, ChatTabs>;
+const tabsKey = (screen: Screen) => screen.chatKey ?? screen.token;
+const ownTabs = (screen: Screen, chatTabs: TabsByChat) => {
+  const own = chatTabs.get(tabsKey(screen));
+  return own && own.chatId === screen.chatId ? own : null;
+};
 type Panels = {
   screen: Screen | null;
   open: Side | null;
@@ -49,7 +54,7 @@ type Panels = {
   docks: boolean;
   docked: boolean;
   closeRight: () => void;
-  chatTabs: ChatTabs | null;
+  chatTabs: TabsByChat;
   openTab: (tab: ChatTab) => void;
   closeTab: (kind: ChatTab["kind"]) => void;
   tab: RightTab;
@@ -83,7 +88,7 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   const docking = useRef(docks);
   const [docked, setDocked] = useState(false);
   const dockedNow = useRef(false);
-  const [chatTabs, setChatTabs] = useState<ChatTabs | null>(null);
+  const [chatTabs, setChatTabs] = useState<TabsByChat>(() => new Map());
   const [pick, setPick] = useState<string | null>(null);
   const [covered, setCovered] = useState<object | null>(null);
   const [mounted, setMounted] = useState<Record<Side, boolean>>({ left: false, right: false });
@@ -115,6 +120,7 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   }, []);
   const detach = useCallback(
     (token: object) => {
+      setChatTabs((previous) => (previous.has(token) ? new Map([...previous].filter(([key]) => key !== token)) : previous));
       if (current.current?.token !== token) return;
       current.current = null;
       clear();
@@ -144,18 +150,21 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
     (next: ChatTab) => {
       const focused = current.current;
       if (!focused) return;
-      setChatTabs((previous) => {
-        const own =
-          previous && previous.token === focused.token && previous.chatId === focused.chatId ? previous : { token: focused.token, chatId: focused.chatId };
-        return { ...own, [next.kind]: next.target };
-      });
+      setChatTabs((previous) =>
+        new Map(previous).set(tabsKey(focused), { ...(ownTabs(focused, previous) ?? { chatId: focused.chatId }), [next.kind]: next.target }),
+      );
       setTab(next.kind);
       show("right");
     },
     [show],
   );
   const closeTab = useCallback((kind: ChatTab["kind"]) => {
-    setChatTabs((previous) => (previous ? { ...previous, [kind]: undefined } : previous));
+    const focused = current.current;
+    if (!focused) return;
+    setChatTabs((previous) => {
+      const own = ownTabs(focused, previous);
+      return own ? new Map(previous).set(tabsKey(focused), { ...own, [kind]: undefined }) : previous;
+    });
   }, []);
   useEffect(() => {
     docking.current = docks;
@@ -286,8 +295,8 @@ export function useRightPanelScreen() {
   return { screen, shown };
 }
 
-function rightTabs(screen: Screen, chatTabs: ChatTabs | null, phone = false): RightTab[] {
-  const own = chatTabs && chatTabs.token === screen.token && chatTabs.chatId === screen.chatId ? chatTabs : null;
+function rightTabs(screen: Screen, chatTabs: TabsByChat, phone = false): RightTab[] {
+  const own = ownTabs(screen, chatTabs);
   const tabs: RightTab[] = phone && workspaceTabsEnabled() && screen.worktreeId !== undefined ? ["tabs"] : [];
   if (screen.worktreeId !== undefined) tabs.push("changes");
   if (screen.pullRequest) tabs.push("pr");
@@ -298,8 +307,8 @@ function rightTabs(screen: Screen, chatTabs: ChatTabs | null, phone = false): Ri
   return tabs;
 }
 
-function panelTravel(width: number) {
-  return widthClass(width) === "compact" ? width : CHANGES_WIDTH + CARD_MARGIN * 2;
+function panelTravel({ width, left, right }: Frame) {
+  return widthClass(width) === "compact" ? left + width + right : CHANGES_WIDTH + CARD_MARGIN * 2 + right;
 }
 /**
  * Offers the right panel while this screen is focused: a leftward drag opens Changes. A rightward drag is left to the
@@ -308,43 +317,47 @@ function panelTravel(width: number) {
  */
 export function useSidePanels({
   chatId,
+  chatKey,
   worktreeId,
   pullRequest,
   passive = false,
 }: {
   chatId?: number;
+  chatKey?: string;
   worktreeId?: number;
   pullRequest?: ScreenPullRequest;
   passive?: boolean;
 }) {
   const panels = usePanels();
+  const host = useSession().client?.url;
+  const tabsChat = host && chatKey ? `${host}\n${chatKey}` : undefined;
   const [token] = useState(() => ({}));
   const { attach, update, detach, show, pull, settled, progress, from, setTab, setPick } = panels;
   const prNumber = pullRequest?.number;
   const prChat = pullRequest?.chatKey;
   const prChoices = pullRequest?.choices;
   const prCwd = pullRequest?.cwd;
-  const offer = useRef<Screen>({ token, chatId, worktreeId, pullRequest });
+  const offer = useRef<Screen>({ token, chatId, chatKey: tabsChat, worktreeId, pullRequest });
   useEffect(() => {
     if (passive) return;
     offer.current = {
       token,
       chatId,
+      chatKey: tabsChat,
       worktreeId,
       ...(prNumber && prChat
         ? { pullRequest: { number: prNumber, chatKey: prChat, ...(prChoices ? { choices: prChoices } : {}), ...(prCwd ? { cwd: prCwd } : {}) } }
         : {}),
     };
     update(offer.current);
-  }, [passive, update, token, chatId, worktreeId, prNumber, prChat, prChoices, prCwd]);
+  }, [passive, update, token, chatId, tabsChat, worktreeId, prNumber, prChat, prChoices, prCwd]);
   useFocusEffect(
     useCallback(() => {
       if (!passive) attach(offer.current);
     }, [passive, attach]),
   );
   useEffect(() => () => detach(token), [detach, token]);
-  const { width } = useFrame();
-  const travel = panelTravel(width);
+  const travel = panelTravel(useFrame());
   // Android: a screen another one covers draws its panels under that screen, not over it: Android sheets live in the
   // app's own view tree, below the panels.
   const { setCovered } = panels;
@@ -455,11 +468,11 @@ export function SidePanelsHost() {
   const room = useFrame();
   const { width } = room;
   const insets = useSafeAreaInsets();
+  const between = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets]);
   const cardTop = useCardMargins();
-  const railFrame = useFrame();
   const scale = useMotionScale();
   const card = widthClass(width) !== "compact";
-  const travel = panelTravel(width);
+  const travel = panelTravel(room);
   const right = useAnimatedStyle(() => ({ transform: [{ translateX: (1 + Math.min(progress.get(), 0)) * travel }] }));
   const shade = useAnimatedStyle(() => ({ opacity: Math.abs(progress.get()) }));
   const close = useMemo(
@@ -477,13 +490,12 @@ export function SidePanelsHost() {
     [progress, from, travel, open, settled, scale],
   );
   if (!screen || !session.client) return null;
-  const railed = railFrame.right >= RAIL_MIN_WIDTH;
   const frame = card
     ? ({
         position: "absolute",
         top: cardTop.top,
         bottom: cardTop.bottom,
-        right: CARD_MARGIN,
+        right: CARD_MARGIN + room.right,
         width: CHANGES_WIDTH,
         borderRadius: radius.sheet,
         borderCurve: "continuous",
@@ -492,7 +504,7 @@ export function SidePanelsHost() {
         backgroundColor: colors.surface,
         overflow: "hidden",
       } as const)
-    : [StyleSheet.absoluteFill, { backgroundColor: colors.page }];
+    : [StyleSheet.absoluteFill, { backgroundColor: colors.page, paddingLeft: room.left, paddingRight: room.right }];
   return (
     <View
       pointerEvents={open ? "auto" : "none"}
@@ -503,7 +515,7 @@ export function SidePanelsHost() {
       {/* Outside a card (an iPad's panels), a tap on the dimmed screen closes the panel, as a sheet's backdrop does. */}
       <Animated.View
         pointerEvents={open && card ? "auto" : "none"}
-        style={[{ position: "absolute", top: 0, bottom: 0, left: card ? -room.left : 0, right: card ? -room.right : 0, backgroundColor: colors.scrim }, shade]}
+        style={[{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.scrim }, shade]}
       >
         <Pressable
           accessibilityLabel="Close panel"
@@ -517,16 +529,14 @@ export function SidePanelsHost() {
       <GestureDetector gesture={close}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
           {/* A card sits clear of the status bar already, so what it holds lays out with no safe area of its own. */}
-          <SafeAreaInsetsContext.Provider value={card ? cardTop.below : insets}>
+          <SafeAreaInsetsContext.Provider value={card ? cardTop.below : between}>
             {mounted.right && !docks && rightTabs(screen, chatTabs, true).length > 0 && (
               <Animated.View
                 accessibilityElementsHidden={open !== "right"}
                 importantForAccessibility={open === "right" ? "auto" : "no-hide-descendants"}
                 style={[frame, right]}
               >
-                <PanelRail open={railed && open === "right"}>
-                  <RightPanel screen={screen} card={card} visible={open === "right"} />
-                </PanelRail>
+                <RightPanel screen={screen} card={card} visible={open === "right"} />
               </Animated.View>
             )}
           </SafeAreaInsetsContext.Provider>
@@ -550,7 +560,7 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
   const { worktreeId, pullRequest } = screen;
   const tabs = rightTabs(screen, chatTabs, !docks);
   const shownTab = tabs.includes(tab) ? tab : tabs[0];
-  const own = chatTabs && chatTabs.token === screen.token && chatTabs.chatId === screen.chatId ? chatTabs : null;
+  const own = ownTabs(screen, chatTabs);
   const changesKey = `${session.snapshot?.project.path}#${worktreeId}`;
   const [file, setFile] = useState<DiffTarget | null>(null);
   const [fileKey, setFileKey] = useState(changesKey);

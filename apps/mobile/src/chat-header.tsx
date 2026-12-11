@@ -10,11 +10,9 @@ import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useFrame } from "./safe-frame";
-import { RailNavButton, useRailItems, useRailTaken } from "./side-rail";
-import { RAIL_NAVIGATION } from "./rail-store";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
-import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, barsInSideColumn, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
@@ -36,10 +34,15 @@ function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const shown = useRailTaken() ? 0 : actionCount;
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + HEADER_BUTTON + (shown - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
+  const right = HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
   return Math.max(0, useChatWidth() - left - right);
+}
+
+/** Whether iOS stands the header's buttons in the iPhone Duo's sensor column instead of the bar's top row. */
+function useButtonsInColumn() {
+  const frame = useFrame();
+  return Platform.OS === "ios" && barsInSideColumn(frame);
 }
 
 /** The Chat's own width: the window less the right panel docked beside it. */
@@ -50,12 +53,20 @@ function useChatWidth() {
   return width - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
 
-/** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
+/**
+ * The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge,
+ * or the whole top row where the buttons stand in a side column.
+ */
 export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
   const chatWidth = useChatWidth();
-  const shown = useRailTaken() ? 0 : actionCount;
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
+  const column = useButtonsInColumn();
+  if (leading)
+    return (
+      <View style={{ alignItems: "flex-start", width: column ? Math.max(0, chatWidth - 2 * HEADER_EDGE) : headerTitleWidth(chatWidth, actionCount, Infinity) }}>
+        {children}
+      </View>
+    );
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount) }}>{children}</View>;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
@@ -107,27 +118,30 @@ export function chatStackHeader({
     <>
       <ChatStackOptions title={title} starting={starting} header={header} />
       {!closeToAngelo && sidebar}
-      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
+      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect} back={!closeToAngelo}>
         {actions}
       </ChatToolbar>
     </>
   );
 }
 
-/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, or down the side rail where the window has one. */
+/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere. */
 function ChatToolbar({
   shape,
   toolbar,
   onSelect,
+  back = false,
   children,
 }: {
   shape: string;
   toolbar?: ChatToolbarModel;
   onSelect?: (id: string) => void;
+  /** Back joins the actions' group where they stand in a side column, so the column holds one group, not two. */
+  back?: boolean;
   children: ReactNode;
 }) {
+  const grouped = useButtonsInColumn() && back;
   const slot = useHeaderSlot(children);
-  const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
     latest.current = onSelect;
@@ -138,15 +152,15 @@ function ChatToolbar({
     () =>
       native ? (
         // oxlint-disable-next-line react/refs -- `select` reads the ref only when a button is pressed, never during render
-        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select)
+        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select, grouped)
       ) : (
         <Stack.Toolbar.View key={shape} hidesSharedBackground>
           <HeaderSlot slot={slot} />
         </Stack.Toolbar.View>
       ),
-    [native, shape, slot, select],
+    [native, shape, slot, select, grouped],
   );
-  return onRail ? null : <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
 type ToolbarIcon = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
@@ -154,9 +168,10 @@ const MAX_COUNT_SYMBOL = 50;
 
 const countSymbol = (count: number) => (count >= 1 && count <= MAX_COUNT_SYMBOL ? `${count}.square` : "square.on.square");
 
-function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void) {
+function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void, back: boolean) {
   if (Platform.OS !== "ios") return [];
   return [
+    ...(back ? [<Stack.Toolbar.Button key="back" icon="chevron.left" accessibilityLabel="Back" onPress={backToList} />] : []),
     ...model.buttons.map((button) => (
       <Stack.Toolbar.Button
         key={button.id}
@@ -269,8 +284,11 @@ export function chatHeaderTitle({
   );
 }
 
-/** A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list. */
-export function ChatLeftToolbar({ back }: { back?: string }) {
+/**
+ * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
+ * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column.
+ */
+export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
   if (back === "angelo")
     return (
       <ChatToolbar shape="close">
@@ -279,10 +297,11 @@ export function ChatLeftToolbar({ back }: { back?: string }) {
         </HeaderActionGroup>
       </ChatToolbar>
     );
-  return <BackToolbar />;
+  return <BackToolbar grouped={grouped} />;
 }
 
-function BackToolbar() {
+function BackToolbar({ grouped }: { grouped: boolean }) {
+  const column = useButtonsInColumn();
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
@@ -294,8 +313,8 @@ function BackToolbar() {
       ),
     [],
   );
-  const rail = useMemo(() => <RailNavButton kind="back" onPress={backToList} />, []);
-  return useRailItems(rail, RAIL_NAVIGATION) ? null : <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+  if (grouped && column) return null;
+  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
 /** The header of a Chat paired beside another: Back on the first, the title, the actions and Close. */

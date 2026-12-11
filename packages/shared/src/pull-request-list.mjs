@@ -298,6 +298,15 @@ export function pullRequestBadge(item) {
   return null;
 }
 
+/** Which of a row's trailing status icons the state icon's badge already shows, so the row draws each status once. */
+export function pullRequestBadgeShows(badge) {
+  return {
+    conflict: badge === "conflict",
+    checks: badge === "failed" || badge === "running" || badge === "ready",
+    review: badge === "changes" || badge === "ready",
+  };
+}
+
 const branchKey = (repo, branch) => `${repo.toLowerCase()}\0${branch}`;
 
 /** For each stacked PR, the listed PR in the same repository whose head branch is its base; an open one wins over a closed one. */

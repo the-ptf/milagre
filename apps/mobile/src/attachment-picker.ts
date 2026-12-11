@@ -3,7 +3,17 @@ import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { File } from "expo-file-system";
 import * as Clipboard from "expo-clipboard";
+import * as Device from "expo-device";
+import { Platform } from "react-native";
 import { MAX_FILE_BYTES, MAX_PHOTO_BYTES, type Attachment } from "./attachments";
+import { askForMicrophone } from "./voice-recorder";
+
+const RECORDED_VIDEO_SECONDS = 120;
+
+/** UIKit throws instead of opening a camera an iOS simulator doesn't have. */
+function needCamera(task: string) {
+  if (Platform.OS === "ios" && !Device.isDevice) throw new Error(`This simulator has no camera. Use a phone to ${task}.`);
+}
 
 export type PastedImage = { uri: string; width: number; height: number; error?: string };
 
@@ -31,6 +41,7 @@ export async function pickAttachments(kind: "photos" | "camera" | "files" | "pas
     return [await preparePhoto({ uri: image.data, width: image.size.width, height: image.size.height, fileName: "Pasted image.png" }, 0)];
   }
   if (kind === "photos" || kind === "camera") {
+    if (kind === "camera") needCamera("take a photo");
     if (kind === "camera" && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Allow camera access in Settings to take a photo.");
     const result =
       kind === "camera"
@@ -56,12 +67,27 @@ export async function pickAttachments(kind: "photos" | "camera" | "files" | "pas
   );
 }
 
-async function prepareVideo(asset: ImagePicker.ImagePickerAsset, index: number): Promise<Attachment> {
+/** Records one video with the system camera, sound included, after asking for the camera and the microphone. */
+export async function recordVideo(): Promise<Attachment[]> {
+  needCamera("record a video");
+  if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("Allow camera access in Settings to record a video.");
+  if (!(await askForMicrophone()).granted) throw new Error("Allow microphone access in Settings to record a video with sound.");
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes: ["videos"],
+    videoMaxDuration: RECORDED_VIDEO_SECONDS,
+    // Medium keeps two minutes under the 50 MiB limit on iOS. Android records at the camera app's quality.
+    videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+  });
+  if (result.canceled) return [];
+  return Promise.all(result.assets.map((asset, index) => prepareVideo(asset, index, "Record a shorter one.")));
+}
+
+async function prepareVideo(asset: ImagePicker.ImagePickerAsset, index: number, tooBig = "Trim it in Photos, then attach it again."): Promise<Attachment> {
   const file = new File(asset.uri);
   const name = videoName(asset.fileName, index, asset.uri);
   if (file.size > MAX_FILE_BYTES) {
     discardPicked(file);
-    throw new Error(`${name} is larger than 50 MiB. Trim it in Photos, then attach it again.`);
+    throw new Error(`${name} is larger than 50 MiB. ${tooBig}`);
   }
   return { id: `${Date.now()}-${index}`, name, uri: asset.uri, base64: await file.base64(), video: true };
 }

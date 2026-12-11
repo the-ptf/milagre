@@ -1,11 +1,15 @@
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "./icon-data";
+import { useEffect, useState } from "react";
+import { Keyboard, Pressable, Text, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { ArrowDown01Icon, Cancel01Icon, CheckListIcon, CommandLineIcon, PlusSignIcon, ViewIcon } from "./icon-data";
 import { BRIEF_CHECKS_MAX, checkProblem, checksSummary, type OrchestratorCheck, type OrchestratorChecksChange } from "@milagre/shared/orchestrator";
-import { lineHeight, radius, space, type } from "./design-tokens";
+import { duration, easing, lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
+import { scaledTiming, useMotionScale, useReducedMotion } from "./motion";
 import { fonts, useTheme } from "./theme";
 import { Field, IconButton, InlineError, Segmented, pressStyle } from "./ui";
+
+const FOLD = { duration: duration.slow, easing: Easing.bezier(...easing.enter) };
 
 const KINDS = [
   { value: "look", title: "Look" },
@@ -96,27 +100,38 @@ export function DoneWhen({
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
+  const reduced = useReducedMotion();
+  const scale = useMotionScale();
+  const progress = useSharedValue(0);
+  const contentHeight = useSharedValue(0);
+  useEffect(() => {
+    progress.set(withTiming(open ? 1 : 0, scaledTiming(FOLD, reduced ? 0 : scale)));
+  }, [open, progress, reduced, scale]);
+  const body = useAnimatedStyle(() => ({ height: contentHeight.get() * progress.get(), opacity: progress.get() }));
+  const chevron = useAnimatedStyle(() => ({ transform: [{ rotate: `${progress.get() * 180}deg` }] }));
   if (!checks.length && !editable) return null;
   const summary = checksSummary(checks);
   return (
-    <View style={{ marginTop: space.md }}>
+    <View
+      style={{
+        marginTop: space.md,
+        borderRadius: radius.card,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.inset,
+        overflow: "hidden",
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          if (open) Keyboard.dismiss();
+          setOpen(!open);
+        }}
         style={({ pressed }) => [
-          {
-            flexDirection: "row",
-            alignItems: "center",
-            gap: space.md,
-            minHeight: 52,
-            paddingHorizontal: open ? 0 : space.md,
-            borderRadius: radius.card,
-            borderCurve: "continuous",
-            borderWidth: open ? 0 : 1,
-            borderColor: colors.line,
-            backgroundColor: open ? "transparent" : colors.inset,
-          },
+          { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 52, paddingHorizontal: space.md },
           pressStyle({ pressed, kind: "row" }),
         ]}
       >
@@ -131,35 +146,43 @@ export function DoneWhen({
             </Text>
           ) : null}
         </View>
-        <Icon icon={open ? ArrowUp01Icon : ArrowDown01Icon} tone="ink3" size={18} />
+        <Animated.View style={chevron}>
+          <Icon icon={ArrowDown01Icon} tone="ink3" size={18} />
+        </Animated.View>
       </Pressable>
-      {open ? (
-        <>
-          <View
-            style={{
-              marginTop: space.sm,
-              borderRadius: radius.card,
-              borderCurve: "continuous",
-              borderWidth: 1,
-              borderColor: colors.line,
-              backgroundColor: colors.inset,
-              overflow: "hidden",
-            }}
-          >
-            {checks.map((check, index) => (
-              <CheckRow key={check.text} check={check} first={index === 0} onRemove={editable ? () => onChange({ remove: check.text }) : null} />
-            ))}
-            {editable && checks.length < BRIEF_CHECKS_MAX ? (
-              <AddCheck checks={checks} first={!checks.length} onAdd={(check) => onChange({ add: check })} />
-            ) : null}
-          </View>
+      <Animated.View
+        pointerEvents={open ? "auto" : "none"}
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+        style={[{ overflow: "hidden" }, body]}
+      >
+        <View
+          onLayout={({ nativeEvent }) => contentHeight.set(nativeEvent.layout.height)}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, borderTopWidth: 1, borderTopColor: colors.line }}
+        >
+          {checks.map((check, index) => (
+            <CheckRow key={check.text} check={check} first={index === 0} onRemove={editable ? () => onChange({ remove: check.text }) : null} />
+          ))}
+          {editable && checks.length < BRIEF_CHECKS_MAX ? (
+            <AddCheck checks={checks} first={!checks.length} onAdd={(check) => onChange({ add: check })} />
+          ) : null}
           {editable ? (
-            <Text style={{ marginTop: space.sm, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+            <Text
+              style={{
+                paddingHorizontal: space.md,
+                paddingVertical: space.sm,
+                borderTopWidth: 1,
+                borderTopColor: colors.line,
+                color: colors.ink3,
+                fontSize: type.footnote,
+                lineHeight: lineHeight.footnote,
+              }}
+            >
               The agent must show each check passing. You can change them until it starts.
             </Text>
           ) : null}
-        </>
-      ) : null}
+        </View>
+      </Animated.View>
     </View>
   );
 }

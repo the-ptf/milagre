@@ -242,6 +242,20 @@ test("one list: equal activity goes to the earlier scope, rows without activity 
   assert.deepEqual(mergeScopeChats([], "recent"), []);
 });
 
+test("one list in Free order merges every Project's Chats by the ranks this device saved, and by start for the rest", () => {
+  const merged = mergeScopeChats(
+    [
+      { key: "/a", rows: [flatRow("1", 0, {}, 400), flatRow("2", 0, {}, 100)] },
+      { key: "/b", rows: [flatRow("2", 0, {}, 200), flatRow("1", 0, {}, 300)] },
+    ],
+    { "/a#2": 150, "/b#1": 50 },
+  );
+  assert.deepEqual(
+    merged.map(({ scopeKey, row }) => `${scopeKey}#${row.id}`),
+    ["/a#1", "/b#2", "/a#2", "/b#1"],
+  );
+});
+
 test("one list: newest Chat first orders across Projects by when each Chat began, whatever its id", () => {
   // /a's Chat 90 began before /b's Chat 2, though its id is larger and it was active more recently.
   const merged = mergeScopeChats(

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { ArrowMoveUpRightIcon, ShuffleIcon, SidebarLeftIcon } from "./icon-data";
-import { activeRoles, type OrchestratorSettings, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { activeRoles, taskRoomFacts, type OrchestratorSettings, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { allComputers } from "./all-computers";
@@ -26,17 +26,22 @@ function Routed({ task, projects, settings }: { task: OrchestratorTask; projects
   const session = useSession();
   const home = useOrchestratorClient();
   const accounts = useAccountNames(home.client);
-  const role = settings.roles.find((entry) => entry.id === task.role)?.name ?? task.role;
-  const row = (title: string, value: string, why?: string | null) => (
-    <ListRow key={title} title={title} value={value} subtitle={why ?? undefined} subtitleLines={2} chevron={false} />
+  const role = settings.roles.find((entry) => entry.id === task.role);
+  const account = accountName(accounts, task) ?? "Project's account";
+  const row = (title: string, value: string, why?: string | null, lines = 2) => (
+    <ListRow key={title} title={title} value={value} subtitle={why || undefined} subtitleLines={lines} chevron={false} />
   );
   return (
     <Group title="How I routed it" inset={0}>
       {row("Project", projectName(task.projectPath, projects), task.reason.project)}
-      {row("Role", role, task.reason.role)}
-      {row("Model", modelAndEffort(task.provider, task.model, task.effort, session.models))}
-      {row("Account", accountName(accounts, task) ?? "Project's account", task.reason.account)}
-      {row("Computer", task.computer ?? (home.hostName || "This computer"), task.reason.computer)}
+      {row("Role", role?.name ?? task.role, [role?.description, task.reason.role].filter(Boolean).join(" "), 3)}
+      {row("Model", modelAndEffort(task.provider, task.model, task.effort, session.models), [account, task.reason.account].filter(Boolean).join(" · "))}
+      {row(
+        "Computer",
+        task.computer ?? (home.hostName || "This computer"),
+        [taskRoomFacts(task.room).join(" · "), task.reason.computer].filter(Boolean).join(". "),
+        3,
+      )}
     </Group>
   );
 }

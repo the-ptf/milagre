@@ -114,7 +114,6 @@ import { LoadingLogo } from "../loading-logo";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
-import { useRailRoom } from "../side-rail";
 import {
   ChatHeaderPlace,
   chatHeaderActions,
@@ -292,7 +291,6 @@ function ChatPane({
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const split = useSplitLayout();
-  const railRoom = useRailRoom(!paired);
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
   const [actionBusy, setBusy] = useState(false);
   const [sentAnswers, setSentAnswers] = useState<{ requestId: string; message: ChatMessage | null; count: number } | null>(null);
@@ -607,11 +605,7 @@ function ChatPane({
   );
   const { rememberChat } = session;
   const canRemember = !secondary && !!params.id && !!session.snapshot?.project.state.sessions[Number(params.id)] && targetMatches;
-  useFocusEffect(
-    useCallback(() => {
-      if (canRemember) rememberChat(Number(params.id));
-    }, [canRemember, params.id, rememberChat]),
-  );
+  useFocusEffect(useCallback(() => void (canRemember && rememberChat(Number(params.id))), [canRemember, params.id, rememberChat]));
   const savedChatKey = targetMatches && projectPath && params.id ? `${projectPath}#${params.id}` : undefined;
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
   const [workspaceTabsOn] = useWorkspaceTabs();
@@ -621,6 +615,7 @@ function ChatPane({
   const tabCount = useTabCount(shownTabs);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
+    chatKey: savedChatKey,
     worktreeId: targetMatches && worktreeOf ? panelWorktree(session.snapshot?.project, worktreeOf.id) : undefined,
     pullRequest: prChatKey && pr && prCwd ? { number: pr.number, chatKey: prChatKey, choices: prChoices, ...(prPath ? {} : { cwd: prCwd }) } : undefined,
     passive: secondary,
@@ -1532,7 +1527,7 @@ function ChatPane({
   };
   const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, room: railRoom, close: closeToAngelo });
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
@@ -1818,7 +1813,7 @@ function ChatPane({
               title,
               starting: startingChat,
               header,
-              sidebar,
+              sidebar: <ChatLeftToolbar back={params.back} grouped />,
               closeToAngelo,
               shape: slots.shown.join("|"),
               actions: headerActions,

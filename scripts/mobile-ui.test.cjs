@@ -544,25 +544,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
-      // The frame (safe-frame.tsx) is the test's whole window, with no side safe area and so no side rail (side-rail.tsx).
+      // The frame (safe-frame.tsx) is the test's whole window, with no side safe area.
       if (base === "safe-frame" && !(id in modules))
         return {
           useFrame: () => ({ width: 390, height: 844, ...modules["react-native"]?.useWindowDimensions?.(), left: 0, right: 0 }),
           FrameShell: ({ children }) => children,
           SheetSides: ({ children }) => children,
         };
-      if (base === "side-rail" && !(id in modules))
-        return {
-          useRailItems: () => false,
-          useRailTaken: () => false,
-          useHasRail: () => false,
-          useRailRoom: () => 0,
-          useScopedRailOn: () => false,
-          SideRail: () => null,
-          RailNavButton: "RailNavButton",
-          RailToolbar: ({ children }) => children,
-        };
-      if (base === "rail-store" && !(id in modules)) return { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, RAIL_BOTTOM: 100, useScopedRail: () => false };
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
@@ -814,7 +802,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             return null;
           },
           useViewerChrome: ({ docked, close, tools, more }) => ({
-            rail: false,
             leading: docked ? undefined : jsx("CircleButton", { label: "Close artifact", onPress: close }),
             trailing: more || undefined,
             bar: tools,
@@ -974,7 +961,6 @@ const primitiveModules = {
     useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
   },
   "expo-haptics": { selectionAsync: async () => {} },
-  "../rail-store": { RAIL_NAVIGATION: 0, RAIL_ACTIONS: 1, useScopedRail: () => false },
   "@expo/ui": { Host: "Host", Switch: "Switch" },
   "@expo/ui/swift-ui/modifiers": new Proxy(
     {},
@@ -4973,8 +4959,6 @@ function allComputersFake(session, computers, storeCalls) {
 
 // The Chats list's title menu (chat-list-header.tsx): what the list shows, what its rows show, and the Project actions.
 const chatListToolbar = (nav) => find(nav.render(), (node) => node.type === "ChatListToolbar");
-// The side rail's buttons (ChatListRail in chat-list-header.tsx), where the window has a rail.
-const chatListRail = (nav) => nav.rail();
 
 function navigationHost(
   opening,
@@ -5070,9 +5054,7 @@ function navigationHost(
   const drawRows = (type, props, key) => (/^Navigation\w*Row$/.test(type?.name ?? "") ? type(props) : jsx(type, props, key));
   // A route to a Chat ends any split first (split-chats.ts); `closedSplits` counts how often.
   const closedSplits = [];
-  const railNodes = [];
   const { ProjectNavigation } = load("project-navigation.tsx", {
-    "./side-rail": { useRailItems: (node) => (railNodes.push(node), false) },
     "./split-chats": {
       ...load("split-chats.ts", { react: { useSyncExternalStore: (_subscribe, read) => read() } }),
       closeBeside: () => closedSplits.push(1),
@@ -5164,7 +5146,7 @@ function navigationHost(
     "./project-icon": { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
     "./project-search": { ProjectSearch: "ProjectSearch" },
     "./chat-display-setting": { useChatList: () => [chatList, () => {}] },
-    "./chat-list-header": { ChatListToolbar: "ChatListToolbar", ChatListRail: "ChatListRail" },
+    "./chat-list-header": { ChatListToolbar: "ChatListToolbar" },
     "expo-router": { Stack: { Screen: "StackScreen" } },
     "./choice-store": { showChoiceSheet: (request) => choiceRequests.push(request) },
     "./chat-list-order": load("chat-list-order.ts", { "@milagre/shared/chats": chats }),
@@ -5230,10 +5212,6 @@ function navigationHost(
     unmount: react.unmount,
     search: (text) => {
       query = text;
-    },
-    rail: () => {
-      render();
-      return railNodes.at(-1);
     },
   };
 }
@@ -6172,18 +6150,6 @@ test("the phone list and its Link picker leave out a running hidden Run Chat, an
   const waiting = setUp([{ requestId: "a1" }]);
   same(chats(waiting), [5, 4, 3]);
   same(picker(waiting), [5, 4, 3]);
-});
-
-test("the rail's Routines item says so while a hidden Run Chat is unread", () => {
-  const routines = (unread) => {
-    const nav = navigationHost(deferred().promise);
-    nav.state.project.state.sessions[5] = { id: 5, worktree_id: 1, unread, routine: { routineId: "tr", runId: "u5", hidden: true } };
-    return chatListRail(nav)
-      .props.more.sections.flatMap((section) => section.items)
-      .find((item) => item.id === "routines").subtitle;
-  };
-  assert.equal(routines(true), "Unread Runs");
-  assert.equal(routines(false), undefined);
 });
 
 test("Choose projects opens as a sheet over the sidebar instead of closing it", () => {
@@ -11402,6 +11368,9 @@ test("native pasted temporary images are deleted after compression fails", async
     "expo-document-picker": {},
     "expo-image-picker": {},
     "expo-clipboard": {},
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-file-system": {
       File: class {
         constructor(uri) {
@@ -11436,6 +11405,9 @@ test("clipboard screenshots use the same compressed image payload as picked phot
     "expo-image-picker": {},
     "expo-file-system": {},
     "expo-clipboard": { getImageAsync: async () => ({ data: "data:image/png;base64,c2NyZWVu", size: { width: 1170, height: 2532 } }) },
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-image-manipulator": {
       SaveFormat: { JPEG: "jpeg" },
       ImageManipulator: {
@@ -11494,6 +11466,9 @@ test("photo library includes videos, keeps their exported format and rejects ove
     },
     "expo-image-manipulator": {},
     "expo-clipboard": {},
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "./attachments": require("../apps/mobile/src/attachments.ts"),
   });
   const files = await pickAttachments("photos");
@@ -11521,10 +11496,39 @@ test("an empty or denied clipboard gives a useful error without adding an attach
     "expo-image-picker": {},
     "expo-file-system": {},
     "expo-clipboard": { getImageAsync: async () => null },
+    "expo-device": { isDevice: true },
+    "react-native": { Platform: { OS: "ios" } },
+    "./voice-recorder": { askForMicrophone: async () => ({ granted: true }) },
     "expo-image-manipulator": {},
     "./attachments": require("../apps/mobile/src/attachments.ts"),
   });
   await assert.rejects(pickAttachments("paste"), /Copy an image.*paste access/);
+});
+
+test("a video for Angelo asks for the camera then the microphone, and an iOS simulator says it has no camera instead of crashing", async () => {
+  const asked = [];
+  const picker = (isDevice, mic = true) =>
+    load("attachment-picker.ts", {
+      "expo-document-picker": {},
+      "expo-image-picker": {
+        requestCameraPermissionsAsync: async () => (asked.push("camera"), { granted: true }),
+        launchCameraAsync: async (options) => (asked.push(options.mediaTypes.join()), { canceled: true }),
+        UIImagePickerControllerQualityType: { Medium: 1 },
+      },
+      "expo-file-system": {},
+      "expo-clipboard": {},
+      "expo-device": { isDevice },
+      "react-native": { Platform: { OS: "ios" } },
+      "./voice-recorder": { askForMicrophone: async () => (asked.push("microphone"), { granted: mic }) },
+      "expo-image-manipulator": {},
+      "./attachments": require("../apps/mobile/src/attachments.ts"),
+    });
+  await assert.rejects(picker(false).recordVideo(), /simulator has no camera/);
+  await assert.rejects(picker(false).pickAttachments("camera"), /simulator has no camera/);
+  assert.deepEqual(asked, []);
+  await assert.rejects(picker(true, false).recordVideo(), /Allow microphone access/);
+  assert.equal((await picker(true).recordVideo()).length, 0, "a cancelled recording attaches nothing");
+  assert.deepEqual(asked, ["camera", "microphone", "camera", "microphone", "videos"]);
 });
 
 test("revisited mobile transcripts render their cached messages before refresh, including offline", async () => {
@@ -13679,6 +13683,8 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
+    "@milagre/shared/simulator-comments": { parseSimulatorComments: () => null, simulatorCommentImageName: (id) => `simulator-comment-${id}.png` },
+    "./simulator-comments-card": { SimulatorCommentsCard: "SimulatorCommentsCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
     "./issue-card": { IssueCard: "IssueCard" },
@@ -13815,6 +13821,8 @@ test("mobile tool display keeps compact progress specific and Full detail in ord
       "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
       "@milagre/shared/page-comments": { parsePageComments: () => null },
       "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
+      "@milagre/shared/simulator-comments": { parseSimulatorComments: () => null, simulatorCommentImageName: (id) => `simulator-comment-${id}.png` },
+      "./simulator-comments-card": { SimulatorCommentsCard: "SimulatorCommentsCard" },
       "./answer-card": { AnswerCard: "AnswerCard" },
       "./chat-display-setting": { useToolCallDisplay: () => [display, () => {}] },
       "./display-clock": { useDisplayValue: (_interval, compute) => compute(Date.now()) },
@@ -15975,6 +15983,8 @@ test("mobile ChatReply shows the usage-limit card instead of the failed line, wi
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
+    "@milagre/shared/simulator-comments": { parseSimulatorComments: () => null, simulatorCommentImageName: (id) => `simulator-comment-${id}.png` },
+    "./simulator-comments-card": { SimulatorCommentsCard: "SimulatorCommentsCard" },
     "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
@@ -16034,6 +16044,8 @@ test("mobile ChatReply marks a Delegation and its report with their sender, neve
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
+    "@milagre/shared/simulator-comments": { parseSimulatorComments: () => null, simulatorCommentImageName: (id) => `simulator-comment-${id}.png` },
+    "./simulator-comments-card": { SimulatorCommentsCard: "SimulatorCommentsCard" },
     "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
@@ -18115,28 +18127,6 @@ test("undo changes on the phone: task list, conflict-only choice, stale preview 
   assert.deepEqual(previews, [["recovery", "Redo"]]);
 });
 
-test("the rail opens Settings, Search, Routines and Pull requests, and the filter menu ends with Add Project and Link Projects", () => {
-  const nav = navigationHost(deferred().promise);
-  const rail = chatListRail(nav);
-  rail.props.onSettings();
-  rail.props.onSearch();
-  rail.props.more.onSelect("routines");
-  rail.props.more.onSelect("pull-requests");
-  assert.deepEqual(nav.routes, ["/settings", "/search", "/routines", "/pull-requests"]);
-  const menu = chatListToolbar(nav);
-  same(
-    menu.props.sections.at(-1).items.map((item) => item.title),
-    ["Add Project", "Link Projects"],
-  );
-  menu.props.onSelect("link");
-  assert.deepEqual(nav.routes.slice(4), ["/link-projects"]);
-  assert.equal(
-    find(nav.render(), (node) => node.props?.label === "Settings"),
-    undefined,
-    "Settings isn't in the header",
-  );
-});
-
 test("the Search tab lists only the Chats its query matches, and shows no title", () => {
   const nav = navigationHost(deferred().promise);
   nav.state.project.state.sessions[4] = { id: 4, worktree_id: 1, title: "Relay work" };
@@ -18152,13 +18142,6 @@ test("the Search tab lists only the Chats its query matches, and shows no title"
   );
   nav.search("");
   assert.equal(chats(), all, "an empty query lists everything");
-});
-
-test("the rail leaves Routines out when the computer can't offer them (an older computer, a confined phone)", () => {
-  const nav = navigationHost(deferred().promise, { routinesAvailable: false });
-  const pages = new Set(chatListRail(nav).props.more.sections.flatMap((section) => section.items.map((item) => item.id)));
-  assert.ok(pages.has("pull-requests"));
-  assert.ok(!pages.has("routines"));
 });
 
 test("the bar's filter menu holds desktop's filters, Projects and what rows show, and the bar's New Chat opens in the open Project", async () => {
@@ -19320,6 +19303,8 @@ test("mobile ChatReply turns a heartbeat_create step into the Heartbeat set card
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
+    "@milagre/shared/simulator-comments": { parseSimulatorComments: () => null, simulatorCommentImageName: (id) => `simulator-comment-${id}.png` },
+    "./simulator-comments-card": { SimulatorCommentsCard: "SimulatorCommentsCard" },
     "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["full", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
@@ -22518,6 +22503,37 @@ test("switching existing iPad Chats keeps docked Changes open", () => {
     assert.equal(host.render().docked, true);
     host.render().update({ ...next, worktreeId: 3 });
     assert.equal(host.render().docked, true, "Worktree updates preserve the open panel");
+  } finally {
+    host.cleanup();
+  }
+});
+
+test("each iPad Chat keeps its own docked simulator tab across a switch to another Chat and back", () => {
+  const host = panelHost(1194);
+  try {
+    const simulatorOf = (screen) => host.render().chatTabs.get(screen.chatKey ?? screen.token)?.simulator;
+    const visit = (from, screen) => {
+      host.render().detach(from.token);
+      host.render().attach(screen);
+      host.paint();
+      return screen;
+    };
+    const first = visit(host.old, { token: {}, chatId: 1, chatKey: "mac\n/p#1" });
+    const target = { hostId: "mac", chatId: "/p#1" };
+    host.render().openTab({ kind: "simulator", target });
+    const other = visit(first, { token: {}, chatId: 1, chatKey: "mac\n/q#1" });
+    assert.equal(simulatorOf(other), undefined, "another Chat with the same number keeps its own, empty panel");
+    let back = visit(other, { token: {}, chatId: 1, chatKey: first.chatKey });
+    assert.deepEqual(simulatorOf(back), target, "the Chat finds its simulator again");
+    assert.equal(host.render().docked, true);
+    assert.equal(host.render().tab, "simulator");
+    host.render().closeTab("simulator");
+    back = visit(visit(back, { ...other, token: {} }), { ...back, token: {} });
+    assert.equal(simulatorOf(back), undefined, "a closed simulator stays closed when the Chat comes back");
+    const draft = visit(back, { token: {} });
+    host.render().openTab({ kind: "simulator", target });
+    host.render().detach(draft.token);
+    assert.equal(host.render().chatTabs.has(draft.token), false, "a screen without a Chat drops its tabs when it goes");
   } finally {
     host.cleanup();
   }

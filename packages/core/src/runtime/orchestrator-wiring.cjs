@@ -10,6 +10,7 @@ const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
+const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
@@ -183,6 +184,7 @@ function registerOrchestrator(
       runDirect,
       images,
       messageImages,
+      uploadsRoot: () => uploadsRoot(dataDir),
       models: (projectPath) => commands.get("agent:models")({}, projectPath),
       taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);
@@ -285,7 +287,9 @@ function registerOrchestrator(
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());
   commands.handle("orchestrator:settings:save", (_event, patch) => orchestrator.saveSettings(patch));
-  commands.handle("orchestrator:send", (event, prompt, options) => orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant));
+  commands.handle("orchestrator:send", (event, prompt, options) =>
+    orchestrator.send(prompt, options ?? {}, event?.localMcp?.executionGrant, event?.localMcp?.handoff),
+  );
   commands.handle("orchestrator:task:project", (_event, taskId, projectPath) => orchestrator.pickProject(String(taskId), String(projectPath)));
   commands.handle("orchestrator:task:sidebar", (_event, taskId, shown) => orchestrator.showInSidebar(String(taskId), shown === true));
   commands.handle("orchestrator:task:undo", (_event, taskId) => orchestrator.undo(String(taskId)));

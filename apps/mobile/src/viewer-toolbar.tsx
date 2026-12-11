@@ -7,12 +7,10 @@ import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { CircleButton, tap } from "./ui";
 import { pressStyle } from "./primitives/press-style";
-import { RAIL_BOTTOM, RAIL_NAVIGATION, useScopedRail } from "./rail-store";
-import { RailNavButton } from "./side-rail";
 
 /**
  * The floating capsule under a Designs or Artifact viewer: Paradise's grid, then what you do to the design, Try (only
- * when it runs) and Comment. Down a side rail it stands upright.
+ * when it runs) and Comment.
  */
 export function ViewerToolbar({ grid, onTry, onComment }: { grid?: { label: string; onPress: () => void }; onTry?: () => void; onComment: () => void }) {
   return (
@@ -84,33 +82,13 @@ export function TryStatus({ onStop }: { onStop: () => void }) {
 }
 
 /**
- * A full-screen viewer's buttons down the iPhone Duo's side rail: Close on top, its toolbar and ⋯ at the foot. Returns
- * whether they went there, so the header and the floating toolbar leave them out.
- */
-function useViewerRail({ onClose, tools, more }: { onClose?: () => void; tools: ReactNode; more: ReactNode }) {
-  const on = useScopedRail(onClose ? <RailNavButton kind="close" onPress={onClose} /> : null, RAIL_NAVIGATION);
-  useScopedRail(
-    tools || more ? (
-      <View style={{ alignItems: "center", gap: space.sm }}>
-        {tools}
-        {more}
-      </View>
-    ) : null,
-    RAIL_BOTTOM,
-  );
-  return on;
-}
-
-/**
- * Where a Designs or Artifact viewer's buttons go: Close and ⋯ in its header with the toolbar floating at the foot, or
- * all of them down the side rail. `docked` is set in the panel beside the Chat (an iPad), whose own button closes it.
+ * Where a Designs or Artifact viewer's buttons go: Close and ⋯ in its header, the toolbar floating at the foot. `docked`
+ * is set in the panel beside the Chat (an iPad), whose own button closes it.
  */
 export function useViewerChrome({ docked, close, tools, more }: { docked: boolean; close: () => void; tools: ReactNode; more: ReactNode }) {
-  const rail = useViewerRail({ onClose: docked ? undefined : close, tools, more });
   return {
-    rail,
-    leading: docked || rail ? undefined : <CircleButton label="Close artifact" icon={Cancel01Icon} onPress={close} />,
-    trailing: rail ? undefined : more || undefined,
-    bar: rail ? null : tools,
+    leading: docked ? undefined : <CircleButton label="Close artifact" icon={Cancel01Icon} onPress={close} />,
+    trailing: more || undefined,
+    bar: tools,
   };
 }

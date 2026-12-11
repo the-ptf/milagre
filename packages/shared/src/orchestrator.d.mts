@@ -70,11 +70,19 @@ export interface OrchestratorAnalysis {
   model: string;
 }
 
+/** A video sent to Angelo: the name it shows and where the host saved it. */
+export interface OrchestratorVideo {
+  name: string;
+  path: string;
+}
+
 export interface OrchestratorSendOptions {
   execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
+  /** Videos already uploaded to the host under `ANGELO_UPLOAD_SCOPE`. */
+  videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
 }
@@ -88,6 +96,8 @@ export interface OrchestratorRoutineRef {
 export interface OrchestratorTask {
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
+  /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
+  handoff?: string | null;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -105,6 +115,8 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
+  /** The room Angelo measured on the computer it placed the task on, when it placed it. */
+  room?: OrchestratorTaskRoom | null;
   /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
@@ -125,12 +137,22 @@ export interface OrchestratorTask {
   permissionMode: "ask" | "auto" | "full";
   answered: OrchestratorAnswer[];
   images: number;
+  videos?: OrchestratorVideo[];
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
   /** The Orchestrator Routine whose Run started this task. */
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
-export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+/** Fractions from 0 to 1: `cpu` is load per core, `memoryFree` the share of memory available; `agents` the busy Chats. */
+export interface OrchestratorTaskRoom {
+  cpu: number | null;
+  memoryFree: number | null;
+  agents: number | null;
+}
+export function normalizeTaskRoom(raw: unknown): OrchestratorTaskRoom | null;
+export function taskRoomFacts(room: OrchestratorTaskRoom | null | undefined): string[];
+
+export type OrchestratorStartStep = "access" | "computer" | "account" | "worktree" | "chat";
 export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 
@@ -175,6 +197,7 @@ export interface OrchestratorMessage {
   at: number;
   taskId: string | null;
   images: number;
+  videos?: OrchestratorVideo[];
   /** A sent message Angelo hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
@@ -271,6 +294,9 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+export const ORCHESTRATOR_MAX_VIDEOS: number;
+export const ANGELO_UPLOAD_SCOPE: string;
+export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];

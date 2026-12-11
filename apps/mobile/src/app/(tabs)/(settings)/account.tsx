@@ -13,7 +13,7 @@ export default function AccountScreen() {
   const params = useLocalSearchParams<{ provider: string; id: string; hostId?: string }>();
   const provider = params.provider as ModelProvider;
   const computer = useAccountsComputer(params.hostId);
-  const accounts = useAccounts(computer.client, computer.current);
+  const accounts = useAccounts(computer.client, computer.current, { terminal: true });
   const group = accounts.snapshot?.providers.find((entry) => entry.provider === provider);
   const account = group?.accounts.find((entry) => entry.id === params.id);
   const managed = group ? managedProvider(group) : false;

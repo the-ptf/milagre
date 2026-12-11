@@ -42,7 +42,7 @@ export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 /** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
-export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
+export const START_STEPS = Object.freeze(["access", "computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -66,6 +66,18 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_VIDEOS = 3;
+/** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
+export const ANGELO_UPLOAD_SCOPE = "angelo";
+
+/** Videos sent with a message: the name it shows and where the host saved it. */
+export function normalizeOrchestratorVideos(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((video) => isObject(video) && text(video.name, 180) && typeof video.path === "string" && video.path.startsWith("/") && video.path.length <= 4096)
+    .slice(0, ORCHESTRATOR_MAX_VIDEOS)
+    .map((video) => ({ name: text(video.name, 180), path: video.path }));
+}
 
 /** Angelo's own `/` commands, listed before skills in its composer. */
 export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
@@ -138,7 +150,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   callSpeed: 1,
   callLanguage: "en",
   name: "Angelo",
-  boardHidden: true,
+  boardHidden: false,
   autoStart: true,
   startDelaySeconds: 10,
   learnFromChat: true,
@@ -234,7 +246,7 @@ export function normalizeOrchestratorSettings(raw) {
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),
     name: savedName(value.name),
-    boardHidden: value.boardHidden !== false,
+    boardHidden: value.boardHidden === true,
     learnFromChat: value.learnFromChat !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
@@ -257,6 +269,7 @@ export function normalizeOrchestratorTask(raw) {
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
     execution: raw.execution === true,
+    handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
     executionGrant:
       raw.executionGrant == null
         ? null
@@ -291,6 +304,7 @@ export function normalizeOrchestratorTask(raw) {
     model: typeof raw.model === "string" ? raw.model : null,
     effort: typeof raw.effort === "string" ? raw.effort : null,
     accountId: typeof raw.accountId === "string" ? raw.accountId : null,
+    room: normalizeTaskRoom(raw.room),
     reason: {
       project: text(reason.project, 200),
       role: text(reason.role, 200),
@@ -304,12 +318,34 @@ export function normalizeOrchestratorTask(raw) {
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
     answered: Array.isArray(raw.answered) ? raw.answered.filter(isObject).slice(-50) : [],
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     limit:
       isObject(raw.limit) && PROVIDER_IDS.has(raw.limit.provider)
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
     routine: routineRef(raw.routine, true),
   };
+}
+
+const fraction = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null);
+
+/** The room Angelo measured on the computer a task was placed on, when it placed it; `null` when it measured none. */
+export function normalizeTaskRoom(raw) {
+  if (!isObject(raw)) return null;
+  const cpu = fraction(raw.cpu);
+  const memoryFree = fraction(raw.memoryFree);
+  const agents = Number.isInteger(raw.agents) && raw.agents >= 0 ? raw.agents : null;
+  return cpu === null && memoryFree === null && agents === null ? null : { cpu, memoryFree, agents };
+}
+
+/** A task's measured room as short facts, e.g. `["85% CPU free", "40% memory free", "2 agents running"]`. */
+export function taskRoomFacts(room) {
+  if (!room) return [];
+  const facts = [];
+  if (room.cpu !== null) facts.push(`${Math.round((1 - room.cpu) * 100)}% CPU free`);
+  if (room.memoryFree !== null) facts.push(`${Math.round(room.memoryFree * 100)}% memory free`);
+  if (room.agents !== null) facts.push(room.agents === 0 ? "No agents running" : room.agents === 1 ? "1 agent running" : `${room.agents} agents running`);
+  return facts;
 }
 
 /** What a task's card says while its provider is at its usage limit; `null` when it isn't. */
@@ -422,6 +458,7 @@ export function normalizeOrchestratorMessage(raw) {
     at: Number.isFinite(raw.at) ? raw.at : 0,
     taskId: typeof raw.taskId === "string" ? raw.taskId : null,
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,

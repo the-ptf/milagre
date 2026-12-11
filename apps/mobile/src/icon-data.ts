@@ -134,8 +134,6 @@ export { default as MoreVerticalIcon } from "@hugeicons/core-free-icons/MoreVert
 export { default as NextIcon } from "@hugeicons/core-free-icons/NextIcon";
 export { default as Notification01Icon } from "@hugeicons/core-free-icons/Notification01Icon";
 export { default as PaintBoardIcon } from "@hugeicons/core-free-icons/PaintBoardIcon";
-export { default as PanelRightCloseIcon } from "@hugeicons/core-free-icons/PanelRightCloseIcon";
-export { default as PanelRightOpenIcon } from "@hugeicons/core-free-icons/PanelRightOpenIcon";
 export { default as PauseCircleIcon } from "@hugeicons/core-free-icons/PauseCircleIcon";
 export { default as PauseIcon } from "@hugeicons/core-free-icons/PauseIcon";
 export { default as PencilEdit01Icon } from "@hugeicons/core-free-icons/PencilEdit01Icon";

@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2805,
+            "max": 2804,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,7 +145,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2590,
+            "max": 2589,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -212,7 +212,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 339,
+            "max": 332,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -307,7 +307,7 @@
         "max-lines": [
           "error",
           {
-            "max": 948,
+            "max": 947,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -315,7 +315,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 855,
+            "max": 854,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -484,7 +484,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 595,
+            "max": 592,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -530,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2163,
+            "max": 2158,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -538,7 +538,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1920,
+            "max": 1916,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -619,7 +619,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 470,
+            "max": 468,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -683,7 +683,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 419,
+            "max": 413,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -755,7 +755,7 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "complexity": ["error", 61]
+        "complexity": ["error", 58]
       }
     },
     {
@@ -802,7 +802,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 391,
+            "max": 360,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1027,7 +1027,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 465,
+            "max": 463,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1177,7 +1177,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 522,
+            "max": 517,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1296,7 +1296,7 @@
         "max-lines": [
           "error",
           {
-            "max": 853,
+            "max": 851,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1304,7 +1304,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 680,
+            "max": 677,
             "skipBlankLines": true,
             "skipComments": true
           }

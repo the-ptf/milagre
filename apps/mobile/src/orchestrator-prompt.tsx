@@ -11,7 +11,14 @@ import { ComposerGlass } from "./composer-glass";
 import { radius, space } from "./design-tokens";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
-import { OrchestratorAttachButton, OrchestratorImageStrip, useOrchestratorImages, type OrchestratorImage } from "./orchestrator-images";
+import {
+  OrchestratorAttachButton,
+  OrchestratorImageStrip,
+  OrchestratorVideoStrip,
+  useOrchestratorImages,
+  type OrchestratorImage,
+  type OrchestratorVideoItem,
+} from "./orchestrator-images";
 import { PromptField } from "./prompt-field";
 import { ReplyBar, type ReplyDraft } from "./orchestrator-reply";
 import { IconButton, InlineError, pressStyle } from "./ui";
@@ -54,7 +61,7 @@ export function OrchestratorPrompt({
   top?: ReactNode;
   reply?: ReplyDraft | null;
   onClearReply?: () => void;
-  onSend: (prompt: string, images: OrchestratorImage[]) => Promise<boolean>;
+  onSend: (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideoItem[]) => Promise<boolean>;
   /** Starts a voice call; without it the talk button dictates. */
   onTalk?: () => void;
 }) {
@@ -68,8 +75,8 @@ export function OrchestratorPrompt({
   const [wrapAt, setWrapAt] = useState<number | null>(null);
   if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
   const stacked = wrapAt !== null;
-  const attached = useOrchestratorImages();
-  const empty = !text.trim() && !attached.items.length;
+  const attached = useOrchestratorImages(client);
+  const empty = !text.trim() && !attached.items.length && !attached.videos.length;
   const attach = (source: Parameters<typeof attached.attach>[0]) =>
     void attached.attach(source).then((indices) => indices.length > 0 && setText((current) => appendImageMentions(current, indices[0]! - 1, indices.length)));
   const keepMentioned = (next: string) => {
@@ -89,10 +96,11 @@ export function OrchestratorPrompt({
   const send = () => {
     if (empty || busy || attached.picking) return;
     const kept = attached.items;
+    const keptVideos = attached.videos;
     const typed = text;
-    void onSend(text.trim(), attached.images()).then((sent) => {
+    void onSend(text.trim(), attached.images(), keptVideos).then((sent) => {
       if (!sent) {
-        attached.restore(kept);
+        attached.restore(kept, keptVideos);
         setText((current) => current || typed);
       }
       return sent;
@@ -100,7 +108,7 @@ export function OrchestratorPrompt({
     setText("");
     attached.clear();
   };
-  const above = top || (reply && onClearReply) || attached.items.length;
+  const above = top || (reply && onClearReply) || attached.items.length || attached.videos.length;
   const corner = above || stacked ? radius.composer : radius.full;
   return (
     <View style={{ borderRadius: corner, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}>
@@ -110,6 +118,7 @@ export function OrchestratorPrompt({
           {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
           {reply && onClearReply ? <ReplyBar draft={reply} onClear={onClearReply} /> : null}
           <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={removeImage} />
+          <OrchestratorVideoStrip videos={attached.videos} disabled={busy} onRemove={attached.removeVideo} />
         </View>
       ) : null}
       <PromptField

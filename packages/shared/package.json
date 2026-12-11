@@ -497,6 +497,10 @@
       "default": "./src/file-link.mjs"
     },
     "./loopback-url": "./src/loopback-url.ts",
+    "./simulator-comments": {
+      "types": "./src/simulator-comments.d.mts",
+      "default": "./src/simulator-comments.mjs"
+    },
     "./simulator-receiver": {
       "types": "./src/simulator-receiver.d.mts",
       "default": "./src/simulator-receiver.mjs"

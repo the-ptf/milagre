@@ -214,10 +214,23 @@ async function browserChecks() {
       throw new Error(`Angelo's last message sits under the composer after Routines › Chat: ${geometry} ${error.message.slice(0, 40)}`);
     });
     await screenshot("angelo-back-from-routines");
+    const pillCentered = `(() => {
+      const pill = document.querySelector('[data-angelo-pill]').getBoundingClientRect();
+      const x = (pill.left + pill.right) / 2;
+      return Math.abs(x - innerWidth / 2) < 1 && !!document.elementFromPoint(x, (pill.top + pill.bottom) / 2)?.closest('[data-angelo-pill]');
+    })()`;
+    await waitFor(pillCentered);
+    assert.equal(
+      await evaluate(
+        `document.querySelectorAll('[data-orchestrator-page] [data-orchestrator-side-panel], [data-orchestrator-page] button[aria-label*="side panel"], [data-orchestrator-page] button[aria-label^="Open "][aria-label$="Chat"]').length`,
+      ),
+      0,
+      "Angelo's header has no side panel toggle or Chat button, and no side panel: the board and the pill's menu cover both",
+    );
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, and its last message stays above the composer after leaving Chat view and coming back",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, and its pill sits centred with no side panel or header buttons beside it",
     );
     app.exit(0);
   } catch (error) {

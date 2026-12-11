@@ -123,7 +123,7 @@ import { createPendingChat, pendingChatSessionId, withPreview } from "@milagre/s
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
 import { getSettings, toggleTheme, useApplyTheme, useSettings } from "./lib/settings";
-import { useChatPins } from "./lib/chat-pins";
+import { useChatPlacement } from "./lib/chat-pins";
 import { sessionsWithPins } from "@milagre/shared/chat-pins";
 import { EditorLinks } from "./components/editor-links";
 import { withReportPrompt } from "@milagre/shared/bug-report";
@@ -570,7 +570,6 @@ function App() {
   const isSending = preparingHere || Boolean(run);
   const usage = useUsage(accountScope);
   const {
-    chatOrder,
     usageInSidebar,
     keepAwake,
     defaultModelId,
@@ -584,7 +583,7 @@ function App() {
     routineNudges,
     canvasChats,
   } = useSettings();
-  const chatPins = useChatPins();
+  const { pins: chatPins, order: chatOrder } = useChatPlacement();
   useEffect(() => {
     void window.milagre.setFloatingInbox?.(floatingInbox).catch(() => {});
   }, [floatingInbox]);
@@ -833,7 +832,7 @@ function App() {
       .filter((session) => !session.archived && !(project && archivingChats.has(chatKey(project.path, session.id))))
       .map((session) => ({ session, sessionMessages: messagesBySession.get(session.id) ?? NO_MESSAGES }))
       .filter(({ session, sessionMessages }) => isChatListed(session, sessionMessages, waiting.has(session.id) || asking.has(session.id)));
-    const rows = orderChats(withMessages, chatOrder).map(({ session, sessionMessages }) => {
+    const rows = orderChats(withMessages, chatOrder, project?.path).map(({ session, sessionMessages }) => {
       const worktree = state.worktrees[session.worktree_id];
       const failed = failedSends.find((send) => send.projectPath === project?.path && session.id === send.session.id);
       const pending = pendingSends.some((send) => send.projectPath === project?.path && session.id === (pendingChatSessionId(state, send) ?? send.session.id));

@@ -13,6 +13,7 @@ export const WORKING_PLACING = "Starting the task…";
 export const WORKING_ROUTING = "Picking the Project, model and account…";
 
 const STEP_LABELS = {
+  access: "Waiting for approval in the Chat that sent it…",
   computer: "Checking which computer has room…",
   account: "Picking the model and account…",
   worktree: "Making the Worktree…",

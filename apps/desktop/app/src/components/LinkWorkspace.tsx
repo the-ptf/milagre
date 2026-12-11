@@ -41,8 +41,8 @@ import { chatTitle, createPendingChat, withPreview, type PendingChat } from "@mi
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
 import { chatsNeedingAttention } from "@milagre/shared/attention";
 import { useHiddenProjects } from "../lib/hidden-projects";
-import { getSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
+import { getSettings } from "../lib/settings";
+import { useChatPlacement } from "../lib/chat-pins";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -200,9 +200,8 @@ export function LinkWorkspace({
   const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, useHiddenComputers()).join("\n");
   const sidebarRunKeys = runKeys(runStatuses);
   const attentionChats = useMemo(() => (attentionKey ? attentionKey.split("\n") : []), [attentionKey]);
-  const { chatOrder } = useSettings();
   const attentionPaths = useMemo(() => [...new Set(attentionChats.map(projectOfKey))], [attentionChats]);
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const runMarks = useRunMarks(sidebarRunKeys);
   const lean = isLean(state);
   const chatWindow = useChatMessages(lean ? owner : null, sessionId);

@@ -60,7 +60,7 @@ const BADGE = "rounded-inline bg-field px-1.5 text-10 leading-4 font-medium text
 
 const failed = (card: TaskCard) => card.kind === "failed" || card.state === "failed";
 
-export function StatusMark({ card }: { card: TaskCard }) {
+function StatusMark({ card }: { card: TaskCard }) {
   if (card.column === "running" && (card.kind === "deciding" || card.run)) return <SpinnerRing size={14} />;
   if (card.column === "needs" || failed(card))
     return (
@@ -97,7 +97,7 @@ export function StatusMark({ card }: { card: TaskCard }) {
 }
 
 /** When a card was sent, or on a Done card the time left before the host archives its Chat, as the sidebar's Done list shows it. */
-export function CardTime({ card, now }: { card: TaskCard; now: number }) {
+function CardTime({ card, now }: { card: TaskCard; now: number }) {
   if (!card.countdown) return <>{sinceLabel(card.task.createdAt, now)}</>;
   return (
     <span data-done-countdown title="Time left before it is archived" className="flex items-center gap-1 font-medium tabular-nums">

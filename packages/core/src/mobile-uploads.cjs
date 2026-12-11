@@ -15,8 +15,11 @@ const filename = (name) =>
     .replace(/[\x00-\x1f\x7f]/g, "_")
     .slice(0, 180);
 
+/** Where uploaded attachments are saved; a file under it came from a client's upload. */
+const uploadsRoot = (dataDir) => path.join(realpathSync(dataDir), "mobile-attachments", "managed");
+
 function createMobileUploads({ dataDir, now = Date.now }) {
-  const root = path.join(realpathSync(dataDir), "mobile-attachments", "managed");
+  const root = uploadsRoot(dataDir);
   const index = path.join(dataDir, "mobile-uploads.json");
   let queue = Promise.resolve();
   const serial = (work) => {
@@ -210,4 +213,4 @@ function createMobileUploads({ dataDir, now = Date.now }) {
       }),
   };
 }
-module.exports = { createMobileUploads, RETENTION_MS };
+module.exports = { createMobileUploads, uploadsRoot, RETENTION_MS };

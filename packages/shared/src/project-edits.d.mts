@@ -1,7 +1,7 @@
 import type { AgentSession, CoordinatorState, DiffStat, Subagent } from "./model.ts";
 
 export type SessionPatch = Partial<Pick<AgentSession, "title" | "unread" | "archived" | "pinned" | "pin_order">> & {
-  /** Marks the chat Done (the host stamps `done_at` with its own clock) or reopens it. */
+  /** Marks the chat Done with its open subchats (the host stamps `done_at` with its own clock), or reopens it with the subchats that went to Done with it. */
   done?: boolean;
   /** Snoozes the Chat until this time (ms), or wakes it (false). The host clears it on Done, archive, a sent message,
    * a question, approval or failed turn, and once the time passes (snooze.mjs). */

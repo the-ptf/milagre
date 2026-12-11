@@ -21,7 +21,7 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
 checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
 that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
-one "Done when N checks pass" row; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
+one "Done when N checks pass" row that unfolds inside its own box, never below it; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
 (`{ add }` or `{ remove }`, applied on the host to the latest list so two quick edits never undo each other) until the
 task starts, each edit restarting the wait. A rule keeps its command exactly and a look its words: a rule over 1,000
 characters or a look over 300 is refused, never cut. No MCP tool writes checks: agents don't set the bar they are held to. They stay apart from `task.prompt`; every
@@ -253,8 +253,17 @@ Angelo caps its configured task mode at that permission ceiling and stores the g
 reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
 advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
 again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
-Expansion requires the owner to grant Project access or approve a higher caller mode, then dispatch a new task;
-changing Angelo's defaults or picking a different Project does not expand an existing handoff's grant.
+An agent's `orchestrator_send` with `execution: true` waits until Angelo has placed the task (`access.cjs` gates
+routing, the start window and the start itself). When the router picks a Project outside the grant, the task waits at
+the `access` step ("Waiting for approval in the Chat that sent it…" on desktop and phone) while the calling Chat shows
+a project-access card. Allow widens that task's grant to the Project and the same task goes on, without another
+dispatch; a decline, a card closed by the end of the calling turn, or any other failure before the start fails the task
+and the tool answers "The task did not start: …". Full-permission callers aren't asked, as with other out-of-scope
+management tools. Outside clients have no Chat to ask in, so their handoffs still fail closed. A raised permission mode
+is never approved here. `requestId` dedupes retries: the call keys the task by caller, request and prompt, so a retry
+returns the existing task, joins one still being placed, or restarts one that failed before its Chat got a message, and
+never dispatches a second. Changing Angelo's defaults or the owner picking a different Project later does not expand an
+existing handoff's grant.
 
 These instructions are not a permission sandbox: the analysis keeps the owner's configured permission mode. Replies
 within it keep the analysis and handoff instructions. A reply carrying a new analysis choice starts a new task.

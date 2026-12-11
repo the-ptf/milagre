@@ -6,7 +6,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
-import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -26,7 +26,6 @@ import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
 import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
-import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
@@ -233,11 +232,11 @@ function Conversation({
     }),
     [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
   );
-  const send = (prompt: string, images: OrchestratorImage[]) => {
+  const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
     following.current = true;
     const replying = reply;
-    const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
+    const answer = images.length || videos.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
     if (answer && current)
       return sentAnswers
         .send(answerKey(current), () => answer)
@@ -252,6 +251,7 @@ function Conversation({
         store.send(prompt, {
           ...(permissionMode ? { permissionMode } : {}),
           ...(images.length ? { images } : {}),
+          ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
           ...(replying ? { replyTo: { id: replying.id, text: replying.text } } : {}),
         }),
       )
@@ -364,8 +364,6 @@ export function OrchestratorView() {
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
-  const sideShown = useOrchestratorSideShown();
-  const listed = useOrchestratorProjects(home.client);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -377,7 +375,6 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
-        side={paneWidth !== null && settings?.enabled ? sideShown : null}
         shown={!touring}
         onAssistant={() => openAssistantChat(home, session)}
       />
@@ -401,11 +398,8 @@ export function OrchestratorView() {
       ) : (
         <>
           {error ? <ErrorNotice message={error} /> : null}
-          <View style={{ flex: 1, flexDirection: "row" }}>
-            <View style={{ flex: 1 }}>
-              <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
-            </View>
-            {paneWidth !== null && sideShown ? <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} /> : null}
+          <View style={{ flex: 1 }}>
+            <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
           </View>
         </>
       )}

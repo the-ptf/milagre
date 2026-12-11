@@ -190,7 +190,7 @@ export function boardCards(
 }
 
 /** A message the router is still reading is not a task yet: lists leave it out until it starts or asks something. */
-export const listed = (card: TaskCard) => card.task.state !== "routing";
+const listed = (card: TaskCard) => card.task.state !== "routing";
 
 export function cardsIn(cards: readonly TaskCard[], column: BoardColumn, projectPath: string | null = null): TaskCard[] {
   return cards.filter((card) => listed(card) && card.column === column && (projectPath === null || card.task.projectPath === projectPath));
@@ -236,25 +236,6 @@ export function gazeToward(from: { left: number; top: number; width: number; hei
   const dy = point.y - (from.top + from.height / 2);
   const reach = Math.hypot(dx, dy);
   return reach < 1 ? { x: 0, y: 0 } : { x: dx / reach, y: dy / reach };
-}
-
-function accountReason(why: string | null, account?: string): string | null {
-  if (!account) return why;
-  if (!why) return `Uses ${account}`;
-  return `Uses ${account}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
-}
-
-export function routeReason(task: Pick<OrchestratorTask, "reason" | "computer">, here: string, account?: string): string {
-  const parts = [
-    task.reason.project,
-    task.reason.role,
-    accountReason(task.reason.account, account),
-    task.reason.computer ?? (task.computer ? `Runs on ${task.computer}` : `Runs on ${here}`),
-  ];
-  return `${parts
-    .filter((part): part is string => Boolean(part))
-    .map((part) => part.replace(/\.$/, ""))
-    .join(". ")}.`;
 }
 
 const QUOTE_LIMIT = 200;

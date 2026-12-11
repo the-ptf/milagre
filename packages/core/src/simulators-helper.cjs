@@ -139,7 +139,7 @@ function createSimulatorHelper(options = {}) {
         "--platform",
         android ? "android" : "ios",
         "--transport",
-        android ? "webrtc" : "h264",
+        "h264",
         "--video-fps",
         String(PROFILES.reduced.h264Fps),
         "--max-dimension",
@@ -152,11 +152,6 @@ function createSimulatorHelper(options = {}) {
       if (android) {
         const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || path.join(require("node:os").homedir(), "Library/Android/sdk");
         childEnv.PATH = [path.join(sdk, "platform-tools"), path.join(sdk, "emulator"), process.env.PATH].join(path.delimiter);
-        childEnv.MILAGRE_HELPER_ICE = JSON.stringify(iceServers);
-        args.unshift(
-          "-e",
-          `const ice=JSON.parse(process.env.MILAGRE_HELPER_ICE);delete process.env.MILAGRE_HELPER_ICE;for(const s of ice){const urls=Array.isArray(s.urls)?s.urls:[s.urls];const stun=urls.filter(u=>/^stuns?:/i.test(u)),turn=urls.filter(u=>/^turns?:/i.test(u));if(stun.length)process.argv.push('--stun-url',stun.join(','));if(turn.length)process.argv.push('--turn-url',turn.join(','),'--turn-username',s.username,'--turn-credential',s.credential)}import(require('node:url').pathToFileURL(process.argv[1]).href)`,
-        );
       }
       let child;
       try {

@@ -75,7 +75,8 @@ function RightDock() {
   }, [target, width, preview, dragging]);
   const detents = useMemo(() => [CHANGES_WIDTH, Math.round(window.width / 2)].filter((at) => at > PANEL_MIN_WIDTH && at < max), [window.width, max]);
   const resize = useMemo(() => resizeGesture(width, preview, start, dragging, max, detents), [width, preview, start, dragging, max, detents]);
-  const slot = useAnimatedStyle(() => ({ width: progress.get() * (DOCK_GUTTER + width.get() + CARD_MARGIN) }));
+  const side = window.right;
+  const slot = useAnimatedStyle(() => ({ width: progress.get() * (DOCK_GUTTER + width.get() + CARD_MARGIN + side) }));
   const sized = useAnimatedStyle(() => ({ width: width.get() }));
   const divider = useAnimatedStyle(() => ({ transform: [{ translateX: dragging.get() ? start.get() - preview.get() : 0 }] }));
   const standIn = useAnimatedStyle(() => ({ width: preview.get(), opacity: withTiming(dragging.get() ? 1 : 0, { duration: dragging.get() ? 100 : 200 }) }));
@@ -115,6 +116,7 @@ function RightDock() {
         style={[
           s.standIn,
           {
+            right: CARD_MARGIN + side,
             top: card.top,
             bottom: card.bottom,
             backgroundColor: colors.surface,
@@ -249,7 +251,6 @@ const s = StyleSheet.create({
   grabber: { position: "absolute", left: 0, width: DOCK_GUTTER, alignItems: "center", justifyContent: "center" },
   standIn: {
     position: "absolute",
-    right: CARD_MARGIN,
     ...CARD_CORNERS,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",

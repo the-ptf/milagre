@@ -971,7 +971,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   denyDevice: (key: string) => Promise<PendingComputer[]>;
   onDevicesPending: (callback: (payload: { requests: PendingComputer[] }) => void) => () => void;
   onPhoneStatus: (callback: (status: PhoneStatus) => void) => () => void;
-  listAccounts: (refresh?: boolean) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** `"terminal"` rechecks only the default accounts, whose sign-in can change in a terminal without Milagre. */
+  listAccounts: (refresh?: boolean | "terminal") => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   accountAction: (
     action: "add" | "select" | "login" | "cancel" | "remove",
     provider: ModelProvider,
@@ -1069,6 +1070,10 @@ declare global {
         transcribe: (request: { audio: ArrayBuffer; language: string; prompt: string; model: string }) => Promise<{ text: string }>;
         onModel: (callback: (state: DictationModelState) => void) => () => void;
         /** The system's microphone privacy settings, where a refused microphone is allowed again. */
+        openSettings: () => Promise<void>;
+      };
+      camera: {
+        /** The system's camera privacy settings, where a refused camera is allowed again. */
         openSettings: () => Promise<void>;
       };
       /** Turn-taking for a call on this computer: Silero VAD and Smart Turn. */

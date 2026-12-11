@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
 const path = require("node:path");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createOrchestrator } = require("./service.cjs");
@@ -318,6 +319,45 @@ test("the Orchestrator learns quietly from what the owner says, and not at all w
   assert.equal(asked.length, 1, "with learning off the model isn't asked");
 });
 
+test("a recorded video reaches the task Chat as a file it can open, and the thread keeps it on the message", async (t) => {
+  let root = "";
+  const { orchestrator, store, calls, dir } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the flicker", confidence: 0.9 },
+    extraPorts: { uploadsRoot: () => root },
+  });
+  root = path.join(dir, "uploads");
+  const file = path.join(root, "a1", "Video.mp4");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "video");
+  const task = await orchestrator.send("", { videos: [{ name: "Video.mp4", path: file }] });
+  await until(() => calls.sent.length === 1);
+  assert.deepEqual(calls.sent[0].files, [file]);
+  assert.equal(calls.sent[0].body, `Look at the attached video.\n\nAttached videos:\n${file}`);
+  assert.deepEqual(store.task(task.id).videos, [{ name: "Video.mp4", path: file }]);
+  const sent = store.read().messages.find((message) => message.role === "user");
+  assert.deepEqual(sent.videos, [{ name: "Video.mp4", path: file }]);
+  assert.equal(sent.text, "");
+});
+
+test("a video that isn't an upload on this computer fails the send before a task is made", async (t) => {
+  let root = "";
+  const { orchestrator, store, dir } = setup(t, { extraPorts: { uploadsRoot: () => root } });
+  root = path.join(dir, "uploads");
+  const outside = path.join(dir, "secret.mp4");
+  fs.writeFileSync(outside, "video");
+  await assert.rejects(() => orchestrator.send("look", { videos: [{ name: "secret.mp4", path: outside }] }), /no longer on this computer/);
+  await assert.rejects(
+    () => orchestrator.send("look", { videos: [{ name: "gone.mp4", path: path.join(root, "x", "gone.mp4") }] }),
+    /no longer on this computer/,
+  );
+  await assert.rejects(
+    () => orchestrator.send("look", { videos: [{ name: "up.mp4", path: path.join(root, "..", "secret.mp4") }] }),
+    /no longer on this computer/,
+  );
+  await assert.rejects(() => orchestrator.send("look", { videos: [{ path: outside }] }), /missing its name/);
+  assert.equal(store.read().tasks.length, 0);
+});
+
 test("a bad or excess image fails the send before a task is made", async (t) => {
   const { orchestrator, store } = setup(t);
   await assert.rejects(() => orchestrator.send("look", { images: [{ id: "a", name: "x.png", dataUrl: "data:text/plain;base64,aGk=" }] }), /PNG, JPEG/);
@@ -425,6 +465,7 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   await settled(orchestrator, task.id);
   assert.equal(store.task(task.id).computer ?? null, null);
   assert.equal(asked.includes("orchestrator:start-here"), false);
+  assert.deepEqual(store.task(task.id).room, { cpu: 0.7, memoryFree: 0.2, agents: 3 }, "keeps the room this computer had when the task stayed");
 });
 
 test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
@@ -474,6 +515,7 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.remoteTaskId, "remote-task");
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
+  assert.deepEqual(saved.room, { cpu: 0.1, memoryFree: 0.8, agents: 0 }, "keeps the room Studio reported when it was picked");
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
   assert.equal(
     invoked.some(([id]) => id === "away-id"),
@@ -820,7 +862,9 @@ test("with auto-start off a briefed task waits for Start now, through a restart"
 
 test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
   let reply = { ...BRIEFED, question: null };
-  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  let root = "";
+  const { orchestrator, store, calls, ports, dir } = setup(t, { reply: null, extraPorts: { uploadsRoot: () => root } });
+  root = path.join(dir, "uploads");
   ports.routerCall = () => async () => JSON.stringify(reply);
   store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
   const first = await orchestrator.send("dark mode on bankline settings");
@@ -835,6 +879,13 @@ test("a message that continues a task goes to that task's Chat instead of starti
   );
   await until(() => store.read().messages.at(-1)?.text === "Passed it on.");
   assert.equal(store.read().messages.at(-1).taskId, first.id);
+  const video = path.join(root, "b2", "Clip.mp4");
+  fs.mkdirSync(path.dirname(video), { recursive: true });
+  fs.writeFileSync(video, "video");
+  await orchestrator.send("this is the bug", { videos: [{ name: "Clip.mp4", path: video }] });
+  await until(() => calls.sent.length === 3);
+  assert.deepEqual(calls.sent[2].files, [video], "the task Chat gets the follow-up's video as a file");
+  assert.equal(calls.sent[2].body, `this is the bug\n\nAttached videos:\n${video}`);
 });
 
 test("a reply never sends the owner to a link, even one the model took from the owner memory", async () => {

@@ -1,5 +1,6 @@
 import type {
   OrchestratorSendOptions,
+  OrchestratorVideo,
   OrchestratorMemoryNote,
   OrchestratorMessage,
   OrchestratorSettings,
@@ -57,8 +58,15 @@ const sameState = (a: OrchestratorState, b: OrchestratorState) =>
 type ReplyTarget = { id: string; text: string };
 export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
-function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null, call: string | null = null): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo, call };
+function outgoing(
+  id: number,
+  text: string,
+  images: number,
+  replyTo: ReplyTarget | null,
+  call: string | null = null,
+  videos: OrchestratorVideo[] = [],
+): OrchestratorMessage {
+  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
 }
 
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
@@ -214,7 +222,11 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
     },
     async send(prompt: string, { replyTo, ...options }: SendOptions = {}) {
       const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
-      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted, options.call ?? null), after: Infinity };
+      const entry: Sent = {
+        task: null,
+        message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
+        after: Infinity,
+      };
       sent = [...sent, entry];
       emit();
       writes++;

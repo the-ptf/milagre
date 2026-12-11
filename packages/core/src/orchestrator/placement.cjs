@@ -15,8 +15,10 @@ function mirrorTask(store, task, remoteTask, computerReason) {
     remoteComputerId: _from,
     remoteTaskId: _task,
     images: _images,
+    room: _room,
     outcome: _outcome,
     executionGrant: _executionGrant,
+    handoff: _handoff,
     permissionMode: _permissionMode,
     ...fields
   } = remoteTask;
@@ -32,6 +34,8 @@ function filesReason(held, total, holder) {
   if (held < total) return `${holder} has ${held} of the ${total} files the task names`;
   return total === 1 ? `${holder} has the file the task names` : `${holder} has the ${total} files the task names`;
 }
+
+const roomOf = (capacity) => (capacity ? { cpu: capacity.cpu ?? null, memoryFree: capacity.memoryFree ?? null, agents: capacity.agents ?? null } : null);
 
 const roomReason = (pick) =>
   pick.local ? "This computer has the most room" : `${pick.name} has the most room (${Math.round((1 - (pick.cpu ?? 0)) * 100)}% CPU free)`;
@@ -97,7 +101,21 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     return { stay: undefined };
   }
 
+  /** Places the task, then keeps the room measured on the computer it runs on, read here when placing didn't measure it. */
   async function placeElsewhere(taskId, route) {
+    const measured = { here: null };
+    const placed = await placeTask(taskId, route, measured);
+    if (store.task(taskId)?.remoteComputerId) return placed;
+    const keep = (capacity) => capacity && store.updateTask(taskId, (task) => (task.remoteComputerId ? {} : { room: roomOf(capacity) }));
+    if (measured.here) keep(measured.here);
+    else
+      void Promise.resolve()
+        .then(() => ports.capacity?.())
+        .then(keep, () => {});
+    return placed;
+  }
+
+  async function placeTask(taskId, route, measured) {
     const config = settings();
     const asked = store.task(taskId);
     const executionGrant = asked?.executionGrant;
@@ -121,6 +139,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       ports.requiredSecrets?.(origin).catch(() => []),
       Promise.all(reachable.map((computer) => ask(computer, "orchestrator:capacity", []))),
     ]);
+    measured.here = capacityHere;
     const required = needed ?? [];
     const holdsSecrets = (capacity) => {
       if (!required.length) return true;
@@ -166,6 +185,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       computer: pick.name,
       remoteComputerId: pick.id,
       remoteTaskId: started.id,
+      room: roomOf(pick),
       state: "routing",
     }));
     void follow(taskId, pick.id, started.id, computerReason);

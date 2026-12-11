@@ -26,6 +26,14 @@ export function widthClass(width: number, height = 0): WidthClass {
   return width >= REGULAR_WIDTH ? "regular" : "compact";
 }
 
+/**
+ * A window with a safe area at one side only, the iPhone Duo's sensor column, where iOS stands the navigation bar's
+ * buttons and leaves the bar's top row to the title. A landscape iPhone keeps its bar at the top and has insets at both sides.
+ */
+export function barsInSideColumn({ left, right }: { left: number; right: number }) {
+  return left > 0 !== right > 0;
+}
+
 export function rightDocks(width: number) {
   return widthClass(width) !== "compact" && width - dockSlot(CHANGES_WIDTH) >= MIN_DOCKED_CHAT;
 }

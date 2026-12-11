@@ -113,7 +113,6 @@ export const useAnnounce = () => {};
 `;
 const stubs = {
   "react-native": native,
-  "./side-rail": "export const useRailItems = () => false; export const useScopedRailOn = () => false;",
   "./primitives/sheet": "import { createContext } from 'react'; export const OwnHeader = createContext(false);",
   "./primitives/header-action-group": "import { createContext } from 'react'; export const HeaderActionAxis = createContext('row');",
   "./client": "export const createClient = host => window.makeClient(host);",
@@ -147,8 +146,7 @@ const stubs = {
   "react-native-worklets": "export const scheduleOnRN = (fn, ...args) => fn(...args);",
   "./chat-list-controls":
     "export const useControlsBottomInset = () => 50 + 36; export const useControlsVisibility = () => ({ hidden: false, onScroll() {}, reveal() {} }); export const ChatListControls = () => null;",
-  "./chat-list-header":
-    "export const ChatListToolbar = () => null; export const SearchButton = () => null; export const ChatListSearchField = () => null; export const ChatListRail = () => null;",
+  "./chat-list-header": "export const ChatListToolbar = () => null; export const SearchButton = () => null; export const ChatListSearchField = () => null;",
   "./computer-actions": "export const isDesktopComputer = name => /studio|mini|imac/i.test(name);",
   "./chat-display-setting": "export const useChatList = () => ['grouped', () => {}];",
   "./status-indicators": "export const ChatMarkIcon = () => null;",

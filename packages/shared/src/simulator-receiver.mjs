@@ -3,8 +3,9 @@ import { SIMULATOR_RECEIVER_SCRIPT } from "./simulator-browser.mjs";
 import { avcCodecString, avccEnvelopes, simulatorAvcConfig, simulatorFrameRequest, simulatorImage, simulatorVideo } from "./simulator-avc.mjs";
 import { SIMULATOR_HANDHELD_STYLE, simulatorHandheldControls } from "./simulator-handheld.mjs";
 import { SIMULATOR_TYPING_CSS, SIMULATOR_TYPING_HTML, simulatorKeyUsage, simulatorTyping } from "./simulator-typing.mjs";
-import { simulatorHiddenControls } from "./simulator-controls.mjs";
+import { simulatorHiddenControls, simulatorTheme } from "./simulator-controls.mjs";
 import { SIMULATOR_HINGE_CSS, SIMULATOR_HINGE_HTML, simulatorHinge } from "./simulator-hinge.mjs";
+import { simulatorCaptureBox, simulatorScreenComments } from "./simulator-comments.mjs";
 export { SIMULATOR_RECEIVER_SCRIPT } from "./simulator-browser.mjs";
 
 export const SIMULATOR_CONNECTION_LABELS = {
@@ -131,7 +132,7 @@ export function createSimulatorInputQueue(send, failed, limit = 32) {
   };
 }
 
-const SIMULATOR_BRIDGE = {
+export const SIMULATOR_BRIDGE = {
   channel: "milagre-simulator",
   noun: "simulator",
   methods: ["open", "offer", "frame", "status", "control", "input", "repair", "close"],
@@ -154,15 +155,10 @@ function receiver(
   handheldFor,
   hiddenFor,
   hingeFor,
+  commentsFor,
+  themeFor,
 ) {
-  window.simulatorTheme = (theme) => {
-    if (!theme || typeof theme !== "object") return;
-    const style = document.documentElement.style;
-    for (const key of ["surface", "ink", "ink2", "line", "hover", "accent", "green"]) {
-      if (typeof theme[key] === "string" && theme[key].length <= 128) style.setProperty("--" + key, theme[key]);
-    }
-    style.colorScheme = theme.scheme === "dark" ? "dark" : "light";
-  };
+  window.simulatorTheme = (theme) => themeFor(document.documentElement.style, theme);
   window.simulatorTheme(config.theme);
   document.documentElement.dataset.touchControls = String(!!config.touchControls);
   const stage = document.getElementById("stage"),
@@ -281,9 +277,11 @@ function receiver(
   // The same inset geometry lays out the screen and maps touches. The bezel stays outside it.
   const geometry = () =>
     geometryFor(capture(), { width: stage.clientWidth, height: stage.clientHeight }, document.documentElement.dataset.handheld === "true" ? 0 : 24);
+  const commentsUi = commentsFor({ post, stage, geometry, media: [canvas, image, video], showing: () => frames && !deviceFrame.hidden });
   const layout = () => {
     const g = geometry();
     deviceFrame.hidden = !g;
+    commentsUi.report(g);
     if (!g) return;
     const appearance = appearanceFor(device),
       short = Math.min(g.width, g.height),
@@ -836,7 +834,7 @@ function receiver(
 
 /** Build-time only. A checked-in string keeps script bytes stable across Vite/Metro minification and CSP hashing. */
 export function buildSimulatorReceiverScript() {
-  return `(${receiver.toString()})(JSON.parse(document.getElementById('config').dataset.config),${simulatorGeometry.toString()},${simulatorPoint.toString()},${createSimulatorInputQueue.toString()},${simulatorAppearance.toString()},((video, codec, config, envelopes) => (canvas, hooks) => video(canvas, hooks, codec, config, envelopes))(${simulatorVideo.toString()},${avcCodecString.toString()},${simulatorAvcConfig.toString()},${avccEnvelopes.toString()}),${simulatorImage.toString()},${simulatorFrameRequest.toString()},${simulatorKeyUsage.toString()},${simulatorTyping.toString()},${simulatorHandheldControls.toString()},${simulatorHiddenControls.toString()},${simulatorHinge.toString()});`;
+  return `(${receiver.toString()})(JSON.parse(document.getElementById('config').dataset.config),${simulatorGeometry.toString()},${simulatorPoint.toString()},${createSimulatorInputQueue.toString()},${simulatorAppearance.toString()},((video, codec, config, envelopes) => (canvas, hooks) => video(canvas, hooks, codec, config, envelopes))(${simulatorVideo.toString()},${avcCodecString.toString()},${simulatorAvcConfig.toString()},${avccEnvelopes.toString()}),${simulatorImage.toString()},${simulatorFrameRequest.toString()},${simulatorKeyUsage.toString()},${simulatorTyping.toString()},${simulatorHandheldControls.toString()},${simulatorHiddenControls.toString()},${simulatorHinge.toString()},((comments, box) => (hooks) => comments(hooks, box))(${simulatorScreenComments.toString()},${simulatorCaptureBox.toString()}),${simulatorTheme.toString()});`;
 }
 
 /** No hosted asset or native resource: this string travels inside desktop and OTA JS bundles. */

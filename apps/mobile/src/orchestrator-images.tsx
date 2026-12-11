@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { Image, View } from "react-native";
-import { Add01Icon, Attachment01Icon, Cancel01Icon } from "./icon-data";
-import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
-import { discardPastedImage, pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
+import { Image, Text, View } from "react-native";
+import { Add01Icon, Attachment01Icon, Cancel01Icon, Video01Icon } from "./icon-data";
+import { ANGELO_UPLOAD_SCOPE, ORCHESTRATOR_MAX_IMAGES, ORCHESTRATOR_MAX_VIDEOS, type OrchestratorVideo } from "@milagre/shared/orchestrator";
+import { discardPastedImage, pickAttachments, preparePastedImage, recordVideo, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
-import { radius, space } from "./design-tokens";
+import type { Client } from "./client";
+import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
@@ -12,13 +13,32 @@ import { IconButton, PullDown } from "./ui";
 
 export type OrchestratorImage = { id: string; name: string; dataUrl: string };
 type Picked = Attachment & { image: OrchestratorImage };
-type ImageSource = "photos" | "camera" | "paste";
+type ImageSource = "photos" | "camera" | "paste" | "video";
+export type OrchestratorVideoItem = OrchestratorVideo & { id: string };
 
 const SEND_CHARS = 900 * 1024;
 const TOO_BIG = "These photos are too big to send together. Remove one and try again.";
 
-export function useOrchestratorImages() {
+/** Records a video and saves it on the computer at once, so sending doesn't wait for the upload. */
+async function recordAndUpload(client: Client): Promise<OrchestratorVideoItem[]> {
+  const recorded = await recordVideo();
+  const saved: OrchestratorVideoItem[] = [];
+  for (const video of recorded) {
+    if (!video.base64) continue;
+    const file = await client.upload(ANGELO_UPLOAD_SCOPE, video.name, video.base64);
+    saved.push({ id: file.path, name: video.name, path: file.path });
+  }
+  return saved;
+}
+
+export function useOrchestratorImages(client: Client) {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
+  const [videos, setVideos] = useState<OrchestratorVideoItem[]>([]);
+  const recorded = useRef<OrchestratorVideoItem[]>([]);
+  const keepVideos = (next: OrchestratorVideoItem[]) => {
+    recorded.current = next;
+    setVideos(next);
+  };
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
   const committed = useRef<Picked[]>([]);
@@ -36,6 +56,11 @@ export function useOrchestratorImages() {
     setPicking(true);
     setDraft((draft) => ({ ...draft, error: "" }));
     try {
+      if (source === "video") {
+        if (recorded.current.length >= ORCHESTRATOR_MAX_VIDEOS) throw new Error(`Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`);
+        keepVideos([...recorded.current, ...(await recordAndUpload(client))].slice(0, ORCHESTRATOR_MAX_VIDEOS));
+        return [];
+      }
       const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
       const start = committed.current.length;
@@ -62,6 +87,7 @@ export function useOrchestratorImages() {
   }
   return {
     items,
+    videos,
     error,
     picking,
     attach,
@@ -69,8 +95,15 @@ export function useOrchestratorImages() {
     /** The photos as of the last change, ahead of the render that shows them. */
     current: () => committed.current,
     remove: (id: string) => commit(committed.current.filter((item) => item.id !== id)),
-    clear: () => commit([]),
-    restore: (kept: Picked[]) => commit(kept),
+    removeVideo: (id: string) => keepVideos(recorded.current.filter((video) => video.id !== id)),
+    clear: () => {
+      commit([]);
+      keepVideos([]);
+    },
+    restore: (kept: Picked[], keptVideos: OrchestratorVideoItem[]) => {
+      commit(kept);
+      keepVideos(keptVideos);
+    },
   };
 }
 
@@ -80,7 +113,7 @@ export function OrchestratorAttachButton({ disabled, onAttach, round = false }: 
   const circle = round ? { width: 40, height: 40, borderRadius: radius.full, overflow: "hidden" as const, backgroundColor: colors.field } : null;
   return (
     <PullDown
-      label="Attach photos"
+      label="Attach photos or a video"
       style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
       nativeTrigger={{ systemImage: round ? "plus" : "paperclip", image: round ? undefined : "attachment", iconSize: 18, disabled }}
       sections={[
@@ -88,6 +121,7 @@ export function OrchestratorAttachButton({ disabled, onAttach, round = false }: 
           items: [
             { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled },
             { id: "camera", title: "Take Photo", systemImage: "camera", disabled },
+            { id: "video", title: "Record Video", systemImage: "video", disabled },
             { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled },
           ],
         },
@@ -116,6 +150,48 @@ export function OrchestratorImageStrip({ items, disabled, onRemove }: { items: A
           <View style={{ position: "absolute", top: -space.xs, right: -space.xs }}>
             <IconButton label={`Remove ${item.name}`} icon={Cancel01Icon} filled size={32} disabled={disabled} onPress={() => onRemove(item.id)} />
           </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function OrchestratorVideoStrip({
+  videos,
+  disabled,
+  onRemove,
+}: {
+  videos: readonly OrchestratorVideo[];
+  disabled?: boolean;
+  onRemove?: (id: string) => void;
+}) {
+  const { colors } = useTheme();
+  if (!videos.length) return null;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: space.xs }}>
+      {videos.map((video) => (
+        <View
+          key={video.path}
+          accessibilityLabel={`Video ${video.name}`}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space.xs,
+            maxWidth: "100%",
+            minHeight: 32,
+            paddingLeft: space.md,
+            paddingRight: onRemove ? 0 : space.md,
+            borderRadius: radius.full,
+            backgroundColor: colors.field,
+          }}
+        >
+          <Icon icon={Video01Icon} tone="ink2" size={16} />
+          <Text numberOfLines={1} style={{ fontSize: type.footnote, lineHeight: lineHeight.footnote, color: colors.ink2, flexShrink: 1 }}>
+            {video.name}
+          </Text>
+          {onRemove ? (
+            <IconButton label={`Remove ${video.name}`} icon={Cancel01Icon} size={32} disabled={disabled} onPress={() => onRemove(video.path)} />
+          ) : null}
         </View>
       ))}
     </View>
