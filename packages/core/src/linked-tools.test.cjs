@@ -23,6 +23,24 @@ test("a lookup continues through in-turn answers and stops at the next independe
   assert.equal(replyAfter([ask, next, result], 2, "lookup", true).outcome, "failed");
 });
 
+test("compaction between shutdown and Continue cannot answer or supersede the interrupted lookup", () => {
+  const user = { session_id: 2, role: "user" };
+  const reply = { session_id: 2, role: "assistant" };
+  const compact = { kind: "compaction" };
+  const resume = { kind: "chat-resume" };
+  const messages = [
+    { ...user, clientMessageId: "lookup" },
+    { ...reply, outcome: "cancelled", body: "Stopped" },
+    { ...user, context: compact },
+    { ...reply, outcome: "completed", body: "Compacted the Chat" },
+  ];
+  const state = { messages, sessions: { 2: { queued: [{ context: resume }] } } };
+  assert.equal(replyAfter(state, 2, "lookup", false), null);
+  assert.deepEqual(replyAfter(messages, 2, "lookup", false), { outcome: "cancelled", text: "Stopped" });
+  messages.push({ ...user, context: resume }, { ...reply, outcome: "completed", body: "Two PRs merged." });
+  assert.deepEqual(replyAfter(state, 2, "lookup", false), { outcome: "completed", text: "Two PRs merged." });
+});
+
 async function linkedRepo(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-linked-tools-")));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

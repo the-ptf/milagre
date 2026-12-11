@@ -166,7 +166,7 @@ const aboutTask = (message) => message.role !== "user" && Boolean(message.taskId
 
 /** The latest unanswered choice, including spoken messages that the thread folds into a call row. */
 export function openChoice(messages) {
-  const last = messages.findLast((message) => message.role === "user" || (message.role === "bot" && message.choices?.length));
+  const last = messages.findLast((message) => (message.role === "user" && !message.routine) || (message.role === "bot" && message.choices?.length));
   return last?.role === "bot" ? last.id : null;
 }
 

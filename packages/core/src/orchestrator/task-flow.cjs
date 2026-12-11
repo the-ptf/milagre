@@ -1,3 +1,4 @@
+const { projectMentionTokens } = require("@milagre/shared/prompt-parts");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
@@ -119,7 +120,7 @@ function joinVideos(store, target, videos = []) {
   return videos.map((video) => video.path);
 }
 
-async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects, decided }) {
+async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects, decided }, store) {
   const request = {
     messageId,
     text: task.request ?? task.prompt,
@@ -129,12 +130,15 @@ async function deliverAnswer(assistant, project, route, { task, messageId, said,
     status: leadStatus(route.reply),
     rest: drafting?.rest ?? null,
   };
+  const pinned = task.scopeProjectPath ? projects.find((item) => item.path === task.scopeProjectPath) : route.lookupProject;
+  if (task.scopeQuestion && pinned && !task.scopeProjectPath) store.updateTask(task.id, () => ({ scopeProjectPath: pinned.path }));
   await (project
     ? assistant.run({ ...request, project })
     : assistant.ask({
         ...request,
         projects,
-        lookupProject: route.lookupProject,
+        lookupProject: pinned,
+        existingOnly: !pinned && Boolean(task.scopeQuestion && (task.scopeProjectPath || projectMentionTokens(task.scopeQuestion).length)),
         retryable: Boolean(task.scopeQuestion),
         onAccepted: task.scopeQuestion ? decided : null,
       }));
@@ -280,7 +284,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         dropRouted({ store, ports }, taskId, messageId, null);
         decided();
       }
-      await deliverAnswer(assistant, project, route, context);
+      await deliverAnswer(assistant, project, route, context, store);
       if (task.scopeQuestion) dropRouted({ store, ports }, taskId, messageId, null);
       return true;
     }

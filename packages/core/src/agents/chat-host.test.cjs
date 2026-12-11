@@ -2555,6 +2555,35 @@ test("Send now promotes a queued Codex message into its running turn without sto
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
 });
 
+test("Send now racing a saved removal leaves the active turn running", async (t) => {
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  const { host, session, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "original", { provider: "codex" }));
+  await chat.started;
+  const chatId = ALPHA + "#" + chat.sessionId;
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID } } },
+  }));
+  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
+  const queued = await host.send(request);
+  const [entry] = (await states.get(ALPHA)).sessions[chat.sessionId].queued;
+  t.mock.method(
+    host,
+    "beforeSend",
+    async () => {
+      assert.equal(await host.removeQueued(chatId, entry.id), true);
+    },
+    { times: 1 },
+  );
+  assert.deepEqual(await host.sendQueuedNow(chatId, entry.id), { interrupt: false });
+  assert.equal((await queued.started).removed, true);
+  assert.equal(host.sendNext.has(chatId), false);
+  assert.equal(session(ALPHA).turns.length, 1);
+});
+
 test("queue requested after a turn ended starts immediately", async (t) => {
   const h = harness();
   t.after(() => h.manager.closeAll());

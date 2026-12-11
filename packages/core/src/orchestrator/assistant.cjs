@@ -131,33 +131,37 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     entry.completion?.resolve();
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted }) {
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted, existingOnly }) {
     const completion = retryable ? Promise.withResolvers() : null;
     const entry = { messageId, rest, chat: null, status, failed, where, completion };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
-      const chat = await open(projectPath);
+      const chat = existingOnly ? saved(projectPath) : await open(projectPath);
+      const accepted = existingOnly && chat && (await ports.sendStatus?.(chat.projectPath, messageId));
+      if (existingOnly && !accepted) throw new Error("The selected Project is unavailable. Ask again and choose the Project to search.");
       entry.chat = chatKeyOf(chat);
       entry.at = chat;
       const { provider, model } = settings().assistant;
-      const worktreeId = await ports.projectWorktree(chat.projectPath);
+      const worktreeId = accepted ? null : await ports.projectWorktree(chat.projectPath);
       if (entry.cancelled) return;
-      const sent = await ports.send({
-        projectPath: chat.projectPath,
-        sessionId: chat.sessionId,
-        worktreeId: String(worktreeId),
-        provider,
-        model,
-        permissionMode,
-        body: text,
-        prompt,
-        clientMessageId: messageId,
-        delivery: "queue",
-        canStart: () => !entry.cancelled,
-        images: [],
-        files: [],
-      });
+      const sent = accepted
+        ? { sessionId: accepted.sessionId, duplicate: true }
+        : await ports.send({
+            projectPath: chat.projectPath,
+            sessionId: chat.sessionId,
+            worktreeId: String(worktreeId),
+            provider,
+            model,
+            permissionMode,
+            body: text,
+            prompt,
+            clientMessageId: messageId,
+            delivery: "queue",
+            canStart: () => !entry.cancelled,
+            images: [],
+            files: [],
+          });
       onAccepted?.();
       if (sent?.duplicate && waiting.includes(entry)) {
         entry.duplicate = true;

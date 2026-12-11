@@ -6,7 +6,6 @@ const {
   withoutQueued,
   appendQueued,
   undoQueued,
-  removeQueuedEntry,
   withNativeSessions,
   turnOptions,
   queueEntry,
@@ -14,6 +13,7 @@ const {
   sendRolledBack,
 } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
+const { removeFromQueue } = require("./chat-queue-removal.cjs");
 const { createTurnHolds } = require("./turn-holds.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -48,6 +48,7 @@ const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context
 const { routineRunOf } = require("@milagre/shared/routines");
 const { ESCALATION_LEVEL, owesTurn } = require("../escalation-guard.cjs");
 
+const missingQueuedMessage = () => Object.assign(new Error("That queued message was already sent or removed."), { queueGone: true });
 const RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
 const RESUME_BODY = "Milagre restarted. Continue where you left off.";
 const RESUME_PROMPT =
@@ -179,6 +180,7 @@ class ChatHost {
     this.startingTurns = new Map();
     this.turnHolds = createTurnHolds(this.pendingSends);
     this.queueWaiters = new Map();
+    this.pendingRemovals = new Map();
     this.sendNext = new Map();
   }
 
@@ -485,9 +487,9 @@ class ChatHost {
   async startQueued(chatId, id, token, steer = false) {
     const projectPath = projectOfKey(chatId);
     const sessionId = sessionIdFromKey(chatId);
-    if (!steer && (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId))) return false;
+    if (!steer && (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId))) return "busy";
     const entry = (await this.states.get(projectPath)).sessions[sessionId]?.queued?.find((item) => item.id === id);
-    if (!entry) return false;
+    if (!entry) return "gone";
     const { body, images, files = [], context, turn, prompt, clientMessageId, operationId } = entry;
     let sent;
     try {
@@ -511,17 +513,18 @@ class ChatHost {
     } catch (error) {
       if (token && !token.valid()) {
         if (this.limitResumeReasons.get(chatId) !== "send") await this.holdQueue(chatId);
-        return false;
+        return "busy";
       }
-      if (error.queueBusy) return false;
+      if (error.queueGone) return "gone";
+      if (error.queueBusy) return "busy";
       throw error;
     }
-    if (sent.duplicate) return false;
+    if (sent.duplicate) return "gone";
     const waiter = this.queueWaiters.get(id);
     this.queueWaiters.delete(id);
     if (waiter) void sent.started.then(waiter, () => waiter(null));
     else this.onQueuedStart(chatId, entry, sent.started);
-    return true;
+    return "started";
   }
 
   async sendQueuedNow(chatId, id, { ifPresent = false } = {}) {
@@ -529,11 +532,11 @@ class ChatHost {
     const session = state.sessions[sessionIdFromKey(chatId)];
     if (!session?.queued?.some((item) => item.id === id)) {
       if (ifPresent) return { interrupt: false };
-      throw new Error("That queued message was already sent or removed.");
+      throw missingQueuedMessage();
     }
     const entry = session.queued.find((item) => item.id === id);
     if (entry.context?.kind !== "compaction" && this.canSteerQueued(chatId, session, state)) {
-      if (await this.startQueued(chatId, id, undefined, true)) return { interrupt: false };
+      if ((await this.startQueued(chatId, id, undefined, true)) !== "busy") return { interrupt: false };
     }
     if (this.runs[chatId] || this.preparing.has(chatId) || this.startingTurns.has(chatId)) {
       this.sendNext.set(chatId, id);
@@ -555,26 +558,7 @@ class ChatHost {
   }
 
   async removeQueued(chatId, id) {
-    const projectPath = projectOfKey(chatId);
-    const sessionId = sessionIdFromKey(chatId);
-    let removal;
-    const { state, changed } = await this.states.update(
-      projectPath,
-      (latest) => {
-        removal = removeQueuedEntry(latest, sessionId, id);
-        return removal.state;
-      },
-      { chats: [sessionId] },
-    );
-    if (!changed) return false;
-    await this.states.flush(projectPath);
-    this.broadcast(projectPath, state);
-    if (this.sendNext.get(chatId) === id) this.sendNext.delete(chatId);
-    const waiter = this.queueWaiters.get(id);
-    this.queueWaiters.delete(id);
-    if (waiter) waiter({ turnId: null, steered: false, cancelled: true, removed: true });
-    this.onQueuedRemoved(chatId, removal.entry, Boolean(waiter), removal.receipt);
-    return true;
+    return removeFromQueue(this, chatId, id);
   }
 
   async updatePlan(chatId, change) {
@@ -924,7 +908,7 @@ class ChatHost {
         waitFor = this.preparing.get(chatId) ?? null;
         originalSession = session;
         if (request.fromQueue !== undefined) {
-          if (!session.queued?.some((item) => item.id === request.fromQueue)) throw new Error("That queued message was already sent or removed.");
+          if (!session.queued?.some((item) => item.id === request.fromQueue)) throw missingQueuedMessage();
           if (
             (this.runs[chatId] || waitFor || this.startingTurns.has(chatId)) &&
             !(request.steerQueued && !compaction && this.canSteerQueued(chatId, session, latest))

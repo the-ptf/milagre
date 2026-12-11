@@ -1165,6 +1165,7 @@ test("when the router is unavailable, a merged-PR question and its selected scop
   const question = store.read().messages.find((message) => message.role === "bot");
   assert.deepEqual(question.choices, ["PRs from Angelo's tasks", "All PRs"]);
   for (let i = 0; i < 24; i++) store.addMessage({ role: "bot", text: "Another task finished.", at: 1001 + i });
+  store.addMessage({ role: "user", text: "Scheduled cleanup", routine: { routineId: "cleanup", name: "Cleanup" } });
   await orchestrator.send("All PRs.", { call: "call-1" });
   await assert.rejects(orchestrator.send(question.choices[1], { replyTo: question.id }), /no longer open/);
   assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, question.id);
@@ -1216,6 +1217,12 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
   };
   await orchestrator.reroute(choice.id);
   await until(() => store.task(choice.id)?.error === "Queue unavailable");
+  assert.equal(createOrchestratorStore({ file: path.join(dir, "orchestrator.json") }).task(choice.id).scopeProjectPath, "/p/happiergym");
+  ports.projects = async () => [{ path: "/replacement", name: "happiergym" }];
+  await orchestrator.reroute(choice.id);
+  await until(() => store.task(choice.id)?.error?.includes("selected Project is unavailable"));
+  assert.deepEqual(attempts, [selected.id]);
+  ports.projects = projects;
   assert.equal(selectedMessage().pending, false);
   await orchestrator.reroute(choice.id);
   await until(() => calls.sent.length === 1);
@@ -1249,7 +1256,7 @@ test("a fresh scope lookup survives a restart after Chat accepts it and delivers
           replyAfter: async ({ sessionId }, id) => replyAfter(transcript, sessionId, id),
         },
       });
-      const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
+      const ask = store.addMessage({ role: "user", text: "Which PRs merged today in @project:happiergym?" });
       const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
       const task = await orchestrator.send("All PRs", { replyTo: scope.id });
       await until(() => accepted.mock.callCount() === 1);
@@ -1270,10 +1277,14 @@ test("a fresh scope lookup survives a restart after Chat accepts it and delivers
         { session_id: sessionId, role: "user", body: "Something else" },
         { session_id: sessionId, role: "assistant", outcome: "completed", body: "Another answer." },
       );
+      if (finalText) {
+        ports.projects = async () => [];
+        ports.sendStatus = async (path, id) => (path === home && id === clientMessageId ? { sessionId } : null);
+      }
       await restarted.reroute(task.id);
       await until(() => !reopened.task(task.id));
-      assert.equal(accepted.mock.callCount(), 2);
-      assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
+      assert.equal(accepted.mock.callCount(), finalText ? 1 : 2);
+      if (!finalText) assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
       assert.equal(transcript.filter((message) => message.clientMessageId === clientMessageId).length, 1);
       assert.deepEqual(
         reopened
@@ -1291,7 +1302,7 @@ test("removing a queued scope lookup settles just its selection without another 
   const { ProjectStates } = require("../project-states.cjs");
   const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
   const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
-  for (const phase of ["live", "after restart", "during Retry", "restart before notification"]) {
+  for (const phase of ["live", "after restart", "during Retry", "restart before notification", "save failure"]) {
     await t.test(phase, async (t) => {
       const home = "/home/chats";
       const key = home + "#7";
@@ -1343,7 +1354,20 @@ test("removing a queued scope lookup settles just its selection without another 
         assert.ok(current.task(task.id));
         states = openStates();
       }
-      if (phase !== "live") {
+      if (phase === "save failure") {
+        t.mock.method(
+          states,
+          "flush",
+          async () => {
+            throw new Error("disk full");
+          },
+          { times: 1 },
+        );
+        await assert.rejects(chats.removeQueued(key, entry.id), /disk full/);
+        assert.ok(current.task(task.id));
+        assert.equal(notice, undefined);
+      }
+      if (phase !== "live" && phase !== "save failure") {
         chats = host();
         chats.startingTurns.set(key, { provider: "claude" });
         current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });

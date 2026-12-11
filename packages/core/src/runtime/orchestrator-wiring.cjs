@@ -276,6 +276,7 @@ function registerOrchestrator(
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
         return Boolean(session && !session.archived);
       },
+      sendStatus: (projectPath, messageId) => chats.sendStatus(projectPath, messageId),
       replyAfter: (chat, messageId, duplicate) => readAssistantReply(states, chats, chat, messageId, duplicate),
       serviceNames: async () =>
         (

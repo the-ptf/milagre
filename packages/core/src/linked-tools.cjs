@@ -46,6 +46,11 @@ function replyEnd(message) {
 
 const INTERRUPTED_LOOKUP = Object.freeze({ outcome: "failed", text: "the lookup was interrupted before Chat saved a result" });
 
+function pendingContinuation(session, turnActive) {
+  if (turnActive === undefined || !session) return false;
+  return (turnActive && session.resumeTurn) || session.queued?.some((item) => item.context?.kind === "chat-resume");
+}
+
 /** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
 function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
@@ -60,19 +65,23 @@ function replyAfter(state, sessionId, clientMessageId, turnActive) {
   }
   let text = "";
   let cancelled = null;
+  let compacting = false;
   for (const message of messages.slice(start + 1)) {
     if (message.role === "user") {
+      compacting = message.context?.kind === "compaction";
+      if (compacting) continue;
       if (message.context?.kind === "chat-resume") cancelled = null;
       else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined && !text ? { outcome: null, text } : INTERRUPTED_LOOKUP);
       text = "";
       continue;
     }
-    if (cancelled || message.role !== "assistant" || isNote(message)) continue;
+    if (compacting || cancelled || message.role !== "assistant" || isNote(message)) continue;
     if (message.body?.trim()) text = replyEnd(message);
     if (message.outcome === "cancelled") cancelled = { outcome: "cancelled", text };
     else if (message.outcome) return { outcome: message.outcome, text };
   }
-  if (cancelled && !(turnActive && state.sessions?.[sessionId]?.resumeTurn)) return cancelled;
+  if (cancelled) return pendingContinuation(state.sessions?.[sessionId], turnActive) ? null : cancelled;
+  if (compacting && turnActive !== false) return null;
   return turnActive === false ? INTERRUPTED_LOOKUP : { outcome: null, text };
 }
 
