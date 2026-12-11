@@ -588,6 +588,7 @@ class Delegations {
       delegation.status = "running";
       if (negotiation) negotiation.round = delegation.round;
       await this.persist();
+      await this.ports.reached?.(chatKey);
     }
     let started;
     let queued;
@@ -832,9 +833,7 @@ class Delegations {
     if (this.suspended || delegation?.status !== "running") return;
     delegation.status = outcome;
     const reply = await this.ports.reply(delegation.to_chat, delegation.id);
-    const label = await Promise.resolve(this.ports.chat(delegation.to_chat))
-      .then((info) => info?.label)
-      .catch(() => undefined);
+    const label = (await Promise.resolve(this.ports.chat(delegation.to_chat)).catch(() => null))?.label;
     if (label) delegation.to_label = label;
     if (delegation.hosted) {
       delegation.report = reportBody(outcome, reply);
@@ -861,6 +860,7 @@ class Delegations {
     delegation.report = body;
     await this.persist();
     await this.ports.note(delegation.from_chat, { body, context });
+    if (outcome === "done") await this.ports.finished?.(delegation.to_chat);
   }
 
   async reportsForTurn(chatKey) {
