@@ -188,7 +188,7 @@ function cardStyle(colors: ReturnType<typeof useTheme>["colors"], accent = false
   } as const;
 }
 
-function CommentCard({ comment, client, cwd }: { comment: PullRequestComment; client: Client; cwd: string }) {
+export function CommentCard({ comment, client, cwd }: { comment: PullRequestComment; client: Client; cwd: string }) {
   const { colors } = useTheme();
   return (
     <View style={cardStyle(colors)}>

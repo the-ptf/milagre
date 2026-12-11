@@ -191,3 +191,121 @@ export function notInPrLabel(files: number, commits: number) {
 }
 
 const countOf = (count: number, one: string) => (count > 0 ? `${count} ${one}${count === 1 ? "" : "s"}` : "");
+
+export type StatusRow = { tone: "pass" | "fail" | "running" | "none"; title: string; trailing: string };
+
+/** The status card's Checks row: "2 checks failed", "Checks running", "Checks passed", with "15 of 20" done beside it. */
+export function checksRow(checks: PullRequestCheck[]): StatusRow {
+  const progress = checksProgress(checks);
+  const trailing = progress.total ? `${progress.total - progress.running} of ${progress.total}` : "";
+  if (progress.tone === "fail") return { tone: "fail", title: `${plural(progress.failed, "check")} failed`, trailing };
+  if (progress.tone === "running") return { tone: "running", title: "Checks running", trailing };
+  if (progress.tone === "pass") return { tone: "pass", title: "Checks passed", trailing };
+  return { tone: "none", title: "No checks", trailing };
+}
+
+/** The Reviews row: what the reviews add up to, and how many of the people asked approved. */
+export function reviewsRow(pr: Pick<PullRequestDetail, "reviewDecision" | "reviewers">): StatusRow {
+  const people = pr.reviewers.filter((reviewer) => !reviewer.team);
+  const approvers = people.filter((reviewer) => reviewer.state === "APPROVED" && !reviewer.stale).map((reviewer) => reviewer.login);
+  const trailing = people.length ? `${approvers.length} of ${plural(people.length, "reviewer")}` : "";
+  const by = approvers.length > 1 ? `${approvers[0]} and ${approvers.length - 1} more` : approvers[0];
+  if (pr.reviewDecision === "CHANGES_REQUESTED") return { tone: "fail", title: "Changes requested", trailing };
+  if (by) return { tone: "pass", title: `Approved by ${by}`, trailing };
+  if (pr.reviewDecision === "APPROVED") return { tone: "pass", title: "Approved", trailing };
+  if (pr.reviewDecision === "REVIEW_REQUIRED") return { tone: "running", title: "Review required", trailing };
+  return { tone: "none", title: people.length ? "Waiting for reviews" : "No reviews yet", trailing };
+}
+
+/** The Conflicts row of an open PR. */
+export function conflictsRow(pr: Pick<PullRequestDetail, "mergeStateStatus" | "baseRefName">): StatusRow {
+  if (pr.mergeStateStatus === "DIRTY") return { tone: "fail", title: `Conflicts with ${pr.baseRefName}`, trailing: "" };
+  if (pr.mergeStateStatus === "UNKNOWN") return { tone: "running", title: `Checking for conflicts with ${pr.baseRefName}`, trailing: "" };
+  return { tone: "pass", title: `No conflicts with ${pr.baseRefName}`, trailing: "" };
+}
+
+/**
+ * The status card's main button. `merge` merges now with the picked method; `auto` turns on merge when ready while checks
+ * or reviews hold it; `waiting` is auto-merge already on; `resolve` the branch conflicts; `ready` a draft.
+ */
+export type PrPrimaryAction = "merge" | "auto" | "waiting" | "resolve" | "ready";
+
+export function primaryAction(pr: PullRequestDetail): PrPrimaryAction | null {
+  if (pr.state !== "OPEN") return null;
+  if (pr.isDraft) return "ready";
+  if (pr.mergeStateStatus === "DIRTY") return "resolve";
+  if (canMergeNow(pr)) return "merge";
+  return pr.autoMerge ? "waiting" : "auto";
+}
+
+export const resolveConflictsMessage = (pr: Pick<PullRequestDetail, "number" | "baseRefName" | "headRefName">) =>
+  `Resolve the merge conflicts in PR #${pr.number}: merge ${pr.baseRefName} into ${pr.headRefName}, fix the conflicts, run the checks and push.`;
+
+export type ActivityFilter = "all" | "comments" | "reviews" | "commits" | "checks";
+export const ACTIVITY_FILTERS: { value: ActivityFilter; label: string }[] = [
+  { value: "all", label: "All activity" },
+  { value: "comments", label: "Comments" },
+  { value: "reviews", label: "Reviews" },
+  { value: "commits", label: "Commits" },
+  { value: "checks", label: "Checks" },
+];
+
+/** Angelo's latest review of the PR, as the Activity tab shows it. */
+export type AgentReviewEntry = { reviewedAt: number; summary: string; open: number };
+
+export type PullRequestActivity =
+  | { kind: "opened"; key: string; at: string; author: string }
+  | { kind: "comment"; key: string; at: string; comment: PullRequestComment }
+  | { kind: "thread"; key: string; at: string; thread: PullRequestThread }
+  | { kind: "agent-review"; key: string; at: string; review: AgentReviewEntry }
+  | { kind: "review"; key: string; at: null; reviewer: PullRequestReviewer }
+  | { kind: "commits"; key: string; at: null; commits: PullRequestDetail["commits"] }
+  | { kind: "checks"; key: string; at: null; row: StatusRow };
+
+const GROUP: Record<PullRequestActivity["kind"], ActivityFilter> = {
+  opened: "all",
+  comment: "comments",
+  thread: "comments",
+  "agent-review": "reviews",
+  review: "reviews",
+  commits: "commits",
+  checks: "checks",
+};
+
+/**
+ * What happened on the PR, oldest first unless `newest`. Comments, line threads and Angelo's review carry their time;
+ * GitHub's list of commits, reviewers' verdicts and the head commit's checks come without one, so the commits sit right
+ * after the PR opened and the verdicts and checks at the newest end. Drafts of the viewer's pending review stay out.
+ */
+export function pullRequestActivity(
+  pr: PullRequestDetail,
+  options: { filter?: ActivityFilter; newest?: boolean; agentReview?: AgentReviewEntry | null } = {},
+): PullRequestActivity[] {
+  const dated: Extract<PullRequestActivity, { at: string }>[] = [
+    ...pr.comments
+      .filter((comment) => !comment.pending)
+      .map((comment) => ({ kind: "comment" as const, key: `c:${comment.id}`, at: comment.createdAt, comment })),
+    ...pr.threads
+      .filter((thread) => thread.comments.some((comment) => !comment.pending))
+      .map((thread) => ({ kind: "thread" as const, key: `t:${thread.id}`, at: thread.comments[0]?.createdAt ?? "", thread })),
+    ...(options.agentReview
+      ? [{ kind: "agent-review" as const, key: "angelo", at: new Date(options.agentReview.reviewedAt).toISOString(), review: options.agentReview }]
+      : []),
+  ];
+  const time = (at: string) => Date.parse(at) || 0;
+  dated.sort((a, b) => time(a.at) - time(b.at));
+  const verdicts = pr.reviewers
+    .filter((reviewer) => reviewer.state !== "REQUESTED")
+    .map((reviewer) => ({ kind: "review" as const, key: `r:${reviewer.login}`, at: null, reviewer }));
+  const row = checksRow(pr.checks);
+  const items: PullRequestActivity[] = [
+    ...(pr.createdAt ? [{ kind: "opened" as const, key: "opened", at: pr.createdAt, author: pr.author }] : []),
+    ...(pr.commits.length ? [{ kind: "commits" as const, key: "commits", at: null, commits: pr.commits }] : []),
+    ...dated,
+    ...verdicts,
+    ...(row.tone === "none" ? [] : [{ kind: "checks" as const, key: "checks", at: null, row }]),
+  ];
+  const filter = options.filter ?? "all";
+  const shown = filter === "all" ? items : items.filter((item) => GROUP[item.kind] === filter);
+  return options.newest ? shown.toReversed() : shown;
+}
