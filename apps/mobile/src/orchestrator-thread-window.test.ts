@@ -61,5 +61,11 @@ test("a reply's choices stay open until the owner sends something after it", () 
   const answered = entries([message(1), message(2, { role: "user" }), asking, message(4, { role: "user", text: "All PRs" })]);
   assert.equal(row(answered).open, false);
   assert.equal(row(entries([asking, message(4, { role: "user", call: "call-1", text: "All PRs" })])).open, false);
-  assert.equal(sameEntry(row(open), row(answered)), false);
+  assert.equal(sameEntry(row(open), { ...row(open), open: false }), false);
+  const call = [message(2, { role: "user", call: "c1" }), asking];
+  assert.equal(row(entries(call)).open, true);
+  assert.equal(
+    entries([...call, message(4, { role: "user", call: "c1" })]).some((entry) => entry.row.key === asking.id),
+    false,
+  );
 });

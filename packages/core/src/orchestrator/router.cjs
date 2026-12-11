@@ -1,6 +1,7 @@
 const { extractJson } = require("../agents/antigravity-text.cjs");
 const { keywordRoute, activeRoles, titleFromPrompt, normalizeBriefChecks } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
+const { withoutRoutingMentions } = require("./mentions.cjs");
 const { mentionedProject } = require("@milagre/shared/prompt-mentions");
 
 const QUESTION_SCHEMA = {
@@ -97,7 +98,6 @@ function describe({
   seen = false,
   spoken = null,
   services = [],
-  answeredPrScope,
 }) {
   const lines = ["Projects:"];
   for (const project of projects) lines.push(`- ${project.path} | ${project.name}${project.hints ? ` | ${project.hints.replace(/\s+/g, " ")}` : ""}`);
@@ -122,7 +122,7 @@ function describe({
   }
   if (conversation.length) lines.push("", "<conversation>", ...conversation, "</conversation>");
   lines.push("", `<message>\n${String(prompt).slice(0, 6000)}\n</message>`);
-  if (answeredPrScope || /\b(?:merged|mergead[oa]s?)\b/i.test(prompt))
+  if (/\b(?:merged|mergead[oa]s?)\b/i.test(prompt))
     lines.push(
       `If the message only asks about merged pull requests, keep it in your conversation. When the scope is unclear, even on a call, use "chat": ask aloud whether they mean PRs from tasks you started or all PRs in their Projects, and return both choices in question.options ("PRs from ${name}'s tasks", "All PRs", in their language). When the message or recent conversation specifies which, use "chat" if the task list answers the whole question, otherwise "assist" to verify PR origins and merge dates. Keep the original time window when they choose a scope. A read-only lookup never starts a task or a run.`,
     );
@@ -280,13 +280,22 @@ function listedTasks(raw, tasks) {
   return [...new Set(raw.filter((id) => typeof id === "string" && ids.has(id)))].slice(0, 12);
 }
 
-function mergedPrLookup(prompt, language, name) {
-  const text = plain(prompt).trim();
+const lookupWords = new Set(
+  "what which how many list show me the pr prs pull request requests was were got have has been merged of in on for from over past last since today yesterday this week weeks day days month months hour hours year years all every your yours my mine our ours i you by tasks task only ones not that project quais quantos quantas o que liste mostra mostre os as de do da dos das foram foi mergeado mergeados mergeada mergeadas nos nas ultimas ultimos horas hoje ontem todos todas suas seus minhas meus eu voce tarefas".split(
+    " ",
+  ),
+);
+
+function mergedPrLookup(prompt, language, name, projects) {
+  const text = plain(withoutRoutingMentions(prompt)).trim();
+  const known = new Set([...projects.map((project) => project.name), name].flatMap((value) => plain(value).split(/[^\p{L}\p{N}_-]+/u)));
+  const words = text.split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
+  if (words.some((word) => !lookupWords.has(word) && !known.has(word) && word !== "s" && !/^\d+$/.test(word))) return null;
   const portuguese = /^(?:quais|quant[oa]s|o que|liste|mostr[ae])\b/.test(text);
   if (!portuguese && !/^(?:what|which|how many|list|show)\b/.test(text)) return null;
   if (!/\b(?:merged|mergeados?|mergeadas?)\b/.test(text)) return null;
   if (!/\b(?:prs?|pull requests?)\b|^(?:what (?:was |got )?merged|o que foi mergeado)\b/.test(text)) return null;
-  if (/[;\n]|\b(?:and|then|depois|e)\b/.test(text)) return null;
+  if (/[^\p{L}\p{N} ',.?!’_-]|\b(?:and|then|depois|e)\b/u.test(text)) return null;
   const pt = language ? language === "pt" : portuguese;
   if (text.includes(plain(name) + "'s") || /\b(?:all|every|your|yours|my|mine|our|ours|i|you|by|todos|todas|suas|seus|minhas|meus|eu|voce)\b/.test(text))
     return { intent: "assist", reply: pt ? "Vou conferir os PRs." : "Checking the pull requests." };
@@ -359,6 +368,7 @@ async function routeTask({
   tasks = [],
   cancelled = [],
   photos = 0,
+  videos = 0,
   spoken = null,
   answeredPrScope = false,
   onReply = null,
@@ -381,10 +391,11 @@ async function routeTask({
     question: null,
     by: "keywords",
   });
-  const lookup = photos || images.length ? null : mergedPrLookup(prompt, spoken, name);
-  const clarification = answeredPrScope ? { intent: "assist", reply: null } : null;
-  const fallback = (failed) => ({ ...byKeywords(), ...(lookup ?? clarification), ...(failed ? { failed } : {}) });
+  const attached = photos > 0 || videos > 0 || images.length > 0;
   const pinned = mentionedProject(prompt, projects);
+  if (answeredPrScope && !attached) return { ...byKeywords(), intent: "assist", lookupProject: pinned };
+  const lookup = attached ? null : mergedPrLookup(prompt, spoken, name, projects);
+  const fallback = (failed) => ({ ...byKeywords(), ...lookup, ...(lookup?.intent === "assist" && { lookupProject: pinned }), ...(failed ? { failed } : {}) });
   const needsScope = lookup?.choices && !conversation.some((line) => /^(?:developer|you):.*\b(?:prs?|pull requests?)\b/i.test(line));
   const pin = (route) => {
     if (needsScope && !route.choices?.length) return { ...route, ...lookup, tasks: [] };
@@ -396,8 +407,8 @@ async function routeTask({
       /\b(all|every|todos|todas)\b/i.test(route.reply)
     )
       return { ...route, choices: lookup.choices };
-    if ((lookup || clarification) && (route.intent === "run" || route.intent === "task")) return fallback();
-    if (route.intent === "assist" && (lookup || clarification)) return route;
+    if (lookup && ["run", "task", "followup"].includes(route.intent)) return fallback();
+    if (route.intent === "assist" && lookup) return { ...route, lookupProject: pinned };
     if (!pinned || !["task", "run", "assist"].includes(route.intent)) return route;
     return { ...route, intent: route.intent === "assist" ? "run" : route.intent, projectPath: pinned.path, reason: "You named it", confidence: 1 };
   };
@@ -421,7 +432,6 @@ async function routeTask({
         photos: Math.max(photos, images.length),
         seen,
         spoken,
-        answeredPrScope,
         services,
       }),
       ...(onReply && !needsScope ? { onText: (written) => onReply(draftOf(written)) } : {}),

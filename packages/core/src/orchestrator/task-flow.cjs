@@ -32,17 +32,6 @@ function replyPrompt(replyTo, text) {
   return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
 }
 
-function answersPrScope(history, said, text) {
-  const parent = said?.replyTo ? history.find((message) => message.id === said.replyTo.id) : history.findLast((message) => message.role !== "event");
-  if (parent?.role !== "bot" || !parent.choices?.some((choice) => /\b(?:PRs|pull requests)\b/i.test(choice))) return false;
-  const words = (value) =>
-    value
-      .trim()
-      .replace(/[.!?]+$/, "")
-      .toLowerCase();
-  return parent.choices.some((choice) => words(choice) === words(text));
-}
-
 function routingNotes(store, asked, projects) {
   return notesFor(store.read().memory.notes, asked, (note) =>
     note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
@@ -222,7 +211,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         status: leadStatus(route.reply),
         rest: drafting?.rest ?? null,
       };
-      await (project ? assistant.run({ ...request, project }) : assistant.ask({ ...request, projects }));
+      await (project ? assistant.run({ ...request, project }) : assistant.ask({ ...request, projects, lookupProject: route.lookupProject }));
       return true;
     }
     if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;
@@ -247,7 +236,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   }
 
   /** Routes a message's task and starts it; `decided` runs once the route is in the store, before the work it set off is done. */
-  async function routeAndStart(taskId, messageId = null, decided = () => {}) {
+  async function routeAndStart(taskId, messageId = null, decided = () => {}, scopeQuestion = null) {
     const task = store.task(taskId);
     if (!task) return null;
     const reply = (message) => say({ ...message, answers: messageId });
@@ -264,9 +253,10 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
       const routed = await routeTask({
-        prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
+        prompt: scopeQuestion ? scopeQuestion : replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
         spoken: said?.call ? config.callLanguage : null,
-        answeredPrScope: answersPrScope(history, said, asked),
+        answeredPrScope: Boolean(scopeQuestion),
+        videos: task.videos?.length ?? 0,
         onReply: drafting,
         projects,
         roles: config.roles,

@@ -284,6 +284,16 @@ test("spokenRequest holds a turn for the speaker to carry on, and sends what it 
   assert.deepEqual(waits, [450]);
 });
 
+test("echo-like words can complete a question across a pause", async () => {
+  const request = spokenRequest({ holdMs: 0 });
+  request.end(Promise.resolve("Which PRs were merged by"));
+  request.resume();
+  const heard = await request.end(Promise.resolve("you?")).text;
+  assert.equal(heard, "Which PRs were merged by you?");
+  assert.equal(onlyFiller(heard), false);
+  assert.equal(onlyFiller("you?"), true);
+});
+
 test("spokenRequest.clear forgets held words when the call hangs up", async () => {
   const request = spokenRequest({ holdMs: 0, wait: instant });
   request.end(Promise.resolve("Which PRs"));

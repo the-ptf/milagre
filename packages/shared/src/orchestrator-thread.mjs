@@ -164,6 +164,7 @@ export function openChoice(messages) {
 export function threadRows(messages, now = Date.now(), locale = undefined) {
   const briefed = new Set(messages.flatMap((message) => (message.role === "bot" && message.brief && message.taskId ? [message.taskId] : [])));
   const rows = [];
+  const choice = openChoice(messages);
   let last = null;
   let open = null;
   for (const message of messages) {
@@ -173,14 +174,17 @@ export function threadRows(messages, now = Date.now(), locale = undefined) {
     if (joins) {
       open.messages.push(message);
       last = message.at;
-      if (!aboutTask(message)) continue;
+      if (!aboutTask(message) && message.id !== choice) continue;
     }
     if (last === null || message.at - last >= GAP_MS) rows.push({ type: "time", key: `time-${message.id}`, label: threadTimeLabel(message.at, now, locale) });
     last = message.at;
     const previous = rows.at(-1);
     if (!call) open = null;
-    if (call && !joins) rows.push((open = { type: "call", key: `call-${message.id}`, call, messages: [message] }));
-    else if (isStart(message) && previous?.type === "started") previous.messages.push(message);
+    if (call && !joins) {
+      rows.push((open = { type: "call", key: `call-${message.id}`, call, messages: [message] }));
+      if (message.id !== choice) continue;
+    }
+    if (isStart(message) && previous?.type === "started") previous.messages.push(message);
     else if (isStart(message) && previous?.type === "message" && isStart(previous.message))
       rows[rows.length - 1] = { type: "started", key: `started-${previous.message.id}`, messages: [previous.message, message] };
     else rows.push({ type: "message", key: message.id, message });

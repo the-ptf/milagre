@@ -1160,18 +1160,36 @@ test("when the router is unavailable, a merged-PR question and its selected scop
       replyAfter: async () => "No PRs merged in that window.",
     },
   });
-  const ask = await orchestrator.send("Which pull requests were merged in the last 24 hours?");
+  const ask = await orchestrator.send("Which pull requests were merged in @project:happiergym in the last 24 hours?");
   await settled(orchestrator, ask.id);
   const question = store.read().messages.find((message) => message.role === "bot");
   assert.deepEqual(question.choices, ["PRs from Angelo's tasks", "All PRs"]);
-  await orchestrator.send(question.choices[1], { replyTo: question.id });
+  for (let i = 0; i < 24; i++) store.addMessage({ role: "bot", text: "Another task finished.", at: 1001 + i });
+  await orchestrator.send("All PRs.", { call: "call-1" });
+  await assert.rejects(orchestrator.send(question.choices[1], { replyTo: question.id }), /no longer open/);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, question.id);
   await until(() => sent.length === 1);
   orchestrator.observe("/home/chats#7", { type: "turn-completed" });
   await until(() => store.read().messages.at(-1).text === "No PRs merged in that window.");
-  assert.match(sent[0].prompt, /last 24 hours/);
+  assert.match(sent[0].body, /@project:happiergym in the last 24 hours\?\nSelected scope: All PRs/);
+  assert.match(sent[0].prompt, /only in happiergym \(\/p\/happiergym\)/);
+  assert.match(sent[0].prompt, /AGENTS\.md.*approval/);
+  assert.doesNotMatch(sent[0].prompt, /\/p\/rdfood/);
   assert.equal(store.read().assistant.projectPath, "/home/chats");
   assert.equal(store.read().tasks.length, 0);
   assert.equal(createWorktree.mock.callCount(), 0);
+});
+
+test("a tapped command-shaped option is a reply to its question", async (t) => {
+  const runDirect = t.mock.fn();
+  const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Thanks." }, extraPorts: { runDirect } });
+  const original = store.addMessage({ role: "user", text: "What options do I have?", at: 1 });
+  const label = "run on claude: inspect the build";
+  const parent = store.addMessage({ role: "bot", answers: original.id, choices: [label, "Later"], text: "Choose one.", at: 2 });
+  const task = await orchestrator.send(label, { replyTo: parent.id });
+  await settled(orchestrator, task.id);
+  assert.equal(runDirect.mock.callCount(), 0);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, parent.id);
 });
 
 test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {

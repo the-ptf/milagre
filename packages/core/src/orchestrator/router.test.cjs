@@ -133,6 +133,28 @@ test("a chat reply that asks the developer to pick carries the choices; a plain 
   assert.equal(onlyQuestion.reply, "Which PRs?");
 });
 
+test("a scope selection stays in Angelo's Chat while attachments and requested files retain task routing", async () => {
+  const options = { projects: [{ path: "/a", name: "milagre" }], roles: [{ id: "build", enabled: true }] };
+  const task = async () => JSON.stringify({ intent: "task", project: "/a", title: "Write the report" });
+  for (const call of [null, task]) {
+    const output = await routeTask({ ...options, call, prompt: "List merged PRs in a new markdown file" });
+    assert.equal(output.intent, "task");
+    for (const attachment of [{ photos: 1 }, { videos: 1 }]) {
+      const attached = await routeTask({ ...options, ...attachment, call, answeredPrScope: true, prompt: "All PRs" });
+      assert.equal(attached.intent, "task");
+    }
+  }
+  const selected = await routeTask({
+    ...options,
+    prompt: "Which PRs merged in @project:milagre?",
+    answeredPrScope: true,
+    tasks: ["other | Other task | started | milagre"],
+    call: async () => JSON.stringify({ intent: "followup", task: "other" }),
+  });
+  assert.equal(selected.intent, "assist");
+  assert.equal(selected.lookupProject.path, "/a");
+});
+
 test("a message that names one Project is routed with only that Project's tasks", async () => {
   const projects = [
     { path: "/a", name: "milagre-ade" },

@@ -200,27 +200,30 @@ const FILLER = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+|hum+|é+|ã+|ahn|aham|uhum)
 const ECHOES = /^(?:thank you|thanks for watching|obrigad[oa]|legendas? pela comunidade.*|tchau|bye|you)$/i;
 const SOUNDS = /\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|[♪♫]/g;
 
-/**
- * Whether a transcript is only filler ("hmm", "uh", "é…"), a sound Whisper writes down instead of words ("*clears
- * throat*", "[coughs]", "(laughs)", "[BLANK_AUDIO]") or a phrase it invents from noise, so the turn is dropped.
- */
-export function onlyFiller(text: string): boolean {
-  const plain = text
+function speechWords(text: string) {
+  return text
     .replace(SOUNDS, " ")
     .toLowerCase()
-    .replace(/[^\p{L}\s']/gu, " ")
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!plain) return true;
-  if (ECHOES.test(plain)) return true;
-  return plain.split(" ").every((word) => FILLER.test(word));
+}
+
+function fillerWords(words: string) {
+  return !words || words.split(" ").every((word) => FILLER.test(word));
+}
+
+/** Whether the whole transcription is filler, a sound, or a phrase Whisper often invents from noise. */
+export function onlyFiller(text: string): boolean {
+  const words = speechWords(text);
+  return fillerWords(words) || ECHOES.test(words);
 }
 
 /** The words of one spoken request said in pieces, without the pieces that were only filler or a sound. */
 function joinSpeech(...parts: readonly string[]) {
   return parts
     .map((part) => part.trim())
-    .filter((part) => part && !onlyFiller(part))
+    .filter((part) => !fillerWords(speechWords(part)))
     .join(" ");
 }
 

@@ -1,3 +1,4 @@
+const { openChoice } = require("@milagre/shared/orchestrator-thread");
 const { parseDirectRun } = require("@milagre/shared/direct-run");
 const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
@@ -7,6 +8,8 @@ const { executionMode } = require("./execution-grant.cjs");
 const { checkedVideos, withVideos } = require("./videos.cjs");
 
 async function runDirectMessage({ direct, prompt, images, videos, options, ports, store, say }) {
+  if (options?.execution === true) throw new Error("Choose a direct provider or an execution task, not both.");
+  if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
   if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
   const chat = await ports.runDirect({ ...direct, prompt: withVideos(direct.prompt, videos), images, permissionMode: options?.permissionMode });
   const message = say({ role: "user", text: prompt.trim(), images: images.length, videos });
@@ -18,6 +21,24 @@ async function runDirectMessage({ direct, prompt, images, videos, options, ports
 const checkedAttachments = (options, ports) => ({ images: checkedImages(options?.images), videos: checkedVideos(options?.videos, ports.uploadsRoot?.()) });
 const attachedAsk = (videos) => (videos.length ? "Look at the attached video." : "Look at the attached images.");
 
+function replySelection(messages, replyTo, text) {
+  const open = openChoice(messages);
+  const parent = messages.find((message) => message.id === (replyTo ?? open));
+  if (replyTo && !parent) throw new Error("The message you replied to is no longer available.");
+  const words = (value) =>
+    value
+      .trim()
+      .replace(/[.!?]+$/, "")
+      .toLowerCase();
+  const label = parent?.choices?.find((choice) => words(choice) === words(text));
+  if (!label) return { quoted: replyTo ? parent : null };
+  if (parent.id !== open) throw new Error("This choice is no longer open.");
+  const original = messages.find((message) => message.role === "user" && message.id === parent.answers);
+  const prScope = parent.choices.some((choice) => /\b(?:prs?|pull requests?)\b/i.test(choice)) && /\b(?:merged|mergead[oa]s?)\b/i.test(original?.text ?? "");
+  if (!original && parent.answers) throw new Error("The original question is no longer available.");
+  return { quoted: parent, label, originalScope: prScope ? original.text : null };
+}
+
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
@@ -26,8 +47,8 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
    * A call's messages are routed one after another, each once the one before is decided: speech cut at a pause then
    * sees the task or reply its first half made, so it can join that task instead of starting another.
    */
-  function routeTurn(call, taskId, messageId) {
-    if (!call) return routeAndStart(taskId, messageId);
+  function routeTurn(call, taskId, messageId, prScope) {
+    if (!call) return routeAndStart(taskId, messageId, undefined, prScope);
     const before = callTurns.get(call) ?? Promise.resolve();
     let decided = () => {};
     const turn = new Promise((resolve) => {
@@ -35,7 +56,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     });
     callTurns.set(call, turn);
     void turn.then(() => callTurns.get(call) === turn && callTurns.delete(call));
-    return before.then(() => routeAndStart(taskId, messageId, decided)).finally(decided);
+    return before.then(() => routeAndStart(taskId, messageId, decided, prScope)).finally(decided);
   }
   /**
    * A Run of an Angelo Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
@@ -83,28 +104,26 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const attached = images.length + videos.length;
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !attached)) throw new Error("Type what you need first.");
-    const direct = parseDirectRun(prompt);
-    if (direct) {
-      if (execution) throw new Error("Choose a direct provider or an execution task, not both.");
-      if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
-      return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
-    }
+    const selection = replySelection(store.read().messages, options?.replyTo, prompt);
+    const direct = selection.label ? null : parseDirectRun(prompt);
+    if (direct) return runDirectMessage({ direct, prompt, images, videos, options, ports, store, say });
     if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
     const words = prompt.trim() || attachedAsk(videos);
-    const requested = parseAnalysis(words, options?.analysis);
+    const requested = selection.label ? null : parseAnalysis(words, options?.analysis);
     if (execution && (requested || options.replyTo)) throw new Error("An execution task cannot also select analysis or reply to an existing task.");
     const analysis = requested ? await resolveAnalysis(requested.selection, ports.models) : null;
-    const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
+    const { quoted } = selection;
+    const request = selection.originalScope ? selection.originalScope + "\nSelected scope: " + selection.label : words;
     const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
-    const target = quoted?.taskId ? store.task(quoted.taskId) : null;
+    const target = !selection.label && quoted?.taskId ? store.task(quoted.taskId) : null;
     if (!analysis && target && !attached && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
       return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
     const taskId = addTask(
-      withVideos(withoutRoutingMentions(requested?.prompt ?? words), videos),
+      withVideos(withoutRoutingMentions(requested?.prompt ?? request), videos),
       executionMode(taskPermissionMode(settings().permissionMode, options?.permissionMode), executionGrant),
       images,
       analysis ? "reply" : settings().outcome,
-      withVideos(words, videos),
+      withVideos(request, videos),
       analysis,
       { execution, executionGrant, handoff: handoff.key, videos },
     );
@@ -112,7 +131,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
+    const routed = learning.after(routeTurn(call, taskId, message?.id ?? null, !attached && !execution ? selection.originalScope : null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);
   }
   return { send, sendFromRoutine };

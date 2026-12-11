@@ -52,7 +52,7 @@ function runPrompt({ name, text, conversation = [], spoken = null, project }) {
   return lines.join("\n");
 }
 
-function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
+function assistantPrompt({ name, text, conversation, spoken, projects = [], lookupProject }) {
   const lines = [
     `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
@@ -64,7 +64,11 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
     `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
   if (spoken) lines.push(callLine(spoken));
-  if (projects.length)
+  if (lookupProject)
+    lines.push(
+      `Look up pull requests only in ${lookupProject.name} (${lookupProject.path}). Read its AGENTS.md, CLAUDE.md and applicable Project rules before the lookup, and follow their permission and approval requirements.`,
+    );
+  else if (projects.length)
     lines.push(
       "",
       "Their Projects on this computer, for questions about their code (read them, don't change them):",
@@ -154,8 +158,8 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   }
 
   /** Sends the owner's question to the assistant Chat; its answer arrives through `observe`. */
-  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
-    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects });
+  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], lookupProject, status = null, rest = null }) {
+    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects, lookupProject });
     return deliver({ messageId, text, permissionMode, status, rest, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
   }
 
