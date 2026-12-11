@@ -237,7 +237,7 @@ test("a merged task's Chat the owner reopened stays open until another of its PR
   assert.deepEqual(store.task("reopened").mergedDone, ["https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"]);
 });
 
-test("a merged task stays open while its last turn failed, background work runs, or a Subchat Done would take along is busy", async (t) => {
+test("a merged task stays open while its last turn failed, background work runs or waits for approval, or a Subchat Done would take along is busy or didn't complete", async (t) => {
   const advisor = { id: "adv", source: "milagre-advisor", status: "running", startedAt: 1 };
   const { sweep, marked } = setup(t, {
     tasks: [
@@ -245,6 +245,8 @@ test("a merged task stays open while its last turn failed, background work runs,
       { id: "background", sessionId: 2, outcome: "merged" },
       { id: "busy-subchat", sessionId: 3, outcome: "merged" },
       { id: "idle-subchat", sessionId: 5, outcome: "merged" },
+      { id: "advisor-asks", sessionId: 7, outcome: "merged" },
+      { id: "cancelled-subchat", sessionId: 8, outcome: "merged" },
     ],
     sessions: {
       1: { ...withPrs(1), summary: { ...withPrs(1).summary, lastOutcome: "failed" } },
@@ -253,8 +255,11 @@ test("a merged task stays open while its last turn failed, background work runs,
       4: { id: 4, parent: 3, summary: { lastOutcome: "completed" } },
       5: { id: 5, ...withPrs(5) },
       6: { id: 6, parent: 5, summary: { lastOutcome: "completed" } },
+      7: { ...withPrs(7), subagents: [{ ...advisor, approvals: [{ id: "a1", stepId: "s1", tool: "Bash" }] }] },
+      8: { id: 8, ...withPrs(8) },
+      9: { id: 9, parent: 8, summary: { lastOutcome: "cancelled" } },
     },
-    prs: [pr(1, "MERGED"), pr(2, "MERGED"), pr(3, "MERGED"), pr(5, "MERGED")],
+    prs: [pr(1, "MERGED"), pr(2, "MERGED"), pr(3, "MERGED"), pr(5, "MERGED"), pr(7, "MERGED"), pr(8, "MERGED")],
     busy: ["/p/a#4"],
   });
   await sweep.sweep();

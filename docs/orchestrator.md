@@ -340,8 +340,8 @@ precedence over completion. PR merged does not authorize an automatic merge: aut
 
 A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
 forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its
-PRs are read (in batches of 60), none is open and one merged, its last turn completed with no background work, every open
-Subchat Done would take along is idle too, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
+PRs are read (in batches of 60), none is open and one merged, its last turn completed and nothing runs or waits in the background (an advisor
+asking for approval included), every open Subchat Done would take along completed and is idle too, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
 uncommitted, every commit pushed or under a merged PR's `headRefOid`, since a squash merge leaves the branch's commits on no
 branch and GitHub deletes the remote one). The task remembers those PRs in `mergedDone`, so a Chat the owner reopens stays
 open until another PR merges. From there the Done retention runs as for any Done Chat: the task leaves the board, and the

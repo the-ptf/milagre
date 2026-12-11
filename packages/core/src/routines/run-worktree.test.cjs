@@ -157,6 +157,14 @@ test("the move is refused, in the same state update, when a checked Chat started
   );
   assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 4: { ...state.sessions[4], archived: true } } }, [4, 5], expect), true);
   assert.equal(moveRefused({ ...state, sessions: { ...state.sessions, 9: { id: 9, worktree_id: 7 } } }, [4, 5], expect), true, "a new Chat there");
+  const withArchived = { ...state, sessions: { ...state.sessions, 6: { id: 6, worktree_id: 7, archived: true } } };
+  const all = { ...expect, 6: { worktree_id: 7, archived: true } };
+  assert.equal(moveRefused(withArchived, [4], all), false);
+  assert.equal(
+    moveRefused(withArchived, [4], all, (id) => id === 6),
+    true,
+    "an archived, empty Chat that started a turn",
+  );
 });
 
 test("the move reads whether a Chat is running at the moment it applies, not when the Worktree was checked", async () => {

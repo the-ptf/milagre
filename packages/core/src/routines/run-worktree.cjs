@@ -91,7 +91,7 @@ function moveRefused(state, ids, expect, busy = () => false) {
   const changed = (id) =>
     state.sessions[id]?.worktree_id !== expect[id]?.worktree_id || Boolean(state.sessions[id]?.archived) !== Boolean(expect[id]?.archived);
   const joined = Object.values(state.sessions).some((session) => worktrees.has(session.worktree_id) && !(session.id in expect));
-  return joined || ids.some((id) => changed(id) || busy(id));
+  return joined || [...new Set([...ids, ...Object.keys(expect).map(Number)])].some((id) => changed(id) || busy(id));
 }
 
 module.exports = { retireRunWorktree, moveRefused };

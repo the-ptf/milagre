@@ -27,7 +27,7 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
     !busy.has(ports.chatKey(projectPath, session.id)) &&
     !session.queued?.length &&
     !taskBlockedText(session) &&
-    chatActivity(session, undefined).activity !== "background";
+    chatActivity(session, undefined).activity === "idle";
 
   /** The task's Chat when it, and every open Subchat that Done would take along, sits idle after a completed turn. */
   function idleOpen(task, busy) {
@@ -37,7 +37,7 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
     if (!session || session.archived || session.done_at || placedColumn(session) || session.summary?.lastOutcome !== "completed") return null;
     if (!settled(task.projectPath, { id: task.sessionId, ...session }, busy)) return null;
     const below = openSubchatsBelow(sessions, task.sessionId);
-    return below.every((subchat) => settled(task.projectPath, subchat, busy) && subchat.summary?.lastOutcome !== "failed") ? session : null;
+    return below.every((subchat) => settled(task.projectPath, subchat, busy) && subchat.summary?.lastOutcome === "completed") ? session : null;
   }
 
   async function readPullRequests(urls) {
