@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   ORCHESTRATOR_DEFAULTS,
   isMemoryImporting,
@@ -73,6 +73,14 @@ export function useSentPrompts(): string[] {
 /** The mascot's shape, an id from MASCOT_AVATARS, without re-rendering on every other change to the Orchestrator. */
 export function useMascotAvatar(): string {
   return useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
+}
+
+/** How an `@Angelo` tag draws Angelo: its name, mascot shape and colour, re-rendering only when one of them changes. */
+export function useMascotLook(): { name: string; avatar: string; color: string } {
+  const name = useSyncExternalStore(subscribe, () => snapshot.settings.name);
+  const avatar = useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
+  const color = useSyncExternalStore(subscribe, () => snapshot.settings.mascotColor);
+  return useMemo(() => ({ name, avatar, color }), [name, avatar, color]);
 }
 
 /** The model and effort the Orchestrator started this Chat with, so its composer shows them until someone picks another. */
@@ -263,6 +271,23 @@ export function requestTaskOpen(key: string | null) {
 export function focusOrchestratorBox() {
   boxFocus += 1;
   navChanged();
+}
+
+const pageRequests = new Set<() => void>();
+
+/** Opens Angelo's page from anywhere in the window, such as an `@Angelo` tag in a message. */
+export function requestOrchestratorPage() {
+  pageRequests.forEach((open) => open());
+}
+
+/** The window's way to open Angelo's page with `show`, which `requestOrchestratorPage` also calls. */
+export function useOrchestratorPageRequests(show: (view: "orchestrator") => void) {
+  const open = useCallback(() => show("orchestrator"), [show]);
+  useEffect(() => {
+    pageRequests.add(open);
+    return () => void pageRequests.delete(open);
+  }, [open]);
+  return open;
 }
 
 export function useOrchestratorNav() {

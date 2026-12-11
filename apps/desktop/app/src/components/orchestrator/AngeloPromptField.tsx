@@ -87,6 +87,7 @@ export function AngeloPromptField({
         images,
         computers: draftComputerMentions(value, computers),
         projects: (name) => projectsNamed(name, projects).length > 0,
+        orchestrator: false,
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `version` counts its growth.
     [value, skills, known.known, known.version, images, computers, projects],

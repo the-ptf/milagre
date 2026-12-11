@@ -161,7 +161,7 @@ import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { RoutineChip } from "./components/routines/RoutineChip";
-import { OrchestratorPage, OrchestratorSidebarRow, useChatPaneFrame } from "./components/orchestrator";
+import { OrchestratorPage, OrchestratorSidebarRow, useChatPaneFrame, useOrchestratorPageRequests } from "./components/orchestrator";
 import { RunChatHeader } from "./components/routines/RunChatHeader";
 import { delegatedChats, useLinkedWork } from "./lib/linked-work";
 import { remoteDelegationsFrom } from "./lib/remote-delegation";
@@ -2001,9 +2001,9 @@ function App() {
     setRoutineId(null);
     showView("routines");
   });
-  const openOrchestrator = useEvent(() => showView("orchestrator"));
+  const showFromAnywhere = useEvent((next: AppView) => (selectedLinkRef.current ? void openViewFromLink(next) : showView(next)));
   const openPullRequests = useEvent(() => showView("pull-requests"));
-  const libraryTarget = useDesignLibraryTarget(useEvent((next: AppView) => (selectedLinkRef.current ? void openViewFromLink(next) : showView(next))));
+  const [libraryTarget, openOrchestrator] = [useDesignLibraryTarget(showFromAnywhere), useOrchestratorPageRequests(showFromAnywhere)];
   const openUsage = useEvent(() => {
     changes.closeDiff();
     setSettingsSection("usage");

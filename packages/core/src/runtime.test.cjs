@@ -1031,7 +1031,7 @@ test("chat:reload waits for the Chat's background subagents instead of stopping 
   assert.equal(agents.sessions[0].closed, true);
 });
 
-test("chat:queue-send stops the running Antigravity turn and starts the queued message; chat:queue-remove drops one", async (t) => {
+test("chat:queue-send stops the running Kiro turn and starts the queued message; chat:queue-remove drops one", async (t) => {
   const { project, make } = await fixture(t);
   const agents = reloadAgents();
   const prompts = [];
@@ -1049,8 +1049,7 @@ test("chat:queue-send stops the running Antigravity turn and starts the queued m
   const chat = Object.values(opened.state.sessions)[0];
   const chatId = `${project}#${chat.id}`;
   const sessionOf = async () => (await runtime.invoke("project:snapshot", [project])).state.sessions[chat.id];
-  const send = (body) =>
-    runtime.invoke("chat:send", [{ projectPath: project, sessionId: chat.id, body, provider: "antigravity", model: "gemini-3.8-flash-high" }]);
+  const send = (body) => runtime.invoke("chat:send", [{ projectPath: project, sessionId: chat.id, body, provider: "kiro", model: "kiro:auto" }]);
   const until = async (check) => {
     for (let i = 0; i < 300 && !(await check()); i++) await new Promise((r) => setTimeout(r, 10));
     assert.ok(await check());

@@ -136,7 +136,7 @@ const NO_CHATS = { chatTitle: () => "Chat" };
 function SentText({ text, images }: { text: string; images: number }) {
   const skill = leadingSkill(text);
   const parts = useMemo(
-    () => promptParts(text, { skills: skill ? [skill] : [], files: NO_FILES, images, computers: ANY, projects: ANY }),
+    () => promptParts(text, { skills: skill ? [skill] : [], files: NO_FILES, images, computers: ANY, projects: ANY, orchestrator: false }),
     [text, skill, images],
   );
   return parts.map((part, index) => promptPartNode(part, index, NO_CHATS));

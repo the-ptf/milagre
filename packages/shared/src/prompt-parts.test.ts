@@ -390,6 +390,19 @@ test("@Angelo, or the old @Orchestrator, is a call to Angelo, never a file chip"
   assert.ok(!parts.some((part) => "path" in part && part.path === "Orchestrator"));
 });
 
+test("@Angelo is a tag in a sent prompt and a draft, plain text in code and in Angelo's own composer", () => {
+  const opts = { skills: [], files: () => true };
+  assert.deepEqual(sentPromptParts("hey @Angelo, fix `@angelo` then @orchestrator", opts), [
+    { kind: "text", text: "hey " },
+    { kind: "orchestrator", text: "@Angelo" },
+    { kind: "text", text: ", fix `@angelo` then " },
+    { kind: "orchestrator", text: "@orchestrator" },
+  ]);
+  assert.deepEqual(promptParts("@angelo go", opts)[0], { kind: "orchestrator", text: "@angelo" });
+  assert.deepEqual(promptParts("@Angelo go", { ...opts, orchestrator: false }), [{ kind: "text", text: "@Angelo go" }]);
+  assert.deepEqual(promptParts("@Angelos me@angelo.dev", { ...opts, files: () => false }), [{ kind: "text", text: "@Angelos me@angelo.dev" }]);
+});
+
 test("@Browser asks for the Browser panel, never a file chip", () => {
   assert.equal(mentionsBrowser("@Browser check the signup page"), true);
   assert.equal(mentionsBrowser("then @browser."), true);

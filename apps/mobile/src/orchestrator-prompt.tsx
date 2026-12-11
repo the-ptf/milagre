@@ -111,7 +111,16 @@ export function OrchestratorPrompt({
   const above = top || (reply && onClearReply) || attached.items.length || attached.videos.length;
   const corner = above || stacked ? radius.composer : radius.full;
   return (
-    <View style={{ borderRadius: corner, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}>
+    <View
+      style={{
+        borderRadius: corner,
+        borderCurve: "continuous",
+        paddingVertical: space.sm,
+        paddingHorizontal: space.md,
+        gap: space.xs,
+        boxShadow: colors.shadowRaised,
+      }}
+    >
       <ComposerGlass radius={corner} />
       {above ? (
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>

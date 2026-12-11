@@ -5,6 +5,7 @@ export type PromptPart =
   | { kind: "chat"; text: string; id: number; start: number }
   | { kind: "computer"; text: string; name: string }
   | { kind: "project"; text: string; name: string }
+  | { kind: "orchestrator"; text: string }
   | { kind: "image"; text: string; index: number }
   | { kind: "quote"; text: string; index: number };
 export type PromptImageBlock<T> = { type: "text"; text: string } | { type: "image"; index: number; image: T };
@@ -18,6 +19,8 @@ export function promptParts(
     chats?: (id: number) => boolean;
     computers?: (name: string, token: { start: number; end: number }) => boolean;
     projects?: (name: string) => boolean;
+    /** Whether `@Angelo` (or `@Orchestrator`) is a part; false in Angelo's own composer and thread. */
+    orchestrator?: boolean;
   },
 ): PromptPart[];
 export function sentPromptParts(
@@ -61,6 +64,7 @@ export function splitQuotes(body: string): { quotes: string[]; text: string };
 export function formatChatMention(id: number): string;
 export const ORCHESTRATOR_MENTION: "@Angelo";
 export function mentionsOrchestrator(prompt: string): boolean;
+export function orchestratorMentionTokens(prompt: string): { start: number; end: number }[];
 export const BROWSER_MENTION: "@Browser";
 export function mentionsBrowser(prompt: string): boolean;
 export const PARADISE_MENTION: "@paradise";
