@@ -38,7 +38,7 @@ function deviceStore<T>(key: string, parse: (raw: unknown) => T, empty: T) {
 
 const pins = deviceStore("milagre.chatPins", parseDevicePins, {});
 
-export function parseFreeOrder(raw: unknown): FreeOrder {
+function parseFreeOrder(raw: unknown): FreeOrder {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const kept: Record<string, number> = {};
   for (const [key, rank] of Object.entries(raw)) if (/#\d+$/.test(key) && typeof rank === "number" && Number.isFinite(rank)) kept[key] = rank;
@@ -47,7 +47,7 @@ export function parseFreeOrder(raw: unknown): FreeOrder {
 
 const freeOrder = deviceStore("milagre.chatFreeOrder", parseFreeOrder, {});
 
-export function useChatPins(): DevicePins {
+function useChatPins(): DevicePins {
   return useSyncExternalStore(pins.subscribe, pins.get);
 }
 
