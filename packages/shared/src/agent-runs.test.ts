@@ -148,7 +148,7 @@ test("a turn the usage limit stopped saves the limit on its reply, other failure
   const limit = { provider: "claude" as const, accountId: "work", window: "five_hour", resetsAt: "2026-10-13T16:10:00.000Z" };
   const limited = applyAgentEvent(base(), run, PROJECT, key(1), { type: "turn-failed", message: "You've hit your session limit", notice: true, limit });
   assert.equal(limited.state.messages[0].body, "You've hit your session limit");
-  assert.deepEqual(limited.state.messages[0].context, { kind: "limit", ...limit });
+  assert.deepEqual(limited.state.messages[0].context, { kind: "limit", ...limit, notice: "You've hit your session limit" });
   const other = applyAgentEvent(base(), run, PROJECT, key(1), { type: "turn-failed", message: "boom" });
   assert.equal(other.state.messages[0].context, null);
 });

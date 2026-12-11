@@ -605,7 +605,7 @@
     {
       "files": ["apps/mobile/src/chat-reply.tsx"],
       "rules": {
-        "complexity": ["error", 74]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -996,7 +996,7 @@
         "max-lines": [
           "error",
           {
-            "max": 972,
+            "max": 971,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1022,7 +1022,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 344,
+            "max": 343,
             "skipBlankLines": true,
             "skipComments": true
           }

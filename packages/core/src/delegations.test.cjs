@@ -1516,3 +1516,18 @@ test("a Chat can't delegate to itself", async (t) => {
   assert.equal(result.isError, true);
   assert.match(result.text, /can't delegate to itself/);
 });
+
+test("a concluded Negotiation offers the Chat it delegated to for Done; a stopped one doesn't", async () => {
+  for (const ending of ["concluded", "stopped"]) {
+    const fake = desk();
+    const finished = [];
+    fake.ports.finished = async (key) => void finished.push(key);
+    await fake.delegations.delegate("/api#1", { worktree: "/web", chat: "/web#2", message: "Shape?", negotiation: true });
+    await end(fake, "/web#2", "t1");
+    await waitFor(() => fake.delivered.at(-1).key === "/api#1");
+    assert.deepEqual(finished, [], "a reply mid-Negotiation isn't the end of it");
+    const negotiation = fake.delegations.data.negotiations[0];
+    await fake.delegations.end(negotiation, ending, ending === "concluded" ? { summary: "Agreed." } : { reason: "stopped by the user" });
+    assert.deepEqual(finished, ending === "concluded" ? ["/web#2"] : []);
+  }
+});

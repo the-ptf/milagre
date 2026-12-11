@@ -300,6 +300,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
+  commands.handle("orchestrator:files:held", (_event, request) => orchestrator.heldFiles(request ?? {}));
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
   commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));

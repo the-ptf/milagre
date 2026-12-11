@@ -772,6 +772,11 @@ export function pickAccount({ mode, accounts, projectAccountId }) {
 
 const PREFERENCE_WEIGHT = { prefer: 1.25, normal: 1, less: 0.6, manual: 0, never: 0 };
 
+/** Whether Angelo may send a task to this computer without the owner naming it: this one always, others unless Manual or Never. */
+export function placesOnItsOwn(candidate, preferences) {
+  return Boolean(candidate.local) || (PREFERENCE_WEIGHT[preferences?.[candidate.id] ?? "normal"] ?? 1) > 0;
+}
+
 /** Picks the computer with the most room among those that have the Project; `null` when only this one qualifies. */
 export function pickComputer({ candidates, preferences }) {
   let best = null;

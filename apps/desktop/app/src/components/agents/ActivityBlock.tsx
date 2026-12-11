@@ -12,7 +12,7 @@ import { useStepTitleSweep } from "../../lib/step-sweep";
 import { SweepText } from "../primitives/SweepText";
 import { lockToBeat } from "../../lib/beat";
 import { CODE_CHIP, Markdown } from "../markdown/Markdown";
-import { HOVER_FILL, StepRow } from "./StepRow";
+import { StepRow } from "./StepRow";
 import { InlineApproval, useStepApproval, useStepApprovalId, WaitingForApproval } from "./step-approval";
 import { Icon } from "../primitives/Icon";
 import { Button } from "../primitives/Button";
@@ -97,7 +97,7 @@ export function ActivityBlock({
         if (boundary === null) setBoundary(activityBoundary(entries, waitingStepIds, streaming));
         setOpen((value) => !value);
       }}
-      className={`group/fold flex h-6 w-full min-w-0 items-center gap-2 rounded-control px-[var(--row-inset,0px)] text-left text-12 text-ink-2 transition-colors hover:text-ink ${HOVER_FILL}`}
+      className={`group/fold flex h-6 w-fit max-w-full min-w-0 items-center gap-2 rounded-control pr-1.5 pl-[var(--row-inset,0px)] text-left text-12 text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
     >
       {waiting && current ? (
         <span aria-hidden className="flex shrink-0 text-ink-3">

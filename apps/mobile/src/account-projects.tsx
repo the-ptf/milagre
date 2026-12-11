@@ -6,7 +6,7 @@ import { providerName } from "@milagre/shared/providers";
 import { useAccountScopes } from "./accounts-data";
 import type { Client } from "./client";
 import { ChatsHomeIcon, ProjectIcon, ProjectIcons } from "./project-icon";
-import { CheckboxBox, Field, InlineError, PageScroll, pressStyle, SectionLabel, Tag, useStyles } from "./ui";
+import { CheckboxBox, Field, InlineError, pressStyle, SectionLabel, Tag, useStyles } from "./ui";
 import { lineHeight, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { useSession } from "./session";
@@ -62,12 +62,7 @@ export function AccountProjects({
         {scopes && total > 0 ? (
           <>
             <Field label="Search Projects" hideLabel placeholder="Search Projects" value={query} onChangeText={setQuery} clearButtonMode="while-editing" />
-            <PageScroll
-              nestedScrollEnabled
-              contentInsetAdjustmentBehavior="never"
-              style={{ maxHeight: 264 }}
-              contentContainerStyle={{ padding: 0, paddingBottom: 0, gap: 0 }}
-            >
+            <View>
               {choices.map((choice) => {
                 const target = toggleTarget(choice, accountId, defaultId);
                 const disabled = target === undefined || pending !== null;
@@ -95,7 +90,7 @@ export function AccountProjects({
                 );
               })}
               {!choices.length ? <Text style={[styles.muted, { paddingVertical: 12 }]}>No matching Projects.</Text> : null}
-            </PageScroll>
+            </View>
           </>
         ) : null}
         <InlineError message={failure} />

@@ -362,6 +362,7 @@ export function pickComputer<T extends { id: string; online: boolean; local: boo
   candidates: readonly T[];
   preferences: Record<string, ComputerPreference>;
 }): (T & { score: number }) | null;
+export function placesOnItsOwn(candidate: { id: string; local?: boolean }, preferences: Record<string, ComputerPreference> | undefined): boolean;
 
 declare module "./model.ts" {
   interface AgentSession {

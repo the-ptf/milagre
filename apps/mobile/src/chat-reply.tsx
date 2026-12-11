@@ -48,7 +48,7 @@ import { issueCard } from "@milagre/shared/issue-start";
 import { IssueCard } from "./issue-card";
 import { ComputerUseCard } from "./computer-use-card";
 import { HeartbeatCard } from "./heartbeat-card";
-import { usageLimitOf } from "@milagre/shared/usage-limit";
+import { limitReply, usageLimitOf } from "@milagre/shared/usage-limit";
 import { UsageLimitCard } from "./usage-limit-card";
 import { useTheme } from "./theme";
 import { useMedia } from "./media-source";
@@ -221,7 +221,10 @@ function ActivityRow({
       accessibilityLabel={`${label.replace(/`/g, "")}${waiting ? ", waiting for approval" : ""}${!current && summary.failed ? `, ${summary.failed} failed` : ""}. Show activity`}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
       onPress={onPress}
-      style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 44 }, pressStyle({ pressed, kind: "row" })]}
+      style={({ pressed }) => [
+        { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: space.md, minHeight: 44 },
+        pressStyle({ pressed, kind: "row" }),
+      ]}
     >
       <ActivitySources steps={steps} />
       <View style={{ flexShrink: 1 }}>
@@ -436,7 +439,7 @@ export const ChatReply = memo(function ChatReply({
   const { userSegments, answeredParts, userText, userImages } = useUserPrompt(message, run, basePath, chats);
   const savedMedia = useCallback((path: string) => media(message?.images?.find((image) => image.sourcePath === path)?.path || path), [media, message?.images]);
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
-  const text = run?.text ?? message?.body ?? "";
+  const text = run?.text ?? limitReply(message).reply;
   const allSteps = run?.steps ?? message?.steps ?? [];
   const [toolCallDisplay] = useToolCallDisplay();
   const reply = replyActivity(text, allSteps, { settled: settledReply(run, toolCallDisplay) });
@@ -611,6 +614,7 @@ export const ChatReply = memo(function ChatReply({
       {limit && message && (
         <UsageLimitCard
           limit={limit}
+          notice={limitReply(message).notice}
           sessionId={message.session_id}
           projectPath={limitProjectPath}
           pending={limitPending}

@@ -1156,9 +1156,9 @@ function createRuntime(options) {
   const linked = createLinkedWorktrees({
     dataDir,
     remote,
+    subchatDone: require("./runtime/subchat-done.cjs").createSubchatDone({ heldState, chats, routines: () => routines, patchChat }),
     createWorktree: async (projectPath, prompt) => {
-      const baseBranch = await defaultProjectBase(projectPath);
-      const { project, worktreeId } = await handlers.get("worktree:create")({}, { projectPath, baseBranch, prompt });
+      const { project, worktreeId } = await handlers.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt });
       const worktree = project.state.worktrees[worktreeId];
       return { path: worktree.path, branch: worktree.name };
     },

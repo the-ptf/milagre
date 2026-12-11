@@ -45,11 +45,8 @@ function jsonFileStore(file) {
     async load() {
       try {
         const data = JSON.parse(await fs.readFile(file, "utf8"));
-        return {
-          delegations: Array.isArray(data?.delegations) ? data.delegations : [],
-          negotiations: Array.isArray(data?.negotiations) ? data.negotiations : [],
-          grants: Array.isArray(data?.grants) ? data.grants : [],
-        };
+        const list = (key) => (Array.isArray(data?.[key]) ? data[key] : []);
+        return { delegations: list("delegations"), negotiations: list("negotiations"), grants: list("grants") };
       } catch (error) {
         if (error.code === "ENOENT" || error instanceof SyntaxError) return { delegations: [], negotiations: [], grants: [] };
         throw error;
@@ -588,6 +585,7 @@ class Delegations {
       delegation.status = "running";
       if (negotiation) negotiation.round = delegation.round;
       await this.persist();
+      await this.ports.reached?.(chatKey);
     }
     let started;
     let queued;
@@ -832,14 +830,13 @@ class Delegations {
     if (this.suspended || delegation?.status !== "running") return;
     delegation.status = outcome;
     const reply = await this.ports.reply(delegation.to_chat, delegation.id);
-    const label = await Promise.resolve(this.ports.chat(delegation.to_chat))
-      .then((info) => info?.label)
-      .catch(() => undefined);
+    const label = (await Promise.resolve(this.ports.chat(delegation.to_chat)).catch(() => null))?.label;
     if (label) delegation.to_label = label;
     if (delegation.hosted) {
       delegation.report = reportBody(outcome, reply);
       await this.persist();
       this.tellRemote(delegation);
+      if (outcome === "done") await this.ports.finished?.(delegation.to_chat);
       return;
     }
     const negotiation = delegation.negotiation_id ? this.data.negotiations.find((entry) => entry.id === delegation.negotiation_id) : null;
@@ -861,6 +858,7 @@ class Delegations {
     delegation.report = body;
     await this.persist();
     await this.ports.note(delegation.from_chat, { body, context });
+    if (outcome === "done") await this.ports.finished?.(delegation.to_chat);
   }
 
   async reportsForTurn(chatKey) {
@@ -927,6 +925,7 @@ class Delegations {
       if (delegation.negotiation_id === negotiation.id && delegation.status === "queued") delegation.status = "cancelled";
     await this.persist();
     await this.tellBoth(negotiation, status, { summary, by, reason });
+    if (status === "concluded") await this.ports.finished?.(negotiation.chats[1]);
   }
 
   tellBoth(negotiation, status, { summary, by, reason }) {

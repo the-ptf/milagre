@@ -35,6 +35,7 @@ import { ImportDialog } from "./settings/ImportDialog";
 import { lazyView } from "../lib/lazy-view";
 import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "../lib/settings-index";
 import { findSetting } from "../lib/settings-find";
+import { SettingsTitle } from "./settings/SettingsTitle";
 import { SettingsSearchField, SettingsSearchResults, useFoundRow, useSettingsSearch, type SettingsSearchItem } from "./settings/SettingsSearch";
 import { Group, Row } from "./settings/SettingsGroup";
 import { BabysitPrsRow, BabysitPrsSettings } from "./settings/BabysitPrsSettings";
@@ -414,10 +415,10 @@ export function SettingsPanel({
     );
   return (
     <ScrollArea className="h-full">
-      <div ref={content} className="mx-auto w-full max-w-[680px] px-8 pt-8 pb-10">
+      <div ref={content} className={`mx-auto w-full ${section === "accounts" ? "max-w-[1120px]" : "max-w-[680px]"} px-8 pt-8 pb-10`}>
         {/* These pages draw their own title row: MCP with Refresh and Add server beside it, and the ones that open a sub-page
             (Babysit PRs, Computer use) swap it for that page's title. */}
-        {!SELF_TITLED.has(section) && <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>}
+        {!SELF_TITLED.has(section) && <SettingsTitle title={title} />}
         {section === "general" && <GeneralSettings />}
         {section === "appearance" && <AppearanceSettings />}
         {section === "chat" && <ChatSettings />}
