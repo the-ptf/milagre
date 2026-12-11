@@ -1232,47 +1232,58 @@ test("retrying a scope choice keeps the earlier PR question, its time refinement
 
 test("a fresh scope lookup survives a restart after Chat accepts it and delivers its final answer", async (t) => {
   const { replyAfter } = require("../linked-tools.cjs");
-  const transcript = [];
-  const accepted = t.mock.fn(async (request) => {
-    const duplicate = transcript.some((message) => message.clientMessageId === request.clientMessageId);
-    if (!duplicate) transcript.push({ session_id: request.sessionId, role: "user", clientMessageId: request.clientMessageId });
-    return { sessionId: request.sessionId, duplicate };
-  });
-  const { orchestrator, store, ports, dir } = setup(t, {
-    extraPorts: {
-      chatsHome: async () => "/home/chats",
-      chatExists: async () => true,
-      send: accepted,
-      replyAfter: async ({ sessionId }, id) => replyAfter(transcript, sessionId, id),
-    },
-  });
-  const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
-  const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
-  const task = await orchestrator.send("All PRs", { replyTo: scope.id });
-  await until(() => accepted.mock.callCount() === 1);
-  const { sessionId, clientMessageId } = accepted.mock.calls[0].arguments[0];
-  const reopened = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
-  const restarted = createOrchestrator({ store: reopened, ports });
-  assert.equal(reopened.task(task.id)?.state, "failed");
-  transcript.push(
-    { session_id: sessionId, role: "assistant", body: "Which repository?" },
-    { session_id: sessionId, role: "user", body: "Milagre", answered: [{ header: "Repo", question: "Which repository?", answers: ["Milagre"] }] },
-    { session_id: sessionId, role: "assistant", outcome: "completed", body: "Two PRs merged." },
-    { session_id: sessionId, role: "user", body: "Something else" },
-    { session_id: sessionId, role: "assistant", outcome: "completed", body: "Another answer." },
-  );
-  await restarted.reroute(task.id);
-  await until(() => !reopened.task(task.id));
-  assert.equal(accepted.mock.callCount(), 2);
-  assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
-  assert.equal(transcript.filter((message) => message.clientMessageId === clientMessageId).length, 1);
-  assert.deepEqual(
-    reopened
-      .read()
-      .messages.filter((message) => message.answers === clientMessageId)
-      .map((message) => message.text),
-    ["Two PRs merged."],
-  );
+  const { applyAgentEvent, chatKey, recordAnswers, startRun } = require("@milagre/shared/agent-runs");
+  for (const finalText of ["Two PRs merged.", ""])
+    await t.test(finalText || "the turn finished without more text", async (t) => {
+      const transcript = [];
+      const accepted = t.mock.fn(async (request) => {
+        const duplicate = transcript.some((message) => message.clientMessageId === request.clientMessageId);
+        if (!duplicate) transcript.push({ session_id: request.sessionId, role: "user", clientMessageId: request.clientMessageId });
+        return { sessionId: request.sessionId, duplicate };
+      });
+      const { orchestrator, store, ports, dir } = setup(t, {
+        extraPorts: {
+          chatsHome: async () => "/home/chats",
+          chatExists: async () => true,
+          send: accepted,
+          replyAfter: async ({ sessionId }, id) => replyAfter(transcript, sessionId, id),
+        },
+      });
+      const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
+      const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
+      const task = await orchestrator.send("All PRs", { replyTo: scope.id });
+      await until(() => accepted.mock.callCount() === 1);
+      const { sessionId, clientMessageId } = accepted.mock.calls[0].arguments[0];
+      const reopened = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+      const restarted = createOrchestrator({ store: reopened, ports });
+      assert.equal(reopened.task(task.id)?.state, "failed");
+      assert.equal(reopened.read().messages.find((message) => message.id === clientMessageId).pending, false);
+      const home = "/home/chats";
+      const key = chatKey(home, sessionId);
+      const state = { next_id: 2, sessions: { [sessionId]: { id: sessionId } }, messages: [...transcript] };
+      const asked = applyAgentEvent(state, startRun({}, key, "test-model"), home, key, { type: "text-delta", text: "Which repository?" });
+      const answered = recordAnswers(asked.state, asked.runs, home, key, "Milagre", []);
+      const final = applyAgentEvent(answered.state, answered.runs, home, key, { type: "text-delta", text: finalText });
+      const done = applyAgentEvent(final.state, final.runs, home, key, { type: "turn-completed" });
+      transcript.push(
+        ...done.state.messages.slice(transcript.length),
+        { session_id: sessionId, role: "user", body: "Something else" },
+        { session_id: sessionId, role: "assistant", outcome: "completed", body: "Another answer." },
+      );
+      await restarted.reroute(task.id);
+      await until(() => !reopened.task(task.id));
+      assert.equal(accepted.mock.callCount(), 2);
+      assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
+      assert.equal(transcript.filter((message) => message.clientMessageId === clientMessageId).length, 1);
+      assert.deepEqual(
+        reopened
+          .read()
+          .messages.filter((message) => message.answers === clientMessageId)
+          .map((message) => message.text),
+        [finalText || "The agent finished without a reply."],
+      );
+      assert.equal(reopened.read().messages.find((message) => message.id === clientMessageId).pending, false);
+    });
 });
 
 test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {

@@ -116,11 +116,12 @@ through `milagre` like any Chat (see [connectors.md](connectors.md)); the router
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
 (`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
 accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
-request. Answers to questions inside the same turn stay with the lookup. A scope selection keeps its recovery record
-until Angelo saves the terminal reply, including when the host restarts after Chat has queued or accepted it. The owner's message stays `pending`
-until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
-passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
-"Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
+request. Answers to questions inside the same turn stay with the lookup. While Angelo waits for the reply, the owner's
+message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
+Chat’s latest step (`stepStatus`, for example "Reading auth.ts…"), then "Writing the answer…".
+If the host restarts during a scope lookup, it clears `pending`, marks the lookup failed, and keeps the recovery record.
+Retry marks the original message pending again. Angelo removes the record after saving the terminal reply.
+The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
 

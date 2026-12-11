@@ -1225,7 +1225,7 @@
     {
       "files": ["packages/shared/src/agent-runs.mjs"],
       "rules": {
-        "complexity": ["error", 96]
+        "complexity": ["error", 95]
       }
     },
     {

@@ -355,10 +355,12 @@ export function applyAgentEvent(state, runs, projectPath, chatId, event) {
       state = withTurnTotals(state, sessionId, session, run, event);
       const unfinished = pendingCompaction(state, sessionId);
       if (unfinished) state = withContext(state, unfinished, { ...unfinished.context, status: "failed" });
-      if (event.type === "turn-completed" && run.split && !run.text.trim() && !run.steps.length)
-        return { state, runs: remaining, changed: Boolean(run.contextUsage) || Boolean(unfinished) || suggestionUpdated };
-      if (event.type === "turn-completed" && !run.text.trim() && !run.steps.length && isCompactionRequest(lastUserMessage(state, sessionId)))
-        return { state, runs: remaining, changed: true };
+      if (event.type === "turn-completed" && !run.text.trim() && !run.steps.length) {
+        const input = lastUserMessage(state, sessionId);
+        if (run.split && !Array.isArray(input?.answered))
+          return { state, runs: remaining, changed: Boolean(run.contextUsage) || Boolean(unfinished) || suggestionUpdated };
+        if (isCompactionRequest(input)) return { state, runs: remaining, changed: true };
+      }
       const message = {
         id: state.next_id,
         session_id: sessionId,
