@@ -37,6 +37,7 @@ function createLinkedWorktrees({
   },
   createMcpServer = createLinkedMcpServer,
   store = jsonFileStore(path.join(dataDir, "delegations.json")),
+  subchatDone = null,
 }) {
   // Codex Chats whose provider refused the linked tools: they get the summary and receive Delegations only.
   const receiveOnly = new Set();
@@ -268,12 +269,10 @@ function createLinkedWorktrees({
       remote,
       hostTarget,
       hostProject,
-      newWorktree: async (projectPath, prompt) => {
-        const made = await createWorktree(projectPath, prompt);
-        activeCache.delete(projectPath);
-        return made;
-      },
+      newWorktree: (projectPath, prompt) => createWorktree(projectPath, prompt).finally(() => activeCache.delete(projectPath)),
       remoteReport: (report) => emit("delegation:report", report),
+      finished: (key) => !delegations.snapshot().delegations.some((item) => item.to_chat === key) && subchatDone?.finished(key),
+      reached: (key) => subchatDone?.reached(key),
     },
   });
 
