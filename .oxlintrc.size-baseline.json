@@ -380,15 +380,7 @@
     {
       "files": ["apps/desktop/app/src/components/routines/RoutineEditor.tsx"],
       "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 324,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
-        "complexity": ["error", 52]
+        "complexity": ["error", 43]
       }
     },
     {
@@ -397,7 +389,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 308,
+            "max": 304,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -411,7 +403,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 289,
+            "max": 288,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -506,7 +498,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 349,
+            "max": 346,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -538,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2169,
+            "max": 2166,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,12 +538,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1936,
+            "max": 1922,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 472]
+        "complexity": ["error", 466]
       }
     },
     {
@@ -1164,7 +1156,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1581,
+            "max": 1580,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1172,7 +1164,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1490,
+            "max": 1489,
             "skipBlankLines": true,
             "skipComments": true
           }

@@ -883,6 +883,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           questionCap: () => 420,
           btwCap: () => 220,
         };
+      if (base === "chat-opening" && !(id in modules))
+        return load("chat-opening.tsx", Object.fromEntries(Object.entries(modules).map(([key, value]) => [key.replace(/^\.\.\//, "./"), value])), "", cache);
       if (base === "tab-badges" && !(id in modules)) return { setUnreadRuns() {}, useUnreadRuns: () => false };
       if (base === "home-chat" && !(id in modules)) return load("home-chat.ts", modules, "", cache);
       if (base === "toolbar-menu" && !(id in modules))
@@ -6695,18 +6697,14 @@ test("a Chat in another Project loads it behind the splash mark, and shows a fai
     return next.promise;
   };
   Object.assign(host.params, { id: "3", projectPath: "/other" });
-  assert.ok(find(host.render(), (node) => node.type === "LoadingLogo"));
+  const screen = (tree) => find(tree, (node) => node.type?.name === "OpeningChat").props;
+  assert.equal(screen(host.render()).loading, true);
   assert.equal(JSON.stringify(opening.map((item) => [item.path, item.options])), JSON.stringify([["/other", { chatId: 3 }]]));
   opening[0].next.reject(new Error("This Chat is no longer available. Choose another Chat."));
   await settle();
-  const failed = host.render();
-  assert.equal(
-    find(failed, (node) => node.type === "LoadingLogo"),
-    undefined,
-  );
-  const notice = find(failed, (node) => node.type === "ErrorNotice");
-  assert.match(notice.props.message, /no longer available/);
-  notice.props.retry();
+  const notice = screen(host.render());
+  assert.match(notice.error, /no longer available/);
+  notice.retry();
   host.render();
   assert.equal(opening.length, 2, "Retry opens the Project again");
 });
@@ -6719,7 +6717,8 @@ test("a Chat beside of another Project waits for it in its own pane, and never o
   Object.assign(host.params, { id: "3", projectPath: "/other", hostId: "studio" });
   delete host.params.worktreeId;
   const waiting = host.render();
-  assert.ok(find(waiting, (node) => node.type === "LoadingLogo"));
+  const opening = (tree) => find(tree, (node) => node.type?.name === "ClosableOpeningChat").props;
+  assert.equal(opening(waiting).error, undefined);
   assert.equal(
     find(waiting, (node) => node.type === "Redirect"),
     undefined,
@@ -6727,9 +6726,9 @@ test("a Chat beside of another Project waits for it in its own pane, and never o
   );
   assert.deepEqual(opened, [], "the open Project stays the routed Chat's");
   host.session.error = "Connection lost.";
-  const failed = host.render();
-  assert.match(find(failed, (node) => node.type === "ErrorNotice").props.message, /Connection lost/);
-  find(failed, (node) => node.type === "GlassIconButton" && node.props.label === "Close Chat").props.onPress();
+  const failed = opening(host.render());
+  assert.match(failed.error, /Connection lost/);
+  failed.onClose();
   assert.equal(host.router.closed, 1, "Close ends the pair while it waits");
 });
 
