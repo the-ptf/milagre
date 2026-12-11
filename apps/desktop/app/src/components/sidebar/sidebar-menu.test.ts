@@ -17,8 +17,16 @@ test("the sidebar menu ticks the current layout and order, and each row saves th
       ["layout-tree", "Tree", false],
       ["order-created", "Newest Chat first", false],
       ["order-recent", "Latest message first", true],
+      ["order-free", "Free", false],
     ],
   );
   for (const row of rows(entries)) row.onSelect();
-  assert.deepEqual(patches, [{ chatList: "list" }, { chatList: "grouped" }, { chatList: "tree" }, { chatOrder: "created" }, { chatOrder: "recent" }]);
+  assert.deepEqual(patches, [
+    { chatList: "list" },
+    { chatList: "grouped" },
+    { chatList: "tree" },
+    { chatOrder: "created" },
+    { chatOrder: "recent" },
+    { chatOrder: "free" },
+  ]);
 });

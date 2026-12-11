@@ -57,7 +57,7 @@ import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { UndoToasts } from "./UndoToasts";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
 import { updateSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
+import { useChatPlacement } from "../lib/chat-pins";
 import { SettingsButton } from "./sidebar/SettingsButton";
 import { RECENT_PROJECTS_CHANGED } from "../lib/project-list";
 import {
@@ -266,7 +266,7 @@ export default memo(function SidebarNav({
   const currentKey = selectedLink ? `milagre-link:${selectedLink.id}` : (projectPath ?? "");
   const donePending = useDonePending();
   const snoozePending = useSnoozePending();
-  const { chatOrder, chatRowShow, chatList, workspaceTabs } = useSettings();
+  const { chatRowShow, chatList, workspaceTabs } = useSettings();
   const sidebarMenu = useSidebarMenu();
   const listedRecents = useMemo(
     () => foldTabRows(withSnoozePending(currentKey, withDonePending(currentKey, hostRecents, donePending), snoozePending), workspaceTabs),
@@ -274,7 +274,7 @@ export default memo(function SidebarNav({
   );
   const recents = useMemo(() => withoutSetAside(listedRecents), [listedRecents]);
   const { settings: doneSettings } = useDoneSettings();
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const { thisMac, computers } = useComputers();
   const remote = useComputerScopes(computers);
   const multi = computers.length > 0;

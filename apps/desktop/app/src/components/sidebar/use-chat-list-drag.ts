@@ -10,7 +10,9 @@ import {
 } from "react";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { gridDrop, type GridDropTarget } from "@/lib/grid-drop";
-import { dropIntent, pinOrderAt, type DropIntent, type DropZone } from "@/lib/chat-list";
+import { dropIntent, freeDrop, freeRank, pinOrderAt, type DropIntent, type DropZone } from "@/lib/chat-list";
+import { getFreeOrder, placeChats } from "@/lib/chat-pins";
+import { useSettings } from "@/lib/settings";
 import { linkBetween } from "@milagre/shared/chat-links";
 import type { useSidebarLinks, LinkListHandle } from "./SidebarLinks";
 import type { ChatRowActions, SidebarRecent } from "./ChatRow";
@@ -20,6 +22,8 @@ import { useEvent } from "../../lib/stable";
 
 type DropModelContext = {
   recents: SidebarRecent[];
+  scopeKey: string;
+  free: boolean;
   linkProjectId: string | null;
   links: ReturnType<typeof useSidebarLinks>["links"];
   sidebarLinks: ReturnType<typeof useSidebarLinks>;
@@ -27,7 +31,7 @@ type DropModelContext = {
   otherList: (scope: string | undefined) => LinkListHandle | undefined;
 };
 
-function dropModel({ recents, linkProjectId, links, sidebarLinks, byId, otherList }: DropModelContext) {
+function dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList }: DropModelContext) {
   const endpoint = (item: SidebarRecent) => ({ pinned: item.pinned, worktree: item.details?.path });
   const linkedTo = (a: SidebarRecent, b: SidebarRecent, bProject: string | null) =>
     !!linkProjectId &&
@@ -55,6 +59,7 @@ function dropModel({ recents, linkProjectId, links, sidebarLinks, byId, otherLis
       onto && (sameProject ? endpoint(onto) : { pinned: onto.pinned }),
       target.zone,
       Boolean(onto && linkedTo(source, onto, projectId)),
+      free && sameProject,
     );
   }
 
@@ -65,6 +70,18 @@ function dropModel({ recents, linkProjectId, links, sidebarLinks, byId, otherLis
     return { orders: others.map((item) => item.pinOrder ?? 0), index };
   }
 
+  function freeSlot(current: ChatDrag) {
+    const saved = getFreeOrder();
+    const now = Date.now();
+    const keyOf = (item: SidebarRecent) => `${scopeKey}#${item.id}`;
+    const others = recents.filter((item) => !item.pinned && item.id !== current.id);
+    const target = current.target;
+    const at = others.findIndex((item) => item.id === target?.id);
+    const index = at === -1 ? others.length : at + (target?.zone === "after" ? 1 : 0);
+    const list = others.map((item) => ({ key: keyOf(item), rank: freeRank(saved, keyOf(item), item.details, now) }));
+    return { list, index, key: `${scopeKey}#${current.id}` };
+  }
+
   function describe(current: ChatDrag) {
     const intent = intentOf(current);
     if (typeof intent === "object") return DROP_HINTS[intent.invalid];
@@ -73,9 +90,13 @@ function dropModel({ recents, linkProjectId, links, sidebarLinks, byId, otherLis
       const { orders, index } = pinSlot(current);
       return `Pinned, position ${index + 1} of ${orders.length + 1}`;
     }
+    if (intent === "move") {
+      const { list, index } = freeSlot(current);
+      return `Chats, position ${index + 1} of ${list.length + 1}`;
+    }
     return intent === "unpin" ? "Chats: unpin" : "No change";
   }
-  return { targetChat, intentOf, pinSlot, describe };
+  return { targetChat, intentOf, pinSlot, freeSlot, describe };
 }
 
 type HitContext = {
@@ -118,7 +139,7 @@ function hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef }:
   return hit;
 }
 
-function keyboardSlots(recents: SidebarRecent[], linkProjectId: string | null, byId: (id: string | null) => SidebarRecent | undefined) {
+function keyboardSlots(recents: SidebarRecent[], linkProjectId: string | null, byId: (id: string | null) => SidebarRecent | undefined, free: boolean) {
   function slots(id: string): DropTarget[] {
     const others = recents.filter((item) => item.id !== id && !item.pending);
     const pins = others.filter((item) => item.pinned);
@@ -134,7 +155,8 @@ function keyboardSlots(recents: SidebarRecent[], linkProjectId: string | null, b
       : byId(id)?.pinned
         ? []
         : [{ id: null, zone: "before" }];
-    return [...top, ...others.filter((item) => !item.pinned).flatMap(around)];
+    const rest = others.filter((item) => !item.pinned);
+    return [...top, ...rest.flatMap(around), ...(free && rest.length ? [{ id: rest.at(-1)!.id, zone: "after" } as DropTarget] : [])];
   }
   return slots;
 }
@@ -247,15 +269,16 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
   const [foreignMark, setForeignMark] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const refocus = useRef<string | null>(null);
-  const canDrag = !collapsed && Boolean(actions.onPin);
+  const free = useSettings().chatOrder === "free";
+  const canDrag = !collapsed && (Boolean(actions.onPin) || free);
   const byId = (id: string | null) => recents.find((item) => item.id === id);
   const otherList = (scope: string | undefined) => (scope === undefined ? undefined : sidebarLinks.lists().find((handle) => handle.scopeKey === scope));
 
   const live = useRef({ recents, actions, sidebarLinks });
   live.current = { recents, actions, sidebarLinks };
-  const { targetChat, intentOf, pinSlot, describe } = dropModel({ recents, linkProjectId, links, sidebarLinks, byId, otherList });
+  const { targetChat, intentOf, pinSlot, freeSlot, describe } = dropModel({ recents, scopeKey, free, linkProjectId, links, sidebarLinks, byId, otherList });
   const hit = hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef });
-  const slots = keyboardSlots(recents, linkProjectId, byId);
+  const slots = keyboardSlots(recents, linkProjectId, byId, free);
 
   useEffect(() => {
     if (!linkProjectId) return;
@@ -324,7 +347,11 @@ export function useChatListDrag({ recents, scopeKey, linkProjectId, actions, col
       const { orders, index } = pinSlot(current);
       rowActions.onPin?.(current.id, pinOrderAt(orders, index));
     } else if (intent === "unpin") rowActions.onPin?.(current.id, null);
-    else if (intent === "link" && current.target) {
+    else if (intent === "move") {
+      const { list, index, key } = freeSlot(current);
+      if (byId(current.id)?.pinned) rowActions.onPin?.(current.id, null);
+      placeChats(freeDrop(list, index, key));
+    } else if (intent === "link" && current.target) {
       const source = byId(current.id)!;
       const { onto } = targetChat(current.target);
       const scope = current.target.scope ?? scopeKey;
