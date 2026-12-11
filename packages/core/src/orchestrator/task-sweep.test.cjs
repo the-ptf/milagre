@@ -266,6 +266,21 @@ test("a task dismissed while its PRs were read is left alone", async (t) => {
   assert.deepEqual(marked, []);
 });
 
+test("a PR recorded while the merged ones were read keeps the Chat open", async (t) => {
+  const prs = [pr(1, "MERGED")];
+  const sessions = { 1: withPrs(1) };
+  const { sweep, marked } = setup(t, {
+    tasks: [{ id: "new-pr", sessionId: 1, outcome: "merged" }],
+    sessions,
+    prs,
+    onRead: () => {
+      sessions[1] = withPrs(1, 2);
+    },
+  });
+  await sweep.sweep();
+  assert.deepEqual(marked, []);
+});
+
 test("PRs are read in batches GitHub's lookup takes, so a merge past the first 60 still counts", async (t) => {
   const numbers = Array.from({ length: 70 }, (_, index) => index + 1);
   const batches = [];

@@ -72,7 +72,10 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       const heads = merged.map((pr) => pr.headRefOid).filter(Boolean);
       if (!(await Promise.resolve(ports.workMerged(task.projectPath, task.sessionId, heads)).catch(() => false))) continue;
       const fresh = store.task(task.id);
-      if (!fresh || fresh.projectPath !== task.projectPath || fresh.sessionId !== task.sessionId || !idleOpen(fresh, ports.busy())) continue;
+      if (!fresh || fresh.projectPath !== task.projectPath || fresh.sessionId !== task.sessionId) continue;
+      const session = idleOpen(fresh, ports.busy());
+      const latest = session ? ports.pullRequestUrls(session) : [];
+      if (!session || latest.length !== urls.length || latest.some((url) => !urls.includes(url))) continue;
       const mergedAt = Math.max(...merged.map((pr) => Date.parse(pr.mergedAt ?? "")).filter(Number.isFinite));
       try {
         await ports.markDone(task.projectPath, task.sessionId, Math.min(now(), Number.isFinite(mergedAt) ? mergedAt : now()));
