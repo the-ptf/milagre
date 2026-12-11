@@ -221,7 +221,10 @@ function ActivityRow({
       accessibilityLabel={`${label.replace(/`/g, "")}${waiting ? ", waiting for approval" : ""}${!current && summary.failed ? `, ${summary.failed} failed` : ""}. Show activity`}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
       onPress={onPress}
-      style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 44 }, pressStyle({ pressed, kind: "row" })]}
+      style={({ pressed }) => [
+        { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: space.md, minHeight: 44 },
+        pressStyle({ pressed, kind: "row" }),
+      ]}
     >
       <ActivitySources steps={steps} />
       <View style={{ flexShrink: 1 }}>
