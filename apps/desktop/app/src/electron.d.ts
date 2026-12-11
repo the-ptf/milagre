@@ -971,7 +971,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   denyDevice: (key: string) => Promise<PendingComputer[]>;
   onDevicesPending: (callback: (payload: { requests: PendingComputer[] }) => void) => () => void;
   onPhoneStatus: (callback: (status: PhoneStatus) => void) => () => void;
-  listAccounts: (refresh?: boolean) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** `"terminal"` rechecks only the default accounts, whose sign-in can change in a terminal without Milagre. */
+  listAccounts: (refresh?: boolean | "terminal") => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   accountAction: (
     action: "add" | "select" | "login" | "cancel" | "remove",
     provider: ModelProvider,

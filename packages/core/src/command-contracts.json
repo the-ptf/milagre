@@ -374,7 +374,7 @@
           "name": "refresh",
           "optional": true,
           "schema": {
-            "enum": [false, true]
+            "enum": [false, true, "terminal"]
           }
         }
       ]
