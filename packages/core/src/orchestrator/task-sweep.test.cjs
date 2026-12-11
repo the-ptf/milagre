@@ -11,7 +11,19 @@ const NOW = 100 * HOUR;
 
 function setup(
   t,
-  { tasks, sessions = {}, held = ["/p/a"], busy = [], retentionHours = 24, remoteTasks = {}, remoteInvoke, prs, kept = [], onRead = () => {} },
+  {
+    tasks,
+    sessions = {},
+    held = ["/p/a"],
+    busy = [],
+    retentionHours = 24,
+    remoteTasks = {},
+    remoteInvoke,
+    prs,
+    kept = [],
+    onRead = () => {},
+    onMark = () => {},
+  },
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-task-sweep-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -38,6 +50,7 @@ function setup(
         pullRequestUrls: (session) => session?.summary?.pullRequests ?? [],
         workMerged: async (_projectPath, sessionId, heads) => !kept.includes(sessionId) && heads.length > 0,
         markDone: async (projectPath, sessionId, doneAt) => {
+          onMark(sessionId);
           marked.push([`${projectPath}#${sessionId}`, doneAt]);
           sessions[sessionId] = { ...sessions[sessionId], done_at: doneAt };
         },
@@ -279,6 +292,31 @@ test("a PR recorded while the merged ones were read keeps the Chat open", async 
   });
   await sweep.sweep();
   assert.deepEqual(marked, []);
+});
+
+test("the merge is acknowledged before the Chat moves to Done, and taken back when the move fails", async (t) => {
+  const seen = [];
+  let fail = true;
+  const holder = {};
+  const { sweep, marked } = (holder.fx = setup(t, {
+    tasks: [{ id: "t", sessionId: 1, outcome: "merged" }],
+    sessions: { 1: withPrs(1) },
+    prs: [pr(1, "MERGED")],
+    onMark: () => {
+      seen.push(holder.fx.store.task("t").mergedDone);
+      if (fail) throw new Error("disk full");
+    },
+  }));
+  await sweep.sweep();
+  assert.deepEqual(marked, []);
+  assert.deepEqual(holder.fx.store.task("t").mergedDone, []);
+  fail = false;
+  await sweep.sweep();
+  assert.deepEqual(seen, [["https://github.com/o/r/pull/1"], ["https://github.com/o/r/pull/1"]]);
+  assert.deepEqual(
+    marked.map(([key]) => key),
+    ["/p/a#1"],
+  );
 });
 
 test("PRs are read in batches GitHub's lookup takes, so a merge past the first 60 still counts", async (t) => {

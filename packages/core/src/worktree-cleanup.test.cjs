@@ -406,6 +406,22 @@ test(
     );
     assert.equal(await exists(path.join(saved.path, "late.txt")), true, "a file saved while the Chat closed keeps the Worktree");
 
+    const moved = await fx.make("moved");
+    const movedHead = await squashMerge(moved);
+    const { promisify } = require("node:util");
+    const real = promisify(require("node:child_process").execFile);
+    const newer = fx.git("rev-parse", "main").trim();
+    const kept = await remove(fx, moved, {
+      mergedHeads: [movedHead],
+      exec: async (command, args, options) => {
+        const result = await real(command, args, options);
+        if (args.includes("worktree") && args.includes("remove")) fx.git("update-ref", `refs/heads/${moved.branch}`, newer);
+        return result;
+      },
+    });
+    assert.equal(kept.branchDeleted, false, "a branch moved after the check is kept");
+    assert.equal(fx.git("rev-parse", `refs/heads/${moved.branch}`).trim(), newer);
+
     const result = await remove(fx, merged, { mergedHeads: [mergedHead] });
     assert.equal(result.removed, true);
     assert.equal(result.branchDeleted, true, "the squash-merged branch goes too");

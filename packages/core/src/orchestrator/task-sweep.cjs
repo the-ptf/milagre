@@ -77,14 +77,16 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
       const latest = session ? ports.pullRequestUrls(session) : [];
       if (!session || latest.length !== urls.length || latest.some((url) => !urls.includes(url))) continue;
       const mergedAt = Math.max(...merged.map((pr) => Date.parse(pr.mergedAt ?? "")).filter(Number.isFinite));
+      const acknowledge = (mergedDone) =>
+        store.update((current) => ({ ...current, tasks: current.tasks.map((entry) => (entry.id === task.id ? { ...entry, mergedDone } : entry)) }));
+      acknowledge([...new Set([...(task.mergedDone ?? []), ...merged.map((pr) => pr.url)])]);
       try {
         await ports.markDone(task.projectPath, task.sessionId, Math.min(now(), Number.isFinite(mergedAt) ? mergedAt : now()));
       } catch (error) {
+        acknowledge(task.mergedDone ?? []);
         console.warn("[orchestrator] couldn't move a merged task's Chat to Done:", error.message);
         continue;
       }
-      const done = [...new Set([...(task.mergedDone ?? []), ...merged.map((pr) => pr.url)])];
-      store.update((current) => ({ ...current, tasks: current.tasks.map((entry) => (entry.id === task.id ? { ...entry, mergedDone: done } : entry)) }));
       marked.push(task.id);
     }
     return marked;

@@ -90,7 +90,8 @@ async function removeWorktree({ path: worktreePath, root, projectPath, base, see
   let branchDeleted = false;
   if (now.branch?.startsWith("milagre/")) {
     try {
-      await client.write.checked(realMain, ["branch", force || merged ? "-D" : "-d", now.branch], { profile: "REMOVE" });
+      const args = force || merged ? ["update-ref", "-d", `refs/heads/${now.branch}`, now.head] : ["branch", "-d", now.branch];
+      await client.write.checked(realMain, args, { profile: "REMOVE" });
       branchDeleted = true;
     } catch {}
   }
