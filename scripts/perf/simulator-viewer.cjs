@@ -98,13 +98,15 @@ async function receiverHtml(device) {
 }
 
 async function viewerHtml({ device, chatId }) {
-  const { createSimulatorBridge } = await import(path.join(root, "packages/shared/src/simulator-receiver.mjs"));
+  const { SIMULATOR_BRIDGE } = await import(path.join(root, "packages/shared/src/simulator-receiver.mjs"));
+  const { createViewerBridge } = await import(path.join(root, "packages/shared/src/viewer-bridge.mjs"));
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe id="frame" sandbox="allow-scripts allow-same-origin" allow="autoplay"></iframe><script>
-const createSimulatorBridge = ${createSimulatorBridge.toString()};
+const createViewerBridge = ${createViewerBridge.toString()};
 const chatId = ${JSON.stringify(chatId)};
 const frame = document.getElementById("frame");
 window.simState = "connecting";
-const bridge = createSimulatorBridge(
+const bridge = createViewerBridge(
+  ${JSON.stringify(SIMULATOR_BRIDGE)},
   (method, args) => window.bench.invoke(method, method === "open" ? { ...args, chatId } : args),
   (reply) => frame.contentWindow.postMessage(reply, "*"),
 );
