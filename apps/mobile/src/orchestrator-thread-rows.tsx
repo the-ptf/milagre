@@ -10,6 +10,7 @@ import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, type Cheer } from "./orchestrator-cheers";
 import type { Projects } from "./orchestrator-cards";
 import { OrchestratorCallDivider } from "./orchestrator-call-divider";
+import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
 import { ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
@@ -68,6 +69,11 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
     <View style={[{ gap: space.sm }, turn]} onLayout={(event) => context.place(message.id, event.nativeEvent.layout.y)}>
       {highlighted ? <Highlight /> : null}
       {message.role === "user" && message.images ? <SentPhotos message={message} client={client} /> : null}
+      {message.role === "user" && message.videos?.length ? (
+        <View style={{ alignSelf: "flex-end", maxWidth: "85%" }}>
+          <OrchestratorVideoStrip videos={message.videos} />
+        </View>
+      ) : null}
       {message.text
         ? swipe(
             <Bubble

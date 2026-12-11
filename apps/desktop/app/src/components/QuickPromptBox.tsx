@@ -7,6 +7,7 @@ import { Attachments } from "./Attachments";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { AngeloPromptField } from "./orchestrator/AngeloPromptField";
 import { useImageChips } from "./orchestrator/use-image-chips";
+import { useComposerVideos, type QuickVideo } from "./orchestrator/VideoRecorder";
 import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
@@ -108,7 +109,12 @@ function PillSend({
   );
 }
 
-export type QuickSubmit<Result> = (text: string, images: QuickImage[], withMod: boolean) => Promise<Result>;
+function fieldClassFor(shape: "box" | "pill", wrapped: boolean, large: boolean) {
+  if (shape === "pill") return `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`;
+  return large ? "min-h-8 text-15" : "min-h-5 text-13";
+}
+
+export type QuickSubmit<Result> = (text: string, images: QuickImage[], withMod: boolean, videos: QuickVideo[]) => Promise<Result>;
 
 export function QuickPromptBox<Result>({
   submit,
@@ -127,6 +133,7 @@ export function QuickPromptBox<Result>({
   shape = "box",
   voice,
   angelo,
+  video = false,
   draftKey,
   ref,
 }: {
@@ -149,6 +156,8 @@ export function QuickPromptBox<Result>({
   voice?: { label: string; color: string; onTalk?: () => void };
   /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent; `onType` hears each change. */
   angelo?: { history: readonly string[]; onType?: (text: string) => void };
+  /** On a pill, a button that records a video from the camera to send with the text. */
+  video?: boolean;
   /** Keeps the unsent text across unmounts under this key. */
   draftKey?: string;
   ref?: Ref<HTMLDivElement>;
@@ -163,8 +172,10 @@ export function QuickPromptBox<Result>({
   const editor = useRef<PromptEditorHandle>(null);
   const fieldNode = () => (angelo ? editor.current?.root : field.current) ?? null;
   const attached = useQuickImages(maxImages);
+  const videos = useComposerVideos(video, sending);
   const large = size === "large";
-  const empty = !text.trim() && !attached.images.length;
+  const held = attached.images.length + videos.list.length;
+  const empty = !text.trim() && !held;
   const [wrapped, setWrapped] = useState(false);
   const pill = usePillDictation(label, text, setText);
   const chips = useImageChips(Boolean(angelo), attached, text, setText, editor);
@@ -215,9 +226,10 @@ export function QuickPromptBox<Result>({
     setError(null);
     if (draftKey) drafts.delete(draftKey);
     try {
-      const result = await submit(text.trim(), attached.images, withMod);
+      const result = await submit(text.trim(), attached.images, withMod, videos.list);
       setText("");
       chips.clear();
+      videos.clear();
       onCaret?.(null);
       if (!withMod) node.blur();
       onSent?.(result, from, withMod);
@@ -245,12 +257,7 @@ export function QuickPromptBox<Result>({
     }
   }
 
-  const fieldClass =
-    shape === "pill"
-      ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`
-      : large
-        ? "min-h-8 text-15"
-        : "min-h-5 text-13";
+  const fieldClass = fieldClassFor(shape, wrapped, large);
   const textarea = angelo ? (
     <AngeloPromptField
       ref={editor}
@@ -299,7 +306,7 @@ export function QuickPromptBox<Result>({
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <Frame
-          className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
+          className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || held ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
           onDrop={(event) => void chips.attach(attached.onDrop(event))}
         >
@@ -314,8 +321,10 @@ export function QuickPromptBox<Result>({
               />
             </div>
           )}
+          {videos.strip}
           <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
             <PillAttach onFiles={(files) => void chips.attach(attached.add(files))} />
+            {videos.button}
             {textarea}
             <PillSend
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}

@@ -15,6 +15,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
 import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
+import { VideoChips } from "./VideoRecorder";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -325,6 +326,11 @@ export function ThreadMessage({
           </span>
         )}
         <SentPhotos message={message} />
+        {message.videos?.length ? (
+          <div className="flex justify-end">
+            <VideoChips videos={message.videos.map((video) => ({ ...video, id: video.path }))} />
+          </div>
+        ) : null}
         {(message.text || quote) && (
           <Replyable end onReply={() => onReply(message)}>
             <div

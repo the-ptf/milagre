@@ -10,6 +10,7 @@ const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
+const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { createRulesLane } = require("../orchestrator/rules-lane.cjs");
@@ -183,6 +184,7 @@ function registerOrchestrator(
       runDirect,
       images,
       messageImages,
+      uploadsRoot: () => uploadsRoot(dataDir),
       models: (projectPath) => commands.get("agent:models")({}, projectPath),
       taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);

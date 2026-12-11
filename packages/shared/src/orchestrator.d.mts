@@ -70,11 +70,19 @@ export interface OrchestratorAnalysis {
   model: string;
 }
 
+/** A video sent to Angelo: the name it shows and where the host saved it. */
+export interface OrchestratorVideo {
+  name: string;
+  path: string;
+}
+
 export interface OrchestratorSendOptions {
   execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
+  /** Videos already uploaded to the host under `ANGELO_UPLOAD_SCOPE`. */
+  videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
 }
@@ -127,6 +135,7 @@ export interface OrchestratorTask {
   permissionMode: "ask" | "auto" | "full";
   answered: OrchestratorAnswer[];
   images: number;
+  videos?: OrchestratorVideo[];
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
   /** The Orchestrator Routine whose Run started this task. */
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
@@ -177,6 +186,7 @@ export interface OrchestratorMessage {
   at: number;
   taskId: string | null;
   images: number;
+  videos?: OrchestratorVideo[];
   /** A sent message Angelo hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
@@ -273,6 +283,9 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+export const ORCHESTRATOR_MAX_VIDEOS: number;
+export const ANGELO_UPLOAD_SCOPE: string;
+export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
