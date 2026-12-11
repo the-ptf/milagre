@@ -5,30 +5,20 @@ import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { ArrowUp02Icon } from "./icon-data";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
+import { draftKey, readDraft, writeDraft } from "./orchestrator-drafts";
 import { bubbleRadius } from "./orchestrator-thread";
 import { answerQuestion } from "./orchestrator-waiting-sheet";
 import { useAnswers } from "./use-orchestrator-board";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton } from "./ui";
 
-const drafts = new Map<string, string>();
-
-/** Forgets this computer's Other drafts for tasks the computer says stopped asking: answered, or cancelled. */
-export function dropDrafts(host: string, ended: ReadonlySet<string>) {
-  for (const draft of drafts.keys()) {
-    const [owner, taskId] = draft.split("\n");
-    if (owner === host && ended.has(taskId!)) drafts.delete(draft);
-  }
-}
-
 /** The last option: a gray "Other" the owner types their own answer into, text only. Its draft outlives the row it sits under until it is sent. */
 function OtherOption({ draft, index, busy, onSend }: { draft: string; index: number; busy: boolean; onSend: (text: string) => void }) {
   const { colors } = useTheme();
-  const [text, setText] = useState(() => drafts.get(draft) ?? "");
+  const [text, setText] = useState(() => readDraft(draft));
   const edit = (next: string) => {
     setText(next);
-    if (next) drafts.set(draft, next);
-    else drafts.delete(draft);
+    writeDraft(draft, next);
   };
   const typed = text.trim();
   const send = () => {
@@ -76,9 +66,9 @@ export function AskedQuestion({ host, task, answer }: { host: string; task: Orch
   const mark = sending.marks.get(key);
   if (!task.question || mark?.state === "sent") return null;
   const question = answerQuestion(task).questions[0]!;
-  const draft = `${host}\n${task.id}\n${task.question.text}`;
+  const draft = draftKey(host, task, task.question.text);
   const send = async (label: string) => {
-    if ((await sentAnswers.send(key, () => answer(task.id, label))) === null) drafts.delete(draft);
+    if ((await sentAnswers.send(key, () => answer(task.id, label))) === null) writeDraft(draft, "");
   };
   const error = sending.errors.get(key);
   return (

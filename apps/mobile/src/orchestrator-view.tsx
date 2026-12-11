@@ -24,7 +24,7 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
-import { dropDrafts } from "./orchestrator-asked-question";
+import { dropEndedDrafts } from "./orchestrator-drafts";
 import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
 import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
@@ -132,10 +132,7 @@ function useAskedQuestions(
     setTurn(asked.turn);
     onAsk(asked.id);
   }
-  useEffect(() => {
-    const cancelled = messages.flatMap((message) => (message.kind === "cancelled" && message.taskId ? [message.taskId] : []));
-    dropDrafts(host, new Set([...cancelled, ...tasks.flatMap((task) => (task.state === "needs-answer" ? [] : [task.id]))]));
-  }, [host, messages, tasks]);
+  useEffect(() => dropEndedDrafts(host, messages, tasks), [host, messages, tasks]);
   const shown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
   useEffect(() => {
     if (shown && asked.id) goTo(askedId(asked.id));
