@@ -49,7 +49,11 @@ const INTERRUPTED_LOOKUP = Object.freeze({ outcome: "failed", text: "the lookup 
 /** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
 function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
-  const start = messages.findIndex((message) => message.role === "user" && message.clientMessageId === clientMessageId);
+  const start = messages.findIndex(
+    (message) => message.clientMessageId === clientMessageId && (message.role === "user" || message.context?.kind === "lookup-cancelled"),
+  );
+  const receipt = messages[start];
+  if (receipt?.context?.kind === "lookup-cancelled") return { outcome: "cancelled", text: receipt.body, removedQueueId: receipt.context.queueId };
   if (start === -1) {
     if (turnActive === undefined || state.sessions?.[sessionId]?.queued?.some((entry) => entry.clientMessageId === clientMessageId)) return null;
     return INTERRUPTED_LOOKUP;
@@ -59,7 +63,7 @@ function replyAfter(state, sessionId, clientMessageId, turnActive) {
   for (const message of messages.slice(start + 1)) {
     if (message.role === "user") {
       if (message.context?.kind === "chat-resume") cancelled = null;
-      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined ? { outcome: null, text } : INTERRUPTED_LOOKUP);
+      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined && !text ? { outcome: null, text } : INTERRUPTED_LOOKUP);
       text = "";
       continue;
     }

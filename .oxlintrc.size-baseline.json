@@ -836,12 +836,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 338,
+            "max": 337,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 122]
+        "complexity": ["error", 121]
       }
     },
     {

@@ -620,8 +620,8 @@ function createRuntime(options) {
       if (!["delegation", "delegation-report"].includes(entry.context?.kind)) return;
       void linked.queuedStarted(chatId, entry.context, started).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },
-    onQueuedRemoved: (chatId, entry, hadWaiter) => {
-      autopilot?.queueRemoved(chatId, entry.clientMessageId);
+    onQueuedRemoved: (chatId, entry, hadWaiter, receipt) => {
+      autopilot?.queueRemoved(chatId, entry, receipt);
       if (hadWaiter || !["delegation", "delegation-report"].includes(entry.context?.kind)) return;
       void linked.queuedRemoved(chatId, entry.context).catch((error) => console.warn("Milagre couldn't follow a Delegation:", error.message));
     },

@@ -196,6 +196,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     const result = await ports.replyAfter(entry.at, entry.messageId, entry.duplicate === true);
     const outcome = result?.outcome ?? (entry.duplicate ? null : event?.type.slice("turn-".length));
     if (!result || !outcome) return;
+    if (result.removedQueueId) return finish(entry, result.text);
     if (outcome === "completed" && result.text) return finish(entry, plainAnswer(result.text), { sources: replySources(result.text) });
     const reason = outcome === "cancelled" ? "it was stopped" : (result.outcome && result.text) || event?.message || "it didn't answer";
     finish(entry, `${entry.failed}: ${reason}. Open ${entry.where} to see what happened.`);

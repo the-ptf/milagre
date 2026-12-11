@@ -707,8 +707,8 @@ export type ChatContext =
   | GithubIssueContext
   | UsageLimitContext
   | AccountSwitchContext
-  | { kind: "limit-reset" | "git-action" }
-  | { kind: "reload" | "chat-resume" }
+  | { kind: "limit-reset" | "git-action" | "reload" | "chat-resume" }
+  | { kind: "lookup-cancelled"; queueId: string }
   | { kind: "documents"; change: "attached" | "updated" | "detached"; url: string; title: string }
   | RoutineRunContext
   | BabysitStoppedContext

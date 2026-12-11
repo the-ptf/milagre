@@ -151,12 +151,15 @@ function resumeLookup(store, taskId) {
   return message.id;
 }
 
-function queuedLookupTask(store, ports, chatId, messageId) {
+function cancelSavedLookup({ store, ports, settle, say }, chatId, { clientMessageId: messageId, body: text }) {
   const { assistant, messages } = store.read();
-  if (!assistant || ports.chatKey(assistant.projectPath, assistant.sessionId) !== chatId) return null;
+  if (!assistant || ports.chatKey(assistant.projectPath, assistant.sessionId) !== chatId) return;
   const original = messages.find((message) => message.id === messageId && message.role === "user");
   const task = original?.taskId && store.task(original.taskId);
-  return task?.scopeQuestion ? task : null;
+  if (!task?.scopeQuestion) return;
+  settle(messageId);
+  if (!messages.some((item) => item.answers === messageId && item.role === "bot" && item.text === text)) say({ role: "bot", text, answers: messageId });
+  dropRouted({ store, ports }, task.id, messageId, null);
 }
 
 function restoreTasks(store, schedule, settle) {
@@ -444,14 +447,9 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return null;
     },
   };
-  function queueRemoved(chatId, messageId) {
-    const text = "The queued request was cancelled.";
-    if (assistant.cancelQueued(chatId, messageId, text)) return;
-    const task = queuedLookupTask(store, ports, chatId, messageId);
-    if (!task) return;
-    settle(messageId);
-    say({ role: "bot", text, answers: messageId });
-    dropRouted({ store, ports }, task.id, messageId, null);
+  function queueRemoved(chatId, entry, receipt) {
+    if (receipt?.context?.kind !== "lookup-cancelled" || receipt.context.queueId !== entry.id || receipt.clientMessageId !== entry.clientMessageId) return;
+    if (!assistant.cancelQueued(chatId, receipt.clientMessageId, receipt.body)) cancelSavedLookup({ store, ports, settle, say }, chatId, receipt);
   }
 
   return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved };

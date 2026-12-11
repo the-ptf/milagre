@@ -134,8 +134,9 @@ message is `pending`. The working line shows the router’s lead ("Checking the 
 Chat’s latest step (`stepStatus`, for example "Reading auth.ts…"), then "Writing the answer…".
 If the host restarts during a scope lookup, it clears `pending`, marks the lookup failed, and keeps the recovery record.
 Retry marks the original message pending again. If Chat saved the input before the host stopped, Angelo waits while
-that lookup is queued, running, or due to resume. Removing it from the Chat queue cancels the original selection,
-including after a restart. If the work was abandoned, Angelo reports the interruption so the
+that lookup is queued, running, or due to resume. Removing it from the Chat queue saves a cancellation note with the
+owner’s message id and the removed queue entry’s id in the same Chat update. Retry reads that note even if the host
+quit before Angelo received the removal notification. If the work was abandoned, Angelo reports the interruption so the
 owner can ask again. Angelo removes the recovery record after saving the reply.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions

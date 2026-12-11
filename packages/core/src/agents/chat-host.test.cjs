@@ -1966,6 +1966,42 @@ test("a chat a quit stopped continues once on its saved session when its project
   assert.equal(manager.sessions.size, 1);
 });
 
+test("concurrent Continue requests queue one saved continuation during compaction and deliver it once after restart", async (t) => {
+  const { host, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const resumeTurn = { provider: "codex", model: "gpt-6", permissionMode: "auto", stoppedAt: NOW - 60_000 };
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    next_id: 9,
+    sessions: { 7: { id: 7, worktree_id: 1, agent_name: "main", status: "Created", provider: "codex", native_session_id: "thread-1", resumeTurn } },
+    messages: [{ id: 8, session_id: 7, role: "user", body: "Compact", context: { kind: "compaction" } }],
+  }));
+  await states.flush();
+  host.startingTurns.set(ALPHA + "#7", { provider: "codex" });
+  t.mock.method(
+    states,
+    "flush",
+    async () => {
+      throw new Error("disk full");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(host.resumeChat(ALPHA, 7), /disk full/);
+  assert.deepEqual((await states.get(ALPHA)).sessions[7].resumeTurn, resumeTurn);
+  assert.deepEqual((await Promise.all([host.resumeChat(ALPHA, 7), host.resumeChat(ALPHA, 7)])).sort(), [false, true]);
+  const stored = await states.get(ALPHA);
+  assert.equal(stored.sessions[7].queued.length, 1);
+  assert.equal(stored.sessions[7].resumeTurn, undefined);
+  const next = harness({ read: async () => structuredClone(stored) });
+  t.after(() => next.manager.closeAll());
+  await next.host.resumeInterrupted(ALPHA, stored);
+  await waitUntil(() => next.session(ALPHA)?.turns.length === 1);
+  await next.host.resumeInterrupted(ALPHA, stored);
+  assert.equal(next.session(ALPHA).turns.length, 1);
+  assert.match(next.session(ALPHA).turns[0].prompt, /closed while you were working/);
+  assert.equal((await next.states.get(ALPHA)).sessions[7].queued, undefined);
+});
+
 test("a chat the usage limit stopped continues on the turn's options after its account changes", async (t) => {
   const { host, manager, saved, session } = harness();
   t.after(() => manager.closeAll());

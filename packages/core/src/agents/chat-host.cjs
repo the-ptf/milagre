@@ -1,4 +1,18 @@
-const { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack } = require("./chat-session-state.cjs");
+const {
+  duplicateSend,
+  withLimitFields,
+  withoutDraft,
+  sentMessage,
+  withoutQueued,
+  appendQueued,
+  undoQueued,
+  removeQueuedEntry,
+  withNativeSessions,
+  turnOptions,
+  queueEntry,
+  sentTwin,
+  sendRolledBack,
+} = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -34,19 +48,6 @@ const { routineRunOf } = require("@milagre/shared/routines");
 const { ESCALATION_LEVEL, owesTurn } = require("../escalation-guard.cjs");
 
 const RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
-function withLimitFields(state, sessionId, fields) {
-  const session = state.sessions[sessionId];
-  const next = { ...session };
-  for (const [name, value] of Object.entries(fields)) {
-    if (value === undefined) delete next[name];
-    else next[name] = value;
-  }
-  return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
-}
-function duplicateSend(message) {
-  return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
-}
-
 const RESUME_BODY = "Milagre restarted. Continue where you left off.";
 const RESUME_PROMPT =
   "Milagre, the app running you, closed while you were working and has just opened again, so your last turn was cut off. Continue where you left off. Check what is already done before repeating any of it.";
@@ -513,6 +514,7 @@ class ChatHost {
       if (error.queueBusy) return false;
       throw error;
     }
+    if (sent.duplicate) return false;
     const waiter = this.queueWaiters.get(id);
     this.queueWaiters.delete(id);
     if (waiter) void sent.started.then(waiter, () => waiter(null));
@@ -553,16 +555,14 @@ class ChatHost {
   async removeQueued(chatId, id) {
     const projectPath = projectOfKey(chatId);
     const sessionId = sessionIdFromKey(chatId);
-    let removed = null;
+    let removal;
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
-        const session = latest.sessions[sessionId];
-        removed = session?.queued?.find((item) => item.id === id) ?? null;
-        if (!removed) return latest;
-        return { ...latest, sessions: { ...latest.sessions, [sessionId]: withoutQueued(session, id) } };
+        removal = removeQueuedEntry(latest, sessionId, id);
+        return removal.state;
       },
-      { chats: [] },
+      { chats: [sessionId] },
     );
     if (!changed) return false;
     await this.states.flush(projectPath);
@@ -571,7 +571,7 @@ class ChatHost {
     const waiter = this.queueWaiters.get(id);
     this.queueWaiters.delete(id);
     if (waiter) waiter({ turnId: null, steered: false, cancelled: true, removed: true });
-    this.onQueuedRemoved(chatId, removed, Boolean(waiter));
+    this.onQueuedRemoved(chatId, removal.entry, Boolean(waiter), removal.receipt);
     return true;
   }
 
@@ -930,7 +930,7 @@ class ChatHost {
           runModel = lastUserModel(withSession, session.id) || model;
         }
         waitFor = this.preparing.get(chatId) ?? null;
-        const beforeQueue = session;
+        originalSession = session;
         if (request.fromQueue !== undefined) {
           if (!session.queued?.some((item) => item.id === request.fromQueue)) throw new Error("That queued message was already sent or removed.");
           if (
@@ -953,7 +953,7 @@ class ChatHost {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           modeRevision = this.writeMode.revision(chatId);
-          return { ...withSession, sessions: { ...withSession.sessions, [session.id]: { ...session, queued: [...(session.queued ?? []), queuedEntry] } } };
+          return { ...withSession, sessions: { ...withSession.sessions, [session.id]: appendQueued(session, queuedEntry) } };
         }
         const steering = Boolean(this.runs[chatId]) || Boolean(waitFor);
         newTask = !steering;
@@ -965,7 +965,6 @@ class ChatHost {
           runModel = this.runs[chatId]?.model || lastUserModel(withSession, session.id) || model;
         }
         brief = freshChatBrief(withSession, session, { steering, handoff, firstMessage, brief });
-        originalSession = beforeQueue;
         if (handoff) dividerId = withSession.next_id;
         const message = sentMessage({
           id: handoff ? withSession.next_id + 1 : withSession.next_id,
@@ -1034,7 +1033,7 @@ class ChatHost {
     });
     if (duplicate) return duplicateSend(duplicate);
     if (queuedEntry) {
-      const saved = await this.queueSaved(projectPath, target, queuedEntry);
+      const saved = await this.queueSaved(projectPath, target, queuedEntry, originalSession);
       if (request.delivery === "now" && !compaction) {
         const { interrupt } = await this.sendQueuedNow(target.chatId, queuedEntry.id, { ifPresent: true });
         if (interrupt) await this.interrupt(target.chatId);
@@ -1168,7 +1167,7 @@ class ChatHost {
     this.startingTurns.delete(chatId);
   }
 
-  async queueSaved(projectPath, target, entry) {
+  async queueSaved(projectPath, target, entry, originalSession) {
     try {
       await this.states.flush(projectPath);
     } catch (error) {
@@ -1176,7 +1175,7 @@ class ChatHost {
         projectPath,
         (latest) => {
           const session = latest.sessions[target.sessionId];
-          return session ? { ...latest, sessions: { ...latest.sessions, [target.sessionId]: withoutQueued(session, entry.id) } } : latest;
+          return session ? { ...latest, sessions: { ...latest.sessions, [target.sessionId]: undoQueued(session, entry, originalSession) } } : latest;
         },
         { chats: [] },
       );
