@@ -617,16 +617,15 @@ async function browserChecks() {
       require("node:fs").writeFileSync(require("node:path").join(process.env.MILAGRE_SCREENSHOT_DIR, `${name}.png`), image.toPNG());
     };
     await pickerShot("model-picker-fast");
-    // Ultracode turns its row and the composer purple.
-    const ultracode = '[data-model-picker] [aria-label="Ultracode"]';
-    await evaluate(`document.querySelector('${ultracode}').click()`);
-    await waitFor(`document.querySelector('${ultracode}').getAttribute("aria-checked") === "true"`);
-    await waitFor(`!!document.querySelector('[data-promptbar] [data-ultracode]')`);
-    await pickerShot("model-picker-ultracode");
-    await evaluate(`document.querySelector('${ultracode}').click()`);
-    await waitFor(`!document.querySelector('[data-promptbar] [data-ultracode]')`);
+    // Ultra, the last effort bar, turns Ultracode on and the composer purple; any other bar turns it off. A bar picks and closes.
+    const bar = (level) => `[data-model-picker] [data-picker-row][aria-selected="true"] [data-effort="${level}"]`;
+    await evaluate(`document.querySelector('${bar("ultra")}').click()`);
+    await waitFor(`!!document.querySelector('[data-promptbar] [data-ultracode]') && !document.querySelector('[data-model-picker]')`);
     await evaluate(`document.querySelector('${trigger}').click()`);
-    await waitFor(`!document.querySelector('[data-model-picker]')`);
+    await waitFor(`document.querySelector('${bar("ultra")}')?.getAttribute("aria-pressed") === "true"`);
+    await pickerShot("model-picker-ultracode");
+    await evaluate(`document.querySelector('${bar("high")}').click()`);
+    await waitFor(`!document.querySelector('[data-promptbar] [data-ultracode]') && !document.querySelector('[data-model-picker]')`);
     await evaluate('window.setDraft("short")');
     await waitFor('document.querySelector("[data-prompt-editor]").value === "short"');
     // The prompt has its own row above the model and permission controls at every width.

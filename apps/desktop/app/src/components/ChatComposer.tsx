@@ -206,6 +206,7 @@ export function ChatComposer({
   selectedModel,
   onModelChange,
   capability,
+  capabilityOf,
   effort,
   onEffortChange,
   ultracode,
@@ -276,10 +277,7 @@ export function ChatComposer({
     root.current?.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
     setup.newChatChange?.(key, home, others);
   });
-  const compactionFeedback = useCompactionFeedback(
-    messages.findLast((item) => compactionContext(item)),
-    runtimeChat,
-  );
+  const compactionFeedback = useCompactionFeedback(messages.findLast(compactionContext), runtimeChat);
   const history = chatHistory(messages);
   const artifactSteps = useMemo(() => (streamingSteps?.length ? [...history.steps, ...streamingSteps] : history.steps), [history.steps, streamingSteps]);
   const { userMessages, promptHistory } = history;
@@ -667,6 +665,7 @@ export function ChatComposer({
                     selectedModel={selectedModel}
                     onModelChange={onModelChange}
                     capability={capability}
+                    capabilityOf={capabilityOf}
                     effort={effort}
                     onEffortChange={onEffortChange}
                     ultracode={ultracode}

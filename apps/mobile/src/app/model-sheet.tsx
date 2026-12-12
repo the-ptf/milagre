@@ -1,37 +1,27 @@
 import { installableProviders, pickerProviders, providerName } from "@milagre/shared/providers";
-import { contextWindowFor, effortFor, modelMatches } from "@milagre/shared/model-options";
-import { formatTokens } from "@milagre/shared/usage";
-import { formatCredits } from "@milagre/shared/kiro-models";
-import { effortCopy } from "@milagre/shared/model-copy";
+import { modelMatches } from "@milagre/shared/model-options";
+import { effortPick, modelPinKey, pickerEffort, pickerEfforts, pinnedFirst } from "@milagre/shared/model-pins";
+import { projectOfKey } from "@milagre/shared/agent-runs";
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { Add01Icon, Cancel01Icon, FlashIcon, Search01Icon, Tick02Icon, UserMultipleIcon } from "../icon-data";
+import { Add01Icon, Cancel01Icon, Search01Icon, Tick02Icon } from "../icon-data";
 import type { AgentCliStatus, ModelProvider } from "@milagre/shared/model";
 import { useComposer, useSession } from "../session";
 import { PermissionChip, useChatPermissionMode } from "../agent-controls";
-import { modelsFor, selectedModel, afterSheet, type TurnPreferences } from "../turn-options";
+import { modelsFor, selectedModel, afterSheet, type MobileModel, type TurnPreferences } from "../turn-options";
 import { Icon, ProviderLogo } from "../icons";
-import { EffortSlider } from "../effort-slider";
 import { InstallOffer } from "../install-offer";
 import { ultraRumble } from "../ultra-haptics";
-import { CheckRow, Chip, CircleButton, Field, InlineError, SectionLabel, SheetHeader, pressStyle, useSheetBottomInset, useStyles } from "../ui";
-import { lineHeight, radius, space, type } from "../design-tokens";
+import { useModelPins } from "../model-pins";
+import { ModelAccountChip } from "../model-account-chip";
+import { EffortPanel, FastChip, ModelRow } from "../model-sheet-parts";
+import { Chip, CircleButton, Field, InlineError, SectionLabel, SheetHeader, useSheetBottomInset, useStyles } from "../ui";
+import { radius, space } from "../design-tokens";
 import { useTheme } from "../theme";
 
 const SEARCH_FROM = 12;
-
-function contextLabel(model: { provider: ModelProvider; id: string; contextWindow?: number }) {
-  const size = contextWindowFor(model);
-  return size ? formatTokens(size) : undefined;
-}
-
-function metaOf(model: { provider: ModelProvider; id: string; credits?: number; contextWindow?: number }) {
-  if (model.credits) return { label: formatCredits(model.credits), spoken: `${formatCredits(model.credits)} the credits Auto would use` };
-  const label = contextLabel(model);
-  return label ? { label, spoken: `${label} context window` } : null;
-}
 
 export default function ModelSheet() {
   const { colors } = useTheme();
@@ -41,7 +31,11 @@ export default function ModelSheet() {
   const session = useSession();
   const composer = useComposer();
   const saved = composer.preferences[params.chatId] || composer.defaults;
-  const initial: TurnPreferences = { ...saved, provider: (params.provider as ModelProvider | undefined) || saved.provider, model: params.model || saved.model };
+  const [initial] = useState<TurnPreferences>(() => ({
+    ...saved,
+    provider: (params.provider as ModelProvider | undefined) || saved.provider,
+    model: params.model || saved.model,
+  }));
   const [draft, setDraft] = useState<TurnPreferences>(initial);
   const busy = params.busy === "1";
   const model = selectedModel(draft.provider, draft.model, session.models);
@@ -54,11 +48,13 @@ export default function ModelSheet() {
   const searchable = models.length > SEARCH_FROM;
   const shown = searchable ? models.filter((item) => modelMatches(item, query)) : models;
   const grouped = new Set(shown.map((item) => item.group).filter(Boolean)).size > 1;
-  const effort = effortFor(model, draft.effort);
+  const levels = pickerEfforts(model);
+  const effort = pickerEffort(model, draft.effort, !!draft.ultracode);
+  const [pins, togglePin] = useModelPins();
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const [closing, setClosing] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
-  const hasSettings = model.efforts.length > 0 || model.fastMode || model.ultracode;
+  const hasSettings = levels.length > 0;
   const permissionMode = useChatPermissionMode(params.chatId);
   usePreventRemove(dirty && !closing, ({ repeat }) =>
     Alert.alert("Discard changes?", "Your model and effort picks will not be applied.", [
@@ -78,15 +74,37 @@ export default function ModelSheet() {
       if (/#new:/.test(params.chatId)) composer.setDefaultModel({ ...draft, model: model.id });
       composer.setPreferences((current) => ({
         ...current,
-        [params.chatId]: afterSheet({ ...draft, model: model.id }, (params.on as ModelProvider | undefined) || undefined),
+        [params.chatId]: afterSheet({ ...draft, model: model.id }, params.on as ModelProvider | undefined, current[params.chatId] || composer.defaults),
       }));
     }
     setClosing(true);
     setTimeout(() => router.back(), 0);
   };
   const cli = session.cliStatus?.[draft.provider];
-  const levels = model.efforts;
-  const level = Math.max(0, levels.indexOf(effort ?? ""));
+  const { pinned, rest } = query ? { pinned: [], rest: shown } : pinnedFirst(shown, pins);
+  const rows = (list: MobileModel[], heading?: string) =>
+    list.map((item, index) => (
+      <View key={item.id}>
+        {heading && index === 0 ? (
+          <SectionLabel flush style={{ paddingTop: heading === "All models" ? 16 : 0 }}>
+            {heading}
+          </SectionLabel>
+        ) : grouped && item.group !== list[index - 1]?.group ? (
+          <SectionLabel flush style={{ paddingTop: index > 0 ? 16 : 0 }}>
+            {item.group ?? ""}
+          </SectionLabel>
+        ) : (
+          index > 0 && <View style={styles.separator} />
+        )}
+        <ModelRow
+          model={item}
+          checked={item.id === model.id}
+          pinned={pins.includes(modelPinKey(item))}
+          onPress={() => setDraft((current) => ({ ...current, model: item.id }))}
+          onPin={() => togglePin(item)}
+        />
+      </View>
+    ));
   return (
     <View collapsable={false} style={styles.screen}>
       <ScrollView
@@ -143,47 +161,14 @@ export default function ModelSheet() {
               />
             )}
             {shown.length === 0 && <Text style={[styles.caption, { paddingVertical: 8 }]}>No models found</Text>}
-            {shown.map((item, index) => (
-              <View key={item.id}>
-                {grouped && item.group !== shown[index - 1]?.group ? (
-                  <SectionLabel flush style={{ paddingTop: index > 0 ? 16 : 0 }}>
-                    {item.group ?? ""}
-                  </SectionLabel>
-                ) : (
-                  index > 0 && <View style={styles.separator} />
-                )}
-                <CheckRow
-                  title={item.name}
-                  subtitle={item.description || undefined}
-                  checked={item.id === model.id}
-                  onPress={() => setDraft((current) => ({ ...current, model: item.id }))}
-                  leading={<ProviderLogo provider={item.provider} size={16} />}
-                  accessory={
-                    metaOf(item) ? (
-                      <Text
-                        accessibilityLabel={metaOf(item)?.spoken}
-                        style={{
-                          color: colors.ink3,
-                          fontSize: type.caption2,
-                          lineHeight: lineHeight.caption2,
-                          fontWeight: "500",
-                          fontVariant: ["tabular-nums"],
-                          borderWidth: 1,
-                          borderColor: colors.lineStrong,
-                          borderRadius: radius.chip,
-                          borderCurve: "continuous",
-                          paddingHorizontal: 4,
-                          paddingVertical: 2,
-                          overflow: "hidden",
-                        }}
-                      >
-                        {metaOf(item)?.label}
-                      </Text>
-                    ) : undefined
-                  }
-                />
-              </View>
-            ))}
+            {pinned.length > 0 ? (
+              <>
+                {rows(pinned, "Pinned")}
+                {rows(rest, "All models")}
+              </>
+            ) : (
+              rows(rest)
+            )}
           </View>
         )}
       </ScrollView>
@@ -203,121 +188,27 @@ export default function ModelSheet() {
           gap: hasSettings ? 16 : 0,
         }}
       >
-        {levels.length > 0 && effort && (
-          <View style={{ gap: 8 }}>
-            <SectionLabel flush>Thinking effort</SectionLabel>
-            {levels.length > 1 && (
-              <>
-                <EffortSlider
-                  index={level}
-                  count={levels.length}
-                  label="Thinking effort"
-                  valueText={effortCopy(effort).name}
-                  onChange={(next) => {
-                    const nextEffort = levels[next];
-                    if (!nextEffort) return;
-                    if (nextEffort === "ultra") ultraRumble();
-                    setDraft((current) => ({ ...current, effort: nextEffort }));
-                  }}
-                />
-                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                  <Text style={styles.caption}>{effortCopy(levels[0] ?? effort).name}</Text>
-                  <Text style={styles.caption}>{effortCopy(levels[levels.length - 1] ?? effort).name}</Text>
-                </View>
-              </>
-            )}
-            <Text style={styles.caption}>
-              <Text style={{ color: effort === "ultra" ? colors.purpleInk : colors.ink, fontWeight: "600" }}>{effortCopy(effort).name}</Text>
-              {effortCopy(effort).description ? ` · ${effortCopy(effort).description}` : ""}
-            </Text>
-          </View>
+        {effort && (
+          <EffortPanel
+            modelName={model.name}
+            levels={levels}
+            effort={effort}
+            onChange={(level) => {
+              if (level === "ultra") ultraRumble();
+              setDraft((current) => ({ ...current, ...effortPick(model, level) }));
+            }}
+          />
         )}
-        {(model.fastMode || model.ultracode) && (
-          <View style={{ gap: 8 }}>
-            {model.fastMode && (
-              <SettingTile
-                icon={FlashIcon}
-                label="Fast mode"
-                title="Fast"
-                detail="Quicker replies, higher usage"
-                value={draft.fastMode}
-                onChange={(value) => setDraft((current) => ({ ...current, fastMode: value }))}
-              />
-            )}
-            {model.ultracode && (
-              <SettingTile
-                icon={UserMultipleIcon}
-                label="Ultracode"
-                title="Ultracode"
-                tone="purple"
-                detail="Parallel agents for big work"
-                value={!!draft.ultracode}
-                onChange={(value) => {
-                  setDraft((current) => ({ ...current, ultracode: value }));
-                  if (value) ultraRumble();
-                }}
-              />
-            )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginHorizontal: -8 }}>
+          {model.fastMode && <FastChip value={draft.fastMode} onChange={(value) => setDraft((current) => ({ ...current, fastMode: value }))} />}
+          <View style={{ flexShrink: 1 }}>
+            <ModelAccountChip key={`${draft.provider}`} scopeKey={projectOfKey(params.chatId)} provider={draft.provider} />
           </View>
-        )}
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: hasSettings ? -8 : 0, marginRight: -8 }}>
+          <View style={{ flex: 1 }} />
           <PermissionChip mode={permissionMode} onPress={() => router.push({ pathname: "/permission-sheet", params: { chatId: params.chatId } })} />
         </View>
       </View>
     </View>
-  );
-}
-
-function SettingTile({
-  icon,
-  label,
-  title,
-  detail,
-  value,
-  onChange,
-  tone = "orange",
-}: {
-  tone?: "orange" | "purple";
-  icon: typeof FlashIcon;
-  label: string;
-  title: string;
-  detail: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const { colors } = useTheme();
-  const styles = useStyles();
-  const ink = tone === "purple" ? colors.purpleInk : colors.orangeInk;
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityLabel={label}
-      accessibilityHint={detail}
-      accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
-      style={({ pressed }) => [
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          paddingVertical: 12,
-          paddingHorizontal: 16,
-          minHeight: 56,
-          borderRadius: radius.card,
-          borderCurve: "continuous",
-          backgroundColor: value ? (tone === "purple" ? colors.purpleTint : colors.orangeTint) : colors.surface,
-          borderWidth: 1,
-          borderColor: value ? "transparent" : colors.line,
-        },
-        pressStyle({ pressed }),
-      ]}
-    >
-      <Icon icon={icon} tone={value ? tone : "ink2"} size={18} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: value ? ink : colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}>{title}</Text>
-        <Text style={styles.caption}>{detail}</Text>
-      </View>
-    </Pressable>
   );
 }
 

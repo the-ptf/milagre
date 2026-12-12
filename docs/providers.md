@@ -101,7 +101,7 @@ Each computer runs one CLI installer at a time. Desktop and phone submit updates
 
 ## Accounts
 
-An Account is a saved provider sign-in on one computer. Each provider has a computer default. A Project or Named Link can pick an Account per provider or inherit the default; an omitted assignment inherits dynamically, an explicit `default` pins the connected CLI profile. Desktop and paired phones manage these host-local selections through the daemon.
+An Account is a saved provider sign-in on one computer. Each provider has a computer default. A Project or Named Link can pick an Account per provider or inherit the default; an omitted assignment inherits dynamically, an explicit `default` pins the connected CLI profile. Choosing an Account in the model picker updates that Project or Named Link on its host immediately. Desktop and phone each keep their own starred models, keyed by provider and model ID so identical names from different providers can be pinned independently.
 
 - **Profiles.** Added Accounts get private directories under the data directory's `accounts/`, selected per process with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_HOME`. The provider CLI owns login, credentials and refresh. `accounts/accounts.json` holds only ids, names, defaults and assignments. Responses carry identity and status, never credentials or raw login output.
 - **Sharing.** History directories are shared between profiles (Codex also shares its SQLite directory). Settings and instruction files are copied at creation; skills and plugins are shared. Changing a selection never writes over the terminal's own login.

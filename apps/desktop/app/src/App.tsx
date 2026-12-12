@@ -381,9 +381,7 @@ function App() {
     }
   }
 
-  useEffect(() => {
-    void loadInitialProject();
-  }, []);
+  useEffect(() => void loadInitialProject(), []);
   const { thisMac, computers: pairedComputers } = useComputers();
   const computerName = (id: string) => (id === LOCAL_COMPUTER ? thisMac : (pairedComputers.find((computer) => computer.id === id)?.name ?? "That computer"));
   const openChatComputer = useRef<string>(LOCAL_COMPUTER);
@@ -2708,6 +2706,7 @@ function App() {
                         selectedModel={selectedModel}
                         onModelChange={chooseModel}
                         capability={selectedCapability}
+                        capabilityOf={(model) => capabilityFor(model, capabilities)}
                         effort={effortFor(selectedCapability, effort)}
                         onEffortChange={setEffort}
                         ultracode={selectedCapability.ultracode && ultracode}

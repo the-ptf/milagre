@@ -70,6 +70,11 @@ async function browserChecks() {
     await waitFor(`!!(${expr})`);
     await evaluate(`(${expr}).click()`);
   }
+  async function pickModel(name) {
+    const row = `[...document.querySelectorAll('[data-picker-row]')].find(el => el.querySelector('strong')?.textContent === ${JSON.stringify(name)})`;
+    await waitFor(`!!(${row})`);
+    await evaluate(`(${row}).click()`);
+  }
   async function shot(name) {
     const dir = process.env.MILAGRE_SCREENSHOT_DIR;
     if (!dir) return;
@@ -103,15 +108,16 @@ async function browserChecks() {
       rows.join(" | "),
     );
     await shot("composer-antigravity-models");
-    await click("Gemini 4 Argon");
+    await pickModel("Gemini 4 Argon");
     await modelIs("Gemini 4 Argon");
-    await waitFor(`!!document.querySelector('[data-model-settings] [role="slider"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-model-settings] [role="slider"]').getAttribute('aria-valuemax')`), "2");
-    assert.match(await evaluate(`document.querySelector('[data-model-settings]').textContent`), /Low.*High/);
+    await click("Gemini 4 Argon");
+    const bars = `[...document.querySelectorAll('[data-picker-row][aria-selected="true"] [data-effort]')].map(bar => bar.dataset.effort).join()`;
+    await waitFor(`${bars} === "low,medium,high"`);
     await shot("composer-antigravity-effort");
     await click("Claude");
-    await click("Opus 5.5");
+    await pickModel("Opus 5.5");
     await modelIs("Opus 5.5");
+    await click("Opus 5.5");
     assert.equal(await evaluate(`JSON.parse(localStorage.getItem('milagre-settings')).defaultModelId`), "claude-opus-5-5");
     await click("Agent permissions");
     await click("Full permissions");
