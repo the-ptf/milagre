@@ -56,6 +56,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
             <TerminalDetail provider={pick.provider as ModelProvider} snapshot={snapshot} computerLabel={computerLabel} checking={checking} onCheck={check} />
           ) : picked ? (
             <AccountDetail
+              key={rowKey(picked.provider, picked.account.id)}
               provider={picked.provider}
               account={picked.account}
               snapshot={snapshot}
