@@ -22,6 +22,11 @@ export function taskRecoveryTarget(item, computerId, owner, chat) {
 
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const failedRedirect = (item) => item.redirected === true && item.status === "failed" && item.phase === "ready";
+function withDeliveryQueue(item) {
+  if (!item.redirected || item.request.sessionId == null) return item;
+  const conversation = failedRedirect(item) ? `failed:${item.id}` : `chat:${item.request.sessionId}`;
+  return item.conversation === conversation ? item : { ...item, conversation };
+}
 const validItem = (item) =>
   item &&
   [item.id, item.computerId, item.owner, item.conversation].every((value) => typeof value === "string" && value.length) &&
@@ -49,8 +54,9 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
     serial = result.catch(() => {});
     return result;
   };
-  async function save(items) {
+  async function save(next) {
     try {
+      const items = next.map(withDeliveryQueue);
       await storage.write({ version: 1, revision: revision + 1, items }, revision);
       revision++;
       publish({ loaded: true, items, error: "" });
@@ -83,7 +89,7 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
                 item.phase === "creating" ? "Worktree creation may have finished. Check that computer, then recover this message to the correct Chat." : "",
             },
       );
-      publish({ loaded: true, items, error: "" });
+      publish({ loaded: true, items: items.map(withDeliveryQueue), error: "" });
     } catch (error) {
       publish({ ...snapshot, error: `Could not read queued messages: ${ipcErrorMessage(error)}. The saved queue has been kept.` });
       throw error;

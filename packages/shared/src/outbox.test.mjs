@@ -282,6 +282,8 @@ test("a recovered reply that fails before dispatch cannot block earlier or later
   );
   const restored = createOutbox(options);
   await restored.enqueue(replacement("later"));
+  const firstInSavedChat = storage.saved().items.find((item) => item.conversation === "chat:9" && item.status !== "sent");
+  assert.equal(firstInSavedChat.id, "later");
   await restored.flush();
   assert.deepEqual(attempts.at(-1), ["later", 9]);
   const failed = restored.getSnapshot().items.find((item) => item.id === "old");
@@ -291,11 +293,42 @@ test("a recovered reply that fails before dispatch cannot block earlier or later
   missing = false;
   await restored.enqueue(replacement("before-retry"));
   await restored.retry("old");
+  assert.equal(storage.saved().items.find((item) => item.id === "old").conversation, "chat:9");
   await restored.flush();
   assert.deepEqual(attempts.slice(-2), [
     ["before-retry", 9],
     ["old", 9],
   ]);
+});
+
+test("an upload timeout keeps a redirected reply ahead of later messages during automatic retry", async () => {
+  const storage = disk();
+  const attempts = [];
+  let timeout = true;
+  const options = {
+    storage,
+    available: () => true,
+    deliver: async (item) => {
+      if (item.request.sessionId === 4) throw new Error("Archived");
+      attempts.push(item.id);
+      if (timeout) throw new Error("Timed out: upload");
+      return { sessionId: item.request.sessionId };
+    },
+  };
+  const box = createOutbox(options);
+  await box.enqueue(input("old", { taskId: "task" }));
+  await box.flush();
+  await box.recover("old", { sessionId: 9, worktreeId: 8 });
+  const [waiting] = storage.saved().items;
+  assert.equal(waiting.status, "queued");
+  assert.equal(waiting.phase, "ready");
+  assert.equal(waiting.conversation, "chat:9");
+  await box.enqueue(input("later", { conversation: "chat:9", request: { ...input("later").request, sessionId: 9 } }));
+  const restored = createOutbox(options);
+  timeout = false;
+  await restored.flush();
+  await restored.flush();
+  assert.deepEqual(attempts, ["old", "old", "later"]);
 });
 
 test("ordinary failures and uncertain redirected deliveries still hold later replies", async () => {

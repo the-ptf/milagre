@@ -233,12 +233,15 @@ independently, so a computer name can match more than one pairing. Verify the ex
 session before switching computers. Check the Chat page for that computer, Project and session even when the
 sheet opened before the task started. The phone may already have saved the page in the background.
 Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
-session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies that failed
-before dispatch in the new, writable Chat on the same computer and Project. If delivery may have started,
-check delivery in the original Chat. Only the owner can choose Send to this Chat. The reply goes behind
-messages already queued in the replacement Chat. If it fails again before dispatch, it stays in the tray
-for retry or cancellation while later messages go through. Retrying puts it at the end of the queue.
-A delivery that may have started still holds later replies until the computer confirms its status.
+session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
+failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
+started, check delivery in the original Chat. Only the owner can choose Send to this Chat. The reply
+goes behind messages already queued in the replacement Chat.
+
+An upload timeout can leave the reply queued for automatic retry. It keeps its place and holds later
+messages while Milagre retries. Only a redirected reply marked failed before dispatch lets later messages
+through. It stays in the tray for cancellation or manual retry. Choosing Retry puts it at the end of
+the queue. If dispatch may have started, later replies wait for the computer to confirm delivery status.
 
 The last connection time describes the computer. Try again refreshes the computer and the active Project.
 After the Project reconnects, the phone retries the Chat page.
