@@ -89,6 +89,11 @@ export function useChatInsets() {
   return { ...insets, barBottom: chatBarBottom({ top: insets.top, header, column: Platform.OS === "ios" && column, strip: useBarInTopStrip() }) };
 }
 
+/** Whether a Chat's actions stand in the side column: a paired pane draws its own header across the pane instead. */
+export function useColumnActions(paired: boolean) {
+  return useSideColumn() && !paired;
+}
+
 /** The Chat's own width: the window less the right panel docked beside it. */
 function useChatWidth() {
   const { width } = useFrame();

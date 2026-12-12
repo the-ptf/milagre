@@ -159,8 +159,7 @@ import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets } from "../chat-header";
-import { useSideColumn } from "../safe-frame";
+import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -289,7 +288,7 @@ function ChatPane({
   const composer = useComposer();
   const pendingStore = usePendingChats();
   const insets = useChatInsets();
-  const sideColumn = useSideColumn();
+  const columnActions = useColumnActions(paired);
   const window = useWindowDimensions();
   const split = useSplitLayout();
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
@@ -1528,7 +1527,7 @@ function ChatPane({
   };
   const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
-  const slots = chatHeaderSlots({ phone, column: sideColumn, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
+  const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
