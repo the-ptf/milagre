@@ -23,6 +23,7 @@ const WINDOWS_INSTALLERS = {
 };
 const INSTALLER_ENV = { CODEX_NON_INTERACTIVE: "1" };
 const BREW_ENV = { HOMEBREW_NO_ENV_HINTS: "1", NONINTERACTIVE: "1" };
+const BREW_NO_REFRESH = { ...BREW_ENV, HOMEBREW_NO_AUTO_UPDATE: "1" };
 const LOG_LIMIT = 64 * 1024;
 const updateLog = (previous, result) => {
   const output = [previous, result.stdout?.trim(), result.stderr?.trim()].filter(Boolean).join("\n");
@@ -216,9 +217,7 @@ async function upgradeRelease(name, deps) {
 async function brewSelection(channel, execImpl) {
   const cask = channel.kind === "homebrew-cask";
   const command = [channel.brew, "info", "--json=v2", cask ? "--cask" : "--formula", channel.token].map(shellQuote).join(" ");
-  const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], {
-    extraEnv: { ...BREW_ENV, HOMEBREW_API_AUTO_UPDATE_SECS: "0" },
-  });
+  const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], { extraEnv: BREW_NO_REFRESH });
   if (result.error) return null;
   try {
     const info = JSON.parse(result.stdout);
@@ -236,15 +235,23 @@ async function upgradeWithHomebrew(name, channel, deps, satisfied) {
   const candidate = exact || channel.kind === "homebrew-cask" ? await release(name, channel).catch(() => null) : null;
   const url = candidate?.url;
   const total = url ? await sizeOf(url) : null;
-  if (exact && (candidate?.version !== targetVersion || (await brewSelection(channel, execImpl)) !== targetVersion))
-    return { ok: false, error: `Homebrew could not confirm Claude ${targetVersion}. Check for updates again.` };
+  if (exact) {
+    const mismatch = { ok: false, error: `Homebrew could not confirm Claude ${targetVersion}. Check for updates again.` };
+    if (candidate?.version !== targetVersion) return mismatch;
+    const refresh = await runCommand(`${shellQuote(channel.brew)} update`, execImpl, [path.dirname(channel.brew)], {
+      timeout: INSTALLER_TIMEOUT_MS,
+      extraEnv: BREW_ENV,
+    });
+    if (refresh.error) return { ok: false, error: brewFailure(refresh), log: updateLog("", refresh) };
+    if ((await brewSelection(channel, execImpl)) !== targetVersion) return mismatch;
+  }
   let stop = () => {};
   if (url && total) {
     onProgress?.({ phase: "download", received: 0, total });
     stop = watch({ url, total, onProgress: (progress) => onProgress?.(progress) });
   } else onProgress?.({ phase: "install" });
   const command = [channel.brew, ...brewArgs(channel)].map(shellQuote).join(" ");
-  const extraEnv = exact ? { ...BREW_ENV, HOMEBREW_NO_AUTO_UPDATE: "1" } : BREW_ENV;
+  const extraEnv = exact ? BREW_NO_REFRESH : BREW_ENV;
   const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], { timeout: INSTALLER_TIMEOUT_MS, extraEnv });
   stop();
   const status = await inspect(name);

@@ -312,10 +312,29 @@ test("a changed Homebrew release stops a Claude update before any command runs",
   assert.match(result.error, /2.1.300/);
 });
 
+test("a failed Homebrew refresh stops Claude before reading stale metadata or upgrading", async () => {
+  const commands = [];
+  const result = await runCliUpdate("claude", {
+    platform: "darwin",
+    targetVersion: "2.1.346",
+    inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: "2.1.344" }),
+    channelOf: () => ({ ...CASK, token: "claude-code" }),
+    release: async () => ({ version: "2.1.346" }),
+    execImpl(cmd, _opts, callback) {
+      commands.push(cmd);
+      callback(new Error("offline"), "", "Error: Could not fetch metadata");
+    },
+  });
+  assert.deepEqual(commands, ["/opt/homebrew/bin/brew update"]);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Could not fetch metadata/);
+});
+
 test("Claude checks Homebrew's actual selection before upgrading and requires the exact installed version", async () => {
   for (const kind of ["homebrew-cask", "homebrew-formula"]) {
     for (const [selected, actual] of [["2.1.301"], [null], ["2.1.300", "2.1.301"], ["2.1.300", "2.1.300"]]) {
       let installed = "2.1.299";
+      let cached = "2.1.299";
       const commands = [];
       const result = await runCliUpdate("claude", {
         platform: "darwin",
@@ -325,18 +344,24 @@ test("Claude checks Homebrew's actual selection before upgrading and requires th
         release: async () => ({ version: "2.1.300", url: null }),
         execImpl(cmd, opts, callback) {
           commands.push(cmd);
-          if (cmd.includes(" info ")) {
-            const info = kind === "homebrew-cask" ? { casks: [{ version: selected }] } : { formulae: [{ versions: { stable: selected } }] };
-            return callback(null, selected ? JSON.stringify(info) : "invalid", "");
+          if (cmd === "/opt/homebrew/bin/brew update") {
+            cached = selected;
+            return callback(null, "", "");
           }
           assert.equal(opts.env.HOMEBREW_NO_AUTO_UPDATE, "1");
+          if (cmd.includes(" info ")) {
+            const info = kind === "homebrew-cask" ? { casks: [{ version: cached }] } : { formulae: [{ versions: { stable: cached } }] };
+            return callback(null, cached ? JSON.stringify(info) : "invalid", "");
+          }
+          assert.match(cmd, /brew upgrade /);
           installed = actual;
           callback(null, "", "");
         },
       });
       assert.equal(result.ok, actual === "2.1.300");
-      assert.equal(commands.length, actual ? 2 : 1);
-      assert.match(commands[0], /brew info /);
+      assert.equal(commands.length, actual ? 3 : 2);
+      assert.equal(commands[0], "/opt/homebrew/bin/brew update");
+      assert.match(commands[1], /brew info /);
       if (actual === "2.1.301") assert.match(result.error, /2.1.301/);
       assert.equal(installed, actual ?? "2.1.299");
     }
