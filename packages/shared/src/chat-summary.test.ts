@@ -91,6 +91,11 @@ test("a Chat that offered designs names them until the user picks one, and again
     message(id, { role: "user", body: `I took back my choice of the design "x" (${design}, version 1). Don't continue from it.` });
   assert.equal(summarizeChat([...offered, choose(4, "list-b")]).designOptions, undefined);
   assert.deepEqual(summarizeChat([...offered, choose(4, "list-b"), takeBack(5, "list-b")]).designOptions, firstRound);
+  assert.deepEqual(
+    summarizeChat([...offered, choose(4, "list-a"), choose(5, "list-b"), takeBack(6, "list-b")]).designOptions,
+    firstRound,
+    "switching to another design of the same round and taking it back brings that round back",
+  );
   const round = [...offered, choose(4, "list-b"), show(6, "list-c", "Search first", "Picker"), show(7, "list-d", "Tabs", "Picker")];
   const secondRound = [
     { id: "list-c", title: "Search first" },
