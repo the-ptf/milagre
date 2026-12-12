@@ -8,6 +8,7 @@ import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
 import { openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { TaskDesigns } from "./orchestrator-task-designs";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
@@ -95,6 +96,7 @@ function heading(item: BoardItem) {
   if (item.kind === "failed") return `Couldn't start ${item.task.title}`;
   if (item.ask?.kind === "question") return item.ask.request.questions[0]?.question ?? item.detail;
   if (item.ask?.kind === "approval") return null;
+  if (item.designsToPick.length) return "Pick a design";
   return item.detail;
 }
 
@@ -106,6 +108,7 @@ function Body({
   home,
   busy,
   act,
+  onError,
 }: {
   item: BoardItem;
   projects: Projects;
@@ -114,7 +117,9 @@ function Body({
   home: OrchestratorHost;
   busy: boolean;
   act: (run: () => Promise<unknown>) => void;
+  onError: (message: string) => void;
 }) {
+  const { colors } = useTheme();
   const { task } = item;
   const chatId = taskChatKey(task);
   if (item.kind === "needs-project") {
@@ -164,6 +169,20 @@ function Body({
           onPress={() => act(() => store.act("orchestrator:task:reroute", [task.id, {}]))}
         />
         <PillButton title="Dismiss" size="small" variant="plain" disabled={busy} onPress={() => act(() => store.act("orchestrator:task:dismiss", [task.id]))} />
+      </View>
+    );
+  if (item.designsToPick.length)
+    return (
+      <View style={{ gap: space.sm, paddingHorizontal: space.xxs }}>
+        <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+          {item.designsToPick.length} options are waiting for your choice. The task goes on from the one you choose.
+        </Text>
+        <TaskDesigns
+          task={task}
+          offered={item.designsToPick}
+          chips
+          onOpen={(design) => void openTaskChat(task, session, home.hostId, { design }).catch((failure: Error) => onError(failure.message))}
+        />
       </View>
     );
   return null;
@@ -243,7 +262,7 @@ export function QuestionCard({
           {title}
         </Text>
       ) : null}
-      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
+      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} onError={setError} />
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>

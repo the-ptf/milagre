@@ -2,7 +2,8 @@
 
 The phone composer is a native text field that can only style its own characters, so a mention token draws its icon
 through its first character: `[` of `[Image #1]` is the image icon, `/` of a skill the wand, `@` of a file the file
-icon, `“` of a quote (the field shows `[Quote #1]` as `“Quote #1`) the quote icon, and `]` draws nothing. The icons
+icon, `“` of a quote (the field shows `[Quote #1]` as `“Quote #1`) the quote icon, `＠` of a computer the computer icon,
+`﹫` of a Project the folder icon, and `]` draws nothing. The icons
 are desktop's Hugeicons (core-free-icons), strokes turned into fills.
 
     python3 -m venv /tmp/glyphs && /tmp/glyphs/bin/pip install fonttools picosvg
@@ -28,7 +29,7 @@ svgs = json.load(sys.stdin)
 glyphs = {".notdef": None, "space": None, "bracketright": None}
 cmap = {0x20: "space", 0x5D: "bracketright"}
 for char, svg in svgs.items():
-    name = {"[": "bracketleft", "/": "slash", "@": "at", "\u201c": "quotedblleft"}[char]
+    name = {"[": "bracketleft", "/": "slash", "@": "at", "\u201c": "quotedblleft", "\uff20": "uniFF20", "\ufe6b": "uniFE6B"}[char]
     cmap[ord(char)] = name
     glyphs[name] = SVG.fromstring(svg).topicosvg()
 

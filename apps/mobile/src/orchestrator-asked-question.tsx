@@ -7,6 +7,7 @@ import { ArrowUp02Icon } from "./icon-data";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { draftKey, readDraft, writeDraft } from "./orchestrator-drafts";
 import { bubbleRadius } from "./orchestrator-thread";
+import { ANGELO_COLUMN } from "./orchestrator-reply";
 import { answerQuestion } from "./orchestrator-waiting-sheet";
 import { useAnswers } from "./use-orchestrator-board";
 import { useTheme } from "./theme";
@@ -76,7 +77,7 @@ export function AskedQuestion({ host, task, answer }: { host: string; task: Orch
       accessibilityLabel={`${task.title}: ${task.question.text}`}
       style={{
         alignSelf: "flex-start",
-        width: "94%",
+        width: ANGELO_COLUMN,
         backgroundColor: colors.surface,
         borderRadius: bubbleRadius,
         borderCurve: "continuous",

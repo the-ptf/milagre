@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ArtifactSummary } from "@milagre/shared/artifact";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import { over } from "@milagre/shared/themes";
@@ -12,6 +12,7 @@ import { useTheme } from "./theme";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 
 const NONE: ArtifactSummary[] = [];
+const NO_TITLES: readonly string[] = [];
 
 /** The designs a task's Chat saved, in its canvas's order; none while they load or when its computer can't be reached. */
 function useTaskDesigns(task: OrchestratorTask): ArtifactSummary[] {
@@ -40,15 +41,72 @@ function useTaskDesigns(task: OrchestratorTask): ArtifactSummary[] {
   return read && read.chatId === chatId ? read.designs : NONE;
 }
 
-/** A waiting task's designs, each opening its Chat with that design on screen, so the owner can review without hunting for it. */
-export function TaskDesigns({ task, onOpen }: { task: OrchestratorTask; onOpen: (design: ArtifactSummary) => void }) {
+/** The designs to show: the offered options when two or more of them are found, else every design the Chat saved. */
+function shownDesigns(designs: ArtifactSummary[], offered: readonly string[]) {
+  const titles = new Set(offered);
+  const options = designs.filter((design) => titles.has(design.title));
+  return options.length > 1 ? options : designs;
+}
+
+/** A task waiting on a design pick: its options as chips in one row, each opening its Chat on that design. */
+function DesignChips({ designs, onOpen }: { designs: ArtifactSummary[]; onOpen: (design: ArtifactSummary) => void }) {
   const { colors } = useTheme();
-  const designs = useTaskDesigns(task);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+      {designs.map((design) => (
+        <Pressable
+          key={design.id}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${design.title}, version ${design.version}`}
+          onPress={() => onOpen(design)}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space.sm,
+            height: 36,
+            paddingHorizontal: space.md,
+            borderRadius: radius.full,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: pressed ? over(colors.hover, colors.surface) : colors.surface,
+          })}
+        >
+          <Icon icon={PaintBoardIcon} tone="ink2" size={16} />
+          <Text
+            numberOfLines={1}
+            style={{ maxWidth: 180, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}
+          >
+            {design.title}
+          </Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+/**
+ * A waiting task's designs, each opening its Chat with that design on screen, so the owner can review without hunting
+ * for it. `offered` names the options it waits for the owner to pick from; `chips` lays them out in one row.
+ */
+export function TaskDesigns({
+  task,
+  offered = NO_TITLES,
+  chips = false,
+  onOpen,
+}: {
+  task: OrchestratorTask;
+  offered?: readonly string[];
+  chips?: boolean;
+  onOpen: (design: ArtifactSummary) => void;
+}) {
+  const { colors } = useTheme();
+  const designs = shownDesigns(useTaskDesigns(task), offered);
   if (!designs.length) return null;
+  if (chips) return <DesignChips designs={designs} onOpen={onOpen} />;
   return (
     <View style={{ gap: space.sm }}>
       <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
-        {designs.length === 1 ? "1 design to review" : `${designs.length} designs to review`}
+        {offered.length ? "Open one to compare and choose" : designs.length === 1 ? "1 design to review" : `${designs.length} designs to review`}
       </Text>
       {designs.map((design) => (
         <Pressable

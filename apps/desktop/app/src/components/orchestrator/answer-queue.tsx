@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Alert02Icon, BubbleChatQuestionIcon, Folder01Icon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, BubbleChatQuestionIcon, Folder01Icon, PaintBoardIcon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { asksInComposer } from "@milagre/shared/question-composer";
 import type { QuestionRequest } from "../../model";
@@ -21,6 +21,7 @@ export function kindIcon(card: TaskCard): IconSvgElement {
   if (card.kind === "pick-project") return Folder01Icon;
   if (card.ask?.kind === "approval") return ShieldAlertIcon;
   if (card.kind === "answer" || card.ask?.kind === "question") return BubbleChatQuestionIcon;
+  if (card.designsToPick.length) return PaintBoardIcon;
   return Alert02Icon;
 }
 
@@ -114,6 +115,13 @@ export function CardBody({ card, projects, busy, act }: { card: TaskCard; projec
         answering={busy ? "allow" : null}
         onAnswer={(decision) => act(() => bridgeForKey(key).respondToPermission(key, ask.request.requestId, decision))}
       />
+    );
+  if (card.designsToPick.length)
+    return (
+      <div data-orchestrator-design-pick className="grid gap-0.5">
+        <h2 className="text-15 font-semibold text-ink">Pick a design</h2>
+        <p className="text-13 text-ink-2">{card.designsToPick.length} options are waiting for your choice. The task goes on from the one you choose.</p>
+      </div>
     );
   return <p className="text-13 text-ink-2">{card.detail}</p>;
 }

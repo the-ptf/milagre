@@ -121,6 +121,16 @@ test("completed replies require the recorded outcome on the phone", () => {
   assert.equal(boardItem(task(), { chat: chat() }, null, 0).column, "running");
 });
 
+test("a finished task whose Chat offered designs asks for a pick on the phone too", () => {
+  const offered = { chat: chat({ summary: { count: 4, lastOutcome: "completed", designsToPick: ["A", "B", "C"] } as AgentSession["summary"] }) };
+  const item = boardItem(task(), offered, null, 0);
+  assert.equal(item.column, "needs");
+  assert.equal(item.detail, "Pick a design to continue: 3 options are waiting (A, B, C).");
+  assert.deepEqual(item.designsToPick, ["A", "B", "C"]);
+  assert.equal(boardItem(task({ outcome: "reply" }), offered, null, 0).column, "needs");
+  assert.deepEqual(boardItem(task(), offered, "open", 0).designsToPick, [], "a PR outranks the pick");
+});
+
 test("a finished task is Done; one its agent marked blocked or that asks a question waits in Needs you with why", () => {
   const summary = { count: 2, lastOutcome: "completed" } as AgentSession["summary"];
   const reason = "Sign in to the resend MCP server with /mcp, then reply continue.";

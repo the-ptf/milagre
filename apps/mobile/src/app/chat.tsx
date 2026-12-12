@@ -1,6 +1,6 @@
 import { useRenderValues } from "../render-values";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
-import { chrome, lineHeight, type } from "../design-tokens";
+import { lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
@@ -159,7 +159,7 @@ import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
-import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets } from "../chat-header";
+import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
@@ -279,7 +279,6 @@ function ChatPane({
   const navigation = useNavigation<NavigationProp<{ chat: { worktreeId?: string } }, "chat">>();
   const secondary = pane === "secondary";
   const paired = pane !== "single";
-  const closeToAngelo = !paired && params.back === "angelo";
   const [ownDraft] = useState(() => randomUUID());
   const draftId = params.draft || ownDraft;
   const session = useSession();
@@ -288,6 +287,7 @@ function ChatPane({
   const composer = useComposer();
   const pendingStore = usePendingChats();
   const insets = useChatInsets();
+  const { column: columnActions, closeToAngelo } = useColumnActions(paired, params.back);
   const window = useWindowDimensions();
   const split = useSplitLayout();
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
@@ -347,7 +347,7 @@ function ChatPane({
   const targetHost = params.hostId || session.client?.url || "";
   const bookmark =
     !secondary && params.id && session.snapshot ? chatBookmark(session.snapshot.project.state.sessions, `${session.snapshot.project.path}#${params.id}`) : null;
-  const topClear = insets.barTop + (bookmark ? 100 : 84);
+  const topClear = insets.barBottom + (bookmark ? 48 : 32);
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
@@ -1517,7 +1517,7 @@ function ChatPane({
     openFamilyChat(id);
   }
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
-  const topRamp = tabsInHeader ? 20 : topClear - insets.barTop - chrome.header;
+  const topRamp = tabsInHeader ? 20 : topClear - insets.barBottom;
   const tabActions: TabActions = {
     openInPanel,
     terminal: () => setTerminalFor(chatId),
@@ -1526,7 +1526,7 @@ function ChatPane({
   };
   const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
-  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
+  const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";
   const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const actionCount = slots.shown.length + 1 + Number(closeToAngelo);
@@ -1812,7 +1812,7 @@ function ChatPane({
               title,
               starting: startingChat,
               header,
-              sidebar: <ChatLeftToolbar back={params.back} grouped />,
+              sidebar: <ChatLeftToolbar back={params.back} />,
               closeToAngelo,
               shape: slots.shown.join("|"),
               actions: headerActions,
@@ -2045,9 +2045,7 @@ function ChatPane({
                 {/* Solid behind the title and Project line; drawn here because iOS's own soft edge only follows a view's first child. */}
                 {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid ramp={topRamp} />}
                 {paneHeader}
-                {bookmark && (
-                  <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barTop + chrome.header + 8} onBack={onOpenFamilyChat} />
-                )}
+                {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View
                     pointerEvents="box-none"
@@ -2056,7 +2054,7 @@ function ChatPane({
                         position: "absolute",
                         left: 24,
                         right: 24,
-                        top: insets.barTop + 56,
+                        top: insets.barBottom + 4,
                         bottom: dockHeight,
                         alignItems: "center",
                         justifyContent: "center",
@@ -2138,8 +2136,8 @@ function ChatPane({
                     <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
-                {toast ? <TopToast top={insets.barTop + 64} text={toast.text} ms={3000} /> : null}
-                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.barTop + 64} {...historyToast} /> : null}
+                {toast ? <TopToast top={insets.barBottom + 12} text={toast.text} ms={3000} /> : null}
+                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.barBottom + 12} {...historyToast} /> : null}
                 <KeyboardStickyView
                   enabled={!terminalTyping}
                   pointerEvents="box-none"

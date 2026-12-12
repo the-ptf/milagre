@@ -391,7 +391,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return require(id);
       if (relative === "display-clock" && !(id in modules)) return load("display-clock.ts", modules, "", cache);
       // The type, radius and spacing scale (design-tokens.ts) is plain numbers: tests get the real one.
-      if (relative === "design-tokens" && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
+      if ((relative === "design-tokens" || relative === "design-tokens.ts") && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
       // The diff's +N −M counts and status boxes draw from the test's own react-native.
       if (relative === "diff-ui" && !(id in modules) && !(`./${relative}` in modules)) return load("diff-ui.tsx", modules, "", cache);
       if (relative === "activity-source" && !(id in modules)) return { ActivitySources: "ActivitySources", ActivityIcon: "ActivityIcon" };
@@ -566,6 +566,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       }
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
+      // The side column's foot (column-foot.tsx) draws above the navigator, outside any screen a test renders.
+      if (base === "column-foot" && !(id in modules)) return { useColumnFoot: () => {}, ColumnFootHost: () => null };
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
