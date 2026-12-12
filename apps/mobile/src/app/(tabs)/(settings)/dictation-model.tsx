@@ -8,7 +8,7 @@ import { Icon } from "../../../icons";
 import { useTheme } from "../../../theme";
 import { PillButton, pressStyle, tap, useStyles } from "../../../ui";
 import { SettingsScroll } from "../../../settings-find";
-import { DownloadRing } from "../../../voice-mic-button";
+import { ProgressRing } from "../../../primitives/progress-ring";
 import { cancelWhisperModel, deleteWhisperModel, downloadWhisperModel, useWhisperModels, type WhisperModelState } from "../../../voice-transcription-whisper";
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
@@ -78,9 +78,9 @@ function ModelRow({ model, state, selected, onPick }: { model: WhisperModel; sta
           onPress={() => cancelWhisperModel(model.id)}
           style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
         >
-          <DownloadRing size={28} stroke={2.5} progress={(state.received ?? 0) / model.size}>
+          <ProgressRing size={28} stroke={2.5} progress={(state.received ?? 0) / model.size}>
             <Icon icon={Cancel01Icon} size={12} tone="ink" />
-          </DownloadRing>
+          </ProgressRing>
         </Pressable>
       ) : state?.ready ? (
         <Pressable

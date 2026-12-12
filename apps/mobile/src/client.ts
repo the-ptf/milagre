@@ -1,5 +1,5 @@
 import { carriesSecretValue } from "@milagre/shared/secrets";
-import { uploadAttachment } from "@milagre/shared/attachment-upload";
+import { uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { ChatMessage, CoordinatorState, NamedProjectLink, OpenLink } from "@milagre/shared/model";
 import { isLinkScopeKey, scopeKey } from "@milagre/shared/chat-scopes";
@@ -80,6 +80,20 @@ const lost = () => Object.assign(new Error(LOST), { retry: "unknown" as const })
 const decoder = new TextDecoder();
 const BUSY_RETRY_DELAYS = [250, 500, 1000, 2000] as const;
 const LAN_HEAD_START_MS = 175;
+const UPLOAD_CANCELLED = "Attachment upload was cancelled.";
+async function retryWhileBusy<T>(send: () => Promise<T>, deadlineMs: number, signal: AbortSignal, live: () => boolean): Promise<T> {
+  const started = Date.now();
+  for (let tries = 0; ; tries++) {
+    try {
+      return await send();
+    } catch (error) {
+      const delay = BUSY_RETRY_DELAYS[Math.min(tries, BUSY_RETRY_DELAYS.length - 1)] ?? 2000;
+      if ((error as { status?: number }).status !== 429 || Date.now() - started + delay >= deadlineMs) throw error;
+      await pause(delay, signal);
+      if (!live()) throw new Error(UPLOAD_CANCELLED, { cause: error });
+    }
+  }
+}
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(lost());
@@ -307,6 +321,26 @@ async function openSnapshot(
   return phoneSnapshot(await read(link ? owner : (opened.path ?? owner)));
 }
 
+type UploadedPart = { path: string; name: string; id?: string };
+
+function chunkedUpload(send: (part: AttachmentUploadRequest, live: () => boolean) => Promise<UploadedPart | null>, createId?: () => string) {
+  return (projectPath: string, name: string, base64: string, onProgress?: (sentBytes: number, totalBytes: number) => void, live = () => true) =>
+    uploadAttachment(
+      (part) => {
+        return retrySend(
+          () => {
+            if (!live()) throw new Error(UPLOAD_CANCELLED);
+            return send(part, live);
+          },
+          { retryable: (error) => live() && retryKind(error) !== null },
+        );
+      },
+      { projectPath, name, base64 },
+      createId,
+      onProgress,
+    );
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
@@ -356,19 +390,15 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     }
   }
 
-  function request<T>(route: string, body?: unknown, deadlineMs = timeoutMs, extraHeaders: Record<string, string> = {}, opening?: SnapshotOpening): Promise<T> {
-    const started = Date.now();
-    return timed(deadlineMs, async (signal) => {
-      for (let tries = 0; ; tries++) {
-        try {
-          return await attempt<T>(route, body, extraHeaders, signal, opening);
-        } catch (error) {
-          const delay = BUSY_RETRY_DELAYS[Math.min(tries, BUSY_RETRY_DELAYS.length - 1)] ?? 2000;
-          if ((error as { status?: number }).status !== 429 || Date.now() - started + delay >= deadlineMs) throw error;
-          await pause(delay, signal);
-        }
-      }
-    });
+  function request<T>(
+    route: string,
+    body?: unknown,
+    deadlineMs = timeoutMs,
+    extraHeaders: Record<string, string> = {},
+    opening?: SnapshotOpening,
+    live = () => true,
+  ): Promise<T> {
+    return timed(deadlineMs, (signal) => retryWhileBusy(() => attempt<T>(route, body, extraHeaders, signal, opening), deadlineMs, signal, live));
   }
 
   async function attempt<T>(route: string, body: unknown, extraHeaders: Record<string, string>, signal: AbortSignal, opening?: SnapshotOpening): Promise<T> {
@@ -515,15 +545,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
         ),
       );
     },
-    upload: (projectPath: string, name: string, base64: string) =>
-      uploadAttachment(
-        (part) =>
-          retrySend(() => request<{ path: string; name: string; id?: string } | null>("/attachments", part), {
-            retryable: (error) => retryKind(error) !== null,
-          }),
-        { projectPath, name, base64 },
-        runtime?.randomUUID,
-      ),
+    upload: chunkedUpload((part, live) => request<UploadedPart | null>("/attachments", part, undefined, undefined, undefined, live), runtime?.randomUUID),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
       return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));

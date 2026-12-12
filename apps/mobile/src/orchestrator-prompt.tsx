@@ -108,7 +108,7 @@ export function OrchestratorPrompt({
     setText("");
     attached.clear();
   };
-  const above = top || (reply && onClearReply) || attached.items.length || attached.videos.length;
+  const above = top || (reply && onClearReply) || attached.items.length || attached.videos.length || attached.uploads.length;
   const corner = above || stacked ? radius.composer : radius.full;
   return (
     <View
@@ -127,7 +127,7 @@ export function OrchestratorPrompt({
           {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
           {reply && onClearReply ? <ReplyBar draft={reply} onClear={onClearReply} /> : null}
           <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={removeImage} />
-          <OrchestratorVideoStrip videos={attached.videos} disabled={busy} onRemove={attached.removeVideo} />
+          <OrchestratorVideoStrip videos={attached.videos} uploads={attached.uploads} disabled={busy} onRemove={attached.removeVideo} />
         </View>
       ) : null}
       <PromptField

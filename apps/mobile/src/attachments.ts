@@ -8,6 +8,68 @@ import { MAX_ATTACHMENT_BYTES } from "@milagre/shared/limits";
 export const MAX_PHOTO_BYTES = MAX_ATTACHMENT_BYTES;
 export const MAX_FILE_BYTES = MAX_ATTACHMENT_BYTES;
 const uploads = new WeakMap<Attachment, { client: Client; projectPath: string; name: string; base64: string; id: string }>();
+type Uploaded = Awaited<ReturnType<Client["upload"]>>;
+export type UploadProgress = { sentBytes: number; totalBytes: number };
+type Running = { client: Client; projectPath: string; progress: UploadProgress; cancelled: boolean; done: Promise<Uploaded | null> };
+const running = new Map<string, Running>();
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((listener) => listener());
+const attachmentBase64 = (item: Attachment) => item.image?.dataUrl?.split(",")[1] ?? item.base64;
+
+/** Uploads picked attachments right away, so the composer can show their progress and Send only waits for what is left. */
+export const attachmentUploads = {
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  progress: (id: string): UploadProgress | undefined => running.get(id)?.progress,
+  pending: (items: readonly Attachment[]) => items.some((item) => running.has(item.id)),
+  start(client: Client, projectPath: string, items: readonly Attachment[]) {
+    for (const item of items) {
+      const base64 = attachmentBase64(item);
+      if (!base64 || (item.path && !item.image) || running.has(item.id)) continue;
+      const entry: Running = {
+        client,
+        projectPath,
+        progress: { sentBytes: 0, totalBytes: (base64.length * 3) / 4 },
+        cancelled: false,
+        done: Promise.resolve(null),
+      };
+      running.set(item.id, entry);
+      const live = () => !entry.cancelled;
+      entry.done = client
+        .upload(
+          projectPath,
+          item.name,
+          base64,
+          (sentBytes, totalBytes) => {
+            if (!live()) return;
+            entry.progress = { sentBytes, totalBytes };
+            changed();
+          },
+          live,
+        )
+        .then((uploaded) => {
+          if (uploaded.id && live()) uploads.set(item, { client, projectPath, name: item.name, base64, id: uploaded.id });
+          return live() ? uploaded : null;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (running.get(item.id) !== entry) return;
+          running.delete(item.id);
+          changed();
+        });
+    }
+    changed();
+  },
+  cancel(id: string) {
+    const entry = running.get(id);
+    if (!entry) return;
+    entry.cancelled = true;
+    running.delete(id);
+    changed();
+  },
+};
 export function appendAttachments(current: Attachment[], added: Attachment[]) {
   return [...current, ...added];
 }
@@ -30,8 +92,15 @@ export async function prepareAttachments(
       files.push(item.path);
       continue;
     }
-    const base64 = item.image?.dataUrl?.split(",")[1] ?? item.base64;
+    const base64 = attachmentBase64(item);
     if (!base64) throw new Error("Attachment data is missing. Attach the file again.");
+    const inFlight = running.get(item.id);
+    const early = inFlight?.client === client && inFlight.projectPath === projectPath ? await inFlight.done : null;
+    if (early) {
+      if (item.image) images.push({ id: item.image.id, name: item.image.name, path: early.path });
+      else files.push(early.path);
+      continue;
+    }
     const saved = uploads.get(item);
     const matches = saved?.client === client && saved.projectPath === projectPath && saved.name === item.name && saved.base64 === base64;
     const reused = matches ? await retry(() => client.reuseUpload(projectPath, saved.id)) : null;
