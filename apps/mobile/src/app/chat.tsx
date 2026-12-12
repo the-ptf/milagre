@@ -1175,7 +1175,7 @@ function ChatPane({
     const key = `${client.url}|${origin}`;
     const sendKey = stay ? key : sendingKey;
     if (!body && !(withAttachments && attachments.length)) return false;
-    if (busy || sendingRef.current.has(sendKey) || picking || (withAttachments && attachmentUploads.pending(attachments))) return "busy";
+    if (busy || sendingRef.current.has(sendKey) || picking || (withAttachments && !offline && attachmentUploads.pending(attachments))) return "busy";
     sendingRef.current.add(sendKey);
     setSendingKeys((current) => [...current, sendKey]);
     setError("");

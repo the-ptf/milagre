@@ -358,7 +358,7 @@ function DraftComposer(props: DraftComposerProps) {
   const attachments = held.attachments[chatId] || NO_ATTACHMENTS;
   const empty = !draft.trim() && !attachments.length;
   const uploading = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.pending(attachments));
-  const sendDisabled = props.sendBlocked || empty || uploading;
+  const sendDisabled = props.sendBlocked || empty || (uploading && !offline);
   const focused = useRef(false);
   const field = useRef<ViewInstance>(null);
   const send = () => {
