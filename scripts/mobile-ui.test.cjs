@@ -82,6 +82,9 @@ function hookHost({ effects = false } = {}) {
     useDeferredValue(value) {
       return value;
     },
+    useSyncExternalStore(_subscribe, read) {
+      return read();
+    },
     effect(fn, deps) {
       const index = cursor++;
       const previous = slots[index];
