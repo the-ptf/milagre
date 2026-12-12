@@ -61,17 +61,21 @@ export function useBtw(client: Client | null, chatId: string | null | undefined,
     },
     [client, chatId, offline],
   );
-  const stop = useCallback(() => {
-    if (!client || !chatId || offline) return;
-    async function stopQuestion() {
-      const next = await client!.call<BtwState | null>("chat:btw-stop", [chatId]);
-      if (active.current === chatId) setState(next);
-    }
-    void stopQuestion().catch(() => {});
-  }, [client, chatId, offline]);
+  const stopQuestion = useCallback(
+    (clear: boolean) => {
+      if (!client || !chatId || offline) return;
+      async function send() {
+        const next = await client!.call<BtwState | null>("chat:btw-stop", [chatId, { clear }]);
+        if (!clear && active.current === chatId) setState(next);
+      }
+      void send().catch(() => {});
+    },
+    [client, chatId, offline],
+  );
+  const stop = useCallback(() => stopQuestion(false), [stopQuestion]);
   const dismiss = useCallback(() => {
     if (state) setDismissed(state.requestId);
-    stop();
-  }, [state, stop]);
+    stopQuestion(true);
+  }, [state, stopQuestion]);
   return { state: state && state.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop, dismiss };
 }

@@ -55,15 +55,15 @@ export function useBtw(chatId: string | null) {
         setState((held) => (held?.requestId === pendingId ? { ...held, status: "failed", error: ipcErrorMessage(error), endedAt: Date.now() } : held));
     }
   });
-  const stop = useEvent(() => {
+  const stop = useEvent((clear: boolean = false) => {
     if (chatId)
       void bridgeForKey(chatId)
-        .stopBtw(chatId)
+        .stopBtw(chatId, { clear })
         .catch(() => {});
   });
   const dismiss = useEvent(() => {
     if (state) setDismissed(state.requestId);
-    stop();
+    stop(true);
   });
-  return { state: state?.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop, dismiss };
+  return { state: state?.chatId === chatId && state.requestId !== dismissed ? state : null, ask, stop: () => stop(), dismiss };
 }
