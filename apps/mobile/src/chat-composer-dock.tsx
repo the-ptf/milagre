@@ -5,6 +5,7 @@ import { useOpenFile } from "./panel-page";
 import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "./icon-data";
 import type { ChatMessage, ContextUsage, Subagent } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
+import { withAlpha } from "@milagre/shared/themes";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
 import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
@@ -22,7 +23,7 @@ import { ContextRing } from "./context-ring";
 import { PiStats } from "./pi-stats";
 import { ProviderSetupNotice } from "./provider-setup-notice";
 import { Icon } from "./icons";
-import { DISABLED_OPACITY, IconButton, PageScroll, ProgressBar, PullDown, useStyles } from "./ui";
+import { DISABLED_OPACITY, IconButton, PageScroll, ProgressRing, PullDown, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
@@ -139,24 +140,23 @@ function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string
   const composer = useComposer();
   const upload = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.progress(item.id));
   const percent = upload?.totalBytes ? Math.min(100, Math.round((upload.sentBytes / upload.totalBytes) * 100)) : 0;
+  const ring = upload && (
+    <ProgressRing
+      size={28}
+      stroke={2.5}
+      progress={percent / 100}
+      accessibilityLabel={`Uploading ${item.name}`}
+      valueText={`${megabytes(upload.sentBytes, upload.totalBytes)} of ${megabytes(upload.totalBytes, upload.totalBytes)} MB`}
+    >
+      {!item.image && <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={14} />}
+    </ProgressRing>
+  );
   const details = (
     <View style={{ flexShrink: 1, paddingLeft: 6, gap: 4 }}>
       <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
         {item.image ? `#${imageIndex} ${item.name}` : item.name}
       </Text>
-      {upload && (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 96 }}>
-          <View style={{ flex: 1 }}>
-            <ProgressBar
-              size={4}
-              value={percent / 100}
-              accessibilityLabel={`Uploading ${item.name}`}
-              valueText={`${megabytes(upload.sentBytes, upload.totalBytes)} of ${megabytes(upload.totalBytes, upload.totalBytes)} MB`}
-            />
-          </View>
-          <Text style={[styles.caption, { fontVariant: ["tabular-nums"] }]}>{`${percent}%`}</Text>
-        </View>
-      )}
+      {upload && <Text style={[styles.caption, { fontVariant: ["tabular-nums"] }]}>{`Uploading ${percent}%`}</Text>}
     </View>
   );
   return (
@@ -173,7 +173,23 @@ function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string
     >
       {item.image ? (
         <>
-          <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
+          <View>
+            <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
+            {ring && (
+              <View
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.control,
+                  backgroundColor: withAlpha(colors.field, 0.6),
+                }}
+              >
+                {ring}
+              </View>
+            )}
+          </View>
           {details}
         </>
       ) : (
@@ -183,7 +199,7 @@ function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string
           onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
           style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
         >
-          <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />
+          {ring ?? <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />}
           {details}
         </Pressable>
       )}

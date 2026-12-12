@@ -1,5 +1,5 @@
 import { duration, radius } from "./design-tokens";
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -12,10 +12,11 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
-import Svg, { Circle, Path } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 import { Cancel01Icon, Mic01Icon } from "./icon-data";
 import { withAlpha } from "@milagre/shared/themes";
 import { pressStyle } from "./primitives/press-style";
+import { ProgressRing } from "./primitives/progress-ring";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { useReducedMotion } from "./motion";
@@ -44,34 +45,6 @@ export function VoiceMicButton({ onPress, onLongPress, processing = null }: { on
     >
       <Icon icon={Mic01Icon} size={20} tone="ink2" />
     </Pressable>
-  );
-}
-
-export function DownloadRing({ size, stroke, progress, children }: { size: number; stroke: number; progress: number; children?: ReactNode }) {
-  const { colors } = useTheme();
-  const arc = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * arc;
-  const filled = Math.max(0, Math.min(1, progress));
-  return (
-    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      <Svg width={size} height={size} style={{ position: "absolute", transform: [{ rotate: "-90deg" }] }}>
-        <Circle cx={size / 2} cy={size / 2} r={arc} fill="none" stroke={colors.lineStrong} strokeWidth={stroke} />
-        {filled > 0 ? (
-          <Circle
-            cx={size / 2}
-            cy={size / 2}
-            r={arc}
-            fill="none"
-            stroke={colors.ink}
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={`${circumference} ${circumference}`}
-            strokeDashoffset={circumference * (1 - filled)}
-          />
-        ) : null}
-      </Svg>
-      {children}
-    </View>
   );
 }
 
@@ -122,9 +95,9 @@ function DictationDownload({ progress, onCancel }: { progress: number; onCancel:
       onPress={onCancel}
       style={({ pressed }) => ({ width: MIC_SIZE, height: MIC_SIZE, alignItems: "center", justifyContent: "center", ...pressStyle({ pressed }) })}
     >
-      <DownloadRing size={30} stroke={2.5} progress={progress}>
+      <ProgressRing size={30} stroke={2.5} progress={progress}>
         <DroppingArrow />
-      </DownloadRing>
+      </ProgressRing>
     </Pressable>
   );
 }

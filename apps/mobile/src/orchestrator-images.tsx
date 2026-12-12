@@ -15,7 +15,7 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
-import { IconButton, ProgressBar, PullDown } from "./ui";
+import { IconButton, ProgressRing, PullDown } from "./ui";
 
 export type OrchestratorImage = { id: string; name: string; dataUrl: string };
 type Picked = Attachment & { image: OrchestratorImage };
@@ -222,14 +222,13 @@ export function OrchestratorVideoStrip({
       {uploads.map((item) => {
         const percent = Math.round(item.progress * 100);
         return (
-          <View key={item.id} style={[chip, { paddingRight: space.md, minWidth: 180 }]}>
-            <Icon icon={Video01Icon} tone="ink3" size={16} />
-            <View style={{ flexShrink: 1, flexGrow: 1, gap: 2, paddingVertical: space.xs }}>
-              <Text numberOfLines={1} style={caption}>
-                {item.name}
-              </Text>
-              <ProgressBar size={4} value={item.progress} accessibilityLabel={`Uploading ${item.name}`} />
-            </View>
+          <View key={item.id} style={[chip, { paddingRight: space.md }]}>
+            <ProgressRing size={26} stroke={2} progress={item.progress} accessibilityLabel={`Uploading ${item.name}`}>
+              <Icon icon={Video01Icon} tone="ink3" size={13} />
+            </ProgressRing>
+            <Text numberOfLines={1} style={[caption, { flexShrink: 1 }]}>
+              {item.name}
+            </Text>
             <Text style={[caption, { color: colors.ink3, fontVariant: ["tabular-nums"] }]}>{`${percent}%`}</Text>
           </View>
         );
