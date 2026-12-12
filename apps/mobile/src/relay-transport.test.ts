@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { boxKeyPair, hostAccept, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
-import { createAssembler, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
+import { createAssembler, decodeFrame, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
 import { deflateSync } from "fflate";
 import { createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
 
@@ -66,7 +66,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
   const sockets: FakeSocket[] = [];
   const seen: Seen[] = [];
   const sent: Uint8Array[] = [];
-  const state = { mode: "host" as Mode, ping: 0, pongs: true, names: [] as (string | null)[], caps: [] as string[][] };
+  const state = { mode: "host" as Mode, ping: 0, pongs: true, names: [] as (string | null)[], caps: [] as string[][], hostCaps: [] as string[] };
   class FakeSocket implements RelaySocket {
     binaryType = "blob";
     target = new EventTarget();
@@ -131,7 +131,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
           return void queueMicrotask(() => this.drop(1005));
         }
         try {
-          const accepted = hostAccept({ host, hello: bytes, isKnown: () => true, token: TOKEN, random });
+          const accepted = hostAccept({ host, hello: bytes, isKnown: () => true, token: TOKEN, random, caps: state.hostCaps });
           state.names.push(accepted.name);
           state.caps.push(accepted.caps);
           this.channel = accepted.channel;
@@ -149,7 +149,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
         }
         return;
       }
-      const message = this.channel.open(bytes) as RelayMessage;
+      const message = decodeFrame(this.channel.openRaw(bytes));
       if (message.t === "ping") {
         state.ping++;
         if (state.pongs) return this.say({ t: "pong" });
@@ -166,7 +166,8 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       if (message.t !== "req") return;
       if (!this.parts.has(message.id)) this.parts.set(message.id, { method: message.method, path: message.path, headers: message.headers });
       // The upload assembler is the response one with a different name: it concatenates chunks by id.
-      const joined = this.uploads.add({ t: "res", id: message.id, status: 0, headers: {}, chunk: message.chunk, more: message.more });
+      const slice = message.bytes ? { bytes: message.bytes } : { chunk: message.chunk };
+      const joined = this.uploads.add({ t: "res", id: message.id, status: 0, headers: {}, ...slice, more: message.more });
       if (!joined.done) return;
       const meta = this.parts.get(message.id)!;
       this.parts.delete(message.id);
@@ -535,6 +536,32 @@ test("an upload over several frames arrives whole", async () => {
   assert.deepEqual(fake.seen[0].body, upload);
   // hello + 12 chunks of 256 KiB, each under the relay's limit (the fake socket asserts it).
   assert.equal(fake.sent.length, 1 + 12);
+  transport.close();
+});
+
+test("a computer whose accept lists bin gets request bodies as raw binary parts", async () => {
+  const fake = relay((request) => ({ body: JSON.stringify({ size: request.body.length }) }));
+  fake.state.hostCaps = ["bin", "raw-parts"];
+  const { transport } = transportFor(fake);
+  assert.deepEqual(await transport.hostCaps?.(), ["bin", "raw-parts"]);
+  const upload = random(600 * 1024);
+  const response = await transport.request("POST", "/attachments", { "Content-Type": "application/octet-stream" }, upload);
+  assert.equal(JSON.parse(decoder.decode(response.body)).size, upload.length);
+  assert.deepEqual(fake.seen[0]?.body, upload);
+  const parts = fake.sent.slice(1);
+  assert.equal(parts.length, 3);
+  assert.ok(parts.reduce((total, frame) => total + frame.length, 0) < upload.length + 4096);
+  transport.close();
+});
+
+test("a computer whose accept lists nothing keeps base64 request parts", async () => {
+  const fake = relay((request) => ({ body: JSON.stringify({ size: request.body.length }) }));
+  const { transport } = transportFor(fake);
+  assert.deepEqual(await transport.hostCaps?.(), []);
+  const upload = random(600 * 1024);
+  await transport.request("POST", "/attachments", { "Content-Type": "application/octet-stream" }, upload);
+  assert.deepEqual(fake.seen[0]?.body, upload);
+  assert.ok(fake.sent.slice(1).reduce((total, frame) => total + frame.length, 0) > (upload.length * 4) / 3);
   transport.close();
 });
 

@@ -2127,6 +2127,27 @@ test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use i
   assert.equal(sent.status, 200, await sent.text());
 });
 
+test("raw attachment parts, two at a time, land byte for byte, and a malformed part is refused", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const { uploadAttachment, attachmentPartBody, ATTACHMENT_PART_TYPE } = require("@milagre/shared/attachment-upload");
+  const bytes = Buffer.from(Array.from({ length: 2 * 1024 * 1024 + 5 }, (_, i) => (i * 7) % 256));
+  const raw = (body) => request("/attachments", { method: "POST", headers: { "content-type": ATTACHMENT_PART_TYPE }, body });
+  const file = await uploadAttachment(
+    async (part) => {
+      const response = await raw(attachmentPartBody(part));
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    },
+    { projectPath: project, name: "clip.mov", base64: bytes.toString("base64") },
+    undefined,
+    undefined,
+    2,
+  );
+  assert.deepEqual(await fs.readFile(file.path), bytes);
+  assert.equal((await raw(new Uint8Array([0, 0, 0, 200, 1]))).status, 400);
+});
+
 test("the host's PR poll finding a change tells live phones to read their PR rows again", async (t) => {
   const { project, bridge, rpc, token } = await fixture(t);
   execFileSync("git", ["-C", project, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "Initial"], {

@@ -1,5 +1,6 @@
 const { hostAccept, RelayAuthError } = require("@milagre/shared/relay-crypto");
-const { splitBody, splitBodyBytes, createAssembler, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
+const { splitBody, splitBodyBytes, createAssembler, encodeBinary, decodeFrame, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
+const { RAW_PARTS } = require("@milagre/shared/attachment-upload");
 const { promisify } = require("node:util");
 const zlib = require("node:zlib");
 const { openPeerChannel } = require("./peer-channel.cjs");
@@ -40,6 +41,7 @@ const BATCH_CAP = "batch";
 const FRAME_DEFLATE_CAP = "zframe";
 const DEFLATE_CAP = "deflate";
 const BIN_CAP = "bin";
+const HOST_CAPS = [BIN_CAP, RAW_PARTS];
 const MIN_DEFLATE = 1024;
 const BATCH_MS = 50;
 const BATCH_BYTES = 512 * 1024;
@@ -110,12 +112,7 @@ function sendResponse({ current, conn, record, id, status, headers, body, z, sen
     parts.forEach((chunk, index) => {
       flushBatch(current, conn, record);
       if (current.conns.get(conn) !== record || !record.channel) return;
-      const header = encoder.encode(JSON.stringify({ t: "res", id, status, headers, more: index < parts.length - 1, ...(z ? { z: 1 } : {}) }));
-      const plain = new Uint8Array(5 + header.length + chunk.length);
-      plain[0] = 0x01;
-      new DataView(plain.buffer).setUint32(1, header.length);
-      plain.set(header, 5);
-      plain.set(chunk, 5 + header.length);
+      const plain = encodeBinary({ t: "res", id, status, headers, more: index < parts.length - 1, ...(z ? { z: 1 } : {}) }, chunk);
       diagnostics?.message("out", "res");
       sendFrame(current, DATA, conn, record.channel.sealEncoded(plain));
     });
@@ -125,6 +122,19 @@ function sendResponse({ current, conn, record, id, status, headers, body, z, sen
   parts.forEach((chunk, index) =>
     sendMessage(current, conn, record, { t: "res", id, status, headers, chunk, more: index < parts.length - 1, ...(z ? { z: 1 } : {}) }),
   );
+}
+
+function acceptHello(bytes, { identity, phones, canPair, token, random }) {
+  return hostAccept({
+    host: identity.box,
+    hello: bytes,
+    isKnown: (id) => phones.isKnown(id),
+    fleetAccess: phones.fleetAccess,
+    canPair: (id) => !!canPair(id),
+    token,
+    random,
+    caps: HOST_CAPS,
+  });
 }
 
 function connectionRecord() {
@@ -272,15 +282,7 @@ function createPhoneChannels({
     if (retired) return refuse(current, conn, "bad-token", { reason: "reset" });
     let accepted;
     try {
-      accepted = hostAccept({
-        host: identity.box,
-        hello: bytes,
-        isKnown: (id) => phones.isKnown(id),
-        fleetAccess: phones.fleetAccess,
-        canPair: (id) => !!canPair(id),
-        token,
-        random,
-      });
+      accepted = acceptHello(bytes, { identity, phones, canPair, token, random });
     } catch (error) {
       if (error instanceof RelayAuthError) return refuse(current, conn, error.code);
       return refuse(current, conn, "bad-hello");
@@ -413,7 +415,8 @@ function createPhoneChannels({
 
   function requestPart(current, conn, record, message) {
     const { id } = message;
-    if (!Number.isSafeInteger(id) || typeof message.chunk !== "string" || typeof message.more !== "boolean") throw new Error("Bad request part");
+    const bytes = message.bytes instanceof Uint8Array ? message.bytes : null;
+    if (!Number.isSafeInteger(id) || (!bytes && typeof message.chunk !== "string") || typeof message.more !== "boolean") throw new Error("Bad request part");
     if (record.rejected.has(id)) {
       if (!message.more) record.rejected.delete(id);
       return;
@@ -427,7 +430,7 @@ function createPhoneChannels({
       upload = { size: 0, meta: { id, method: message.method, path: message.path, headers: message.headers } };
       record.uploads.set(id, upload);
     }
-    upload.size += Math.floor((message.chunk.length * 3) / 4);
+    upload.size += bytes ? bytes.length : Math.floor((message.chunk.length * 3) / 4);
     if (upload.size > MAX_UPLOAD) {
       record.assembler.drop(id);
       record.uploads.delete(id);
@@ -435,7 +438,7 @@ function createPhoneChannels({
     }
     let result;
     try {
-      result = record.assembler.add({ t: "res", id, status: 0, headers: {}, chunk: message.chunk, more: message.more });
+      result = record.assembler.add({ t: "res", id, status: 0, headers: {}, ...(bytes ? { bytes } : { chunk: message.chunk }), more: message.more });
     } catch (error) {
       record.assembler.drop(id);
       record.uploads.delete(id);
@@ -563,7 +566,7 @@ function createPhoneChannels({
     }
     let message;
     try {
-      message = record.channel.open(payload);
+      message = decodeFrame(record.channel.openRaw(payload));
     } catch {
       diagnostics?.anomaly("dataUndecryptable");
       return dropConn(current, conn, true);
