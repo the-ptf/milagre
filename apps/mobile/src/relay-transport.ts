@@ -33,7 +33,7 @@ export type RelayTransport = {
   ready(): Promise<void>;
   close(): void;
 };
-export type ResumableRelayTransport = RelayTransport & { resume(): Promise<void> };
+export type ResumableRelayTransport = RelayTransport & { resume(): Promise<void>; alive(): Promise<boolean> };
 export type RelayTransportOptions = {
   relay: string;
   direct?: string[];
@@ -53,6 +53,8 @@ export type RelayTransportOptions = {
 export type RelayErrorCode = "host-offline" | "bad-token" | "host-reset" | "unknown-phone" | "bad-host" | "lost";
 export class RelayTransportError extends Error {
   code: RelayErrorCode;
+  /** "unsent" when the request was never written to a socket, so retrying it cannot run it twice. */
+  retry?: "unsent";
   constructor(code: RelayErrorCode, message: string) {
     super(message);
     this.name = "RelayTransportError";
@@ -68,6 +70,10 @@ const COPY: Record<RelayErrorCode, string> = {
   lost: "Connection lost. Reconnect to your computer. Check the Chat before sending again.",
 };
 const fail = (code: RelayErrorCode) => new RelayTransportError(code, COPY[code]);
+const notSent = (error: unknown) =>
+  error instanceof RelayTransportError && (error.code === "lost" || error.code === "host-offline")
+    ? Object.assign(fail(error.code), { retry: "unsent" as const })
+    : error;
 
 const ACCEPT = 0x02,
   REFUSED = 0x04;
@@ -78,6 +84,7 @@ const SILENCE = 45_000;
 const HANDSHAKE = 15_000;
 const REQUEST_TIMEOUT = 30_000;
 const RESUME_PING = 150;
+const ALIVE_WAIT = 1_500;
 const BATCH_CAP = "batch";
 const DEFLATE_CAP = "deflate";
 const BIN_CAP = "bin";
@@ -133,7 +140,7 @@ type Conn = {
   silence: unknown;
   frames: number;
   checking: boolean;
-  pong: (() => void) | null;
+  pongs: Set<() => void>;
   ended: (() => void) | null;
   end: (error: RelayTransportError, refused?: boolean) => void;
   over: boolean;
@@ -155,17 +162,18 @@ async function probeEndpoint(endpoint: string, hostId: string): Promise<boolean>
   }
 }
 
-function requestOn(
-  c: Conn,
+async function requestOn(
+  connecting: Promise<Conn>,
   method: "GET" | "POST",
   path: string,
   headers: Record<string, string>,
-  bytes: Uint8Array,
+  body: Uint8Array | string | undefined,
   timers: RelayTimers,
-  send: (c: Conn, message: RelayMessage | Uint8Array) => void,
 ): Promise<RelayResponse> {
+  const bytes = body === undefined ? new Uint8Array() : typeof body === "string" ? encoder.encode(body) : body;
+  const c = await connecting.catch((error: unknown) => Promise.reject(notSent(error)));
   return new Promise<RelayResponse>((resolve, reject) => {
-    if (c.over) return reject(fail("lost"));
+    if (c.over) return reject(notSent(fail("lost")));
     const id = c.nextId++;
     const pending: Pending = { resolve, reject, frames: c.frames, timeout: undefined };
     pending.timeout = timers.setTimeout(() => {
@@ -236,7 +244,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
           } catch {}
         }
         hooks.teardown(c, error);
-        c.pong = null;
+        c.pongs.clear();
         const ended = c.ended;
         c.ended = null;
         ended?.();
@@ -298,7 +306,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         silence: undefined,
         frames: 0,
         checking: false,
-        pong: null,
+        pongs: new Set(),
         ended: null,
         end,
         over: false,
@@ -320,14 +328,61 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
   });
 }
 
+function answersPing(c: Conn | null, timers: RelayTimers): Promise<boolean> {
+  if (!c || c.over) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let timer: unknown;
+    const answered = (yes: boolean) => {
+      timers.clearTimeout(timer);
+      c.pongs.delete(heard);
+      resolve(yes);
+    };
+    const heard = () => answered(true);
+    timer = timers.setTimeout(() => answered(false), ALIVE_WAIT);
+    c.pongs.add(heard);
+    send(c, { t: "ping" });
+  });
+}
+
+/** A LAN transport the route supervisor can retire: once asked, it closes when the requests under way have their answers. */
+export function closingWhenIdle<T extends RelayTransport>(transport: T): T & { closeWhenIdle(): void } {
+  let busy = 0;
+  let retiring = false;
+  const settled = () => {
+    busy -= 1;
+    if (retiring && busy === 0) transport.close();
+  };
+  return {
+    ...transport,
+    request(method, path, headers, body) {
+      busy += 1;
+      const answer = transport.request(method, path, headers, body);
+      answer.then(settled, settled);
+      return answer;
+    },
+    closeWhenIdle() {
+      retiring = true;
+      if (busy === 0) transport.close();
+    },
+  };
+}
+
 function checkResume(current: Conn, timers: RelayTimers, dial: () => Dial, adopt: (c: Conn) => void, reportLost: () => void): Promise<Conn> {
   return new Promise<Conn>((resolve, reject) => {
     let settled = false;
     let timer: unknown;
     let replacement: Dial | null = null;
+    const answered = () => {
+      if (settled || current.over) return;
+      settled = true;
+      detach();
+      current.checking = false;
+      replacement?.cancel();
+      resolve(current);
+    };
     const detach = () => {
       timers.clearTimeout(timer);
-      current.pong = null;
+      current.pongs.delete(answered);
       current.ended = null;
     };
     const replacementFailed = (error: unknown) => {
@@ -356,14 +411,7 @@ function checkResume(current: Conn, timers: RelayTimers, dial: () => Dial, adopt
       replacement.promise.then(replacementReady, replacementFailed);
     };
     current.checking = true;
-    current.pong = () => {
-      if (settled || current.over) return;
-      settled = true;
-      detach();
-      current.checking = false;
-      replacement?.cancel();
-      resolve(current);
-    };
+    current.pongs.add(answered);
     current.ended = startReplacement;
     timer = timers.setTimeout(startReplacement, RESUME_PING);
     try {
@@ -487,7 +535,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
         send(c, { t: "pong" });
         return;
       case "pong":
-        c.pong?.();
+        for (const heard of c.pongs) heard();
         return;
       case "batch": {
         const items: unknown = message.items;
@@ -597,8 +645,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
   }
 
   function request(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: Uint8Array | string): Promise<RelayResponse> {
-    const bytes = body === undefined ? new Uint8Array() : typeof body === "string" ? encoder.encode(body) : body;
-    return connect().then((c) => requestOn(c, method, path, headers, bytes, timers, send));
+    return requestOn(connect(), method, path, headers, body, timers);
   }
 
   return {
@@ -606,6 +653,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
     hostCaps: () => connect().then((c) => c.caps),
     ready: () => connect().then(() => undefined),
     resume: () => resumeConnection().then(() => undefined),
+    alive: () => answersPing(conn, timers),
     live(path, onData, onStatus) {
       const live: LiveState = { path, onData, onStatus, up: false, closed: false, failures: 0, retry: undefined, conn: null, id: 0 };
       lives.add(live);
