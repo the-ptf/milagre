@@ -50,8 +50,13 @@ export const outbox = createOutbox({
     item.computerId === LOCAL_COMPUTER || computersSnapshot().computers.some((computer) => computer.id === item.computerId && computer.state === "online"),
   deliver: (item, update) => {
     const bridge = bridgeForKey(item.owner);
+    const read = async () => (item.link ? await bridge.openNamedLink(item.link.linkId) : await bridge.readProject(item.owner)).state;
+    let opened: ReturnType<typeof read> | undefined;
     return deliverOutbox(item, update, {
-      open: async () => (item.link ? await bridge.openNamedLink(item.link.linkId) : await bridge.readProject(item.owner)).state,
+      open: async () => {
+        await (opened = read());
+      },
+      chats: () => (opened ??= read()),
       receipt: (id) => bridge.sendStatus(item.owner, id),
       create: (request) => bridge.createWorktree(request),
       upload: (name, base64) => uploadFile(item.owner, name, base64),

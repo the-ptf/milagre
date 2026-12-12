@@ -23,7 +23,7 @@ export function callChime(kind: "start" | "end") {
 
 let thinkingSamples: Float32Array<ArrayBuffer> | undefined;
 
-/** Loops while the call is thinking, with a short fade into Angelo's reply. */
+/** Loops while the call is thinking; the reply waits out its short fade before it plays. */
 export function thinkingChime(signal: AbortSignal) {
   if (signal.aborted) return;
   const samples = (thinkingSamples ??= thinkingCueSamples());
@@ -36,12 +36,12 @@ export function thinkingChime(signal: AbortSignal) {
   const gain = audio.createGain();
   source.connect(gain).connect(audio.destination);
   const stop = () => {
-    const fade = audio.state === "running" ? 0.05 : 0;
+    const fade = audio.state === "running" ? THINKING_CUE.fadeSeconds : 0;
     const now = audio.currentTime;
     gain.gain.setValueAtTime(1, now);
     gain.gain.linearRampToValueAtTime(0, now + fade);
     source.stop(now + fade);
-    window.setTimeout(() => void audio.close().catch(() => {}), fade * 1000);
+    window.setTimeout(() => void audio.close().catch(() => {}), fade * 1000 + 50);
   };
   signal.addEventListener("abort", stop, { once: true });
   source.start();

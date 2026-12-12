@@ -1,5 +1,5 @@
 import { fromB64url, phoneFinish, phoneHello, type Channel, type KeyPair } from "@milagre/shared/relay-crypto";
-import { createAssembler, splitBody, type RelayMessage, type RelayRequest } from "@milagre/shared/relay-rpc";
+import { createAssembler, encodeBinary, splitBody, splitBodyBytes, type RelayMessage, type RelayRequest } from "@milagre/shared/relay-rpc";
 import { connectDeviceRoutes, PROBE_TIMEOUT } from "@milagre/shared/route-supervisor";
 import { inflateSync } from "fflate";
 
@@ -27,6 +27,8 @@ export type RelayResponse = {
 type RelayLiveHandle = { close(): void };
 export type RelayTransport = {
   request(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: Uint8Array | string): Promise<RelayResponse>;
+  /** What the connected computer takes from this phone (its accept's caps); empty from a computer that predates them. */
+  hostCaps?(): Promise<string[]>;
   live(path: string, onData: (data: string) => void, onStatus: (up: boolean) => void): RelayLiveHandle;
   ready(): Promise<void>;
   close(): void;
@@ -122,6 +124,7 @@ type LiveState = {
 type Conn = {
   socket: RelaySocket;
   channel: Channel;
+  caps: string[];
   nextId: number;
   pending: Map<number, Pending>;
   lives: Map<number, LiveState>;
@@ -159,7 +162,7 @@ function requestOn(
   headers: Record<string, string>,
   bytes: Uint8Array,
   timers: RelayTimers,
-  send: (c: Conn, message: RelayMessage) => void,
+  send: (c: Conn, message: RelayMessage | Uint8Array) => void,
 ): Promise<RelayResponse> {
   return new Promise<RelayResponse>((resolve, reject) => {
     if (c.over) return reject(fail("lost"));
@@ -170,6 +173,11 @@ function requestOn(
       else pending.timeout = undefined;
     }, REQUEST_TIMEOUT);
     c.pending.set(id, pending);
+    if (c.caps.includes(BIN_CAP)) {
+      const parts = splitBodyBytes(bytes);
+      parts.forEach((part, index) => send(c, encodeBinary({ t: "req", id, method, path, headers, more: index < parts.length - 1 }, part)));
+      return;
+    }
     const chunks = splitBody(bytes);
     chunks.forEach((chunk, index) => {
       const part: RelayRequest = { t: "req", id, method, path, headers, chunk, more: index < chunks.length - 1 };
@@ -272,7 +280,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         return end(final ? fail(code) : fail("lost"), final);
       }
       if (bytes[0] !== ACCEPT) return end(fail("lost"));
-      let channel: Channel;
+      let channel: ReturnType<typeof phoneFinish>;
       try {
         channel = phoneFinish({ ephemeral: hello.ephemeral, phone: options.identity, host, reply: bytes });
       } catch {
@@ -281,6 +289,7 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
       const next: Conn = {
         socket,
         channel,
+        caps: channel.caps,
         nextId: 1,
         pending: new Map(),
         lives: new Map(),
@@ -365,6 +374,15 @@ function checkResume(current: Conn, timers: RelayTimers, dial: () => Dial, adopt
   });
 }
 
+function send(c: Conn, message: RelayMessage | Uint8Array) {
+  if (c.over) return;
+  try {
+    c.socket.send(message instanceof Uint8Array ? c.channel.sealEncoded(message) : c.channel.seal(message));
+  } catch {
+    c.end(fail("lost"));
+  }
+}
+
 export function createRelayTransport(options: RelayTransportOptions): ResumableRelayTransport {
   const { relay, hostId, timers = defaultTimers, jitter = Math.random } = options;
   const lives = new Set<LiveState>();
@@ -427,15 +445,6 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
     for (const request of pending) {
       timers.clearTimeout(request.timeout);
       request.reject(error);
-    }
-  }
-
-  function send(c: Conn, message: RelayMessage) {
-    if (c.over) return;
-    try {
-      c.socket.send(c.channel.seal(message));
-    } catch {
-      c.end(fail("lost"));
     }
   }
 
@@ -594,6 +603,7 @@ export function createRelayTransport(options: RelayTransportOptions): ResumableR
 
   return {
     request,
+    hostCaps: () => connect().then((c) => c.caps),
     ready: () => connect().then(() => undefined),
     resume: () => resumeConnection().then(() => undefined),
     live(path, onData, onStatus) {

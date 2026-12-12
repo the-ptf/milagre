@@ -196,8 +196,10 @@ Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone
 continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
 next sound is only a cough, the call sends the words it already held.
 
-After 700 ms of thinking, desktop and phone play the same 20-second loop of soft keyboard notes. The audio player
-repeats the samples and releases the loop when Angelo starts speaking or the call ends.
+After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
+starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up
+with the phase: that also cancels a cue still waiting to start, and on desktop the sentence waits out the cue's 30 ms
+fade. The loop also stops when the call ends.
 
 ## What a call says
 

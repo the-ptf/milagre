@@ -30,7 +30,7 @@ function createFiles({
   const mobileUploads = require("../mobile-uploads.cjs").createMobileUploads({ dataDir: realpathSync(dataDir) });
   const attachmentTransfers = require("../attachment-transfers.cjs").createAttachmentTransfers({
     dataDir: realpathSync(dataDir),
-    upload: (request) => mobileUploads.upload(request),
+    upload: (request, staged) => mobileUploads.upload(request, staged),
   });
   commands.handle("attachment:upload", async (_event, request) => {
     if (request?.projectPath !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(request?.projectPath))
