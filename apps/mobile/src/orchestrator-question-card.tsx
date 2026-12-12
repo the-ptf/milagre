@@ -7,7 +7,7 @@ import { asksInComposer } from "@milagre/shared/question-composer";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
-import { openBoardItem, openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { openBoardItem, taskChatKey, taskClient } from "./orchestrator-actions";
 import { TaskDesigns } from "./orchestrator-task-designs";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
@@ -108,7 +108,6 @@ function Body({
   home,
   busy,
   act,
-  onError,
 }: {
   item: BoardItem;
   projects: Projects;
@@ -117,7 +116,6 @@ function Body({
   home: OrchestratorHost;
   busy: boolean;
   act: (run: () => Promise<unknown>) => void;
-  onError: (message: string) => void;
 }) {
   const { colors } = useTheme();
   const { task } = item;
@@ -179,7 +177,7 @@ function Body({
           task={task}
           offered={item.designPick.options}
           chips
-          onOpen={(design) => void openTaskChat(task, session, home.hostId, { design }).catch((failure: Error) => onError(failure.message))}
+          onOpen={(design) => void openBoardItem(item, task.id, session, home.hostId, { design })}
         />
       </View>
     );
@@ -260,7 +258,7 @@ export function QuestionCard({
           {title}
         </Text>
       ) : null}
-      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} onError={setError} />
+      <Body key={key} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>

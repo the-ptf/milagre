@@ -70,7 +70,7 @@ function awayDetail(away: TaskAway, now: number): string {
   return [`${away.computer} offline`, seenAgo(away.seen, now)].filter(Boolean).join(" · ");
 }
 
-export function awayCopy({ computer, reason }: TaskAway, inChat: boolean) {
+export function awayCopy({ computer, reason }: TaskAway, saved: boolean, inChat: boolean) {
   if (reason === "unpaired")
     return {
       title: `${computer} isn't paired with this phone`,
@@ -78,9 +78,11 @@ export function awayCopy({ computer, reason }: TaskAway, inChat: boolean) {
     };
   return {
     title: `${computer} isn't connected`,
-    body: inChat
-      ? `You're reading a saved copy. Messages you queue will send when ${computer} reconnects.`
-      : `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`,
+    body: !saved
+      ? `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`
+      : inChat
+        ? `You're reading a saved copy. Messages you queue will send when ${computer} reconnects.`
+        : `Open the saved copy to read messages or queue a reply while you wait for ${computer} to reconnect.`,
   };
 }
 

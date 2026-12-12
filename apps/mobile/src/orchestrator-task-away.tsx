@@ -7,9 +7,9 @@ import { PillButton } from "./ui";
 import { useTheme } from "./theme";
 
 /** Names the computer a task's Chat is on when this phone can't reach it, and says what still works. */
-export function TaskAwayNotice({ away, inChat, retry }: { away: TaskAway; inChat: boolean; retry: () => void }) {
+export function TaskAwayNotice({ away, saved, inChat, retry }: { away: TaskAway; saved: boolean; inChat: boolean; retry: () => void }) {
   const { colors } = useTheme();
-  const copy = awayCopy(away, inChat);
+  const copy = awayCopy(away, saved, inChat);
   return (
     <View style={{ backgroundColor: colors.surface, borderRadius: radius.control, borderCurve: "continuous", padding: space.lg, gap: space.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>

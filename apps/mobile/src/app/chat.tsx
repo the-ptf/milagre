@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chatHistory } from "@milagre/shared/chat-history";
 import type Reanimated from "react-native-reanimated";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { Linking, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
@@ -66,7 +66,7 @@ import { NewTabPage, terminalRequested, useTabCount, useWorkspaceTabSync, Worksp
 import { tabsAt } from "../workspace-tabs-kinds";
 import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
-import { onPullRequestRequest, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
+import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
 import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
 import { useBrowserShortcut } from "../browser";
@@ -164,7 +164,7 @@ import { openLinearIssue } from "../issue-card";
 import { useHeaderAutoHide } from "../use-header-autohide";
 import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
-import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
+import { openSavedPr, useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
 
 const PAGE = 40;
@@ -173,7 +173,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back", string>>;
+type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back" | "angeloHome", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -513,7 +513,7 @@ function ChatPane({
       setPendingChats((current) => (current[pendingKey] ? { ...current, [pendingKey]: { ...current[pendingKey], promoted: true } } : current));
     }, [acceptedSessionId, pending?.promoted, pendingKey, setPendingChats, adoptChat]),
   );
-  const { lean, media, historyPage, messages } = useChatTranscriptData({
+  const { lean, media, historyPage, messages, hasSavedMessages } = useChatTranscriptData({
     session,
     connected,
     projectPath,
@@ -802,7 +802,7 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const strip = bookmark ? null : taskStrip(chat?.orchestrator?.taskId, offline);
+  const strip = bookmark ? null : taskStrip(chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
   const topClear = insets.barBottom + (strip?.height ?? (bookmark ? 48 : 32));
   const run = chat && !strip?.offline ? liveRun : undefined;
   const phase =
@@ -832,11 +832,7 @@ function ChatPane({
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
-    if (strip?.offline) {
-      const url = rowPrs.find((entry) => entry.number === number)?.url;
-      if (url) void Linking.openURL(url).catch(() => setError("Couldn’t open the pull request."));
-      return !!url;
-    }
+    if (strip?.offline) return openSavedPr(savedPrUrl(rowPrs, number, memberCwd, placeOf), setError);
     if (!number || !worktree) return false;
     const cwd = project.link ? (memberCwd ?? prChoices.find((choice) => choice.number === number)?.cwd) : undefined;
     if (project.link && !cwd) return false;
@@ -1459,7 +1455,7 @@ function ChatPane({
     else if (id === "linear" && linearIssue) openLinearIssue(linearIssue.url);
     else if (id === "link-issue") linkIssue();
     else if (id === "unlink-issue") void unlinkWorktreeIssue();
-    else if (id === "pr" && pr) openPr(pr.number);
+    else if (id === "pr" && pr) openPr(pr.number, undefined, prChoices[0]?.cwd);
     else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
     else if (id === "rename" && chat) void promptRename(title, (value) => action(() => client.call("chat:patch", [project.path, chat.id, { title: value }])));
@@ -1577,7 +1573,7 @@ function ChatPane({
             worktreeShown={!!worktree}
             diff={diff}
             pr={pr}
-            onPr={(number) => openPr(number)}
+            onPr={(number) => openPr(number, undefined, prChoices[0]?.cwd)}
           />
         )}
       </HeaderTitleBox>

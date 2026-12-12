@@ -21510,6 +21510,91 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
+test("a task Chat disconnected before its first read only claims a saved copy once it has messages", () => {
+  const screen = chatHost();
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  const strip = () => textOf(find(screen.render(), (node) => node.type?.name === "TaskStrip"));
+  assert.doesNotMatch(strip(), /Saved copy|No saved messages/);
+  screen.session.error = "Disconnected";
+  assert.match(strip(), /No saved messages/);
+  assert.doesNotMatch(strip(), /Saved copy/);
+  state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
+  assert.match(strip(), /Saved copy/);
+});
+
+test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
+  const screen = chatHost();
+  const react = hookHost();
+  const task = { id: "home-task", state: "started", projectPath: "/p", sessionId: 7, remoteComputerId: "peer", remoteTaskId: "peer-task", computer: "Studio" };
+  const item = { task, away: { reason: "offline", computer: "Studio" }, kind: "remote" };
+  const peer = (hostId, taskId) => {
+    const sessions = { 7: { id: 7, orchestrator: { taskId } } };
+    const copy = { project: { path: "/p", state: { sessions, messagesInChats: true } } };
+    return { hostId, name: "Studio", state: "offline", copies: new Map([["/p", copy]]) };
+  };
+  const views = [peer("wrong", "unrelated"), peer("right", "peer-task")];
+  const allComputers = { views: () => views, viewOf: (id) => views.find((view) => view.hostId === id), hostFor: (id) => ({ id }) };
+  const pages = new Map([["wrong|/p#7", { messages: [{}] }]]);
+  const opened = [];
+  const session = { client: { url: "home" }, navigationVersion: () => 0, openCachedChat: (...args) => opened.push(args) };
+  const modules = {
+    react,
+    "expo-router": { router: screen.router },
+    "./all-computers": { allComputers },
+    "./chat-pages": { recallChatPage: async () => {}, peekChatPage: (key) => pages.get(key) },
+    "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
+    "./beside-session": {},
+  };
+  const actions = load("orchestrator-actions.ts", modules);
+  await actions.openBoardItem(item, task.id, session, "home", { fromSheet: true });
+  assert.equal(opened.length, 0);
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(screen.router.pushed.at(-1).params.id, task.id);
+  const { OrchestratorTaskSheet } = load("orchestrator-task-sheet.tsx", {
+    ...modules,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text" },
+    "./orchestrator-actions": actions,
+    "./orchestrator-task-away": { TaskAwayNotice: "TaskAwayNotice" },
+    "./orchestrator-cards": { TaskMark: "TaskMark" },
+    "./orchestrator-task-actions": {},
+    "./confirm-store": {},
+    "./session": { useSession: () => session },
+    "./ui": { useSheetBottomInset: () => 0, PageScroll: "PageScroll", PillButton: "PillButton" },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: { tasks: [task], settings: {} }, store: {} }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => ({ hostId: "home" }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [item] }) },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => [] },
+  });
+  const render = (props = {}) => {
+    react.begin();
+    return OrchestratorTaskSheet({ taskId: task.id, ...props });
+  };
+  const open = (tree) => find(tree, (node) => node.props?.title === "Open Chat");
+  const saved = (tree) => find(tree, (node) => node.type === "TaskAwayNotice").props.saved;
+  assert.equal(saved(render({ inChat: true })), false);
+  assert.equal(open(render()), undefined);
+  pages.set("right|/p#7", { messages: [{}] });
+  const tree = render();
+  assert.equal(saved(tree), true);
+  assert.equal(
+    find(tree, (node) => node.type?.name === "Actions"),
+    undefined,
+  );
+  assert.equal(open(render({ inChat: true })), undefined);
+  assert.match(textOf(render({ owner: "other", inChat: true })), /original board/);
+  await open(tree).props.onPress();
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][2].id, "right");
+  assert.equal(opened[0][4], "peer-task");
+  assert.equal(screen.router.pushed.at(-1).params.angeloHome, "home");
+  assert.equal(screen.router.pushed.at(-1).params.hostId, "right");
+  views.pop();
+  assert.equal(actions.taskHost(task, "home", views), undefined);
+});
+
 for (const source of ["assistant", "task"]) {
   test(`the ${source} Chat opened from Angelo closes from the button beside the phone Chat menu`, async () => {
     const screen = chatHost();
@@ -21539,6 +21624,7 @@ for (const source of ["assistant", "task"]) {
       assert.equal(sheet.pathname, "/orchestrator-task");
       assert.equal(sheet.params.id, taskId);
       assert.equal(sheet.params.from, "chat");
+      assert.equal(sheet.params.owner, client.url);
     } else assert.equal(details, undefined);
     const group = find(tree, (node) => node.type?.name === "HeaderActionGroup");
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction");

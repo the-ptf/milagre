@@ -8,12 +8,28 @@ import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { pressStyle } from "./ui";
 
-export function taskStrip(taskId: string | undefined, offline: boolean) {
+export function taskStrip(taskId: string | undefined, offline: boolean, saved: boolean, owner?: string) {
   if (!taskId || taskId === ASSISTANT_TASK_ID) return null;
-  return { taskId, offline, height: offline ? 96 : 44 };
+  return { taskId, offline, saved, owner, height: offline ? 96 : 44 };
 }
 
-export function TaskStrip({ taskId, offline, top, hostId, computer }: { taskId: string; offline: boolean; top: number; hostId: string; computer: string }) {
+export function TaskStrip({
+  taskId,
+  offline,
+  saved,
+  owner,
+  top,
+  hostId,
+  computer,
+}: {
+  taskId: string;
+  owner?: string;
+  saved: boolean;
+  offline: boolean;
+  top: number;
+  hostId: string;
+  computer: string;
+}) {
   const { colors } = useTheme();
   const lastSeen = allComputers.viewOf(hostId)?.lastSuccess;
   const seen = offline && lastSeen ? new Date(lastSeen).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : null;
@@ -34,7 +50,7 @@ export function TaskStrip({ taskId, offline, top, hostId, computer }: { taskId: 
             accessibilityRole="button"
             accessibilityLabel="Angelo task details"
             hitSlop={4}
-            onPress={() => router.push({ pathname: "/orchestrator-task", params: { id: taskId, from: "chat" } })}
+            onPress={() => router.push({ pathname: "/orchestrator-task", params: { id: taskId, from: "chat", owner } })}
             style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 32 }, pressStyle({ pressed })]}
           >
             <Text style={label}>Angelo task</Text>
@@ -48,7 +64,8 @@ export function TaskStrip({ taskId, offline, top, hostId, computer }: { taskId: 
         </View>
         {offline && (
           <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, paddingBottom: space.md }}>
-            Saved copy. {seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`} You can queue a message.
+            {saved ? "Saved copy." : "No saved messages for this Chat."} {seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`} You
+            can queue a message.
           </Text>
         )}
       </View>

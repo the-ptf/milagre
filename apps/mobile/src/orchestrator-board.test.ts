@@ -212,8 +212,9 @@ test("an unreachable task names the computer and never offers stale live control
   assert.equal(offline.ask, null);
   assert.equal(offline.mergeTarget, null);
   assert.equal(opensChat(offline), true);
-  assert.match(awayCopy(away, true).body, /saved copy.*queue/);
-  assert.match(awayCopy(away, false).body, /no saved messages/);
+  assert.match(awayCopy(away, true, true).body, /saved copy.*queue/);
+  assert.match(awayCopy(away, true, false).body, /Open the saved copy/);
+  for (const inChat of [true, false]) assert.match(awayCopy(away, false, inChat).body, /no saved messages/);
   const unpaired = withAway(item, { ...away, reason: "unpaired" }, 780000);
   assert.equal(opensChat(unpaired), false);
   assert.match(unpaired.detail, /Studio isn't paired/);

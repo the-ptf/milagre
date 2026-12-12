@@ -224,8 +224,10 @@ the owner shows in Needs you on the board instead.
 
 A task in Angelo's conversation opens its Chat directly. On the phone, Angelo task under the Chat title opens the
 routing details and task actions. Keep the task sheet available before a Chat exists. When the computer is offline,
-a Project preview alone cannot establish that the phone has saved messages. Check the Chat page for that computer,
-Project and session before switching computers. The phone may already have saved the page in the background.
+a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
+independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
+session before switching computers. Check the Chat page for that computer, Project and session even when the
+sheet opened before the task started. The phone may already have saved the page in the background.
 Without it, show the task and routing details. With it, identify the saved copy and queue messages for reconnection.
 The last connection time describes the computer, not the freshness of individual messages.
 

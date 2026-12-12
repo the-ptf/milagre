@@ -6,7 +6,7 @@ import { activeRoles, taskRoomFacts, type OrchestratorSettings, type Orchestrato
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { allComputers } from "./all-computers";
-import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames } from "./orchestrator-actions";
+import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames, useSavedTaskChat } from "./orchestrator-actions";
 import { BOARD_TABS, opensChat, modelAndEffort, projectName, type BoardItem, type TaskAway } from "./orchestrator-board";
 import { TaskAwayNotice } from "./orchestrator-task-away";
 import { TaskMark } from "./orchestrator-cards";
@@ -130,14 +130,12 @@ function Actions({
   store,
   settings,
   projects,
-  inChat,
   initialError,
 }: {
   item: BoardItem;
   store: OrchestratorStore;
   settings: OrchestratorSettings;
   projects: Projects;
-  inChat: boolean;
   initialError: string;
 }) {
   const session = useSession();
@@ -156,27 +154,17 @@ function Actions({
   };
   const key = taskChatKey(task);
   const live = item.mark === "running" || item.mark === "waiting" || item.mark === "question" || item.mark === "background";
-  const openable = !inChat && opensChat(item);
   return (
     <View style={{ gap: space.md }}>
       {error ? <ErrorNotice message={error} /> : null}
       {item.kind === "chat" || item.kind === "loading" || item.kind === "remote" ? (
-        <>
-          {openable ? (
-            <PillButton
-              title="Open Chat"
-              size="large"
-              onPress={() => openTaskChat(task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
-            />
-          ) : null}
-          <PillButton
-            title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
-            icon={SidebarLeftIcon}
-            size="large"
-            variant="tinted"
-            onPress={() => act("orchestrator:task:sidebar", [task.id, !item.inSidebar])}
-          />
-        </>
+        <PillButton
+          title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
+          icon={SidebarLeftIcon}
+          size="large"
+          variant="tinted"
+          onPress={() => act("orchestrator:task:sidebar", [task.id, !item.inSidebar])}
+        />
       ) : null}
       {item.kind === "chat" || item.kind === "remote" ? <MoveMenu item={item} onPick={(column) => act("orchestrator:task:move", [task.id, column])} /> : null}
       {item.kind !== "deciding" && item.column !== "done" ? <RerouteMenu task={task} projects={projects} settings={settings} onPick={reroute} /> : null}
@@ -264,19 +252,27 @@ function ProjectPicker({
 }
 
 /** `inChat`: opened from the task's own Chat, so it doesn't offer to open it; `error`: why opening the Chat just failed. */
-export function OrchestratorTaskSheet({ taskId, inChat = false, error = "" }: { taskId: string; inChat?: boolean; error?: string }) {
+export function OrchestratorTaskSheet({ taskId, owner, inChat = false, error = "" }: { taskId: string; owner?: string; inChat?: boolean; error?: string }) {
   const { colors } = useTheme();
   const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
   const { snapshot, store } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId);
-  const item = items.find((entry) => entry.task.id === taskId || entry.task.remoteTaskId === taskId);
+  const session = useSession();
+  const [openError, setOpenError] = useState("");
+  const changedHome = owner && owner !== home.hostId;
+  const item = changedHome ? undefined : items.find((entry) => entry.task.id === taskId || entry.task.remoteTaskId === taskId);
+  const saved = useSavedTaskChat(item, session, home.hostId);
   if (!item || !snapshot || !store)
     return (
       <View style={{ padding: space.gutter, paddingBottom: bottom }}>
         <Text style={{ color: colors.ink3, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center" }}>
-          {snapshot ? "This task is no longer on the board." : "Loading…"}
+          {changedHome || (snapshot && inChat)
+            ? "Can’t find this task on the current Angelo board. Reconnect to the computer that owns the original board."
+            : snapshot
+              ? "This task is no longer on the board."
+              : "Loading…"}
         </Text>
       </View>
     );
@@ -295,6 +291,7 @@ export function OrchestratorTaskSheet({ taskId, inChat = false, error = "" }: { 
       {item.away ? (
         <TaskAwayNotice
           away={item.away}
+          saved={saved}
           inChat={inChat}
           retry={() => {
             const hostId = taskHost(task, home.hostId, allComputers.views());
@@ -326,7 +323,23 @@ export function OrchestratorTaskSheet({ taskId, inChat = false, error = "" }: { 
       ) : null}
       {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} away={item.away ?? null} /> : null}
       {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} /> : null}
-      {!item.away && <Actions item={item} store={store} settings={snapshot.settings} projects={projects} inChat={inChat} initialError={error} />}
+      {openError ? <ErrorNotice message={openError} /> : null}
+      {!inChat && opensChat(item) && (!item.away || saved) && (
+        <PillButton
+          title="Open Chat"
+          size="large"
+          onPress={async () => {
+            setOpenError("");
+            try {
+              if ((await openTaskChat(task, session, home.hostId, { fromSheet: true })) === false)
+                setOpenError("The saved Chat is unavailable. Try reconnecting.");
+            } catch (failure) {
+              setOpenError(failure instanceof Error ? failure.message : String(failure));
+            }
+          }}
+        />
+      )}
+      {!item.away && <Actions item={item} store={store} settings={snapshot.settings} projects={projects} initialError={error} />}
     </PageScroll>
   );
 }
