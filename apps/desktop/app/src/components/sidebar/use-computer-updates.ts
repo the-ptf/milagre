@@ -23,7 +23,7 @@ function target(id: string, name: string, onInstalled: () => void): UpdateTarget
     name,
     local,
     connection: bridge,
-    holdQuit: local ? window.milagre.holdUpdateQuit : undefined,
+    holdQuit: local ? bridge.holdUpdateQuit : undefined,
     app: local ? current : bridge.readHostUpdate,
     providers: async () => (await bridge.getProviderUpdates?.()) ?? [],
     restart: local ? bridge.installUpdate : bridge.installHostUpdate,

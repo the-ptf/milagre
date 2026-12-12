@@ -950,6 +950,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** Saves the icon on this computer and shows it at once. */
   setAppIcon: (icon: AppIcon) => Promise<AppIcon>;
   installUpdate: (version?: string) => Promise<void>;
+  holdUpdateQuit?: (pending: boolean) => boolean;
   onUpdateState: (callback: (state: UpdateState) => void) => () => void;
   getPhoneStatus: () => Promise<PhoneStatus>;
   /** Turns phone access on or off. Resolves as it starts; progress and the result arrive through onPhoneStatus. */
@@ -1053,7 +1054,6 @@ declare global {
     milagreBrowserPanel?: BrowserPanelBridge;
     milagre: MilagreBridge & {
       /** The same calls on a paired computer, carried there by main; this Mac's own actions refuse with "Not available on a remote computer". */
-      holdUpdateQuit?: (pending: boolean) => boolean;
       on: (computerId: string) => MilagreBridge;
       computers: ComputersApi;
       onComputersChanged: (callback: (snapshot: ComputersSnapshot) => void) => () => void;
