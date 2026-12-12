@@ -2235,6 +2235,32 @@ test("the Inbox and chat:runs leave out secret questions off the sealed channel 
   assert.deepEqual(forChannel({ headers: {} }, "chat:runs", { seq: 1, runs: { "/p#1": { questions: [secretQuestion] } } }).runs["/p#1"].questions, []);
 });
 
+test("babysitting replies keep masked requests on the sealed channel", () => {
+  const { forChannel } = require("./mobile-routes.cjs");
+  const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+  const sealed = { headers: { [SEALED_HEADER]: SEALED_VALUE } };
+  const tunnel = { headers: {} };
+  const plain = { kind: "question", requestId: "q", questions: [{ id: "branch", question: "Which branch?" }] };
+  const approval = { kind: "approval", requestId: "approve", title: "Proceed?" };
+  const status = { routineId: "r", state: "needs-you", items: [] };
+  for (const method of ["babysit:status", "babysit:act"]) {
+    for (const attention of [
+      { ...plain, questions: [...plain.questions, { id: "token", question: "API key?", secret: true }] },
+      { ...plain, requestId: "milagre-secret-x" },
+    ]) {
+      const value = { ...status, attention };
+      assert.deepEqual(forChannel(tunnel, method, value), { ...status, state: "waiting", attention: null });
+      assert.deepEqual(forChannel(tunnel, method, { ...value, state: "held" }), { ...status, state: "held", attention: null });
+      assert.equal(forChannel(sealed, method, value), value);
+      assert.equal(value.attention, attention);
+    }
+    for (const attention of [plain, approval, null]) {
+      const value = { ...status, attention };
+      assert.equal(forChannel(tunnel, method, value), value);
+    }
+  }
+});
+
 test("every bridge takes a secret value only through the sealed channel, never through a tunnel or proxy", async (t) => {
   const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
   const keys = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-sealed-key-"));

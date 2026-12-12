@@ -108,10 +108,12 @@ const withoutSecretQuestion = (item) => {
   return rest;
 };
 
-/** The same rule for every reply that carries questions: `chat:runs` and the Inbox, by route or by RPC. */
+/** Omit masked questions from phone replies on unsealed connections. */
 function forChannel(req, method, value) {
   if (plainSecretsAllowed(req) || !value || typeof value !== "object") return value;
   if (method === "chat:runs") return runsFor(req, value);
+  if ((method === "babysit:status" || method === "babysit:act") && value.attention?.kind === "question" && masked(value.attention))
+    return { ...value, state: value.state === "needs-you" ? "waiting" : value.state, attention: null };
   if (method === "chat:inbox")
     return { ...value, agents: (value.agents ?? []).map(withoutSecretQuestion), items: (value.items ?? []).map(withoutSecretQuestion) };
   return value;
