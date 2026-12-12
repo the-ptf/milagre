@@ -135,7 +135,7 @@ function EffortBars({ name, levels, level, onPick }: { name: string; levels: Eff
           >
             <i
               style={{ height: 5 + Math.round((index * 9) / Math.max(1, levels.length - 1)) }}
-              className={`block w-[3px] rounded-[2px] transition-colors ${index <= at ? (item === "ultra" ? "bg-purple" : "bg-ink") : "bg-ink-4"}`}
+              className={`block w-[3px] rounded-full transition-colors ${index <= at ? (item === "ultra" ? "bg-purple" : "bg-ink") : "bg-ink-4"}`}
             />
           </button>
         ))}
