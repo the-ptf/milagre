@@ -53,6 +53,18 @@ export interface OrchestratorSettings {
   suggestionScope: "personal" | "all";
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
+  /** Babysit the PRs Angelo's own task Chats open, even with Babysit PRs off. */
+  babysitTasks: boolean;
+  /** Hand the PRs a sidebar Chat opens to Angelo, who works on them in a Chat of its own and reports above the composer. Needs Babysit PRs on. */
+  babysitSidebarChats: boolean;
+  /** When Angelo takes a sidebar Chat's PR: once the Chat is idle, after asking in the Chat, or right away (reporting only while the Chat works). */
+  babysitTakeOver: BabysitTakeOver;
+  /** Give babysitting passes Angelo's memory of the owner. */
+  babysitMemory: boolean;
+  /** Learn from the owner's answers while babysitting and from code review comments on their PRs. */
+  babysitLearn: boolean;
+  /** Notify the owner when a babysat PR is ready to merge. */
+  babysitNotifyReady: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
   autoStart: boolean;
   /** Whole seconds, 0 to 600, a briefed task waits with Start now and Cancel before it starts on its own. */
@@ -327,6 +339,8 @@ export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
 export function withOrchestratorVideo<Video extends OrchestratorVideo>(list: readonly Video[], video: Video): Video[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
+export type BabysitTakeOver = "idle" | "ask" | "now";
+export const BABYSIT_TAKE_OVER: readonly BabysitTakeOver[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
 export const VETO_SECONDS: readonly number[];
 export const TASK_OUTCOMES: readonly { value: TaskOutcome; label: string; description: string }[];

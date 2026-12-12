@@ -863,6 +863,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
       if (base === "work-suggestion-tray" && !(id in modules))
         return { WorkSuggestionTray: "WorkSuggestionTray", useChatWorkSuggestion: (_client, chatId) => ({ chatId }) };
+      if (base === "babysit-tray" && !(id in modules)) return { BabysitTray: "BabysitTray" };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");

@@ -156,6 +156,20 @@ function createLearning({ store, settings, call, conversationLines, projectList 
     store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
   }
 
+  /** Learns from what happened while Angelo babysat a PR: the owner's answer to it, or a review comment on their PR. */
+  async function fromBabysitting(text) {
+    const { memory } = store.read();
+    const changes = await learnFrom({
+      call: call(settings().router),
+      message: text,
+      conversation: [],
+      notes: memory.notes,
+      projects: await projectList().catch(() => []),
+    });
+    if (!changes) return;
+    store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
+  }
+
   /** Once `work` (answering the message) settles, learns from the message; resolves with what `work` resolved. */
   const after = (work, message) => Promise.resolve(work).finally(() => void afterMessage(message));
 
@@ -172,7 +186,7 @@ function createLearning({ store, settings, call, conversationLines, projectList 
     },
   };
 
-  return { after, actions };
+  return { after, actions, fromBabysitting };
 }
 
 /** What the owner told the Orchestrator that a task in `projectPath` should follow: that Project's notes and the ones for all work. */

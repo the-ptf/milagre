@@ -1749,6 +1749,38 @@ test("a pull-request run is sent to its own chat with the babysit prompt", async
   assert.equal(ctx.store.runs(routine.id)[0].status, "running");
 });
 
+test("a PR Angelo took over is babysat in Angelo's own Chat, reporting only while its owner works in theirs", async () => {
+  const angelo = { whileBusy: true, prompt: "\n\nYou are Angelo." };
+  const runner = { chatId: "angelo", settings: { provider: "claude", model: "opus" } };
+  const ctx = triggers({ chatOptions: { ...onFeature, angeloPlan: () => angelo, angeloRunner: async () => runner } });
+  const routine = createBabysit(ctx, { level: 4 });
+  ctx.state.busy.add("c1");
+  ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
+  await ctx.scheduler.tick();
+  assert.equal(ctx.calls.send.length, 1);
+  const sent = ctx.calls.send[0];
+  assert.equal(sent.chatId, "angelo");
+  assert.equal(sent.context.babysit.level, 1);
+  assert.match(sent.prompt, /You are Angelo\./);
+  assert.ok(sent.prompt.endsWith(BABYSIT_PASS_HINT));
+  assert.deepEqual(sent.settings, runner.settings);
+  assert.equal(sent.pinned, true);
+});
+
+test("a PR held for its owner, or whose Angelo Chat is busy, waits", async () => {
+  let plan = { hold: true };
+  const ctx = triggers({ chatOptions: { ...onFeature, angeloPlan: () => plan, angeloRunner: async () => ({ chatId: "angelo", settings: null }) } });
+  const routine = createBabysit(ctx);
+  ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
+  await ctx.scheduler.tick();
+  plan = { whileBusy: false, prompt: "" };
+  ctx.state.busy.add("angelo");
+  ctx.clock.t = START + 15_000;
+  await ctx.scheduler.tick();
+  assert.equal(ctx.calls.send.length, 0);
+  assert.equal(ctx.calls.defer.length, 2);
+});
+
 test("busy chat defers the pull-request run", async () => {
   const ctx = triggers({ chatOptions: onFeature });
   const routine = createBabysit(ctx);

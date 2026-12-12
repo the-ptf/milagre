@@ -13,7 +13,7 @@ const { createTaskAccess } = require("./access.cjs");
 const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
-const { createLearning, LEARNED_SOURCE } = require("./memory-learn.cjs");
+const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
 const { createPlacement } = require("./placement.cjs");
 const { createStartTimings } = require("./start-timings.cjs");
 const { savedImages } = require("./images.cjs");
@@ -379,6 +379,9 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   return {
     snapshot: () => ({ ...store.read(), canResolveSuggestions: true }),
+    settings: () => settings(),
+    memoryFor: (projectPath) => memoryForTask(store.read().memory.notes, projectPath),
+    learnFromBabysitting: (text) => learning.fromBabysitting(text),
     async projects() {
       const config = settings();
       return (await ports.projects()).map((project) => {

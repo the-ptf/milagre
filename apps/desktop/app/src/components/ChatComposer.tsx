@@ -32,7 +32,7 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
-import { WorkSuggestionTray } from "./composer/WorkSuggestionTray";
+import { ComposerTrays } from "./composer/ComposerTrays";
 import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { ProviderSetupBar } from "./composer/ProviderSetupBar";
@@ -596,7 +596,7 @@ export function ChatComposer({
                 data-offline-composer={(!setup.newChatScreen && offlineTray) || undefined}
               >
                 {browserShown && (
-                  <WorkSuggestionTray
+                  <ComposerTrays
                     key={browserShown}
                     source={browserShown}
                     hidden={Boolean(readOnlyHistory || offlineName || question || approval || review.view !== "closed")}

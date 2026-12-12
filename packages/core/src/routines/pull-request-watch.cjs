@@ -141,20 +141,22 @@ function diffSnapshots(prev, next, settings) {
 
   let stop = null;
   if (next.state !== "OPEN") stop = "closed";
-  else if (
-    settings?.stopWhenGreen &&
-    prev &&
-    !next.isDraft &&
-    next.mergeable !== "CONFLICTING" &&
-    next.failingChecks.length === 0 &&
-    next.pendingChecks === 0 &&
-    next.unresolvedThreads.length === 0 &&
-    (next.reviewDecision === "APPROVED" || next.reviewDecision === null) &&
-    (next.totalChecks > 0 || next.reviewDecision === "APPROVED")
-  ) {
-    stop = "green";
-  }
+  else if (settings?.stopWhenGreen && prev && isGreen(next)) stop = "green";
   return { changes, stop };
 }
 
-module.exports = { parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, BABYSIT_MARKER };
+/** Whether an open PR has nothing left between it and merging: no conflicts, failing or pending checks, open threads or requested changes, and at least one check or an approval. */
+function isGreen(snapshot) {
+  return Boolean(
+    snapshot?.state === "OPEN" &&
+    !snapshot.isDraft &&
+    snapshot.mergeable !== "CONFLICTING" &&
+    snapshot.failingChecks?.length === 0 &&
+    snapshot.pendingChecks === 0 &&
+    snapshot.unresolvedThreads?.length === 0 &&
+    (snapshot.reviewDecision === "APPROVED" || snapshot.reviewDecision === null) &&
+    (snapshot.totalChecks > 0 || snapshot.reviewDecision === "APPROVED"),
+  );
+}
+
+module.exports = { parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, isGreen, BABYSIT_MARKER };

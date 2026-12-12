@@ -90,6 +90,23 @@ const fallbackSettings = (routine, fallback) => ({
 });
 const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
 
+/**
+ * Where a Babysit PRs pass goes: the Chat that opened the PR, or Angelo's own Chat when Angelo took the PR over (at level
+ * 1 while the owner works in the Chat). Defers the run and answers null while either is busy or the owner holds it.
+ */
+async function babysitRoute({ chats, pending, store, routine, run, settings, retryAt }) {
+  const chatId = routine.target.chatId;
+  const angelo = chats.angeloPlan?.(routine) ?? null;
+  const originBusy = pending.has(chatId) || chats.busy(chatId);
+  const runner = angelo?.hold || (originBusy && !angelo?.whileBusy) ? null : angelo ? await chats.angeloRunner(routine, run) : { chatId };
+  if (!runner || (angelo && (pending.has(runner.chatId) || chats.busy(runner.chatId)))) {
+    store.deferRun(run.id, retryAt);
+    return null;
+  }
+  const passSettings = angelo && originBusy ? { ...settings, level: 1 } : settings;
+  return { to: runner.chatId, settings: passSettings, extra: angelo?.prompt ?? "", claimed: runner.settings ?? null, pinned: Boolean(runner.settings) };
+}
+
 function createRoutineScheduler({
   store,
   chats,
@@ -356,17 +373,17 @@ function createRoutineScheduler({
       finish(run, undefined, { status: "skipped-busy", error: "Routine was turned off" });
       return;
     }
-    if (pending.has(chatId) || chats.busy(chatId)) {
-      store.deferRun(run.id, now() + COMMENT_RETRY_MS);
-      return;
-    }
+    const route = await babysitRoute({ chats, pending, store, routine, run, settings, retryAt: now() + COMMENT_RETRY_MS });
+    if (!route) return;
+    const { to, settings: passSettings, extra, claimed, pinned } = route;
     const headBranch = worktree?.branch ?? null;
     const onBranch = headBranch !== null && headBranch === event.branch;
-    const level = effectiveLevel(settings, onBranch);
-    const text = babysitPrompt({ settings, event, pr: { url, number }, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
+    const level = effectiveLevel(passSettings, onBranch);
+    const pr = { url, number };
+    const text = babysitPrompt({ settings: passSettings, event, pr, onBranch, headBranch, routineId: routine.id, worktreeAlias: worktree?.alias });
     const body = `PR #${number} changed:\n${event.summary}`;
     const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
-    pending.set(chatId, entry);
+    pending.set(to, entry);
     const context = {
       kind: "routine-run",
       routineId: routine.id,
@@ -376,7 +393,7 @@ function createRoutineScheduler({
       label: `PR #${number}`,
       babysit: { level, resolveThreads: effectiveResolve(settings, level), ...(onBranch ? {} : { offBranch: true }) },
     };
-    await deliver(chatId, entry, { body, prompt: text + BABYSIT_PASS_HINT, context, settings: claimedSettings(routine) });
+    await deliver(to, entry, { body, prompt: text + extra + BABYSIT_PASS_HINT, context, settings: claimed ?? claimedSettings(routine), pinned });
   }
 
   async function dispatch(routine, run) {

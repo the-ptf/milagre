@@ -13,6 +13,7 @@ import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
 import { useChatWorkSuggestion, WorkSuggestionTray } from "./work-suggestion-tray";
+import { BabysitTray } from "./babysit-tray";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -612,7 +613,12 @@ export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComp
         ledge={
           <>
             {ledge}
-            {activeChat && !question && !suggestions && !trayTarget.offline && <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />}
+            {activeChat && !question && !suggestions && !trayTarget.offline && (
+              <>
+                <BabysitTray key={`babysit:${chatId}`} client={client} chatId={chatId} />
+                <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />
+              </>
+            )}
           </>
         }
         suggestions={suggestions}

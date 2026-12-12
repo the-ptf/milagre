@@ -4,7 +4,6 @@ const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { shortTitle } = require("@milagre/shared/chats");
 const { routineIssueContext } = require("@milagre/shared/linear-issue");
 const { routineRunOf } = require("@milagre/shared/routines");
-const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { z } = require("zod");
 const { createGit } = require("../git/client.cjs");
@@ -14,6 +13,7 @@ const { readPullRequestState } = require("../pull-request.cjs");
 const { createRoutineScheduler } = require("./scheduler.cjs");
 const { createOrchestratorRuns, runPrompt } = require("./orchestrator-runs.cjs");
 const { babysitReviewFindings } = require("./review-findings.cjs");
+const { createAngeloBabysit } = require("./angelo-babysit.cjs");
 const { createRoutineTools } = require("./tools.cjs");
 const { routineTargets } = require("./targets.cjs");
 const { createLinearPoller } = require("./linear-poller.cjs");
@@ -28,9 +28,6 @@ const knownMode = (mode) => (PERMISSION_MODES.has(mode) ? mode : undefined);
 const STOP_WAIT_MS = 5000;
 const START_TIMEOUT_MS = 2 * 60 * 1000;
 const git = createGit();
-const BABYSIT_DEFAULT_DAYS = 30;
-const DAY_MS = 864e5;
-const BABYSIT_STOPS = new Set(["merged", "closed", "green", "failures", "expired"]);
 const WITHHELD = new Set(["heartbeat_create", "routine_create", "routine_run_now", "routine_update", "routine_delete"]);
 const HOOK_REFUSED = "The relay won't take this webhook's URL yet. Rotate the URL if this stays.";
 const SIGNED_NEEDS_SECRET = "A signed webhook needs a signing secret.";
@@ -464,7 +461,9 @@ function createRoutines({
   }
   let webhooksReady = false;
   const purgedEarly = [];
+  let angelo = null;
   const forgetPurged = (ids) => {
+    angelo?.forget(ids);
     if (!webhooksReady) return void purgedEarly.push(...ids);
     for (const routineId of ids) webhooks.forget(routineId);
   };
@@ -474,13 +473,14 @@ function createRoutines({
     onPurged: forgetPurged,
     onRunsDropped: runsDropped,
     onEnded: (ended) => {
-      for (const { routine, reason } of ended) if (BABYSIT_STOPS.has(reason)) noteBabysitStopped(routine, reason);
+      for (const { routine, reason } of ended) if (angelo?.isStop(reason)) angelo.noteStopped(routine, reason);
     },
   });
   let poller = null;
   let prPoller = null;
   const changed = () => {
     emit("routines:changed", {});
+    for (const routine of store.list()) if (routine.trigger.kind === "pull-request" && !routine.completedAt) angelo?.snapshotChanged(routine);
     poller?.sync();
     prPoller?.sync();
   };
@@ -519,9 +519,23 @@ function createRoutines({
     linearTools: () => getLinearTools(),
     notifyWaiting: (notice) => notifyWaiting(notice),
   });
+  angelo = createAngeloBabysit({
+    file,
+    store,
+    chats,
+    replyText: (chatId) => routineChatsView.replyText(chatId),
+    checkTarget,
+    keepTarget: (routine) => keepTarget(routine),
+    track: (work) => trackSweep(work),
+    changed: () => changed(),
+    emit,
+    cachedState,
+    notifyWaiting: (notice) => notifyWaiting(notice),
+    now,
+  });
   const scheduler = createRoutineScheduler({
     store,
-    chats: routineChatsView,
+    chats: { ...routineChatsView, angeloPlan: angelo.plan, angeloRunner: angelo.runner },
     flowActions,
     now,
     ...(timers.setInterval ? { setInterval: timers.setInterval } : {}),
@@ -586,22 +600,10 @@ function createRoutines({
     if (removed) webhooks.forget(routineId);
     if (removed && before && !before.completedAt) {
       const ownRule = byChat !== undefined && before.target?.kind === "chat" && byChat === before.target.chatId && before.trigger.settings?.ownRule === true;
-      noteBabysitStopped(before, ownRule ? "own-rule" : "deleted");
+      angelo.noteStopped(before, ownRule ? "own-rule" : "deleted");
     }
+    if (removed) angelo.forget([routineId]);
     return removed;
-  }
-
-  function noteBabysitStopped(routine, reason) {
-    if (routine?.trigger?.kind !== "pull-request" || routine.target?.kind !== "chat" || typeof chats.addNote !== "function") return;
-    const context = { kind: "babysit-stopped", routineId: routine.id, pr: routine.trigger.number, reason };
-    const times = routine.trigger.settings?.stopAfterFailures?.times;
-    if (reason === "failures" && Number.isInteger(times)) context.times = times;
-    if (reason === "expired" && Number.isFinite(routine.expiresAt)) context.days = Math.max(1, Math.round((routine.expiresAt - routine.createdAt) / DAY_MS));
-    const task = Promise.resolve()
-      .then(() => chats.addNote(routine.target.chatId, { body: babysitStoppedText(context), context }))
-      .catch((error) => console.warn("[routines] couldn't say in its Chat that babysitting stopped", error));
-    sweeps.add(task);
-    void task.finally(() => sweeps.delete(task));
   }
 
   async function keepRunChat(chatId) {
@@ -717,6 +719,7 @@ function createRoutines({
     observe(chatId, event) {
       try {
         scheduler.observe(chatId, event);
+        angelo.observe(chatId, event);
       } catch (error) {
         console.warn("[routines] observe failed", error);
       }
@@ -743,22 +746,10 @@ function createRoutines({
     runningCount: () => store.runningCount(),
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
-    async createBabysit({ chatId, url, repo, number, settings }) {
-      const target = await checkTarget({ kind: "chat", chatId });
-      const days = settings.stopAfterDays?.on ? settings.stopAfterDays.days : BABYSIT_DEFAULT_DAYS;
-      const name = `Babysit PR #${number}`;
-      const routine = store.create({
-        name,
-        prompt: name,
-        trigger: { kind: "pull-request", url, repo, number, settings: { ...settings } },
-        target,
-        createdBy: { kind: "agent", chatId: target.chatId },
-        expiresAt: now() + days * 864e5,
-      });
-      changed();
-      await keepTarget(routine);
-      return routine;
-    },
+    createBabysit: (request) => angelo.createBabysit(request),
+    babysitStatus: (chatId) => angelo.status(chatId),
+    babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
+    useAngelo: (port) => angelo.use(port),
     reviewFindings: (url, findings) => babysitReviewFindings({ store, scheduler, now }, url, findings),
     async create(input) {
       if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("A Routine needs its settings.");

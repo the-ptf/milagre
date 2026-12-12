@@ -186,6 +186,26 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
+function wireRoutines({ routines, orchestrator, commands, answerQuestion }) {
+  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
+  routines?.useAngelo?.({
+    settings: () => orchestrator.settings(),
+    memory: (projectPath) => orchestrator.memoryFor(projectPath),
+    learn: (text) => orchestrator.learnFromBabysitting(text),
+    answer: (chatId, requestId, answers) =>
+      answerQuestion({
+        chatId,
+        requestId,
+        answers,
+        summary: Object.values(answers ?? {})
+          .flat()
+          .join(", "),
+      }),
+  });
+  commands.handle("babysit:status", (_event, chatId) => routines?.babysitStatus(String(chatId)) ?? null);
+  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(String(chatId), String(action), input ?? {}));
+}
+
 function registerOrchestrator(
   { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
@@ -341,7 +361,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
+  wireRoutines({ routines, orchestrator, commands, answerQuestion });
   commands.handle("orchestrator:read", () => orchestrator.snapshot());
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());

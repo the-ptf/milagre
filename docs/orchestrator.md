@@ -443,6 +443,16 @@ router reads the newest 60 notes, each tagged with its Project, and a task's age
 global ones in `<developer_memory>`. A message that only states a preference is a chat ("I'll keep that in mind"), not a
 task. `scripts/orchestrator-eval --learn` grades what it keeps; change the learning prompt only with it.
 
+## Babysitting sidebar Chats' PRs
+
+Babysit PRs (`babysit-watch.cjs`) gives a Chat that runs `gh pr create` a pull-request Routine. A task Chat still on the board gets one even with Babysit PRs off, unless Settings › Angelo › Babysitting › Babysit PRs from Angelo's tasks is off; its passes run in the task Chat as before.
+
+With Settings › Angelo › Babysit PRs from sidebar Chats on (off by default), a sidebar Chat's PR goes to Angelo instead (`routines/angelo-babysit.cjs`). The scheduler asks it for a plan on each pass and sends the pass to Angelo's own runner Chat: a hidden Routine-run Chat in the same Worktree, made on the first pass with the origin's provider, model and permission mode, so the Chat that opened the PR stays quiet. Take over decides when: When the Chat is idle defers a pass while the origin is busy, Ask each time holds every pass until the owner accepts (Not now hands the PR back to the Chat for good), and Right away runs it at level 1, report only, while the owner works in the origin. Handing the PR back holds passes until the owner's next turn in the origin ends. Link Chats and hosts with Angelo off keep the old behaviour.
+
+Each pass's prompt adds Angelo's role, its memory for the Project (Use my memory) and a request to end the reply with `Fixed:`, `Answered:` and `Left alone:` lines. When the runner's turn ends, those lines become the tray's history. Angelo's state per Routine (mode, runner, history, how it ended) lives in `babysit-angelo.json` beside `routines.json`, not on the Routine, so the Routines store and its size caps stay as they are.
+
+The origin shows it as a tray above the composer, desktop and phone, read with `babysit:status` and refreshed on `babysit:changed` (the `routines` live signal on the phone). The row says what Angelo is on; it opens upward into what needs the owner (Angelo's questions and approvals, answered from the tray), the ready card with Merge (a second click confirms, squash) and the passes grouped by what they did. A green stop, or a live snapshot with nothing left before merging (`isGreen` in `pull-request-watch.cjs`), shows the PR ready and notifies once (Tell me when a PR is ready). Learn from babysitting (off by default) feeds the owner's answers in the tray and code review comments on the PR to the memory learner.
+
 ## Angelo or a Worktree Chat
 
 ```mermaid
