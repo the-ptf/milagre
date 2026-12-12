@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "@typescript/typescript6";
-import { SETTINGS_INDEX, SETTINGS_PAGES } from "./settings-index.ts";
+import { SETTINGS_INDEX, SETTINGS_PAGES, searchPhoneSettings } from "./settings-index.ts";
 
 const shared = (name: string) => `../../../packages/shared/src/${name}`;
 
@@ -11,6 +11,7 @@ const shared = (name: string) => `../../../packages/shared/src/${name}`;
  * the shared modules its row titles, groups and hints come from. A section a route starts to render must be added here.
  */
 const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
+  fleet: ["app/(tabs)/(settings)/fleet.tsx", shared("use-fleet.ts")],
   computers: ["app/(tabs)/(settings)/computers.tsx"],
   routines: ["app/(tabs)/(routines)/routines.tsx"],
   appearance: ["app/(tabs)/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
@@ -72,6 +73,8 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
  */
 const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
+  "fleet: Open Church": "shown only when opening a disabled feature directly",
+  "computers: Fleet": "opens the Fleet page",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "accounts: Usage limits": "opens the Usage limits page",
@@ -196,4 +199,11 @@ test("every row with a fixed title is indexed or left out on purpose", () => {
     assert.ok(present.has(key), `NOT_INDEXED lists ${key}, which no page draws any more`);
     assert.ok(!indexed.has(key), `${key} is both indexed and listed in NOT_INDEXED`);
   }
+});
+
+test("Fleet search leads to Church until this device opts in", () => {
+  const hits = (fleet: boolean) => searchPhoneSettings("Fleet", { connected: false, ipad: false, fleet }).map(({ entry }) => entry.page);
+  assert.ok(hits(false).includes("experimental"));
+  assert.ok(!hits(false).includes("fleet"));
+  assert.ok(hits(true).includes("fleet"));
 });

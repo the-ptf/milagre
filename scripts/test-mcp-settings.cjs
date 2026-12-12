@@ -44,6 +44,8 @@ window.accountsCalls = 0;
 // The real bridge announces every write on mcp:changed; toggles name the account.
 const announce = (event) => setTimeout(() => window.mcpChanged && window.mcpChanged(event), 10);
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   connectors: { list: async () => [], movable: async () => [], onChanged: () => () => {} },
   listAccounts: async () => ({ providers: [] }),
   listRecentProjects: async () => [],

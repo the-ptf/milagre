@@ -1,5 +1,7 @@
 import nacl from "tweetnacl";
 
+export const FLEET_CHANNEL_TOKEN = "f".repeat(64);
+
 export class RelayAuthError extends Error {
   constructor(code, message) {
     super(message);
@@ -132,7 +134,7 @@ export function phoneHello({ phone, host, token, random, name, kind, caps }) {
   return { message, ephemeral };
 }
 
-export function hostAccept({ host, hello, isKnown, canPair = false, token, random }) {
+export function hostAccept({ host, hello, isKnown, canPair = false, fleetAccess, token, random }) {
   if (!(hello instanceof Uint8Array) || hello[0] !== HELLO || hello.length < 89 + nacl.box.overheadLength) throw new RelayAuthError("bad-hello", "Not a hello");
   const eph = hello.slice(1, 33),
     phoneKey = hello.slice(33, 65),
@@ -147,10 +149,12 @@ export function hostAccept({ host, hello, isKnown, canPair = false, token, rando
   }
   if (!inner || typeof inner !== "object") throw new RelayAuthError("bad-hello", "Unreadable hello");
   if (inner.eph !== b64url(eph)) throw new RelayAuthError("bad-hello", "The hello was altered");
-  if (!sameToken(inner.token, token)) throw new RelayAuthError("bad-token", "This phone was paired with an older code");
   if (inner.kind !== undefined && !KINDS.has(inner.kind)) throw new RelayAuthError("bad-hello", "Unknown kind of device");
   const id = b64url(phoneKey);
-  const firstPairing = !isKnown(id);
+  const fleet = inner.token === FLEET_CHANNEL_TOKEN && fleetAccess !== undefined;
+  if (fleet ? !fleetAccess(id, inner.kind === "desktop" ? "computer" : "phone") : !sameToken(inner.token, token))
+    throw new RelayAuthError("bad-token", "This device has no current authorization on this computer");
+  const firstPairing = !fleet && !isKnown(id);
   const pairable = typeof canPair === "function" ? canPair(id) : canPair;
   if (firstPairing && !pairable) throw new RelayAuthError("unknown-phone", "Pairing is closed on this computer");
   withRandom(random);
@@ -164,6 +168,7 @@ export function hostAccept({ host, hello, isKnown, canPair = false, token, rando
   reply.set(box, 57);
   return {
     reply,
+    ...(fleet ? { fleet: true } : {}),
     phoneKey: id,
     firstPairing,
     kind: inner.kind ?? "phone",

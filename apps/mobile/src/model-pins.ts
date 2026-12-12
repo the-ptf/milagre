@@ -13,7 +13,7 @@ const useStoredPins = deviceSetting<ModelPins | null>(
     }
   },
   (pins) => JSON.stringify(pins),
-  [],
+  { whenMissing: [] },
 );
 
 /** The models starred on this phone, and a toggle. */

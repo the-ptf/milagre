@@ -15,6 +15,7 @@ import { DESIGN_SECTIONS, DESIGN_SYSTEM_GROUPS } from "./design-system-catalogue
  * a page of the connected Mac's settings (hidden with none connected), "ipad" for one only an iPad shows.
  */
 export const SETTINGS_PAGES = {
+  fleet: { title: "Fleet" },
   computers: { title: "Computers" },
   routines: { title: "Routines", needs: "computer" },
   appearance: { title: "Appearance" },
@@ -246,6 +247,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "This iPhone",
     keywords: "device phone name",
   },
+  { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
   {
     page: "experimental",
@@ -514,8 +516,9 @@ const SEARCH_ITEMS: readonly PhoneSettingsItem[] = [
  * The Settings pages and rows matching `query`, best first, as the Settings search and the Chats search list them. A page
  * of the connected Mac's settings counts only with one connected, and Keybindings only on an iPad, as on the list.
  */
-export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
+export function searchPhoneSettings(query: string, shows: { connected: boolean; ipad: boolean; fleet?: boolean }): SettingsSearchHit<PhoneSettingsItem>[] {
   const shown = (route: SettingsRoute) => {
+    if (route === "fleet") return shows.fleet === true;
     const needs: string | undefined = (SETTINGS_PAGES[route] as { needs?: string }).needs;
     return needs === "computer" ? shows.connected : needs === "ipad" ? shows.ipad : true;
   };

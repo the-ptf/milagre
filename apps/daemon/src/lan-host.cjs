@@ -147,7 +147,7 @@ function startLanHost({
       resolve({
         port: server.address().port,
         connectedKeys: () => channels.keysOf(session),
-        drop: (key) => channels.dropKey(session, key),
+        drop: (key, fleetOnly = false) => channels.dropKey(session, key, fleetOnly),
         async close() {
           clearInterval(pinger);
           for (const conn of session.conns.keys()) channels.dropConn(session, conn, false);

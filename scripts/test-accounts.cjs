@@ -23,6 +23,8 @@ window.scopes = [
 window.cli = { state: 'missing' };
 window.progressListener = null;
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
  getCliStatus: async () => ({ antigravity: window.cli }),
  onCliProgress: (callback) => { window.progressListener = callback; return () => {}; },
  updateCli: async (provider) => {
