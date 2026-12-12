@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2804,
+            "max": 2803,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,7 +145,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2589,
+            "max": 2588,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -251,7 +251,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 547,
+            "max": 546,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -342,12 +342,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 682,
+            "max": 648,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 122]
+        "complexity": ["error", 100]
       }
     },
     {
