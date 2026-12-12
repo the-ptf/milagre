@@ -236,7 +236,9 @@ Without it, show the task and routing details. With it, identify the saved copy.
 session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies that failed
 before dispatch in the new, writable Chat on the same computer and Project. If delivery may have started,
 check delivery in the original Chat. Only the owner can choose Send to this Chat. The reply goes behind
-messages already queued in the replacement Chat.
+messages already queued in the replacement Chat. If it fails again before dispatch, it stays in the tray
+for retry or cancellation while later messages go through. Retrying puts it at the end of the queue.
+A delivery that may have started still holds later replies until the computer confirms its status.
 
 The last connection time describes the computer. Try again refreshes the computer and the active Project.
 After the Project reconnects, the phone retries the Chat page.

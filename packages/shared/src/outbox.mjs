@@ -21,6 +21,7 @@ export function taskRecoveryTarget(item, computerId, owner, chat) {
 }
 
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
+const failedRedirect = (item) => item.redirected === true && item.status === "failed" && item.phase === "ready";
 const validItem = (item) =>
   item &&
   [item.id, item.computerId, item.owner, item.conversation].every((value) => typeof value === "string" && value.length) &&
@@ -97,6 +98,12 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
       await save(snapshot.items.map((entry) => (entry.id === id ? next : entry)));
       return next;
     });
+  }
+  function requeue(item, moveToEnd) {
+    const queued = { ...item, status: "queued", error: "" };
+    return save(
+      moveToEnd ? [...snapshot.items.filter((entry) => entry.id !== item.id), queued] : snapshot.items.map((entry) => (entry.id === item.id ? queued : entry)),
+    );
   }
   async function run(item) {
     const key = lane(item);
@@ -190,7 +197,7 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
         const item = snapshot.items.find((entry) => entry.id === id);
         if (!item || item.status === "sending" || item.status === "sent") return;
         if (item.phase === "creating") throw new Error(item.error);
-        await save(snapshot.items.map((entry) => (entry.id === id ? { ...entry, status: "queued", error: "" } : entry)));
+        await requeue(item, failedRedirect(item));
       });
       await api.flush();
     },
@@ -202,18 +209,13 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
         if (!item || item.status !== "failed" || !canCancelOutbox(item)) throw new Error("Check delivery before recovering this message.");
         const recovered = {
           ...item,
-          status: "queued",
+          redirected: item.redirected || (item.request.sessionId != null && item.request.sessionId !== target.sessionId),
           phase: "ready",
-          error: "",
           createWorktree: undefined,
           conversation: `chat:${target.sessionId}`,
           request: { ...item.request, ...target },
         };
-        await save(
-          lane(item) === lane(recovered)
-            ? snapshot.items.map((entry) => (entry.id === id ? recovered : entry))
-            : [...snapshot.items.filter((entry) => entry.id !== id), recovered],
-        );
+        await requeue(recovered, lane(item) !== lane(recovered) || failedRedirect(item));
       });
       await api.flush();
     },
@@ -239,7 +241,11 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
       await ready;
       if (snapshot.error) return;
       const first = new Map();
-      for (const item of snapshot.items) if (item.status !== "sent" && !first.has(lane(item))) first.set(lane(item), item);
+      for (const item of snapshot.items) {
+        if (item.status === "sent" || failedRedirect(item)) continue;
+        const key = lane(item);
+        if (!first.has(key)) first.set(key, item);
+      }
       await Promise.all([...first.values()].filter((item) => item.status === "queued" && available(item)).map(run));
     },
   };

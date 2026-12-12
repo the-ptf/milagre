@@ -13,6 +13,7 @@ export type OutboxInput = {
   attachments: OutboxAttachment[];
 };
 export type OutboxItem = OutboxInput & {
+  redirected?: boolean;
   status: "queued" | "sending" | "sent" | "failed";
   phase: "ready" | "creating" | "dispatching" | "done";
   createdAt: number;

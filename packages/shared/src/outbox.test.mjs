@@ -248,21 +248,24 @@ test("a definite pre-send setup failure can retry, and a failed lane does not ho
   assert.deepEqual(delivered, ["other-chat", "first", "later"]);
 });
 
-test("a recovered reply that fails again cannot block messages already queued in the replacement Chat", async () => {
+test("a recovered reply that fails before dispatch cannot block earlier or later messages in the replacement Chat", async () => {
   const storage = disk();
   const attempts = [];
-  const box = createOutbox({
+  const replacement = (id) => input(id, { conversation: "chat:9", request: { ...input(id).request, sessionId: 9 } });
+  let missing = true;
+  const options = {
     storage,
     available: () => true,
     deliver: async (item) => {
       attempts.push([item.id, item.request.sessionId]);
-      if (item.id === "old") throw new Error("Missing attachment");
+      if (item.id === "old" && missing) throw new Error("Missing attachment");
       return { sessionId: item.request.sessionId };
     },
-  });
-  await box.enqueue(input("old"));
+  };
+  const box = createOutbox(options);
+  await box.enqueue(input("old", { taskId: "task" }));
   await box.flush();
-  await box.enqueue(input("waiting", { conversation: "chat:9", request: { ...input("waiting").request, sessionId: 9 } }));
+  await box.enqueue(replacement("waiting"));
   await box.recover("old", { sessionId: 9, worktreeId: 8 });
   await box.flush();
   assert.deepEqual(attempts, [
@@ -277,6 +280,50 @@ test("a recovered reply that fails again cannot block messages already queued in
       ["old", "failed"],
     ],
   );
+  const restored = createOutbox(options);
+  await restored.enqueue(replacement("later"));
+  await restored.flush();
+  assert.deepEqual(attempts.at(-1), ["later", 9]);
+  const failed = restored.getSnapshot().items.find((item) => item.id === "old");
+  assert.equal(failed.status, "failed");
+  assert.equal(canCancelOutbox(failed), true);
+  assert.match(failed.error, /Missing attachment/);
+  missing = false;
+  await restored.enqueue(replacement("before-retry"));
+  await restored.retry("old");
+  await restored.flush();
+  assert.deepEqual(attempts.slice(-2), [
+    ["before-retry", 9],
+    ["old", 9],
+  ]);
+});
+
+test("ordinary failures and uncertain redirected deliveries still hold later replies", async () => {
+  const attempts = [];
+  const box = createOutbox({
+    storage: disk(),
+    available: () => true,
+    deliver: async (item, update) => {
+      attempts.push(item.id);
+      if (item.id !== "old") return { sessionId: item.request.sessionId };
+      if (item.request.sessionId === 4) throw new Error("Archived");
+      await update({ phase: "dispatching" });
+      throw new Error("Unable to confirm delivery");
+    },
+  });
+  await box.enqueue(input("old", { taskId: "task" }));
+  await box.enqueue(input("original"));
+  await box.flush();
+  await box.flush();
+  assert.deepEqual(attempts, ["old"]);
+  await box.recover("old", { sessionId: 9, worktreeId: 8 });
+  await box.enqueue(input("later", { conversation: "chat:9", request: { ...input("later").request, sessionId: 9 } }));
+  await box.flush();
+  const failed = box.getSnapshot().items.find((item) => item.id === "old");
+  assert.equal(failed.status, "failed");
+  assert.equal(canCancelOutbox(failed), false);
+  assert.equal(attempts.includes("original"), true);
+  assert.equal(attempts.includes("later"), false);
 });
 
 test("a failed task reply survives restart and only moves to its replacement Chat on explicit recovery", async () => {
