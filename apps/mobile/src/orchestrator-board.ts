@@ -81,7 +81,7 @@ export function awayCopy({ computer, reason }: TaskAway, saved: boolean, inChat:
     body: !saved
       ? `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`
       : inChat
-        ? `You're reading a saved copy. Queued replies stay with this Chat. If Angelo replaces it, check for unsent replies here before continuing in the new Chat.`
+        ? `You're reading a saved copy. Queued replies stay with this Chat. If Angelo replaces it, review unsent replies in the new Chat before sending them there.`
         : `Open the saved copy to read messages or queue a reply while you wait for ${computer} to reconnect.`,
   };
 }

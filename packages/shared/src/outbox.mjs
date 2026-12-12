@@ -1,7 +1,25 @@
+import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
 import { retryKind } from "./send-retry.mjs";
 import { ipcErrorMessage } from "./result.mjs";
 
 export const canCancelOutbox = (item) => item.status !== "sending" && item.phase !== "dispatching";
+export function queuedChat(computerId, owner, chat, id, sessionId = chat?.id) {
+  const taskId = chat?.orchestrator?.taskId;
+  return {
+    computerId,
+    owner,
+    conversation: sessionId == null ? id : `chat:${sessionId}`,
+    ...(taskId && taskId !== ASSISTANT_TASK_ID && chat.id === sessionId ? { taskId } : {}),
+  };
+}
+
+export function taskRecoveryTarget(item, computerId, owner, chat) {
+  if (!item.taskId || item.taskId !== chat?.orchestrator?.taskId || chat.archived || chat.readOnlyReason) return;
+  if (item.computerId !== computerId || item.owner !== owner || item.link || item.request.sessionId == null || item.request.sessionId === chat.id) return;
+  if (item.status !== "failed" || item.phase !== "ready" || item.createWorktree) return;
+  return { sessionId: chat.id, worktreeId: chat.worktree_id };
+}
+
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const validItem = (item) =>
   item &&

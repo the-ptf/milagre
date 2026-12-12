@@ -690,6 +690,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           SHORTCUTS: [],
         };
       // The PR sheet's bridge to the Chat is pure; opening the sheet is recorded on globalThis.openedPullRequests.
+      if (id === "@milagre/shared/outbox" && !(id in modules)) return require("@milagre/shared/outbox");
       if (base === "pr-chat" && !(id in modules)) return (globalThis.prChat = load("pr-chat.ts", modules, "", cache));
       // A PR badge's glyph by state (pr-look.ts): each icon by its name.
       if (base === "pr-look" && !(id in modules))
@@ -3925,6 +3926,7 @@ function findAll(node, predicate, found = []) {
   return found;
 }
 function chatHost({
+  openURL,
   pickAttachments = async () => [],
   preparePastedImage = async () => {},
   call,
@@ -4068,7 +4070,7 @@ function chatHost({
     Platform: { OS: platform },
     Keyboard: { dismiss() {} },
     Alert: { alert },
-    Linking: {},
+    Linking: { openURL },
     StyleSheet: { absoluteFill: {} },
     useColorScheme: () => "light",
     useWindowDimensions: () => ({ width: screenWidth, height: 874, right: sideColumn }),
@@ -21686,6 +21688,65 @@ for (const source of ["assistant", "task"]) {
     assert.equal(screen.router.backs, 1);
   });
 }
+
+test("the replacement task Chat shows the failed reply and its attachment for manual recovery", () => {
+  const react = hookHost();
+  const recovered = [];
+  const item = {
+    id: "queued",
+    owner: "/p",
+    computerId: "mac",
+    taskId: "task",
+    status: "failed",
+    phase: "ready",
+    request: { sessionId: 7, body: "Check this" },
+    attachments: [{ name: "log.txt" }],
+  };
+  const { OfflineTray } = load("offline-tray.tsx", {
+    react,
+    "./outbox": { useOutbox: () => ({ items: [item] }), outbox: { recover: async (...args) => recovered.push(args) } },
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+  });
+  const chat = { id: 9, worktree_id: 2, orchestrator: { taskId: "task" } };
+  const tray = OfflineTray({ target: { computerId: "mac", owner: "/p", sessionId: 9, chat } });
+  const row = find(tray, (node) => node.type?.name === "Row");
+  const shown = row.type(row.props);
+  assert.match(textOf(shown), /Check this.*log.txt.*previous task Chat/);
+  assert.equal(recovered.length, 0);
+  find(shown, (node) => node.props?.label === "Send to this Chat").props.onPress();
+  assert.deepEqual(recovered, [["queued", { sessionId: 9, worktreeId: 2 }]]);
+});
+
+test("retrying an offline task PR clears the previous opening error", async (t) => {
+  const url = "https://github.com/o/r/pull/90";
+  let attempts = 0;
+  const screen = chatHost({
+    worktreePath: "/p-fix",
+    openURL: async (target) => {
+      assert.equal(target, url);
+      if (++attempts === 1) throw new Error("Offline");
+    },
+  });
+  screen.params.id = "7";
+  screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  globalThis.chatPullRequest = { number: 90, state: "OPEN", url };
+  t.after(() => delete globalThis.chatPullRequest);
+  const open = () => find(screen.render(), (node) => node.type?.name === "HeaderAction" && node.props.label === "Pull request #90").props.onPress();
+  const error = () => find(screen.render(), (node) => node.props?.message === "Couldn’t open the pull request.");
+  open();
+  await settle();
+  assert.ok(error());
+  open();
+  await settle();
+  assert.equal(attempts, 2);
+  assert.equal(error(), undefined);
+});
 
 test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;

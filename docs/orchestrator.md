@@ -223,17 +223,18 @@ Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown whil
 the owner shows in Needs you on the board instead.
 
 A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
-Chat. Keep the failure in Needs you and let Open Chat reach that session. On the phone, Angelo task under the Chat
+Chat. Keep the failure in Needs you and let Open Chat reach that session. The next turn in that same Chat
+clears the startup failure on the executing host. On the phone, Angelo task under the Chat
 title opens the routing details and task actions. Keep the originating Angelo home on both routes so a change of
 home during navigation cannot send the task lookup to a different board.
 
-When the computer is offline,
-a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
+When the computer is offline, a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
 independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
 session before switching computers. Check the Chat page for that computer, Project and session even when the
 sheet opened before the task started. The phone may already have saved the page in the background.
 Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
-session. If Angelo replaces the Chat, the phone retains the unsent reply for the owner to review. The last
+session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show failed replies in the new
+Chat on the same computer and Project. Only the owner can redirect them with Send to this Chat. The last
 connection time describes the computer. Try again refreshes the computer, the active Project and the Chat page.
 
 ## Moving and deleting tasks

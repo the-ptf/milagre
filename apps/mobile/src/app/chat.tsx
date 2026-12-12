@@ -5,6 +5,7 @@ import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
+import { queuedChat } from "@milagre/shared/outbox";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
 import { isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
@@ -924,6 +925,7 @@ function ChatPane({
   const hostName = onSeveralComputers ? "" : (newChatProjects.find((item) => item.hostId === client.url)?.hostName ?? session.hostName);
   const computerName = projectCopies.find(isOpenCopy)?.hostName ?? session.hostName;
   const trayTarget = {
+    chat,
     computerId: client.url,
     owner: project.path,
     sessionId: params.id ? Number(params.id) : null,
@@ -1194,10 +1196,8 @@ function ChatPane({
         const picked = withAttachments ? [...attachments, ...mentioned] : extra;
         await outbox.enqueue({
           id,
-          computerId: client.url,
+          ...queuedChat(client.url, project.path, chat, id, trayTarget.sessionId),
           computerName: computerName || "Computer",
-          owner: project.path,
-          conversation: params.id ? `chat:${params.id}` : id,
           request: {
             projectPath: project.path,
             sessionId: params.id ? Number(params.id) : null,

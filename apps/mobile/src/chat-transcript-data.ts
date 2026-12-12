@@ -144,6 +144,7 @@ function actionFor(prs: PullRequest[], projectOf: (pr: PullRequest) => string | 
 }
 
 export function openSavedPr(url: string | undefined, setError: (message: string) => void) {
+  setError("");
   if (url) void Linking.openURL(url).catch(() => setError("Couldn’t open the pull request."));
   else setError("Reconnect to open this pull request.");
   return true;

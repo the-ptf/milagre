@@ -1,4 +1,4 @@
-import type { ChatSendRequest, WorktreeRequest } from "./model.ts";
+import type { AgentSession, ChatSendRequest, WorktreeRequest } from "./model.ts";
 export type OutboxAttachment = { name: string; base64?: string; path?: string; imageId?: string };
 export type OutboxInput = {
   id: string;
@@ -6,6 +6,7 @@ export type OutboxInput = {
   computerName: string;
   owner: string;
   conversation: string;
+  taskId?: string;
   request: ChatSendRequest;
   link?: { linkId: string; operationId: string };
   createWorktree?: WorktreeRequest;
@@ -22,6 +23,15 @@ export type OutboxItem = OutboxInput & {
 export type OutboxData = { version: 1; revision: number; items: OutboxItem[] };
 export type OutboxSnapshot = { loaded: boolean; items: OutboxItem[]; error: string };
 export type OutboxStorage = { read(): Promise<OutboxData | null>; write(data: OutboxData, previousRevision: number): Promise<void> };
+export type RecoveryTarget = { sessionId: number; worktreeId: number };
+export function queuedChat(
+  computerId: string,
+  owner: string,
+  chat: AgentSession | null | undefined,
+  id: string,
+  sessionId?: number | null,
+): Pick<OutboxInput, "owner" | "computerId" | "conversation" | "taskId">;
+export function taskRecoveryTarget(item: OutboxItem, computerId: string, owner: string, chat: AgentSession | null | undefined): RecoveryTarget | undefined;
 export function canCancelOutbox(item: OutboxItem): boolean;
 export function createOutbox(options: {
   storage: OutboxStorage;
@@ -35,7 +45,7 @@ export function createOutbox(options: {
   enqueue(item: OutboxInput): Promise<OutboxItem>;
   remove(id: string): Promise<void>;
   retry(id: string): Promise<void>;
-  recover(id: string, target: { sessionId: number; worktreeId: number }): Promise<void>;
+  recover(id: string, target: RecoveryTarget): Promise<void>;
   retryStorage(): Promise<void>;
   flush(): Promise<void>;
 };

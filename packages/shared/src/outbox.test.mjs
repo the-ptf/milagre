@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOutbox, canCancelOutbox } from "./outbox.mjs";
+import { createOutbox, canCancelOutbox, queuedChat, taskRecoveryTarget } from "./outbox.mjs";
 
 const input = (id, patch = {}) => ({
   id,
@@ -246,4 +246,45 @@ test("a definite pre-send setup failure can retry, and a failed lane does not ho
   await box.flush();
   await box.flush();
   assert.deepEqual(delivered, ["other-chat", "first", "later"]);
+});
+
+test("a failed task reply survives restart and only moves to its replacement Chat on explicit recovery", async () => {
+  const storage = disk();
+  const delivered = [];
+  const options = {
+    storage,
+    available: () => true,
+    deliver: async (item) => {
+      delivered.push(item);
+      if (item.request.sessionId === 4) throw new Error("Archived");
+      return { sessionId: item.request.sessionId };
+    },
+  };
+  const chat = { id: 4, worktree_id: 3, orchestrator: { taskId: "task" } };
+  const next = { ...chat, id: 9, worktree_id: 8 };
+  const attachments = [{ name: "proof.txt", base64: "YWJj" }];
+  const box = createOutbox(options);
+  await box.enqueue(input("reply", { ...queuedChat("studio", "/p", chat, "reply"), attachments }));
+  await box.flush();
+  const restored = createOutbox(options);
+  await restored.flush();
+  const [item] = restored.getSnapshot().items;
+  assert.equal(item.status, "failed");
+  assert.equal(item.request.sessionId, 4);
+  assert.equal(delivered.length, 1);
+  for (const other of [chat, { ...next, archived: true }, { ...next, readOnlyReason: "Closed" }, { ...next, orchestrator: { taskId: "other" } }])
+    assert.equal(taskRecoveryTarget(item, "studio", "/p", other), undefined);
+  assert.equal(taskRecoveryTarget(item, "laptop", "/p", next), undefined);
+  assert.equal(taskRecoveryTarget(item, "studio", "/other", next), undefined);
+  assert.equal(taskRecoveryTarget({ ...item, phase: "dispatching" }, "studio", "/p", next), undefined);
+  assert.equal(taskRecoveryTarget({ ...item, taskId: undefined }, "studio", "/p", next), undefined);
+  const target = taskRecoveryTarget(item, "studio", "/p", next);
+  assert.deepEqual(target, { sessionId: 9, worktreeId: 8 });
+  assert.equal(delivered.length, 1);
+  await restored.recover(item.id, target);
+  assert.equal(delivered.length, 2);
+  assert.equal(delivered[1].id, item.id);
+  assert.equal(delivered[1].request.sessionId, 9);
+  assert.equal(delivered[1].request.body, "reply");
+  assert.deepEqual(delivered[1].attachments, attachments);
 });
