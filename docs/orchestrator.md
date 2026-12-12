@@ -294,6 +294,9 @@ Angelo caps its configured task mode at that permission ceiling and stores the g
 reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
 advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
 again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
+Every `orchestrator_send` from an agent in a Chat carries that grant, with or without `execution`, so a request Angelo
+turns into a task never runs above the calling Chat's mode or outside its Projects; a reply to an existing task that
+runs beyond them is refused. Outside clients keep their configured allowance for plain requests.
 An agent's `orchestrator_send` with `execution: true` waits until Angelo has placed the task (`access.cjs` gates
 routing, the start window and the start itself). When the router picks a Project outside the grant, the task waits at
 the `access` step ("Waiting for approval in the Chat that sent it…" on desktop and phone) while the calling Chat shows
@@ -335,6 +338,11 @@ its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause 
 A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
 Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
 so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
+
+An Angelo Routine an agent created (`createdBy` an agent's Chat) runs each task within that Chat's Projects and permission
+mode at Run time (`routineGrant`), capped again by the Routine's own mode, so scheduling one never widens what the agent
+could do itself. Only the Chat that created it sees it in `routine_list` and can change, run or delete it; the owner's
+Angelo Routines are not reachable from Project Chats' tools at all.
 
 The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
 phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.

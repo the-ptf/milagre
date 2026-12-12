@@ -396,14 +396,12 @@ function createLocalMcpHost({
     async setProjectAccount({ projectPath, provider, accountId }, assertActive) {
       await validateProject(projectPath);
       assertActive();
-      return assignProjectAccount(projectPath, provider, accountId, () => {
-        assertActive();
-        return true;
-      });
+      return assignProjectAccount(projectPath, provider, accountId, () => (assertActive(), true));
     },
     requestProjectScope,
     callerModeWith,
     callerMode,
+    confirm,
     importer: imports && { ...imports, confirm, callerMode },
     validateChat: validateDesignChat,
     async addProject({ projectPath }, caller, inScope = () => false, onGrant) {
@@ -464,7 +462,7 @@ function createLocalMcpHost({
       const result = await createWorktree({ localMcp: { operationId, assertActive } }, args);
       return { projectPath: args.projectPath, worktreeId: result.worktreeId, ...(result.setupNote ? { setupNote: result.setupNote } : {}) };
     },
-    ...chatTools(chat, invoke, { assertNotWaiting, callerMode, confirm, chats, scopeStates }),
+    ...chatTools(chat, invoke, { assertNotWaiting, callerMode, confirm, checkMode, assertStillAllowed, chats, scopeStates }),
     async createChat({ projectPath, worktreeId }, operationId, assertActive) {
       await project(projectPath);
       assertActive();

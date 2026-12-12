@@ -31,6 +31,20 @@ const projectPathField = z
     "Another Project on this computer, by its path from project_list. Left out, this Chat's Project. Unless this Chat runs in Full permission or already has access to it, the user approves first on a card in this Chat: wait for its result.",
   );
 const OUTSIDE_REFUSED = "Routines in other Projects are unavailable here.";
+const APPROVAL_UNAVAILABLE = "This Routine needs the user's approval, which this Chat can't ask for. Change it in Milagre instead.";
+const MODE_NAMES = { auto: "Auto mode", full: "Full permission" };
+
+const runMode = (routine) => (["ask", "auto", "full"].includes(routine.permissionMode) ? routine.permissionMode : "auto");
+
+function guardReasons(routine, caller) {
+  const { raisesMode } = require("../agents/permissions.cjs");
+  return [
+    ...(routine.createdBy?.kind === "user" ? ["The user set up this Routine."] : []),
+    ...(raisesMode(runMode(routine), caller) ? [`Its Runs work in ${MODE_NAMES[runMode(routine)]}, more than this Chat's agent has.`] : []),
+  ];
+}
+
+const pausesOnly = (patch) => Object.keys(patch).length === 1 && patch.enabled === false;
 
 function expiresInMs(value) {
   const match = /^(\d+)([mhd])$/.exec(value);
@@ -149,15 +163,20 @@ function createRoutineTools({
         throw new Error(OUTSIDE_REFUSED);
       },
       linkProjects = async () => [],
+      callerMode = async () => "ask",
+      confirm = async () => {
+        throw new Error(APPROVAL_UNAVAILABLE);
+      },
     } = {},
   ) {
     const project = projectOfKey(chatId);
     const linkChat = isLinkScopeKey(project);
     const inProjectOf = (projectPath) => (routine) =>
-      routine.target?.kind === "orchestrator" ||
-      (routine.target?.kind === "chat"
-        ? projectOfKey(routine.target.chatId) === projectPath
-        : routine.target?.kind === "new-chat" && routine.target.projectPath === projectPath);
+      routine.target?.kind === "orchestrator"
+        ? routine.createdBy?.chatId === chatId
+        : routine.target?.kind === "chat"
+          ? projectOfKey(routine.target.chatId) === projectPath
+          : routine.target?.kind === "new-chat" && routine.target.projectPath === projectPath;
     const inProject = linkChat ? (routine) => routine.target?.kind === "chat" && routine.target.chatId === chatId : inProjectOf(project);
     const reached = async (projectPath) => {
       if (projectPath === undefined || projectPath === project) return inProject;
@@ -173,6 +192,11 @@ function createRoutineTools({
       if (!routine || !(await reached(projectPath))(routine)) throw new Error(notFound(id, projectPath));
       return routine;
     };
+    const approved = async (routine, action, detail) => {
+      const reasons = guardReasons(routine, await callerMode());
+      if (!reasons.length) return;
+      await confirm({ title: `${action} "${routine.name}"?`, description: reasons.join(" "), detail: JSON.stringify(detail, null, 2) });
+    };
     const elsewhere = { projectPath: projectPathField };
     const reach = linkChat ? "of this Chat, or in a Project with projectPath" : "in this Chat's Project, or in another Project with projectPath";
     const tools = [
@@ -180,7 +204,7 @@ function createRoutineTools({
         name: ROUTINE_LIST,
         description: linkChat
           ? "List the Heartbeats of this Chat, or the Routines of a Project with projectPath: id, name, trigger, where Runs go, next run and whether it is enabled."
-          : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
+          : "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo Routines this Chat set up: id, name, trigger, where Runs go, next run and whether it is enabled.",
         input: { ...elsewhere },
         readOnly: true,
         run: async ({ projectPath }) => {
@@ -326,6 +350,7 @@ function createRoutineTools({
           if ([linearEvent, team, label, state].some((value) => value !== undefined))
             patch.trigger = linearTrigger(current.trigger, { linearEvent, team, label, state });
           if (fallback !== undefined) patch.fallback = fallback;
+          if (!pausesOnly(patch)) await approved(current, "Change the Routine", patch);
           const routine = store.update(id, patch);
           if (routine.target?.kind === "chat") await keepChat(routine.target.chatId);
           return `Updated "${routine.name}": ${summary(routine)}${fallback !== undefined ? `, retries on ${fallbackText(routine)}` : ""}.`;
@@ -349,6 +374,7 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
+          await approved(routine, "Run the Routine", { prompt: routine.prompt });
           const run = await scheduler.runNow(id);
           const detail = run?.error ?? run?.summary;
           return `Ran "${routine.name}": ${run?.status ?? "unknown"}.${detail ? ` ${detail}` : ""}`;

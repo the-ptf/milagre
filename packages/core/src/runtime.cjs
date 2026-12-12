@@ -1184,7 +1184,7 @@ function createRuntime(options) {
           closePage: async (target, id) => emit("browser-panel:close-page", { chatId: target, pageId: id }),
           closeAll: async (target) => emit("browser-panel:close-chat-pages", { chatId: target }),
         },
-        { roots: () => worktreePaths(chatId).then((paths) => [...paths, path.join(require("node:os").homedir(), "Downloads")]) },
+        require("./chat-browser-tools.cjs").chatUploads(chatId, worktreePaths, agents),
       ),
       ...(existsSync(path.join(__dirname, "design-mcp-tools.cjs"))
         ? []

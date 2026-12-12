@@ -1612,6 +1612,34 @@ test("an Angelo Routine's Run always starts a task, even when the router would o
   assert.ok(!store.read().messages.some((message) => message.text === "Two tasks are running."), "a Routine's Run gets no chat reply");
 });
 
+test("an Angelo Routine an agent set up runs within that Chat's Projects and mode, not Angelo's", async (t) => {
+  const { routineGrant } = require("./execution-grant.cjs");
+  const { orchestrator, store, calls } = setup(t, { reply: { ...BRIEFED, project: "/p/rdfood" } });
+  orchestrator.saveSettings({ permissionMode: "full" });
+  const createdBy = { kind: "agent", chatId: "/p/gym#4" };
+  const scopes = { "/p/gym#4": { projectPaths: ["/p/gym"], permissionMode: "full" } };
+  const grant = routineGrant({ createdBy, permissionMode: "auto" }, (chatId) => scopes[chatId] ?? null);
+  assert.deepEqual(grant, { projectPaths: ["/p/gym"], permissionMode: "auto" }, "never more than the mode it was set up with");
+  assert.equal(
+    routineGrant({ createdBy: { kind: "user" }, permissionMode: "full" }, () => scopes["/p/gym#4"]),
+    null,
+  );
+  assert.deepEqual(
+    routineGrant({ createdBy, permissionMode: "full" }, () => {
+      throw new Error("Chat is unavailable or archived");
+    }),
+    { projectPaths: ["/p/gym"], permissionMode: "ask" },
+  );
+  const task = await orchestrator.sendFromRoutine("triage the rdfood inbox", { ...RUN, permissionMode: "auto", executionGrant: grant });
+  assert.equal(store.task(task.id).permissionMode, "auto");
+  assert.deepEqual(store.task(task.id).executionGrant, grant);
+  await until(() => store.task(task.id)?.state === "waiting");
+  await orchestrator.startNow(task.id).catch(() => {});
+  await until(() => store.task(task.id)?.state === "failed");
+  assert.match(store.task(task.id).error, /outside the originating MCP grant/);
+  assert.equal(calls.sent.length, 0);
+});
+
 test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) => {
   const { orchestrator, store } = setup(t, { enabled: false });
   await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn Angelo on/);

@@ -109,3 +109,26 @@ test("HTML tools accept multibyte documents over MCP and deliver preview images 
   assert.deepEqual((await call("html_preview"))[1], { type: "image", data: "aGVsbG8=", mimeType: "image/png" });
   assert.equal(JSON.parse((await call("html_render"))[0].text).characters, html.length);
 });
+
+test("an agent's preview reaches nothing on the network, loopback included", async (t) => {
+  const net = require("node:net");
+  const { previewHtml } = require("./html-render.cjs");
+  const connections = [];
+  const server = net.createServer((socket) => {
+    connections.push(socket.remoteAddress);
+    socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const target = `https://127.0.0.1:${server.address().port}`;
+  const html = `<link rel="stylesheet" href="${target}/style.css"><img src="${target}/leak.png?secret=1"><p style="font-family:x;background:url(${target}/bg.png)">Report</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`;
+  let result;
+  try {
+    result = await previewHtml({ html, width: 340 });
+  } catch (error) {
+    if (/needs Chrome or Chromium/.test(error.message)) return t.skip("no Chrome or Chromium on this computer");
+    throw error;
+  }
+  assert.ok(result.contentHeight > 0);
+  assert.deepEqual(connections, []);
+});

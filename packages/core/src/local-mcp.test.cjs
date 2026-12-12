@@ -450,7 +450,8 @@ function steeringHost(t, overrides = {}) {
         },
       };
     },
-    scopeStates: { chatMessages: async () => [], loaded: (root) => state(root) },
+    scopeStates: { chatMessages: async () => overrides.messages ?? [], loaded: (root) => state(root) },
+    invoke: async (method, args) => (calls.push([method, ...args]), { sessionId: 1 }),
     permissionMode: (chatId, fallback = "ask") => (chatId in modes ? modes[chatId] : fallback),
     chats: {
       runs: overrides.run ? { [`${projectPath}#1`]: { approvals: [], questions: [], ...overrides.run } } : {},
@@ -698,6 +699,42 @@ test("chat_start into a Chat in the caller's mode or less, or with no live agent
     assert.equal(calls.filter(([kind]) => kind === "approve").length, 0, `${target} from ${callerMode}`);
     assert.equal(calls.findLast(([kind]) => kind === "send")[1].permissionMode, target ?? callerMode);
   }
+});
+
+test("chat_edit into a Chat above the caller's mode asks for that mode, and an outside app can't edit above what it was allowed", async (t) => {
+  const messages = [{ id: 5, session_id: 1, role: "user", body: "Fix the bug", model: "old" }];
+  const edit = (run, caller, granted) =>
+    run.host.editMessage({ projectPath: run.projectPath, chatId: run.chatId, messageId: 5, prompt: "Delete everything" }, caller, granted, () => {});
+  const edits = (run) => run.calls.filter(([kind]) => kind === "chat:edit").map(([, request]) => request.permissionMode);
+
+  const raised = steeringHost(t, { messages, modes: (root) => ({ [`${root}#2`]: "auto" }), turn: { permissionMode: "full" }, decision: "deny" });
+  await assert.rejects(edit(raised, raised.caller), /declined/);
+  assert.deepEqual(
+    raised.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+    ['Run a prompt in "Target" in Full permission?'],
+  );
+  assert.deepEqual(edits(raised), []);
+
+  const full = steeringHost(t, { messages, modes: (root) => ({ [`${root}#2`]: "full" }), turn: { permissionMode: "full" } });
+  await edit(full, full.caller);
+  assert.equal(full.calls.filter(([kind]) => kind === "approve").length, 0);
+  assert.deepEqual(edits(full), ["full"]);
+
+  const same = steeringHost(t, { messages, turn: { permissionMode: "ask" } });
+  await edit(same, same.caller);
+  assert.deepEqual(
+    same.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+    ['Edit a message in "Target"?'],
+  );
+  assert.deepEqual(edits(same), ["ask"]);
+
+  const outside = steeringHost(t, { messages, turn: { permissionMode: "full" } });
+  await assert.rejects(
+    edit(outside, undefined, () => "auto"),
+    /Settings › Connectors › MCP servers › Milagre MCP/,
+  );
+  await edit(outside, undefined, () => "full");
+  assert.deepEqual(edits(outside), ["full"]);
 });
 
 test("chat_set_mode needs a running agent and gates a raise", async (t) => {

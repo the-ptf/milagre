@@ -22,7 +22,7 @@ const GUIDE = [
   "Keep it compact, usually under 600px tall. Lay out with flex-wrap or grid repeat(auto-fit,minmax(...,1fr)) so it reflows at 340px: about 90px for a row of short stats, 160px for larger blocks. No viewport units (vh, vw) and no fixed widths over 320px.",
   "Charts: inline SVG with a viewBox, width:100% and a height between 140 and 240px. Label axes and values in 11-12px text with fill var(--muted), gridlines in var(--line), series in var(--chart-1) to var(--chart-5), and leave room in the viewBox for labels. Lay a chart out at its real width (read clientWidth, redraw on resize) so text never stretches. A canvas reads colors with getComputedStyle and redraws on the window themechange event; prefer SVG.",
   "Theme variables: --ink, --ink-2, --muted, --background, --surface, --field, --line, --line-strong, --accent, --accent-ink, --accent-tint, --on-accent, --green, --orange, --red, --purple, --chart-1 to --chart-5, --font, --mono, --text-size, --radius.",
-  "Scripts are isolated from Milagre; remote scripts, fetch, forms and access to local files are blocked. HTTPS images and fonts work. Links open in the reader's browser.",
+  "Scripts are isolated from Milagre; remote scripts, fetch, forms and access to local files are blocked. HTTPS images and fonts work in the Chat, but html_preview loads nothing from the network, so they show as missing there. Links open in the reader's browser.",
 ].join(" ");
 
 function htmlRenderToolDefinitions(chatId, artifacts, { preview = previewHtml } = {}) {
@@ -83,10 +83,33 @@ async function chromeExecutable() {
   );
 }
 
+const OFFLINE_FLAGS = [
+  "--proxy-server=127.0.0.1:9",
+  "--proxy-bypass-list=<-loopback>",
+  "--host-resolver-rules=MAP * ~NOTFOUND",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+
+/** Fails every request the page makes except its own document and data: or blob: URLs, so an agent's HTML can't send anything out. */
+async function blockNetwork(session, documentUrl) {
+  session.on((method, params) => {
+    if (method !== "Fetch.requestPaused") return;
+    const url = String(params.request?.url ?? "");
+    const allowed = url === documentUrl || /^(?:data|blob):/i.test(url);
+    void session
+      .send(
+        allowed ? "Fetch.continueRequest" : "Fetch.failRequest",
+        allowed ? { requestId: params.requestId } : { requestId: params.requestId, errorReason: "BlockedByClient" },
+      )
+      .catch(() => {});
+  });
+  await session.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+}
+
 // Dedicated temporary profile: preview never opens or reads the user's browser session. Always torn down on error.
 // `run(page)` drives the headless page: `page.session` (CDP), `page.open(html)` navigates to the document, and
 // `page.messages` collects what its console logged and threw. `deadline` is when it gives up.
-async function withPreviewPage(run, { timeout = 20_000 } = {}) {
+async function withPreviewPage(run, { timeout = 20_000, offline = false } = {}) {
   const executable = await chromeExecutable();
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-html-preview-"));
   const adapter = createBrowserAdapter();
@@ -108,6 +131,7 @@ async function withPreviewPage(run, { timeout = 20_000 } = {}) {
         // A fresh profile has no saved key: without these, macOS Chrome asks for "Chrome Safe Storage" on every preview.
         "--use-mock-keychain",
         "--password-store=basic",
+        ...(offline ? OFFLINE_FLAGS : []),
         "about:blank",
       ],
       { stdio: "ignore", windowsHide: true },
@@ -150,9 +174,10 @@ async function withPreviewPage(run, { timeout = 20_000 } = {}) {
     await session.send("Runtime.enable");
     await session.send("Page.enable");
     await session.send("Log.enable");
+    const documentFile = path.join(directory, "preview.html");
+    if (offline) await blockNetwork(session, pathToFileURL(documentFile).href);
     // Navigate normally: document.write through setDocumentContent can stall when Chromium creates the sandboxed child frame.
     const open = async (html) => {
-      const documentFile = path.join(directory, "preview.html");
       await fs.writeFile(documentFile, html, { mode: 0o600 });
       await session.send("Page.navigate", { url: pathToFileURL(documentFile).href });
     };
@@ -171,35 +196,38 @@ async function withPreviewPage(run, { timeout = 20_000 } = {}) {
 }
 
 async function previewHtml({ html, width = 720, appearance = "light" }) {
-  return withPreviewPage(async ({ session, open, evaluate, messages, deadline }) => {
-    await session.send("Emulation.setDeviceMetricsOverride", { width, height: 120, deviceScaleFactor: 1, mobile: false });
-    await open(htmlRenderShell(html, HTML_RENDER_THEMES[appearance]));
-    let height;
-    while (!height) {
-      height = await evaluate("window.htmlRenderContentHeight");
-      if (Date.now() > deadline) {
-        const state = await evaluate(
-          "JSON.stringify({ready:document.readyState,visibility:document.visibilityState,protocol:location.protocol,frames:window.frames.length,height:window.htmlRenderContentHeight})",
-        );
-        throw Error(`The HTML page did not finish rendering. Check its scripts. Browser state: ${state}`);
+  return withPreviewPage(
+    async ({ session, open, evaluate, messages, deadline }) => {
+      await session.send("Emulation.setDeviceMetricsOverride", { width, height: 120, deviceScaleFactor: 1, mobile: false });
+      await open(htmlRenderShell(html, HTML_RENDER_THEMES[appearance]));
+      let height;
+      while (!height) {
+        height = await evaluate("window.htmlRenderContentHeight");
+        if (Date.now() > deadline) {
+          const state = await evaluate(
+            "JSON.stringify({ready:document.readyState,visibility:document.visibilityState,protocol:location.protocol,frames:window.frames.length,height:window.htmlRenderContentHeight})",
+          );
+          throw Error(`The HTML page did not finish rendering. Check its scripts. Browser state: ${state}`);
+        }
+        if (!height) await delay(100);
       }
-      if (!height) await delay(100);
-    }
-    // Allow image/font layout and scheduled interaction setup to settle, then measure again.
-    await delay(300);
-    height = htmlRenderHeight((await evaluate("window.htmlRenderContentHeight")) ?? height);
-    await session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-    const { data } = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
-    const diagnostics = await evaluate("window.htmlRenderConsole");
-    const overflow = await evaluate("window.htmlRenderOverflow");
-    return {
-      width,
-      contentHeight: height,
-      ...overflow,
-      consoleMessages: [...messages, ...(diagnostics ?? [])].slice(0, 50),
-      png: data,
-    };
-  });
+      // Allow image/font layout and scheduled interaction setup to settle, then measure again.
+      await delay(300);
+      height = htmlRenderHeight((await evaluate("window.htmlRenderContentHeight")) ?? height);
+      await session.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      const { data } = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+      const diagnostics = await evaluate("window.htmlRenderConsole");
+      const overflow = await evaluate("window.htmlRenderOverflow");
+      return {
+        width,
+        contentHeight: height,
+        ...overflow,
+        consoleMessages: [...messages, ...(diagnostics ?? [])].slice(0, 50),
+        png: data,
+      };
+    },
+    { offline: true },
+  );
 }
 
 /**

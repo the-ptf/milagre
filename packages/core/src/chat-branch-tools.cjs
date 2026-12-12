@@ -3,7 +3,7 @@ const { lastUserModel } = require("@milagre/shared/agent-runs");
 const { canEditMessage, messagesAfter } = require("@milagre/shared/message-edit");
 const { z } = require("zod");
 
-function createChatBranchTools({ host, chatInput, read, act, mutate, caller }) {
+function createChatBranchTools({ host, chatInput, read, act, mutate, caller, granted, assertActive }) {
   return [
     mutate(
       "chat_fork",
@@ -29,7 +29,7 @@ function createChatBranchTools({ host, chatInput, read, act, mutate, caller }) {
       "Edit one of the user's own typed messages in another Chat (messageId from chat_read) and run that Chat again from it, as Edit message does: a running turn stops, every message after it is removed, the agent's session rewinds to just before it, and undoFiles (default true) puts back the files the removed turns changed, keeping ones edited since. Its images and files stay. Unless this Chat runs in Full permission, the user approves first: wait for the result, don't end the turn or move on.",
       "start",
       { ...chatInput, messageId: z.number().int().positive(), prompt: z.string().trim().min(1).max(100000), undoFiles: z.boolean().default(true) },
-      (args) => host.editMessage(args, caller),
+      (args) => host.editMessage(args, caller, granted, assertActive),
     ),
     read("chat_btw_read", "Read the latest ephemeral side question's answer and status.", chatInput, (args) => host.sideQuestion(args, "read")),
     act(
@@ -42,9 +42,9 @@ function createChatBranchTools({ host, chatInput, read, act, mutate, caller }) {
   ];
 }
 
-function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, confirm, chats, scopeStates }) {
+function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, confirm, checkMode, assertStillAllowed, chats, scopeStates }) {
   return {
-    async editMessage({ projectPath, chatId, messageId, prompt, undoFiles = true }, caller) {
+    async editMessage({ projectPath, chatId, messageId, prompt, undoFiles = true }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
       if (caller === chatId) throw Error("A Chat can't edit its own messages.");
       assertNotWaiting(state, caller, chatId, "edit");
@@ -52,13 +52,17 @@ function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, conf
       const message = messages.find((item) => item.id === messageId);
       if (!canEditMessage(message)) throw Error("Only the user's own typed messages can be edited. chat_read lists their ids.");
       const removed = messagesAfter(messages, messageId);
-      if (caller && (await callerMode(caller)) !== "full")
+      const latest = chats.turnSettings(chatId) ?? {};
+      const mode = latest.permissionMode ?? session.permissionMode ?? "ask";
+      const fromCaller = await callerMode(caller, granted?.());
+      const raised = await checkMode(caller, chatId, mode, session, { prompt, asked: false, fromCaller });
+      if (!raised && caller && fromCaller !== "full")
         await confirm(caller, {
           title: `Edit a message in "${session.title || session.generatedTitle || "Chat"}"?`,
           description: `${removed ? `The ${removed} ${removed === 1 ? "message" : "messages"} after it are removed${undoFiles ? " and the files they changed go back" : ""}, then` : "Then"} the Chat runs again from the edited message.`,
           detail: prompt,
         });
-      const latest = chats.turnSettings(chatId) ?? {};
+      assertStillAllowed(caller, mode, granted, assertActive);
       const model = latest.model || message.model || lastUserModel({ ...state, messages }, session.id);
       if (!model) throw Error("Choose a model for this Chat before editing it");
       const result = await invoke("chat:edit", [
@@ -75,7 +79,7 @@ function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, conf
           keepAttachments: true,
           provider: session.provider ?? latest.provider ?? "claude",
           model,
-          permissionMode: latest.permissionMode ?? session.permissionMode ?? "ask",
+          permissionMode: mode,
           undoFiles: undoFiles ? {} : null,
         },
       ]);
