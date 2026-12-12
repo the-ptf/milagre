@@ -39,12 +39,19 @@ export function useDesktopUpdates(state: UpdateState | null, installedEvent: str
   const { thisMac, computers } = useComputers();
   const local = useMemo(() => target(LOCAL_COMPUTER, thisMac, () => window.dispatchEvent(new Event(installedEvent))), [thisMac, installedEvent]);
   const targets = useMemo(() => {
-    return [local, ...computers.filter((c) => c.state === "online").map((c) => target(c.id, c.name, () => {}))];
+    const paired = computers
+      .filter((c) => c.state !== "off" && c.state !== "refused")
+      .map((c) => ({
+        ...target(c.id, c.name, () => {}),
+        connection: JSON.stringify([c.hostId, c.relayHost, c.addedAt]),
+        offline: c.state !== "online",
+      }));
+    return [local, ...paired];
   }, [local, computers]);
   const store = useComputerUpdates(storage);
   useEffect(() => {
     store.setTargets(targets);
-    const unwatch = targets.map((t) => bridgeFor(t.id).onProviderUpdatesChanged?.(() => void store.refresh(t)));
+    const unwatch = targets.filter((t) => !t.offline).map((t) => bridgeFor(t.id).onProviderUpdatesChanged?.(() => void store.refresh(t)));
     const focus = () => void store.refreshAll();
     window.addEventListener("focus", focus);
     return () => {

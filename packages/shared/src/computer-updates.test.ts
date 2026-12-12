@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { HostUpdate } from "./app-update.ts";
+import { RESTART_GIVE_UP_MS, type HostUpdate } from "./app-update.ts";
 import { ComputerUpdates, offers, SNOOZE_MS, updateAction, type UpdateTarget } from "./computer-updates.ts";
 import type { ProviderUpdate } from "./provider-update-view.ts";
 
@@ -330,4 +330,138 @@ test("a snoozed offer started elsewhere becomes visible for progress polling", a
   store.follow();
   await store.refresh(host, true);
   assert.deepEqual(rows(), []);
+});
+
+test("a separate local restart waits until previously accepted remote work is dispatched", async (t) => {
+  const { store, rows } = setup(t);
+  const local = computer("local", [], ready);
+  const remote = computer("studio", [claude], ready);
+  const cli = Promise.withResolvers<void>();
+  const sent = Promise.withResolvers<void>();
+  const accepted = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  remote.install = async () => {
+    await cli.promise;
+    return { ok: true };
+  };
+  remote.restart = async () => {
+    calls.push("studio");
+    sent.resolve();
+    await accepted.promise;
+  };
+  local.restart = async () => calls.push("local");
+  store.setTargets([local, remote]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const checked = Promise.withResolvers<void>();
+  local.app = async () => {
+    checked.resolve();
+    return ready;
+  };
+  const first = store.update(rows().filter((row) => row.host === "studio"));
+  const second = store.update(rows().filter((row) => row.host === "local"));
+  await checked.promise;
+  cli.resolve();
+  await sent.promise;
+  assert.deepEqual(calls, ["studio"]);
+  accepted.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, ["studio", "local"]);
+});
+
+test("a queued restart waits for a transient disconnect and verifies the same pairing when it returns", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [claude], ready);
+  const offline = { ...host, offline: true };
+  const done = Promise.withResolvers<void>();
+  const installed = Promise.withResolvers<void>();
+  let restarts = 0;
+  host.install = async () => {
+    await done.promise;
+    return { ok: true };
+  };
+  host.restart = async () => restarts++;
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const unsubscribe = store.subscribe(() => {
+    if (rows().some((row) => row.status === "done")) installed.resolve();
+  });
+  const first = store.update(rows());
+  store.setTargets([offline]);
+  done.resolve();
+  await installed.promise;
+  unsubscribe();
+  assert.equal(restarts, 0);
+  assert.equal(rows()[0]?.status, "queued");
+  store.setTargets([host]);
+  await first;
+  assert.equal(restarts, 1);
+  store.setTargets([offline]);
+  assert.equal(rows()[0]?.status, "updating");
+  assert.equal(rows()[0]?.version, ready.version);
+  host.app = async () => ({ ...ready, current: "1.0.1", status: "up-to-date", version: null });
+  store.setTargets([host]);
+  await store.refreshAll();
+  assert.equal(rows()[0]?.status, "done");
+  assert.equal(restarts, 1);
+});
+
+test("a disconnected restart retains its original deadline but a replacement never inherits it", async (t) => {
+  const { store, rows, advance } = setup(t);
+  const host = computer("studio", [], ready);
+  host.restart = async () => {};
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  await store.update(rows());
+  advance(RESTART_GIVE_UP_MS - 1);
+  store.setTargets([{ ...host, offline: true }]);
+  advance(1);
+  assert.match(rows()[0]?.error ?? "", /hasn't come back/);
+  store.setTargets([{ ...host, connection: {} }]);
+  await store.refreshAll();
+  assert.equal(rows()[0]?.status, "available");
+});
+
+test("a pre-restart error delayed by provider reads cannot fail the accepted restart", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [], { ...ready, error: "Preparation failed" });
+  host.restart = async () => {};
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const gate = Promise.withResolvers<ProviderUpdate[]>();
+  host.providers = () => gate.promise;
+  const stale = store.refreshAll();
+  host.app = async () => ready;
+  await store.update(rows());
+  gate.resolve([]);
+  await stale;
+  assert.equal(rows()[0]?.status, "updating");
+  host.app = async () => ({ ...ready, error: "New failure" });
+  await store.refreshAll();
+  assert.equal(rows()[0]?.error, "New failure");
+});
+
+test("a download retry with numeric progress reserves only its own computer for restart", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [claude], { ...ready, status: "error", error: "Download failed" });
+  const other = computer("laptop", [claude]);
+  const gate = Promise.withResolvers<HostUpdate>();
+  const calls: string[] = [];
+  host.check = () => gate.promise;
+  host.restart = async () => calls.push("restart");
+  for (const target of [host, other])
+    target.install = async () => {
+      calls.push(target.id);
+      return { ok: true };
+    };
+  store.setTargets([host, other]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const retry = store.update(rows().filter((row) => row.tool === "milagre"));
+  host.app = async () => ({ ...ready, status: "downloading", progress: 75 });
+  await store.refreshAll();
+  assert.equal(rows()[0]?.percent, 75);
+  assert.equal(updateAction(rows()).busy, true);
+  await store.update(rows());
+  gate.resolve(ready);
+  await retry;
+  assert.deepEqual(calls, ["laptop", "restart"]);
 });

@@ -8,7 +8,8 @@ export type UpdateTarget = {
   id: string;
   name: string;
   local?: boolean;
-  connection?: object;
+  connection?: object | string;
+  offline?: boolean;
   providers(): Promise<ProviderUpdate[]>;
   app(): Promise<HostUpdate>;
   check(): Promise<HostUpdate>;
@@ -29,7 +30,7 @@ export type Offer = {
 export type UpdateGroup = { target: UpdateTarget; rows: Offer[] };
 export const actionable = (row: Offer) => row.status === "available" || row.status === "failed";
 export const running = (row: Offer) => row.status === "queued" || row.status === "updating";
-export const blocksInstall = (row: Offer) => running(row) && (row.tool !== "milagre" || row.percent == null);
+export const blocksInstall = (row: Offer) => running(row) && (row.tool !== "milagre" || row.retryDownload === true || row.percent == null);
 export function updateAction(rows: Offer[]) {
   const pending = rows.filter(actionable);
   const busy = rows.some(blocksInstall);
@@ -84,7 +85,7 @@ export function readSnoozes(value: string | null, now: number): Record<string, n
   }
 }
 
-type Run = { row: Offer; until?: number; restarting?: boolean };
+type Run = { row: Offer; until?: number; restarting?: boolean; sending?: boolean };
 type Read = { app: boolean; providers: boolean; promise: Promise<void>; followup?: Promise<void> };
 type Snapshot = { app: HostUpdate; providers: ProviderUpdate[] };
 export class ComputerUpdates {
@@ -121,13 +122,18 @@ export class ComputerUpdates {
   setTargets(targets: UpdateTarget[]) {
     for (const previous of this.targets) {
       const next = targets.find((t) => t.id === previous.id);
-      if (next && next.connection === previous.connection) continue;
+      const same = next && next.connection === previous.connection;
+      if (same && next.offline === previous.offline) continue;
       this.reads.delete(previous.id);
       this.snapshots.delete(previous.id);
-      for (const [key, run] of this.runs) if (run.row.host === previous.id) this.runs.delete(key);
+      for (const [key, run] of this.runs) {
+        if (run.row.host !== previous.id) continue;
+        if (!same) this.runs.delete(key);
+        else if (running(run.row) && !run.restarting) run.until = next.offline ? this.now() + RESTART_GIVE_UP_MS : undefined;
+      }
     }
     this.targets = targets;
-    for (const target of targets) if (!this.snapshots.has(target.id)) void this.refresh(target);
+    for (const target of targets) if (!target.offline && !this.snapshots.has(target.id)) void this.refresh(target);
     this.publish();
   }
   stop = () => {
@@ -135,7 +141,7 @@ export class ComputerUpdates {
     this.reads.clear();
     this.snapshots.clear();
     this.runs.clear();
-    clearTimeout(this.timer);
+    this.publish();
   };
   isSnoozed = (host: string, tool: string) => [snoozeKey(host), snoozeKey(host, tool)].some((key) => (this.snoozes[key] ?? 0) > this.now());
   snooze = (host: string, tool?: Tool) => {
@@ -157,9 +163,9 @@ export class ComputerUpdates {
     for (const [id, run] of this.runs) {
       if (!run.until) continue;
       if (run.until > now) next = Math.min(next, run.until);
-      else if (run.restarting) {
+      else if (running(run.row)) {
         const name = this.targets.find((t) => t.id === run.row.host)?.name ?? "your computer";
-        this.runs.set(id, { row: { ...run.row, status: "failed", error: restartLost(name) } });
+        this.fail(run.row, run.restarting ? restartLost(name) : `Lost connection to ${name}. Check for updates when it reconnects.`);
       } else this.runs.delete(id);
     }
     if (next < Infinity && this.targets.length) this.timer = setTimeout(() => this.publish(), next - now);
@@ -193,7 +199,7 @@ export class ComputerUpdates {
   refresh(target: UpdateTarget, progressOnly = false): Promise<void> {
     const id = target.id;
     const active = this.reads.get(id);
-    if (!this.targets.some((t) => t.id === id && t.connection === target.connection)) return Promise.resolve();
+    if (!this.targets.some((t) => t.id === id && t.connection === target.connection && !t.offline)) return Promise.resolve();
     const previous = this.snapshots.get(id);
     const busyTools = this.groups.find((group) => group.target.id === id)?.rows.filter(running) ?? [];
     const readApp = !progressOnly || busyTools.some((row) => row.tool === "milagre");
@@ -239,12 +245,24 @@ export class ComputerUpdates {
   private fail(row: Offer, error: string) {
     this.runs.set(offerId(row), { row: { ...row, status: "failed", error } });
   }
+  private changed() {
+    return new Promise<void>((resolve) => {
+      const unsubscribe = this.subscribe(() => {
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  private offline(target: UpdateTarget) {
+    return this.targets.find((item) => item.id === target.id)?.offline;
+  }
   private async retryDownload(target: UpdateTarget, row: Offer, current: () => boolean) {
     let state = await target.check();
     const deadline = this.now() + RESTART_GIVE_UP_MS;
     while (state?.status === "checking" || state?.status === "downloading") {
       if (this.now() >= deadline) throw new Error("Download is taking longer than expected. Check again later.");
       await new Promise((resolve) => setTimeout(resolve, 2000));
+      while (current() && this.offline(target)) await this.changed();
       if (!current()) throw new Error("Computer disconnected.");
       state = await target.app();
       if (state?.version && state.version !== row.version) throw new Error("A newer version is available. Check again.");
@@ -255,6 +273,7 @@ export class ComputerUpdates {
     const row = run.row;
     const key = offerId(row);
     const current = () => this.runs.get(key) === run;
+    while (current() && this.offline(target)) await this.changed();
     if (!current()) return;
     if (!queued) run.row = { ...row, status: "updating" };
     this.publish();
@@ -269,16 +288,7 @@ export class ComputerUpdates {
           if (next.row.host === row.host && next.row.tool !== "milagre" && next.row.status === "queued") next.row = { ...next.row, status: "updating" };
         }
       } else {
-        const state = await (row.retryDownload ? this.retryDownload(target, row, current) : target.app());
-        if (!current()) return;
-        if (state?.current === row.version) this.finish(row);
-        else {
-          if (state?.status !== "downloaded" || state.version !== row.version)
-            throw new Error(state?.error || "Update is no longer ready. Check for updates again.");
-          await target.restart(row.version);
-          if (!current()) return;
-          this.runs.set(key, { row: { ...row, status: "updating", error: undefined }, restarting: true, until: this.now() + RESTART_GIVE_UP_MS });
-        }
+        await this.applyApp(target, run, current);
       }
     } catch (error) {
       if (!current()) return;
@@ -286,10 +296,53 @@ export class ComputerUpdates {
     }
     this.publish();
   }
+  private async applyApp(target: UpdateTarget, run: Run, current: () => boolean) {
+    const { row } = run;
+    let retry = row.retryDownload;
+    while (current()) {
+      if (this.offline(target)) {
+        await this.changed();
+        continue;
+      }
+      let state: HostUpdate;
+      try {
+        state = await (retry ? this.retryDownload(target, row, current) : target.app());
+      } catch (error) {
+        if (this.offline(target)) continue;
+        throw error;
+      }
+      retry = false;
+      if (!current() || this.offline(target)) continue;
+      if (state?.current === row.version) return this.finish(row);
+      if (state?.status !== "downloaded" || state.version !== row.version)
+        throw new Error(state?.error || "Update is no longer ready. Check for updates again.");
+      if (target.local) {
+        const pending = () => [...this.runs.values()].some((other) => other !== run && running(other.row) && !other.restarting);
+        while (current() && pending()) await this.changed();
+        if (!current()) return;
+      }
+      run.sending = true;
+      if (target.local) this.publish();
+      try {
+        await target.restart(row.version);
+      } catch (error) {
+        if (!this.offline(target)) throw error;
+      }
+      if (!current()) return;
+      this.reads.delete(target.id);
+      this.runs.set(offerId(row), { row, restarting: true, until: this.now() + RESTART_GIVE_UP_MS });
+      return;
+    }
+  }
+  restartingLocally() {
+    const local = this.targets.find((target) => target.local);
+    return !!local && [...this.runs.values()].some((run) => run.row.host === local.id && (run.sending || run.restarting));
+  }
   update = async (selection: Offer[]) => {
+    if (this.restartingLocally()) return;
     const ids = new Set(selection.map(offerId));
     const batches = this.groups.flatMap(({ target, rows }) => {
-      if (rows.some(blocksInstall)) return [];
+      if (target.offline || rows.some(blocksInstall)) return [];
       const selected = rows.filter((r) => ids.has(offerId(r)) && actionable(r));
       if (!selected.length) return [];
       const runs = selected.map((row): Run => ({ row: { ...row, status: "queued", error: undefined } }));

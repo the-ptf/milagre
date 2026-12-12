@@ -150,7 +150,9 @@ function UpdatesPopover({ store, groups }: { store: ComputerUpdates; groups: Upd
   const panel = useRef<HTMLDivElement>(null);
   const bounds = useAnchoredPopover({ opened, setOpened, trigger, panel, width: 380, height: 560 });
   const rows = groups.flatMap((group) => group.rows);
-  const { pending, busy, retry, label } = updateAction(rows);
+  const restarting = store.restartingLocally();
+  const { pending: offers, busy, retry, label } = updateAction(rows);
+  const pending = offers.filter((row) => !groups.find((group) => group.target.id === row.host)?.target.offline);
   return (
     <>
       <IconButton
@@ -194,7 +196,7 @@ function UpdatesPopover({ store, groups }: { store: ComputerUpdates; groups: Upd
               <AnimatePresence initial={false}>
                 {groups.map((group, index) => (
                   <Collapse key={group.target.id} index={index}>
-                    <Group store={store} group={group} first={index === 0} disabled={group.rows.some(blocksInstall)} />
+                    <Group store={store} group={group} first={index === 0} disabled={restarting || !!group.target.offline || group.rows.some(blocksInstall)} />
                   </Collapse>
                 ))}
               </AnimatePresence>

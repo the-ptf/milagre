@@ -132,6 +132,28 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
       }
       if (!blip) throw new Error(`${computer.name} is offline.`);
     }
+    if (method === "agent:update-cli") {
+      const [provider, version] = bare;
+      if (!computer || bare.length !== 2 || !["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version)
+        throw new Error("Select a CLI update offered by this computer.");
+      const offers = await computers.invoke(computerId, "agent:provider-updates", []);
+      const current = computers.list().find((item) => item.id === computerId);
+      if (
+        !current ||
+        current.hostId !== computer.hostId ||
+        current.addedAt !== computer.addedAt ||
+        current.relayHost !== computer.relayHost ||
+        !Array.isArray(offers) ||
+        !offers.some(
+          (item) =>
+            item?.provider === provider &&
+            item.version === version &&
+            !item.progress &&
+            (!item.queueState || ["available", "failed"].includes(item.queueState)),
+        )
+      )
+        throw new Error("The selected CLI update is no longer available. Check for updates again.");
+    }
     const result = await computers.invoke(computerId, method, bare);
     const scope = cache && OPENED.has(method) && result?.state && typeof result.path === "string" ? `${computerId}\n${result.path}` : null;
     const mark = {};

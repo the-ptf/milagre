@@ -26,11 +26,15 @@ window.__providers = [];
 window.__paired = [];
 window.milagre = {
   computers: { list:async()=>({thisMac:"Victor XPro",computers:[{id:"studio",name:"Studio",state:"online"}]}) },
+  onComputersChanged: (listener) => {
+    window.__studioState = (state, name) => listener({thisMac:"Victor XPro", computers:[{id:"studio",name,state}]});
+  },
   getProviderUpdates:async()=>window.__providers,
   on:()=>({
     ...window.milagre,
     getProviderUpdates:async()=>window.__paired,
-    readHostUpdate:async()=>null,
+    readHostUpdate:async()=>window.__studioApp ?? null,
+    installHostUpdate:async(version)=>{ window.__studioRestart = version; },
   }),
   getAppVersion: async () => "1.2.2", getReleaseChannel: async () => "stable",
   getUpdateState: async () => window.__state,
@@ -292,6 +296,27 @@ async function browserChecks() {
     await evaluate(`document.querySelector('${panel} [aria-label="Dismiss Antigravity CLI for 48 hours"]').click()`);
     await waitFor(`!document.querySelector('${trigger}') && !document.querySelector('${panel}')`);
     await screenshot("computer-updates-hidden");
+    await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`);
+    await waitFor(`!!document.querySelector('[aria-label="Collapse sidebar"]')`);
+    await waitFor(sidebarSettled);
+    assert.equal(await evaluate(`!!document.querySelector('${trigger}')`), false);
+    await screenshot("computer-updates-hidden-expanded");
+    await evaluate(`window.__studioApp = {status:"downloaded", current:"1.2.2", version:"1.2.5", progress:100};
+      window.dispatchEvent(new Event("focus"))`);
+    await waitFor(visible);
+    await evaluate(`document.querySelector('${trigger}').click()`);
+    await waitFor(`!!document.querySelector('${panel} [aria-label="Update Milagre"]')`);
+    await evaluate(`document.querySelector('${panel} [aria-label="Update Milagre"]').click()`);
+    await waitFor('window.__studioRestart === "1.2.5"');
+    await evaluate('window.__studioState("reconnecting", "Studio Mac")');
+    await waitFor(`document.querySelector('${panel}')?.textContent.includes("Studio Mac")`);
+    const progress = await evaluate(`document.querySelector('${panel}').textContent`);
+    for (const expected of ["1.2.2", "1.2.5", "Updating"]) assert.ok(progress.includes(expected), progress);
+    await evaluate(`window.__studioApp = {status:"up-to-date", current:"1.2.5", version:null, progress:0};
+      window.__studioState("online", "Studio Mac")`);
+    await waitFor(`document.querySelector('${panel} [role=status]')?.textContent.includes("Updated")`);
+    await waitFor(`!document.querySelector('${trigger}') && !document.querySelector('${panel}')`);
+    console.log("PASS: an accepted restart retains its versions through reconnection and confirms the returned release");
     console.log("PASS: Computers beside Settings, mixed offers, failure tooltip, scoped dismissals, divider cleanup and empty state");
     console.log("PASS: update pill above the chat composer morphs into the card in place, falling back to the bottom left without a visible Chat");
     console.log("PASS: update progress, ready card, dismissal, one-click install from Settings, retries and keyboard access");
