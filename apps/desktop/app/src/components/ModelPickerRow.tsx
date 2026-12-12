@@ -51,7 +51,8 @@ export function ModelPickerRow({
 }) {
   const meta = metaLabel(model);
   const description = [model.description, model.credits ? `Uses ${formatCredits(model.credits)} the credits Auto would` : undefined].filter(Boolean).join(". ");
-  const row = (
+  const name = <strong className="min-w-0 truncate font-medium">{model.name}</strong>;
+  return (
     <div
       id={modelRowId(model)}
       role="option"
@@ -63,7 +64,13 @@ export function ModelPickerRow({
       className={`relative flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-inline pr-1.5 pl-2 text-13 font-medium text-ink transition-colors ${highlighted ? "bg-hover-2" : ""}`}
     >
       {mixed && <ProviderLogo provider={model.provider} size={16} />}
-      <strong className="min-w-0 truncate font-medium">{model.name}</strong>
+      {description ? (
+        <Tooltip label={description} wrap asChild>
+          {name}
+        </Tooltip>
+      ) : (
+        name
+      )}
       {meta && (
         <span data-picker-meta className="shrink-0 rounded-inline bg-field px-1 text-10 font-medium text-ink-3 tabular-nums">
           {meta}
@@ -97,13 +104,6 @@ export function ModelPickerRow({
         {selected && !highlighted && <Icon icon={Tick02Icon} size={14} className="shrink-0" />}
       </span>
     </div>
-  );
-  return description ? (
-    <Tooltip label={description} wrap className="w-full">
-      {row}
-    </Tooltip>
-  ) : (
-    row
   );
 }
 

@@ -570,9 +570,9 @@ export function ChatComposer({
             <div
               data-chat-width={appearance.chatWidth}
               data-composer-wrap
-              className={`chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
+              className={`group/composer-wrap chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
             >
-              <UpdatePillSlot className={`bottom-full ${isNewChat ? "mb-2" : "mb-1.5"}`} />
+              <UpdatePillSlot className={`bottom-full group-has-[[data-model-picker]]/composer-wrap:invisible ${isNewChat ? "mb-2" : "mb-1.5"}`} />
               {sideQuestions.overlay}
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
