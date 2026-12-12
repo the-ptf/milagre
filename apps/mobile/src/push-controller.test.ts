@@ -173,6 +173,7 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
 });
 
 const SHEETS_OVER_PAGES = new Set([
+  "computer-updates",
   "design-share-sheet",
   "flow-step",
   "flow-add-step",
@@ -193,7 +194,9 @@ test("the sheets that keep a Chat viewed are the layout's sheets and transparent
   assert.ok(overlays.includes("permission-sheet"));
   // Every sheet either opens over the Chat, keeping it viewed, or over a full-screen page that already hides it.
   assert.deepEqual([...SHEETS_OVER_CHAT, ...SHEETS_OVER_PAGES].sort(), overlays.sort());
-  assert.equal(viewedChat("/design-share-sheet", null, { hostId: host.id, chatId: "/p#1" }, host.id), null);
+  for (const sheet of SHEETS_OVER_PAGES) {
+    assert.equal(viewedChat(`/${sheet}`, null, { hostId: host.id, chatId: "/p#1" }, host.id), null, sheet);
+  }
 });
 
 test("Forget persists removal without waiting for a suspended unregister", async () => {

@@ -19999,6 +19999,7 @@ test("the phone's update chip installs the advertised release on the connected c
   let transport;
   let refreshed = 0;
   const { ProviderUpdatesProvider } = load("provider-update-notice.tsx", {
+    "./phone-updates": { PhoneUpdates: { Provider: "PhoneUpdates" }, usePhoneUpdates: () => ({ isSnoozed: () => false }) },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Pressable: "Pressable", Text: "Text", View: "View", useWindowDimensions: () => ({ width: 390, height: 844 }) },

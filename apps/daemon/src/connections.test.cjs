@@ -236,7 +236,7 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
   const daemon = await daemonFixture(t);
   const peer = virtualClient(daemon, { policy: peerPolicy });
   const status = (await peer.call("daemon:status")).result;
-  for (const method of ["app-update:state", "app-update:check", "app-update:install"]) {
+  for (const method of ["app-update:state", "app-update:check", "app-update:install", "agent:provider-updates", "agent:update-cli"]) {
     assert.ok(status.methods.includes(method), method);
     assert.equal(peerPolicy.denies(method), false, method);
   }

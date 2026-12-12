@@ -96,6 +96,7 @@ export default function Layout() {
                             <Stack screenOptions={stackScreenOptions(palette)} screenLayout={rootScreenLayout}>
                               <Stack.Screen name="index" options={{ title: "Computers" }} />
                               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                              <Stack.Screen name="computer-updates" options={{ ...sheet, sheetAllowedDetents: [0.6, 1] }} />
                               <Stack.Screen name="confirm-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                               <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />

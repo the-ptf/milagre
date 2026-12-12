@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
+import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
+import { UpdateComputers, useDesktopUpdates } from "./sidebar/use-computer-updates";
 import { AUTO_UPDATE_WAITING } from "@milagre/shared/auto-update";
 import { useProviderUpdates, type ProviderUpdateTransport } from "@milagre/shared/use-provider-updates";
 import { updateListTitle, updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";
@@ -29,13 +31,7 @@ const DONE_CLOSE_MS = 1600;
 
 type Providers = ReturnType<typeof useProviderUpdates>;
 
-/** A Milagre update is on its way or waiting: the gear and Settings › About carry a dot until it installs. */
 export const updatePending = (state: UpdateState | null) => !!state?.version && ["downloaded", "downloading", "error"].includes(state.status);
-
-export function UpdateSettingsBadge() {
-  if (!updatePending(useAppUpdates())) return null;
-  return <span role="status" aria-label="Update available" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />;
-}
 
 export function UpdateShell({ children }: { children: ReactNode }) {
   const [state, setState] = useState<UpdateState | null>(null);
@@ -97,12 +93,18 @@ export function UpdateShell({ children }: { children: ReactNode }) {
     }),
     [],
   );
+  const updates = useDesktopUpdates(state, PROVIDERS_UPDATED);
   const providers = useProviderUpdates(transport);
+  const visible = providers.items.filter((item) => !updates.isSnoozed(LOCAL_COMPUTER, item.provider));
   return (
     <Updates.Provider value={state}>
       <SlotRegistry.Provider value={register}>
-        {children}
-        <UpdateNotice state={state} providers={providers} slot={slots.findLast((slot) => shown.has(slot)) ?? null} />
+        <UpdateComputers.Provider value={updates}>{children}</UpdateComputers.Provider>
+        <UpdateNotice
+          state={updates.isSnoozed(LOCAL_COMPUTER, "milagre") ? null : state}
+          providers={{ ...providers, items: visible }}
+          slot={slots.findLast((slot) => shown.has(slot)) ?? null}
+        />
       </SlotRegistry.Provider>
     </Updates.Provider>
   );
@@ -254,7 +256,11 @@ function UpdatesList({
       </ul>
       {ready && cliFirst && <p className="mt-2.5 text-12 text-ink-3">Milagre restarts last, after the CLIs finish. Restarting stops running agents.</p>}
       {left.length > 0 ? (
-        <Button className="mt-4 w-full" variant={updating ? "secondary" : "primary"} onClick={() => void providers.installAll()}>
+        <Button
+          className="mt-4 w-full"
+          variant={updating ? "secondary" : "primary"}
+          onClick={() => void Promise.all(left.map((item) => providers.install(item.provider)))}
+        >
           {updating ? `Queue ${left.length} more` : left.length === items.length ? "Update all" : `Update ${left.length} more`}
         </Button>
       ) : (

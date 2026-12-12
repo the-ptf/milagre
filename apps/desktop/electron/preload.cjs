@@ -34,8 +34,6 @@ const LOCAL_ONLY = new Set([
   "runtime:connection",
   "runtime:restart-host",
   "chat:limit-switch",
-  "agent:update-cli",
-  "agent:provider-updates",
   "linear:connect",
   "linear:cancel",
   "linear:disconnect",
