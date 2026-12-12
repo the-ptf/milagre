@@ -7,7 +7,7 @@ import { asksInComposer } from "@milagre/shared/question-composer";
 import { QuestionOptions } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";
-import { openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { openBoardItem, openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
 import { TaskDesigns } from "./orchestrator-task-designs";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
@@ -264,11 +264,7 @@ export function QuestionCard({
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
-          <Link
-            label="Open Chat"
-            icon={BubbleChatIcon}
-            onPress={() => void openTaskChat(task, session, home.hostId).catch((failure: Error) => setError(failure.message))}
-          />
+          <Link label={item.away ? "View task" : "Open Chat"} icon={BubbleChatIcon} onPress={() => openBoardItem(item, task.id, session, home.hostId)} />
         </View>
       ) : null}
     </View>

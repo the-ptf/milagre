@@ -7,7 +7,8 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { allComputers } from "./all-computers";
 import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames } from "./orchestrator-actions";
-import { BOARD_TABS, modelAndEffort, projectName, type BoardItem } from "./orchestrator-board";
+import { BOARD_TABS, opensChat, modelAndEffort, projectName, type BoardItem, type TaskAway } from "./orchestrator-board";
+import { TaskAwayNotice } from "./orchestrator-task-away";
 import { TaskMark } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { DELETE_MESSAGE } from "./orchestrator-task-actions";
@@ -22,7 +23,7 @@ import { useOrchestratorProjects } from "./use-orchestrator-lists";
 
 type Projects = readonly { path: string; name?: string }[];
 
-function Routed({ task, projects, settings }: { task: OrchestratorTask; projects: Projects; settings: OrchestratorSettings }) {
+function Routed({ task, projects, settings, away }: { task: OrchestratorTask; projects: Projects; settings: OrchestratorSettings; away: TaskAway | null }) {
   const session = useSession();
   const home = useOrchestratorClient();
   const accounts = useAccountNames(home.client);
@@ -39,7 +40,7 @@ function Routed({ task, projects, settings }: { task: OrchestratorTask; projects
       {row(
         "Computer",
         task.computer ?? (home.hostName || "This computer"),
-        [taskRoomFacts(task.room).join(" · "), task.reason.computer].filter(Boolean).join(". "),
+        [away ? null : taskRoomFacts(task.room).join(" · "), task.reason.computer].filter(Boolean).join(". "),
         3,
       )}
     </Group>
@@ -124,10 +125,24 @@ function MoveMenu({ item, onPick }: { item: BoardItem; onPick: (column: string) 
   );
 }
 
-function Actions({ item, store, settings, projects }: { item: BoardItem; store: OrchestratorStore; settings: OrchestratorSettings; projects: Projects }) {
+function Actions({
+  item,
+  store,
+  settings,
+  projects,
+  inChat,
+  initialError,
+}: {
+  item: BoardItem;
+  store: OrchestratorStore;
+  settings: OrchestratorSettings;
+  projects: Projects;
+  inChat: boolean;
+  initialError: string;
+}) {
   const session = useSession();
   const home = useOrchestratorClient();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const { task } = item;
   const act = (method: string, args: unknown[], close = false) => {
     setError("");
@@ -141,16 +156,19 @@ function Actions({ item, store, settings, projects }: { item: BoardItem; store: 
   };
   const key = taskChatKey(task);
   const live = item.mark === "running" || item.mark === "waiting" || item.mark === "question" || item.mark === "background";
+  const openable = !inChat && opensChat(item);
   return (
     <View style={{ gap: space.md }}>
       {error ? <ErrorNotice message={error} /> : null}
       {item.kind === "chat" || item.kind === "loading" || item.kind === "remote" ? (
         <>
-          <PillButton
-            title="Open Subchat"
-            size="large"
-            onPress={() => openTaskChat(task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
-          />
+          {openable ? (
+            <PillButton
+              title="Open Chat"
+              size="large"
+              onPress={() => openTaskChat(task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
+            />
+          ) : null}
           <PillButton
             title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
             icon={SidebarLeftIcon}
@@ -245,14 +263,15 @@ function ProjectPicker({
   );
 }
 
-export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
+/** `inChat`: opened from the task's own Chat, so it doesn't offer to open it; `error`: why opening the Chat just failed. */
+export function OrchestratorTaskSheet({ taskId, inChat = false, error = "" }: { taskId: string; inChat?: boolean; error?: string }) {
   const { colors } = useTheme();
   const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
   const { snapshot, store } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId);
-  const item = items.find((entry) => entry.task.id === taskId);
+  const item = items.find((entry) => entry.task.id === taskId || entry.task.remoteTaskId === taskId);
   if (!item || !snapshot || !store)
     return (
       <View style={{ padding: space.gutter, paddingBottom: bottom }}>
@@ -273,12 +292,24 @@ export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
           {task.title}
         </Text>
       </View>
-      <View style={{ backgroundColor: colors.canvas, borderRadius: radius.control, borderCurve: "continuous", padding: space.lg }}>
-        <Text selectable style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-          {task.prompt}
-        </Text>
-      </View>
-      {item.detail && item.kind !== "deciding" ? (
+      {item.away ? (
+        <TaskAwayNotice
+          away={item.away}
+          inChat={inChat}
+          retry={() => {
+            const hostId = taskHost(task, home.hostId, allComputers.views());
+            if (hostId) void allComputers.refreshHosts([hostId]);
+          }}
+        />
+      ) : null}
+      {!inChat && (
+        <View style={{ backgroundColor: colors.canvas, borderRadius: radius.control, borderCurve: "continuous", padding: space.lg }}>
+          <Text selectable style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+            {task.prompt}
+          </Text>
+        </View>
+      )}
+      {!item.away && item.detail && item.kind !== "deciding" ? (
         <View style={{ gap: space.sm }}>
           <SectionLabel>{item.kind === "failed" ? "What went wrong" : "Now"}</SectionLabel>
           <Text
@@ -293,9 +324,9 @@ export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
           </Text>
         </View>
       ) : null}
-      {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} /> : null}
+      {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} away={item.away ?? null} /> : null}
       {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} /> : null}
-      <Actions item={item} store={store} settings={snapshot.settings} projects={projects} />
+      {!item.away && <Actions item={item} store={store} settings={snapshot.settings} projects={projects} inChat={inChat} initialError={error} />}
     </PageScroll>
   );
 }

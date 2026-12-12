@@ -6,13 +6,13 @@ import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
-import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
+import { isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chatHistory } from "@milagre/shared/chat-history";
 import type Reanimated from "react-native-reanimated";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Linking, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
@@ -94,7 +94,7 @@ import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import { type UndoIntent } from "../undo-panel";
 import { isBabysitStopped } from "@milagre/shared/babysit";
 import { RoutineRunDivider } from "../routine-run-divider";
-import { chatBranchLabel, RUN_WORKTREE_REMOVED_NOTE, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
+import { chatBranchLabel, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
 import { isHandoff } from "@milagre/shared/handoff";
 import { CompactionDivider } from "../compaction-divider";
 import { isAccountSwitch, isLimitReset } from "@milagre/shared/usage-limit";
@@ -110,7 +110,8 @@ import { Icon } from "../icons";
 import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
-import { LoadingLogo } from "../loading-logo";
+import { ChatTranscriptNotices } from "../chat-transcript-notices";
+import { TaskStrip, taskStrip } from "../orchestrator-task-strip";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
@@ -349,7 +350,6 @@ function ChatPane({
   const targetHost = params.hostId || session.client?.url || "";
   const bookmark =
     !secondary && params.id && session.snapshot ? chatBookmark(session.snapshot.project.state.sessions, `${session.snapshot.project.path}#${params.id}`) : null;
-  const topClear = insets.barBottom + (bookmark ? 48 : 32);
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
@@ -802,7 +802,9 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const run = chat ? liveRun : undefined;
+  const strip = bookmark ? null : taskStrip(chat?.orchestrator?.taskId, offline);
+  const topClear = insets.barBottom + (strip?.height ?? (bookmark ? 48 : 32));
+  const run = chat && !strip?.offline ? liveRun : undefined;
   const phase =
     pending && !run
       ? sendStatusLabel({
@@ -819,7 +821,7 @@ function ChatPane({
   const ownHeartbeat = ownRoutine?.target.kind === "chat";
   const openRoutine = () => ownRoutine && router.push({ pathname: "/routine", params: { id: ownRoutine.id } });
   const undoHighlight = (undo.view === "list" ? undo.tasks[0] : undo.view === "preview" ? undo.preview : null)?.messageId;
-  const activity = chat ? chatActivity(chat, run) : undefined;
+  const activity = chat && !strip?.offline ? chatActivity(chat, run) : undefined;
   const background = chat ? backgroundItems(chat, ports) : [];
   const designsMoved = history.designActivity + (run?.designActivity ?? 0);
   const contextUsage = run?.contextUsage ?? chat?.contextUsage;
@@ -830,6 +832,11 @@ function ChatPane({
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
+    if (strip?.offline) {
+      const url = rowPrs.find((entry) => entry.number === number)?.url;
+      if (url) void Linking.openURL(url).catch(() => setError("Couldn’t open the pull request."));
+      return !!url;
+    }
     if (!number || !worktree) return false;
     const cwd = project.link ? (memberCwd ?? prChoices.find((choice) => choice.number === number)?.cwd) : undefined;
     if (project.link && !cwd) return false;
@@ -1555,7 +1562,7 @@ function ChatPane({
           onFamily: selectFamilyItem,
         })}
         {phone ? (
-          <ChatHeaderPlace project={projectName} computer={computerName} />
+          <ChatHeaderPlace project={projectName} computer={computerName} offline={strip?.offline} />
         ) : (
           <ChatHeaderSubtitle
             paired={paired}
@@ -1885,44 +1892,21 @@ function ChatPane({
                     <Text style={styles.caption}>Demo agent. Send tools, approval, question, or slow to try the controls.</Text>
                   )}
                   {session.providerError ? <Text style={styles.caption}>{session.providerError}</Text> : null}
-                  {chat?.readOnlyReason ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{chat.readOnlyReason}</Text>
-                    </View>
-                  ) : chat?.formerWorktree ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{RUN_WORKTREE_REMOVED_NOTE}</Text>
-                    </View>
-                  ) : (
-                    chat?.archived && (
-                      <View style={styles.card}>
-                        <Text style={styles.muted}>This Chat is archived. Restore it to send a message.</Text>
-                        <PillButton
-                          title="Restore Chat"
-                          disabled={busy}
-                          onPress={() => void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
-                          style={{ alignSelf: "flex-start" }}
-                        />
-                      </View>
-                    )
-                  )}
-                  {!messages.length && !run && !pageLoading && !historyPage.error && !startingChat && (
-                    <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
-                      <Text style={styles.subtitle}>What are we working on?</Text>
-                      <Text style={[styles.muted, { textAlign: "center" }]}>
-                        {project.link
-                          ? LINK_CHAT_WORKTREES_TEXT
-                          : newWorktree
-                            ? `Your agent starts in a new worktree from ${base || "the selected branch"} on your computer.`
-                            : `Your agent runs in ${worktree?.name || "this Worktree"} on your computer.`}
-                      </Text>
-                    </View>
-                  )}
-                  {newWorktree && branches?.error && !base ? <ErrorNotice message={branches.error} /> : null}
-                  {pageLoading ? <LoadingLogo /> : null}
-                  {lean && historyPage.error ? (
-                    <ErrorNotice message={`Could not load this Chat: ${historyPage.error}`} retry={() => void historyPage.retry()} />
-                  ) : null}
+                  <ChatTranscriptNotices
+                    chat={chat}
+                    busy={busy}
+                    restore={() => chat && void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
+                    empty={!messages.length && !run && !startingChat}
+                    loading={pageLoading}
+                    offline={strip?.offline}
+                    pageError={lean ? historyPage.error : undefined}
+                    retry={historyPage.retry}
+                    branchError={branches?.error}
+                    linked={!!project.link}
+                    newWorktree={newWorktree}
+                    base={base}
+                    worktreeName={worktree?.name}
+                  />
                   {historyState.key === scrollKey && historyState.error ? <ErrorNotice message={historyState.error} retry={() => void showEarlier()} /> : null}
                   {messages.length + remote > visible && (
                     <PillButton
@@ -2045,6 +2029,9 @@ function ChatPane({
                 {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
                 {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
+                {strip && !headerAutoHide.hidden && (
+                  <TaskStrip {...strip} hostId={client.url} computer={computerName || "This computer"} top={insets.barBottom + 4} />
+                )}
                 {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View

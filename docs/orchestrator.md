@@ -220,6 +220,13 @@ marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it 
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
 
+A task in Angelo's conversation opens its Chat directly. On the phone, Angelo task under the Chat title opens the
+routing details and task actions. Keep the task sheet available before a Chat exists. When the computer is offline,
+a Project preview alone cannot establish that the phone has saved messages. Check the Chat page for that computer,
+Project and session before switching computers. The phone may already have saved the page in the background.
+Without it, show the task and routing details. With it, identify the saved copy and queue messages for reconnection.
+The last connection time describes the computer, not the freshness of individual messages.
+
 ## Moving and deleting tasks
 
 The owner can move a task to another column by hand: drag its card, or pick Move to from its menu (the card's ⋯ button

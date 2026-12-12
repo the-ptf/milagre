@@ -3,8 +3,10 @@ import { router } from "expo-router";
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import type { OrchestratorTask, OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { allComputers } from "./all-computers";
+import { peekChatPage, recallChatPage } from "./chat-pages";
 import { touchPane } from "./beside-session";
 import type { HostView } from "./all-computers-store";
+import { hasSavedTaskMessages, opensChat, type BoardItem } from "./orchestrator-board";
 import type { Client } from "./client";
 import type { Session } from "./session";
 import type { OrchestratorHost } from "./use-orchestrator-client";
@@ -31,15 +33,41 @@ export async function openTaskChat(
   if (!projectPath || sessionId === null || !session.client) return;
   const hostId = taskHost(task, homeHostId ?? session.client.url, allComputers.views());
   if (!hostId) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to open its Chats.`);
-  if (hostId !== session.client.url) {
-    const host = allComputers.hostFor(hostId);
-    if (!host || !(await session.openNotificationTarget(host, projectPath, sessionId))) throw new Error(`Couldn't reach ${task.computer ?? "that computer"}.`);
+  const view = allComputers.viewOf(hostId);
+  const local = hostId === session.client.url;
+  const host = local ? undefined : allComputers.hostFor(hostId);
+  if (!local && !host) throw new Error("This computer is no longer paired.");
+  if (view?.state === "offline") {
+    const copy = (local && session.cachedProject(projectPath)) || view.copies.get(projectPath);
+    const key = `${hostId}|${projectPath}#${sessionId}`;
+    const version = session.navigationVersion();
+    await recallChatPage(key);
+    if (session.navigationVersion() !== version) return;
+    if (!hasSavedTaskMessages(copy, sessionId, peekChatPage(key)?.messages.length)) return false;
+    if (!session.openCachedChat(projectPath, sessionId, host, copy)) return false;
+  } else if (host && !session.openCachedChat(projectPath, sessionId, host)) {
+    if (!(await session.openNotificationTarget(host, projectPath, sessionId))) return;
   }
   if (fromSheet) router.back();
   router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "angelo" } });
   if (!design) return;
   touchPane("routed");
   router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
+}
+
+/** The task's sheet: the only place to act before it has a Chat, and what's left to show when its computer can't be reached. */
+function openTaskSheet(id: string, error?: string) {
+  router.push({ pathname: "/orchestrator-task", params: error ? { id, error } : { id } });
+}
+
+/** A tapped task opens its Chat when this phone can show it, and its sheet otherwise (or when opening fails). */
+export async function openBoardItem(item: BoardItem | undefined, taskId: string, session: Session, homeHostId: string | null) {
+  if (!item || !session.client || !opensChat(item)) return openTaskSheet(taskId);
+  try {
+    if ((await openTaskChat(item.task, session, homeHostId)) === false) openTaskSheet(taskId);
+  } catch (failure) {
+    openTaskSheet(taskId, failure instanceof Error ? failure.message : String(failure));
+  }
 }
 
 /** Opens the Orchestrator's own Chat on its home computer, made on first use. */

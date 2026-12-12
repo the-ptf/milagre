@@ -4,6 +4,7 @@ import type { AgentRuns } from "@milagre/shared/agent-runs";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import {
   boardCards,
+  withTaskConnection,
   boardCounts,
   caretPoint,
   canReplyTo,
@@ -251,7 +252,15 @@ test("a task placed on a paired computer reads its Chat under that computer's ke
   assert.equal(taskChatKey(remote), "studio|/r/app#4");
   assert.deepEqual(taskProjectPaths([remote]), ["studio|/r/app"]);
   const states = { "studio|/r/app": { sessions: { 4: { id: 4, done_at: NOW } } } };
-  assert.equal(boardCards([remote], states, {}, NOW)[0]!.column, "done");
+  const card = boardCards([remote], states, {}, NOW)[0]!;
+  assert.equal(card.column, "done");
+  const computer = { id: "studio", name: "Studio" };
+  const offline = withTaskConnection({ ...card, run: {} as NonNullable<typeof card.run> }, [{ ...computer, state: "offline" }]);
+  assert.equal(offline.detail, "Studio isn't connected");
+  assert.equal(offline.run, undefined);
+  assert.equal(offline.key, "studio|/r/app#4");
+  assert.equal(offline.session, card.session);
+  assert.equal(withTaskConnection(card, [{ ...computer, state: "online" }]), card);
 });
 
 test("ages read as now, minutes, hours and days", () => {

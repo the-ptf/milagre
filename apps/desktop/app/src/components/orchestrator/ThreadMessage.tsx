@@ -60,6 +60,7 @@ function State({ tone = "text-ink-3", children }: { tone?: string; children: Rea
 
 function TaskState({ card, now }: { card: TaskCard; now: number }) {
   const { task } = card;
+  if (card.offline) return <State>Disconnected</State>;
   if (task.state === "waiting") return <State>{startLabel(task, now)}</State>;
   if (card.kind === "deciding")
     return (
@@ -121,9 +122,11 @@ function TaskState({ card, now }: { card: TaskCard; now: number }) {
 /** A task's live state under the message that started it; a task with a Chat opens it. */
 function TaskRowBody({ card, env }: { card: TaskCard; env: CardEnv }) {
   const { task } = card;
-  const meta = [env.projectName(task.projectPath), task.state === "started" ? env.computerName(task) : null, task.model && modelName(task.model)]
-    .filter(Boolean)
-    .join(" · ");
+  const meta =
+    card.offline ??
+    [env.projectName(task.projectPath), task.state === "started" ? env.computerName(task) : null, task.model && modelName(task.model)]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <>
       <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} size={20} />
