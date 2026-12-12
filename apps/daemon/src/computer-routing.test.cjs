@@ -164,6 +164,7 @@ test("this Mac's own actions are local-only, and the preload refuses the same on
     "project:set-hidden",
     "image:menu",
     "update:install",
+    "update:install-version",
     "notification:state",
     "settings:notify-when-waiting",
     "phone:status",
@@ -200,6 +201,7 @@ test("this Mac's own actions are local-only, and the preload refuses the same on
     "app-update:state",
     "app-update:check",
     "app-update:install",
+    "app-update:install-version",
   ])
     assert.equal(isLocalOnly(channel), false, channel);
   assert.equal(ALIASES["project:open-at"], "project:open");

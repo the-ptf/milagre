@@ -22,6 +22,7 @@ function target(id: string, name: string, onInstalled: () => void): UpdateTarget
     id,
     name,
     local,
+    connection: bridge,
     app: local ? current : bridge.readHostUpdate,
     providers: async () => (await bridge.getProviderUpdates?.()) ?? [],
     restart: local ? bridge.installUpdate : bridge.installHostUpdate,
@@ -40,8 +41,9 @@ export function useDesktopUpdates(state: UpdateState | null, installedEvent: str
   const targets = useMemo(() => {
     return [local, ...computers.filter((c) => c.state === "online").map((c) => target(c.id, c.name, () => {}))];
   }, [local, computers]);
-  const store = useComputerUpdates(targets, storage);
+  const store = useComputerUpdates(storage);
   useEffect(() => {
+    store.setTargets(targets);
     const unwatch = targets.map((t) => bridgeFor(t.id).onProviderUpdatesChanged?.(() => void store.refresh(t)));
     const focus = () => void store.refreshAll();
     window.addEventListener("focus", focus);

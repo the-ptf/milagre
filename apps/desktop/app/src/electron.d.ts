@@ -454,7 +454,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** Starts a check there and answers at once with the check begun; readHostUpdate follows it. */
   checkHostUpdate: () => Promise<HostUpdate>;
   /** Restarts Milagre there to install a downloaded update; rejects when none is ready. Running Chats resume after the restart. */
-  installHostUpdate: () => Promise<HostUpdate>;
+  installHostUpdate: (version?: string) => Promise<HostUpdate>;
   /** Settings › This Mac: this computer's memory and disk and how much Milagre takes (a paired computer's bridge reads that computer's). */
   readComputerResources: (options?: { fresh?: boolean }) => Promise<ComputerResources>;
   /** Clean up worktrees: the worktrees Milagre made there that no Chat has used for 30 days or more, oldest first. */
@@ -948,7 +948,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getAppIcon: () => Promise<AppIcon>;
   /** Saves the icon on this computer and shows it at once. */
   setAppIcon: (icon: AppIcon) => Promise<AppIcon>;
-  installUpdate: () => Promise<void>;
+  installUpdate: (version?: string) => Promise<void>;
   onUpdateState: (callback: (state: UpdateState) => void) => () => void;
   getPhoneStatus: () => Promise<PhoneStatus>;
   /** Turns phone access on or off. Resolves as it starts; progress and the result arrive through onPhoneStatus. */

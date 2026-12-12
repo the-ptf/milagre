@@ -166,7 +166,7 @@ function phoneMethods({ phone, push, liveActivity }) {
 
 function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignIns, browserPages, dataDir, homeDir }) {
   return {
-    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method)])),
+    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method, request.args)])),
     ...Object.fromEntries(BROWSER_SIGN_IN_METHODS.map((method) => [method, (request) => browserSignIns.invoke(request.method, request.args)])),
     "browser:page-url": (request) => browserPages.open(request.args[0]),
     "browser:release-page-url": (request) => browserPages.release(request.args[0]),

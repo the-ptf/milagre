@@ -167,6 +167,7 @@ const PATHS = Object.freeze({
   "app-update:state": none,
   "app-update:check": denied,
   "app-update:install": denied,
+  "app-update:install-version": denied,
   "browser:sign-ins": none,
   "browser:sign-ins:clear": denied,
   "keybindings:read": none,

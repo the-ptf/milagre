@@ -414,7 +414,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
       } catch {}
       setPresentation({ version, open: false, app: false, dismissed: true });
     } else close();
-    providers.dismiss();
+    providers.dismiss(items);
     document.querySelector<HTMLButtonElement>("[data-update-settings]")?.focus();
   };
   useDismiss(

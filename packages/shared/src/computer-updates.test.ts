@@ -225,3 +225,109 @@ test("an app restart cannot install a different release than the one selected", 
   assert.equal(rows()[0]?.version, "1.0.2");
   assert.equal(rows()[0]?.status, "available");
 });
+
+test("a full refresh behind CLI progress reads the app once for concurrent requests", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [{ ...claude, queueState: "updating" }]);
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const gate = Promise.withResolvers<ProviderUpdate[]>();
+  let reads = 0;
+  host.app = async () => {
+    reads++;
+    return ready;
+  };
+  host.providers = () => gate.promise;
+  const progress = store.refresh(host, true);
+  const requests = [store.refreshHost(host.id), store.refreshAll()];
+  assert.equal(reads, 0);
+  gate.resolve([]);
+  await Promise.all([progress, ...requests]);
+  assert.equal(reads, 1);
+  assert.deepEqual(
+    rows().map((row) => row.tool),
+    ["milagre"],
+  );
+});
+
+test("only a successful provider read clears a failed CLI while Milagre downloads", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [claude], { ...ready, status: "downloading", progress: 33 });
+  host.install = async () => ({ ok: false, error: "Interrupted" });
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  await store.update(rows());
+  host.providers = async () => {
+    throw new Error("Offline");
+  };
+  await store.refreshAll();
+  await store.refresh(host, true);
+  assert.equal(rows().find((row) => row.tool === "claude")?.error, "Interrupted");
+  host.providers = async () => [];
+  await store.refreshAll();
+  assert.deepEqual(
+    rows().map((row) => row.tool),
+    ["milagre"],
+  );
+});
+
+test("replacing a connection discards its queued restart and ignores its outstanding CLI result", async (t) => {
+  const { store, rows } = setup(t);
+  const old = computer("studio", [claude], ready);
+  const gate = Promise.withResolvers<{ ok: boolean }>();
+  old.install = () => gate.promise;
+  let restarts = 0;
+  old.restart = async () => restarts++;
+  store.setTargets([old]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const active = store.update(rows());
+  const next = { ...computer("studio", [claude], ready), connection: {} };
+  store.setTargets([next]);
+  await store.refreshAll();
+  gate.resolve({ ok: true });
+  await active;
+  assert.deepEqual(
+    rows().map((row) => row.status),
+    ["available", "available"],
+  );
+  assert.equal(restarts, 0);
+});
+
+test("a busy computer stays visible and does not block an independent restart", async (t) => {
+  const { store, rows } = setup(t);
+  const slow = computer("studio", [claude, antigravity]);
+  const other = computer("laptop", [], ready);
+  const gate = Promise.withResolvers<{ ok: boolean }>();
+  const calls: string[] = [];
+  slow.install = (tool) => {
+    calls.push(tool);
+    return gate.promise;
+  };
+  other.restart = async (version) => calls.push(version);
+  store.setTargets([slow, other]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const active = store.update(rows().slice(0, 1));
+  store.snooze("studio");
+  store.snooze("studio", "claude");
+  assert.equal(store.isSnoozed("studio", "claude"), false);
+  await store.update(rows());
+  assert.deepEqual(calls, ["claude", "1.0.1"]);
+  gate.resolve({ ok: true });
+  await active;
+});
+
+test("a snoozed offer started elsewhere becomes visible for progress polling", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [claude]);
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  store.snooze("studio");
+  assert.deepEqual(rows(), []);
+  host.providers = async () => [{ ...claude, queueState: "updating" }];
+  await store.refreshAll();
+  assert.equal(rows()[0]?.status, "updating");
+  host.providers = async () => [];
+  store.follow();
+  await store.refresh(host, true);
+  assert.deepEqual(rows(), []);
+});

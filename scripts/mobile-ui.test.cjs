@@ -19992,6 +19992,66 @@ test("a phone Routine whose Runs are Angelo tasks names no Project or model and 
   assert.equal(create[1][0].model, undefined);
 });
 
+test("the phone keeps paired update clients across Projects and follows each connection until replacement", () => {
+  const react = hookHost({ effects: true });
+  const changed = [];
+  const opened = [];
+  let targets;
+  const store = {
+    setTargets: (list) => {
+      targets = list;
+    },
+    refreshHost: (id) => changed.push(id),
+  };
+  const { usePhoneUpdates } = load("phone-updates.ts", {
+    react,
+    "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "@milagre/shared/use-computer-updates": { useComputerUpdates: () => store },
+    "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
+    "./hosts-native": {},
+    "./relay-native": {},
+    "./client": {
+      createClient: (host) => {
+        const client = {
+          url: host.id,
+          live: (_, events) => {
+            client.events = events;
+            return {
+              close: () => {
+                client.closed = true;
+              },
+            };
+          },
+          retire: () => {
+            client.retired = true;
+          },
+        };
+        opened.push(client);
+        return client;
+      },
+    },
+  });
+  const client = { url: "laptop" };
+  const render = (token, lastUsed) => {
+    react.begin();
+    usePhoneUpdates({ client, hosts: [{ id: "studio", token, lastUsed }], refreshProviders() {} });
+  };
+  render("first", 1);
+  render("first", 2);
+  assert.equal(opened.length, 1);
+  assert.equal(targets[1].connection, opened[0]);
+  opened[0].events.onSignal("usage");
+  opened[0].events.onStatus(false);
+  opened[0].events.onSignal("provider-updates");
+  opened[0].events.onStatus(true);
+  assert.deepEqual(changed, ["studio", "studio"]);
+  render("second", 3);
+  assert.ok(opened[0].closed && opened[0].retired);
+  assert.equal(targets[1].connection, opened[1]);
+  react.unmount();
+  assert.ok(opened[1].closed && opened[1].retired);
+});
+
 test("the phone's update chip installs the advertised release on the connected computer and hears its progress", async () => {
   const react = hookHost();
   const calls = [];
@@ -19999,7 +20059,10 @@ test("the phone's update chip installs the advertised release on the connected c
   let transport;
   let refreshed = 0;
   const { ProviderUpdatesProvider } = load("provider-update-notice.tsx", {
-    "./phone-updates": { PhoneUpdates: { Provider: "PhoneUpdates" }, usePhoneUpdates: () => ({ isSnoozed: () => false }) },
+    "./phone-updates": {
+      PhoneUpdates: { Provider: "PhoneUpdates" },
+      usePhoneUpdates: () => ({ isSnoozed: () => false, refreshHost: (url) => calls.push(["refresh", url]) }),
+    },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Pressable: "Pressable", Text: "Text", View: "View", useWindowDimensions: () => ({ width: 390, height: 844 }) },
@@ -20058,6 +20121,7 @@ test("the phone's update chip installs the advertised release on the connected c
   lives[0].options.onSignal("usage");
   lives[0].options.onSignal("provider-updates");
   assert.equal(heard, 1, "progress on the computer reaches the phone as a provider-updates signal");
+  assert.deepEqual(calls.at(-1), ["refresh", "https://studio.local:7788"]);
   stop();
   assert.equal(lives[0].closed, true);
   await transport.dismissals.add("codex:0.163.0");
@@ -20102,7 +20166,10 @@ test("a provider update dismissed on the phone stays dismissed when the connecti
   await settle();
   const first = render();
   assert.equal(first.items.map((item) => item.provider).join(","), "claude,codex");
-  first.dismiss();
+  first.dismiss(first.items.slice(1));
+  assert.equal(providers(), "claude");
+  assert.deepEqual([...saved], ["codex:0.165.0"]);
+  render().dismiss();
   assert.equal(providers(), "");
   assert.deepEqual([...saved].sort(), ["claude:2.1.312", "codex:0.165.0"]);
   current = transport(); // a reconnect builds a new client and so a new transport

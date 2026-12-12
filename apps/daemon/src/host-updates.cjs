@@ -1,4 +1,4 @@
-const APP_UPDATE_METHODS = Object.freeze(["app-update:state", "app-update:check", "app-update:install"]);
+const APP_UPDATE_METHODS = Object.freeze(["app-update:state", "app-update:check", "app-update:install", "app-update:install-version"]);
 
 /** @param {{ invoke(method: string, args: unknown[]): Promise<any> }} desktop the host's desktop commands */
 function createHostUpdates(desktop) {
@@ -15,11 +15,20 @@ function createHostUpdates(desktop) {
     desktop.invoke(method, []).catch(() => {});
   };
   return {
-    invoke(method) {
+    invoke(method, args = []) {
       if (method === "app-update:state") return read();
       if (method === "app-update:check") {
         start("update:check");
         return read();
+      }
+      if (method === "app-update:install-version") {
+        const [version] = args;
+        if (typeof version !== "string" || !version) return Promise.reject(new Error("Select an update version."));
+        return read().then(async (state) => {
+          if (state?.status !== "downloaded" || state.version !== version) throw new Error("The selected update is no longer ready. Check for updates again.");
+          await desktop.invoke("update:install-version", [version]);
+          return { ...state, status: "installing" };
+        });
       }
       if (method === "app-update:install")
         return read().then((state) => {

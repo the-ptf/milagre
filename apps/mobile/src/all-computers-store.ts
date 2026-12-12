@@ -60,7 +60,7 @@ const STUCK_FOR = 5 * 60 * 1000;
 const STALE = new Error("This computer was replaced.");
 const SKIPPED = new Error("This computer is not answering.");
 const isLink = (path: string) => path.startsWith("milagre-link:");
-const credentials = (host: SavedHost) =>
+export const credentials = (host: SavedHost) =>
   JSON.stringify([host.token, host.address, host.relay?.hostId, host.relay?.key, host.relay?.url, host.relay?.direct, host.access?.id, host.access?.secret]);
 const deterministic = (error: unknown) => {
   const status = (error as { status?: unknown } | null)?.status;

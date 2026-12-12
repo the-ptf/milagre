@@ -2568,6 +2568,17 @@
     "app-update:install": {
       "parameters": []
     },
+    "app-update:install-version": {
+      "parameters": [
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "computer:resources:read": {
       "parameters": [
         {
@@ -4451,6 +4462,17 @@
     "update:install": {
       "parameters": []
     },
+    "update:install-version": {
+      "parameters": [
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "phone:status": {
       "parameters": []
     },
@@ -5291,6 +5313,7 @@
     "update:channel",
     "update:check",
     "update:install",
+    "update:install-version",
     "update:release-notes",
     "update:set-channel",
     "update:state"

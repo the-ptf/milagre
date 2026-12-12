@@ -76,3 +76,9 @@ test("an install whose restart closes the desktop before it answers still reads 
   assert.equal(state.status, "installing");
   assert.equal(state.version, "0.233.0");
 });
+
+test("a versioned restart fails closed on a desktop without version checks", async (t) => {
+  const { updates, sent } = desktopWith(t, { status: "downloaded", version: "0.233.0", progress: 100 });
+  await assert.rejects(updates.invoke("app-update:install-version", ["0.233.0"]), { code: "CAPABILITY_UNAVAILABLE" });
+  assert.ok(!sent.includes("update:install"));
+});

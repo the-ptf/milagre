@@ -49,6 +49,7 @@ const METHODS = new Set([
   "app-update:state",
   "app-update:check",
   "app-update:install",
+  "app-update:install-version",
   "browser:sign-ins",
   "browser:sign-ins:clear",
   "secrets:status",

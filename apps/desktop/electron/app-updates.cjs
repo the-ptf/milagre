@@ -140,7 +140,7 @@ function createAppUpdates({
   function check(force = false) {
     if (!enabled) return Promise.resolve(update({ status: "unavailable" }));
     if (checking) return checking;
-    if (["downloading", "installing"].includes(state.status)) return Promise.resolve(state);
+    if (installing || ["downloading", "installing"].includes(state.status)) return Promise.resolve(state);
     if (!force && now() - lastCheck < 60000) return Promise.resolve(state);
     lastCheck = now();
     if (state.status !== "downloaded") update({ status: "checking", progress: 0, error: undefined });
@@ -161,6 +161,12 @@ function createAppUpdates({
         checking = null;
       });
     return checking;
+  }
+  async function installVersion(version) {
+    if (checking) await checking;
+    if (checking || installing || state.status !== "downloaded" || typeof version !== "string" || !version || state.version !== version)
+      throw new Error("The selected update is no longer ready. Check for updates again.");
+    void install();
   }
   function install() {
     if (installing) return installing;
@@ -209,7 +215,7 @@ function createAppUpdates({
     return installing;
   }
   const setAuto = (auto) => (state.auto === (auto === true) ? state : update({ auto: auto === true }));
-  return { get: () => state, check, install, setAuto };
+  return { get: () => state, check, install, installVersion, setAuto };
 }
 
 const INPUT_IDLE_SECONDS = 5 * 60;

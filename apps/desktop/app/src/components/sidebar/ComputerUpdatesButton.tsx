@@ -12,7 +12,17 @@ import {
   RefreshCwIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { actionable, offerId, running, tools, updateAction, type ComputerUpdates, type Offer, type UpdateGroup } from "@milagre/shared/computer-updates";
+import {
+  actionable,
+  blocksInstall,
+  offerId,
+  running,
+  tools,
+  updateAction,
+  type ComputerUpdates,
+  type Offer,
+  type UpdateGroup,
+} from "@milagre/shared/computer-updates";
 import { useAnchoredPopover } from "../agents/useAnchoredPopover";
 import { MilagreLogo, ProviderLogo } from "../ProviderLogo";
 import { Button, IconButton } from "../primitives/Button";
@@ -184,7 +194,7 @@ function UpdatesPopover({ store, groups }: { store: ComputerUpdates; groups: Upd
               <AnimatePresence initial={false}>
                 {groups.map((group, index) => (
                   <Collapse key={group.target.id} index={index}>
-                    <Group store={store} group={group} first={index === 0} disabled={busy} />
+                    <Group store={store} group={group} first={index === 0} disabled={group.rows.some(blocksInstall)} />
                   </Collapse>
                 ))}
               </AnimatePresence>

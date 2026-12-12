@@ -36,6 +36,7 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshRef.current = refreshProviders;
   }, [refreshProviders]);
+  const fleet = usePhoneUpdates(session);
   const transport = useMemo<ProviderUpdateTransport | null>(
     () =>
       client
@@ -51,21 +52,24 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
               add: (key: string) => savedProviderUpdateDismissals.add(client.url, key),
             },
             watch: (listener) => {
+              const changed = () => {
+                listener();
+                void fleet.refreshHost(client.url);
+              };
               const live = client.live("", {
                 onSignal: (signal) => {
-                  if (signal === "provider-updates") listener();
+                  if (signal === "provider-updates") changed();
                 },
                 onStatus: (connected) => {
-                  if (connected) listener();
+                  if (connected) changed();
                 },
               });
               return () => live.close();
             },
           }
         : null,
-    [client],
+    [client, fleet],
   );
-  const fleet = usePhoneUpdates(session);
   const all = useProviderUpdates(transport);
   const updates = useMemo(() => ({ ...all, items: all.items.filter((item) => !client || !fleet.isSnoozed(client.url, item.provider)) }), [all, client, fleet]);
   const { items, clearDone } = updates;
@@ -282,7 +286,7 @@ function ProviderUpdateCard({ context, panel }: { context: Context; panel: PillP
             size="small"
             onPress={() => {
               panel.close();
-              updates.dismiss();
+              updates.dismiss(items);
             }}
           />
         )}

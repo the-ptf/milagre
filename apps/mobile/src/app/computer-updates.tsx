@@ -2,7 +2,7 @@ import { useContext, useEffect, useSyncExternalStore } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
 import { router } from "expo-router";
-import { actionable, offerId, running, tools, updateAction, type Offer } from "@milagre/shared/computer-updates";
+import { actionable, blocksInstall, offerId, running, tools, updateAction, type Offer } from "@milagre/shared/computer-updates";
 import { PhoneUpdates } from "../phone-updates";
 import { Alert02Icon, Cancel01Icon, Clock01Icon, ComputerIcon, Download04Icon, RefreshIcon, Tick02Icon } from "../icon-data";
 import { Icon, ProviderLogo, SpinnerRing } from "../icons";
@@ -99,10 +99,10 @@ export default function ComputerUpdatesScreen() {
               <Text numberOfLines={1} style={{ flex: 1, fontSize: type.callout, fontWeight: "600", color: colors.ink }}>
                 {target.name}
               </Text>
-              {!items.some(running) && <Actions rows={items.filter(actionable)} name={target.name} disabled={busy} />}
+              {!items.some(running) && <Actions rows={items.filter(actionable)} name={target.name} disabled={false} />}
             </View>
             {items.map((row) => (
-              <ToolRow key={offerId(row)} row={row} disabled={busy} />
+              <ToolRow key={offerId(row)} row={row} disabled={items.some(blocksInstall)} />
             ))}
           </Animated.View>
         ))}
