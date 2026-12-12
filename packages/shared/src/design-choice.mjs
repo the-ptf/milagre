@@ -17,8 +17,8 @@ const MAX_OPTIONS = 6;
 
 /**
  * The designs a Chat offered as options and the user hasn't picked from: two or more designs in one group, shown
- * since the last choice. Empty while a choice stands or the Chat showed fewer than two in any group. Taking a choice
- * back brings back the options that choice cleared, also after switching to another design of the same round.
+ * since the last choice. Empty while a choice stands or the Chat showed fewer than two in any group. Only a choice
+ * from the designs shown since the last one starts a new round; taking a choice back brings back the current round.
  */
 export function designsToPick(messages) {
   let since = new Map();
@@ -30,7 +30,7 @@ export function designsToPick(messages) {
       const [, id] = CHOICE.exec(body) ?? [];
       if (id) {
         chosen = id;
-        if (since.size) cleared = since;
+        if (since.has(id)) cleared = since;
         since = new Map();
       }
       const [, , taken] = UNCHOICE.exec(body) ?? [];

@@ -96,6 +96,11 @@ test("a Chat that offered designs names them until the user picks one, and again
     firstRound,
     "switching to another design of the same round and taking it back brings that round back",
   );
+  assert.deepEqual(
+    summarizeChat([...offered, choose(4, "list-a"), show(5, "other", "Other"), choose(6, "list-b"), takeBack(7, "list-b")]).designOptions,
+    firstRound,
+    "a design shown between the two choices doesn't replace the round they came from",
+  );
   const round = [...offered, choose(4, "list-b"), show(6, "list-c", "Search first", "Picker"), show(7, "list-d", "Tabs", "Picker")];
   const secondRound = [
     { id: "list-c", title: "Search first" },
