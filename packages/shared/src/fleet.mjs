@@ -86,6 +86,8 @@ export function localFleetRequest(origin) {
 export function createFleetClient({ read, write, discard, identity, random, request = fleetRequest, now = Date.now, changed = () => {} }) {
   let state;
   let queue = Promise.resolve();
+  let pendingRead = null;
+  let confirmed = false;
   async function save(next) {
     try {
       await write(next);
@@ -139,7 +141,12 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     let snapshot;
     try {
       snapshot = await request(state.fleet, state.secret, outgoing);
+      confirmed = true;
     } catch (error) {
+      if (op === "read" && error.status !== 403 && !confirmed) {
+        confirmed = true;
+        changed();
+      }
       if (error.status === 403 && op === "read") {
         state = { ...state, checked: 0, snapshot: null };
         changed();
@@ -169,7 +176,7 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     };
   }
   function access(key, kind) {
-    if (!state?.snapshot?.members || now() < state.checked || now() - state.checked >= FLEET_LEASE_MS) return null;
+    if (!confirmed || !state?.snapshot?.members || now() < state.checked || now() - state.checked >= FLEET_LEASE_MS) return null;
     const me = state.snapshot.members.find((m) => m.id === state.snapshot.me);
     const member = state.snapshot.members.find((m) => m.key === key && m.kind === kind);
     return me?.host && member && canReach(member, me)
@@ -184,8 +191,18 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     view,
     access,
     command(command) {
+      if (command.op === "local" && state) return Promise.resolve(view());
+      if (command.op === "read" && pendingRead) return pendingRead;
+      if (command.op !== "read") pendingRead = null;
       const next = queue.then(() => run(command));
       queue = next.catch(() => {});
+      if (command.op === "read") {
+        pendingRead = next;
+        const clear = () => {
+          if (pendingRead === next) pendingRead = null;
+        };
+        next.then(clear, clear);
+      }
       return next;
     },
   };

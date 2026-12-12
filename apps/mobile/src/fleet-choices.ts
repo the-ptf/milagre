@@ -38,3 +38,9 @@ export function applyFleetChoices(hosts: SavedHost[], choices: Choices): SavedHo
     return [{ ...host, ...(typeof choice?.name === "string" ? { name: choice.name } : {}), ...(choice?.hidden ? { hidden: true } : {}) }];
   });
 }
+
+export function unpairedFleetHosts(fleet: SavedHost[], paired: SavedHost[]): SavedHost[] {
+  const ids = new Set(paired.map((host) => host.id));
+  const hostIds = new Set(paired.flatMap((host) => [host.relay?.hostId, host.routes?.lan?.hostId]).filter(Boolean));
+  return fleet.filter((host) => !ids.has(host.id) && !(host.relay && hostIds.has(host.relay.hostId)));
+}
