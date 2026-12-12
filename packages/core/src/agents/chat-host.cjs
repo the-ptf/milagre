@@ -46,6 +46,7 @@ const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
 const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context-settings");
 const { routineRunOf } = require("@milagre/shared/routines");
+const { babysitGuard } = require("../babysit-guard.cjs");
 const { ESCALATION_LEVEL, owesTurn } = require("../escalation-guard.cjs");
 
 const missingQueuedMessage = () => Object.assign(new Error("That queued message was already sent or removed."), { queueGone: true });
@@ -213,7 +214,7 @@ class ChatHost {
   liftBabysitGuard(chatId) {
     for (const turns of [this.startingTurns, this.turns]) {
       const turn = turns.get(chatId);
-      if (!turn?.guard || turn.guard.level === ESCALATION_LEVEL) continue;
+      if (!turn?.guard || turn.guard.runner || turn.guard.level === ESCALATION_LEVEL) continue;
       const { guard: _guard, ...rest } = turn;
       turns.set(chatId, rest);
     }
@@ -809,8 +810,7 @@ class ChatHost {
       if (earlier) return duplicateSend(earlier);
     }
     const routine = routineRunOf(request);
-    const babysit = routine?.babysit;
-    const guard = babysit ? { level: babysit.level, resolveThreads: babysit.resolveThreads === true } : request.guard;
+    const guard = routine?.babysit ? babysitGuard(routine.babysit) : request.guard;
     const compaction = request.context?.kind === "compaction";
     let provider = request.provider;
     const execution = this.states.executionContext && request.sessionId != null ? await this.states.executionContext(projectPath, request.sessionId) : null;
@@ -1096,13 +1096,13 @@ class ChatHost {
             return null;
           })
         : Promise.resolve("");
-    const guarded = request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken || (babysit && request.canStart);
+    const guarded = request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken || (routine?.babysit && request.canStart);
     const started = ready
       .then(async (handoffBrief) => {
         if (handoffBrief === null) return null;
         if (request.canStart && !request.canStart()) {
           if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
-          return babysit ? { cancelled: true, turnId: null, steered: false } : null;
+          return routine?.babysit ? { cancelled: true, turnId: null, steered: false } : null;
         }
         const prompt = withLead(framedBrief(handoffBrief), turn.prompt);
         const launchedTurn = { ...turn, prompt };

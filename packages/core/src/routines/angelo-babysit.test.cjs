@@ -24,6 +24,7 @@ function harness({
   angelo = ANGELO,
   reply = "",
   runs = {},
+  history = [],
   snapshot = null,
   busy = false,
   stopping,
@@ -46,7 +47,7 @@ function harness({
       return created;
     },
     get: (id) => routines.get(id) ?? null,
-    runs: () => [],
+    runs: () => history,
     prSnapshot: () => (snapshot ? { snapshot } : null),
   };
   const chats = {
@@ -269,7 +270,13 @@ test("a complete custom and multi-select reply is required and a refused reply n
 
 test("the final green snapshot binds Merge to the watched repo and head and the tray ends as merged", async () => {
   const merged = [];
-  const { babysit, open } = harness({ merge: async (pr) => merged.push(pr) });
+  const { babysit, open } = harness({
+    read: async (_pr, options) => {
+      assert.equal(options.confirming, true);
+      return green;
+    },
+    merge: async (pr) => merged.push(pr),
+  });
   const routine = await open();
   babysit.snapshotChanged(routine, green, true);
   routine.completedAt = 1;
@@ -394,6 +401,46 @@ test("resume and origin completion cannot start a successor before hand-back fin
     stop.resolve();
     await handBack;
     assert.ok(babysit.plan(routine).prompt);
+  }
+});
+
+test("a cancelled pass hands the original update back in the tray even after Resume", async () => {
+  const history = [];
+  const { babysit, open } = harness({ busy: true, history, reply: "Fixed: stale reply (1234567)" });
+  const routine = await open();
+  const runner = await babysit.runner(routine, { id: "run1" });
+  const input = { routineId: routine.id };
+  await babysit.act(ORIGIN, "hand-back", input);
+  const event = { summary: "Review comment from @alice: fix the stale state\nCheck failed: unit" };
+  history.push({ status: "failed", error: "cancelled", endedAt: 1010, event, chatId: runner.chatId });
+  babysit.observe(runner.chatId, { type: "turn-cancelled" });
+  const { items } = await babysit.act(ORIGIN, "resume", input);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, "left");
+  assert.match(items[0].text, /before retrying/);
+  assert.ok(items[0].text.endsWith(event.summary));
+});
+
+test("a later hand-back overrides a pending resume and shares the original stop result", async () => {
+  for (const failed of [true, false]) {
+    const stop = Promise.withResolvers();
+    const { babysit, open, stopped } = harness({ busy: true, stopping: stop.promise });
+    const routine = await open();
+    const input = { routineId: routine.id };
+    const runner = await babysit.runner(routine, { id: "run1" });
+    const first = babysit.act(ORIGIN, "hand-back", input);
+    babysit.observe(ORIGIN, { type: "turn-completed" });
+    const second = babysit.act(ORIGIN, "hand-back", input);
+    assert.deepEqual(stopped, [runner.chatId]);
+    if (failed) {
+      stop.reject(new Error("could not stop"));
+      await Promise.all([first, second].map((action) => assert.rejects(action, /could not stop/)));
+      assert.ok(babysit.plan(routine).prompt);
+    } else {
+      stop.resolve();
+      for (const result of await Promise.all([first, second])) assert.equal(result.state, "held");
+      assert.deepEqual(babysit.plan(routine), { hold: true });
+    }
   }
 });
 

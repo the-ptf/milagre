@@ -1706,6 +1706,18 @@ for (const provider of ["claude", "codex", "pi", "antigravity", "kiro", "grok"])
   });
 }
 
+test("answering one runner request keeps the guard for the rest of the pass", async (t) => {
+  const { host, manager } = harness();
+  t.after(() => manager.closeAll());
+  const context = { ...babysitContext, babysit: { ...babysitContext.babysit, runner: true } };
+  const run = await host.send(message(ALPHA, "PR #4 changed", { context }));
+  await run.started;
+  const chatId = `${ALPHA}#${run.sessionId}`;
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  host.liftBabysitGuard(chatId);
+  assert.deepEqual(host.activeTurn(chatId).guard, { level: 1, resolveThreads: false, runner: true });
+});
+
 test("once a person answers in a Babysit Run, the turn is theirs: its guard is gone and their message steers in", async (t) => {
   const { host, manager, session } = harness();
   t.after(() => manager.closeAll());

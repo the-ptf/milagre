@@ -336,6 +336,25 @@ test("readiness includes unresolved threads and comments past the first hundred"
   assert.equal(isGreen({ ...result, unresolvedThreads: [] }), true);
 });
 
+test("merge confirmation rejects a change while paging through reviews on the same commit", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "", isDraft: false };
+  const pr = { repo: "github.com/o/r", number: 12 };
+  for (const change of [null, { reviewDecision: "CHANGES_REQUESTED" }, { updatedAt: "2026-01-01T00:00:01Z" }, { mergeStateStatus: "BLOCKED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads(args) {
+        const last = args.includes("after=next");
+        const reviewThreads = { nodes: [], pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+        const pullRequest = { ...view, reviewDecision: null, ...(last ? change : {}), reviewThreads };
+        return { data: { repository: { pullRequest } } };
+      },
+    });
+    const result = readPullRequestSnapshot(pr, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).headOid, view.headRefOid);
+  }
+});
+
 test("missing or repeating review thread pages cannot authorize a merge", async () => {
   for (const pageInfo of [undefined, { hasNextPage: true }, { hasNextPage: true, endCursor: "same" }]) {
     const { exec } = fakeExec({ threads: () => ({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo } } } } }) });

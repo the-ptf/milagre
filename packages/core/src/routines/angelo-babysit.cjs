@@ -143,6 +143,17 @@ function chatWorkspace(origin, state) {
   return origin?.workspacePath ?? state?.worktrees?.[origin?.worktree_id]?.path ?? null;
 }
 
+function trayHistory(items, passes) {
+  const interrupted = passes
+    .filter((run) => run.status === "failed" && /^(cancelled|daemon restarted)\b/.test(run.error) && run.event?.summary)
+    .map((run) => ({
+      kind: "left",
+      at: run.endedAt,
+      text: `Pass interrupted. Check for partial work before retrying.\n${run.event.summary}`,
+    }));
+  return [...items, ...interrupted].sort((a, b) => b.at - a.at).slice(0, ITEMS_MAX);
+}
+
 function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, cachedState, session) {
   const chatId = entry.origin;
   const attention = attentionIn(chats.runs?.[entry.runner]);
@@ -174,7 +185,7 @@ function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, 
     attention,
     checks: snapshot ? { total: snapshot.totalChecks ?? 0, failing: snapshot.failingChecks?.length ?? 0, pending: snapshot.pendingChecks ?? 0 } : null,
     approved: snapshot?.reviewDecision === "APPROVED",
-    items: entry.items ?? [],
+    items: trayHistory(entry.items ?? [], passes),
     cwd: chatWorkspace(session(chatId), cachedState(projectPath)),
   };
 }
@@ -194,24 +205,34 @@ function runnerHolds(save) {
       if (pending) pending.resume = true;
       else entry.held = false;
     },
-    async handBack(entry, stop) {
+    handBack(entry, stop) {
+      const current = stopping.get(entry);
+      if (current) {
+        current.resume = false;
+        return current.done;
+      }
       if (entry.held) return;
       const pending = { resume: false };
       stopping.set(entry, pending);
-      entry.held = true;
-      try {
-        save();
-        await stop();
-        entry.held = !pending.resume;
-      } catch (error) {
-        entry.held = false;
-        save();
-        throw error;
-      } finally {
-        stopping.delete(entry);
-      }
+      pending.done = stopRunner(entry, stop, pending);
+      return pending.done;
     },
   };
+
+  async function stopRunner(entry, stop, pending) {
+    entry.held = true;
+    try {
+      save();
+      await stop();
+      entry.held = !pending.resume;
+    } catch (error) {
+      entry.held = false;
+      save();
+      throw error;
+    } finally {
+      stopping.delete(entry);
+    }
+  }
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -277,7 +298,7 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
       return pr;
     };
     const pr = confirmed();
-    const fresh = await read(pr);
+    const fresh = await read(pr, { confirming: true });
     confirmed();
     if (!isGreen(fresh) || fresh.headOid !== pr.head) {
       snapshotChanged(routine, fresh, true);
@@ -460,7 +481,7 @@ function createAngeloBabysit({
     if (!SIGNALS.has(event?.type)) return;
     for (const [routineId, entry] of Object.entries(data.routines)) {
       if (entry.runner === chatId) {
-        if (isTurnEnd(event) && !event.limitResumeAborted) collect(routineId, entry);
+        if (event.type === "turn-completed" && !event.limitResumeAborted) collect(routineId, entry);
         readyNotice(entry.origin);
         touch(entry.origin);
       } else if (entry.origin === chatId) {

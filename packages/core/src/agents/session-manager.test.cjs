@@ -165,6 +165,10 @@ test("liftGuard clears the guard of a chat's running babysit turn only", async (
   assert.deepEqual(created[1].guard, { level: 1, resolveThreads: false });
   assert.equal(manager.liftGuard("1"), false);
   assert.equal(manager.liftGuard("missing"), false);
+  const guard = { level: 1, resolveThreads: false, runner: true };
+  await manager.startTurn(request("3", { guard }));
+  assert.equal(manager.liftGuard("3"), false);
+  assert.deepEqual(created[2].guard, guard);
 });
 
 test("keeps chats apart", async (t) => {

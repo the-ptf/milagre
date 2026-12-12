@@ -247,7 +247,7 @@ class SessionManager {
 
   liftGuard(chatId) {
     const session = this.sessions.get(chatId)?.session;
-    if (!session?.guard) return false;
+    if (!session?.guard || session.guard.runner) return false;
     session.guard = null;
     return true;
   }

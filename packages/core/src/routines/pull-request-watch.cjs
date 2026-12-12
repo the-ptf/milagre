@@ -7,6 +7,7 @@ const BABYSIT_MARKER = "<!-- milagre-babysit -->";
 const VIEW_FIELDS = "state,isDraft,reviewDecision,mergeStateStatus,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,comments,reviews";
 const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){
   repository(owner:$owner,name:$name){pullRequest(number:$number){
+    headRefOid updatedAt reviewDecision mergeStateStatus
     reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:50){nodes{id body author{login}}}}}
   }}
 }`;
@@ -56,7 +57,20 @@ function classifyChecks(rollup) {
   return { failingChecks: [...failing].filter(Boolean), pendingChecks: pending, totalChecks: names.size };
 }
 
-async function readThreads(gh, { host, owner, name, number }) {
+function verifyMergeRead(view, pr) {
+  if (
+    !view.updatedAt ||
+    pr?.updatedAt !== view.updatedAt ||
+    !view.headRefOid ||
+    pr.headRefOid !== view.headRefOid ||
+    pr.reviewDecision === undefined ||
+    text(pr.reviewDecision) !== text(view.reviewDecision) ||
+    pr.mergeStateStatus !== "CLEAN"
+  )
+    throw new Error("GitHub couldn't confirm this PR is still ready. Check it again before merging.");
+}
+
+async function readThreads(gh, { host, owner, name, number }, confirming) {
   const args = ["api", "graphql", "--hostname", host, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${THREADS_QUERY}`];
   const threads = [];
   const seen = new Set();
@@ -64,7 +78,9 @@ async function readThreads(gh, { host, owner, name, number }) {
   for (;;) {
     const reply = JSON.parse(await gh(after ? [...args, "-f", `after=${after}`] : args));
     if (reply?.errors?.length) throw new Error(text(reply.errors[0]?.message) || "GitHub didn't answer.");
-    const page = reply?.data?.repository?.pullRequest?.reviewThreads;
+    const pr = reply?.data?.repository?.pullRequest;
+    if (confirming) verifyMergeRead(confirming, pr);
+    const page = pr?.reviewThreads;
     if (
       !Array.isArray(page?.nodes) ||
       typeof page.pageInfo?.hasNextPage !== "boolean" ||
@@ -79,7 +95,7 @@ async function readThreads(gh, { host, owner, name, number }) {
   }
 }
 
-async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, env = process.env, settings, retry } = {}) {
+async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, env = process.env, settings, retry, confirming = false } = {}) {
   const { host, owner, name } = splitRepo(repo);
   const options = ghOptions(undefined, env);
   async function gh(args) {
@@ -90,8 +106,9 @@ async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, e
     }
   }
 
-  const view = JSON.parse(await gh(["pr", "view", String(number), "-R", repo, "--json", VIEW_FIELDS]));
-  const threads = await readThreads(gh, { host, owner, name, number });
+  const fields = confirming ? `${VIEW_FIELDS},updatedAt` : VIEW_FIELDS;
+  const view = JSON.parse(await gh(["pr", "view", String(number), "-R", repo, "--json", fields]));
+  const threads = await readThreads(gh, { host, owner, name, number }, confirming ? view : null);
 
   const comments = new Map();
   const add = (id, body, author, threadId, review = false) => {

@@ -137,7 +137,12 @@ function passMessage(route, routine, run, worktree, now) {
     name: routine.name,
     at: now(),
     label: `PR #${number}`,
-    babysit: { level, resolveThreads: effectiveResolve(passSettings, level), ...(onBranch ? {} : { offBranch: true }) },
+    babysit: {
+      level,
+      resolveThreads: effectiveResolve(passSettings, level),
+      ...(route.to !== routine.target.chatId ? { runner: true } : {}),
+      ...(onBranch ? {} : { offBranch: true }),
+    },
   };
   return { body, prompt: text + extra + BABYSIT_PASS_HINT, context, settings: claimed ?? claimedSettings(routine), pinned };
 }
@@ -186,6 +191,7 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
     return (!pending.has(chatId) && !chats.busy(chatId)) || (latest.whileBusy && message.context.babysit.level === 1);
   };
   const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
+  if (run.preparingRunner && !store.attachChat(run.id, { chatId: route.to })) return;
   pending.set(route.to, entry);
   await deliver(route.to, entry, message);
 }

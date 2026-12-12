@@ -2513,6 +2513,24 @@ test("setPrSnapshot writes the store only when the snapshot changed", () => {
   assert.equal(store.setPrSnapshot(routine.id, value), false);
 });
 
+test("restart restores a PR update during runner setup, but never replays a possible delivery", () => {
+  const { store, options } = setup();
+  const routine = store.create({ ...prSpec, angelo: true });
+  store.enqueue(routine.id, prEvent(1));
+  store.enqueue(routine.id, prEvent(2));
+  const [claim] = store.claimQueued(START);
+  const recovered = createRoutineStore(options);
+  recovered.recoverInterrupted();
+  assert.deepEqual(recovered.runs(routine.id), []);
+  const [retry] = recovered.claimQueued(START);
+  assert.deepEqual(retry.run.event, claim.run.event);
+  recovered.attachChat(retry.run.id, { chatId: "runner" });
+  const delivered = createRoutineStore(options);
+  delivered.recoverInterrupted();
+  assert.equal(delivered.runs(routine.id)[0].error, "daemon restarted");
+  assert.equal(delivered.claimQueued(START)[0].run.event.key, "pr7:2");
+});
+
 test("only one pull-request run per routine runs at a time", () => {
   const { store } = setup();
   const routine = store.create(prSpec);

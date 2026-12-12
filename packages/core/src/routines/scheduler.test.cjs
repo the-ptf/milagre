@@ -1753,13 +1753,16 @@ test("a PR Angelo took over is babysat in Angelo's own Chat, reporting only whil
   const angelo = { whileBusy: true, prompt: "\n\nYou are Angelo." };
   const runner = { chatId: "angelo", settings: { provider: "claude", model: "opus" } };
   const ctx = triggers({ chatOptions: { ...onFeature, angeloPlan: () => angelo, angeloRunner: async () => runner } });
-  const routine = createBabysit(ctx, { level: 4 });
+  const routine = createBabysit(ctx, { level: 4 }, { angelo: true });
   ctx.state.busy.add("c1");
   ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
   await ctx.scheduler.tick();
   assert.equal(ctx.calls.send.length, 1);
   const sent = ctx.calls.send[0];
   assert.equal(sent.chatId, "angelo");
+  assert.equal(ctx.store.runs(routine.id)[0].chatId, sent.chatId);
+  assert.equal(ctx.store.runs(routine.id)[0].preparingRunner, undefined);
+  assert.equal(sent.context.babysit.runner, true);
   assert.equal(sent.context.babysit.level, 1);
   assert.match(sent.prompt, /You are Angelo\./);
   assert.ok(sent.prompt.endsWith(BABYSIT_PASS_HINT));
