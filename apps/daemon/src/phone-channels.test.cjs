@@ -358,6 +358,39 @@ test("requests through the channel carry this process's sealed marker, and a pho
   assert.equal(forwarded[0][SEALED_HEADER], SEALED_VALUE);
 });
 
+test("the accept says the computer takes binary requests and raw attachment parts, and binary request parts reach the bridge whole", async () => {
+  const { encodeBinary, splitBodyBytes } = require("@milagre/shared/relay-rpc");
+  const forwarded = [];
+  const h = harness({
+    fetch: async (url, init) => {
+      forwarded.push({ url, type: init.headers["content-type"], body: Buffer.from(init.body) });
+      return answerOk();
+    },
+  });
+  const conn = 99n;
+  const phone = h.device({ known: true, caps: ["bin"] });
+  h.open(conn);
+  phone.hello(conn);
+  assert.deepEqual(phone.finish().caps, ["bin", "raw-parts"]);
+  const body = new Uint8Array(Array.from({ length: 600_000 }, (_, i) => i % 256));
+  const parts = splitBodyBytes(body);
+  parts.forEach((bytes, index) =>
+    h.data(
+      conn,
+      phone.channel.sealEncoded(
+        encodeBinary(
+          { t: "req", id: 4, method: "POST", path: "/attachments", headers: { "content-type": "application/octet-stream" }, more: index < parts.length - 1 },
+          bytes,
+        ),
+      ),
+    ),
+  );
+  await until(() => forwarded.length === 1, "the forwarded upload");
+  assert.equal(forwarded[0].url, "http://127.0.0.1:9/attachments");
+  assert.equal(forwarded[0].type, "application/octet-stream");
+  assert.deepEqual(new Uint8Array(forwarded[0].body), body);
+});
+
 test("deflate and bin capabilities send a large JSON reply as raw deflated binary", async () => {
   const body = Buffer.from(JSON.stringify({ v: 1, result: "x".repeat(4096) }));
   const parts = await exchange({ caps: ["batch", "deflate", "bin", "zframe"], body, contentType: "application/json" });

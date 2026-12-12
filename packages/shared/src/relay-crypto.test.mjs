@@ -176,3 +176,16 @@ test("a hello may say what the device takes (caps): short strings only, eight at
   const accepted = hostAccept({ host, hello: phoneHello({ phone, host: host.publicKey, token, random, caps }).message, isKnown: () => true, token, random });
   assert.deepEqual(accepted.caps, ["batch", ...Array(6).fill("more")]);
 });
+
+test("an accept may say what the computer takes, and one that says nothing reads as no caps", () => {
+  const { host, phone } = pair();
+  const hello = () => phoneHello({ phone, host: host.publicKey, token, random });
+  const silent = hello();
+  const plain = hostAccept({ host, hello: silent.message, isKnown: () => true, token, random });
+  assert.deepEqual(phoneFinish({ ephemeral: silent.ephemeral, phone, host: host.publicKey, reply: plain.reply }).caps, []);
+  const told = hello();
+  const accepted = hostAccept({ host, hello: told.message, isKnown: () => true, token, random, caps: ["bin", "raw-parts", 3] });
+  const channel = phoneFinish({ ephemeral: told.ephemeral, phone, host: host.publicKey, reply: accepted.reply });
+  assert.deepEqual(channel.caps, ["bin", "raw-parts"]);
+  assert.deepEqual(accepted.channel.open(channel.seal({ t: "ping" })), { t: "ping" });
+});

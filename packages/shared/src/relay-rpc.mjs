@@ -4,6 +4,9 @@ const INDEX = new Int8Array(128).fill(-1);
 for (let i = 0; i < CHARS.length; i++) INDEX[CHARS.charCodeAt(i)] = i;
 export const CHUNK = 256 * 1024;
 export const MAX_RESPONSE = 64 * 1024 * 1024;
+export const BINARY = 0x01;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 export function toBase64(bytes) {
   let out = "";
@@ -45,6 +48,26 @@ export function splitBodyBytes(bytes, size = CHUNK) {
   const chunks = [];
   for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.subarray(i, i + size));
   return chunks;
+}
+
+export function encodeBinary(header, bytes) {
+  const head = encoder.encode(JSON.stringify(header));
+  const plain = new Uint8Array(5 + head.length + bytes.length);
+  plain[0] = BINARY;
+  new DataView(plain.buffer).setUint32(1, head.length);
+  plain.set(head, 5);
+  plain.set(bytes, 5 + head.length);
+  return plain;
+}
+
+export function decodeFrame(plain) {
+  if (plain[0] !== BINARY) return JSON.parse(decoder.decode(plain));
+  if (plain.length < 5) throw new Error("Not a binary frame");
+  const length = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(1);
+  if (5 + length > plain.length) throw new Error("Not a binary frame");
+  const header = JSON.parse(decoder.decode(plain.subarray(5, 5 + length)));
+  if (!header || typeof header !== "object" || Array.isArray(header)) throw new Error("Not a binary frame");
+  return { ...header, bytes: plain.subarray(5 + length) };
 }
 
 export function createAssembler() {
