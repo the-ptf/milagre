@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const fs = require("node:fs");
 const path = require("node:path");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createOrchestrator } = require("./service.cjs");
@@ -318,6 +319,45 @@ test("the Orchestrator learns quietly from what the owner says, and not at all w
   assert.equal(asked.length, 1, "with learning off the model isn't asked");
 });
 
+test("a recorded video reaches the task Chat as a file it can open, and the thread keeps it on the message", async (t) => {
+  let root = "";
+  const { orchestrator, store, calls, dir } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the flicker", confidence: 0.9 },
+    extraPorts: { uploadsRoot: () => root },
+  });
+  root = path.join(dir, "uploads");
+  const file = path.join(root, "a1", "Video.mp4");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "video");
+  const task = await orchestrator.send("", { videos: [{ name: "Video.mp4", path: file }] });
+  await until(() => calls.sent.length === 1);
+  assert.deepEqual(calls.sent[0].files, [file]);
+  assert.equal(calls.sent[0].body, `Look at the attached video.\n\nAttached videos:\n${file}`);
+  assert.deepEqual(store.task(task.id).videos, [{ name: "Video.mp4", path: file }]);
+  const sent = store.read().messages.find((message) => message.role === "user");
+  assert.deepEqual(sent.videos, [{ name: "Video.mp4", path: file }]);
+  assert.equal(sent.text, "");
+});
+
+test("a video that isn't an upload on this computer fails the send before a task is made", async (t) => {
+  let root = "";
+  const { orchestrator, store, dir } = setup(t, { extraPorts: { uploadsRoot: () => root } });
+  root = path.join(dir, "uploads");
+  const outside = path.join(dir, "secret.mp4");
+  fs.writeFileSync(outside, "video");
+  await assert.rejects(() => orchestrator.send("look", { videos: [{ name: "secret.mp4", path: outside }] }), /no longer on this computer/);
+  await assert.rejects(
+    () => orchestrator.send("look", { videos: [{ name: "gone.mp4", path: path.join(root, "x", "gone.mp4") }] }),
+    /no longer on this computer/,
+  );
+  await assert.rejects(
+    () => orchestrator.send("look", { videos: [{ name: "up.mp4", path: path.join(root, "..", "secret.mp4") }] }),
+    /no longer on this computer/,
+  );
+  await assert.rejects(() => orchestrator.send("look", { videos: [{ path: outside }] }), /missing its name/);
+  assert.equal(store.read().tasks.length, 0);
+});
+
 test("a bad or excess image fails the send before a task is made", async (t) => {
   const { orchestrator, store } = setup(t);
   await assert.rejects(() => orchestrator.send("look", { images: [{ id: "a", name: "x.png", dataUrl: "data:text/plain;base64,aGk=" }] }), /PNG, JPEG/);
@@ -425,6 +465,7 @@ test("a task stays here when the roomier computer lacks a secret its unattended 
   await settled(orchestrator, task.id);
   assert.equal(store.task(task.id).computer ?? null, null);
   assert.equal(asked.includes("orchestrator:start-here"), false);
+  assert.deepEqual(store.task(task.id).room, { cpu: 0.7, memoryFree: 0.2, agents: 3 }, "keeps the room this computer had when the task stayed");
 });
 
 test("a task goes to the paired computer with the most room when its Project is there too, without waking offline ones", async (t) => {
@@ -474,6 +515,7 @@ test("a task goes to the paired computer with the most room when its Project is 
   assert.equal(saved.remoteTaskId, "remote-task");
   assert.equal(saved.projectPath, "/Users/s/happiergym");
   assert.match(saved.reason.computer, /Studio has the most room/);
+  assert.deepEqual(saved.room, { cpu: 0.1, memoryFree: 0.8, agents: 0 }, "keeps the room Studio reported when it was picked");
   assert.equal(calls.sent.length, 0, "nothing started on this computer");
   assert.equal(
     invoked.some(([id]) => id === "away-id"),
@@ -820,7 +862,9 @@ test("with auto-start off a briefed task waits for Start now, through a restart"
 
 test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
   let reply = { ...BRIEFED, question: null };
-  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  let root = "";
+  const { orchestrator, store, calls, ports, dir } = setup(t, { reply: null, extraPorts: { uploadsRoot: () => root } });
+  root = path.join(dir, "uploads");
   ports.routerCall = () => async () => JSON.stringify(reply);
   store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
   const first = await orchestrator.send("dark mode on bankline settings");
@@ -835,6 +879,13 @@ test("a message that continues a task goes to that task's Chat instead of starti
   );
   await until(() => store.read().messages.at(-1)?.text === "Passed it on.");
   assert.equal(store.read().messages.at(-1).taskId, first.id);
+  const video = path.join(root, "b2", "Clip.mp4");
+  fs.mkdirSync(path.dirname(video), { recursive: true });
+  fs.writeFileSync(video, "video");
+  await orchestrator.send("this is the bug", { videos: [{ name: "Clip.mp4", path: video }] });
+  await until(() => calls.sent.length === 3);
+  assert.deepEqual(calls.sent[2].files, [video], "the task Chat gets the follow-up's video as a file");
+  assert.equal(calls.sent[2].body, `this is the bug\n\nAttached videos:\n${video}`);
 });
 
 test("a reply never sends the owner to a link, even one the model took from the owner memory", async () => {
@@ -1001,7 +1052,7 @@ test("a question that needs a look elsewhere goes to the Orchestrator's own Chat
       chatExists: async () => false,
       serviceNames: async () => ["Google Calendar", "Slack"],
       send: async (request) => sent.push(request),
-      replyAfter: async () => "Two meetings, the first at 10.",
+      replyAfter: async () => ({ outcome: "completed", text: "Two meetings, the first at 10." }),
     },
   });
   const task = await orchestrator.send("what's on my calendar today?", { call: "call-1", permissionMode: "auto" });
@@ -1025,7 +1076,7 @@ test("a request to run something runs in that Project's own Chat, under its rule
       routerCall: () => call,
       chatExists: async () => false,
       send: async (request) => sent.push(request),
-      replyAfter: async () => "All 212 tests passed.",
+      replyAfter: async () => ({ outcome: "completed", text: "All 212 tests passed." }),
     },
   });
   const task = await orchestrator.send("run the tests in rdfood", { permissionMode: "auto" });
@@ -1042,6 +1093,381 @@ test("a request to run something runs in that Project's own Chat, under its rule
   orchestrator.observe("/p/rdfood#7", { type: "turn-completed" });
   await until(() => store.read().messages.some((message) => message.answers === said.id));
   assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "All 212 tests passed.");
+});
+
+test("a read-only question about merged PRs with no Project is answered in Angelo's own Chat, with no task and no Worktree", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Checking what merged in the last 24 hours.", project: null });
+  const sent = [];
+  let worktrees = 0;
+  const { orchestrator, store, calls } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      createWorktree: async () => `wt-${(worktrees += 1)}`,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => ({ outcome: "completed", text: "Four PRs merged in the last 24 hours." }),
+    },
+  });
+  const task = await orchestrator.send("list all PRs merged in the last 24 hours", { call: "call-1", permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  assert.equal(store.task(task.id), null, "no task is started");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(worktrees, 0, "no Worktree is made");
+  assert.equal(calls.emptyChats[0].projectPath, "/home/chats");
+  assert.equal(calls.emptyChats[0].options.orchestrator.hidden, true);
+  const said = store.read().messages.find((message) => message.role === "user");
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Four PRs merged in the last 24 hours.");
+});
+
+test("an ambiguous merged-PR question is answered with a choice between the PRs of Angelo's tasks and all PRs", async (t) => {
+  const call = async () =>
+    JSON.stringify({
+      intent: "chat",
+      reply: "Do you mean the PRs from tasks I started, or every PR in your Projects?",
+      tasks: [],
+      question: {
+        text: "Which PRs?",
+        options: [
+          { label: "Tasks you started", description: "Only PRs from the tasks I started." },
+          { label: "All PRs", description: "Every PR merged in your Projects." },
+        ],
+      },
+    });
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => call } });
+  const sent = await orchestrator.send("what was merged in the last 24 hours?");
+  await settled(orchestrator, sent.id);
+  assert.equal(store.read().tasks.length, 0);
+  const reply = store.read().messages.find((message) => message.role === "bot");
+  assert.equal(reply.text, "Do you mean the PRs from tasks I started, or every PR in your Projects?");
+  assert.deepEqual(reply.choices, ["Tasks you started", "All PRs"]);
+});
+
+test("when the router is unavailable, a merged-PR question and its selected scope create no Worktree", async (t) => {
+  const sent = [];
+  const createWorktree = t.mock.fn(async () => "wt-unexpected");
+  const { orchestrator, store } = setup(t, {
+    extraPorts: {
+      routerCall: () => async () => {
+        throw new Error("Signed out");
+      },
+      createWorktree,
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => ({ outcome: "completed", text: "No PRs merged in that window." }),
+    },
+  });
+  const ask = await orchestrator.send("Which pull requests were merged in @project:happiergym in the last 24 hours?");
+  await settled(orchestrator, ask.id);
+  const question = store.read().messages.find((message) => message.role === "bot");
+  assert.deepEqual(question.choices, ["PRs from Angelo's tasks", "All PRs"]);
+  for (let i = 0; i < 24; i++) store.addMessage({ role: "bot", text: "Another task finished.", at: 1001 + i });
+  store.addMessage({ role: "user", text: "Scheduled cleanup", routine: { routineId: "cleanup", name: "Cleanup" } });
+  await orchestrator.send("All PRs.", { call: "call-1" });
+  await assert.rejects(orchestrator.send(question.choices[1], { replyTo: question.id }), /no longer open/);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, question.id);
+  await until(() => sent.length === 1);
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.at(-1).text === "No PRs merged in that window.");
+  assert.match(sent[0].body, /@project:happiergym in the last 24 hours\?\nSelected scope: All PRs/);
+  assert.match(sent[0].prompt, /only in happiergym \(\/p\/happiergym\)/);
+  assert.match(sent[0].prompt, /AGENTS\.md.*approval/);
+  assert.doesNotMatch(sent[0].prompt, /\/p\/rdfood/);
+  assert.equal(store.read().assistant.projectPath, "/home/chats");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(createWorktree.mock.callCount(), 0);
+});
+
+test("retrying a scope choice keeps the earlier PR question, its time refinement and its message", async (t) => {
+  const { store, orchestrator, ports, calls, dir } = setup(t, {
+    extraPorts: {
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      replyAfter: async () => ({ outcome: "completed", text: "Two PRs merged." }),
+    },
+  });
+  const ask = store.addMessage({ role: "user", text: "Which PRs merged in @project:happiergym?", at: 0 });
+  store.addMessage({ role: "user", text: "Scheduled cleanup", routine: { routineId: "cleanup", name: "Cleanup" }, at: 1 });
+  store.addMessage({ role: "bot", text: "Which time window?", answers: ask.id, at: 2 });
+  const window = store.addMessage({ role: "user", text: "In the last 24 hours.", at: 3 });
+  const scope = store.addMessage({ role: "bot", text: "Which PRs?", choices: ["All PRs", "PRs from my tasks"], answers: window.id, at: 4 });
+  const projects = ports.projects;
+  ports.projects = async () => {
+    throw new Error("Projects unavailable");
+  };
+  const choice = await orchestrator.send("All PRs", { replyTo: scope.id });
+  await until(() => store.task(choice.id)?.state === "failed");
+  const persisted = createOrchestratorStore({ file: path.join(dir, "orchestrator.json"), emit() {} });
+  assert.equal(persisted.task(choice.id).scopeQuestion, ask.text + "\n" + window.text);
+  const selected = store.read().messages.find((message) => message.taskId === choice.id && message.role === "user");
+  const selectedMessage = () => store.read().messages.find((message) => message.id === selected.id);
+  assert.equal(selectedMessage().pending, false);
+  ports.projects = projects;
+  ports.chatExists = async () => true;
+  const send = ports.send;
+  const attempts = [];
+  ports.send = async (request) => {
+    attempts.push(request.clientMessageId);
+    assert.equal(store.task(choice.id).state, "routing");
+    assert.equal(selectedMessage().pending, true);
+    if (attempts.length === 1) throw new Error("Queue unavailable");
+    return send(request);
+  };
+  await orchestrator.reroute(choice.id);
+  await until(() => store.task(choice.id)?.error === "Queue unavailable");
+  assert.equal(createOrchestratorStore({ file: path.join(dir, "orchestrator.json") }).task(choice.id).scopeProjectPath, "/p/happiergym");
+  ports.projects = async () => [{ path: "/replacement", name: "happiergym" }];
+  await orchestrator.reroute(choice.id);
+  await until(() => store.task(choice.id)?.error?.includes("selected Project is unavailable"));
+  assert.deepEqual(attempts, [selected.id]);
+  ports.projects = projects;
+  assert.equal(selectedMessage().pending, false);
+  await orchestrator.reroute(choice.id);
+  await until(() => calls.sent.length === 1);
+  assert.equal(store.task(choice.id).state, "routing");
+  assert.deepEqual(attempts, [selected.id, selected.id]);
+  assert.equal(calls.sent[0].body, ask.text + "\n" + window.text + "\nSelected scope: All PRs");
+  assert.equal(calls.sent[0].projectPath, "/home/chats");
+  assert.equal(selectedMessage().pending, true);
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => !store.task(choice.id));
+  assert.equal(selectedMessage().pending, false);
+  assert.equal(store.read().messages.at(-1).text, "Two PRs merged.");
+});
+
+test("a fresh scope lookup survives a restart after Chat accepts it and delivers its final answer", async (t) => {
+  const { replyAfter } = require("../linked-tools.cjs");
+  const { applyAgentEvent, chatKey, recordAnswers, startRun } = require("@milagre/shared/agent-runs");
+  for (const finalText of ["Two PRs merged.", ""])
+    await t.test(finalText || "the turn finished without more text", async (t) => {
+      const transcript = [];
+      const accepted = t.mock.fn(async (request) => {
+        const duplicate = transcript.some((message) => message.clientMessageId === request.clientMessageId);
+        if (!duplicate) transcript.push({ session_id: request.sessionId, role: "user", clientMessageId: request.clientMessageId });
+        return { sessionId: request.sessionId, duplicate };
+      });
+      const { orchestrator, store, ports, dir } = setup(t, {
+        extraPorts: {
+          chatsHome: async () => "/home/chats",
+          chatExists: async () => true,
+          send: accepted,
+          replyAfter: async ({ sessionId }, id) => replyAfter(transcript, sessionId, id),
+        },
+      });
+      const ask = store.addMessage({ role: "user", text: "Which PRs merged today in @project:happiergym?" });
+      const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
+      const task = await orchestrator.send("All PRs", { replyTo: scope.id });
+      await until(() => accepted.mock.callCount() === 1);
+      const { sessionId, clientMessageId } = accepted.mock.calls[0].arguments[0];
+      const reopened = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+      const restarted = createOrchestrator({ store: reopened, ports });
+      assert.equal(reopened.task(task.id)?.state, "failed");
+      assert.equal(reopened.read().messages.find((message) => message.id === clientMessageId).pending, false);
+      const home = "/home/chats";
+      const key = chatKey(home, sessionId);
+      const state = { next_id: 2, sessions: { [sessionId]: { id: sessionId } }, messages: [...transcript] };
+      const asked = applyAgentEvent(state, startRun({}, key, "test-model"), home, key, { type: "text-delta", text: "Which repository?" });
+      const answered = recordAnswers(asked.state, asked.runs, home, key, "Milagre", []);
+      const final = applyAgentEvent(answered.state, answered.runs, home, key, { type: "text-delta", text: finalText });
+      const done = applyAgentEvent(final.state, final.runs, home, key, { type: "turn-completed" });
+      transcript.push(
+        ...done.state.messages.slice(transcript.length),
+        { session_id: sessionId, role: "user", body: "Something else" },
+        { session_id: sessionId, role: "assistant", outcome: "completed", body: "Another answer." },
+      );
+      if (finalText) {
+        ports.projects = async () => [];
+        ports.sendStatus = async (path, id) => (path === home && id === clientMessageId ? { sessionId } : null);
+      }
+      await restarted.reroute(task.id);
+      await until(() => !reopened.task(task.id));
+      assert.equal(accepted.mock.callCount(), finalText ? 1 : 2);
+      if (!finalText) assert.equal(accepted.mock.calls[1].arguments[0].clientMessageId, clientMessageId);
+      assert.equal(transcript.filter((message) => message.clientMessageId === clientMessageId).length, 1);
+      assert.deepEqual(
+        reopened
+          .read()
+          .messages.filter((message) => message.answers === clientMessageId)
+          .map((message) => message.text),
+        [finalText || "The agent finished without a reply."],
+      );
+      assert.equal(reopened.read().messages.find((message) => message.id === clientMessageId).pending, false);
+    });
+});
+
+test("removing a queued scope lookup settles just its selection without another turn ending", async (t) => {
+  const { ChatHost } = require("../agents/chat-host.cjs");
+  const { ProjectStates } = require("../project-states.cjs");
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  for (const phase of ["live", "after restart", "during Retry", "restart before notification", "save failure"]) {
+    await t.test(phase, async (t) => {
+      const home = "/home/chats";
+      const key = home + "#7";
+      const { store, ports, dir } = setup(t, { extraPorts: { chatsHome: async () => home, chatExists: async () => true } });
+      let disk = {
+        next_id: 8,
+        worktrees: { 1: { path: home } },
+        sessions: { 7: { id: 7, worktree_id: 1, orchestrator: { taskId: ASSISTANT_TASK_ID } } },
+        messages: [],
+      };
+      const openStates = () =>
+        new ProjectStates({
+          read: async () => structuredClone(disk),
+          save: async (_path, state) => {
+            disk = structuredClone(state);
+          },
+        });
+      let states = openStates();
+      let current = store;
+      let angelo;
+      let notice;
+      const host = () =>
+        new ChatHost({
+          states,
+          broadcast() {},
+          onQueuedRemoved: (id, entry, _hadWaiter, receipt) => {
+            notice = [id, entry, receipt];
+            if (phase !== "restart before notification") angelo.queueRemoved(...notice);
+          },
+        });
+      let chats = host();
+      chats.startingTurns.set(key, { provider: "claude" });
+      const accepted = Promise.withResolvers();
+      ports.send = (request) => {
+        const sending = chats.send(request);
+        sending.then(accepted.resolve, accepted.reject);
+        return sending;
+      };
+      const read = t.mock.fn((at, id, duplicate) => readAssistantReply(states, chats, at, id, duplicate));
+      ports.replyAfter = read;
+      angelo = createOrchestrator({ store, ports });
+      const ask = store.addMessage({ role: "user", text: "Which PRs merged today?" });
+      const scope = store.addMessage({ role: "bot", answers: ask.id, text: "Which scope?", choices: ["All PRs", "PRs from my tasks"] });
+      const task = await angelo.send("All PRs", { replyTo: scope.id });
+      assert.equal((await accepted.promise).queued, true);
+      const [entry] = (await states.get(home)).sessions[7].queued;
+      if (phase === "restart before notification") {
+        assert.equal(await chats.removeQueued(key, entry.id), true);
+        assert.ok(current.task(task.id));
+        states = openStates();
+      }
+      if (phase === "save failure") {
+        t.mock.method(
+          states,
+          "flush",
+          async () => {
+            throw new Error("disk full");
+          },
+          { times: 1 },
+        );
+        await assert.rejects(chats.removeQueued(key, entry.id), /disk full/);
+        assert.ok(current.task(task.id));
+        assert.equal(notice, undefined);
+      }
+      if (phase !== "live" && phase !== "save failure") {
+        chats = host();
+        chats.startingTurns.set(key, { provider: "claude" });
+        current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+        angelo = createOrchestrator({ store: current, ports });
+        assert.equal(current.task(task.id).state, "failed");
+        if (phase === "during Retry" || phase === "restart before notification") {
+          await angelo.reroute(task.id);
+          await until(() => read.mock.callCount() > 0);
+        }
+      }
+      if (phase !== "restart before notification") {
+        angelo.queueRemoved(key, entry, { clientMessageId: entry.clientMessageId, context: { kind: "lookup-cancelled", queueId: "another-queue-entry" } });
+        assert.ok(current.task(task.id));
+        assert.equal(await chats.removeQueued(key, entry.id), true);
+      }
+      await until(() => !current.task(task.id));
+      assert.equal((await states.get(home)).sessions[7].queued, undefined);
+      angelo.queueRemoved(...notice);
+      assert.equal(await chats.removeQueued(key, entry.id), false);
+      const messages = current.read().messages;
+      assert.equal(messages.find((message) => message.id === entry.clientMessageId).pending, false);
+      assert.deepEqual(
+        messages.filter((message) => message.answers === entry.clientMessageId).map((message) => message.text),
+        ["The queued request was cancelled."],
+      );
+    });
+  }
+});
+
+test("retry reconciles a deduplicated lookup in its original Chat before releasing the recovery record", async (t) => {
+  const { ChatHost } = require("../agents/chat-host.cjs");
+  const { ProjectStates } = require("../project-states.cjs");
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const { chatKey } = require("@milagre/shared/agent-runs");
+  const interrupted = /interrupted before Chat saved a result/;
+  const expected = {
+    completed: /^Two PRs merged\.$/,
+    failed: /GitHub unavailable/,
+    cancelled: /stopped/,
+    queued: /^Two PRs merged\.$/,
+    abandoned: interrupted,
+    superseded: interrupted,
+  };
+  for (const [outcome, answer] of Object.entries(expected)) {
+    const { store, ports } = setup(t, { extraPorts: { chatsHome: async () => "/home/chats", chatExists: async () => true } });
+    const scopeQuestion = "Which PRs merged today?";
+    store.update((current) => ({ ...current, tasks: [{ id: "lookup", prompt: scopeQuestion, scopeQuestion, state: "routing" }] }));
+    const selection = store.addMessage({ role: "user", text: "All PRs", taskId: "lookup", pending: true });
+    const user = { session_id: 42, role: "user", clientMessageId: selection.id };
+    const reply = { session_id: 42, role: "assistant", outcome, body: outcome === "failed" ? "GitHub unavailable" : "Two PRs merged." };
+    const next = { ...user, clientMessageId: "later" };
+    const transcript = { queued: [], abandoned: [user], superseded: [user, next] }[outcome] ?? [user, reply, next, { ...reply, body: "Unrelated reply." }];
+    const session = { id: 42, queued: outcome === "queued" ? [{ clientMessageId: selection.id }] : [] };
+    const states = new ProjectStates({ read: async () => ({ sessions: { 42: session }, messages: transcript }) });
+    const chats = new ChatHost({ states });
+    const key = chatKey("/home/chats", 42);
+    if (outcome === "superseded") chats.startingTurns.set(key, { provider: "claude" });
+    const read = t.mock.fn((chat, id, duplicate) => readAssistantReply(states, chats, chat, id, duplicate));
+    const send = t.mock.fn((request) => chats.send(request));
+    const restarted = createOrchestrator({ store, ports: { ...ports, send, replyAfter: read } });
+    await restarted.reroute("lookup");
+    await until(() => read.mock.callCount() > 0);
+    if (outcome === "queued") {
+      assert.equal(store.task("lookup").state, "routing");
+      assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, true);
+      session.queued = [];
+      chats.startingTurns.set(key, { provider: "claude" });
+      transcript.push(user, { ...reply, outcome: undefined, body: "Checking…" });
+      restarted.observe("/home/chats#42", { type: "turn-completed" });
+      await until(() => read.mock.callCount() === 2);
+      assert.equal(store.task("lookup").state, "routing");
+      chats.startingTurns.delete(key);
+      transcript.push({ ...reply, outcome: "completed" });
+      restarted.observe("/home/chats#42", { type: "turn-completed" });
+    }
+    await until(() => !store.task("lookup"));
+    assert.equal(send.mock.callCount(), 1);
+    assert.equal(send.mock.calls[0].arguments[0].clientMessageId, selection.id);
+    const answers = store.read().messages.filter((message) => message.answers === selection.id);
+    assert.equal(answers.length, 1);
+    assert.match(answers[0].text, answer);
+    assert.equal(store.read().messages.find((message) => message.id === selection.id).pending, false);
+  }
+});
+
+test("a tapped command-shaped option is a reply to its question", async (t) => {
+  const runDirect = t.mock.fn(async () => ({ provider: "claude", model: "selected" }));
+  const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Thanks." }, extraPorts: { runDirect } });
+  const original = store.addMessage({ role: "user", text: "What options do I have?", at: 1 });
+  const label = "run on claude: inspect the build";
+  const parent = store.addMessage({ role: "bot", answers: original.id, choices: [label, "Later"], text: "Choose one.", at: 2 });
+  const task = await orchestrator.send(label, { replyTo: parent.id });
+  await settled(orchestrator, task.id);
+  assert.equal(runDirect.mock.callCount(), 0);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo.id, parent.id);
+  store.addMessage({ role: "bot", answers: original.id, choices: [label, "Later"], text: "Choose one.", at: 3 });
+  await orchestrator.send(label);
+  assert.equal(runDirect.mock.callCount(), 1);
+  assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo, null);
 });
 
 test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {

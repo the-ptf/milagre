@@ -194,6 +194,10 @@ function modeWatch({ liveMode, chats, chat, setPermissionMode }, chatId, { asked
     if (asked && !caller) void result.started?.then((run) => (run === null && !keep() ? settle(result) : null)).catch(() => {});
   };
 }
+function callerModeReader(permissionMode, chats) {
+  return (caller, saved, granted) => asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+}
+
 async function savedCallerMode(chat, caller) {
   try {
     return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
@@ -218,6 +222,12 @@ function sharedChatMode(session, asked) {
   if (asked && asked !== saved) throw Error("Change this Shared Chat's permission mode with chat_set_mode, then start it without permissionMode.");
   return saved;
 }
+
+const accessCard = (name, projectPath) => ({
+  title: `Allow this Chat to access "${name}"?`,
+  description: "Its agent could inspect and manage Worktrees and Chats in that Project.",
+  detail: JSON.stringify({ projectPath }, null, 2),
+});
 
 function createLocalMcpHost({
   invoke,
@@ -280,8 +290,7 @@ function createLocalMcpHost({
       queued: session.queued?.length ?? 0,
     };
   };
-  const callerModeWith = (caller, saved, granted) =>
-    asCaller(caller ? (permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : granted);
+  const callerModeWith = callerModeReader(permissionMode, chats);
   const callerMode = async (caller, granted) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask", granted);
   const confirm = async (caller, request) => {
     const action = request.title.replace(/\?$/, "");
@@ -347,7 +356,7 @@ function createLocalMcpHost({
   };
   const sameEnd = (a, b) => a.project_id === b.project_id && a.worktree_path === b.worktree_path;
   const scopeRequests = new Map();
-  const requestProjectScope = async (caller, projectPath, onGrant) => {
+  const requestProjectScope = async (caller, projectPath, onGrant, card = (name) => accessCard(name, projectPath)) => {
     if (!caller) throw Error("Project is outside this connection's scope. Grant access to it (or select All Projects) in Milagre Settings > Milagre.");
     await validateProject(projectPath);
     if ((await callerMode(caller)) === "full") return;
@@ -362,9 +371,7 @@ function createLocalMcpHost({
           kind: "other",
           tool: "Milagre",
           allowForChat: true,
-          title: `Allow this Chat to access "${name}"?`,
-          description: "Its agent could inspect and manage Worktrees and Chats in that Project.",
-          detail: JSON.stringify({ projectPath }, null, 2),
+          ...card(name),
         });
         if (decision === "allow-for-chat") onGrant?.(projectPath);
         if (decision === "cancelled") throw Error("The approval card closed before the user answered.");
@@ -395,6 +402,7 @@ function createLocalMcpHost({
       });
     },
     requestProjectScope,
+    callerModeWith,
     callerMode,
     importer: imports && { ...imports, confirm, callerMode },
     validateChat: validateDesignChat,

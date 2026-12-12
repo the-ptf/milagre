@@ -8,16 +8,17 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { issueFirstMessage, linearIssueContext, linearIssuePrompt, linearIssueRequest } = require("@milagre/shared/linear-issue");
 const { createProviderUpdates, createCliUpdateQueue, releaseVersion } = require("../agents/provider-updates.cjs");
 const { runCliUpdate } = require("../agents/cli-update.cjs");
-const { worktreeStatus } = require("../worktree-cleanup.cjs");
+const { moveRefused, restorable } = require("../routines/run-worktree.cjs");
 const { subagentActive, chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { archiveFinishedSubagents, archiveSubagent, deleteSession, patchSession } = require("@milagre/shared/project-edits");
 const { isRunChat, withRunChatsHidden } = require("../routines/runtime-adapter.cjs");
-const { doneDue } = require("@milagre/shared/done");
+const { doneDue, openSubchatsBelow, subchatsDoneWith } = require("@milagre/shared/done");
 const { isHiddenRunChat } = require("@milagre/shared/chats");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
 const { registerSubchatStart } = require("./subchat-start.cjs");
 const { createArchiveAndRelease } = require("./archive-release.cjs");
+const { createSnoozeWake } = require("./snooze-wake.cjs");
 
 function registerChatControls({
   commands,
@@ -388,7 +389,6 @@ function createChatRetirement({
 
 function registerChatRetire({
   commands,
-  handlers,
   chats,
   editProject,
   environmentReady,
@@ -405,6 +405,7 @@ function registerChatRetire({
   chatDocuments = () => null,
 }) {
   const { retireChat } = retirement;
+  const { familyAskedSince, wakeSnoozedChat } = createSnoozeWake({ scopeStates, heldState, editProject, needsUserAt });
   async function archiveChat(projectPath, sessionId, patch = { archived: true }) {
     if (!scopeStates.has(projectPath)) return { stopped: Promise.resolve() };
     await chats.cancelLimitResume(projectPath, sessionId);
@@ -413,35 +414,45 @@ function registerChatRetire({
       edit: () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] }),
     });
   }
-  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore }) {
-    const before = {};
-    await editProject(
-      projectPath,
-      (state) => {
-        const sessions = { ...state.sessions };
-        for (const id of restore ? [] : archive) {
-          const session = sessions[id];
-          if (!session) continue;
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived };
-          sessions[id] = { ...session, archived: true };
-        }
-        for (const id of sessionIds) {
-          const session = sessions[id];
-          if (!session) continue;
-          if (restore) {
-            const previous = restore[id];
-            if (!previous) continue;
-            const { formerWorktree: _former, ...rest } = session;
-            sessions[id] = { ...rest, worktree_id: previous.worktree_id, archived: previous.archived };
-            continue;
+  async function moveRunChats(projectPath, sessionIds, { worktreeId, formerWorktree, archive = [], restore, expect, busy }) {
+    let before = {};
+    try {
+      await editProject(
+        projectPath,
+        (state) => {
+          if (expect && !restore && moveRefused(state, [...sessionIds, ...archive], expect, busy, archive)) {
+            before = null;
+            return state;
           }
-          before[id] = { worktree_id: session.worktree_id, archived: session.archived };
-          sessions[id] = { ...session, worktree_id: worktreeId, archived: true, formerWorktree };
-        }
-        return { ...state, sessions };
-      },
-      { chats: [] },
-    );
+          const sessions = { ...state.sessions };
+          for (const id of restore ? [] : archive) {
+            const session = sessions[id];
+            if (!session) continue;
+            before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: session.worktree_id };
+            sessions[id] = { ...session, archived: true };
+          }
+          for (const id of sessionIds) {
+            const session = sessions[id];
+            if (!session) continue;
+            if (restore) {
+              const previous = restore[id];
+              if (!restorable(session, previous)) continue;
+              const { formerWorktree: _former, ...rest } = session;
+              sessions[id] = { ...rest, worktree_id: previous.worktree_id, archived: previous.archived };
+              continue;
+            }
+            before[id] = { worktree_id: session.worktree_id, archived: session.archived, written: worktreeId };
+            sessions[id] = { ...session, worktree_id: worktreeId, archived: true, formerWorktree };
+          }
+          return { ...state, sessions };
+        },
+        { chats: [] },
+      );
+    } catch (error) {
+      if (!restore && before && Object.keys(before).length)
+        await moveRunChats(projectPath, Object.keys(before).map(Number), { restore: before }).catch(() => {});
+      throw error;
+    }
     return before;
   }
   async function archiveRunChat(projectPath, sessionId, runId) {
@@ -474,56 +485,48 @@ function registerChatRetire({
     if (rest.archived) return { ...rest, snoozed_until: undefined };
     return rest;
   }
-  async function patchChat(projectPath, sessionId, raw) {
+  async function patchChat(projectPath, sessionId, raw, { family = false, mergedAt } = {}) {
     if (!scopeStates.has(projectPath)) return;
     const receivedAt = needsUserCount();
     const patch = sessionPatch(raw);
+    if (patch.done_at && Number.isFinite(mergedAt)) patch.done_at = Math.min(patch.done_at, mergedAt);
     if (patch.archived) return (await archiveAndRelease(projectPath, sessionId, patch)).archived;
-    if (patch.done_at) routines().chatDone(`${projectPath}#${sessionId}`);
-    const edit = () => editProject(projectPath, (state) => patchSession(state, sessionId, patch), { chats: [] });
+    const withBelow = (state) => {
+      const pick = !family ? null : patch.done_at ? openSubchatsBelow : raw?.done === false ? subchatsDoneWith : null;
+      const below = pick ? pick(state.sessions, Number(sessionId)) : [];
+      if (patch.done_at) {
+        routines().chatDone(`${projectPath}#${sessionId}`);
+        for (const { id } of below) routines().chatDone(`${projectPath}#${id}`);
+      }
+      const doneAt = patch.done_at && ((family && state.sessions[sessionId]?.done_at) || patch.done_at);
+      const belowPatch = doneAt ? { done_at: doneAt, snoozed_until: undefined, unread: false } : { done_at: undefined };
+      return below.reduce((next, { id }) => patchSession(next, id, belowPatch), patchSession(state, sessionId, doneAt ? { ...patch, done_at: doneAt } : patch));
+    };
+    const edit = () => editProject(projectPath, withBelow, { chats: [] });
     await (patch.archived === false && isLinkScopeKey(projectPath) ? inReleaseOrder(projectPath, edit) : edit());
-    if (patch.snoozed_until && (needsUserAt.get(`${projectPath}#${sessionId}`) ?? 0) > receivedAt) await wakeSnoozedChat(projectPath, sessionId);
+    if (patch.snoozed_until && familyAskedSince(projectPath, sessionId, receivedAt)) await wakeSnoozedChat(projectPath, sessionId);
   }
   async function reopenDoneChat(projectPath, sessionId) {
     if (!scopeStates.has(projectPath) || !heldState(projectPath)?.sessions[sessionId]?.done_at) return;
     await editProject(projectPath, (state) => patchSession(state, sessionId, { done_at: undefined }), { chats: [] });
   }
-  async function wakeSnoozedChat(projectPath, sessionId, { due = false, byUser = false } = {}) {
-    if (!scopeStates.has(projectPath) || !heldState(projectPath)?.sessions[sessionId]?.snoozed_until) return false;
-    let woke = false;
-    await editProject(
-      projectPath,
-      (state) => {
-        const session = state.sessions[sessionId];
-        if (!session?.snoozed_until || (due && session.snoozed_until > Date.now())) return state;
-        woke = true;
-        return patchSession(state, sessionId, byUser ? { snoozed_until: undefined } : { snoozed_until: undefined, unread: true });
-      },
-      { chats: [] },
-    );
-    return woke;
-  }
   const { archiveAndRelease, inReleaseOrder } = createArchiveAndRelease({ archiveChat, chats, scopeStates, linkRuntime });
-  async function archiveDoneChat(scope, sessionId, retentionHours) {
+  async function archiveDoneChat(scope, sessionId, retentionHours, { retireWorktree } = {}) {
     if (!scopeStates.has(scope)) return false;
     const session = (await scopeStates.get(scope)).sessions[sessionId];
     if (!doneDue(session, retentionHours)) return false;
     const { released } = await archiveAndRelease(scope, sessionId, { archived: true, unread: false }, { done: true });
-    if (!(await released) || isLinkScopeKey(scope) || !states.has(scope)) return true;
+    if (!(await released) || isLinkScopeKey(scope) || !states.has(scope) || !retireWorktree) return true;
     const state = await states.get(scope);
     const worktree = state.worktrees[session.worktree_id];
     if (!worktree?.base || worktree.path === scope) return true;
     if (Object.values(state.sessions).some((other) => other.worktree_id === worktree.id && !other.archived && other.id !== session.id)) return true;
     await environmentReady;
-    const status = await worktreeStatus(worktree.path, worktree.base).catch(() => null);
-    if (!status?.removable) return true;
-    await handlers
-      .get("worktree:remove")({}, worktree.path, { projectPath: scope, chatId: `${scope}#${sessionId}`, seen: status })
-      .catch((error) => console.warn("Milagre kept a Done Chat's worktree:", error.message));
+    await retireWorktree(scope, worktree.id, session);
     return true;
   }
   commands.handle("chat:patch", async (_event, projectPath, sessionId, patch) => {
-    await patchChat(projectPath, sessionId, patch);
+    await patchChat(projectPath, sessionId, patch, { family: true });
     if (patch?.kept === true || patch?.pinned === true || patch?.archived === false || (typeof patch?.title === "string" && patch.title.trim() !== ""))
       await keepRunChat(projectPath, sessionId);
   });
@@ -650,7 +653,6 @@ function registerChatLifecycle({
   options,
   emit,
   commands,
-  handlers,
   agentCli,
   agents,
   antigravity,
@@ -757,7 +759,6 @@ function registerChatLifecycle({
   });
   const { archiveChat, moveRunChats, archiveRunChat, keepRunChat, patchChat, reopenDoneChat, wakeSnoozedChat, archiveDoneChat } = registerChatRetire({
     commands,
-    handlers,
     chats,
     editProject,
     environmentReady,
@@ -813,4 +814,4 @@ function registerChatLifecycle({
   };
 }
 
-module.exports = { registerChatLifecycle, createChatRetirement };
+module.exports = { registerChatLifecycle, createChatRetirement, registerChatRetire };

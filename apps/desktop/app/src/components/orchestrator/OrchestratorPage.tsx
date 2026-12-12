@@ -1,36 +1,31 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import { assistantChatKey, followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
-import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
 import { undoHistory } from "../../lib/undo-history";
 import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
-import { usePanelWidth } from "../agents/panel-width";
 import { CORNER_PITCH } from "../agents/PanelToggles";
-import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
 import { EmptyState } from "../primitives/EmptyState";
-import { Segmented } from "../primitives/Segmented";
 import { useAnswerQueue } from "./answer-queue";
+import { AngeloPill, type AngeloView } from "./AngeloPill";
 import { FirstRunTour } from "./FirstRunTour";
 import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
 import { OrchestratorComposer } from "./OrchestratorComposer";
-import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
 import { OrchestratorThread } from "./OrchestratorThread";
 import { useVoiceCall } from "./useVoiceCall";
 import { VoiceCallPill } from "./VoiceCallPill";
 import { RoutinesPage } from "../routines/RoutinesPage";
 import type { ModelOption } from "@milagre/shared/model";
 
-const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
+const PILL_ROOM = 136;
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
-type View = "chat" | "board" | "routines";
+type View = AngeloView;
 const NO_MODELS: ModelOption[] = [];
 const openable = () => true;
 
@@ -58,11 +53,9 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
   const boxFocus = useOpenRequests(cards, onOpenTask);
-  const queue = useAnswerQueue(cardsIn(cards, "needs"));
+  const queue = useAnswerQueue(cardsIn(cards, "needs").filter((card) => card.kind !== "answer"));
   const [view, setView] = useState<View>("chat");
   const [routineId, setRoutineId] = useState<string | null>(null);
-  const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
-  const sidePanel = usePanelWidth("orchestratorSide");
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
   const [replyFocus, setReplyFocus] = useState(0);
@@ -95,10 +88,6 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
 
   const board = !settings.boardHidden && view === "board";
   const routines = view === "routines";
-  const toggleSide = () => {
-    localStorage.setItem(SIDE_PANEL_KEY, side ? "0" : "1");
-    setSide(!side);
-  };
   const composer = (empty: boolean) => (
     <OrchestratorComposer
       name={settings.name}
@@ -112,6 +101,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
       onClearReply={() => setReply(null)}
       hidden={hiddenFor === waitingIds}
       onHide={() => setHiddenFor(waitingIds)}
+      onShow={() => setHiddenFor(null)}
       onOpen={onOpenTask}
       onTalk={() => void call.start()}
     />
@@ -120,13 +110,12 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
     <div data-orchestrator-page className="relative flex min-h-0 flex-1 flex-col">
       <OrchestratorHeader
         name={settings.name}
+        color={settings.mascotColor}
         projects={names.projects.length}
+        needs={cardsIn(cards, "needs").length}
         view={view}
         boardShown={!settings.boardHidden}
         onView={setView}
-        side={board || routines || pane ? null : side}
-        sideWidth={side && !board && !routines && !pane ? sidePanel.width : null}
-        onSide={toggleSide}
         corner={pane ? corner : null}
         onAssistant={() =>
           void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
@@ -170,6 +159,7 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
                     setReplyFocus((count) => count + 1);
                   }}
                   onAtEndChange={setAtEnd}
+                  onChoose={(message, choice) => void sendOrchestratorTask(choice, [], message.id).catch((error: Error) => undoHistory.notify(error.message))}
                 />
                 <div
                   ref={dockRef}
@@ -182,18 +172,6 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
               </>
             )}
           </div>
-          {side && !pane && (
-            <OrchestratorSidePanel
-              panel={sidePanel}
-              cards={cards}
-              env={env}
-              onOpen={onOpenTask}
-              onPick={(card) => {
-                queue.focusOn(card.task.id);
-                setHiddenFor(null);
-              }}
-            />
-          )}
         </div>
       )}
     </div>
@@ -222,79 +200,94 @@ function EmptyThread({ color, children }: { color: string; children: ReactNode }
   );
 }
 
+type WindowBox = { top: number; height: number; left: number; right: number; viewport: number };
+
+function useWindowBox() {
+  const node = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<WindowBox | null>(null);
+  const read = useCallback(() => {
+    if (!node.current) return;
+    const rect = node.current.getBoundingClientRect();
+    const next = { top: rect.top, height: rect.height, left: rect.left, right: rect.right, viewport: window.innerWidth };
+    setBox((last) => (last && (Object.keys(next) as (keyof WindowBox)[]).every((key) => last[key] === next[key]) ? last : next));
+  }, []);
+  useLayoutEffect(read);
+  useLayoutEffect(() => {
+    if (!node.current) return;
+    const observer = new ResizeObserver(read);
+    observer.observe(node.current);
+    window.addEventListener("resize", read);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", read);
+    };
+  }, [read]);
+  return [box, node] as const;
+}
+
+function pillCenter(box: WindowBox, clear: { left: number; right: number }) {
+  const left = box.left + clear.left;
+  const even = Math.max(left, clear.right);
+  return box.viewport - 2 * even >= PILL_ROOM ? { left: even, right: even } : { left, right: clear.right };
+}
+
 function OrchestratorHeader({
   name,
+  color,
   projects,
+  needs,
   view,
   boardShown,
   onView,
-  side,
-  sideWidth,
-  onSide,
   corner,
   onAssistant,
 }: {
   name: string;
+  color: string;
   projects: number;
+  needs: number;
   view: View;
   boardShown: boolean;
   onView: (view: View) => void;
-  side: boolean | null;
-  sideWidth: number | null;
-  onSide: () => void;
   corner: number | null;
   onAssistant: () => void;
 }) {
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   const chrome = useWindowChrome();
-  const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
+  const [box, measure] = useWindowBox();
+  const centre =
+    box &&
+    pillCenter(box, {
+      left: inset.paddingLeft + 12,
+      right: corner === null ? box.viewport - box.right + inset.paddingRight : 12 + chrome.rightInset + corner * CORNER_PITCH,
+    });
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
-      className="flex h-[var(--window-chrome-height)] shrink-0 items-center gap-2"
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
+      className="relative flex h-[var(--window-chrome-height)] shrink-0 items-center justify-end gap-2"
     >
-      <h1 className="text-13 font-semibold text-ink">{name}</h1>
-      <span className="text-13 text-ink-3">
-        {projects} {projects === 1 ? "Project" : "Projects"}
-      </span>
-      <span className="flex-1" />
-      <div data-orchestrator-header-controls className="flex shrink-0 items-center gap-2" style={sideWidth === null ? undefined : { width: sideWidth }}>
-        <Segmented<View>
-          label="View"
-          className="no-drag z-[60]"
-          value={!boardShown && view === "board" ? "chat" : view}
-          options={[
-            { value: "chat", label: "Chat", icon: BubbleChatIcon },
-            ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
-            { value: "routines", label: "Routines", icon: TimeScheduleIcon },
-          ]}
-          onChange={onView}
-        />
-        {sideWidth !== null && <span className="flex-1" />}
-        {corner === null ? (
-          assistant
-        ) : (
-          <div
-            data-orchestrator-corner
-            className="no-drag fixed top-[var(--window-chrome-top)] z-[60]"
-            style={{ right: 12 + chrome.rightInset + corner * CORNER_PITCH }}
-          >
-            {assistant}
+      <span ref={measure} aria-hidden className="pointer-events-none absolute inset-0" />
+      {box && centre && (
+        <div
+          data-orchestrator-header-center
+          className="pointer-events-none fixed inset-x-0 z-[60] grid items-center"
+          style={{ top: box.top, height: box.height, gridTemplateColumns: `minmax(${centre.left}px, 1fr) minmax(0, auto) minmax(${centre.right}px, 1fr)` }}
+        >
+          <div className="pointer-events-auto col-start-2 flex min-w-0">
+            <AngeloPill
+              name={name}
+              color={color}
+              projects={projects}
+              needs={needs}
+              view={!boardShown && view === "board" ? "chat" : view}
+              boardShown={boardShown}
+              onView={onView}
+              onAssistant={onAssistant}
+            />
           </div>
-        )}
-        {side !== null && (
-          <IconButton
-            size={32}
-            label={side ? "Hide the side panel" : "Show the side panel"}
-            icon={side ? PanelRightCloseIcon : PanelRightOpenIcon}
-            side="bottom"
-            aria-pressed={side}
-            className="no-drag z-[60]"
-            onClick={onSide}
-          />
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

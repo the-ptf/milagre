@@ -107,6 +107,32 @@ export function nestSubchats<T>(rows: readonly T[], keyOf: (row: T) => string, p
   return order;
 }
 
+export function withoutSubchats<T>(rows: readonly T[], keyOf: (row: T) => string, parentOf: ParentOf): T[] {
+  const listed = new Set(rows.map(keyOf));
+  return rows.filter((row) => {
+    const parent = parentOf(keyOf(row));
+    return parent === undefined || !listed.has(parent);
+  });
+}
+
+/** The hidden rows `withoutSubchats` dropped that match `asks`, under the key of the nearest ancestor still `shown`. */
+export function hiddenAsks<T>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  parentOf: ParentOf,
+  shown: ReadonlySet<string>,
+  asks: (row: T) => boolean,
+): Map<string, T[]> {
+  const under = new Map<string, T[]>();
+  for (const row of rows) {
+    if (shown.has(keyOf(row)) || !asks(row)) continue;
+    let at = parentOf(keyOf(row));
+    while (at !== undefined && !shown.has(at)) at = parentOf(at);
+    if (at !== undefined) under.set(at, [...(under.get(at) ?? []), row]);
+  }
+  return under;
+}
+
 export type FamilySession = { id: number; parent?: number; archived?: boolean; done_at?: number };
 
 /**

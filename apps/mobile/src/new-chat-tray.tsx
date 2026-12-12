@@ -1,29 +1,43 @@
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon } from "./icon-data";
+import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon, Link04Icon } from "./icon-data";
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
 import { GithubLogo, Icon, LinearLogo } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";
 import { minTarget, space } from "./design-tokens";
 import type { NewChatProject } from "./new-chat-project";
+import type { OpenLink } from "@milagre/shared/model";
 
-export function LinkIssueButtons({
+const TRAY_ROW = 30;
+const TRAY_SLOP = { top: (minTarget - TRAY_ROW) / 2, bottom: (minTarget - TRAY_ROW) / 2 };
+
+/** A new Chat in a Named Link: its Projects, then the issue pickers, in the tray a Project's new Chat has. */
+export function LinkTray({
+  link,
   linear,
   github,
   disabled,
-  onLinear,
-  onGithub,
+  pick: [pickLinear, pickGithub],
 }: {
+  link: Pick<OpenLink, "projects">;
   linear: boolean;
   github: boolean;
   disabled: boolean;
-  onLinear: () => void;
-  onGithub: () => void;
+  pick: [linear: () => unknown, github: () => unknown];
 }) {
-  if (!linear && !github) return null;
+  const styles = useStyles();
+  const names = link.projects.map((project) => project.name).join(", ");
   return (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      {linear && <IssueButton source="linear" labelled={!github} disabled={disabled} onPress={onLinear} />}
-      {github && <IssueButton source="github" labelled={!linear} disabled={disabled} onPress={onGithub} />}
+    <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0 }}>
+      {names ? (
+        <View style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, paddingVertical: 6 }}>
+          <Icon icon={Link04Icon} tone="ink2" size={12} />
+          <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
+            {names}
+          </Text>
+        </View>
+      ) : null}
+      {linear && <IssueButton source="linear" labelled={!github && !names} disabled={disabled} onPress={() => void pickLinear()} />}
+      {github && <IssueButton source="github" labelled={!linear && !names} disabled={disabled} onPress={() => void pickGithub()} />}
     </View>
   );
 }
@@ -37,13 +51,14 @@ function IssueButton({ source, labelled, disabled, onPress }: { source: "linear"
       accessibilityLabel={`Start from a ${name} issue`}
       disabled={disabled}
       onPress={onPress}
+      hitSlop={TRAY_SLOP}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
         gap: 6,
         paddingHorizontal: space.md,
-        minHeight: minTarget,
+        minHeight: TRAY_ROW,
         minWidth: minTarget,
         ...pressStyle({ pressed, disabled }),
       })}
@@ -120,6 +135,7 @@ export function NewChatTray({
     <View style={{ flexDirection: "row", alignItems: "center", gap: wide ? space.xs : 0 }} onLayout={(event) => onRowWidth(event.nativeEvent.layout.width)}>
       <PullDown
         label="Choose computer"
+        hitSlop={TRAY_SLOP}
         style={{ flexShrink: 1 }}
         nativeTrigger={{ title: computerName, systemImage: "desktopcomputer", icon: "computer", disabled, maxWidth: computerCap }}
         sections={[
@@ -149,7 +165,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
         >
@@ -162,6 +178,7 @@ export function NewChatTray({
       </PullDown>
       <PullDown
         label="Choose isolation"
+        hitSlop={TRAY_SLOP}
         nativeTrigger={{
           title: local ? "Local" : "New Worktree",
           systemImage: local ? "laptopcomputer" : "arrow.triangle.branch",
@@ -188,7 +205,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: disabled ? DISABLED_OPACITY.control : 1,
           }}
         >
@@ -201,6 +218,7 @@ export function NewChatTray({
       </PullDown>
       <PullDown
         label="Choose branch"
+        hitSlop={TRAY_SLOP}
         style={{ flexShrink: 1 }}
         searchable={{
           placeholder: newWorktree ? "Search branches" : "Search Worktrees",
@@ -234,7 +252,7 @@ export function NewChatTray({
             alignItems: "center",
             gap: 6,
             paddingHorizontal: inset,
-            paddingVertical: 6,
+            minHeight: TRAY_ROW,
             opacity: branchDisabled ? DISABLED_OPACITY.control : 1,
           }}
         >

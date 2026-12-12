@@ -11,6 +11,7 @@ import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionCh
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
+import { useChatWorkSuggestion, WorkSuggestionTray } from "./work-suggestion-tray";
 import { ComposerGlass } from "./composer-glass";
 import { UltracodeGlow } from "./ultracode-glow";
 import { QuoteChips } from "./quote-chips";
@@ -45,6 +46,7 @@ import type { Attachment } from "./attachments";
 import type { MobileModel, TurnPreferences } from "./turn-options";
 import type { RunShape } from "./run-shape";
 import { armSendLaunch } from "./send-launch-store";
+import { DockRoomProvider, useDockRoomSize, type DockPlace } from "./dock-room";
 
 type Project = Snapshot["project"];
 type DockChat = NonNullable<Project["state"]["sessions"][number]>;
@@ -204,7 +206,7 @@ function ComposerControls(props: ComposerControlsProps) {
     <>
       <PullDown
         label="Attach photos or files"
-        nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled: attachDisabled }}
+        nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: attachDisabled }}
         sections={[
           {
             items: [
@@ -442,7 +444,8 @@ function DraftComposer(props: DraftComposerProps) {
 
 type ChatComposerDockProps = {
   column: ViewStyle;
-  padding: number;
+  /** The dock never grows past the room between the header and the keyboard. */
+  place: DockPlace;
   onHeight: (height: number) => void;
   client: Client;
   project: Project;
@@ -517,7 +520,8 @@ function QuestionInComposer({
   );
 }
 
-export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatComposerDockProps) {
+export function ChatComposerDock({ onHeight, column, place, ...props }: ChatComposerDockProps) {
+  const room = useDockRoomSize(place);
   const { client, project, chat, chatId, chatsHomeOpen, question, answering } = props;
   const updateRoom = useUpdatePanelRoom();
   const { attachRoom: planRoom } = props.chips.planPanel;
@@ -549,75 +553,90 @@ export function ChatComposerDock({ onHeight, column, padding, ...props }: ChatCo
     </>
   );
   const { settle, start, trayTarget } = props;
+  const activeChat = chat && !chat.archived && !start;
+  const workSuggestion = useChatWorkSuggestion(activeChat ? client : null, chatId);
   const hasQueued = queued.length > 0;
   const renderTray = (surface: ReactNode, suggestions?: ReactNode) => (
     <SettleDrag actions={settle} scrollSuggestions={!!suggestions}>
-      <ComposerTray start={start} target={trayTarget} queued={hasQueued} ledge={ledge} suggestions={suggestions}>
+      <ComposerTray
+        start={start}
+        target={trayTarget}
+        queued={hasQueued}
+        ledge={
+          <>
+            {ledge}
+            {activeChat && !question && !suggestions && !trayTarget.offline && <WorkSuggestionTray key={chatId} suggestion={workSuggestion} />}
+          </>
+        }
+        suggestions={suggestions}
+      >
         {surface}
       </ComposerTray>
     </SettleDrag>
   );
   return (
-    <View
-      ref={attachRoom}
-      collapsable={false}
-      onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
-      style={[column, { paddingHorizontal: 12, paddingTop: 6, paddingBottom: padding, gap: 8 }]}
-    >
-      <PersistenceNotice
-        key={`${client.url}|${project.path}`}
-        client={client}
-        scope={project.path}
-        name={chatsHomeOpen ? NO_PROJECT_LABEL : project.name}
-        failure={project.state.persistence}
-        offline={props.disconnected}
-      />
-      {chat && !chatsHomeOpen && asking && (
-        <SubchatAsk panel={props.agentsPanel} messages={props.messages} agents={props.chips.agents} onOpenChat={props.onOpenChat} />
-      )}
-      {asking && (
-        <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
-      )}
-      {props.waiting && <SubchatWaitingNote note={props.waiting} />}
-      {props.approvals}
-      {question && !asksInComposer(question) && (
-        <View style={answering ? { display: "none" } : undefined}>
-          <ActivityQuestions
-            hostId={client.url}
-            projectPath={project.path}
-            sessionId={props.sessionId}
-            key={question.requestId}
-            request={question}
-            busy={props.actionBusy || answering}
-            dictationChat={props.dictationChat}
-            submit={props.onAnswer}
-          />
-        </View>
-      )}
-      {props.btw}
-      {props.editing}
-      {props.undo.view !== "closed" && chat ? (
-        <UndoPanel readOnly={!!chat.readOnlyReason} review={props.undo} intent={props.undoIntent} onOpenFile={props.onOpenUndoFile} />
-      ) : (
-        (asking || inComposer) && (
-          <>
-            {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
-            {inComposer ? (
-              renderTray(<QuestionInComposer {...props} question={inComposer} />)
-            ) : (
-              <DraftComposer
-                {...props.composer}
-                chatId={chatId}
-                start={props.start}
-                controls={<ComposerControls {...props.controls} />}
-                documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
-                renderTray={renderTray}
-              />
-            )}
-          </>
-        )
-      )}
-      {asking && props.controls.model.provider === "pi" && <PiStats usage={props.controls.contextUsage} local={Boolean(props.controls.model.local)} />}
-    </View>
+    <DockRoomProvider value={room}>
+      <View
+        ref={attachRoom}
+        collapsable={false}
+        onLayout={({ nativeEvent }) => onHeight(Math.round(nativeEvent.layout.height))}
+        style={[column, { paddingHorizontal: 12, paddingTop: 6, paddingBottom: place.padding, gap: 8, maxHeight: room, justifyContent: "flex-end" }]}
+      >
+        <PersistenceNotice
+          key={`${client.url}|${project.path}`}
+          client={client}
+          scope={project.path}
+          name={chatsHomeOpen ? NO_PROJECT_LABEL : project.name}
+          failure={project.state.persistence}
+          offline={props.disconnected}
+        />
+        {chat && !chatsHomeOpen && asking && (
+          <SubchatAsk panel={props.agentsPanel} messages={props.messages} agents={props.chips.agents} onOpenChat={props.onOpenChat} />
+        )}
+        {asking && (
+          <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
+        )}
+        {props.waiting && <SubchatWaitingNote note={props.waiting} />}
+        {props.approvals}
+        {question && !asksInComposer(question) && (
+          <View style={answering ? { display: "none" } : undefined}>
+            <ActivityQuestions
+              hostId={client.url}
+              projectPath={project.path}
+              sessionId={props.sessionId}
+              key={question.requestId}
+              request={question}
+              busy={props.actionBusy || answering}
+              dictationChat={props.dictationChat}
+              submit={props.onAnswer}
+            />
+          </View>
+        )}
+        {props.btw}
+        {props.editing}
+        {props.undo.view !== "closed" && chat ? (
+          <UndoPanel readOnly={!!chat.readOnlyReason} review={props.undo} intent={props.undoIntent} onOpenFile={props.onOpenUndoFile} />
+        ) : (
+          (asking || inComposer) && (
+            <>
+              {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
+              {inComposer ? (
+                renderTray(<QuestionInComposer {...props} question={inComposer} />)
+              ) : (
+                <DraftComposer
+                  {...props.composer}
+                  chatId={chatId}
+                  start={props.start}
+                  controls={<ComposerControls {...props.controls} />}
+                  documentChat={props.chips.savedId && Number(props.chips.savedId) > 0 ? (chat ?? {}) : null}
+                  renderTray={renderTray}
+                />
+              )}
+            </>
+          )
+        )}
+        {asking && props.controls.model.provider === "pi" && <PiStats usage={props.controls.contextUsage} local={Boolean(props.controls.model.local)} />}
+      </View>
+    </DockRoomProvider>
   );
 }

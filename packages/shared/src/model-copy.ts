@@ -24,6 +24,7 @@ export const UI_COPY = {
   queue: "Queue message",
   stop: "Stop agent",
   renameChat: "Rename Chat",
+  chatActions: "Chat actions",
   forkChat: "Fork Chat",
   newChat: "New Chat",
   currentChat: "Current Chat",

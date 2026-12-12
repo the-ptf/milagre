@@ -139,17 +139,19 @@ function PreviewHeader({ name, markdown, formatted, onToggle }: { name: string; 
     <>
       <Stack.Screen options={{ title: name }} />
       {markdown && (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={onToggle}>
-              {formatted ? "Source" : "Formatted"}
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={onToggle} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
+        <>
+          <Stack.Toolbar placement="right">
+            {Platform.OS === "ios" ? (
+              <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={onToggle}>
+                {formatted ? "Source" : "Formatted"}
+              </Stack.Toolbar.Button>
+            ) : (
+              <Stack.Toolbar.View>
+                <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={onToggle} />
+              </Stack.Toolbar.View>
+            )}
+          </Stack.Toolbar>
+        </>
       )}
     </>
   );

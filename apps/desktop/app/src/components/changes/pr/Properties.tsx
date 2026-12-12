@@ -68,7 +68,7 @@ function useLazyList<T>(load: (() => Promise<T[]>) | undefined) {
 const matches = (text: string, query: string) => text.toLowerCase().includes(query.toLowerCase().trim());
 
 /** A row of the PR Summary's properties: a 14px glyph (or any `mark` that size), the label, the value, an action. */
-export function Property({
+function Property({
   glyph,
   mark,
   label,

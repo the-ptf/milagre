@@ -1,10 +1,13 @@
 import { pullRequestRefs } from "./chat-pull-requests.mjs";
+import { designsToPick } from "./design-choice.mjs";
 
 export const isGitNote = (message) => typeof message?.context === "object" && message.context?.kind === "git-action";
 
 export const isNote = (message) =>
   isGitNote(message) ||
-  ["worktree-linked", "reload", "checkpoint-restore", "validation", "babysit-stopped", "orchestrator-answer"].includes(message?.context?.kind);
+  ["worktree-linked", "reload", "checkpoint-restore", "validation", "babysit-stopped", "orchestrator-answer", "lookup-cancelled"].includes(
+    message?.context?.kind,
+  );
 
 export function summarizeChat(messages) {
   const input = messages.find((message) => message.role !== "assistant" && message.body?.trim());
@@ -20,6 +23,8 @@ export function summarizeChat(messages) {
   if (lastReply?.outcome) summary.lastOutcome = lastReply.outcome;
   const refs = pullRequestRefs(messages);
   if (refs.length) summary.pullRequests = refs;
+  const designs = designsToPick(messages);
+  if (designs.length) summary.designsToPick = designs;
   if (lastModel) summary.lastModel = lastModel;
   if (openHandoff !== undefined) summary.openHandoff = openHandoff;
   const sent = messages

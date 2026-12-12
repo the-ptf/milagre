@@ -4,6 +4,7 @@ import type { useSidebarLinks } from "./SidebarLinks";
 import { undoHistory, type UndoAction } from "../../lib/undo-history.ts";
 import { DELETE_UNDO_MS, type ArchivePlan } from "@milagre/shared/archive";
 import { inSnoozed } from "../../lib/snooze-pending.ts";
+import { withoutSleepingFamilies } from "@milagre/shared/snooze";
 import { chatOf, foldTabbedChats, strongestMark, tabId } from "@milagre/shared/workspace-tabs";
 import { tabSet } from "../../lib/workspace-tabs-store.ts";
 
@@ -60,18 +61,32 @@ export function wakeFromSnoozed(actions: ChatRowActions) {
   return wake;
 }
 
+const withoutSnoozedFamilies = <T extends SidebarRecent>(rows: T[]): T[] =>
+  withoutSleepingFamilies(
+    rows,
+    (row) => row.id,
+    (row) => row.parent,
+    inSnoozed,
+  );
+
+/** The rows the live list shows: no Done or Snoozed Chat, and no subchat of a Snoozed one, which sleeps and wakes with it. */
 export function withoutSetAside(rows: SidebarRecent[]): SidebarRecent[] {
-  return rows.some((row) => row.doneAt || inSnoozed(row)) ? rows.filter((row) => !row.doneAt && !inSnoozed(row)) : rows;
+  const awake = withoutSnoozedFamilies(rows);
+  return awake.some((row) => row.doneAt || inSnoozed(row)) ? awake.filter((row) => !row.doneAt && !inSnoozed(row)) : awake;
 }
+
+/** The Snoozed list: each Snoozed Chat once, its subchats asleep inside it rather than beside it. */
+export const snoozedRows = <T extends SidebarRecent>(rows: T[]): T[] => withoutSnoozedFamilies(rows).filter(inSnoozed);
 
 /**
  * The sidebar while Workspace tabs are on: one row per Worktree or Link, its main Chat's, showing what its other Chats
- * (now only tabs) are doing. Done and Snoozed rows stay as they are, so each can be reopened on its own.
+ * (now only tabs) are doing. Done and Snoozed rows stay as they are, so each can be reopened on its own. Subchats asleep
+ * with a Snoozed Chat leave first, so none of them stands for a Worktree and takes its awake Chats out of sight with it.
  */
 export function foldTabRows<T extends SidebarRecent>(rows: T[], on: boolean): T[] {
   if (!on) return rows;
   return foldTabbedChats(
-    rows,
+    withoutSnoozedFamilies(rows),
     (row) =>
       row.tabSet && !row.doneAt && !inSnoozed(row)
         ? { id: Number(row.id), group: row.tabSet, ...(row.parent === undefined ? {} : { parent: Number(row.parent) }) }

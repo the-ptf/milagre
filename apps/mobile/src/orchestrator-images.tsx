@@ -1,10 +1,17 @@
 import { useRef, useState } from "react";
-import { Image, View } from "react-native";
-import { Add01Icon, Attachment01Icon, Cancel01Icon } from "./icon-data";
-import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
-import { discardPastedImage, pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
+import { Image, Text, View } from "react-native";
+import { Add01Icon, Attachment01Icon, Cancel01Icon, Video01Icon } from "./icon-data";
+import {
+  ANGELO_UPLOAD_SCOPE,
+  ORCHESTRATOR_MAX_IMAGES,
+  ORCHESTRATOR_MAX_VIDEOS,
+  withOrchestratorVideo,
+  type OrchestratorVideo,
+} from "@milagre/shared/orchestrator";
+import { discardPastedImage, pickAttachments, preparePastedImage, recordVideo, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
-import { radius, space } from "./design-tokens";
+import type { Client } from "./client";
+import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { DISABLED_OPACITY } from "./primitives/press-style";
 import { useTheme } from "./theme";
@@ -12,34 +19,80 @@ import { IconButton, PullDown } from "./ui";
 
 export type OrchestratorImage = { id: string; name: string; dataUrl: string };
 type Picked = Attachment & { image: OrchestratorImage };
-type ImageSource = "photos" | "camera" | "paste";
+type ImageSource = "photos" | "camera" | "paste" | "video";
+export type OrchestratorVideoItem = OrchestratorVideo & { id: string };
 
 const SEND_CHARS = 900 * 1024;
 const TOO_BIG = "These photos are too big to send together. Remove one and try again.";
 
-export function useOrchestratorImages() {
+export function useOrchestratorImages(client: Client) {
   const [{ items, error }, setDraft] = useState<{ items: Picked[]; error: string }>({ items: [], error: "" });
+  const [videos, setVideos] = useState<OrchestratorVideoItem[]>([]);
+  const recorded = useRef<OrchestratorVideoItem[]>([]);
+  const keepVideos = (next: OrchestratorVideoItem[]) => {
+    recorded.current = next;
+    setVideos(next);
+  };
   const [picking, setPicking] = useState(false);
   const preparing = useRef(false);
-  async function attach(source: ImageSource | PastedImage) {
+  const committed = useRef<Picked[]>([]);
+  const commit = (next: Picked[], notice = "") => {
+    committed.current = next;
+    setDraft({ items: next, error: notice });
+  };
+  /** Saves each video on the computer at once, so sending doesn't wait, keeping every one that made it; resolves to the first failure. */
+  async function keepUploads(movies: Attachment[]): Promise<string> {
+    for (const movie of movies) {
+      if (!movie.base64) continue;
+      try {
+        const file = await client.upload(ANGELO_UPLOAD_SCOPE, movie.name, movie.base64);
+        keepVideos(withOrchestratorVideo(recorded.current, { id: file.path, name: movie.name, path: file.path }));
+      } catch (failure) {
+        return (failure as Error).message;
+      }
+    }
+    return "";
+  }
+  /** Why these photos can't all go: too many, or too large to send together. */
+  function photoProblem(next: Picked[]) {
+    if (next.length > ORCHESTRATOR_MAX_IMAGES) return `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.`;
+    return next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS ? TOO_BIG : "";
+  }
+  /** Resolves to the 1-based numbers the added photos took, counted when they were added, for `[Image #N]` chips. */
+  async function attach(source: ImageSource | PastedImage): Promise<number[]> {
     if (preparing.current) {
-      if (typeof source !== "string") discardPastedImage(source);
-      return;
+      if (typeof source !== "string") {
+        discardPastedImage(source);
+        setDraft((draft) => ({ ...draft, error: "Wait for the attachment above to finish, then paste again." }));
+      }
+      return [];
     }
     preparing.current = true;
     setPicking(true);
     setDraft((draft) => ({ ...draft, error: "" }));
     try {
-      const added = typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
+      if (source === "video" && recorded.current.length >= ORCHESTRATOR_MAX_VIDEOS) throw new Error(`Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`);
+      const added = source === "video" ? await recordVideo() : typeof source === "string" ? await pickAttachments(source) : [await preparePastedImage(source)];
+      const movies = added.filter((item) => item.video);
       const photos = added.filter((item): item is Picked => Boolean(item.image?.dataUrl));
-      setDraft((draft) => {
-        const next = [...draft.items, ...photos];
-        if (next.length > ORCHESTRATOR_MAX_IMAGES) return { ...draft, error: `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.` };
-        if (next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS) return { ...draft, error: TOO_BIG };
-        return { items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" };
-      });
+      const refused = photos.length ? photoProblem([...committed.current, ...photos]) : "";
+      if (photos.length && !refused) commit([...committed.current, ...photos]);
+      const room = Math.max(0, ORCHESTRATOR_MAX_VIDEOS - recorded.current.length);
+      const failed = await keepUploads(movies.slice(0, room));
+      const notice =
+        refused ||
+        failed ||
+        (movies.length > room
+          ? `Attach at most ${ORCHESTRATOR_MAX_VIDEOS} videos.`
+          : photos.length + movies.length < added.length
+            ? "Only photos and videos can go to Angelo."
+            : "");
+      setDraft((draft) => ({ ...draft, error: notice }));
+      if (refused) return [];
+      return photos.map((photo) => committed.current.findIndex((item) => item.id === photo.id) + 1).filter((number) => number > 0);
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));
+      return [];
     } finally {
       preparing.current = false;
       setPicking(false);
@@ -47,13 +100,23 @@ export function useOrchestratorImages() {
   }
   return {
     items,
+    videos,
     error,
     picking,
     attach,
     images: () => items.map((item) => item.image),
-    remove: (id: string) => setDraft((draft) => ({ items: draft.items.filter((item) => item.id !== id), error: "" })),
-    clear: () => setDraft({ items: [], error: "" }),
-    restore: (kept: Picked[]) => setDraft((draft) => ({ ...draft, items: kept })),
+    /** The photos as of the last change, ahead of the render that shows them. */
+    current: () => committed.current,
+    remove: (id: string) => commit(committed.current.filter((item) => item.id !== id)),
+    removeVideo: (id: string) => keepVideos(recorded.current.filter((video) => video.id !== id)),
+    clear: () => {
+      commit([]);
+      keepVideos([]);
+    },
+    restore: (kept: Picked[], keptVideos: OrchestratorVideoItem[]) => {
+      commit(kept);
+      keepVideos(keptVideos);
+    },
   };
 }
 
@@ -63,14 +126,15 @@ export function OrchestratorAttachButton({ disabled, onAttach, round = false }: 
   const circle = round ? { width: 40, height: 40, borderRadius: radius.full, overflow: "hidden" as const, backgroundColor: colors.field } : null;
   return (
     <PullDown
-      label="Attach photos"
+      label="Attach photos or videos"
       style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
-      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", iconSize: round ? 18 : 16, disabled }}
+      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", image: round ? undefined : "attachment", iconSize: 18, disabled }}
       sections={[
         {
           items: [
             { id: "photos", title: "Photo Library", systemImage: "photo.on.rectangle", disabled },
             { id: "camera", title: "Take Photo", systemImage: "camera", disabled },
+            { id: "video", title: "Record Video", systemImage: "video", disabled },
             { id: "paste", title: "Paste image", systemImage: "doc.on.clipboard", disabled },
           ],
         },
@@ -99,6 +163,48 @@ export function OrchestratorImageStrip({ items, disabled, onRemove }: { items: A
           <View style={{ position: "absolute", top: -space.xs, right: -space.xs }}>
             <IconButton label={`Remove ${item.name}`} icon={Cancel01Icon} filled size={32} disabled={disabled} onPress={() => onRemove(item.id)} />
           </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function OrchestratorVideoStrip({
+  videos,
+  disabled,
+  onRemove,
+}: {
+  videos: readonly OrchestratorVideo[];
+  disabled?: boolean;
+  onRemove?: (id: string) => void;
+}) {
+  const { colors } = useTheme();
+  if (!videos.length) return null;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: space.xs }}>
+      {videos.map((video) => (
+        <View
+          key={video.path}
+          accessibilityLabel={`Video ${video.name}`}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: space.xs,
+            maxWidth: "100%",
+            minHeight: 32,
+            paddingLeft: space.md,
+            paddingRight: onRemove ? 0 : space.md,
+            borderRadius: radius.full,
+            backgroundColor: colors.field,
+          }}
+        >
+          <Icon icon={Video01Icon} tone="ink2" size={16} />
+          <Text numberOfLines={1} style={{ fontSize: type.footnote, lineHeight: lineHeight.footnote, color: colors.ink2, flexShrink: 1 }}>
+            {video.name}
+          </Text>
+          {onRemove ? (
+            <IconButton label={`Remove ${video.name}`} icon={Cancel01Icon} size={32} disabled={disabled} onPress={() => onRemove(video.path)} />
+          ) : null}
         </View>
       ))}
     </View>

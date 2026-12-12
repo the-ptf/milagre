@@ -26,6 +26,8 @@ export function AngeloPromptField({
   onKeyDown,
   onPaste,
   onSelect,
+  images = 0,
+  onOpenImage,
   history,
   label,
   placeholder,
@@ -35,10 +37,14 @@ export function AngeloPromptField({
   ref,
 }: {
   value: string;
-  onChange: (value: string) => void;
+  /** `replay`: undo, redo or the sent-prompt history put back a whole draft. */
+  onChange: (value: string, replay?: boolean) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   onSelect?: () => void;
+  /** How many photos are attached, so their `[Image #N]` tokens show as chips. */
+  images?: number;
+  onOpenImage?: (index: number) => void;
   history: readonly string[];
   label: string;
   placeholder: string;
@@ -78,11 +84,13 @@ export function AngeloPromptField({
       promptParts(value, {
         skills: skills.map((skill) => skill.name),
         files: (path) => known.known.has(path),
+        images,
         computers: draftComputerMentions(value, computers),
         projects: (name) => projectsNamed(name, projects).length > 0,
+        orchestrator: false,
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `version` counts its growth.
-    [value, skills, known.known, known.version, computers, projects],
+    [value, skills, known.known, known.version, images, computers, projects],
   );
   const rows: PromptMenuRow[] =
     menu === "slash"
@@ -151,7 +159,7 @@ export function AngeloPromptField({
     const next = index < history.length ? (history[index] ?? stash) : stash;
     browsing.current = index < history.length ? { index, stash } : null;
     setDismissed(true);
-    onChange(next);
+    onChange(next, true);
     field.setSelection(next.length);
     return true;
   }
@@ -206,10 +214,11 @@ export function AngeloPromptField({
         value={value}
         parts={parts}
         skillDescriptions={skillDescriptions}
-        onChange={(next, position) => {
+        onOpenImage={onOpenImage}
+        onChange={(next, position, replay) => {
           setCaret(position);
           setDismissed(false);
-          onChange(next);
+          onChange(next, replay);
           onSelect?.();
         }}
         onSelect={(position) => {

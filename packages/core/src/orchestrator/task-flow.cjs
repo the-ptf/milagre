@@ -1,6 +1,9 @@
+const { projectMentionTokens } = require("@milagre/shared/prompt-parts");
+const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus, WORKING_DECIDING } = require("@milagre/shared/orchestrator-thread");
 const { providerName } = require("@milagre/shared/providers");
+const { ORCHESTRATOR_MAX_VIDEOS } = require("@milagre/shared/orchestrator");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
@@ -29,6 +32,12 @@ function taskLines(tasks, projects, statuses = new Map()) {
 
 function replyPrompt(replyTo, text) {
   return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
+}
+
+function routingNotes(store, asked, projects) {
+  return notesFor(store.read().memory.notes, asked, (note) =>
+    note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
+  );
 }
 
 /** A message the router answered without a task: its placeholder task goes, and the message points at `targetId`. */
@@ -105,7 +114,86 @@ function startEvent(task, answers) {
   return null;
 }
 
-function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
+/** A follow-up's videos join the task it continues; their paths go to that task's Chat with its words. */
+function joinVideos(store, target, videos = []) {
+  if (videos.length) store.updateTask(target.id, (current) => ({ videos: [...(current.videos ?? []), ...videos].slice(0, ORCHESTRATOR_MAX_VIDEOS) }));
+  return videos.map((video) => video.path);
+}
+
+async function deliverAnswer(assistant, project, route, { task, messageId, said, config, history, drafting, projects, decided }, store) {
+  const request = {
+    messageId,
+    text: task.request ?? task.prompt,
+    permissionMode: task.permissionMode,
+    spoken: said?.call ? config.callLanguage : null,
+    conversation: conversationLines(history),
+    status: leadStatus(route.reply),
+    rest: drafting?.rest ?? null,
+  };
+  const pinned = task.scopeProjectPath ? projects.find((item) => item.path === task.scopeProjectPath) : route.lookupProject;
+  if (task.scopeQuestion && pinned && !task.scopeProjectPath) store.updateTask(task.id, () => ({ scopeProjectPath: pinned.path }));
+  await (project
+    ? assistant.run({ ...request, project })
+    : assistant.ask({
+        ...request,
+        projects,
+        lookupProject: pinned,
+        existingOnly: !pinned && Boolean(task.scopeQuestion && (task.scopeProjectPath || projectMentionTokens(task.scopeQuestion).length)),
+        retryable: Boolean(task.scopeQuestion),
+        onAccepted: task.scopeQuestion ? decided : null,
+      }));
+}
+
+function lookupMessage(store, taskId) {
+  return store.read().messages.find((entry) => entry.role === "user" && entry.taskId === taskId);
+}
+
+function resumeLookup(store, taskId) {
+  const message = lookupMessage(store, taskId);
+  if (!message) throw new Error("The original lookup message is no longer available.");
+  store.updateMessage(message.id, () => ({ pending: true, status: WORKING_DECIDING, replyDraft: null }));
+  return message.id;
+}
+
+function cancelSavedLookup({ store, ports, settle, say }, chatId, { clientMessageId: messageId, body: text }) {
+  const { assistant, messages } = store.read();
+  if (!assistant || ports.chatKey(assistant.projectPath, assistant.sessionId) !== chatId) return;
+  const original = messages.find((message) => message.id === messageId && message.role === "user");
+  const task = original?.taskId && store.task(original.taskId);
+  if (!task?.scopeQuestion) return;
+  settle(messageId);
+  if (!messages.some((item) => item.answers === messageId && item.role === "bot" && item.text === text)) say({ role: "bot", text, answers: messageId });
+  dropRouted({ store, ports }, task.id, messageId, null);
+}
+
+function restoreTasks(store, schedule, settle) {
+  for (const task of store.read().tasks) {
+    if (task.state === "waiting" && task.startAt !== null) schedule(task.id, task.startAt);
+    if (task.scopeQuestion && task.state === "routing") {
+      settle(lookupMessage(store, task.id)?.id);
+      store.updateTask(task.id, () => ({ state: "failed", error: "Milagre restarted during the lookup. Retry to continue." }));
+    }
+  }
+}
+
+function routeForTask(task, routed, projects, computer) {
+  const route = task.analysis
+    ? {
+        ...routed,
+        intent: "task",
+        role: "research",
+        title: task.title,
+        brief: null,
+        question: null,
+        reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
+      }
+    : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, computer);
+  const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
+  if (sourceProject) route.projectPath = sourceProject.path;
+  return route;
+}
+
+function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -128,14 +216,19 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     clearTimeout(timers.get(taskId));
     timers.delete(taskId);
     const task = store.task(taskId);
-    if (!task || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
+    if (!task || task.remoteTaskId || starting.has(taskId) || (task.state !== "waiting" && task.state !== "routing")) return task;
     const route = { projectPath: task.projectPath, role: task.role, title: task.title, reason: task.reason.project };
     starting.add(taskId);
     store.updateTask(taskId, () => ({ state: "routing", step: null, startAt: null }));
     try {
-      return announce((await placeElsewhere(taskId, route).catch(() => null)) ?? (await start(taskId, route)));
+      await access.allow(taskId, route.projectPath);
+      const placed = await placeElsewhere(taskId, route).catch((error) => {
+        if (task.sourceChatId) throw error;
+        return null;
+      });
+      return announce(placed ? store.task(taskId) : await start(taskId, route));
     } catch (error) {
-      store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
+      store.updateTask(taskId, () => ({ state: "failed", step: null, error: String(error?.message ?? error).slice(0, 300) }));
       return announce(store.task(taskId));
     } finally {
       starting.delete(taskId);
@@ -182,22 +275,17 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   }
 
   /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, a run in a Project's own Chat, or a message passed to an open task. */
-  async function answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided }) {
+  async function answered(route, context) {
+    const { taskId, messageId, task, drafting, reply, projects, decided } = context;
     const text = task.request ?? task.prompt;
     const project = route.intent === "run" ? projects.find((entry) => entry.path === route.projectPath) : null;
     if (assistant && (project || route.intent === "assist")) {
-      dropRouted({ store, ports }, taskId, messageId, null);
-      decided();
-      const request = {
-        messageId,
-        text,
-        permissionMode: task.permissionMode,
-        spoken: said?.call ? config.callLanguage : null,
-        conversation: conversationLines(history),
-        status: leadStatus(route.reply),
-        rest: drafting?.rest ?? null,
-      };
-      await (project ? assistant.run({ ...request, project }) : assistant.ask({ ...request, projects }));
+      if (!task.scopeQuestion) {
+        dropRouted({ store, ports }, taskId, messageId, null);
+        decided();
+      }
+      await deliverAnswer(assistant, project, route, context, store);
+      if (task.scopeQuestion) dropRouted({ store, ports }, taskId, messageId, null);
       return true;
     }
     if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;
@@ -206,10 +294,10 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     dropRouted({ store, ports }, taskId, messageId, target?.id ?? null);
     if (!target) {
       drafting?.rest(route.reply);
-      reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [] });
-    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId);
+      reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [], choices: route.choices ?? [] });
+    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId, null, joinVideos(store, target, task.videos));
     else
-      await messageTask(target.id, text).then(
+      await messageTask(target.id, text, joinVideos(store, target, task.videos)).then(
         () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
         (error) =>
           reply({
@@ -229,25 +317,25 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     starting.add(taskId);
     timings.begin(taskId);
     try {
+      if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
-      const others = store.read().tasks.filter((entry) => entry.id !== taskId);
+      const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");
       const asked = task.request ?? task.prompt;
-      const notes = notesFor(store.read().memory.notes, asked, (note) =>
-        note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
-      );
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
       const routed = await routeTask({
-        prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
+        prompt: task.scopeQuestion ?? replyPrompt(said?.replyTo, task.analysis ? task.prompt : asked),
         spoken: said?.call ? config.callLanguage : null,
+        answeredPrScope: Boolean(task.scopeQuestion),
+        videos: task.videos?.length ?? 0,
         onReply: drafting,
         projects,
         roles: config.roles,
-        notes,
+        notes: routingNotes(store, asked, projects),
         call: ports.routerCall(config.router),
         conversation: conversationLines(history),
         earlier: earlierLines(history, asked),
@@ -258,20 +346,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         name: config.name,
         services,
       });
+      if (!store.task(taskId)) return null;
       timings.enter(taskId, "reply");
-      const route = task.analysis
-        ? {
-            ...routed,
-            intent: "task",
-            role: "research",
-            title: task.title,
-            brief: null,
-            question: null,
-            reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
-          }
-        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
+      if (!store.task(taskId)) return null;
       settle(messageId);
       const brief = route.brief;
       const told = { reply, drafting, route, router: config.router };
@@ -289,6 +369,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
       tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
+      await access.allow(taskId, store.task(taskId).projectPath);
       if (route.question) {
         timings.enter(taskId, "waiting");
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
@@ -307,7 +388,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     }
   }
 
-  for (const task of store.read().tasks) if (task.state === "waiting" && task.startAt !== null) schedule(task.id, task.startAt);
+  restoreTasks(store, schedule, settle);
 
   const actions = {
     async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null) {
@@ -325,7 +406,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return waitOrStart(taskId, true);
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
-    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null) {
+    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = []) {
       if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
       if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting" || task.state === "needs-project") {
@@ -335,7 +416,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);
       }
-      await messageTask(task.id, text).then(
+      await messageTask(task.id, text, files).then(
         () => say({ role: "bot", taskId: task.id, text: reply ?? `Sent to ${task.title}.`, answers }),
         (error) =>
           say({
@@ -370,7 +451,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       return null;
     },
   };
-  return { say, announce, routeAndStart, warmCall, actions };
+  function queueRemoved(chatId, entry, receipt) {
+    if (receipt?.context?.kind !== "lookup-cancelled" || receipt.context.queueId !== entry.id || receipt.clientMessageId !== entry.clientMessageId) return;
+    if (!assistant.cancelQueued(chatId, receipt.clientMessageId, receipt.body)) cancelSavedLookup({ store, ports, settle, say }, chatId, receipt);
+  }
+
+  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

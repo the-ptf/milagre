@@ -1,9 +1,8 @@
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
+import type { ModelProvider, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { accountType, providerName } from "@milagre/shared/providers";
-import { BubbleChatIcon, Briefcase01Icon, UserIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
-import { CHATS_ACCOUNT_DETAIL } from "@milagre/shared/chats-home";
+import { Briefcase01Icon, UserIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { Select, type SelectOption } from "./primitives/Select";
 import { Icon } from "./primitives/Icon";
@@ -11,19 +10,10 @@ import { InlineError } from "./primitives/InlineError";
 import { Button } from "./primitives/Button";
 import { SectionLabel } from "./primitives/SectionLabel";
 import Tooltip from "./primitives/Tooltip";
-import { ProjectAvatarStack } from "./ProjectAvatarStack";
 import { ProviderLogo } from "./ProviderLogo";
 import { bridgeForKey } from "../lib/computer-bridge";
 import { SignInCode } from "./AccountsSettings";
 import { SETTINGS_CARD } from "./settings/SettingsGroup";
-
-function ChatsHomeMark() {
-  return (
-    <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-chip bg-ink text-on-ink">
-      <Icon icon={BubbleChatIcon} size={14} />
-    </span>
-  );
-}
 
 function AccountIcon({ plan }: { plan?: string }) {
   const type = accountType(plan);
@@ -219,81 +209,6 @@ function Footnote({ onManageAccounts }: { onManageAccounts?: () => void }) {
         </>
       )}
     </p>
-  );
-}
-
-export function ProjectAccountsSettings({ projectPath, onManageAccounts }: { projectPath?: string; onManageAccounts?: () => void }) {
-  const [scopeReload, setScopeReload] = useState(0);
-  const [scopesLoaded, setScopesLoaded] = useState(false);
-  const [scopes, setScopes] = useState<ProjectAccountScope[]>([]);
-  const [scope, setScope] = useState(projectPath ?? "");
-  const [scopeError, setScopeError] = useState("");
-  useEffect(() => {
-    let live = true;
-    setScopesLoaded(false);
-    const loadScopes = async () => {
-      try {
-        const available = await window.milagre.listAccountScopes();
-        if (!live) return;
-        setScopes(available);
-        setScopesLoaded(true);
-        setScopeError("");
-        setScope(available.some((item) => item.key === projectPath) ? projectPath! : (available[0]?.key ?? ""));
-      } catch (reason) {
-        if (live) setScopeError(ipcErrorMessage(reason));
-      }
-    };
-    void loadScopes();
-    return () => {
-      live = false;
-    };
-  }, [projectPath, scopeReload]);
-  const selected = scopes.find((item) => item.key === scope);
-  return (
-    <div data-project-accounts-settings className="mt-3">
-      <p className="text-13 text-ink-3">Choose which saved accounts a Project or Link uses on this computer.</p>
-      <section className="mt-6">
-        <div className={SETTINGS_CARD}>
-          <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
-            <div className="grid min-w-0 gap-0.5">
-              <span className="text-13 font-medium text-ink">Project or Link</span>
-              {selected?.kind === "link" && <span className="text-12 text-ink-3">This Link's accounts are independent of its member Projects.</span>}
-              {selected?.chatsHome && <span className="text-12 text-ink-3">{CHATS_ACCOUNT_DETAIL}.</span>}
-            </div>
-            <Select
-              label="Project or Link"
-              value={scope}
-              width={300}
-              disabled={!scopes.length}
-              onChange={setScope}
-              options={[...scopes]
-                .sort((a, b) => Number(a.kind === "link") - Number(b.kind === "link"))
-                .map((item) => ({
-                  value: item.key,
-                  label: item.name,
-                  group: item.kind === "link" ? "Links" : "Projects",
-                  icon: item.chatsHome ? <ChatsHomeMark /> : <ProjectAvatarStack projects={item.projects} />,
-                }))}
-            />
-          </div>
-          {scopeError ? (
-            <InlineError className="px-4 py-3">
-              {scopeError}{" "}
-              <button type="button" className={INLINE_LINK} onClick={() => setScopeReload((value) => value + 1)}>
-                Retry
-              </button>
-            </InlineError>
-          ) : !scopesLoaded ? (
-            <p role="status" className="px-4 py-3 text-13 text-ink-3">
-              Checking accounts…
-            </p>
-          ) : (
-            <ProjectAccountRows key={scope} scope={scope} empty="Open a Project to choose its accounts." />
-          )}
-        </div>
-        <Footnote onManageAccounts={onManageAccounts} />
-      </section>
-    </div>
   );
 }
 

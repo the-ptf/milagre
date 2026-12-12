@@ -5,7 +5,7 @@ import { AppState, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon } from "./icon-data";
+import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, File01Icon, PaintBoardIcon } from "./icon-data";
 import {
   artifactShell,
   artifactTab,
@@ -16,7 +16,8 @@ import {
   sentNumbers,
   type Artifact,
   type ArtifactComment,
-  type DesignComment,
+  type HtmlArtifact,
+  type DesignFeedback,
   type PagePin,
   resolutionNotes,
 } from "@milagre/shared/artifact";
@@ -30,7 +31,7 @@ import { Icon } from "./icons";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { DISABLED_OPACITY } from "./primitives/press-style";
-import { CircleButton, ErrorNotice, PillButton, tap, useStyles } from "./ui";
+import { ErrorNotice, PillButton, SheetHeader, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { PELE_SCRIPT } from "./pele-script";
 import { useShareAvailable } from "./use-share-available";
@@ -39,11 +40,14 @@ import { useDesignLibrary } from "./design-library";
 import { artifactPageActions } from "./artifact-page-actions";
 import { readArtifactEvent, rememberPage, rememberedTab } from "./artifact-pages";
 import { pageWithFiles, usePageFiles } from "./artifact-files";
-import { designFeedback } from "./design-comment-images";
-import { PageCommentOverlay, type PageComposer, type PageNote } from "./page-comment-overlay";
+import { useCommentDrafts, type DraftNote } from "./comment-drafts";
+import { CommentLayer } from "./comment-layer";
+import type { PillAnchor } from "./comment-pill";
+import { ViewerToolbar, useViewerChrome } from "./viewer-toolbar";
 import { useCommentThreads } from "./comment-threads";
 import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
+import { DesignPreview, useDesignDocument } from "./design-preview";
 import { pageFileName } from "./page-file-name";
 
 let feedbackRequestId = 0;
@@ -54,7 +58,7 @@ export function DesignFeedbackCard({
   moved = 0,
   renderImages,
 }: {
-  feedback: { choice: ArtifactRef | null; comments: DesignComment[] };
+  feedback: DesignFeedback;
   chatId?: string;
   moved?: number;
   renderImages?: (numbers: number[]) => ReactNode;
@@ -62,8 +66,10 @@ export function DesignFeedbackCard({
   const { colors } = useTheme();
   const { client } = useSession();
   const openTab = usePanelTabs();
-  const format = useArtifactCatalog(client, chatId, [...(feedback.choice ? [feedback.choice] : []), ...feedback.comments.map((comment) => comment.design)]);
+  const picks = [feedback.choice, feedback.unchoice].flatMap((ref) => (ref ? [ref] : []));
+  const format = useArtifactCatalog(client, chatId, [...picks, ...feedback.comments.map((comment) => comment.design)]);
   const choice = feedback.choice && format(feedback.choice) ? feedback.choice : null;
+  const unchoice = feedback.unchoice && format(feedback.unchoice) ? feedback.unchoice : null;
   const [hostComments, setHostComments] = useState<{ resolutions: Map<string, string>; deleted: Set<string> }>(() => ({
     resolutions: new Map(),
     deleted: new Set(),
@@ -71,9 +77,12 @@ export function DesignFeedbackCard({
   const comments = feedback.comments.filter((comment) => format(comment.design) && !(comment.id && hostComments.deleted.has(comment.id)));
   const plain = designFeedbackText({
     choice: feedback.choice && !choice ? feedback.choice : null,
+    unchoice: feedback.unchoice && !unchoice ? feedback.unchoice : null,
     comments: feedback.comments.filter((comment) => !format(comment.design)),
   });
-  const feedbackLabel = [...(choice ? [choice] : []), ...comments.map((comment) => comment.design)].some((ref) => format(ref) === "html")
+  const feedbackLabel = [...(choice ? [choice] : []), ...(unchoice ? [unchoice] : []), ...comments.map((comment) => comment.design)].some(
+    (ref) => format(ref) === "html",
+  )
     ? "Feedback on the artifact"
     : "Feedback on the designs";
   const { resolutions } = hostComments;
@@ -92,13 +101,13 @@ export function DesignFeedbackCard({
       live = false;
     };
   }, [client, chatId, ids, moved]);
-  if (!choice && !comments.length && feedback.comments.some((comment) => comment.id && hostComments.deleted.has(comment.id)))
+  if (!choice && !unchoice && !comments.length && feedback.comments.some((comment) => comment.id && hostComments.deleted.has(comment.id)))
     return plain ? (
       <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
         {plain}
       </Text>
     ) : null;
-  if (!choice && !comments.length)
+  if (!choice && !unchoice && !comments.length)
     return (
       <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
         {designFeedbackText(feedback)}
@@ -132,24 +141,25 @@ export function DesignFeedbackCard({
           <Icon icon={PaintBoardIcon} tone="ink2" size={12} />
           <Text style={{ color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>{feedbackLabel}</Text>
         </View>
-        {choice && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: space.md,
-              paddingHorizontal: space.xl,
-              paddingVertical: space.lg,
-            }}
-          >
-            <Icon icon={CheckmarkCircle02Icon} tone="accent" size={16} />
-            <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
-              Chose {choice.title}
-            </Text>
-            <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-              {format(choice) === "design" ? `v${choice.version}` : "Artifact"}
-            </Text>
-          </View>
+        {[
+          { taken: true, design: choice },
+          { taken: false, design: unchoice },
+        ].map(
+          ({ taken, design }) =>
+            design && (
+              <View
+                key={taken ? "choice" : "unchoice"}
+                style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.xl, paddingVertical: space.lg }}
+              >
+                <Icon icon={taken ? CheckmarkCircle02Icon : Cancel01Icon} tone={taken ? "accent" : "ink3"} size={16} />
+                <Text style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }} numberOfLines={1}>
+                  {`${taken ? "Chose" : "Took back"} ${design.title}`}
+                </Text>
+                <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+                  {format(design) === "html" ? "Artifact" : `v${design.version}`}
+                </Text>
+              </View>
+            ),
         )}
         {comments.map((comment, index) => {
           const resolved = comment.id ? resolutions.get(comment.id) : undefined;
@@ -325,6 +335,7 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
   const { id, version, title } = step.artifact;
   const openable = !!client && !!chatId && !chatId.includes("#new:");
   const isChosen = kind === "design" && chosen === `${id}:${version}`;
+  const document = useDesignDocument(kind === "design" ? client : null, chatId, id, version);
   return (
     <Pressable
       accessibilityRole="button"
@@ -342,50 +353,44 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
         })
       }
       style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space.lg,
-        padding: space.lg,
         borderRadius: radius.card,
         borderCurve: "continuous",
         borderWidth: 1,
         borderColor: isChosen ? colors.accent : colors.line,
         backgroundColor: pressed ? over(colors.hover, colors.surface) : colors.surface,
         opacity: openable ? 1 : DISABLED_OPACITY.row,
+        overflow: "hidden",
       })}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: radius.control,
-          borderCurve: "continuous",
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.canvas,
-        }}
-      >
-        <Icon icon={kind === "html" ? File01Icon : PaintBoardIcon} tone="ink2" size={18} />
+      {document && <DesignPreview document={document} />}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg, padding: space.lg }}>
+        <View
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: radius.control,
+            borderCurve: "continuous",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.canvas,
+          }}
+        >
+          <Icon icon={kind === "html" ? File01Icon : PaintBoardIcon} tone="ink2" size={18} />
+        </View>
+        <View style={{ flex: 1, gap: space.xxs }}>
+          <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
+            {title}
+          </Text>
+          <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+            {kind === "html" ? "Artifact" : `Design · version ${version}`}
+            {isChosen ? " · chosen" : ""}
+          </Text>
+        </View>
+        <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
       </View>
-      <View style={{ flex: 1, gap: space.xxs }}>
-        <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "500" }}>
-          {title}
-        </Text>
-        <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
-          {kind === "html" ? "Artifact" : `Design · version ${version}`}
-          {isChosen ? " · chosen" : ""}
-        </Text>
-      </View>
-      <Icon icon={ArrowRight01Icon} tone="ink3" size={16} />
     </Pressable>
   );
 }
-
-type Note = PageNote;
-const isWritten = (note: Note) => !!note.text.trim() || !!note.photos?.length;
-type Composer = PageComposer;
-
-const unsent = new Map<string, Note[]>();
 
 const pageSubtitle = (page: { tabs?: unknown[] } | null, tab: { title: string } | null) => (page?.tabs && page.tabs.length > 1 && tab ? tab.title : "Artifact");
 
@@ -466,14 +471,9 @@ export function ArtifactSheet({
   }, [hostId, chatId, pageId, shownTab]);
 
   const feedbackKey = hostId && chatId ? `${hostId}|${chatId}|artifacts` : null;
-  const [notes, setNotes] = useState<Note[]>(() => (feedbackKey && unsent.get(feedbackKey)) || []);
-  useEffect(() => {
-    if (!feedbackKey) return;
-    const written = notes.filter((note) => note.text.trim());
-    if (written.length) unsent.set(feedbackKey, written);
-    else unsent.delete(feedbackKey);
-  }, [feedbackKey, notes]);
-  const [composer, setComposer] = useState<Composer | null>(null);
+  const drafts = useCommentDrafts(feedbackKey);
+  const { notes, focus: composer, setFocus: setComposer } = drafts;
+  const [anchor, setAnchor] = useState<PillAnchor | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const request = JSON.stringify([targetTab, commentId, requestId]);
   const [previousRequest, setPreviousRequest] = useState(request);
@@ -500,73 +500,20 @@ export function ArtifactSheet({
     page.current.injectJavaScript(`window.milagreArtifact&&window.milagreArtifact.run(${JSON.stringify(message)});true;`);
   }, []);
   useEffect(() => {
-    command({ t: "mode", input: "touch", comment: commenting });
-  }, [command, epoch, commenting]);
+    command({ t: "mode", input: "touch", comment: commenting, draft: colors.orange });
+  }, [command, epoch, commenting, colors.orange]);
 
   const numbers = useMemo(() => sentNumbers(sent), [sent]);
-  const pins = useMemo<PagePin[]>(() => {
-    if (!artifact || !tab) return [];
-    const done = sent.flatMap((comment) =>
-      comment.design.id !== artifact.id ||
-      comment.design.version !== artifact.version ||
-      comment.x === undefined ||
-      comment.y === undefined ||
-      (!showResolved && comment.resolved !== undefined && composer?.key !== `sent:${comment.id}`) ||
-      !onArtifactTab(comment, artifact, tab)
-        ? []
-        : [
-            {
-              k: `sent:${comment.id}`,
-              x: comment.x,
-              y: comment.y,
-              ...(comment.anchor ? { a: comment.anchor } : {}),
-              ...(comment.quote ? { q: comment.quote, on: composer?.key === `sent:${comment.id}` } : {}),
-              n: numbers.get(comment.id) ?? 1,
-              fill: comment.resolved ? colors.greenInk : colors.ink2,
-              ink: comment.resolved ? colors.onGreen : colors.page,
-              label: `Sent comment${comment.resolved ? ", resolved" : ""}: ${comment.text}`,
-            },
-          ],
-    );
-    const waiting = notes.flatMap((note, index) =>
-      note.x === undefined || note.y === undefined || !onArtifactTab(note, artifact, tab)
-        ? []
-        : [
-            {
-              k: note.key,
-              x: note.x,
-              y: note.y,
-              ...(note.anchor ? { a: note.anchor } : {}),
-              ...(note.quote ? { q: note.quote, on: composer?.key === note.key } : {}),
-              n: index + 1,
-              fill: colors.accentInk,
-              ink: colors.onAccent,
-              label: `Comment ${index + 1}`,
-            },
-          ],
-    );
-    return [...done, ...waiting];
-  }, [
-    artifact,
-    tab,
-    sent,
-    notes,
-    numbers,
-    composer?.key,
-    showResolved,
-    colors.greenInk,
-    colors.onGreen,
-    colors.ink2,
-    colors.page,
-    colors.accentInk,
-    colors.onAccent,
-  ]);
+  const pins = useMemo(
+    () => artifactPins({ artifact, tab, sent, notes, numbers, open: composer?.key, showResolved, colors }),
+    [artifact, tab, sent, notes, numbers, composer?.key, showResolved, colors],
+  );
   const revealing = useRef<string | null>(null);
   const pinsKey = JSON.stringify(pins);
   const opened = composer?.key ?? null;
   useEffect(() => {
     if (!ready.current) return;
-    command({ t: "pins", pins: JSON.parse(pinsKey) });
+    command({ t: "pins", pins: JSON.parse(pinsKey), watch: opened });
     if (revealing.current) {
       command({ t: "reveal", k: revealing.current });
       revealing.current = null;
@@ -582,6 +529,7 @@ export function ArtifactSheet({
     const key = `sent:${comment.id}`;
     revealing.current = key;
     setComposer({ key, kind: "read" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setComposer is a state setter, the same every render
   }, [artifact, tab, sent, epoch, commentId, requestId]);
 
   const onMessage = useCallback(
@@ -603,52 +551,42 @@ export function ArtifactSheet({
           if (!artifact || !tab || composer) return;
           tap();
           const key = newCommentId();
-          setNotes((current) => [
-            ...current,
-            {
-              key,
-              design: refOf(artifact),
-              x: message.x,
-              y: message.y,
-              text: "",
-              ...(message.a ? { anchor: message.a } : {}),
-              ...(message.near ? { near: message.near } : {}),
-              ...(message.q ? { quote: message.q } : {}),
-              ...(artifact.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
-            },
-          ]);
+          drafts.add({
+            key,
+            design: refOf(artifact),
+            x: message.x,
+            y: message.y,
+            ...(message.w && message.h ? { w: message.w, h: message.h } : {}),
+            text: "",
+            ...(message.a ? { anchor: message.a } : {}),
+            ...(message.near ? { near: message.near } : {}),
+            ...(message.q ? { quote: message.q } : {}),
+            ...(artifact.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
+          });
+          setAnchor(null);
           revealing.current = key;
-          setComposer({ key, kind: "new" });
           return;
         }
+        case "hold":
+          tap();
+          return;
+        case "anchor":
+          if (message.k === composer?.key) setAnchor({ x: message.sx, y: message.sy, bottom: message.sb });
+          return;
         case "pin": {
           if (composer) return;
           const note = notes.find((item) => item.key === message.k);
           const comment = message.k.startsWith("sent:") ? sent.find((item) => `sent:${item.id}` === message.k) : undefined;
           if (!note && !comment) return;
+          setAnchor(null);
           revealing.current = message.k;
           setComposer({ key: message.k, kind: note ? "edit" : "read" });
           return;
         }
       }
     },
-    [artifact, tab, composer, notes, sent, files.uris],
+    [artifact, tab, composer, drafts, notes, sent, setComposer, files.uris],
   );
-
-  const closeComposer = () => {
-    if (!composer) return;
-    const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || isWritten(note)));
-    setComposer(null);
-  };
-  const sendNote = (key: string, text: string) => {
-    const note = notes.find((item) => item.key === key);
-    if (!note || (!text.trim() && !note.photos?.length)) return;
-    const { comments, message } = designFeedback([{ ...note, text }], null, "artifacts");
-    threads.post(comments, message);
-    setNotes((current) => current.filter((item) => item.key !== key));
-    setComposer(comments[0]?.id ? { key: `sent:${comments[0].id}`, kind: "read" } : null);
-  };
   const pages = artifactPageMenu({
     hostId,
     chatId,
@@ -658,45 +596,41 @@ export function ArtifactSheet({
     current: { kind: "page", tab: tab?.id ?? "" },
     onPage,
     onTab: (next) => {
-      closeComposer();
+      drafts.keep();
       setTabId(next);
     },
   });
+  const tools = source ? (
+    <ViewerToolbar
+      onComment={() => {
+        drafts.keep();
+        setCommenting(true);
+      }}
+    />
+  ) : null;
+  const more = artifactPageActions({
+    source,
+    hostId,
+    chatId,
+    page: artifact,
+    tab: tab?.id,
+    sharing,
+    library,
+    showResolved,
+    onShowResolved: setShowResolved,
+    onPage,
+  });
+  const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: 52, gap: 8 }}>
-        <View style={{ flexDirection: "row", gap: 8, width: 76 }}>
-          {/* In the panel docked beside the Chat (an iPad), the panel's own button closes it. */}
-          {!onClose && <CircleButton label="Close artifact" icon={Cancel01Icon} onPress={close} />}
-        </View>
-        <ArtifactPageTitle title={artifact?.title ?? "Artifact"} subtitle={pageSubtitle(artifact, tab)} sections={pages.sections} onSelect={pages.choose} />
-        <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-          {source && (
-            <CircleButton
-              label={commenting ? "Stop commenting" : "Comment on the page"}
-              icon={CommentAdd01Icon}
-              selected={commenting}
-              onPress={() => {
-                closeComposer();
-                setCommenting((value) => !value);
-              }}
-            />
-          )}
-          {artifactPageActions({
-            source,
-            hostId,
-            chatId,
-            page: artifact,
-            tab: tab?.id,
-            sharing,
-            library,
-            showResolved,
-            onShowResolved: setShowResolved,
-            onPage,
-          })}
-        </View>
-      </View>
+      <SheetHeader
+        center={
+          <ArtifactPageTitle title={artifact?.title ?? "Artifact"} subtitle={pageSubtitle(artifact, tab)} sections={pages.sections} onSelect={pages.choose} />
+        }
+        leading={chrome.leading}
+        trailing={chrome.trailing}
+      />
       <View style={{ flex: 1, backgroundColor: colors.paper }}>
         {!source ? (
           <Text style={[styles.muted, { padding: space.xl }]}>Reconnect to your computer to open this page.</Text>
@@ -726,19 +660,87 @@ export function ArtifactSheet({
         ) : (
           <Text style={[styles.muted, { padding: space.xl }]}>Loading page…</Text>
         )}
-        <PageCommentOverlay
-          commenting={commenting}
-          composer={composer}
-          notes={notes}
-          threads={threads}
-          onNotes={setNotes}
-          onComposer={setComposer}
-          onSendNote={sendNote}
-          onClose={closeComposer}
-        />
+        {source && (
+          <CommentLayer
+            drafts={drafts}
+            threads={threads}
+            kind="artifacts"
+            anchor={composer ? anchor : null}
+            commenting={commenting}
+            hint="Tap, hold and drag, or select text"
+            bottom={insets.bottom + space.md}
+            bar={chrome.bar}
+            onStop={() => setCommenting(false)}
+          />
+        )}
       </View>
     </View>
   );
+}
+
+/** An Artifact page's pins: sent comments in ink (green once resolved, hidden unless shown), drafts in orange. */
+function artifactPins({
+  artifact,
+  tab,
+  sent,
+  notes,
+  numbers,
+  open,
+  showResolved,
+  colors,
+}: {
+  artifact: HtmlArtifact | null;
+  tab: ReturnType<typeof artifactTab> | null;
+  sent: ArtifactComment[];
+  notes: DraftNote[];
+  numbers: Map<string, number>;
+  open: string | undefined;
+  showResolved: boolean;
+  colors: ReturnType<typeof useTheme>["colors"];
+}): PagePin[] {
+  if (!artifact || !tab) return [];
+  const done = sent.flatMap((comment) =>
+    comment.design.id !== artifact.id ||
+    comment.design.version !== artifact.version ||
+    comment.x === undefined ||
+    comment.y === undefined ||
+    (!showResolved && comment.resolved !== undefined && open !== `sent:${comment.id}`) ||
+    !onArtifactTab(comment, artifact, tab)
+      ? []
+      : [
+          {
+            k: `sent:${comment.id}`,
+            x: comment.x,
+            y: comment.y,
+            ...(comment.anchor ? { a: comment.anchor } : {}),
+            ...(comment.quote ? { q: comment.quote, on: open === `sent:${comment.id}` } : {}),
+            ...(comment.w && comment.h ? { w: comment.w, h: comment.h, line: comment.resolved ? colors.greenInk : colors.ink, solid: true } : {}),
+            n: numbers.get(comment.id) ?? 1,
+            fill: comment.resolved ? colors.greenInk : colors.ink,
+            ink: comment.resolved ? colors.onGreen : colors.onInk,
+            label: `Sent comment${comment.resolved ? ", resolved" : ""}: ${comment.text}`,
+          },
+        ],
+  );
+  const waiting = notes.flatMap((note, index) =>
+    note.x === undefined || note.y === undefined || !onArtifactTab(note, artifact, tab)
+      ? []
+      : [
+          {
+            k: note.key,
+            x: note.x,
+            y: note.y,
+            ...(note.anchor ? { a: note.anchor } : {}),
+            ...(note.quote ? { q: note.quote, on: open === note.key } : {}),
+            ...(note.w && note.h ? { w: note.w, h: note.h, line: colors.orange } : {}),
+            n: index + 1,
+            fill: colors.orange,
+            ink: colors.onOrange,
+            label: `Comment ${index + 1}`,
+          },
+        ],
+  );
+  return [...done, ...waiting];
 }
 
 /**

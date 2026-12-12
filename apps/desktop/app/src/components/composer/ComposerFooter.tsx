@@ -1,5 +1,3 @@
-import type { PickedIssue } from "@milagre/shared/issue-start";
-import { NO_BRANCHES, NO_WORKTREES, NewChatHeader } from "../NewChatHeader";
 import { Button } from "../primitives/Button";
 
 /** Under the composer: View checkpoints for a Chat that only keeps its history, and the composer's note. */
@@ -22,32 +20,5 @@ export function ComposerFooter({ onViewCheckpoints, note, onRestore }: { onViewC
         </Button>
       )}
     </>
-  );
-}
-
-/** A new Chat in a Named Link: its Worktrees come from the Link, so only the issue picker is left. */
-export function LinkNewChatHeader({
-  linearActive,
-  onStartFromIssue,
-  linkKey,
-}: {
-  linearActive?: boolean;
-  onStartFromIssue?: (issue: PickedIssue) => void;
-  linkKey?: string;
-}) {
-  return (
-    <NewChatHeader
-      link
-      worktrees={NO_WORKTREES}
-      onWorktreeChange={() => {}}
-      isolation="worktree"
-      onIsolationChange={() => {}}
-      branches={NO_BRANCHES}
-      baseBranch=""
-      onBaseBranchChange={() => {}}
-      linearActive={linearActive}
-      onStartFromIssue={onStartFromIssue}
-      currentKey={linkKey}
-    />
   );
 }

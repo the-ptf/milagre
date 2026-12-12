@@ -15,7 +15,7 @@ export function UsageTabs({ value }: { value: "plan" | "analytics" }) {
         value={value}
         options={VIEWS}
         onChange={(next) => {
-          if (next !== value) router.replace(next === "plan" ? "/(settings)/usage" : "/(settings)/token-usage");
+          if (next !== value) router.replace(next === "plan" ? "/usage" : "/token-usage");
         }}
       />
     </View>

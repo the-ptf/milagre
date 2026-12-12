@@ -98,6 +98,63 @@ test("a request to run something in a Project routes to that Project, and with n
   assert.equal(unsure.intent, "task");
 });
 
+test("a chat reply that asks the developer to pick carries the choices; a plain chat reply has none", async () => {
+  const projects = [
+    { path: "/a", name: "milagre-ade" },
+    { path: "/b", name: "happiergym" },
+  ];
+  const route = (answer, prompt = "what was merged in the last 24 hours?") =>
+    routeTask({ prompt, projects, roles: [{ id: "build", enabled: true }], call: async () => JSON.stringify(answer) });
+  const asked = await route({
+    intent: "chat",
+    reply: "Do you mean the PRs from tasks I started, or every PR?",
+    question: {
+      text: "Which PRs?",
+      options: [
+        { label: "Tasks you started", description: "Only PRs from my tasks." },
+        { label: "All PRs", description: "Every PR merged in your Projects." },
+      ],
+    },
+  });
+  assert.equal(asked.intent, "chat");
+  assert.equal(asked.reply, "Do you mean the PRs from tasks I started, or every PR?");
+  assert.deepEqual(asked.choices, ["Tasks you started", "All PRs"]);
+  const spoken = await route({ intent: "chat", reply: "Do you mean PRs from my tasks or all PRs?", question: null });
+  assert.deepEqual(spoken.choices, ["PRs from Angelo's tasks", "All PRs"]);
+  const guess = { intent: "chat", reply: "Three PRs merged today.", question: null };
+  assert.deepEqual((await route(guess)).choices, ["PRs from Angelo's tasks", "All PRs"]);
+  const plain = await route(guess, "Which of your tasks have merged PRs?");
+  assert.deepEqual(plain.choices, []);
+  const onlyQuestion = await route({
+    intent: "chat",
+    reply: "",
+    question: { text: "Which PRs?", options: [{ label: "Tasks you started" }, { label: "All PRs" }] },
+  });
+  assert.equal(onlyQuestion.reply, "Which PRs?");
+});
+
+test("a scope selection stays in Angelo's Chat while attachments and requested files retain task routing", async () => {
+  const options = { projects: [{ path: "/a", name: "milagre" }], roles: [{ id: "build", enabled: true }] };
+  const task = async () => JSON.stringify({ intent: "task", project: "/a", title: "Write the report" });
+  for (const call of [null, task]) {
+    const output = await routeTask({ ...options, call, prompt: "List merged PRs in a new markdown file" });
+    assert.equal(output.intent, "task");
+    for (const attachment of [{ photos: 1 }, { videos: 1 }]) {
+      const attached = await routeTask({ ...options, ...attachment, call, answeredPrScope: true, prompt: "All PRs" });
+      assert.equal(attached.intent, "task");
+    }
+  }
+  const selected = await routeTask({
+    ...options,
+    prompt: "Which PRs merged in @project:milagre?",
+    answeredPrScope: true,
+    tasks: ["other | Other task | started | milagre"],
+    call: async () => JSON.stringify({ intent: "followup", task: "other" }),
+  });
+  assert.equal(selected.intent, "assist");
+  assert.equal(selected.lookupProject.path, "/a");
+});
+
 test("a message that names one Project is routed with only that Project's tasks", async () => {
   const projects = [
     { path: "/a", name: "milagre-ade" },

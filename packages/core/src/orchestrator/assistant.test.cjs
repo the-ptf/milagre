@@ -29,7 +29,7 @@ function setup(t, { answer = "You have two meetings today.", sendError = null } 
       calls.sent.push(request);
       replies.set(request.clientMessageId, "");
     },
-    replyAfter: async (_chat, messageId) => (replies.has(messageId) ? answer : null),
+    replyAfter: async (_chat, messageId) => (replies.has(messageId) ? { text: answer, outcome: null } : null),
   };
   const assistant = createAssistant({ store, settings: () => store.read().settings, ports, now: () => 1000 });
   const said = store.addMessage({ role: "user", text: "what's on my calendar today?", pending: true });

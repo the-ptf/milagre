@@ -52,18 +52,23 @@ function runPrompt({ name, text, conversation = [], spoken = null, project }) {
   return lines.join("\n");
 }
 
-function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
+function assistantPrompt({ name, text, conversation, spoken, projects = [], lookupProject }) {
   const lines = [
     `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
     "Don't change code in this assistant Chat.",
+    "For pull requests (merged, open, waiting for review), read them with milagre's pull_requests_list (state merged for what merged) or gh in their Projects' folders. Keep the time window from the original question, verify merge dates and filter by the Chats of your tasks when that scope was chosen.",
     FINDINGS_HANDOFF,
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
     `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
   if (spoken) lines.push(callLine(spoken));
-  if (projects.length)
+  if (lookupProject)
+    lines.push(
+      `Look up pull requests only in ${lookupProject.name} (${lookupProject.path}). Read its AGENTS.md, CLAUDE.md and applicable Project rules before the lookup, and follow their permission and approval requirements.`,
+    );
+  else if (projects.length)
     lines.push(
       "",
       "Their Projects on this computer, for questions about their code (read them, don't change them):",
@@ -117,45 +122,70 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   function finish(entry, text, extra = {}) {
     const index = waiting.indexOf(entry);
     if (index === -1) return;
-    waiting.splice(index, 1);
     settle(entry.messageId);
-    entry.rest?.(text);
-    say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    if (!entry.duplicate || !store.read().messages.some((message) => message.answers === entry.messageId && message.role === "bot" && message.text === text)) {
+      entry.rest?.(text);
+      say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
+    }
+    waiting.splice(index, 1);
+    entry.completion?.resolve();
   }
 
-  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where }) {
-    const entry = { messageId, rest, chat: null, status, failed, where };
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where, retryable, onAccepted, existingOnly }) {
+    const completion = retryable ? Promise.withResolvers() : null;
+    const entry = { messageId, rest, chat: null, status, failed, where, completion };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
-      const chat = await open(projectPath);
+      const chat = existingOnly ? saved(projectPath) : await open(projectPath);
+      const accepted = existingOnly && chat && (await ports.sendStatus?.(chat.projectPath, messageId));
+      if (existingOnly && !accepted) throw new Error("The selected Project is unavailable. Ask again and choose the Project to search.");
       entry.chat = chatKeyOf(chat);
       entry.at = chat;
       const { provider, model } = settings().assistant;
-      const worktreeId = await ports.projectWorktree(chat.projectPath);
-      await ports.send({
-        projectPath: chat.projectPath,
-        sessionId: chat.sessionId,
-        worktreeId: String(worktreeId),
-        provider,
-        model,
-        permissionMode,
-        body: text,
-        prompt,
-        clientMessageId: messageId,
-        delivery: "queue",
-        images: [],
-        files: [],
-      });
+      const worktreeId = accepted ? null : await ports.projectWorktree(chat.projectPath);
+      if (entry.cancelled) return;
+      const sent = accepted
+        ? { sessionId: accepted.sessionId, duplicate: true }
+        : await ports.send({
+            projectPath: chat.projectPath,
+            sessionId: chat.sessionId,
+            worktreeId: String(worktreeId),
+            provider,
+            model,
+            permissionMode,
+            body: text,
+            prompt,
+            clientMessageId: messageId,
+            delivery: "queue",
+            canStart: () => !entry.cancelled,
+            images: [],
+            files: [],
+          });
+      onAccepted?.();
+      if (sent?.duplicate && waiting.includes(entry)) {
+        entry.duplicate = true;
+        entry.at = { projectPath: chat.projectPath, sessionId: sent.sessionId };
+        entry.chat = chatKeyOf(entry.at);
+        await settleReply(entry);
+      }
+      const failure = await completion?.promise;
+      if (failure) throw failure;
     } catch (error) {
+      if (retryable) {
+        const index = waiting.indexOf(entry);
+        if (index === -1) return;
+        waiting.splice(index, 1);
+        throw error;
+      }
       finish(entry, `${failed} (${error?.message ?? error}).`);
     }
   }
 
   /** Sends the owner's question to the assistant Chat; its answer arrives through `observe`. */
-  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
-    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects });
-    return deliver({ messageId, text, permissionMode, status, rest, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
+  function ask(request) {
+    const prompt = assistantPrompt({ conversation: [], ...request, name: settings().name });
+    return deliver({ ...request, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
   }
 
   /** Runs what the owner asked in the Project's own Chat, under that Project's rules; the result arrives through `observe`. */
@@ -166,13 +196,13 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return deliver({ messageId, text, permissionMode, status, rest, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
   }
 
-  async function settleTurn(chatKey, event) {
-    const entry = waiting.find((item) => item.chat === chatKey);
-    if (!entry) return;
-    const answer = await ports.replyAfter(entry.at, entry.messageId).catch(() => null);
-    if (answer === null) return;
-    if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer), { sources: replySources(answer) });
-    const reason = event.type === "turn-cancelled" ? "it was stopped" : (event.message ?? "it didn't answer");
+  async function settleReply(entry, event = null) {
+    const result = await ports.replyAfter(entry.at, entry.messageId, entry.duplicate === true);
+    const outcome = result?.outcome ?? (entry.duplicate ? null : event?.type.slice("turn-".length));
+    if (!result || !outcome) return;
+    if (result.removedQueueId) return finish(entry, result.text);
+    if (outcome === "completed" && result.text) return finish(entry, plainAnswer(result.text), { sources: replySources(result.text) });
+    const reason = outcome === "cancelled" ? "it was stopped" : (result.outcome && result.text) || event?.message || "it didn't answer";
     finish(entry, `${entry.failed}: ${reason}. Open ${entry.where} to see what happened.`);
   }
 
@@ -198,8 +228,13 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   }
 
   function observe(chatKey, event) {
-    if (TURN_ENDS.has(event?.type)) void settleTurn(chatKey, event);
-    else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
+    if (TURN_ENDS.has(event?.type)) {
+      const entries = waiting.filter((entry) => entry.chat === chatKey);
+      for (const [index, entry] of entries.entries()) {
+        if (event.quit && entry.completion) continue;
+        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.completion?.resolve(error));
+      }
+    } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
     else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
   }
@@ -249,7 +284,16 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     ];
   }
 
-  return { ask, run, observe, open, tools };
+  function cancelQueued(chatId, messageId, text) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    if (entry.chat ? entry.chat !== chatId : !ownChats().some((chat) => chatKeyOf(chat) === chatId)) return false;
+    entry.cancelled = true;
+    finish(entry, text);
+    return true;
+  }
+
+  return { ask, run, observe, open, tools, cancelQueued };
 }
 
 module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

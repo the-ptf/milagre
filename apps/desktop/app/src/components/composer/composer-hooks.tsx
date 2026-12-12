@@ -60,19 +60,20 @@ export function useComposerLayout(isNewChat: boolean, root: RefObject<HTMLDivEle
   return { topBandRef, dockRef, captureLaunch: useSendLaunch(root, isNewChat) };
 }
 
-type NewChatSetupProps = Pick<ChatComposerProps, "scopeKind" | "offlineName" | "onStartFromIssue" | "newChatProject" | "projectPath"> & {
+type NewChatSetupProps = Pick<ChatComposerProps, "scopeKind" | "offlineName" | "newChatProject" | "projectPath"> & {
   isNewChat: boolean;
 };
 
-export function useNewChatSetup({ isNewChat, scopeKind, offlineName, onStartFromIssue, newChatProject, projectPath }: NewChatSetupProps) {
+export function useNewChatSetup({ isNewChat, scopeKind, offlineName, newChatProject, projectPath }: NewChatSetupProps) {
   const [headingOpen, setHeadingOpen] = useState(false);
   const projectNewChat = isNewChat && (scopeKind ?? "project") === "project" && !offlineName;
-  const linkNewChat = isNewChat && scopeKind === "link" && !offlineName && !!onStartFromIssue;
+  const linkNewChat = isNewChat && scopeKind === "link" && !offlineName;
+  const newChatScreen = projectNewChat || linkNewChat;
   const newChatProjectKey = newChatProject?.key ?? projectPath;
   const newChatProjectName = newChatProject?.name ?? projectPath.split("/").findLast(Boolean) ?? projectPath;
-  const projectGroups = useProjectGroups(projectNewChat && !!newChatProject?.onChange, newChatProjectKey, newChatProjectName, newChatProject?.kind);
+  const projectGroups = useProjectGroups(newChatScreen && !!newChatProject?.onChange, newChatProjectKey, newChatProjectName, newChatProject?.kind);
   const chatsDraft = newChatProject?.kind === "chats";
-  const noProjectGroup = useChatsGroup(projectNewChat && !!newChatProject?.onChange);
+  const noProjectGroup = useChatsGroup(newChatScreen && !!newChatProject?.onChange);
   const projectCopies = chatsDraft
     ? (noProjectGroup?.copies ?? [])
     : (projectGroups.find((group) => group.copies.some((copy) => copy.key === newChatProjectKey))?.copies ?? []);
@@ -87,8 +88,8 @@ export function useNewChatSetup({ isNewChat, scopeKind, offlineName, onStartFrom
   return {
     headingOpen,
     setHeadingOpen,
-    projectNewChat,
-    linkNewChat,
+    newChatLink: linkNewChat ? newChatProject?.link : undefined,
+    newChatScreen,
     newChatProjectKey,
     newChatProjectName,
     projectGroups,

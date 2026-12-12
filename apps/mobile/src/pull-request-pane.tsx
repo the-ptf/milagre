@@ -6,8 +6,7 @@ import { PrOverview } from "./pr-overview";
 import { openPrPage, type PrRoute } from "./pr-nav";
 import { usePanelWidth } from "./panel-width";
 import { useSession } from "./session";
-import { useSplit } from "./split-context";
-import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth, widthClass } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, clampPanelWidth, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
 import { chrome, radius, space } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -23,10 +22,9 @@ export function prRouteOf(row: PullRequestRow, reviewHost?: string): PrRoute | n
 /** How wide the PR beside the Pull requests list is on an iPad, the docked panel's width; null where the list has the window (a phone, a narrow window). */
 export function usePrPaneWidth(): number | null {
   const frame = useFrame();
-  const { pinned } = useSplit();
   const saved = usePanelWidth();
   if (widthClass(frame.width) === "compact") return null;
-  const area = chatAreaWidth(frame.width, pinned);
+  const area = frame.width;
   const width = clampPanelWidth(area, saved);
   return area - width - DOCK_GUTTER - CARD_MARGIN >= MIN_LIST ? width : null;
 }
@@ -67,6 +65,7 @@ export function PullRequestPane({ route, width, onClose }: { route: PrRoute; wid
           number={Number(route.number)}
           project={project}
           onClose={onClose}
+          closeKind="close"
           onChat={onClose}
           onOpen={(page, extra) => openPrPage(page, route, extra)}
         />

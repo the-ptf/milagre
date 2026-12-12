@@ -7,10 +7,12 @@ import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import {
   autopilotPending,
   boardColumn,
+  designsOffered,
   placedColumn,
   pullRequestState,
   taskBlockedText,
   taskLimitText,
+  taskDesignPick,
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
@@ -42,6 +44,8 @@ export type TaskCard = {
   /** Its open PR, to merge or open from the Orchestrator's thread. */
   mergeTarget: BoardMergeTarget | null;
   detail: string;
+  /** The titles of the designs its Chat offered and waits for the owner to pick from; empty when it waits on nothing of the kind. */
+  designsToPick: readonly string[];
   ask: TaskAsk | null;
   inSidebar: boolean;
   countdown: string | null;
@@ -80,6 +84,7 @@ function pending(task: OrchestratorTask, kind: TaskCardKind, column: BoardColumn
     pullRequestKnown: true,
     mergeTarget: null,
     detail,
+    designsToPick: [],
     ask: null,
     inSidebar: false,
     countdown: null,
@@ -144,10 +149,13 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
   const autopilot = state.kind === "needs-you" ? autopilotPending(task, run, now) : null;
   const limit = run ? null : taskLimitText(task, new Date(now));
   const blocked = taskBlockedText(session, Boolean(run));
-  const needsYou = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
+  const asks = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit);
+  const needsYou = asks || Boolean(blocked);
   const active = Boolean(run) || chatActivity(session, undefined).activity === "background";
   const { pullRequest, pullRequestMark, pullRequestKnown, mergeTarget } = taskPullRequest(task, session, states, snapshots);
+  const offered = designsOffered(session);
   const column = boardColumn({
+    picking: offered.length > 0,
     outcome: task.outcome,
     active,
     done: Boolean(session?.done_at || session?.archived),
@@ -156,6 +164,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     placed: placedColumn(session),
     finished: !run && (state.kind === "stopped" || (state.kind === "done" && (Boolean(session?.summary?.lastOutcome) || (session?.summary?.count ?? 0) > 1))),
   });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks });
   return {
     task,
     key,
@@ -170,7 +179,12 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     mergeTarget,
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
-      : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),
+      : (blocked ??
+        limit ??
+        pick.text ??
+        (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
+        state.detail),
+    designsToPick: pick.designs,
     ask: askUnless(run, autopilot),
     inSidebar: session ? !session.orchestrator?.hidden : false,
     countdown: doneCardCountdown(column, session, retentionHours, now),
@@ -190,7 +204,7 @@ export function boardCards(
 }
 
 /** A message the router is still reading is not a task yet: lists leave it out until it starts or asks something. */
-export const listed = (card: TaskCard) => card.task.state !== "routing";
+const listed = (card: TaskCard) => card.task.state !== "routing";
 
 export function cardsIn(cards: readonly TaskCard[], column: BoardColumn, projectPath: string | null = null): TaskCard[] {
   return cards.filter((card) => listed(card) && card.column === column && (projectPath === null || card.task.projectPath === projectPath));
@@ -236,25 +250,6 @@ export function gazeToward(from: { left: number; top: number; width: number; hei
   const dy = point.y - (from.top + from.height / 2);
   const reach = Math.hypot(dx, dy);
   return reach < 1 ? { x: 0, y: 0 } : { x: dx / reach, y: dy / reach };
-}
-
-function accountReason(why: string | null, account?: string): string | null {
-  if (!account) return why;
-  if (!why) return `Uses ${account}`;
-  return `Uses ${account}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
-}
-
-export function routeReason(task: Pick<OrchestratorTask, "reason" | "computer">, here: string, account?: string): string {
-  const parts = [
-    task.reason.project,
-    task.reason.role,
-    accountReason(task.reason.account, account),
-    task.reason.computer ?? (task.computer ? `Runs on ${task.computer}` : `Runs on ${here}`),
-  ];
-  return `${parts
-    .filter((part): part is string => Boolean(part))
-    .map((part) => part.replace(/\.$/, ""))
-    .join(". ")}.`;
 }
 
 const QUOTE_LIMIT = 200;

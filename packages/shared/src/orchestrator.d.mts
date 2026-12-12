@@ -46,6 +46,9 @@ export interface OrchestratorSettings {
   callLanguage: "en" | "pt";
   name: string;
   boardHidden: boolean;
+  /** Offer independent work above the Chat composer for the owner to accept. */
+  suggestSeparateWorkInChats: boolean;
+  suggestionScope: "personal" | "all";
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
   /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
@@ -70,11 +73,19 @@ export interface OrchestratorAnalysis {
   model: string;
 }
 
+/** A video sent to Angelo: the name it shows and where the host saved it. */
+export interface OrchestratorVideo {
+  name: string;
+  path: string;
+}
+
 export interface OrchestratorSendOptions {
   execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
+  /** Videos already uploaded to the host under `ANGELO_UPLOAD_SCOPE`. */
+  videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
 }
@@ -86,8 +97,13 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  sourceChatId?: string;
   executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
+  /** The MCP call that handed this task over (caller, requestId and prompt, hashed), so a retry finds it instead of making another. */
+  handoff?: string | null;
+  /** The merged PRs, by URL, that already moved its Chat to Done: reopening the Chat keeps it open until another merges. */
+  mergedDone?: string[];
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -105,8 +121,12 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
+  /** The room Angelo measured on the computer it placed the task on, when it placed it. */
+  room?: OrchestratorTaskRoom | null;
   /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
+  scopeQuestion?: string;
+  scopeProjectPath?: string;
   /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
@@ -125,12 +145,22 @@ export interface OrchestratorTask {
   permissionMode: "ask" | "auto" | "full";
   answered: OrchestratorAnswer[];
   images: number;
+  videos?: OrchestratorVideo[];
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
   /** The Orchestrator Routine whose Run started this task. */
   routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
-export type OrchestratorStartStep = "computer" | "account" | "worktree" | "chat";
+/** Fractions from 0 to 1: `cpu` is load per core, `memoryFree` the share of memory available; `agents` the busy Chats. */
+export interface OrchestratorTaskRoom {
+  cpu: number | null;
+  memoryFree: number | null;
+  agents: number | null;
+}
+export function normalizeTaskRoom(raw: unknown): OrchestratorTaskRoom | null;
+export function taskRoomFacts(room: OrchestratorTaskRoom | null | undefined): string[];
+
+export type OrchestratorStartStep = "access" | "computer" | "account" | "worktree" | "chat";
 export declare const START_STEPS: readonly OrchestratorStartStep[];
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
 
@@ -168,6 +198,7 @@ export interface OrchestratorBrief {
 export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
 
 export interface OrchestratorMessage {
+  sourceChatId?: string | null;
   id: string;
   role: "user" | "bot" | "event";
   kind: OrchestratorMessageKind;
@@ -175,6 +206,7 @@ export interface OrchestratorMessage {
   at: number;
   taskId: string | null;
   images: number;
+  videos?: OrchestratorVideo[];
   /** A sent message Angelo hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
@@ -188,6 +220,8 @@ export interface OrchestratorMessage {
   status?: string | null;
   /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
   taskIds?: string[];
+  /** On a reply that asks the owner to pick ("Tasks you started" or "All PRs"), the answers they can tap to send. */
+  choices?: string[];
   /** Cards Angelo's own Chat attached to its answer (issues, events, messages, links). */
   cards?: ReplyCard[];
   /** Where Angelo's own Chat's answer came from, shown as chips. */
@@ -237,7 +271,21 @@ export interface OrchestratorComputer {
   takesTasks: boolean;
 }
 
+export const WORK_SUGGESTION_TOOL: "orchestrator_suggest_work";
+export function canRetractSuggestion(task: OrchestratorTask | null | undefined): boolean;
+export type SuggestionAction = "accept" | "accept-brief" | "dismiss" | "undo";
+export interface WorkSuggestion {
+  id: string;
+  chatId: string;
+  title: string;
+  brief: string;
+  permissionMode?: "ask" | "auto" | "full";
+  automated: boolean;
+  status: "pending" | "accepted" | "dismissed";
+}
 export interface OrchestratorSnapshot {
+  canResolveSuggestions?: boolean;
+  suggestions?: WorkSuggestion[];
   settings: OrchestratorSettings;
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;
@@ -271,6 +319,10 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+export const ORCHESTRATOR_MAX_VIDEOS: number;
+export const ANGELO_UPLOAD_SCOPE: string;
+export function normalizeOrchestratorVideos(raw: unknown): OrchestratorVideo[];
+export function withOrchestratorVideo<Video extends OrchestratorVideo>(list: readonly Video[], video: Video): Video[];
 export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
@@ -281,6 +333,18 @@ export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label:
 export function taskPermissionMode(setting: TaskPermissionMode, sent: unknown): "ask" | "auto" | "full";
 export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
+/** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
+export function designPickText(titles: readonly string[] | null | undefined): string | null;
+/** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
+export function designsOffered(session: { summary?: { designsToPick?: string[] } } | null | undefined): readonly string[];
+/**
+ * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
+ * waits on, which designs and why. `waiting`: it asks something else first.
+ */
+export function taskDesignPick(
+  offered: readonly string[],
+  input: { column: BoardColumn; pullRequest: BoardPullRequest; waiting: boolean },
+): { designs: readonly string[]; text: string | null };
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
 export const START_DELAY_MAX_SECONDS: number;
@@ -329,6 +393,8 @@ export function boardColumn(input: {
   active?: boolean;
   outcome?: TaskOutcome;
   placed?: BoardColumn | null;
+  /** Its Chat offered designs and waits for the owner to pick one: a finished task without a PR then needs them. */
+  picking?: boolean;
 }): BoardColumn;
 export function placedColumn(session: TaskChatSession | null | undefined): BoardColumn | null;
 export function isIrreversible(input?: { tool?: string; command?: string; text?: string }): boolean;
@@ -362,6 +428,7 @@ export function pickComputer<T extends { id: string; online: boolean; local: boo
   candidates: readonly T[];
   preferences: Record<string, ComputerPreference>;
 }): (T & { score: number }) | null;
+export function placesOnItsOwn(candidate: { id: string; local?: boolean }, preferences: Record<string, ComputerPreference> | undefined): boolean;
 
 declare module "./model.ts" {
   interface AgentSession {

@@ -1,4 +1,6 @@
 const path = require("node:path");
+const { screen } = require("electron");
+const { forwardHistorySwipes } = require("./browser-guests.cjs");
 
 function createMainWindow({
   app,
@@ -79,6 +81,7 @@ function createMainWindow({
     onLoaded: (contentsId) => loginCapture.loaded(contentsId),
     onGone: (contentsId) => loginCapture.gone(contentsId),
   });
+  forwardHistorySwipes(window, window.webContents, () => screen.getCursorScreenPoint());
   forwardAppShortcuts(window.webContents, process.platform, electronIpcMain, () => void confirmQuit(window));
   if (!app.isPackaged) {
     window.loadURL(appUrl);

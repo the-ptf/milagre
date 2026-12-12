@@ -1,87 +1,131 @@
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { UI_COPY } from "@milagre/shared/model-copy";
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
+import { HeaderHeightContext } from "expo-router/react-navigation";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import ELLIPSIS_ICON from "../assets/header-icons/ellipsis.png";
+import { ArrowLeft01Icon, ArrowLeft02Icon, Cancel01Icon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
-import { useFrame } from "./safe-frame";
-import { useRailItems, useRailTaken } from "./side-rail";
-import { useSplit } from "./split-context";
-import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
+import { useFrame, useSideColumn } from "./safe-frame";
+import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
+import { backToList } from "./tab-navigation";
+import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, chatBarBottom, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
+import { useColumnFoot } from "./column-foot";
+import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "./header-slot";
+import type { ChatToolbarModel } from "./chat-phone-header";
+import { toolbarMenuSections } from "./toolbar-menu";
 
 const HEADER_EDGE = 16;
 const HEADER_BUTTON = 44;
 const HEADER_BUTTON_PITCH = 44;
 const HEADER_GAP = 12;
 const HEADER_TITLE_MAX = 230;
-function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER_TITLE_MAX) {
+/** In the top strip iOS draws the buttons as one glass capsule, wider apart than in a bar, beside the clock and battery. */
+const STRIP_BUTTON_PITCH = 52;
+const STRIP_STATUS = 140;
+/**
+ * The room the header's buttons take each side of the title: none where they stand in the window's side column. In the
+ * top strip Back keeps the left edge, as in a bar, and the actions stand beside the clock and battery.
+ */
+function headerButtonRoom(actionCount: number, rail: Rail) {
+  if (rail === "column") return { left: HEADER_EDGE, right: HEADER_EDGE };
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + (HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH) + HEADER_GAP;
+  if (rail === "strip") return { left, right: actionCount * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
+  return {
+    left,
+    right: HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP,
+  };
+}
+function headerTitleWidth(screenWidth: number, actionCount: number, rail: Rail, max = HEADER_TITLE_MAX) {
+  const { left, right } = headerButtonRoom(actionCount, rail);
   return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const shown = useRailTaken() ? 0 : actionCount;
-  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
-  const right = HEADER_EDGE + HEADER_BUTTON + (shown - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
+  const { left, right } = headerButtonRoom(actionCount, useSideColumn() ? "column" : null);
   return Math.max(0, useChatWidth() - left - right);
 }
 
-/** The Chat's own width: the window less the pinned sidebar and the right panel docked beside it. */
-function useChatWidth() {
-  const { width } = useFrame();
-  const { pinned } = useSplit();
-  const panel = clampPanelWidth(width, usePanelWidth());
-  const docked = useRightPanelScreen().shown;
-  return chatAreaWidth(width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
+/**
+ * Where iOS stands the Chat's bar: in the iPhone Duo's sensor column, in the strip along the top of its upright inner
+ * panel, or (null) in a bar of its own under the status bar.
+ */
+type Rail = "column" | "strip" | null;
+function useRail(): Rail {
+  const column = useSideColumn();
+  const strip = useBarInTopStrip();
+  return column ? "column" : strip ? "strip" : null;
 }
 
-/** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
-export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
-  const chatWidth = useChatWidth();
-  const shown = useRailTaken() ? 0 : actionCount;
-  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, shown, Infinity) }}>{children}</View>;
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, shown) }}>{children}</View>;
+/** The screen's rail, for the title: the bar renders it in its own tree, which has no header height to read. */
+const RailContext = createContext<Rail | undefined>(undefined);
+function useTitleRail(): Rail {
+  const column = useSideColumn();
+  return useContext(RailContext) ?? (column ? "column" : null);
+}
+
+/** Whether the Chat's bar stands inside the top safe area, beside the clock, so the screen keeps no room under it for the bar. */
+function useBarInTopStrip() {
+  const { top } = useSafeAreaInsets();
+  const header = useContext(HeaderHeightContext) ?? 0;
+  return Platform.OS === "ios" && barInTopStrip(top, header);
+}
+
+/** The window's safe-area insets and where the Chat's bar ends, which its content, fade and toasts clear. */
+export function useChatInsets() {
+  const insets = useSafeAreaInsets();
+  const header = useContext(HeaderHeightContext) ?? 0;
+  const column = useSideColumn();
+  return { ...insets, barBottom: chatBarBottom({ top: insets.top, header, column: Platform.OS === "ios" && column, strip: useBarInTopStrip() }) };
 }
 
 /**
- * A pane's native header content, kept apart from its screen options. expo-router publishes a Stack.Screen's options and a
- * Stack.Toolbar's children to the navigator whenever they change, which re-renders the navigator; what changes with every
- * Chat render goes through this slot instead, and the options stay the same object.
+ * Whether a Chat's actions stand in the side column (a paired pane draws its own header across the pane instead), and
+ * whether they end with Close to Angelo: in the column, Close stays at its head and the actions go to its foot.
  */
-type HeaderSlotStore = { get: () => ReactNode; set: (content: ReactNode) => void; subscribe: (listener: () => void) => () => void };
-function headerSlotStore(initial: ReactNode): HeaderSlotStore {
-  let content = initial;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => content,
-    set(next) {
-      if (next === content) return;
-      content = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
+export function useColumnActions(paired: boolean, back: unknown) {
+  const column = useSideColumn() && !paired;
+  return { column, closeToAngelo: !paired && back === "angelo" && !column };
 }
-function HeaderSlot({ slot }: { slot: HeaderSlotStore }) {
-  return <>{useSyncExternalStore(slot.subscribe, slot.get)}</>;
+
+/** The Chat's own width: the window less the right panel docked beside it. */
+function useChatWidth() {
+  const { width } = useFrame();
+  const panel = clampPanelWidth(width, usePanelWidth());
+  const docked = useRightPanelScreen().shown;
+  return width - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
-function useHeaderSlot(content: ReactNode) {
-  const [slot] = useState(() => headerSlotStore(content));
-  useLayoutEffect(() => slot.set(content), [slot, content]);
-  return slot;
+
+/**
+ * The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge,
+ * or the whole top row where the buttons stand in a side column.
+ */
+export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
+  const chatWidth = useChatWidth();
+  const rail = useTitleRail();
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, rail, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount, rail) }}>{children}</View>;
+}
+
+/**
+ * Where the window's bars stand in a side column, the header spans the window and the right panel docks over its end:
+ * the title keeps to the Chat's part, left of the panel.
+ */
+function ChatTitleFrame({ children }: { children: ReactNode }) {
+  const chatWidth = useChatWidth();
+  const { width } = useFrame();
+  const over = useSideColumn() ? width - chatWidth : 0;
+  return <View style={over ? { alignItems: "flex-start", paddingRight: over } : undefined}>{children}</View>;
 }
 
 function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
@@ -90,33 +134,135 @@ function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotSto
     headerTitle: () => (starting ? null : <HeaderSlot slot={slot} />),
     headerShown: true,
     headerBackVisible: false,
-    gestureEnabled: false,
   };
 }
-export function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
-  const slot = useHeaderSlot(header);
+function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
+  const rail = useRail();
+  const slot = useHeaderSlot(
+    <RailContext value={rail}>
+      <ChatTitleFrame>{header}</ChatTitleFrame>
+    </RailContext>,
+  );
   const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
   return <Stack.Screen options={options} />;
 }
 
-export function HiddenHeaderOptions({ title }: { title: string }) {
-  const options = useMemo(() => ({ title, headerShown: false, headerBackVisible: false, gestureEnabled: false }), [title]);
+function HiddenHeaderOptions({ title }: { title: string }) {
+  const options = useMemo(() => ({ title, headerShown: false, headerBackVisible: false }), [title]);
   return <Stack.Screen options={options} />;
 }
 
-/** The Chat's actions: in the native header's right toolbar, or down the side rail where the window has one. */
-export function ChatToolbar({ shape, children }: { shape: string; children: ReactNode }) {
-  const slot = useHeaderSlot(children);
-  const onRail = useRailItems(useMemo(() => <HeaderSlot slot={slot} />, [slot]));
-  const items = useMemo(
-    () => (
-      <Stack.Toolbar.View key={shape} hidesSharedBackground>
-        <HeaderSlot slot={slot} />
-      </Stack.Toolbar.View>
-    ),
-    [shape, slot],
+export function chatStackHeader({
+  pane,
+  title,
+  starting,
+  header,
+  sidebar,
+  closeToAngelo,
+  shape,
+  actions,
+  toolbar,
+  onSelect,
+}: {
+  pane: "single" | "primary" | "secondary";
+  title: string;
+  starting: boolean;
+  header: ReactNode;
+  sidebar: ReactNode;
+  closeToAngelo: boolean;
+  shape: string;
+  actions: ReactNode;
+  /** The same actions as native bar buttons and menu, which iOS draws in place of `actions` when there is no side rail. */
+  toolbar: ChatToolbarModel;
+  onSelect: (id: string) => void;
+}) {
+  if (pane === "secondary") return null;
+  if (pane === "primary") return <HiddenHeaderOptions title={title} />;
+  return (
+    <>
+      <ChatStackOptions title={title} starting={starting} header={header} />
+      {!closeToAngelo && sidebar}
+      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
+        {actions}
+      </ChatToolbar>
+    </>
   );
-  return onRail ? null : <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
+function ColumnFoot({ children }: { children: ReactNode }) {
+  useColumnFoot(children);
+  return null;
+}
+
+/**
+ * The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, and down the side column's foot.
+ * In the iPhone Duo's top strip iOS gives each native button its own circle, so the strip draws the React capsule too.
+ */
+function ChatToolbar({
+  shape,
+  toolbar,
+  onSelect,
+  head = false,
+  children,
+}: {
+  shape: string;
+  toolbar?: ChatToolbarModel;
+  onSelect?: (id: string) => void;
+  /** Stays at the side column's head with Back, as Close does, instead of joining the actions at its foot. */
+  head?: boolean;
+  children: ReactNode;
+}) {
+  const rail = useRail();
+  const column = rail === "column" && !head;
+  const slot = useHeaderSlot(children);
+  const latest = useRef(onSelect);
+  useLayoutEffect(() => {
+    latest.current = onSelect;
+  });
+  const select = useCallback((id: string) => latest.current?.(id), []);
+  const native = Platform.OS === "ios" && toolbar && rail !== "strip" ? JSON.stringify(toolbar) : null;
+  const items = useMemo(
+    () =>
+      native ? (
+        // oxlint-disable-next-line react/refs -- `select` reads the ref only when a button is pressed, never during render
+        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select)
+      ) : (
+        <Stack.Toolbar.View key={shape} hidesSharedBackground>
+          <HeaderSlot slot={slot} />
+        </Stack.Toolbar.View>
+      ),
+    [native, shape, slot, select],
+  );
+  if (column) return <ColumnFoot>{children}</ColumnFoot>;
+  return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
+}
+
+type ToolbarIcon = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
+const MAX_COUNT_SYMBOL = 50;
+
+const countSymbol = (count: number) => (count >= 1 && count <= MAX_COUNT_SYMBOL ? `${count}.square` : "square.on.square");
+
+function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void) {
+  if (Platform.OS !== "ios") return [];
+  return [
+    ...model.buttons.map((button) => (
+      <Stack.Toolbar.Button
+        key={button.id}
+        icon={("count" in button ? countSymbol(button.count) : button.icon) as ToolbarIcon}
+        iconRenderingMode="template"
+        accessibilityLabel={button.label}
+        onPress={() => select(button.id)}
+      />
+    )),
+    ...(model.more.length
+      ? [
+          <Stack.Toolbar.Menu key="more" icon={ELLIPSIS_ICON} iconRenderingMode="template" accessibilityLabel={UI_COPY.chatActions}>
+            {toolbarMenuSections(model.more, select)}
+          </Stack.Toolbar.Menu>,
+        ]
+      : []),
+    ...(model.close ? [<Stack.Toolbar.Button key="close" icon="xmark" accessibilityLabel="Close Chat" onPress={() => router.back()} />] : []),
+  ];
 }
 
 const NO_SECTIONS: MenuSection[] = [];
@@ -211,39 +357,29 @@ export function chatHeaderTitle({
   );
 }
 
-function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
-  const { dockable, pinned, toggle } = useSplit();
-  const label = dockable ? (pinned ? "Hide sidebar" : "Show sidebar") : "Open navigation";
-  const press = useCallback(() => (dockable ? toggle() : onOpenNavigation("left")), [dockable, toggle, onOpenNavigation]);
-  // Stack.Toolbar.Button takes SF Symbols only on iOS; Android needs a React child. The same children keep the toolbar's
-  // options from being published again on every Chat render.
-  const items = useMemo(
-    () =>
-      Platform.OS === "ios" ? (
-        <Stack.Toolbar.Button icon="sidebar.left" accessibilityLabel={label} onPress={press} />
-      ) : (
-        <Stack.Toolbar.View>
-          <HeaderButton label={label} icon={SidebarLeftIcon} onPress={press} />
-        </Stack.Toolbar.View>
-      ),
-    [label, press],
-  );
-  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
-}
-
-/** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
-export function ChatLeftToolbar({ back, onOpenNavigation }: { back: boolean; onOpenNavigation: (side: "left") => void }) {
-  return back ? <BackToolbar /> : <SidebarToolbar onOpenNavigation={onOpenNavigation} />;
+/**
+ * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
+ */
+export function ChatLeftToolbar({ back }: { back?: string }) {
+  if (back === "angelo")
+    return (
+      <ChatToolbar shape="close" head>
+        <HeaderActionGroup>
+          <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />
+        </HeaderActionGroup>
+      </ChatToolbar>
+    );
+  return <BackToolbar />;
 }
 
 function BackToolbar() {
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
-        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={() => router.back()} />
+        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={backToList} />
       ) : (
         <Stack.Toolbar.View>
-          <HeaderButton label="Back" icon={ArrowLeft01Icon} onPress={() => router.back()} />
+          <HeaderButton label="Back" icon={ArrowLeft02Icon} onPress={backToList} />
         </Stack.Toolbar.View>
       ),
     [],
@@ -251,16 +387,39 @@ function BackToolbar() {
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 
-export function SidebarButton() {
-  const { pinned, toggle } = useSplit();
-  return <GlassIconButton label={pinned ? "Hide sidebar" : "Show sidebar"} systemImage="sidebar.left" icon={SidebarLeftIcon} onPress={toggle} />;
+/** The header of a Chat paired beside another: Back on the first, the title, the actions and Close. */
+export function PaneHeader({
+  top,
+  secondary,
+  title,
+  actions,
+  onClose,
+}: {
+  top: number;
+  secondary: boolean;
+  title: ReactNode;
+  actions: ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", top, left: 0, right: 0, height: 56, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }}
+    >
+      {!secondary && <GlassIconButton label="Back" systemImage="chevron.left" icon={ArrowLeft01Icon} onPress={backToList} />}
+      <View pointerEvents="box-none" style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
+        {title}
+      </View>
+      {actions}
+      <GlassIconButton label="Close Chat" systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
+    </View>
+  );
 }
 
 export function chatPaneMenu({
   chatsHomeOpen,
   diff,
   chat,
-  run,
   ownRoutine,
   ownHeartbeat,
   linearIssue,
@@ -273,8 +432,7 @@ export function chatPaneMenu({
 }: {
   chatsHomeOpen: boolean;
   diff: { added: number; removed: number } | null | undefined;
-  chat: { readOnlyReason?: unknown; archived?: unknown; done_at?: unknown } | null | undefined;
-  run: unknown;
+  chat: { readOnlyReason?: string | null; archived?: boolean | number | null } | null | undefined;
   ownRoutine: unknown;
   ownHeartbeat: unknown;
   linearIssue: LinearIssue | null | undefined;
@@ -295,16 +453,6 @@ export function chatPaneMenu({
               { id: "changes", title: "View changes", systemImage: "doc.text.magnifyingglass", subtitle: diff ? `+${diff.added} −${diff.removed}` : undefined },
             ]),
         ...pages,
-        ...(chat
-          ? [
-              {
-                id: chat.readOnlyReason ? "checkpoints" : "undo",
-                title: chat.readOnlyReason ? "View checkpoints" : "Undo changes",
-                systemImage: "arrow.uturn.backward",
-                disabled: !!run,
-              },
-            ]
-          : []),
         ...(ownRoutine ? [{ id: "routine", title: ownHeartbeat ? "Heartbeat" : "Routine", systemImage: ownHeartbeat ? "waveform.path.ecg" : "repeat" }] : []),
         ...(linearIssue ? [{ id: "linear", title: issueChipLabel(linearIssue), systemImage: "link" }] : []),
         ...(linkHint ? [{ id: "link-hint", title: linkHint, systemImage: "info.circle", disabled: true }] : []),
@@ -321,10 +469,7 @@ export function chatPaneMenu({
                     { id: "new-subchat", title: "New Subchat", systemImage: "plus.bubble" },
                     { id: "ask-advisor", title: "Ask an advisor", systemImage: "lightbulb" },
                   ]),
-              { id: "rename", title: "Rename", systemImage: "pencil" },
-              { id: "fork", title: UI_COPY.forkChat, systemImage: "arrow.triangle.branch", disabled: busy },
               { id: "reload", title: "Reload chat", systemImage: "arrow.clockwise", disabled: busy },
-              { id: "report-bug", title: UI_COPY.reportMilagreBug, systemImage: "ladybug" },
               ...(canLink
                 ? [
                     {
@@ -335,20 +480,6 @@ export function chatPaneMenu({
                     },
                   ]
                 : []),
-              ...(chat.archived
-                ? []
-                : [
-                    chat.done_at
-                      ? { id: "reopen", title: "Reopen", systemImage: "arrow.uturn.backward" }
-                      : { id: "done", title: "Mark Done", systemImage: "checkmark.circle" },
-                  ]),
-              {
-                id: "archive",
-                title: chat.archived ? "Restore" : "Delete",
-                systemImage: chat.archived ? "tray.and.arrow.up" : "trash",
-                destructive: !chat.archived,
-                disabled: busy,
-              },
             ],
           },
         ]

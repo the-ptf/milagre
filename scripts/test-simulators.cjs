@@ -94,6 +94,8 @@ window.milagre = { simulators: {
 }};
 function Fixture() {
   const [count, setCount] = useState(2);
+  const [chat, setChat] = useState(1);
+  window.setChat = setChat;
   const [children, setChildren] = useState([
     {id:"review",title:"Review authentication",prompt:"Check auth for regressions",status:"running",startedAt:Date.now()-65000,updatedAt:Date.now(),latestActivity:"Reading auth.ts",transcript:[{id:"a",kind:"message",text:"Child-only finding"}]},
     {id:"tests",title:"Run tests",status:"failed",startedAt:Date.now()-40000,updatedAt:Date.now(),endedAt:Date.now(),transcript:[{id:"b",kind:"tool",text:"Tests failed"}]}
@@ -121,13 +123,13 @@ function Fixture() {
   window.setDraft = draftStore.setText;
   window.setModel = (id) => setModel(MODEL_CATALOG.find((item) => item.id === id));
   const messages = Array.from({ length: count }, (_, index) => ({
-    id: index + 1, session_id: 1, context: null, role: index === 0 ? "user" : "assistant",
+    id: index + 1, session_id: chat, context: null, role: index === 0 ? "user" : "assistant",
     body: index === 0 ? "Review authentication and run the relevant tests." : "I started two subagents. Their progress is available below.",
   }));
   return <div data-chat-pane style={{ height: "100%", padding: 12 }}>
     <ChatComposer messages={messages}
       imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
-      projectPath="/fixture/.worktrees/login" messageScope="/fixture" agentChatId="/fixture#1" store={draftStore} onSend={noop} isSending={sending} sendBlocked={false} tasks={tasks} subagents={children} onArchiveFinishedSubagents={archiveFinished} onArchiveSubagent={archive} waitingForSubagents={true}
+      projectPath="/fixture/.worktrees/login" messageScope="/fixture" agentChatId={"/fixture#" + chat} store={draftStore} onSend={noop} isSending={sending} sendBlocked={false} tasks={tasks} subagents={children} onArchiveFinishedSubagents={archiveFinished} onArchiveSubagent={archive} waitingForSubagents={true}
       models={MODEL_CATALOG} cliStatus={null} onModelPickerOpen={noop} selectedModel={model} onModelChange={noop}
       capability={capabilityFor(model, null)} onEffortChange={noop} ultracode={false} onUltracodeChange={noop}
       fastMode={fastMode} onFastModeChange={setFastMode} permissionMode="auto" onPermissionModeChange={noop}
@@ -224,10 +226,10 @@ async function browserChecks() {
     await delay(100);
     assert.ok(await evaluate('!!document.querySelector("[data-slot=simulator-popover]")'), "pressing the chat keeps the docked viewer");
     await screenshot("docked-dark");
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="error"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="error"');
     assert.ok(
       await evaluate(`(()=>{const s=document.querySelector('[aria-label="iPhone 17, choose simulator"] span');return s.scrollWidth<=s.clientWidth})()`),
-      "device name fits beside the connection status",
+      "device name fits the header",
     );
     const footerMatches =
       '(()=>{const doc=document.querySelector("[data-slot=simulator-frame]").contentDocument;return doc && getComputedStyle(doc.body).backgroundColor===getComputedStyle(document.querySelector("[data-slot=simulator-popover] > div")).backgroundColor})()';
@@ -242,8 +244,6 @@ async function browserChecks() {
       "theme changes must preserve the receiver document",
     );
     await screenshot("docked-light");
-    // Real WebRTC video in the receiver, with deterministic pixels at the capture boundary.
-    await evaluate("window.simulatorVideo=true");
     const receiver = 'document.querySelector("[data-slot=simulator-frame]").contentDocument';
     const streamPixel = async (x, y) => {
       const point = await evaluate(`(()=>{
@@ -276,9 +276,15 @@ async function browserChecks() {
       }
       assert.equal(await evaluate(receiver + '.querySelectorAll("#hardware,#cutout").length'), 0);
     };
-    await evaluate(`if(${receiver}.querySelector("#extras").hidden) ${receiver}.querySelector("#more").click()`);
+    // A failed connection shows one Reconnect, centered on the screen, with the extra controls closed.
+    await waitFor(
+      `(()=>{const doc=${receiver},retry=doc.querySelector("#retry");if(retry.hidden||!doc.querySelector("#extras").hidden)return false;const b=retry.getBoundingClientRect(),s=doc.querySelector("#screen").getBoundingClientRect();return Math.abs(b.left+b.width/2-(s.left+s.width/2))<2&&Math.abs(b.top+b.height/2-(s.top+s.height/2))<2})()`,
+    );
+    await screenshot("failure-reconnect");
+    // Real WebRTC video in the receiver, with deterministic pixels at the capture boundary.
+    await evaluate("window.simulatorVideo=true");
     await evaluate(receiver + '.querySelector("#retry").click()');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     await waitFor(receiver + '.querySelector("video").videoWidth>0');
     assert.equal(await evaluate(receiver + '.querySelector("#device").dataset.cutout'), "stream");
     assert.equal(await evaluate(receiver + '.querySelector("#back").hidden'), true);
@@ -292,7 +298,7 @@ async function browserChecks() {
       await evaluate(`window.simulatorInputHint=${JSON.stringify(hint)}`);
       await waitFor(receiver + '.querySelector("#blocked").hidden===false');
       assert.equal(
-        await evaluate('document.querySelector("[data-slot=simulator-connection]").dataset.state'),
+        await evaluate('document.querySelector("[data-slot=simulator-popover]").dataset.connection'),
         "live",
         "an input-mode hint must not claim delivery is blocked",
       );
@@ -320,14 +326,15 @@ async function browserChecks() {
     assert.equal(await evaluate(receiver + '.querySelector("#pose-tent").parentElement.getAttribute("aria-label")'), "Device stand");
     await screenshot("duo-grouped-rail");
     await evaluate(receiver + '.querySelector("#more").click()');
-    await evaluate(
-      `(()=>{const doc=${receiver},input=doc.querySelector('#hinge-angle');input.focus();input.value='123';input.dispatchEvent(new Event('input',{bubbles:true}));doc.querySelector('#hinge-apply').focus();})()`,
-    );
+    assert.equal(await evaluate(receiver + '.querySelector("#hinge-angle").type'), "range", "the hinge is a slider");
+    await evaluate(`(()=>{const input=${receiver}.querySelector('#hinge-angle');input.value='123';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await delay(1100);
-    assert.equal(await evaluate(receiver + '.querySelector("#hinge-angle").value'), "123", "live status updates preserve a draft after blur");
-    await evaluate(receiver + '.querySelector("#hinge-apply").click()');
-    await waitFor(receiver + '.querySelector("#hinge-angle").value==="123" && !' + receiver + '.querySelector("#hinge-apply").disabled');
+    assert.equal(await evaluate(receiver + '.querySelector("#hinge-angle").value'), "123", "live status updates preserve a dragged slider");
+    assert.equal(await evaluate(receiver + '.querySelector("#hinge-value").textContent'), "123°");
+    await evaluate(receiver + `.querySelector('#hinge-angle').dispatchEvent(new Event('change',{bubbles:true}))`);
+    await waitFor(`window.simulatorInputs.at(-1).kind==="hinge"`);
     assert.deepEqual(await evaluate("window.simulatorInputs.at(-1)"), { kind: "hinge", angle: 123 });
+    assert.equal(await evaluate(receiver + '.querySelector("#fold").style.getPropertyValue("--hinge")'), "123deg", "the fold picture follows the slider");
     await screenshot("duo-actions");
     await evaluate("window.simulatorControlling=false");
     await waitFor(receiver + '.querySelector("#pose-open").disabled===true');
@@ -356,15 +363,15 @@ async function browserChecks() {
     assert.equal(await evaluate("window.simulatorCalls.length"), beforeTheme, "theme changes must preserve the live viewer session");
     await screenshot("iphone-live-dark");
     await evaluate("window.simulatorReady=false");
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="connecting"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="connecting"');
     assert.equal(
-      await evaluate(receiver + '.querySelector("#retry").disabled'),
+      await evaluate(receiver + '.querySelector("#reconnect").disabled || ' + receiver + '.querySelector("#reconnect").hidden'),
       false,
       "Reconnect stays available when a live input channel stops being ready",
     );
     await evaluate("window.simulatorReady=true");
-    await evaluate(receiver + '.querySelector("#retry").click()');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await evaluate(receiver + '.querySelector("#reconnect").click()');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     const openCount = await evaluate("window.simulatorCalls.length");
     await evaluate('window.deviceOverrides[0]={name:"QA iPhone",version:"27.1",deviceType:undefined};document.dispatchEvent(new Event("visibilitychange"))');
     await waitFor(`!!document.querySelector('[aria-label="QA iPhone, choose simulator"]')`);
@@ -376,7 +383,7 @@ async function browserChecks() {
     await waitFor('window.simulatorInputs.some(e=>e.kind==="button"&&e.button==="home")');
     await evaluate(receiver + '.querySelector("#rotate").click()');
     await waitFor(receiver + '.querySelector("#device").dataset.sideways==="true"');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     await screenshot("iphone-landscape-dark");
     await assertStreamCutout("island");
     await screenshot("stream-island-landscape");
@@ -384,14 +391,14 @@ async function browserChecks() {
     await evaluate(receiver + '.querySelector("#rotate").click()');
     await waitFor(receiver + '.querySelector("#device").dataset.sideways==="false"');
     await evaluate("window.simulatorControlling=false");
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="view-only"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="view-only"');
     assert.equal(await evaluate(receiver + '.querySelector("#home").disabled'), true);
     await screenshot("view-only-dark");
     await evaluate(receiver + '.querySelector("#control").click()');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     await click('[aria-label="iPhone 17, choose simulator"]');
     await click('[data-simulator-device="device-1"]');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     assert.equal(await evaluate(receiver + '.querySelector("#device").dataset.cutout'), "stream");
     assert.equal(await evaluate(receiver + '.querySelector("#back").hidden'), false);
     await screenshot("android-live-dark");
@@ -402,7 +409,7 @@ async function browserChecks() {
     await waitFor(
       receiver + '.querySelector("video").videoWidth>document.querySelector("[data-slot=simulator-frame]").contentDocument.querySelector("video").videoHeight',
     );
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     assert.equal(await evaluate(receiver + '.querySelector("#device").dataset.cutout'), "stream");
     assert.equal(
       await evaluate(receiver + '.querySelector("video").style.transform'),
@@ -412,19 +419,19 @@ async function browserChecks() {
     await screenshot("android-landscape-dark");
     await evaluate(receiver + '.querySelector("#rotate").click()');
     await waitFor(receiver + '.querySelector("#device").dataset.sideways==="false"');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     assert.equal(await evaluate(receiver + '.querySelector("#device").dataset.cutout'), "stream", "portrait keeps the streamed camera pixels");
     await evaluate('window.deviceCount=4;window.attachedIds.push(3);document.dispatchEvent(new Event("visibilitychange"))');
     await click('[aria-label="Pixel 9, choose simulator"]');
     await waitFor('!!document.querySelector("[data-simulator-device=device-3]")');
     await click('[data-simulator-device="device-3"]');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     assert.equal(await evaluate(receiver + '.querySelector("#device").dataset.cutout'), "stream");
     await screenshot("iphone-notch-dark");
     await assertStreamCutout("notch");
     await evaluate("window.simulatorFrames=true");
-    await evaluate(receiver + '.querySelector("#retry").click()');
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await evaluate(receiver + '.querySelector("#reconnect").click()');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     await waitFor(receiver + '.querySelector("#image").naturalWidth>0');
     assert.equal(await evaluate(receiver + '.querySelector("video").hidden'), true, "relayed frames do not open a direct video path");
     await assertStreamCutout("notch");
@@ -433,9 +440,9 @@ async function browserChecks() {
     await evaluate("window.simulatorCutout=null");
     const beforeRecovery = await evaluate("window.simulatorCalls.length");
     await evaluate("window.simulatorFrameBroken=true");
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="error"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="error"');
     await evaluate("window.simulatorFrameBroken=false");
-    await waitFor('document.querySelector("[data-slot=simulator-connection]").dataset.state==="live"');
+    await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.connection==="live"');
     assert.equal(await evaluate("window.simulatorCalls.length"), beforeRecovery + 1, "a frame link interruption automatically opens fresh ownership");
     await screenshot("relayed-live-dark");
     await evaluate("window.simulatorFrames=false");
@@ -502,10 +509,69 @@ async function browserChecks() {
       "the viewer has no subtitle",
     );
     await click('[aria-label="Other Chat device, choose simulator"]');
+    await waitFor('!!document.querySelector("[data-simulator-picker]")');
+    assert.equal(await evaluate("!!document.querySelector(\"[aria-label='Back to devices']\")"), false, "the device name opens a menu, not the list");
+    await screenshot("device-picker");
+    const pickerRow = "[data-simulator-picker] [data-simulator-device=device-0]";
+    await evaluate('window.stoppedIds=[0]; document.dispatchEvent(new Event("visibilitychange"))');
+    await waitFor(`(()=>{const row=document.querySelector("${pickerRow}");return !!row&&row.disabled&&row.textContent.includes("Stopped")})()`);
+    await evaluate('window.stoppedIds=[]; document.dispatchEvent(new Event("visibilitychange"))');
+    await waitFor(`document.querySelector("${pickerRow}")?.disabled===false`);
+    const allSimulators = '[...document.querySelectorAll("[data-simulator-picker] button")].find(b=>b.textContent.includes("All simulators")).click()';
+    await evaluate(allSimulators);
+    await waitFor('!document.querySelector("[data-slot=simulator-popover][data-docked]") && !!document.querySelector("[data-simulator-device=device-2]")');
+    // A real press starts with pointerdown, which the list's outside-press check sees once the docked viewer has gone.
+    await evaluate(
+      '(()=>{const row=document.querySelector("[data-simulator-device=device-2]");row.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));row.click()})()',
+    );
+    await waitFor('!!document.querySelector("[data-slot=simulator-popover][data-docked]")');
+    await click('[aria-label="Other Chat device, choose simulator"]');
+    await waitFor('!!document.querySelector("[data-simulator-picker]")');
+    await evaluate(allSimulators);
     await click('[aria-label="Detach Other Chat device from Chat"]');
     await waitFor('document.querySelector("[data-slot=simulator-track]").textContent.includes("2")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor('!document.querySelector("[data-slot=simulator-popover]")');
+    // Each Chat keeps its own viewer: switched away from and back, it is as it was left, whatever the other Chat did.
+    const viewing = (name) =>
+      `document.querySelector("[data-slot=simulator-popover]")?.dataset.docked==="true" && !!document.querySelector('[aria-label="${name}, choose simulator"]')`;
+    const closed = '!!document.querySelector("[data-slot=simulator-track]") && !document.querySelector("[data-slot=simulator-popover]")';
+    const openOn = async (id) => {
+      await click("[data-slot=simulator-track] button");
+      await waitFor(`!!document.querySelector("[data-simulator-device=${id}]")`);
+      await click(`[data-simulator-device=${id}]`);
+    };
+    await openOn("device-1");
+    await waitFor(viewing("Pixel 9"));
+    await screenshot("chat-1-viewer");
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await delay(300);
+    assert.ok(await evaluate(closed), "a Chat that never opened the viewer stays closed");
+    await screenshot("chat-2-closed");
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await screenshot("chat-1-returned");
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await openOn("device-0");
+    await waitFor(viewing("iPhone 17"));
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await evaluate("window.setChat(2)");
+    await waitFor(viewing("iPhone 17"));
+    await click('[aria-label="Close simulator"]');
+    await waitFor(closed);
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await evaluate("window.setChat(2)");
+    await waitFor(closed);
+    await delay(300);
+    assert.ok(await evaluate(closed), "a viewer closed in its Chat stays closed when the Chat comes back");
+    await evaluate("window.setChat(1)");
+    await waitFor(viewing("Pixel 9"));
+    await click('[aria-label="Close simulator"]');
+    await waitFor(closed);
     await evaluate('window.stoppedIds=[0,1]; document.dispatchEvent(new Event("visibilitychange"))');
     await click("[data-slot=simulator-track] button");
     await waitFor('document.querySelector("[data-slot=simulator-popover]")?.textContent.includes("Stopped")');
@@ -519,7 +585,7 @@ async function browserChecks() {
     await waitFor('!document.querySelector("[data-slot=simulator-track]") && !document.querySelector("[data-slot=simulator-popover]")');
     await screenshot("last-detached");
     console.log(
-      "PASS: icon/count and composer placement, on-demand capture, chooser, the viewer docked beside the chat, focus mode, close cleanup, Escape, light/dark screenshots",
+      "PASS: icon/count and composer placement, on-demand capture, chooser, the viewer docked beside the chat, focus mode, close cleanup, Escape, each Chat keeping its own viewer, light/dark screenshots",
     );
     app.exit(0);
   } catch (error) {

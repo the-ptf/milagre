@@ -2,16 +2,7 @@ import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-  Folder01Icon,
-  GitBranchIcon,
-  MoreHorizontalIcon,
-  PauseCircleIcon,
-  PencilEdit02Icon,
-  TestTube01Icon,
-} from "./icon-data";
+import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, GitBranchIcon, PauseCircleIcon, PencilEdit02Icon, TestTube01Icon } from "./icon-data";
 import { currentStep, flowChanges, flowProblems, needsAnswer, stepTitle } from "@milagre/shared/routine-flows";
 import { canRunNow, routineTimes, routineWhereText, triggerChipText } from "@milagre/shared/routines";
 import type { ModelProvider, RoutineRun } from "@milagre/shared/model";
@@ -29,6 +20,24 @@ import { Icon } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Chip, ErrorNotice, HeaderButton, PageScroll, PillButton, PullDown, RowCheckbox, Segmented, Tag, pressStyle, showActions, tap, useStyles } from "./ui";
 import { useTheme } from "./theme";
+import { HEADER_MORE_ICON } from "./primitives/header-action-group";
+
+/** A flow page's ⋯ button: in the native header, or down the side rail where the window has one. */
+export function MoreToolbar({ onPress }: { onPress: () => void }) {
+  return (
+    <>
+      <Stack.Toolbar placement="right">
+        {Platform.OS === "ios" ? (
+          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={onPress} />
+        ) : (
+          <Stack.Toolbar.View>
+            <HeaderButton label="More" icon={HEADER_MORE_ICON} onPress={onPress} />
+          </Stack.Toolbar.View>
+        )}
+      </Stack.Toolbar>
+    </>
+  );
+}
 
 export type FlowTab = "steps" | "runs" | "settings";
 type Client = { call: <T>(method: string, args: unknown[]) => Promise<T> };
@@ -157,15 +166,7 @@ export function FlowRoutineScreen({ routine, initialTab = "steps" }: { routine: 
   return (
     <View collapsable={false} style={styles.screen}>
       <Stack.Screen options={{ title: routine.name }} />
-      <Stack.Toolbar placement="right">
-        {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="ellipsis" accessibilityLabel="More" onPress={menu} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="More" icon={MoreHorizontalIcon} onPress={menu} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+      <MoreToolbar onPress={menu} />
       <PageScroll
         scrollEnabled={!panning}
         style={{ flex: 1 }}

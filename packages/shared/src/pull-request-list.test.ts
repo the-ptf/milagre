@@ -4,13 +4,19 @@ import {
   PULL_REQUEST_FILTER_DEFAULTS,
   activePullRequestFilters,
   filterPullRequests,
-  groupPullRequests,
   mergePullRequestLists,
   parsePullRequestQuery,
   pullRequestChecksLabel,
   pullRequestChecksSummary,
   pullRequestFilterValues,
+  pullRequestBadge,
+  pullRequestBadgeShows,
+  pullRequestChips,
+  pullRequestFiltersChanged,
+  pullRequestParents,
   pullRequestReviewBadge,
+  pullRequestStack,
+  pullRequestStackLinks,
   sortPullRequests,
 } from "./pull-request-list.mjs";
 import type { PullRequestList, PullRequestListItem } from "./pull-request-list.d.mts";
@@ -124,19 +130,118 @@ test("filters narrow by involvement, checks, review, drafts, Chats and Project",
   assert.equal(activePullRequestFilters({ ...PULL_REQUEST_FILTER_DEFAULTS, state: "all", chat: "chat", label: "bug" }), 2);
 });
 
-test("groups put review requests first, then yours, then the rest", () => {
-  const groups = groupPullRequests([pr(1), pr(2, { authored: true }), pr(3, { reviewRequested: true, authored: true })]);
+test("one flat list: review requests and your PRs are filters, not groups", () => {
+  const items = [pr(1), pr(2, { authored: true }), pr(3, { reviewRequested: true })];
   assert.deepEqual(
-    groups.map((group) => [group.label, group.items.map((item) => item.number)]),
+    filterPullRequests(items).map((item) => item.number),
+    [1, 2, 3],
+  );
+  assert.deepEqual(
+    filterPullRequests(items, { ...PULL_REQUEST_FILTER_DEFAULTS, involvement: "authored" }).map((item) => item.number),
+    [2],
+  );
+});
+
+test("chips read the choice in use and fill once off their default", () => {
+  const values = { authors: ["dana"], labels: ["bug"], projects: [{ path: "/code/web", name: "web" }] };
+  const chips = pullRequestChips(PULL_REQUEST_FILTER_DEFAULTS, "updated", values);
+  assert.deepEqual(
+    chips.map((chip) => [chip.id, chip.value, chip.changed]),
     [
-      ["Review requested", [3]],
-      ["Yours", [2]],
-      ["Others", [1]],
+      ["sort", "Sort", false],
+      ["state", "Open", false],
+      ["involvement", "All PRs", false],
+      ["author", "Author", false],
+      ["label", "Label", false],
+      ["more", "More", false],
     ],
   );
   assert.deepEqual(
-    groupPullRequests([pr(1)]).map((group) => group.id),
-    ["other"],
+    chips.at(-1)!.groups!.map((group) => group.id),
+    ["review", "checks", "draft", "chat", "project"],
+  );
+  const changed = pullRequestChips({ ...PULL_REQUEST_FILTER_DEFAULTS, state: "merged", label: "bug", checks: "failing" }, "largest", values);
+  assert.deepEqual(
+    changed.map((chip) => [chip.id, chip.value, chip.changed]),
+    [
+      ["sort", "Sort", true],
+      ["state", "Merged", true],
+      ["involvement", "All PRs", false],
+      ["author", "Author", false],
+      ["label", "bug", true],
+      ["more", "More · 1", true],
+    ],
+  );
+  assert.deepEqual(
+    changed[4]!.options.map((option) => [option.value, option.checked]),
+    [
+      [null, false],
+      ["bug", true],
+    ],
+  );
+  assert.equal(pullRequestFiltersChanged(PULL_REQUEST_FILTER_DEFAULTS, "updated"), false);
+  assert.equal(pullRequestFiltersChanged({ ...PULL_REQUEST_FILTER_DEFAULTS, state: "all" }, "updated"), true);
+  assert.equal(pullRequestFiltersChanged(PULL_REQUEST_FILTER_DEFAULTS, "oldest"), true);
+});
+
+test("the state icon's badge shows the most urgent status of an open PR", () => {
+  const conflicting = pr(1, { mergeable: "CONFLICTING", checks: checks(1, 1), reviewDecision: "CHANGES_REQUESTED" });
+  assert.equal(pullRequestBadge(conflicting), "conflict");
+  assert.equal(pullRequestBadge(pr(1, { checks: checks(1, 1), reviewDecision: "CHANGES_REQUESTED" })), "failed");
+  assert.equal(pullRequestBadge(pr(1, { checks: checks(1, 0, 2), reviewDecision: "CHANGES_REQUESTED" })), "changes");
+  assert.equal(pullRequestBadge(pr(1, { checks: checks(1, 0, 2), reviewDecision: "APPROVED" })), "running");
+  assert.equal(pullRequestBadge(pr(1, { reviewDecision: "APPROVED" })), "ready");
+  assert.equal(pullRequestBadge(pr(1, { reviewDecision: "APPROVED", checks: checks(0) })), null);
+  assert.equal(pullRequestBadge(pr(1)), null);
+  assert.equal(pullRequestBadge(pr(1, { isDraft: true, checks: checks(1, 1) })), "failed");
+  assert.equal(pullRequestBadge(pr(1, { state: "MERGED", mergeable: "CONFLICTING" })), null);
+});
+
+test("the trailing icons leave out only the status the badge already shows", () => {
+  assert.deepEqual(pullRequestBadgeShows("conflict"), { conflict: true, checks: false, review: false });
+  assert.deepEqual(pullRequestBadgeShows("failed"), { conflict: false, checks: true, review: false });
+  assert.deepEqual(pullRequestBadgeShows("running"), { conflict: false, checks: true, review: false });
+  assert.deepEqual(pullRequestBadgeShows("changes"), { conflict: false, checks: false, review: true });
+  assert.deepEqual(pullRequestBadgeShows("ready"), { conflict: false, checks: true, review: true });
+  assert.deepEqual(pullRequestBadgeShows(null), { conflict: false, checks: false, review: false });
+});
+
+test("a PR based on another listed PR's branch is stacked on it", () => {
+  const items = [
+    pr(3, { headRefName: "c", baseRefName: "b", updatedAt: "2026-11-03T00:00:00Z" }),
+    pr(2, { headRefName: "b", baseRefName: "a" }),
+    pr(9, { headRefName: "x", baseRefName: "main" }),
+    pr(1, { headRefName: "a", baseRefName: "main" }),
+    pr(4, { repo: "acme/api", url: "https://github.com/acme/api/pull/4", headRefName: "d", baseRefName: "a" }),
+  ];
+  const parents = pullRequestParents(items);
+  assert.equal(parents.get(items[0]!.url)?.number, 2);
+  assert.equal(parents.get(items[1]!.url)?.number, 1);
+  assert.equal(parents.has(items[3]!.url), false);
+  assert.equal(parents.has(items[4]!.url), false);
+  assert.deepEqual(pullRequestStackLinks(items, parents), [true, false, false, false, false]);
+  const stack = pullRequestStack(items, items[1]!.url)!;
+  assert.deepEqual(
+    stack.items.map((item) => item.number),
+    [3, 2, 1],
+  );
+  assert.equal(stack.position, 2);
+  assert.equal(stack.base, "main");
+  assert.equal(pullRequestStack(items, items[2]!.url), null);
+});
+
+test("an open PR wins a branch a closed one also used, and a loop of bases ends", () => {
+  const items = [
+    pr(1, { headRefName: "a", baseRefName: "main", state: "CLOSED" }),
+    pr(2, { headRefName: "a", baseRefName: "main" }),
+    pr(3, { headRefName: "b", baseRefName: "a" }),
+    pr(5, { headRefName: "p", baseRefName: "q" }),
+    pr(6, { headRefName: "q", baseRefName: "p" }),
+  ];
+  assert.equal(pullRequestParents(items).get(items[2]!.url)?.number, 2);
+  assert.deepEqual(
+    pullRequestStack(items, items[3]!.url)!.items.map((item) => item.number),
+    [6, 5],
   );
 });
 

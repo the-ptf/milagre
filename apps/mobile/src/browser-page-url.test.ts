@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directPageUrl, externalPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url.ts";
+import { directPageUrl, originalPageUrl, pairedPageHost, privatePage } from "./browser-page-url.ts";
 
 test("local pages use the reachable computer address, preserving path, query and hash", () => {
   assert.equal(directPageUrl("http://localhost:5173/x?q=1#part", "100.118.127.106"), "http://100.118.127.106:5173/x?q=1#part");
@@ -29,11 +29,4 @@ test("HTTP pairings preserve their already reachable LAN/Tailscale route", () =>
   assert.equal(pairedPageHost("http://127.0.0.1:8787"), "127.0.0.1");
   assert.equal(pairedPageHost("https://paired.trycloudflare.com"), null);
   assert.equal(pairedPageHost("relay:mac"), null);
-});
-
-test("external browser bootstrap follows the current page and leaves external redirects alone", () => {
-  const result = new URL(externalPageUrl("https://proxy.test/next?q=1#x", "https://proxy.test/auth", "https://proxy.test"));
-  assert.equal(result.pathname, "/auth");
-  assert.equal(result.searchParams.get("path"), "/next?q=1#x");
-  assert.equal(externalPageUrl("https://login.test/", "https://proxy.test/auth", "https://proxy.test"), "https://login.test/");
 });

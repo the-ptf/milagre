@@ -2,8 +2,6 @@ import { settleSnooze, snoozeAt, snoozeMarkFor, snoozePatch, WAKE, type SnoozeMa
 import type { FoldedTabs } from "./workspace-tabs-kinds";
 import { chatSummary } from "@milagre/shared/chat-summary";
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { Platform } from "react-native";
-import { appVersionLine } from "./app-version";
 import * as Clipboard from "expo-clipboard";
 import type { Href } from "expo-router";
 import { LaptopIcon } from "./icon-data.ts";
@@ -12,7 +10,7 @@ import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { useComposer, type MobilePendingChat, type Session } from "./session";
-import { savedChatDefaults, savedChatPins } from "./hosts-native";
+import { savedChatDefaults, savedChatPins, savedHosts } from "./hosts-native";
 import { newChatProjects, noProjectChoice, pickNewChatProject } from "./new-chat-project";
 import { useLinks } from "./use-links";
 import { endNamer, linkWorktree, linkedLabels, type LinkChat } from "./chat-links";
@@ -34,7 +32,7 @@ import { saveChatRowShow, useChatRowShow } from "./chat-row-store";
 import { allComputers, chatsHomePath } from "./all-computers";
 import type { HostView, ProjectCopy } from "./all-computers-store";
 import { SENT_FROM } from "./sent-from";
-import { type Destination, type HostBuild, type DoneMark, type Show } from "./navigation-build";
+import { type Destination, type HostBuild, type DoneMark } from "./navigation-build";
 import { type RowActions, type RowView } from "./navigation-row";
 
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -47,10 +45,7 @@ export type NavigationActionsContext = {
   session: Session;
   currentHostId?: string;
   currentPath?: string;
-  activeChatId?: number;
   onNavigate: Destination;
-  onClose?: () => void;
-  docked: boolean;
   snoozeMinutes: number;
   clientOf: (hostId: string) => Client | null;
   copyOf: (hostId: string, projectPath: string) => ProjectCopy | undefined;
@@ -75,11 +70,10 @@ export type NavigationActionsContext = {
   registerHeader: RowActions["registerHeader"];
   reorderProjects: RowActions["reorderProjects"];
   rowShow: ReturnType<typeof useChatRowShow>;
-  setShow: (show: Show) => void;
 };
 
 function openActions(ctx: NavigationActionsContext) {
-  const { busy, setBusy, setError, session, currentHostId, currentPath, activeChatId, onNavigate, onClose, alive } = ctx;
+  const { busy, setBusy, setError, session, currentHostId, onNavigate, alive } = ctx;
   function navigateTo(hostId: string, projectPath: string, chatId?: number, pending?: MobilePendingChat, prefill?: string) {
     closeBeside();
     const params = { projectPath, hostId };
@@ -88,7 +82,6 @@ function openActions(ctx: NavigationActionsContext) {
         pathname: "/chat",
         params: prefill ? { ...params, prefill } : params,
       });
-    else if (hostId === currentHostId && projectPath === currentPath && chatId === activeChatId && onClose) onClose();
     else if (pending?.accepted && pending.preview.targetSessionId !== null)
       onNavigate({
         pathname: "/chat",
@@ -249,22 +242,8 @@ function rowMembers(row: ActRow, action: string, copy: ProjectCopy): AgentSessio
 }
 
 function chatActions(ctx: NavigationActionsContext, link: ReturnType<typeof linkActions>) {
-  const {
-    setError,
-    session,
-    currentHostId,
-    currentPath,
-    activeChatId,
-    onNavigate,
-    docked,
-    snoozeMinutes,
-    clientOf,
-    copyOf,
-    archiveRequests,
-    setDoneMarks,
-    setSnoozeMarks,
-    alive,
-  } = ctx;
+  const { setError, session, currentHostId, currentPath, onNavigate, snoozeMinutes, clientOf, copyOf, archiveRequests, setDoneMarks, setSnoozeMarks, alive } =
+    ctx;
   const { linkAction } = link;
   function undoStep(row: ActRow, action: string): UndoAction | undefined {
     const run = (next: string) => () => void act(row, next, false);
@@ -405,8 +384,6 @@ function chatActions(ctx: NavigationActionsContext, link: ReturnType<typeof link
       if (result && typeof result === "object" && result.forkedSessionId && alive.current) {
         onNavigate({ pathname: "/chat", params: { projectPath, hostId, id: String(result.forkedSessionId) } });
       }
-      if (action === "done" && docked && isCurrent && projectPath === currentPath && chat.id === activeChatId && alive.current)
-        onNavigate({ pathname: "/chat", params: { projectPath, hostId } });
     } catch (e) {
       if (step) undoHistory.drop(step);
       if (confirmed) showArchiveNotice(`Could not delete Chat: ${(e as Error).message}`);
@@ -533,7 +510,7 @@ function projectActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
 }
 
 function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof openActions>, project: ReturnType<typeof projectActions>) {
-  const { busy, setError, currentHostId, currentPath, onNavigate, clientOf, alive, views, rowShow, setShow } = ctx;
+  const { busy, setError, currentHostId, currentPath, onNavigate, clientOf, alive, views, rowShow, session } = ctx;
   const { enter } = open;
   const { startAddProject } = project;
   async function startNewChat(prefill?: string) {
@@ -568,40 +545,25 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
       if (alive.current) setError((e as Error).message);
     }
   }
-  async function startTriage() {
-    await savedChatDefaults.loadLastProject();
-    const target = pickNewChatProject(
-      newChatProjects(views),
-      savedChatDefaults.readLastProject(),
-      currentPath ? { hostId: currentHostId ?? "", projectPath: currentPath } : null,
-    );
-    const client = target && clientOf(target.hostId);
-    if (!target || !client) {
-      setError("Add a project from your computer to triage an issue.");
-      return;
-    }
-    try {
-      const { prompt } = await client.call<{ prompt: string }>("triage:prepare", [
-        `Milagre for ${Platform.OS === "ios" ? "iPhone" : "Android"} ${appVersionLine()}`,
-      ]);
-      await enter(target.hostId, target.path, undefined, undefined, prompt);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn't start triage.");
-    }
-  }
   function menuChoice(id: string) {
-    if (id === "triage") void startTriage();
-    else if (id === "add") void startAddProject();
+    if (id === "add") void startAddProject();
     else if (id === "link") onNavigate("/link-projects", true);
-    else if (id === "canvas") onNavigate("/canvas", true);
   }
   function filterChoice(id: string) {
     const field = ROW_FIELDS.find((item) => id === `field:${item.id}`);
     if (field) saveChatRowShow({ ...rowShow, [field.id]: !rowShow[field.id] });
     else if (id === "choose-projects") onNavigate("/choose-projects", "sheet");
-    else setShow(id as Show);
+    else if (id === "add-computer") onNavigate("/add-computer", true);
+    else if (id.startsWith("computer:")) {
+      const host = session.hosts.find((item) => item.id === id.slice("computer:".length));
+      if (host)
+        void savedHosts
+          .setHidden(host.id, !host.hidden)
+          .then(() => session.loadHosts())
+          .catch((failure: Error) => setError(failure.message));
+    }
   }
-  return { startNewChat, startWithoutProject, startTriage, menuChoice, filterChoice };
+  return { startNewChat, startWithoutProject, menuChoice, filterChoice };
 }
 
 export function useNavigationActions(ctx: NavigationActionsContext) {

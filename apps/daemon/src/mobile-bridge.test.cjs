@@ -84,6 +84,17 @@ test("overlapping runs reads share one host read until an event comes in, and no
   await assert.rejects(failing.read(), /busy/, "a failed read is not kept either");
 });
 
+async function exited(pid) {
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await delay(20);
+  }
+}
+
 async function fixture(t, { runtimeOptions = {}, bridgeOptions = {} } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-mobile-")));
   const dataDir = path.join(root, "profile");
@@ -710,6 +721,9 @@ test("mobile uploads are private, bounded and scoped to an open Project", async 
   const upload = (value) => request("/attachments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   const payload = { projectPath: project, name: "../../notes.txt", base64: Buffer.from("Review this document").toString("base64") };
   assert.equal((await upload(payload)).status, 409);
+  const video = await upload({ projectPath: "angelo", name: "Clip.mp4", base64: Buffer.from("mp4 bytes").toString("base64") });
+  assert.equal(video.status, 200, "a video for Angelo needs no open Project");
+  assert.ok((await video.json()).result.path.startsWith(path.join(dataDir, "mobile-attachments") + path.sep));
   await rpc("project:open", [project]);
   const response = await upload(payload);
   assert.equal(response.status, 200);
@@ -849,6 +863,7 @@ test("a busy daemon's requests wait their turn at the bridge, and only a flood p
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>
@@ -881,6 +896,7 @@ test("a request that waited too long at the bridge is refused unread, never run 
     const client = await connect({ dataDir });
     await client.call("daemon:stop").catch(() => {});
     client.close();
+    await exited(pid);
     await fs.rm(root, { recursive: true, force: true });
   });
   const status = () =>

@@ -9,11 +9,17 @@ import { createRoot } from 'react-dom/client';
 import { SettingsPanel, SettingsNav } from '/src/components/Settings';
 import '/src/styles.css';
 let snapshot = { providers: ['claude', 'codex', 'antigravity'].map(provider => ({ provider, selectedId: 'default', accounts: [
-  { id: 'default', provider, label: 'Connected CLI account', email: 'personal@example.test', plan: 'pro', state: 'ready' },
+  { id: 'default', provider, label: 'Connected CLI account', email: 'personal@example.test', plan: provider === 'claude' ? 'team' : 'pro', state: 'ready' },
   { id: 'work', provider, label: 'Work', email: 'work@example.test', plan: 'team', state: 'ready' },
   { id: 'business', provider, label: 'Business', email: 'business@example.test', plan: provider === 'claude' ? 'self_serve_business_polite' : 'business', state: 'ready' },
 ] })) };
 window.calls = [];
+window.reads = [];
+window.terminalPlan = 'pro';
+window.scopes = [
+  { key: '/alpha', name: 'alpha', kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
+  { key: 'milagre-link:1', name: 'Phone relay', kind: 'link', projects: [], accounts: { claude: 'business', codex: 'default', antigravity: 'default' } },
+];
 window.cli = { state: 'missing' };
 window.progressListener = null;
 window.milagre = {
@@ -25,9 +31,27 @@ window.milagre = {
    window.cli = { state: 'ready' };
    return { ok: true, version: '1.3.0' };
  },
- listAccounts: async () => ({ providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) }),
+ listAccounts: async (refresh) => {
+   window.reads.push(refresh);
+   if (refresh === false && window.holdSaved) await new Promise((_resolve, reject) => { window.failSaved = reject; });
+   if (refresh === 'terminal') snapshot.providers[0].accounts[0].plan = window.terminalPlan;
+   const read = { providers: snapshot.providers.map(group => ({ ...structuredClone(group), installed: group.provider !== 'antigravity' || window.cli.state !== 'missing' })) };
+   if (refresh === 'terminal' && window.holdTerminal) await new Promise(resolve => { window.releaseTerminal = resolve; });
+   return read;
+ },
  listRecentProjects: async () => [],
  onAccountsChanged: () => () => {},
+ listAccountScopes: async () => structuredClone(window.scopes),
+ assignProjectAccount: async (scope, provider, id) => {
+   window.calls.push({action:'assign', provider, value: scope + '=' + id});
+   const entry = window.scopes.find(s => s.key === scope);
+   entry.accounts[provider] = id ?? snapshot.providers.find(p => p.provider === provider).selectedId;
+   return { scopeKey: scope, providers: [] };
+ },
+ readAccountUsage: async () => ({ providers: [] }),
+ getCachedAccountUsage: async () => ({ providers: [] }),
+ readLimitAutoSwitch: async () => ({ autoSwitch: false }),
+ readLimitResumeAtReset: async () => ({ resumeAtReset: true }),
  accountAction: async (action, provider, value) => {
    window.calls.push({action, provider, value});
    const group = snapshot.providers.find(p => p.provider === provider);
@@ -60,64 +84,89 @@ async function browserChecks() {
   };
   try {
     await win.loadURL(process.argv[2]);
-    await waitFor(`document.body.textContent.includes('personal@example.test')`);
+    const row = (key) => `document.querySelector('[data-account-row="${key}"]')`;
+    await waitFor(`!!${row("claude:default")}`);
+    // Claude signed in to another plan in a terminal: opening Accounts rechecks it on the computer after the saved list.
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Pro"`);
     await shot("accounts");
-    // Antigravity installs from the Antigravity group, with the download's progress.
+    assert.deepEqual(await evaluate("window.reads"), [false, "terminal"]);
+    await evaluate("window.terminalPlan = 'max'; window.dispatchEvent(new Event('focus'))");
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Max"`);
+    assert.deepEqual(await evaluate("window.reads"), [false, "terminal", false, "terminal"]);
+    // An earlier opening that answers last can't replace what a later one showed.
+    await evaluate("window.holdTerminal = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.releaseTerminal");
+    await evaluate(
+      "window.releaseEarlier = window.releaseTerminal; window.holdTerminal = false; window.terminalPlan = 'ultra'; window.dispatchEvent(new Event('focus'))",
+    );
+    await waitFor(`${row("claude:default")}.textContent === "Claude · TerminalDefaultCLI login · Ultra"`);
+    await evaluate("window.releaseEarlier(); window.releaseTerminal = null; new Promise(resolve => setTimeout(resolve))");
+    assert.equal(await evaluate(`${row("claude:default")}.textContent`), "Claude · TerminalDefaultCLI login · Ultra", "an earlier opening put Max back");
+    // Nor can an earlier opening that fails last show an error over a later one's list.
+    await evaluate("window.holdSaved = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.failSaved");
+    const before = await evaluate("window.reads.length");
+    await evaluate("window.holdSaved = false; window.dispatchEvent(new Event('focus'))");
+    await waitFor(`window.reads.length === ${before + 2}`);
+    await evaluate("window.failSaved(new Error('offline')); new Promise(resolve => setTimeout(resolve))");
+    assert.ok(!(await evaluate("document.body.textContent.includes('Could not load accounts')")), "an earlier opening's failure showed an error");
+    assert.equal(await evaluate(`${row("claude:work")}.textContent`), "Claude · WorkSigned in · Team");
+    assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
+    assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");
+    // Antigravity installs from its own detail, with the download's progress.
+    await evaluate(`${row("antigravity:default")}.click()`);
     await waitFor(
       `!!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-antigravity-row]').textContent.includes('Not installed')`,
     );
-    const antigravitySection = `document.querySelector('[data-antigravity-row]').closest('section')`;
-    assert.equal(await evaluate(`${antigravitySection}.textContent.includes('Add account')`), false);
-    assert.equal(await evaluate(`${antigravitySection}.querySelector('[role=radio]') !== null`), false);
-    assert.equal(
-      await evaluate(`(() => {
-      const row = document.querySelector('[data-antigravity-row]');
-      return Math.round(row.closest('section').getBoundingClientRect().bottom - row.getBoundingClientRect().bottom);
-    })()`),
-      13,
-      "The install row keeps its bottom inset without account controls",
-    );
-    await evaluate(`${antigravitySection}.scrollIntoView({block:'center'})`);
-    await shot("antigravity-install");
     await click("Install");
-    await waitFor(`window.calls.some(c=>c.action==='install' && c.provider==='antigravity')`);
+    await waitFor("window.calls.some(c=>c.action==='install')");
     await evaluate(`window.progressListener({provider:'antigravity',phase:'download',received:46137344,total:111456962})`);
     await waitFor(`document.querySelector('[data-antigravity-row]').textContent.includes('Downloading 44 of 106 MB')`);
     assert.equal(await evaluate(`document.querySelector('[data-antigravity-row] [role=progressbar]').getAttribute('aria-valuenow')`), "41");
-    await shot("antigravity-downloading");
     await evaluate(`window.finishInstall()`);
-    await waitFor(`document.querySelector('[data-antigravity-row]').textContent.includes('Installed.')`);
-    await waitFor(`${antigravitySection}.querySelector('[role=radio]') !== null`);
-    assert.equal(await evaluate(`${antigravitySection}.textContent.includes('Add account')`), true);
-    await evaluate(`${antigravitySection}.scrollIntoView({block:'center'})`);
-    await shot("antigravity-installed");
-    assert.equal(await evaluate(`!!document.querySelector('[role=radio][aria-label="work@example.test"]')`), true, "Account row is directly selectable");
-    await evaluate(`document.querySelector('[role=radio][aria-label="work@example.test"]').click()`);
-    await waitFor(`window.calls.some(c=>c.action==='select' && c.provider==='claude' && c.value==='work')`);
-    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Team account"]').length`), 3);
-    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Business account"]').length`), 3);
-    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Personal account"]').length`), 3);
-    assert.equal(await evaluate(`document.body.textContent.includes('self_serve_business_polite')`), false);
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[role=radio][aria-label="work@example.test"]')).cursor`), "pointer");
-    await shot("selected-account");
-    await click("Re-authenticate");
-    await waitFor(`window.calls.some(c=>c.action==='login' && c.value==='work')`);
-    assert.equal(await evaluate(`window.calls.filter(c=>c.action==='select').length`), 1);
-    await click("Cancel");
-    await click("Remove");
-    await waitFor(`document.querySelectorAll('[role=radio][aria-label="work@example.test"]').length===2`);
-    await click("Add account");
-    await evaluate(
-      `(()=>{const input=document.querySelector('input:not([data-settings-search])');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Second account');input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+    await waitFor(
+      `!document.querySelector('[data-antigravity-row]') && document.querySelector('[data-account-detail]').textContent.includes('Make default') === false`,
     );
-    await shot("add-account");
-    await click("Continue to sign in");
-    await waitFor(`document.body.textContent.includes('Finish signing in')`);
-    await shot("signing-in");
+    // A second account: make it the default, re-authenticate, cancel, then tick a Project onto it.
+    await evaluate(`${row("codex:work")}.click()`);
+    await waitFor(`!!document.querySelector('[data-account-detail="codex:work"]')`);
+    // A recheck still running when Make default lands can't put the old default back.
+    await evaluate("window.holdTerminal = true; window.dispatchEvent(new Event('focus'))");
+    await waitFor("!!window.releaseTerminal");
+    await click("Make default");
+    await waitFor(`${row("codex:work")}.textContent.includes('Default')`);
+    await evaluate("window.holdTerminal = false; window.releaseTerminal(); new Promise(resolve => setTimeout(resolve))");
+    assert.ok(await evaluate(`${row("codex:work")}.textContent.includes('Default')`), "a stale recheck put the old default back");
+    await click("Re-authenticate");
+    await waitFor(`${row("codex:work")}.textContent.includes('Signing in')`);
     await click("Cancel");
-    await waitFor(`document.body.textContent.includes('Not signed in')`);
-    assert.deepEqual(await evaluate("window.calls.map(c=>c.action)"), ["install", "select", "login", "cancel", "remove", "add", "cancel"]);
-    console.log("PASS: Account rows switch directly; re-authenticate, remove, add and cancel work without selecting incidentally.");
+    await waitFor(`${row("codex:work")}.textContent.includes('Not signed in')`);
+    await evaluate(`${row("claude:work")}.click()`);
+    await waitFor(`!!document.querySelector('[data-account-project="/alpha"]')`);
+    assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /0 of 2 run Claude on this account/);
+    assert.equal(await evaluate(`document.querySelector('[data-account-project="milagre-link:1"] [data-picker-meta]').textContent`), "Claude · Business");
+    assert.equal(await evaluate(`document.querySelector('[data-account-project="/alpha"] [data-picker-meta]').textContent`), "CLI login");
+    await evaluate(`document.querySelector('[data-account-project="/alpha"]').click()`);
+    await waitFor(`document.querySelector('[data-account-detail]').textContent.includes('1 of 2 run Claude')`);
+    assert.equal(
+      await evaluate("document.querySelector('[data-account-project]').getAttribute('data-account-project')"),
+      "/alpha",
+      "ticked Projects come first",
+    );
+    await click("Remove");
+    await waitFor(`!${row("claude:work")}`);
+    // Add: name first, then a provider; a terminal-only provider shows its command instead.
+    await click("Add account");
+    await waitFor("!!document.querySelector('[data-add-account]')");
+    await evaluate(
+      `(()=>{const input=document.querySelector('[data-add-account] input[required]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Second account');input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+    );
+    await evaluate("document.querySelector('[data-add-provider=claude]').click()");
+    await click("Continue to sign in");
+    await waitFor(`!document.querySelector('[data-add-account]') && !!document.querySelector('[data-account-detail="claude:new"]')`);
+    await click("Cancel");
+    assert.deepEqual(await evaluate("window.calls.map(c=>c.action)"), ["install", "select", "login", "cancel", "assign", "remove", "add", "cancel"]);
+    console.log("PASS: the list shows the CLI login and accounts; details install, set the default, re-authenticate, assign Projects, remove and add.");
     app.exit(0);
   } catch (error) {
     console.error(error);

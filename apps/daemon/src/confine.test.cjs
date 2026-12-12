@@ -986,3 +986,38 @@ test("a confined phone reads page comments of its own Chats but never sends one,
   });
   assert.equal((await f.rpc("browser-comments:list", [{ chatId: `${f.outside}#1` }])).status, 403);
 });
+
+test("a confined phone sees suggestion records and task messages only for reachable source Chats", async () => {
+  const root = await fs.realpath(os.tmpdir());
+  const confine = createConfinement({ allowedRoot: root });
+  const suggestions = [
+    { id: "a", chatId: root + "#2" },
+    { id: "b", chatId: "/#3", brief: "private" },
+  ];
+  const tasks = suggestions.map(({ id, chatId }) => ({ id, sourceChatId: chatId }));
+  const messages = tasks.map(({ id }) => ({ taskId: id }));
+  const snapshot = await confine.filterResult("orchestrator:read", { suggestions, tasks, messages });
+  assert.deepEqual(snapshot, { canResolveSuggestions: false, suggestions: [suggestions[0]], tasks: [tasks[0]], messages: [messages[0]] });
+  const foreign = { id: "away", sourceChatId: "sender|" + root + "#2", projectPath: root };
+  const elsewhere = { ...tasks[0], projectPath: "/" };
+  const filtered = await confine.filterResult("orchestrator:read", {
+    suggestions,
+    tasks: [foreign, elsewhere],
+    messages: [
+      { taskId: "away", sourceChatId: foreign.sourceChatId },
+      { taskId: "a", sourceChatId: elsewhere.sourceChatId },
+    ],
+  });
+  assert.deepEqual(filtered.tasks, []);
+  assert.deepEqual(filtered.messages, []);
+  const retained = [...messages, { taskIds: ["a", "b"], text: "Both tasks" }, { text: "Hello" }];
+  const dismissed = await confine.filterResult("orchestrator:read", { suggestions, tasks: [], messages: retained });
+  assert.deepEqual(dismissed.messages, [messages[0], { text: "Hello" }]);
+  const replaced = await confine.filterResult("orchestrator:read", { suggestions: [], tasks: [], messages: retained });
+  assert.deepEqual(replaced.messages, [{ text: "Hello" }]);
+  const tagged = tasks.map(({ id, sourceChatId }) => ({ id, taskId: id, sourceChatId }));
+  const quoted = { id: "c", text: "OK", replyTo: { id: "b", text: "private" } };
+  const ordinary = { taskId: "ordinary", sourceChatId: null };
+  const history = await confine.filterResult("orchestrator:read", { suggestions: [], tasks: [], messages: [...tagged, quoted, ordinary] });
+  assert.deepEqual(history.messages, [tagged[0], { ...quoted, replyTo: null }, ordinary]);
+});

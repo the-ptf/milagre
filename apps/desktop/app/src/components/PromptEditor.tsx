@@ -22,6 +22,7 @@ import {
 import { useChatMentions, useMentionComputers } from "./ChatMentions";
 import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
 import { QuoteChip } from "./QuoteChips";
+import { AngeloChip } from "./orchestrator/AngeloChip";
 
 export type PromptEditorHandle = {
   focus(): void;
@@ -34,7 +35,8 @@ export type PromptEditorHandle = {
 
 interface PromptEditorProps {
   value: string;
-  onChange(value: string, caret: number): void;
+  /** `replay`: undo or redo put back a draft the field had before. */
+  onChange(value: string, caret: number, replay?: boolean): void;
   parts: PromptPart[];
   quotes?: readonly ComposerQuote[];
   placeholder: string;
@@ -195,7 +197,7 @@ export function PromptEditor({
     revealCaret(root, range);
   }
 
-  function emit(next: string, caret: number) {
+  function emit(next: string, caret: number, replay = false) {
     pending.current = { start: caret, end: caret };
     selection.current = { start: caret, end: caret };
     if (next === live.current.value) {
@@ -204,7 +206,7 @@ export function PromptEditor({
       return;
     }
     emitted.current = next;
-    live.current.onChange(next, caret);
+    live.current.onChange(next, caret, replay);
   }
 
   function commit(result: EditResult | null, kind: EditKind, before: Selection) {
@@ -216,7 +218,7 @@ export function PromptEditor({
   function step(direction: "undo" | "redo") {
     const current = { value: live.current.value, caret: readSelection().start };
     const next = direction === "undo" ? history.undo(current) : history.redo(current);
-    if (next) emit(next.value, next.caret);
+    if (next) emit(next.value, next.caret, true);
   }
 
   // A new draft from outside is one undo step; an emptied draft (sent, cleared) starts over. The caret goes to the end,
@@ -562,6 +564,7 @@ function EditorChip({
   if (part.kind === "skill") return <SkillChip name={part.name} description={skillDescriptions.get(part.name.toLowerCase())} />;
   if (part.kind === "chat") return <ChatChip title={mentions.chats.find((chat) => chat.id === part.id)?.title ?? "Chat"} />;
   if (part.kind === "project") return <ProjectChip name={part.name} />;
+  if (part.kind === "orchestrator") return <AngeloChip />;
   if (part.kind === "computer")
     return <ComputerChip name={part.name} online={mentionComputers.find((computer) => computer.name.toLowerCase() === part.name.toLowerCase())?.online} />;
   if (part.kind === "quote") return <QuoteChip index={part.index} quote={quotes?.[part.index - 1]} />;

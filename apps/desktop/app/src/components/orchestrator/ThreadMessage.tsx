@@ -9,12 +9,13 @@ import { readMessageImages } from "../../lib/orchestrator-store";
 import { Attachments } from "../Attachments";
 import { PromptText } from "../PromptText";
 import { modelName } from "../../lib/orchestrator-names";
-import { IconButton } from "../primitives/Button";
+import { Button, IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
-import { BUBBLE, BriefCard } from "./BriefCard";
+import { ANGELO_COLUMN, BUBBLE, BriefCard } from "./BriefCard";
 import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
+import { VideoChips } from "./ComposerVideos";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -162,7 +163,7 @@ function TaskRowLine({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOp
 /** A task, or the tasks a reply is about, as rows in one card: title, Project, and where it stands (its PR included). */
 function TaskRows({ cards, env, onOpen }: { cards: readonly TaskCard[]; env: CardEnv; onOpen: (key: string) => void }) {
   return (
-    <div data-thread-tasks className="flex w-[500px] max-w-[85%] flex-col divide-y divide-line self-start overflow-hidden bg-surface" style={BUBBLE}>
+    <div data-thread-tasks className={`flex w-full ${ANGELO_COLUMN} flex-col divide-y divide-line self-start overflow-hidden bg-surface`} style={BUBBLE}>
       {cards.map((card) => (
         <div key={card.task.id} data-thread-task={card.task.id}>
           <TaskRowLine card={card} env={env} onOpen={onOpen} />
@@ -272,10 +273,10 @@ function Quote({
 
 const NO_FILES = () => false;
 
-/** What you sent, with its skill, Project and computer as chips. */
-function SentText({ text }: { text: string }) {
+/** What you sent, with its skill, Project, computer and photos as chips. */
+function SentText({ text, images }: { text: string; images: number }) {
   const skill = leadingSkill(text);
-  return <PromptText text={text} skills={new Map(skill ? [[skill.toLowerCase(), ""]] : [])} files={NO_FILES} />;
+  return <PromptText text={text} skills={new Map(skill ? [[skill.toLowerCase(), ""]] : [])} files={NO_FILES} images={images} />;
 }
 
 export function ThreadMessage({
@@ -291,6 +292,7 @@ export function ThreadMessage({
   quoted,
   onJump,
   flashed,
+  onChoose,
 }: {
   message: OrchestratorMessage;
   card: TaskCard | undefined;
@@ -305,6 +307,8 @@ export function ThreadMessage({
   quoted: OrchestratorMessage | undefined;
   onJump: (id: string) => void;
   flashed: boolean;
+  /** Sends one of the reply's choices as the answer to it; left out once the owner has answered. */
+  onChoose?: (message: OrchestratorMessage, choice: string) => void;
 }) {
   const ring = flashed ? RING : "";
   const quote = message.replyTo && <Quote quote={message.replyTo} quoted={quoted} color={color} onJump={onJump} />;
@@ -325,6 +329,11 @@ export function ThreadMessage({
           </span>
         )}
         <SentPhotos message={message} />
+        {message.videos?.length ? (
+          <div className="flex justify-end">
+            <VideoChips videos={message.videos.map((video) => ({ ...video, id: video.path }))} />
+          </div>
+        ) : null}
         {(message.text || quote) && (
           <Replyable end onReply={() => onReply(message)}>
             <div
@@ -332,7 +341,7 @@ export function ThreadMessage({
               style={{ ...BUBBLE, background: userBubbleColor(color) }}
             >
               {quote}
-              <SentText text={message.text} />
+              <SentText text={message.text} images={message.images} />
             </div>
           </Replyable>
         )}
@@ -342,7 +351,7 @@ export function ThreadMessage({
     <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
       {message.text && (
         <Replyable onReply={() => onReply(message)}>
-          <div className={`max-w-[78%] min-w-0 bg-surface px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`} style={BUBBLE}>
+          <div className={`${ANGELO_COLUMN} min-w-0 bg-surface px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`} style={BUBBLE}>
             {quote}
             {message.text}
           </div>
@@ -358,6 +367,22 @@ export function ThreadMessage({
       {listed.length > 1 && <BulkActions cards={listed} />}
       {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+      {onChoose && message.choices?.length ? (
+        <div data-reply-choices className={`flex ${ANGELO_COLUMN} flex-wrap gap-1.5 self-start`}>
+          {message.choices.map((choice) => (
+            <Button
+              key={choice}
+              variant="secondary"
+              size={28}
+              shape="pill"
+              className="h-auto! min-h-7 max-w-full py-1 whitespace-normal!"
+              onClick={() => onChoose(message, choice)}
+            >
+              {choice}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

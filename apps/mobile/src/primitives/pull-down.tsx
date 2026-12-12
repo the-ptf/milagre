@@ -15,14 +15,16 @@ import {
   shapes,
   rotationEffect,
   opacity,
+  resizable,
 } from "@expo/ui/swift-ui/modifiers";
-import { MenuView, type MenuAction } from "@expo/ui/community/menu";
 import { useTheme } from "../theme";
 import { showChoiceSheet } from "../choice-store";
 import { tap } from "./tap";
 import { pressStyle } from "./press-style";
 import type { MenuSection, NativeMenuTrigger } from "./menu";
 import { NativeMenuSection } from "./native-menu-section";
+import { ComposeMenu } from "./compose-menu";
+import { nativePickerIcons } from "../native-picker-icons.gen";
 
 const edges = (slop: number | Insets = 0) =>
   typeof slop === "number" ? { top: slop, bottom: slop, left: slop, right: slop } : { top: 0, bottom: 0, left: 0, right: 0, ...slop };
@@ -58,7 +60,7 @@ export function PullDown({
   fill?: boolean;
   hitSlop?: number | Insets;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const slop = edges(hitSlop);
   const pullBack = hitSlop ? { marginTop: -slop.top, marginBottom: -slop.bottom, marginLeft: -slop.left, marginRight: -slop.right } : null;
   const padOut = hitSlop ? { paddingTop: slop.top, paddingBottom: slop.bottom, paddingLeft: slop.left, paddingRight: slop.right } : null;
@@ -112,6 +114,17 @@ export function PullDown({
         <IOSText modifiers={[font({ textStyle: "footnote", weight: "medium" }), foregroundStyle(colors.ink2), lineLimit(1)]}>{nativeTrigger.title}</IOSText>
         <IOSImage systemName="chevron.up.chevron.down" size={12} color={colors.ink3} />
       </IOSHStack>
+    ) : nativeTrigger.image ? (
+      <IOSImage
+        uiImage={nativePickerIcons[nativeTrigger.image][scheme]}
+        modifiers={[
+          resizable(),
+          frame({ width: nativeTrigger.iconSize ?? 20, height: nativeTrigger.iconSize ?? 20 }),
+          frame({ width: 44 - slop.left - slop.right, height: 44 - slop.top - slop.bottom }),
+          grow,
+          contentShape(shapes.rectangle()),
+        ]}
+      />
     ) : (
       <IOSImage
         systemName={nativeTrigger.systemImage as never}
@@ -202,12 +215,12 @@ export function PullDown({
     );
   return (
     <AndroidMenu
-      title={title}
       sections={sections}
       shouldOpenOnLongPress={!!onPress}
       onSelect={onSelect}
       style={[style, pullBack]}
       label={label}
+      fill={fill}
       trigger={trigger}
     />
   );
@@ -215,72 +228,56 @@ export function PullDown({
 
 /**
  * Android's menu hosts its trigger in Compose, which measures it at the content's own width: a long Chat title ran past its
- * row and under the row's ⋯. The box `style` gives is measured here and caps the trigger instead.
+ * row and under the row's ⋯. The box `style` gives is measured here and caps the trigger instead; a `fill` trigger takes its
+ * height too, or a menu laid over a whole row collapses to nothing and the row stops answering taps. Sections share one card.
  */
 function AndroidMenu({
-  title,
   sections,
   shouldOpenOnLongPress,
   onSelect,
   style,
   label,
+  fill,
   trigger,
 }: {
-  title?: string;
   sections: MenuSection[] | (() => MenuSection[]);
   shouldOpenOnLongPress: boolean;
   onSelect: (id: string) => void;
   style: StyleProp<ViewStyle>;
   label: string;
+  fill: boolean;
   trigger: (cap: ViewStyle | null) => React.ReactNode;
 }) {
-  const [width, setWidth] = React.useState<number | null>(null);
+  const [size, setSize] = React.useState<{ width: number; height: number } | null>(null);
   const [open, setOpen] = React.useState(false);
-  const actions = React.useMemo(() => {
-    const choices = typeof sections === "function" ? (open ? sections() : []) : sections;
-    return choices.map((section, index): MenuAction => ({
-      id: `section-${index}`,
-      title: section.title || "",
-      displayInline: true,
-      subactions: section.items.map(menuAction),
-    }));
-  }, [sections, open]);
+  const items = React.useMemo(
+    () => (typeof sections === "function" ? (open ? sections() : []) : sections).flatMap((section) => section.items),
+    [sections, open],
+  );
   return (
     <View
       style={style}
       onLayout={({ nativeEvent }) => {
-        const next = Math.ceil(nativeEvent.layout.width);
-        setWidth((previous) => (previous === next ? previous : next));
+        const width = Math.ceil(nativeEvent.layout.width);
+        const height = Math.ceil(nativeEvent.layout.height);
+        setSize((previous) => (previous?.width === width && previous.height === height ? previous : { width, height }));
       }}
     >
-      <MenuView
-        title={title}
-        actions={actions}
+      <ComposeMenu
+        items={items}
         shouldOpenOnLongPress={shouldOpenOnLongPress}
-        onOpenMenu={() => setOpen(true)}
-        onCloseMenu={() => setOpen(false)}
-        onPressAction={({ nativeEvent }) => {
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        onSelect={(id) => {
           tap();
-          onSelect(nativeEvent.event);
+          onSelect(id);
         }}
         testID={label}
       >
-        {trigger(width === null ? null : { width })}
-      </MenuView>
+        {trigger(size === null ? null : fill ? size : { width: size.width })}
+      </ComposeMenu>
     </View>
   );
-}
-
-/** One Android menu row; a submenu item opens its own choices. */
-function menuAction(item: MenuSection["items"][number]): MenuAction {
-  return {
-    id: item.id,
-    title: item.subtitle ? `${item.title}\n${item.subtitle}` : item.title,
-    image: item.systemImage as MenuAction["image"],
-    state: item.checked ? "on" : undefined,
-    attributes: { destructive: item.destructive, disabled: item.disabled },
-    ...(item.submenu ? { subactions: item.submenu.map(menuAction) } : {}),
-  };
 }
 
 const styles = StyleSheet.create({ shrink: { flexShrink: 1 } });

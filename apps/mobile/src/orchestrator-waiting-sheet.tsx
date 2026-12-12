@@ -14,21 +14,21 @@ import {
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { QuestionRequest } from "@milagre/shared/model";
 import { asksInComposer } from "@milagre/shared/question-composer";
-import { allComputers } from "./all-computers";
 import { prepareAnswerImages } from "./attachments";
 import { ComposerQuestion } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
-import { openTaskChat, taskChatKey, taskHost } from "./orchestrator-actions";
+import { openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { TaskDesigns } from "./orchestrator-task-designs";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { columnItems, projectName, type BoardItem } from "./orchestrator-board";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { Approval } from "./questions";
-import { useSession, type Session } from "./session";
+import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, ErrorNotice, IconButton, PillButton, SheetHeader, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
-import { useOrchestratorClient, type OrchestratorHost } from "./use-orchestrator-client";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useAnswers, useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 
@@ -77,16 +77,6 @@ export function projectQuestion(item: BoardItem, projects: Projects): QuestionRe
       },
     ],
   };
-}
-
-/** The client of the computer a task's Chat runs on; `home` is the Orchestrator's computer. */
-export function taskClient(task: OrchestratorTask, session: Session, home: OrchestratorHost) {
-  const here = session.client?.url;
-  const at = taskHost(task, home.hostId ?? here, allComputers.views());
-  if (!at) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to answer it.`);
-  const client = at === here ? session.client : at === home.hostId ? home.client : allComputers.clientFor(at);
-  if (!client) throw new Error("Reconnect to answer it.");
-  return client;
 }
 
 function Body({ item, projects, store, busy, act }: { item: BoardItem; projects: Projects; store: OrchestratorStore; busy: boolean; act: Act }) {
@@ -241,6 +231,16 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
             )}
           </View>
           <Body key={key} item={item} projects={projects} store={store} busy={busy} act={act} />
+          {item.task.sessionId !== null && (
+            <TaskDesigns
+              key={item.task.id}
+              task={item.task}
+              offered={item.designsToPick}
+              onOpen={(design) =>
+                void openTaskChat(item.task, session, home.hostId, { fromSheet: true, design }).catch((failure: Error) => setError(failure.message))
+              }
+            />
+          )}
           {shownError ? <ErrorNotice message={shownError} /> : null}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md }}>
             <Text numberOfLines={1} style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>

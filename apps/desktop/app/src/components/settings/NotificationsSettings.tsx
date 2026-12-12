@@ -11,7 +11,7 @@ import { Icon } from "./settings-parts";
 function NotificationChimeSetting() {
   const { notificationChime } = useSettings();
   return (
-    <Row label="Notification chime" description="Plays when a Chat finishes or needs you. Picking one plays it.">
+    <Row label="Notification chime">
       <div className="flex items-center gap-1.5">
         {notificationChime !== "system" && (
           <button
@@ -48,7 +48,7 @@ export function NotificationsSettings() {
   return (
     <>
       <Group title="Alerts">
-        <Row label="Notify when finished" description="When a turn finishes or fails while you are outside the chat">
+        <Row label="Notify when finished">
           <SettingCheckbox
             label="Notify when finished"
             checked={settings.notifyOnCompletion}
@@ -58,7 +58,7 @@ export function NotificationsSettings() {
         <Row label="Dock badge" description="Count chats with unread replies or waiting for your input">
           <SettingCheckbox label="Dock badge" checked={settings.showDockBadge} onChange={(showDockBadge) => updateSettings({ showDockBadge })} />
         </Row>
-        <Row label="Notify when waiting" description="When a chat needs an approval or an answer and Milagre is in the background">
+        <Row label="Notify when waiting">
           <SettingCheckbox
             label="Notify when waiting"
             checked={settings.notifyWhenWaiting}

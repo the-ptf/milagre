@@ -72,3 +72,20 @@ test("a Chat that began with images keeps how many, so their tokens can be named
   assert.equal(summary.titleImages, 2);
   assert.equal("titleImages" in summarizeChat([message(1, { role: "user", body: "hi" })]), false);
 });
+
+test("a Chat that offered designs names them until the user picks one, and again when a new round comes", () => {
+  const show = (id: number, design: string, title: string, group?: string) =>
+    message(id, {
+      role: "assistant",
+      steps: [{ id: `s${id}`, kind: "artifact", title: "Showed", status: "done", tool: "design_show", artifact: { id: design, version: 1, title, group } }],
+    } as Partial<ChatMessage>);
+  const offered = [show(1, "list-a", "Compact list", "Picker"), show(2, "list-b", "Grouped rows", "Picker"), show(3, "settings", "Settings")];
+  assert.deepEqual(summarizeChat(offered).designsToPick, ["Compact list", "Grouped rows"]);
+  const chose = message(4, { role: "user", body: 'I chose the design "Grouped rows" (list-b, version 1). Continue from this one.' });
+  assert.equal(summarizeChat([...offered, chose]).designsToPick, undefined);
+  const tookBack = message(5, { role: "user", body: `I took back my choice of the design "Grouped rows" (list-b, version 1). Don't continue from it.` });
+  assert.deepEqual(summarizeChat([...offered, chose, tookBack]).designsToPick, ["Compact list", "Grouped rows"]);
+  const round = [...offered, chose, show(6, "list-c", "Search first", "Picker"), show(7, "list-d", "Tabs", "Picker")];
+  assert.deepEqual(summarizeChat(round).designsToPick, ["Search first", "Tabs"]);
+  assert.equal(summarizeChat([show(1, "one", "Only one")]).designsToPick, undefined, "one design is to review, not to pick");
+});

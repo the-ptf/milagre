@@ -185,7 +185,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -199,6 +199,7 @@ function hostSettingsBridge(invoke, listen) {
     readDoneSettings: () => invoke("done:settings:read"),
     saveDoneSettings: (patch) => invoke("done:settings:save", patch),
     onDoneSettings: (callback) => listen("done:settings", callback),
+    resolveWorkSuggestion: (id, action) => invoke("orchestrator:suggestion:resolve", id, action),
     readOrchestrator: () => invoke("orchestrator:read"),
     readOrchestratorProjects: () => invoke("orchestrator:projects"),
     readOrchestratorComputers: () => invoke("orchestrator:computers"),
@@ -371,12 +372,13 @@ function validationBridge(invoke) {
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @returns {import("../app/src/electron.d.ts").MilagreBridge["chatDocuments"]}
  */
-function chatDocumentsBridge(invoke) {
+function chatDocumentsBridge(invoke, listen) {
   return {
     list: (request) => invoke("chat-documents:list", request),
     attach: (request) => invoke("chat-documents:attach", request),
     detach: (request) => invoke("chat-documents:detach", request),
     setNote: (request) => invoke("chat-documents:set-note", request),
+    onChanged: (callback) => listen("chat-documents:changed", callback),
   };
 }
 
@@ -404,7 +406,7 @@ function computerUseBridge(invoke, listen) {
  */
 function makeBridge(invoke, listen, send) {
   return {
-    chatDocuments: chatDocumentsBridge(invoke),
+    chatDocuments: chatDocumentsBridge(invoke, listen),
     computerUse: computerUseBridge(invoke, listen),
     simlock: {
       readSettings: () => invoke("simlock:settings:read"),
@@ -633,9 +635,6 @@ function makeBridge(invoke, listen, send) {
     readRemoteDelegationEnabled: () => invoke("linked:remote-enabled:read"),
     saveRemoteDelegationEnabled: (value) => invoke("linked:remote-enabled:save", value),
     onRemoteDelegationEnabledChanged: (callback) => listen("linked:remote-enabled-changed", callback),
-    readDeviceNotesEnabled: () => invoke("device-notes:read"),
-    saveDeviceNotesEnabled: (value) => invoke("device-notes:save", value),
-    onDeviceNotesEnabledChanged: (callback) => listen("device-notes:changed", callback),
     stopNegotiation: (id) => invoke("linked:stop-negotiation", id),
     onAppShortcut: (callback) => listen("app:shortcut", callback),
     onLinkedWork: (callback) => listen("linked:changed", callback),
@@ -909,6 +908,7 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   onOpenTab: (callback) => listenHere("browser-panel:open-tab", callback),
   onKey: (callback) => listenHere("browser-panel:key", callback),
   onViewed: (callback) => listenHere("browser-panel:viewed", callback),
+  onHistory: (callback) => listenHere("browser-panel:history", callback),
   onOpenUrl: (callback) => listenHere("browser-panel:open-url", callback),
   onClosePage: (callback) => listenHere("browser-panel:close-page", callback),
   onCloseChatPages: (callback) => listenHere("browser-panel:close-chat-pages", callback),

@@ -14,6 +14,7 @@ import type {
   OrchestratorSettings,
   OrchestratorSendOptions,
   OrchestratorSnapshot,
+  SuggestionAction,
   OrchestratorTask,
   BoardColumn,
 } from "@milagre/shared/orchestrator";
@@ -487,6 +488,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   saveBabysitSettings: (patch: Partial<BabysitSettings>) => Promise<BabysitSettings>;
   /** The settings changed, here or from another device. */
   onBabysitSettings: (callback: (value: BabysitSettings) => void) => () => void;
+  resolveWorkSuggestion: (id: string, action: SuggestionAction) => Promise<void>;
   readOrchestrator: () => Promise<OrchestratorSnapshot>;
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
@@ -816,9 +818,6 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   readRemoteDelegationEnabled: () => Promise<{ enabled: boolean }>;
   saveRemoteDelegationEnabled: (value: boolean) => Promise<{ enabled: boolean }>;
   onRemoteDelegationEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
-  readDeviceNotesEnabled: () => Promise<{ enabled: boolean }>;
-  saveDeviceNotesEnabled: (value: boolean) => Promise<{ enabled: boolean }>;
-  onDeviceNotesEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
   onLinkedWork: (callback: (work: LinkedWork) => void) => () => void;
   /** An app shortcut (⌘⇧ plus a letter, or ⌘,) pressed in any frame, forwarded by the main process. */
   onAppShortcut: (callback: (shortcut: { key: string; code?: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }) => void) => () => void;
@@ -974,7 +973,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   denyDevice: (key: string) => Promise<PendingComputer[]>;
   onDevicesPending: (callback: (payload: { requests: PendingComputer[] }) => void) => () => void;
   onPhoneStatus: (callback: (status: PhoneStatus) => void) => () => void;
-  listAccounts: (refresh?: boolean) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** `"terminal"` rechecks only the default accounts, whose sign-in can change in a terminal without Milagre. */
+  listAccounts: (refresh?: boolean | "terminal") => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   accountAction: (
     action: "add" | "select" | "login" | "cancel" | "remove",
     provider: ModelProvider,
@@ -989,7 +989,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getCachedUsage: (scopeKey?: string) => Promise<UsageSnapshot>;
   readAccountUsage: () => Promise<UsageSnapshot>;
   getCachedAccountUsage: () => Promise<UsageSnapshot>;
-  /** The Usage page: tokens and estimated cost from this computer's Claude Code and Codex transcripts. */
+  /** The Usage page: tokens and estimated cost from this computer's Claude Code, Codex and Antigravity sessions. */
   readTokenUsage: (request: import("@milagre/shared/token-usage").TokenUsageRequest) => Promise<import("@milagre/shared/token-usage").TokenUsageReport>;
   /** A transcript scan or a price refresh changed what readTokenUsage returns. */
   onTokenUsageChanged: (callback: () => void) => () => void;

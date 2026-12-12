@@ -1,6 +1,7 @@
 const { isSealed } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
+const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { chatsNeedingAttention } = require("@milagre/shared/attention");
 const { secretAnswerFlag } = require("@milagre/shared/agent-runs");
 const { METHODS } = require("./mobile-methods.cjs");
@@ -316,8 +317,12 @@ function createMobileRoutes({
     if (target.pathname === "/attachments") {
       const { projectPath, name, base64, reuse, transferId, offset, totalBytes } = request || {};
       if (typeof projectPath !== "string") throw failure(400, "Invalid attachment");
-      await confine?.check(projectPath);
-      await scopeRoots(projectPath);
+      if (projectPath === ANGELO_UPLOAD_SCOPE) {
+        if (confine) throw failure(403, "Angelo is not available on this computer.");
+      } else {
+        await confine?.check(projectPath);
+        await scopeRoots(projectPath);
+      }
       const outcome = await client.call("attachment:upload", [
         { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) },
       ]);

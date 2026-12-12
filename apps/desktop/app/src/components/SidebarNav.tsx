@@ -28,7 +28,6 @@ import {
   PencilEdit02Icon,
   TimeScheduleIcon,
   Search01Icon,
-  Settings01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
@@ -41,6 +40,7 @@ import { NewMenuButton } from "./sidebar/NewMenuButton";
 import { reuseRows } from "../lib/stable";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ScrollArea } from "./primitives/ScrollArea";
+import { useSidebarMenu } from "./sidebar/use-sidebar-menu";
 import { projectMenu } from "./sidebar/project-menu";
 import { projectRows, stableOrder, type RecentProject } from "@/lib/project-list";
 import { linkOwners, nestUnder, worktreeGroups, worktreeHeading } from "@milagre/shared/project-list";
@@ -57,8 +57,8 @@ import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { UndoToasts } from "./UndoToasts";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
 import { updateSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
-import { UpdateSettingsBadge } from "./UpdateNotice";
+import { useChatPlacement } from "../lib/chat-pins";
+import { SettingsButton } from "./sidebar/SettingsButton";
 import { RECENT_PROJECTS_CHANGED } from "../lib/project-list";
 import {
   cachedProjectCopy,
@@ -80,8 +80,8 @@ import { DoneSection, type DoneEntry } from "./sidebar/DoneSection";
 import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
-import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
-import { jumpChatRows, useSubchatFolds } from "../lib/subchat-rows";
+import { settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
+import { jumpChatRows, useListFolds } from "../lib/subchat-rows";
 import { useSidebarKeys } from "./sidebar/use-sidebar-keys";
 import { useScopeRowHandles } from "./sidebar/use-scope-row-handles";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useSidebarCollapse } from "./sidebar/use-sidebar-collapse";
@@ -89,7 +89,7 @@ import { sidebarModes, splitGroupRows } from "../lib/sidebar-modes";
 import { ScopeMenuItem, ScopeHeader, ScopeBody } from "./sidebar/ScopeHeader";
 import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, PinnedArea } from "./sidebar/ChatLists";
 import { dragScopeHeader } from "./sidebar/scope-drag";
-import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
+import { foldTabRows, frontChat, isRowOf, reopenFromDone, snoozedRows, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
@@ -266,14 +266,15 @@ export default memo(function SidebarNav({
   const currentKey = selectedLink ? `milagre-link:${selectedLink.id}` : (projectPath ?? "");
   const donePending = useDonePending();
   const snoozePending = useSnoozePending();
-  const { chatOrder, chatRowShow, chatList, workspaceTabs } = useSettings();
+  const { chatRowShow, chatList, workspaceTabs } = useSettings();
+  const sidebarMenu = useSidebarMenu();
   const listedRecents = useMemo(
     () => foldTabRows(withSnoozePending(currentKey, withDonePending(currentKey, hostRecents, donePending), snoozePending), workspaceTabs),
     [currentKey, hostRecents, donePending, snoozePending, workspaceTabs],
   );
   const recents = useMemo(() => withoutSetAside(listedRecents), [listedRecents]);
   const { settings: doneSettings } = useDoneSettings();
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const { thisMac, computers } = useComputers();
   const remote = useComputerScopes(computers);
   const multi = computers.length > 0;
@@ -317,7 +318,7 @@ export default memo(function SidebarNav({
   });
   const [listsChanged, setListsChanged] = useState(0);
   const { collapsed, toggle, expandedWidth, setExpandedWidth, saveWidth } = useSidebarCollapse();
-  const subchatFolds = useSubchatFolds();
+  const subchatFolds = useListFolds(chatList === "list");
   const jumpIds = useMemo(
     () => jumpChatRows(recents, currentKey, subchatFolds, collapsed).map((row) => row.id),
     [recents, currentKey, subchatFolds, collapsed],
@@ -525,7 +526,7 @@ export default memo(function SidebarNav({
           state,
           list,
           dimmed: scope.computerId !== LOCAL_COMPUTER && isDimmed(computers.find((computer) => computer.id === scope.computerId)),
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -552,7 +553,7 @@ export default memo(function SidebarNav({
           current,
           list,
           offline,
-          ...splitGroupRows(all, rows, inSnoozed),
+          ...splitGroupRows(all, rows, snoozedRows),
         };
       })
     : [];
@@ -668,7 +669,7 @@ export default memo(function SidebarNav({
           {
             key: currentKey,
             list: { onPick: pickChat, actions: chatActions, computer: rowComputer(currentKey) },
-            snoozed: listedRecents.filter(inSnoozed),
+            snoozed: snoozedRows(listedRecents),
           },
         ]
   )
@@ -1153,6 +1154,7 @@ export default memo(function SidebarNav({
       <aside
         data-sidebar-collapsed={collapsed}
         aria-label="Workspace navigation"
+        {...sidebarMenu.props}
         className="panel-grain relative flex min-h-0 shrink-0 overflow-hidden rounded-window bg-surface shadow-card transition-[width]"
         style={
           {
@@ -1304,15 +1306,11 @@ export default memo(function SidebarNav({
               {filters}
               {usageButton}
             </div>
-            <Tooltip label="Settings" shortcut={keys.settings} align={collapsed ? "start" : "end"}>
-              <IconButton size={32} data-update-settings="" label="Settings" onClick={onOpenSettings}>
-                <Icon icon={Settings01Icon} size={16} />
-                <UpdateSettingsBadge />
-              </IconButton>
-            </Tooltip>
+            <SettingsButton collapsed={collapsed} onOpenSettings={onOpenSettings} />
           </div>
         </div>
       </aside>
+      {sidebarMenu.menu}
       {removingProject && <RemoveProjectDialog project={removingProject} onClose={() => setRemovingProject(null)} />}
       {!collapsed && (
         <ResizeHandle

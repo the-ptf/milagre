@@ -1,6 +1,7 @@
 import type { WebviewTag } from "electron";
 import {
   PAGE_PICK_CANCEL,
+  pageDescribeAreaScript,
   pagePickScript,
   pagePinsHidden,
   pagePinsScript,
@@ -11,6 +12,7 @@ import {
 import type { PageElement } from "@milagre/shared/page-comments";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { isRemoteKey } from "./computer-bridge";
+import { PAGE_AREA_CANCEL, pageAreaDrawScript, type DrawnArea } from "./page-area-draw.ts";
 import {
   changedThisLaunch,
   chatBrowser,
@@ -302,6 +304,11 @@ export function listenToBrowserPages(onKey: (chatKey: string, tabId: string, key
     else if (key === "w") closeBrowserTab(sender.chatKey, tabId);
     else onKey(sender.chatKey, tabId, key);
   });
+  const offHistory = bridge.onHistory?.(({ step, x, y }) => {
+    const page = shown && pages.get(shown.tabId);
+    if (!page || !shown || !within(shown.slot.closest("[data-slot=browser-dock]") ?? shown.slot, x, y)) return;
+    safe(() => (step < 0 ? page.webview.goBack() : page.webview.goForward()), undefined);
+  });
   const offOpen = bridge.onOpenUrl?.(({ chatKey, url }) => {
     if (typeof chatKey === "string" && /^https?:\/\//i.test(url)) openBrowserTab(chatKey, url, { agent: true });
   });
@@ -324,23 +331,30 @@ export function listenToBrowserPages(onKey: (chatKey: string, tabId: string, key
     offTab();
     offKey();
     offViewed?.();
+    offHistory?.();
     offOpen?.();
     offClose?.();
     offCloseChat?.();
   };
 }
 
+function within(element: Element, x: number, y: number) {
+  const rect = element.getBoundingClientRect();
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
 export const browserOverlay = (tabId: string): HTMLDivElement | null => pages.get(tabId)?.overlay ?? null;
 
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#007df3";
 const green = () => getComputedStyle(document.documentElement).getPropertyValue("--green").trim() || "#199a4d";
+const orange = () => getComputedStyle(document.documentElement).getPropertyValue("--orange").trim() || "#ef720d";
 
 const pinned = new WeakSet<Page>();
 function applyPins(page: Page) {
   if (!page.pins.length && !pinned.has(page)) return;
   if (page.pins.length) pinned.add(page);
   else pinned.delete(page);
-  void call(page, (webview) => webview.executeJavaScript(pagePinsScript(page.pins, { accent: accent(), green: green(), showResolved: true })));
+  void call(page, (webview) => webview.executeJavaScript(pagePinsScript(page.pins, { accent: orange(), green: green(), showResolved: true })));
 }
 
 export function setPagePins(tabId: string, pins: PagePin[]) {
@@ -361,6 +375,25 @@ export async function pickOnPage(tabId: string): Promise<PageElement | null | un
 export function cancelPagePick(tabId: string) {
   const page = pages.get(tabId);
   if (page) void call(page, (webview) => webview.executeJavaScript(PAGE_PICK_CANCEL));
+}
+
+/** While the picker runs, the box the user draws by holding and dragging; null when cancelled or the page is gone. */
+export async function drawAreaOnPage(tabId: string): Promise<DrawnArea | null> {
+  const page = pages.get(tabId);
+  if (!page) return null;
+  return ((await call(page, (webview) => webview.executeJavaScript(pageAreaDrawScript(orange()), true))) as DrawnArea | null | undefined) ?? null;
+}
+
+export function cancelAreaDraw(tabId: string) {
+  const page = pages.get(tabId);
+  if (page) void call(page, (webview) => webview.executeJavaScript(PAGE_AREA_CANCEL));
+}
+
+export async function describePageArea(tabId: string, area: DrawnArea): Promise<PageElement | null> {
+  const page = pages.get(tabId);
+  if (!page) return null;
+  const script = pageDescribeAreaScript(area.x, area.y, area.width, area.height);
+  return ((await call(page, (webview) => webview.executeJavaScript(script))) as PageElement | null | undefined) ?? null;
 }
 
 export async function capturePageElement(tabId: string, box: PageElement["box"]): Promise<string | null> {

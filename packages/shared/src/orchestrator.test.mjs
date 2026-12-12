@@ -6,6 +6,7 @@ import {
   checksEditable,
   checksSummary,
   normalizeBriefChecks,
+  taskRoomFacts,
   RULE_MAX,
   ORCHESTRATOR_DEFAULTS,
   MASCOT_COLORS,
@@ -34,6 +35,7 @@ import {
   titleFromPrompt,
   trustScore,
   normalizeOrchestratorMessages,
+  withOrchestratorVideo,
 } from "./orchestrator.mjs";
 
 test("settings start off with the picked defaults and keep only known values", () => {
@@ -42,7 +44,7 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(settings.autopilot, "answer");
   assert.equal(settings.useOtherComputers, true);
   assert.equal(settings.mascotColor, "#3e9afd");
-  assert.equal(settings.boardHidden, true);
+  assert.equal(settings.boardHidden, false);
   assert.equal(settings.startDelaySeconds, 10);
   assert.equal(settings.roles.length, ORCHESTRATOR_DEFAULTS.roles.length);
   const odd = normalizeOrchestratorSettings({
@@ -54,7 +56,7 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(odd.autopilot, "answer");
   assert.equal(odd.vetoSeconds, 30);
   assert.equal(odd.mascotColor, "#3e9afd");
-  assert.equal(normalizeOrchestratorSettings({ boardHidden: false }).boardHidden, false);
+  assert.equal(normalizeOrchestratorSettings({ boardHidden: true }).boardHidden, true);
   assert.equal(settings.autoStart, true);
   assert.equal(normalizeOrchestratorSettings({ autoStart: false }).autoStart, false);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 7);
@@ -345,6 +347,7 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     at: 159,
     taskId: null,
     images: 0,
+    videos: [],
     pending: false,
     brief: null,
     replyTo: null,
@@ -353,10 +356,15 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     replyDraft: null,
     status: null,
     taskIds: [],
+    choices: [],
     cards: [],
     sources: [],
     routine: null,
   });
+  const [asking] = normalizeOrchestratorMessages([
+    { id: "q", role: "bot", text: "Which PRs?", choices: ["Tasks you started", "All PRs", " ", 7, "x".repeat(200), "Fourth"] },
+  ]);
+  assert.deepEqual(asking.choices, ["Tasks you started", "All PRs", "x".repeat(80)]);
   const [briefed, half] = normalizeOrchestratorMessages([
     {
       id: "b",
@@ -388,6 +396,16 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     prompt: "In rd-bankline…",
   });
   assert.equal(half.brief, null);
+});
+
+test("a task keeps the room measured where it was placed, and says it as short facts", () => {
+  const task = normalizeOrchestratorTask({ id: "t1", prompt: "x", room: { cpu: 0.154, memoryFree: 1.4, agents: 2 } });
+  assert.deepEqual(task.room, { cpu: 0.154, memoryFree: 1, agents: 2 });
+  assert.deepEqual(taskRoomFacts(task.room), ["85% CPU free", "100% memory free", "2 agents running"]);
+  assert.deepEqual(taskRoomFacts({ cpu: null, memoryFree: null, agents: 0 }), ["No agents running"]);
+  assert.equal(normalizeOrchestratorTask({ id: "t2", prompt: "x", room: { cpu: "busy" } }).room, null);
+  assert.equal(normalizeOrchestratorTask({ id: "t3", prompt: "x" }).room, null);
+  assert.deepEqual(taskRoomFacts(null), []);
 });
 
 test("a task keeps the owner's own words, its question and when it starts", () => {
@@ -453,4 +471,26 @@ test("the folded checks row counts its rules and looks, and checks change only b
     ["waiting", "needs-answer", "needs-project", "routing", "started"].map((state) => checksEditable({ state })),
     [true, true, true, false, false],
   );
+});
+
+test("a composer keeps one video per host path, at most three", () => {
+  const video = (path) => ({ id: path, name: path.slice(1), path });
+  const one = withOrchestratorVideo([], video("/a.mp4"));
+  assert.deepEqual(one, [video("/a.mp4")]);
+  assert.equal(withOrchestratorVideo(one, video("/a.mp4")), one, "the same file saved twice stays one chip");
+  const three = ["/a.mp4", "/b.mp4", "/c.mp4"].map(video);
+  assert.deepEqual(withOrchestratorVideo(three, video("/d.mp4")), three);
+});
+
+test("videos on a task or message keep a name and an absolute path, at most three", async () => {
+  const { normalizeOrchestratorVideos, normalizeOrchestratorMessage, normalizeOrchestratorTask } = await import("./orchestrator.mjs");
+  const four = Array.from({ length: 4 }, (_, index) => ({ name: `Video ${index}.mp4`, path: `/data/uploads/${index}/Video.mp4` }));
+  assert.equal(normalizeOrchestratorVideos(four).length, 3);
+  assert.deepEqual(
+    normalizeOrchestratorVideos([{ name: " Clip.mov ", path: "/a/Clip.mov" }, { name: "x", path: "relative.mp4" }, { path: "/a/b.mp4" }, null]),
+    [{ name: "Clip.mov", path: "/a/Clip.mov" }],
+  );
+  assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "", videos: four.slice(0, 1) }).videos, four.slice(0, 1));
+  assert.deepEqual(normalizeOrchestratorMessage({ id: "m", role: "user", text: "" }).videos, []);
+  assert.deepEqual(normalizeOrchestratorTask({ id: "t", prompt: "p", videos: four.slice(0, 2) }).videos, four.slice(0, 2));
 });

@@ -98,24 +98,26 @@ function routineFrame(title: string, width: number | null, onClose: (() => void)
   return (
     <>
       <Stack.Screen options={{ title }} />
-      <Stack.Toolbar placement="right">
-        {showRun ? (
-          Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon="play.fill" accessibilityLabel="Run now" disabled={!runNow} onPress={() => runNow?.()} />
+      <>
+        <Stack.Toolbar placement="right">
+          {showRun ? (
+            Platform.OS === "ios" ? (
+              <Stack.Toolbar.Button icon="play.fill" accessibilityLabel="Run now" disabled={!runNow} onPress={() => runNow?.()} />
+            ) : (
+              <Stack.Toolbar.View>
+                <HeaderButton label="Run now" icon={PlayIcon} onPress={runNow ?? undefined} />
+              </Stack.Toolbar.View>
+            )
+          ) : null}
+          {!showEdit ? null : Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon="pencil" accessibilityLabel="Edit" disabled={!edit} onPress={() => edit?.()} />
           ) : (
             <Stack.Toolbar.View>
-              <HeaderButton label="Run now" icon={PlayIcon} onPress={runNow ?? undefined} />
+              <HeaderButton label="Edit" icon={PencilEdit02Icon} onPress={edit ?? undefined} />
             </Stack.Toolbar.View>
-          )
-        ) : null}
-        {!showEdit ? null : Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="pencil" accessibilityLabel="Edit" disabled={!edit} onPress={() => edit?.()} />
-        ) : (
-          <Stack.Toolbar.View>
-            <HeaderButton label="Edit" icon={PencilEdit02Icon} onPress={edit ?? undefined} />
-          </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+          )}
+        </Stack.Toolbar>
+      </>
       {children}
     </>
   );

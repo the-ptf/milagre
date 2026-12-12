@@ -7,6 +7,22 @@ const path = require("node:path");
 const analysis = { provider: "codex", model: "gpt-6.2-astra" };
 const models = async () => ({ codex: [{ id: analysis.model, name: "GPT-6.2-Astra", recommended: true }], claude: [] });
 
+test("an unquoted analysis command or model selection takes precedence over an open choice", async (t) => {
+  const { orchestrator, store } = setup(t, { extraPorts: { models } });
+  for (const [label, options] of [
+    ["/analyze codex: review happiergym", {}],
+    ["All PRs", { analysis }],
+  ]) {
+    const ask = store.addMessage({ role: "user", text: "Which PRs merged?" });
+    store.addMessage({ role: "bot", answers: ask.id, choices: [label, "Other"], text: "Which scope?" });
+    const task = await orchestrator.send(label, options);
+    await settled(orchestrator, task.id);
+    assert.deepEqual(store.task(task.id).analysis, analysis);
+    assert.equal(store.task(task.id).scopeQuestion, undefined);
+    assert.equal(store.read().messages.findLast((message) => message.role === "user").replyTo, null);
+  }
+});
+
 test("an MCP execution handoff keeps the caller's mode and Project grant through storage and rerouting", async (t) => {
   const { orchestrator, store, calls, dir } = setup(t);
   orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
@@ -32,12 +48,14 @@ test("out-of-scope MCP execution never creates a local Chat or starts on another
   orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
   const { orchestratorMcpMethods } = require("./mcp.cjs");
   const mcp = orchestratorMcpMethods({ send: orchestrator.send, callerMode: async () => "ask" });
-  const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
-    currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }),
-  });
-  await settled(orchestrator, task.id);
-  assert.equal(store.task(task.id).state, "failed");
-  assert.match(store.task(task.id).error, /originating MCP grant/);
+  await assert.rejects(
+    mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
+      currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }),
+    }),
+    /The task did not start: Project is outside the originating MCP grant/,
+  );
+  const [task] = store.read().tasks;
+  assert.equal(task.state, "failed");
   assert.equal(calls.emptyChats.length, 0);
   assert.equal(calls.sent.length, 0);
   assert.equal(invoked.filter(([, method]) => method === "orchestrator:start-here").length, 0);

@@ -20,6 +20,36 @@ export function isSnoozed(session, now = Date.now()) {
   return Boolean(session?.snoozed_until) && session.snoozed_until > now && !session.done_at && !session.archived;
 }
 
+/**
+ * The Chats above `key` that are set aside, nearest first. A subchat sleeps with its snoozed parent: it leaves the sidebar
+ * with it, comes back when it wakes, and wakes it when it needs the user. A loop in a broken chain stops where it repeats.
+ */
+export function asleepAbove(key, parentOf, asleep) {
+  const found = [];
+  const seen = new Set([key]);
+  for (let at = parentOf(key); at !== undefined && !seen.has(at); at = parentOf(at)) {
+    seen.add(at);
+    if (asleep(at)) found.push(at);
+  }
+  return found;
+}
+
+/** `rows` without the subchats whose parent, or a Chat further up, is set aside by `asleep`. */
+export function withoutSleepingFamilies(rows, keyOf, parentOf, asleep) {
+  if (!rows.some((row) => asleep(row))) return rows;
+  const byKey = new Map(rows.map((row) => [keyOf(row), row]));
+  const parentAt = (at) => {
+    const row = byKey.get(at);
+    return row === undefined ? undefined : parentOf(row);
+  };
+  const asleepAt = (at) => {
+    const row = byKey.get(at);
+    return row !== undefined && asleep(row);
+  };
+  const kept = rows.filter((row) => !asleepAbove(keyOf(row), parentAt, asleepAt).length);
+  return kept.length === rows.length ? rows : kept;
+}
+
 export const snoozeDue = (session, now = Date.now()) => Boolean(session?.snoozed_until) && session.snoozed_until <= now;
 
 export const wakesSnoozed = (event) => ["permission-request", "question-request", "turn-failed"].includes(event?.type);

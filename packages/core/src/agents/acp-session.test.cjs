@@ -16,7 +16,7 @@ const FAKE = path.join(__dirname, "fixtures", "fake-acp-agent.cjs");
 const AGENT = "/opt/antigravity/agy_acp_server.par";
 const TURN = { prompt: "Hi", images: [], model: "gemini-3.8-flash-high", permissionMode: "ask" };
 
-function antigravity(t, { scenario = "reply", resumeId, linked, mcpExtras, command = AGENT, interruptGraceMs, workspaceRoots, env } = {}) {
+function antigravity(t, { scenario = "reply", resumeId, linked, mcpExtras, command = AGENT, interruptGraceMs, workspaceRoots, env, steer = true } = {}) {
   const events = [];
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-acp-test-"));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-acp-cwd-"));
@@ -31,7 +31,7 @@ function antigravity(t, { scenario = "reply", resumeId, linked, mcpExtras, comma
     workspaceRoots,
     clientVersion: "test",
     interruptGraceMs,
-    config: { ...antigravityAcp, tempRoot },
+    config: { ...antigravityAcp, steer, tempRoot },
     emit: (event) => events.push(event),
     createRpc: (options) => {
       spawned.push(options);
@@ -491,18 +491,56 @@ test("acpDiff marks a new file as added lines", () => {
   assert.equal(acpDiff({ path: "/a.txt", newText: "hi\n" }), "--- /a.txt\n+++ /a.txt\n@@ -0,0 +1,1 @@\n+hi");
 });
 
-test("an interaction_ request is a single-choice question", async (t) => {
+test("an interaction_ request is a single-choice question that also takes a typed answer", async (t) => {
   const { session, events } = antigravity(t, { scenario: "question" });
   await session.startTurn(TURN);
   await waitUntil(() => of(events, "question-request").length === 1);
   const [question] = of(events, "question-request");
   assert.deepEqual(question.questions, [
-    { id: "0", header: "", question: "Which color?", options: [{ label: "Red" }, { label: "Green" }], multiSelect: false, allowOther: false, secret: false },
+    { id: "0", header: "", question: "Which color?", options: [{ label: "Red" }, { label: "Green" }], multiSelect: false, allowOther: true, secret: false },
   ]);
   assert.equal(of(events, "permission-request").length, 0);
   assert.equal(session.answerQuestion(question.requestId, { 0: ["Green"] }), true);
   await ended(events);
   assert.equal(replyText(events), "picked:green");
+});
+
+test("a typed answer cancels the question and reaches the agent as the next prompt of the same turn", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "question" });
+  const { turnId } = await session.startTurn(TURN);
+  await waitUntil(() => of(events, "question-request").length === 1);
+  assert.equal(session.answerQuestion(of(events, "question-request")[0].requestId, { 0: ["Teal, like the logo"] }), true);
+  await ended(events);
+  assert.deepEqual(of(events, "turn-started"), [{ type: "turn-started", turnId }]);
+  assert.deepEqual(events.filter(isTerminal), [{ type: "turn-completed" }]);
+  assert.equal(
+    replyText(events),
+    'picked:cancelled\n\nheard:You asked: "Which color?". Instead of one of your options, the user answered:\n\nTeal, like the logo',
+  );
+  assert.equal((await sent(session, "session/cancel")).length, 1);
+  assert.equal((await sent(session, "session/prompt")).length, 2);
+});
+
+test("a typed answer waits for an agent that holds the cancel instead of stopping it", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "question-stubborn", interruptGraceMs: 50 });
+  await session.startTurn(TURN);
+  await waitUntil(() => of(events, "question-request").length === 1);
+  session.answerQuestion(of(events, "question-request")[0].requestId, { 0: ["Teal"] });
+  await waitUntil(() => replyText(events) === "picked:cancelled");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(session.closed, false);
+  assert.equal(events.some(isTerminal), false);
+  await session.rpc.request("fake/finish");
+  await ended(events);
+  assert.deepEqual(events.filter(isTerminal), [{ type: "turn-completed" }]);
+  assert.match(replyText(events), /heard:You asked: "Which color\?"\. Instead of one of your options, the user answered:\n\nTeal$/);
+});
+
+test("an agent that can't steer keeps its question to the options", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "question", steer: false });
+  await session.startTurn(TURN);
+  await waitUntil(() => of(events, "question-request").length === 1);
+  assert.equal(of(events, "question-request")[0].questions[0].allowOther, false);
 });
 
 test("a dismissed question is answered as cancelled", async (t) => {
@@ -608,6 +646,7 @@ test("Stop cancels the prompt and keeps the process when the agent honours it", 
   await session.interrupt();
   await ended(events);
   assert.deepEqual(events.at(-1), { type: "turn-cancelled" });
+  assert.equal(replyText(events), "Working");
   assert.equal(session.closed, false);
   assert.equal((await sent(session, "session/cancel")).length, 1);
 });
@@ -643,8 +682,32 @@ test("Stop that has to kill the agent also stops the commands it started in grou
   await waitUntil(() => !alive());
 });
 
-test("a message sent while a turn runs starts the next turn", async (t) => {
+test("a message sent while a turn runs cancels the prompt and continues the same turn with it", async (t) => {
   const { session, events } = antigravity(t, { scenario: "slow" });
+  const { turnId } = await session.startTurn(TURN);
+  await waitUntil(() => replyText(events) === "Working");
+  assert.deepEqual(await session.startTurn({ ...TURN, prompt: "Use the blue one" }), { turnId, steered: true });
+  await waitUntil(() => replyText(events) === "Working\n\nWorking");
+  assert.equal(of(events, "turn-started").length, 1);
+  assert.equal(events.some(isTerminal), false);
+  assert.equal((await sent(session, "session/cancel")).length, 1);
+  const prompts = await sent(session, "session/prompt");
+  assert.deepEqual(prompts.at(-1).prompt, [{ type: "text", text: "Use the blue one" }]);
+  await session.rpc.request("fake/finish");
+  await ended(events);
+  assert.deepEqual(events.filter(isTerminal), [{ type: "turn-completed" }]);
+});
+
+test("a steered message to an agent that holds the cancel starts a fresh turn after it is stopped", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "stubborn", interruptGraceMs: 100 });
+  await session.startTurn(TURN);
+  await waitUntil(() => replyText(events) === "Working");
+  await assert.rejects(session.startTurn({ ...TURN, prompt: "Use the blue one" }), (error) => error.sessionClosed === true);
+  assert.deepEqual(events.filter(isTerminal), [{ type: "turn-cancelled" }]);
+});
+
+test("a message sent while a turn runs starts the next turn when the agent can't steer", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "slow", steer: false });
   await session.startTurn(TURN);
   await waitUntil(() => replyText(events) === "Working");
   const queued = session.startTurn({ ...TURN, prompt: "Next" });
@@ -657,7 +720,7 @@ test("a message sent while a turn runs starts the next turn", async (t) => {
 });
 
 test("Stop drops a message that was waiting for the turn, and a message sent after Stop starts the next turn", async (t) => {
-  const { session, events } = antigravity(t, { scenario: "slow" });
+  const { session, events } = antigravity(t, { scenario: "slow", steer: false });
   await session.startTurn(TURN);
   await waitUntil(() => replyText(events) === "Working");
   const queued = session.startTurn({ ...TURN, prompt: "Dropped" });
@@ -672,7 +735,7 @@ test("Stop drops a message that was waiting for the turn, and a message sent aft
 });
 
 test("Stop drops a waiting message when it has to kill the agent", async (t) => {
-  const { session, events } = antigravity(t, { scenario: "stubborn", interruptGraceMs: 100 });
+  const { session, events } = antigravity(t, { scenario: "stubborn", interruptGraceMs: 100, steer: false });
   await session.startTurn(TURN);
   await waitUntil(() => replyText(events) === "Working");
   const queued = session.startTurn({ ...TURN, prompt: "Dropped" });

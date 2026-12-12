@@ -12,6 +12,8 @@ import {
   pcm16,
   speakReply,
   replyTimeout,
+  CONTINUATION_MS,
+  spokenRequest,
   waveLevel,
   type CallRefs,
   type CallWaiting,
@@ -19,7 +21,7 @@ import {
 } from "@milagre/shared/voice-turns";
 import { speakLine } from "../../lib/call-voice";
 import { useSettings } from "../../lib/settings";
-import { callChime } from "./call-chime";
+import { callChime, thinkingChime } from "./call-chime";
 import { createSpeaker, type Speaker } from "./voice-speaker";
 
 export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
@@ -134,7 +136,7 @@ export function useVoiceCall(
   const tracker = useRef(createTurnTracker());
   const checking = useRef(false);
   const early = useRef(earlyTranscript());
-  const turns = useRef(0);
+  const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.desktop }));
   const spokenText = useRef("");
   const known = useRef(messages);
   const spokenLanguage = whisperLanguage(CALL_LANGUAGES.find((entry) => entry.value === voices.language)?.whisper ?? "en", whisper);
@@ -215,17 +217,15 @@ export function useVoiceCall(
   /** What you said, written down and sent; a noise or a filler word is dropped, and an interrupted reply carries on. */
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
-      const turn = (turns.current += 1);
       tracker.current.reset();
       const interrupted = Boolean(playback.current?.paused);
-      if (!interrupted) move("thinking");
-      const heard = await (written ?? transcribe(audio))
-        .then((text) => text.trim())
-        .catch((cause: unknown) => {
-          fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
-          return "";
-        });
-      if (turn !== turns.current || live.current === "off" || live.current === "muted") return;
+      const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
+        fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return "";
+      });
+      const ended = request.current.end(text, interrupted || !audio.length ? 0 : undefined);
+      const heard = await ended.text;
+      if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
         if (!resumeSpeaking()) listen();
         return;
@@ -249,6 +249,7 @@ export function useVoiceCall(
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
+      if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void window.milagre.warmOrchestratorCall({ voices: config.current.voices }).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
@@ -257,6 +258,7 @@ export function useVoiceCall(
         move("listening");
         return;
       }
+      if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
       if (event.type === "misfire") return void resumeSpeaking();
       const turn = tracker.current.turn;
       if (event.type === "timeout") return void endTurn(event.audio, early.current.take(turn, event.voiced));
@@ -301,28 +303,24 @@ export function useVoiceCall(
     });
   }, [fail, onTurn]);
 
-  const closeMic = useCallback(() => {
-    closeMicrophone(mic.current);
-    mic.current = null;
-  }, []);
-
   useEffect(() => speakReply(messages, refs, speaker), [messages, refs, speaker]);
 
   useEffect(() => {
-    if (phase !== "thinking") return;
-    return replyTimeout(refs, { listen, giveUpMs: REPLY_WAIT_MS });
-  }, [phase, refs, speaker, listen]);
+    if (phase === "thinking") return replyTimeout(refs, { listen, cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
+  }, [phase, refs, listen]);
 
   const end = useCallback(() => {
     if (live.current !== "off" && live.current !== "setup") callChime("end");
     move("off");
     setCallId(null);
     waiting.current = null;
+    request.current.clear();
     stopSpeaking();
-    closeMic();
+    closeMicrophone(mic.current);
+    mic.current = null;
     tracker.current.reset();
     level.current = 0;
-  }, [closeMic, move, setCallId, stopSpeaking]);
+  }, [move, setCallId, stopSpeaking]);
 
   const start = useCallback(async () => {
     if (live.current !== "off") return;
@@ -354,6 +352,7 @@ export function useVoiceCall(
   const toggleMute = useCallback(() => {
     if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
+    request.current.clear();
     if (live.current === "muted") return move("listening");
     level.current = 0;
     move("muted");
@@ -374,9 +373,10 @@ export function useVoiceCall(
     () => () => {
       live.current = "off";
       stopSpeaking();
-      closeMic();
+      closeMicrophone(mic.current);
+      mic.current = null;
     },
-    [closeMic, stopSpeaking],
+    [stopSpeaking],
   );
 
   return { phase, callId, setup, error, level, start, end, toggleMute, interrupt };

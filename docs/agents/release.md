@@ -1,5 +1,11 @@
 # Releases
 
+## Website
+
+**Deploy website** (`.github/workflows/deploy-site.yml`) publishes the `milagre-site` Cloudflare Worker when a push to `main` changes website inputs, including the shared design system and CLI reference. Each run checks out current `main`, builds and tests the website, and tags the Worker version with the commit it shipped. Dispatch the workflow on `main` to redeploy the current site.
+
+The `website-production` GitHub environment allows deployments from `main` and holds `CLOUDFLARE_SITE_API_TOKEN`. Use a dedicated token with Workers Scripts Write for the owning account and Workers Routes Write and Zone Read for `milagre.cloud`. The workflow uses the repository's `CLOUDFLARE_ACCOUNT_ID` secret.
+
 ## Desktop packages
 
 macOS is available through the [public Homebrew tap](https://github.com/the-ptf/homebrew-tap):

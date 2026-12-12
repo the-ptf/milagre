@@ -1,3 +1,5 @@
+import { triggerChipText } from "./routines.mjs";
+
 const DAY_MS = 864e5;
 const MAX_EXPIRY_MS = 30 * DAY_MS;
 const MAX_RUNS_LIMIT = 1000;
@@ -6,6 +8,15 @@ const PROMPT_MAX = 4000;
 const HEARTBEAT_DAYS = 7;
 export const EVERY_MINUTES = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30];
 export const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
+export const ROUTINE_REPEAT_PRESETS = [
+  { unit: "min", every: 1 },
+  { unit: "min", every: 5 },
+  { unit: "min", every: 15 },
+  { unit: "h", every: 1 },
+  { unit: "h", every: 6 },
+  { unit: "h", every: 24 },
+];
+export const ROUTINE_FORM_STEPS = ["Start", "Where", "Prompt", "Review"];
 const MINUTES_RULE = `Every N minutes must divide 60 (${EVERY_MINUTES.join(", ")})`;
 const HOURS_RULE = `Every N hours must divide 24 (${EVERY_HOURS.join(", ")})`;
 const CHAT_ONLY_SCHEDULE = "Only schedule triggers can target an existing Chat";
@@ -245,21 +256,75 @@ function endOf(state, now) {
   return {};
 }
 
-function common(form, now) {
-  const state = isCommentRoutine(form) && form.runIn !== "orchestrator" ? { ...form, runIn: "worktree" } : form;
-  const name = text(state.name);
+function nameOf(value) {
+  const name = text(value);
   if (!name) return fail("name", "Give the Routine a name");
   if (name.length > NAME_MAX) return fail("name", `A name is at most ${NAME_MAX} characters`);
+  return { name };
+}
+
+function promptOf(value) {
+  const prompt = text(value);
+  if (!prompt) return fail("prompt", "Write what the agent should do");
+  if (prompt.length > PROMPT_MAX) return fail("prompt", `A prompt is at most ${PROMPT_MAX} characters`);
+  return { prompt };
+}
+
+function signatureProblem(state, existing) {
+  if (state.trigger === "webhook" && state.webhook.signed === true && !text(state.webhook.signingSecret) && existing?.signed !== true)
+    return fail("signingSecret", SIGNED_NEEDS_SECRET);
+  return null;
+}
+
+export function routineFormTriggerText(state, localZone) {
+  const { trigger } = triggerOf(state);
+  if (trigger?.kind === "webhook") return "Webhook";
+  if (trigger) return triggerChipText(trigger, localZone);
+  return state.trigger === "linear" ? "Linear event" : "Schedule";
+}
+
+export function routineStepProblem(state, step, { routine, flow } = {}) {
+  switch (step) {
+    case "Start": {
+      const name = nameOf(state.name);
+      if (name.error) return name;
+      const trigger = triggerOf(state);
+      return trigger.error ? trigger : signatureProblem(state, routine?.trigger);
+    }
+    case "Where": {
+      const target = isCommentRoutine(state) && routine?.target.kind === "new-chat" ? routine.target : targetOf(state);
+      return target.error ? target : null;
+    }
+    case "Prompt": {
+      if (flow) return null;
+      const prompt = promptOf(state.prompt);
+      return prompt.error ? prompt : null;
+    }
+    default:
+      return null;
+  }
+}
+
+export function routineStepForField(field) {
+  if (field === "stop") return "Review";
+  if (field === "prompt") return "Prompt";
+  if (field === "project" || field === "runIn" || field === "chat") return "Where";
+  return "Start";
+}
+
+function common(form, now) {
+  const state = isCommentRoutine(form) && form.runIn !== "orchestrator" ? { ...form, runIn: "worktree" } : form;
+  const name = nameOf(state.name);
+  if (name.error) return name;
   const trigger = triggerOf(state);
   if (trigger.error) return trigger;
   const target = targetOf(state);
   if (target.error) return target;
-  const prompt = text(state.prompt);
-  if (!prompt) return fail("prompt", "Write what the agent should do");
-  if (prompt.length > PROMPT_MAX) return fail("prompt", `A prompt is at most ${PROMPT_MAX} characters`);
+  const prompt = promptOf(state.prompt);
+  if (prompt.error) return prompt;
   const end = endOf(state, now);
   if (end.error) return end;
-  return { name, prompt, trigger: trigger.trigger, target: target.target, end };
+  return { name: name.name, prompt: prompt.prompt, trigger: trigger.trigger, target: target.target, end };
 }
 
 export function formToInput(state, now = Date.now()) {
@@ -267,9 +332,10 @@ export function formToInput(state, now = Date.now()) {
   if (made.error) return made;
   const input = { name: made.name, prompt: made.prompt, trigger: made.trigger, target: made.target };
   if (made.trigger.kind === "webhook") {
+    const problem = signatureProblem(state);
+    if (problem) return problem;
     const secret = text(state.webhook.signingSecret);
     const signed = state.webhook.signed === true || Boolean(secret);
-    if (signed && !secret) return fail("signingSecret", SIGNED_NEEDS_SECRET);
     input.trigger = { kind: "webhook", signed };
     if (signed) {
       input.signingSecret = secret;
@@ -333,9 +399,10 @@ export function formToUpdate(state, routine, now = Date.now()) {
   if (made.error) return made;
   const patch = { name: made.name, prompt: made.prompt, trigger: made.trigger, ...(comment ? {} : { target: made.target }) };
   if (routine.trigger.kind === "webhook") {
+    const problem = signatureProblem(state, routine.trigger);
+    if (problem) return problem;
     const secret = text(state.webhook.signingSecret);
     const signed = Boolean(secret) || (state.webhook.signed ?? routine.trigger.signed) === true;
-    if (signed && !secret && routine.trigger.signed !== true) return fail("signingSecret", SIGNED_NEEDS_SECRET);
     patch.trigger = { kind: "webhook", signed };
     if (secret) patch.signingSecret = secret;
     if (signed) patch.signingHeader = text(state.webhook.signingHeader) || null;

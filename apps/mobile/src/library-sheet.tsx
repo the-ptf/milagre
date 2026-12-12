@@ -20,8 +20,10 @@ import { ArtifactPageTitle, artifactPageMenu, useChatDesigns, usePageTabs } from
 import { artifactPageSections, readPageChoice, versionSections } from "./artifact-pages";
 import { allComputers } from "./all-computers";
 import { confirmSheet } from "./confirm-store";
+import { space } from "./design-tokens";
 import { loadCanvasDesign } from "./design-font-cache";
-import { editLibraryDesign, libraryEditSections, useDesignLibrary } from "./design-library";
+import { editLibraryDesign, libraryEditSections, useDesignLibrary, useLibraryToast } from "./design-library";
+import { BottomToast } from "./primitives/toast";
 import { DesignsCanvas } from "./designs-sheet";
 import { designHtmlIn, designModeLabel, designModeMenu, pageModeChoices, pageModeMenu, shownDesignMode } from "./design-modes-menu";
 import type { DesignMode } from "@milagre/shared/design-modes";
@@ -64,6 +66,7 @@ export function LibrarySheet({
   const scopeKey = chatId ?? projectPath;
   const own = client && (!hostId || hostId === client.url) ? client : null;
   const source = chatId ? own : projectPath ? (own ?? (hostId ? allComputers.clientFor(hostId) : null)) : null;
+  const toast = useLibraryToast(source?.url, chatId);
   const library = useDesignLibrary(source, scopeKey, reconnects);
   const page = library?.pages.find((item) => item.id === pageId);
   const rows = useMemo(() => designGroups(page?.designs ?? []), [page]);
@@ -257,6 +260,7 @@ export function LibrarySheet({
           <DesignsCanvas ref={canvas} onMessage={onMessage} />
         )}
       </View>
+      {toast && <BottomToast key={toast.id} bottom={insets.bottom + space.xl} {...toast} />}
     </View>
   );
 }

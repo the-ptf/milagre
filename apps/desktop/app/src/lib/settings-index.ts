@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import {
   LINEAR_ADD_WORKSPACE,
   LINEAR_ADD_WORKSPACE_HINT,
@@ -24,50 +23,6 @@ import { SECRETS_COPY } from "@milagre/shared/secrets";
 
 export type DesktopSettingsEntry = SettingsSearchEntry<SettingsSection>;
 
-export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "computer">, string> = {
-  general: "General",
-  appearance: "Appearance",
-  chat: "Chat",
-  voice: "Voice",
-  notifications: "Notifications",
-  keybindings: "Keybindings",
-  models: "Models",
-  accounts: "Accounts",
-  usage: "Usage",
-  skills: "Skills",
-  mcp: "Connectors",
-  secrets: SECRETS_COPY.title,
-  browser: "Browser",
-  worktrees: "Worktrees",
-  fleet: "Fleet",
-  devices: "Phone & sharing",
-  "this-mac": `This ${computerNoun}`,
-  experimental: "Church",
-  about: "About",
-};
-
-export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
-  general: "editor sidebar chat order chat list done archive snooze snooze options keep awake",
-  worktrees:
-    "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
-  "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
-  usage: "token tokens cost spend dollars analytics estimated",
-  accounts: "sign in login claude codex antigravity kiro grok xai opencode zen go pi ollama openrouter local models profile per project link usage limits",
-  appearance: "theme dark light mode font size colors look plan usage limits",
-  chat: "messages transcript reasoning tool calls follow-up queue steer",
-  voice: "dictation speech whisper microphone language transcribe",
-  models: "default model permission mode compact context replies tldr concise",
-  keybindings: "shortcuts keyboard keys hotkeys",
-  browser: "links web sign-ins cookies",
-  secrets: "secrets keys api keys tokens passwords credentials env environment variables vault milagre-secrets",
-  notifications: "alerts sounds chimes push routines unread runs",
-  mcp: "connectors connections integrations linear issues slack sign in servers tools model context protocol milagre mcp",
-  fleet: "invite device qr code shared computers approvals permissions offline connections",
-  devices: "phone pairing computers remote qr published pages share simlock baguette iphone simulators reset access",
-  experimental: "church experimental beta labs orchestrator",
-  about: "version update privacy support",
-};
-
 export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "general", title: "Editor" },
   {
@@ -81,22 +36,16 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "general",
     title: "Chat order",
     group: "Sidebar",
-    description: "Newest Chat first keeps chats in place as replies arrive",
-    keywords: "sort newest latest message recent",
+    description: "Newest Chat first keeps chats in place as replies arrive; Free keeps the order you drag them into",
+    keywords: "sort newest latest message recent free manual drag arrange",
   },
   { page: "general", title: "Chat list", keywords: "sidebar layout" },
   {
     page: "general",
-    title: "One list",
+    title: "List",
     group: "Chat list",
-    description: "Newest first, Project on each row.",
-  },
-  {
-    page: "general",
-    title: "Title first",
-    group: "Chat list",
-    description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
-    keywords: "status edge alt rows",
+    description: "Each Chat's state at the row's edge, Project and PR under the title.",
+    keywords: "one list title first status edge rows",
   },
   {
     page: "general",
@@ -104,6 +53,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Chat list",
     description: "A group per Project that folds.",
     keywords: "grouped folders",
+  },
+  {
+    page: "general",
+    title: "Tree",
+    group: "Chat list",
+    description: "Each Project with its Worktrees, each Link with its Projects.",
+    keywords: "worktrees links nested",
   },
   { page: "general", title: "Done" },
   {
@@ -254,10 +210,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "chat",
     title: "While the agent works",
     group: "Messages during a turn",
-    description: "Send now steers the running turn; Queue waits for it to end.",
     keywords: "steer queue follow-up send now later",
   },
-  { page: "chat", title: DEVICE_NOTES_LABEL, description: DEVICE_NOTES_DESCRIPTION, keywords: "sent from phone ipad tokens" },
   { page: "chat", title: "Reasoning", keywords: "thinking" },
   {
     page: "chat",
@@ -480,22 +434,25 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     page: "accounts",
     title: "Switch accounts at usage limits",
     group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit, move its Project to the next signed-in account and continue.",
-    keywords: "rate limit auto switch",
+    description: "Move the Project to the next signed-in account and keep going. Providers may suspend accounts that do this.",
+    keywords: "rate limit auto switch ban suspend",
   },
   {
     page: "accounts",
     title: "Continue when the limit resets",
     group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit and no other account can take over, continue it at the reset time, up to a day later.",
+    description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "resume rate limit wait",
   },
-  { page: "accounts", title: "Per Project" },
   {
     page: "accounts",
-    title: "Project or Link",
-    group: "Per Project",
-    keywords: "account choose which",
+    title: "Signed in from a terminal",
+    keywords: "kiro grok opencode pi cli login terminal command",
+  },
+  {
+    page: "accounts",
+    title: "Projects",
+    keywords: "per project link which account assign choose",
   },
 
   {
@@ -697,6 +654,9 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "desktop apps control screen",
   },
 
+  { page: "experimental", title: "Stepping into Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Suggest separate work in Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
+  { page: "experimental", title: "Which Chats", group: "Angelo", keywords: "suggest separate work opt in interventions scope" },
   { page: "experimental", title: "Beta" },
   { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },

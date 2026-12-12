@@ -644,7 +644,7 @@ function useSessionState() {
   useEffect(() => {
     if (!client) return;
     return syncProject({
-      // All Chats can open Canvas before a Project is selected; Links still change on that computer.
+      // Links change on the computer before any Project is selected.
       connect: (options) => client.live(projectPath ?? "", options),
       snapshot: refresh,
       skipInitialPull: true,

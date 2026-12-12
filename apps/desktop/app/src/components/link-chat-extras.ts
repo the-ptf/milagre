@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import type { LinkChatSession, LinkState } from "@milagre/shared/model";
+import type { LinkChatSession, LinkState, OpenLink } from "@milagre/shared/model";
 import type { TerminalPlace } from "../lib/terminal-actions";
 import type { ChatMentionScope } from "./ChatMentions";
 import { bridgeForKey } from "../lib/computer-bridge";
@@ -12,6 +12,11 @@ import { useLinkedWork } from "../lib/linked-work";
 import type { Command } from "../lib/commands";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import type { AgentsFamily } from "./agents/SubagentTrack";
+import { scopeKey } from "@milagre/shared/chat-scopes";
+import type { ChatsHome } from "@milagre/shared/chats-home";
+import { draftKey, type DraftStore } from "../lib/draft-store";
+import { takeNewChatDraft, type createScopeDrafts } from "../lib/link-scope";
+import type { ChatComposerProps } from "./composer/chat-composer-props";
 
 /** What a Link Chat offers like a Project Chat: `@` mentions of the Link's other Chats, its Subchats, New Subchat and Run validation. */
 export function useLinkChatExtras(state: LinkState, owner: string, sessionId: number | null, chatId: string | null, openChat: (id: number) => void) {
@@ -79,4 +84,30 @@ export function useRunMarks(keys: { running: string; waiting: string; asking: st
     }),
     [keys.running, keys.waiting, keys.asking],
   );
+}
+
+/** Opens a new Chat in the scope `key`. Once it shows, it calls `takeDraft` for the text to start with, or keeps its own draft when that is empty. */
+export type NewChatInScope = (key: string, takeDraft?: () => string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => void;
+
+type LinkNewChat = { opened: OpenLink; draftStore: DraftStore; drafts: ReturnType<typeof createScopeDrafts>; onNewChatInScope?: NewChatInScope };
+
+/**
+ * A Link's composer props. Its new Chat has the heading a Project's has: the Link's name, and a picker that starts the new Chat
+ * in another Project or Link instead. The typed text leaves the Link only when the destination shows.
+ */
+export function linkComposer({ opened, draftStore, drafts, onNewChatInScope }: LinkNewChat): Pick<ChatComposerProps, "scopeKind" | "newChatProject"> {
+  const scope = { kind: "link" as const, linkId: opened.link.id };
+  const takeDraft = () => takeNewChatDraft(draftStore, drafts, scope, draftKey(scopeKey(scope), null));
+  const move =
+    onNewChatInScope && ((to: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => onNewChatInScope(to, takeDraft, home, others));
+  return {
+    scopeKind: "link",
+    newChatProject: {
+      key: scopeKey(scope),
+      name: opened.link.name,
+      link: { id: opened.link.id, projects: opened.projects.map((project) => project.name) },
+      onChange: move,
+      onLinkPick: move && ((id) => move(scopeKey({ kind: "link", linkId: id }))),
+    },
+  };
 }

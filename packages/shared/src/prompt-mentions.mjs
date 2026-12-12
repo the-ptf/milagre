@@ -61,6 +61,16 @@ export function shiftImageMentions(prompt, removedIndex) {
   return shiftMentions(prompt, removedIndex, /\[Image #([1-9]\d*)\]/g, formatImageMention);
 }
 
+/**
+ * The `[Image #N]` chips an edit took out of a draft of `count` photos: their 1-based numbers, highest first, and the
+ * edited draft with the others renumbered, so the caller removes those photos in that order.
+ */
+export function droppedImageMentions(previous, next, count) {
+  const after = mentionedImages(next, count);
+  const removed = [...mentionedImages(previous, count)].filter((index) => !after.has(index)).sort((a, b) => b - a);
+  return { removed, text: removed.reduce(shiftImageMentions, next) };
+}
+
 /** `shiftImageMentions` for `[Quote #N]` tokens. */
 export function shiftQuoteMentions(prompt, removedIndex) {
   return shiftMentions(prompt, removedIndex, /\[Quote #([1-9]\d*)\]/g, formatQuoteMention);
@@ -191,11 +201,11 @@ export function matchingMentionChats(chats, query, currentId) {
  */
 /**
  * A composer's rule for computer mentions: a computer this viewer knows is a chip at once; any other name becomes one as
- * soon as something follows it, so the draft reads as the sent message will (the viewer may not know every computer its
- * host is paired with).
+ * soon as something follows it or its closing quote ends it, so the draft reads as the sent message will (the viewer may
+ * not know every computer its host is paired with).
  */
 export const draftComputerMentions = (draft, computers) => (name, token) =>
-  token.end < draft.length || computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase());
+  token.end < draft.length || draft.endsWith('"') || computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase());
 
 export function matchingMentionComputers(computers, query) {
   const needle = query.toLowerCase();
@@ -248,26 +258,36 @@ export function shownQuoteMention(index) {
   return `\u201c${quoteLabel(index)}`;
 }
 
+/** How the phone field shows `@computer:<name>`: its chip font draws the leading `＠` as the computer icon. */
+export const shownComputerMention = (name) => `\uFF20${name}`;
+
+/** How the phone field shows `@project:<path>`: its chip font draws the leading `﹫` as the folder icon. */
+export const shownProjectMention = (name) => `\uFE6B${projectMentionLabel(name)}`;
+
+function shownLabel(part, title) {
+  if (part.kind === "quote") return shownQuoteMention(part.index);
+  if (part.kind === "computer") return shownComputerMention(part.name);
+  if (part.kind === "project") return shownProjectMention(part.name);
+  if (part.kind !== "chat") return null;
+  return `@${
+    String(title(part.id) ?? "")
+      .replace(/\s+/g, " ")
+      .trim() || "Chat"
+  }`;
+}
+
 /**
- * What a plain text field shows for a draft: a chat mention reads `@<title>` in place of `@chat:<id>`, and a quote
- * `“Quote #N` in place of `[Quote #N]`. `spans` pair each mention's place in the draft with its place in the shown text.
+ * What a plain text field shows for a draft: a chat mention reads `@<title>` in place of `@chat:<id>`, a quote
+ * `“Quote #N` in place of `[Quote #N]`, and a computer or Project its icon and name. `spans` pair each mention's place
+ * in the draft with its place in the shown text.
  */
 export function shownPrompt(parts, title) {
   let text = "";
   let offset = 0;
   const spans = [];
   for (const part of parts) {
-    if (part.kind === "chat" || part.kind === "project" || part.kind === "quote") {
-      const label =
-        part.kind === "quote"
-          ? shownQuoteMention(part.index)
-          : `@${
-              part.kind === "project"
-                ? projectMentionLabel(part.name)
-                : String(title(part.id) ?? "")
-                    .replace(/\s+/g, " ")
-                    .trim() || "Chat"
-            }`;
+    const label = shownLabel(part, title);
+    if (label !== null) {
       spans.push({ start: offset, end: offset + part.text.length, shownStart: text.length, shownEnd: text.length + label.length });
       text += label;
     } else text += part.text;

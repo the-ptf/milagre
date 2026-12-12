@@ -7,14 +7,17 @@ import { MenuRow, Popover } from "../primitives/Popover";
 import { CommentImageStrip, imageFilesOf, useCommentImages } from "./CommentImages";
 import type { DesignPin, PinControls } from "./comment-model";
 
-export type CardControls = Pick<PinControls, "onText"> &
-  Partial<Pick<PinControls, "onImages" | "onSendPin" | "onReply" | "onResolve" | "onEdit" | "onDelete" | "sending">> & { onSend?: () => void };
+export type CardControls = Pick<PinControls, "onText"> & Partial<Pick<PinControls, "onImages" | "onSend" | "onReply" | "onResolve" | "onEdit" | "onDelete">>;
 
 export const COMMENT_MENU = "data-comment-menu";
 
+/** What a comment pinned on a live screen shows of it: the part captured when it was pinned, or why there is none. */
+export type CommentCapture = { captureError?: string };
+
 /**
  * An open comment: a sent one shows its text, its thread and its actions (resolve, edit, delete, close) with a reply
- * row under it; a draft is the reply row alone. Either row sends to the agent at once.
+ * row under it that sends at once; a draft is the row alone, kept by Enter or its check and sent with the others by
+ * Cmd/Ctrl+Enter.
  */
 export function CommentCard({
   pin,
@@ -24,7 +27,7 @@ export function CommentCard({
   onClose,
   compact = false,
 }: {
-  pin: Pick<DesignPin, "key" | "text" | "images" | "resolved" | "replies" | "createdAt">;
+  pin: Pick<DesignPin, "key" | "text" | "images" | "resolved" | "replies" | "createdAt"> & CommentCapture;
   sent: boolean;
   label: string;
   comments: CardControls;
@@ -35,22 +38,24 @@ export function CommentCard({
   const [editing, setEditing] = useState<string | null>(null);
   const onImages = comments.onImages;
   const attached = useCommentImages(pin.images, !sent && onImages ? (images) => onImages(pin.key, images) : undefined);
-  const busy = comments.sending === pin.key;
   const value = sent ? reply : pin.text;
-  const ready = !busy && (!!value.trim() || (!sent && !!pin.images?.length));
+  const ready = !!value.trim() || (!sent && !!pin.images?.length);
   const canReply = !sent || !!comments.onReply;
-  const keeps = !sent && !comments.onSendPin;
-  const submit = async () => {
-    if (!ready) return;
-    if (!sent) return comments.onSendPin ? comments.onSendPin(pin.key) : comments.onSend?.();
-    if (await comments.onReply?.(pin.key, reply)) setReply("");
+  const sendReply = async () => {
+    if (ready && (await comments.onReply?.(pin.key, reply))) setReply("");
   };
+  const keep = () => ready && onClose();
   const saveEdit = () => {
     if (editing?.trim() && editing.trim() !== pin.text) comments.onEdit?.(pin.key, editing.trim());
     setEditing(null);
   };
   return (
     <div className="flex flex-col gap-2">
+      {pin.captureError && (
+        <p role="alert" data-slot="comment-capture-error" className="px-1 text-11 text-red-ink">
+          {pin.captureError}
+        </p>
+      )}
       {sent && !compact && <CardHeader pin={pin} comments={comments} onClose={onClose} onEdit={() => setEditing(pin.text)} />}
       {sent &&
         (editing === null ? (
@@ -114,8 +119,9 @@ export function CommentCard({
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                if (keeps && !(event.metaKey || event.ctrlKey)) onClose();
-                else void submit();
+                if (sent) void sendReply();
+                else if (event.metaKey || event.ctrlKey) comments.onSend?.();
+                else keep();
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
@@ -126,13 +132,13 @@ export function CommentCard({
           />
           <button
             type="button"
-            aria-label="Send"
-            data-slot="artifact-comment-send"
+            aria-label={sent ? "Send" : "Keep as a draft"}
+            data-slot={sent ? "artifact-comment-send" : "artifact-comment-keep"}
             disabled={!ready}
-            onClick={() => void submit()}
+            onClick={() => (sent ? void sendReply() : keep())}
             className={`mb-px grid size-5 shrink-0 place-items-center rounded-full transition-colors duration-fast ${ready ? "bg-ink text-on-ink active:scale-press" : "bg-field text-ink-4"}`}
           >
-            <Icon icon={ArrowUp02Icon} size={12} />
+            <Icon icon={sent ? ArrowUp02Icon : Tick02Icon} size={12} />
           </button>
         </div>
       )}

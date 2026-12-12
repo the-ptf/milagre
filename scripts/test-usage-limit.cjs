@@ -1,4 +1,4 @@
-// Run with node scripts/test-usage-limit.cjs. Checks the usage-limit card under a reply the plan's limit stopped:
+// Run with node scripts/test-usage-limit.cjs. Checks the usage-limit card under a reply the plan's limit stopped, which replaces the provider's own limit message (a failure that isn't a limit keeps its message):
 // its headline shows on its own while a turn runs or the reply isn't the Chat's last message; with the Chat idle it
 // lists the Project's other accounts (signed-out ones greyed), a failed switch says why and re-enables, a good one calls
 // the bridge and replaces the buttons with the result; no other account offers Add account, and only limited ones also
@@ -56,6 +56,9 @@ window.milagre = Object.freeze({
   saveLimitAutoSwitch: async (value) => (window.autoSaves.push(value), { autoSwitch: value }),
   listRecentProjects: async () => [],
   listProjects: async () => [],
+  listAccountScopes: async () => [],
+  readAccountUsage: async () => ({ providers: [] }),
+  getCachedAccountUsage: async () => ({ providers: [] }),
 });
 const bridge = {
   ...window.milagre,
@@ -77,7 +80,15 @@ const bridge = {
     return { continued: true, label: "work@example.com" };
   },
 };
-const limited = { id: 2, session_id: 7, role: "assistant", body: "You've hit your session limit · resets 12:10pm", outcome: "failed", context: { kind: "limit", provider: "claude", accountId: "default", resetsAt: scenario === "unknown-reset" ? undefined : future } };
+const notice = "You've hit your session limit · resets 12:10pm";
+const limited = {
+  id: 2,
+  session_id: 7,
+  role: "assistant",
+  body: scenario === "partial" ? "Half the export is wired.\\n\\n" + notice : notice,
+  outcome: "failed",
+  context: { kind: "limit", provider: "claude", accountId: "default", resetsAt: scenario === "unknown-reset" ? undefined : future, ...(scenario === "partial" ? { notice } : {}) },
+};
 function Fixture() {
   const [pending, setPending] = useState(undefined);
   window.setPending = setPending;
@@ -85,6 +96,10 @@ function Fixture() {
     { id: 1, session_id: 7, context: null, role: "user", body: "Wire up the invoices export" },
     limited,
     ...(scenario === "older" ? [{ id: 3, session_id: 7, context: null, role: "user", body: "Try again" }] : []),
+    ...(scenario === "other-failure" ? [
+      { id: 3, session_id: 7, context: null, role: "user", body: "Try another model" },
+      { id: 4, session_id: 7, role: "assistant", body: "Agent error: The model gpt-x is not supported.", outcome: "failed", context: null },
+    ] : []),
     ...(scenario === "reset" ? [
       { id: 3, session_id: 7, role: "user", body: "Continued after the usage limit reset", context: { kind: "limit-reset" } },
       { id: 4, session_id: 7, role: "assistant", body: "The export is finished", outcome: "completed", context: null },
@@ -108,6 +123,7 @@ function Fixture() {
         imageDraft={{ images: [], files: [], attachFiles: noop, attachPath: noop, removeFile: noop, loading: false, error: "", onPaste: noop, clear: noop, remove: noop }}
         projectPath="/fixture" store={draftStore} onSend={noop} isSending={scenario === "running"} sendBlocked={false}
         onOpenAccounts={() => { window.accountsOpened++; }}
+        onSettle={noop}
         models={MODEL_CATALOG} cliStatus={null} onModelPickerOpen={noop} selectedModel={MODEL_CATALOG[0]} onModelChange={noop}
         capability={capabilityFor(MODEL_CATALOG[0], null)} onEffortChange={noop} ultracode={false} onUltracodeChange={noop}
         fastMode={false} onFastModeChange={noop} permissionMode="auto" onPermissionModeChange={noop}
@@ -154,14 +170,32 @@ async function browserChecks(base) {
     assert.match(text, /It resets at/, "and says when it resets");
     await delay(200);
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons while a turn runs");
+    const transcript = 'document.querySelector("[data-slot=message][data-from=assistant]").textContent';
+    assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "the card replaces the provider's limit message");
+    const limitedReply = 'document.querySelector("[data-slot=message][data-from=assistant]")';
+    assert.equal(
+      await evaluate(`!!${limitedReply}.querySelector("[data-fork-message], [aria-label='Copy message']")`),
+      false,
+      "nothing but the card: no Copy or Fork",
+    );
     await screenshot("static");
+    await open("partial");
+    assert.match(await evaluate(transcript), /Half the export is wired\./, "what the agent wrote before the limit stays");
+    assert.doesNotMatch(await evaluate(transcript), /You've hit your session limit/, "but not the provider's limit message");
+    await screenshot("partial");
     await open("older");
     await delay(200);
     assert.equal(await evaluate(`${buttons}.length`), 0, "no buttons once the Chat moved on");
+    await open("other-failure");
+    const replies = '[...document.querySelectorAll("[data-slot=message][data-from=assistant]")].map((reply) => reply.textContent)';
+    assert.match((await evaluate(replies))[1], /Agent error: The model gpt-x is not supported\./, "a failure that isn't a limit keeps its message");
+    await screenshot("other-failure");
 
     // Idle: the other accounts, the signed-out one greyed.
     await open("choices");
     await waitFor(`${buttons}.length === 3`);
+    assert.equal(await evaluate(`!!${limitedReply}.querySelector("[data-message-done]")`), true, "an idle Chat's limit-only reply keeps Mark Done");
+    assert.equal(await evaluate(`!!${limitedReply}.querySelector("[data-fork-message]")`), false, "but no Fork");
     assert.deepEqual(await evaluate(`${buttons}.map((button) => button.dataset.account)`), ["work", "flaky", "old"]);
     assert.deepEqual(await evaluate(`${buttons}.map((button) => button.disabled)`), [false, false, true], "a signed-out account can't be picked");
     assert.match(await evaluate(`${buttons}[0].textContent`), /Switch to work@example\.com/);
@@ -247,16 +281,24 @@ async function browserChecks(base) {
       await open(scenario);
       assert.equal(await evaluate(`!!${resume}`), false);
     }
+    assert.match(await evaluate(`${card}.textContent`), /resets 12:10pm/, "without a known reset, the card shows the provider's own reset time");
     await open("reset");
     assert.equal(await evaluate('document.querySelector("[data-limit-reset-divider]").textContent'), "Continued after the usage limit reset");
 
-    // Accounts > Usage limits: the Mac-owned checkbox reads off, saves through the bridge.
+    // Accounts > Usage limits: the Mac-owned checkbox reads off and turns on only from the ban-risk dialog's red button.
     await window.loadURL(`${base}?scenario=settings`);
+    await waitFor("!!document.querySelector('[data-limits-row]')");
+    await evaluate("document.querySelector('[data-limits-row]').click()");
     const toggle =
       'document.querySelector(\'[role="checkbox"][aria-label="Switch accounts at usage limits"], button[aria-label="Switch accounts at usage limits"]\')';
     await waitFor(`!!${toggle}`);
-    assert.match(await evaluate("document.body.textContent"), /move its Project to the next signed-in account and continue/);
+    assert.match(await evaluate("document.body.textContent"), /Providers may suspend accounts that do this/);
     await evaluate(`${toggle}.click()`);
+    await waitFor("!!document.querySelector('[data-ban-risk]')");
+    const turnOn = "[...document.querySelectorAll('[data-ban-risk] button')].find((b) => b.textContent === 'Turn on anyway')";
+    assert.deepEqual(await evaluate("window.autoSaves"), [], "opening the warning saves nothing");
+    assert.equal(await evaluate(`${turnOn}.disabled`), false, "the red button alone confirms");
+    await evaluate(`${turnOn}.click()`);
     await waitFor("JSON.stringify(window.autoSaves) === '[true]'");
     await waitFor(`${toggle}.getAttribute("aria-checked") === "true"`);
     await screenshot("setting-on");

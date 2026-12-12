@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
 import type { ChatDocument, ChatDocumentTarget, ChatDocumentsListing } from "@milagre/shared/chat-documents";
 import type { Client } from "./client";
 import { Delete02Icon, PencilEdit01Icon } from "./icon-data";
@@ -11,6 +10,7 @@ import { ErrorNotice, Field, IconButton, PillButton, pressStyle, useStyles } fro
 import { ChoiceRow } from "./primitives/choice-row";
 import { promptText } from "./text-prompt";
 import { attachableUrl, documentLabel, documentsWarning } from "./chat-documents";
+import { openSettingsPage } from "./tab-navigation";
 
 type Call = (method: "attach" | "detach" | "set-note", extra: Record<string, unknown>) => Promise<boolean>;
 
@@ -120,7 +120,7 @@ export function ChatDocumentsList({ client, target, blocked = null }: { client: 
       {!!warning && (
         <View style={{ gap: 8 }}>
           <Text style={styles.muted}>{warning}</Text>
-          <PillButton title="Open Connectors" variant="secondary" size="small" onPress={() => router.push("/mcp")} style={{ alignSelf: "flex-start" }} />
+          <PillButton title="Open Connectors" variant="secondary" size="small" onPress={() => openSettingsPage("/mcp")} style={{ alignSelf: "flex-start" }} />
         </View>
       )}
       <Text style={styles.label}>Attach Notion page</Text>

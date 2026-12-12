@@ -52,8 +52,6 @@ const PATHS = Object.freeze({
   "chat-documents:attach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:detach": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
   "chat-documents:set-note": ([value]) => (value?.linkId === undefined ? [chatProject(value?.chatId)] : denied()),
-  "device-notes:read": denied,
-  "device-notes:save": denied,
   "computer-use:settings:read": denied,
   "computer-use:settings:save": denied,
   "computer-use:status": denied,
@@ -184,6 +182,7 @@ const PATHS = Object.freeze({
   "orchestrator:read": none,
   "orchestrator:projects": none,
   "orchestrator:computers": none,
+  "orchestrator:suggestion:resolve": denied,
   "orchestrator:settings:save": denied,
   "orchestrator:send": denied,
   "orchestrator:task:project": denied,
@@ -397,6 +396,44 @@ function createConfinement({ allowedRoot, uploadsDir }) {
   }
 
   async function filterResult(method, result) {
+    if (method === "orchestrator:read" && result?.suggestions) {
+      const allowed = new Set();
+      const sources = new Set([
+        ...result.suggestions.map((item) => item.chatId),
+        ...[...result.tasks, ...result.messages].map((item) => item.sourceChatId).filter(Boolean),
+      ]);
+      await Promise.all(
+        [...sources].map(async (key) => {
+          if (await allows(chatProject(key))) allowed.add(key);
+        }),
+      );
+      const suggestions = result.suggestions.filter((item) => allowed.has(item.chatId));
+      const readable = await Promise.all(
+        result.tasks.map(
+          (task) => !task.sourceChatId || (allowed.has(task.sourceChatId) && (!task.projectPath || task.remoteComputerId || allows(task.projectPath))),
+        ),
+      );
+      const tasks = result.tasks.filter((_, index) => readable[index]);
+      const hiddenIds = new Set(result.tasks.filter((_, index) => !readable[index]).map((task) => task.id));
+      const visibleIds = new Set([...tasks, ...suggestions].map((item) => item.id));
+      for (const message of result.messages)
+        if (message.taskId && !hiddenIds.has(message.taskId) && (message.sourceChatId === null || allowed.has(message.sourceChatId)))
+          visibleIds.add(message.taskId);
+      const messages = result.messages.filter(
+        (message) =>
+          (!message.sourceChatId || allowed.has(message.sourceChatId)) &&
+          (!message.taskId || (!hiddenIds.has(message.taskId) && visibleIds.has(message.taskId))) &&
+          (message.taskIds ?? []).every((id) => !hiddenIds.has(id) && visibleIds.has(id)),
+      );
+      const visibleMessages = new Set(messages.map((message) => message.id));
+      return {
+        ...result,
+        canResolveSuggestions: false,
+        suggestions,
+        tasks,
+        messages: messages.map((message) => (message.replyTo && !visibleMessages.has(message.replyTo.id) ? { ...message, replyTo: null } : message)),
+      };
+    }
     if (method === "skills:list" && result && Array.isArray(result.skills)) {
       const kept = await Promise.all(result.skills.map((skill) => skill.scope === "bundled" || (skill.scope === "workspace" && allows(skill.path))));
       return {

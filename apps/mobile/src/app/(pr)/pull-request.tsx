@@ -9,6 +9,7 @@ import { PrPending } from "../../pr-pending";
 import { chatPullRequestChoices, prChoiceKey, showChatChanges } from "../../pr-chat";
 import { space } from "../../design-tokens";
 import { useStyles } from "../../ui";
+import { openChat } from "../../tab-navigation";
 
 export default function PullRequestSheet() {
   const styles = useStyles();
@@ -64,6 +65,15 @@ export default function PullRequestSheet() {
               }
         }
         onChat={close}
+        onNewChat={
+          route.worktreeId && session.client && session.snapshot
+            ? (prefill) =>
+                openChat({
+                  pathname: "/chat",
+                  params: { worktreeId: route.worktreeId, projectPath: session.snapshot!.project.path, hostId: session.client!.url, prefill },
+                })
+            : undefined
+        }
         onOpen={(page, extra) => openPrPage(page, route, extra)}
       />
     </View>

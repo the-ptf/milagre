@@ -26,7 +26,7 @@ type Settle = {
   leave: () => void;
 };
 
-export async function markChatDone({ client, projectPath, chat, action, leave }: Settle, arrived?: Promise<void>) {
+async function markChatDone({ client, projectPath, chat, action, leave }: Settle, arrived?: Promise<void>) {
   const patch = (done: boolean) => () => client.call("chat:patch", [projectPath, chat.id, { done, ...(done ? { unread: false } : {}) }]);
   const accepted = action(patch(true));
   if (arrived) {

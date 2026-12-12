@@ -87,7 +87,7 @@ const LEGACY_THEME_KEY = "milagre-theme";
 const THEMES = new Set<ThemePreference>(["system", "light", "dark"]);
 const USAGE_DISPLAYS = new Set<UsageDisplay>(["used", "remaining"]);
 const CLAUDE_REPLIES = new Set<ClaudeReplies>(["concise", "normal"]);
-const CHAT_ORDERS = new Set<ChatOrder>(["created", "recent"]);
+const CHAT_ORDERS = new Set<ChatOrder>(["created", "recent", "free"]);
 const DEFAULTS: AppSettings = {
   theme: "system",
   colorTheme: DEFAULT_THEME_ID,

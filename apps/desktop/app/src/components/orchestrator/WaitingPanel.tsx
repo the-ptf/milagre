@@ -2,11 +2,13 @@ import { useEffect, useEffectEvent, useRef, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
 import type { TaskCard } from "../../lib/orchestrator-board";
+import type { ArtifactRef } from "../../model";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { CardBody, failedCard, kindIcon, useAnswerQueue, type Projects } from "./answer-queue";
+import { TaskDesignStrip } from "./TaskDesignStrip";
 
 const CAUGHT_UP_MS = 1100;
 
@@ -20,6 +22,7 @@ export function WaitingPanel({
   anchor,
   ref,
   onOpen,
+  onOpenDesign,
   onClose,
   onPointerEnter,
   onPointerLeave,
@@ -30,6 +33,7 @@ export function WaitingPanel({
   anchor: DOMRect;
   ref: Ref<HTMLDivElement>;
   onOpen: (card: TaskCard) => void;
+  onOpenDesign: (card: TaskCard, design: ArtifactRef) => void;
   onClose: () => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
@@ -101,6 +105,7 @@ export function WaitingPanel({
               )}
             </div>
             <CardBody card={card} projects={projects} busy={busy} act={act} />
+            <TaskDesignStrip card={card} onOpenDesign={(design) => onOpenDesign(card, design)} />
             <InlineError size={12}>{error}</InlineError>
             <div className="flex items-center justify-between gap-2 text-12">
               <span className="min-w-0 truncate text-ink-3">{card.task.projectPath ? projectName(card.task.projectPath) : "No Project yet"}</span>

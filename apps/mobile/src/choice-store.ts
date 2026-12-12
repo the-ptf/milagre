@@ -12,6 +12,7 @@ export type ChoiceItem = {
   leading?: ReactElement;
 };
 type ChoiceRequest = {
+  presentation?: "compact";
   title: string;
   placeholder: string;
   emptyLabel: string;
@@ -28,9 +29,9 @@ type ChoiceRequest = {
 type ChoiceRequestEntry = Omit<ChoiceRequest, "onSelect"> & { choose: (id: string | null) => void };
 
 let current: ChoiceRequestEntry | null = null;
-let present: (() => void) | null = null;
+let present: ((presentation?: ChoiceRequest["presentation"]) => void) | null = null;
 
-export function setChoicePresenter(open: () => void) {
+export function setChoicePresenter(open: (presentation?: ChoiceRequest["presentation"]) => void) {
   present = open;
 }
 export function currentChoice() {
@@ -60,5 +61,5 @@ export function showChoiceSheet({ onSelect, load, ...request }: ChoiceRequest) {
     },
   };
   current = entry;
-  present?.();
+  present?.(entry.presentation);
 }

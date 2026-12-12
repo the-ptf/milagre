@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   ORCHESTRATOR_DEFAULTS,
   isMemoryImporting,
@@ -9,6 +9,7 @@ import {
   type BoardColumn,
   type OrchestratorChecksChange,
   type OrchestratorTask,
+  type OrchestratorVideo,
 } from "@milagre/shared/orchestrator";
 import { chatKey } from "@milagre/shared/agent-runs";
 import { sentPrompts, warmWhileTyping } from "@milagre/shared/orchestrator-thread";
@@ -74,6 +75,14 @@ export function useMascotAvatar(): string {
   return useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
 }
 
+/** How an `@Angelo` tag draws Angelo: its name, mascot shape and colour, re-rendering only when one of them changes. */
+export function useMascotLook(): { name: string; avatar: string; color: string } {
+  const name = useSyncExternalStore(subscribe, () => snapshot.settings.name);
+  const avatar = useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
+  const color = useSyncExternalStore(subscribe, () => snapshot.settings.mascotColor);
+  return useMemo(() => ({ name, avatar, color }), [name, avatar, color]);
+}
+
 /** The model and effort the Orchestrator started this Chat with, so its composer shows them until someone picks another. */
 export function useTaskTurn(key: string | null): { model: string | null; effort: string | null } {
   const model = useSyncExternalStore(subscribe, () => taskForChat(snapshot.tasks, key)?.model ?? null);
@@ -99,10 +108,17 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
 /** Hears Angelo's composer: typing warms the router so the message routes without its start-up. */
 export const typingToOrchestrator = warmWhileTyping(() => void window.milagre.warmOrchestratorCall({ routerOnly: true }).catch(() => {}));
 
-export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string, call?: string) {
+export async function sendOrchestratorTask(
+  prompt: string,
+  images: { id: string; name: string; dataUrl: string }[] = [],
+  replyTo?: string,
+  call?: string,
+  videos: OrchestratorVideo[] = [],
+) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
     ...(images.length ? { images } : {}),
+    ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
   });
@@ -255,6 +271,23 @@ export function requestTaskOpen(key: string | null) {
 export function focusOrchestratorBox() {
   boxFocus += 1;
   navChanged();
+}
+
+const pageRequests = new Set<() => void>();
+
+/** Opens Angelo's page from anywhere in the window, such as an `@Angelo` tag in a message. */
+export function requestOrchestratorPage() {
+  pageRequests.forEach((open) => open());
+}
+
+/** The window's way to open Angelo's page with `show`, which `requestOrchestratorPage` also calls. */
+export function useOrchestratorPageRequests(show: (view: "orchestrator") => void) {
+  const open = useCallback(() => show("orchestrator"), [show]);
+  useEffect(() => {
+    pageRequests.add(open);
+    return () => void pageRequests.delete(open);
+  }, [open]);
+  return open;
 }
 
 export function useOrchestratorNav() {

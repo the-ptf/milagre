@@ -124,33 +124,16 @@ function Line({ icon, text, chevron }: { icon: Parameters<typeof HugeiconsIcon>[
   );
 }
 
-const ONE_LIST_ROWS = [
-  { id: "a", avatar: AVATARS[0]!, project: "34%", title: "85%", meta: "62%" },
-  { id: "b", avatar: AVATARS[1]!, project: "28%", title: "74%", meta: "54%" },
-  { id: "c", avatar: AVATARS[2]!, project: "24%", title: "90%", meta: "50%" },
+const LIST_ROWS = [
+  { id: "a", avatar: AVATARS[0]!, project: "34%", title: "85%" },
+  { id: "b", avatar: AVATARS[1]!, project: "28%", title: "74%" },
+  { id: "c", avatar: AVATARS[2]!, project: "24%", title: "90%" },
 ];
 
-function OneListPreview() {
+function ListPreview() {
   return (
     <>
-      {ONE_LIST_ROWS.map((row) => (
-        <span key={row.id} className="flex flex-col gap-[3px] pb-1">
-          <span className="flex items-center gap-1">
-            <Avatar color={row.avatar} size={5} />
-            <Bar width={row.project} soft thin />
-          </span>
-          <Bar width={row.title} />
-          <Bar width={row.meta} soft thin />
-        </span>
-      ))}
-    </>
-  );
-}
-
-function TitleFirstPreview() {
-  return (
-    <>
-      {ONE_LIST_ROWS.map((row, index) => (
+      {LIST_ROWS.map((row, index) => (
         <span key={row.id} className="flex flex-col gap-[3px] pb-1">
           <span className="flex items-center justify-between gap-2">
             <Bar width={row.title} />
@@ -275,15 +258,8 @@ function FullToolsPreview() {
   );
 }
 
-export type ChatListPick = ChatList | "title-first";
-const CHAT_LIST_CHOICES: Choice<ChatListPick>[] = [
-  { id: "list", label: "One list", description: "Newest first, Project on each row.", preview: <OneListPreview /> },
-  {
-    id: "title-first",
-    label: "Title first",
-    description: "One list with each Chat's state at the row's edge, Project and PR under the title.",
-    preview: <TitleFirstPreview />,
-  },
+const CHAT_LIST_CHOICES: Choice<ChatList>[] = [
+  { id: "list", label: "List", description: "Each Chat's state at the row's edge, Project and PR under the title.", preview: <ListPreview /> },
   { id: "grouped", label: "By Project", description: "A group per Project that folds.", preview: <GroupedPreview /> },
   { id: "tree", label: "Tree", description: "Each Project with its Worktrees, each Link with its Projects.", preview: <TreePreview /> },
 ];
@@ -301,7 +277,7 @@ const TOOL_CALL_CHOICES: Choice<ToolCallDisplay>[] = TOOL_CALL_DISPLAYS.map(({ i
   preview: TOOL_CALL_PREVIEWS[id],
 }));
 
-export function ChatListChoice({ value, onChange }: { value: ChatListPick; onChange: (value: ChatListPick) => void }) {
+export function ChatListChoice({ value, onChange }: { value: ChatList; onChange: (value: ChatList) => void }) {
   return <ChoiceCards label="Chat list" value={value} onChange={onChange} choices={CHAT_LIST_CHOICES} />;
 }
 

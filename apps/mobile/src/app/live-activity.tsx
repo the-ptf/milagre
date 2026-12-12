@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { openChat } from "../tab-navigation";
 import type { QuestionAnswers } from "@milagre/shared/model";
 import { createClient } from "../client";
 import { savedHosts } from "../hosts-native";
@@ -35,7 +36,7 @@ export default function ActivityTargetScreen() {
       const opened = await session.openNotificationTarget(host, target.projectPath, target.sessionId);
       if (!opened || stopped) return;
       holdActivityDraft(host.id, target.projectPath, target.sessionId, target.requestId, target.answers);
-      router.replace({ pathname: "/chat", params: { id: String(target.sessionId), projectPath: target.projectPath, hostId: host.id } });
+      openChat({ pathname: "/chat", params: { id: String(target.sessionId), projectPath: target.projectPath, hostId: host.id } });
     })().catch((e) => {
       if (!stopped) setError(e.message);
     });

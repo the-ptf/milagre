@@ -3,13 +3,11 @@ import { useLayoutEffect, useRef } from "react";
 export function RenameField({
   initial,
   onDone,
-  inbox = false,
   edge = false,
   className,
 }: {
   initial: string;
   onDone: (title: string | null) => void;
-  inbox?: boolean;
   edge?: boolean;
   className?: string;
 }) {
@@ -45,7 +43,7 @@ export function RenameField({
       className={
         className
           ? `min-w-0 flex-1 bg-transparent text-ink outline-none ${className}`
-          : `sidebar-copy min-w-0 flex-1 bg-transparent font-medium text-ink outline-none ${edge ? "h-5 text-[length:calc(14px+var(--sidebar-delta))] leading-5" : inbox ? "h-[18px] text-[length:calc(13px+var(--sidebar-delta))] leading-[18px]" : "text-[length:calc(14px+var(--sidebar-delta))]"}`
+          : `sidebar-copy min-w-0 flex-1 bg-transparent font-medium text-ink outline-none ${edge ? "h-5 text-[length:calc(14px+var(--sidebar-delta))] leading-5" : "text-[length:calc(14px+var(--sidebar-delta))]"}`
       }
     />
   );

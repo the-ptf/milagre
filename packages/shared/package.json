@@ -41,6 +41,7 @@
     "src/diff-tree.ts",
     "src/diff-layout.ts",
     "src/usage.ts",
+    "src/account-list.ts",
     "src/use-account-usage.ts",
     "src/token-usage.ts",
     "src/computer-map.ts",
@@ -71,6 +72,8 @@
     "src/artifact.ts",
     "src/artifact-document.mjs",
     "src/artifact-document.d.mts",
+    "src/design-choice.mjs",
+    "src/design-choice.d.mts",
     "src/diagram.ts",
     "src/genui.ts",
     "src/message-search.mjs",
@@ -274,10 +277,6 @@
       "types": "./src/snooze.d.mts",
       "default": "./src/snooze.mjs"
     },
-    "./device-notes": {
-      "types": "./src/device-notes.d.mts",
-      "default": "./src/device-notes.mjs"
-    },
     "./routine-prompt": {
       "types": "./src/routine-prompt.d.mts",
       "default": "./src/routine-prompt.mjs"
@@ -449,6 +448,7 @@
     "./diff-tree": "./src/diff-tree.ts",
     "./diff-layout": "./src/diff-layout.ts",
     "./usage": "./src/usage.ts",
+    "./account-list": "./src/account-list.ts",
     "./use-account-usage": "./src/use-account-usage.ts",
     "./main-sync": "./src/main-sync.ts",
     "./auto-update": "./src/auto-update.ts",
@@ -509,6 +509,10 @@
       "default": "./src/file-link.mjs"
     },
     "./loopback-url": "./src/loopback-url.ts",
+    "./simulator-comments": {
+      "types": "./src/simulator-comments.d.mts",
+      "default": "./src/simulator-comments.mjs"
+    },
     "./simulator-receiver": {
       "types": "./src/simulator-receiver.d.mts",
       "default": "./src/simulator-receiver.mjs"
@@ -618,6 +622,7 @@
       "types": "./src/outbox.d.mts",
       "default": "./src/outbox.mjs"
     },
+    "./work-suggestion": "./src/work-suggestion.ts",
     "./outbox-delivery": "./src/outbox-delivery.ts",
     "./design-preview": {
       "types": "./src/design-preview.d.mts",

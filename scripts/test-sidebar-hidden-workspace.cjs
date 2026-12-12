@@ -9,7 +9,7 @@ const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { updateSettings } from "/src/lib/settings";
-import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory } from "@milagre/shared/orchestrator";
+import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory, normalizeOrchestratorMessages, normalizeOrchestratorTask } from "@milagre/shared/orchestrator";
 import "/src/styles.css";
 const local = { next_id: 3, projects: { 1: { id: 1, name: "milagre-ade" } }, worktrees: { 1: { id: 1, name: "main", path: "/work/milagre-ade", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle", title: "Local chat" } }, connections: {}, events: [], messages: [{ id: 2, session_id: 2, role: "user", body: "Local" }], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.computerList = [
@@ -44,6 +44,13 @@ const remoteBridge = new Proxy({
   getCachedUsage: async () => ({ providers: [] }),
   readUsage: async () => ({ providers: [] }),
 }, { get(target, key) { return target[key] ?? (String(key).startsWith("on") ? () => () => {} : async () => null); } });
+const waitingTask = normalizeOrchestratorTask({ id: "t-asking", prompt: "Add a dark mode toggle", state: "needs-answer", createdAt: Date.now(), question: { text: "Settings or the top bar?", options: [{ label: "Settings" }, { label: "Top bar" }] } });
+const placingTask = normalizeOrchestratorTask({ id: "t-placing", prompt: "Tidy the release notes", state: "needs-project", createdAt: Date.now() });
+const angeloMessages = normalizeOrchestratorMessages([
+  ...Array.from({ length: 14 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "bot" : "user", at: Date.now() - (14 - i) * 60000, text: "Message " + i + ": " + "a line long enough to wrap in the thread. ".repeat(4) })),
+  { id: "m14", role: "user", taskId: "t-asking", at: Date.now() - 30000, text: "Add a dark mode toggle" },
+  { id: "m15", role: "bot", kind: "brief", taskId: "t-asking", at: Date.now() - 20000, text: "", brief: { title: "Add a dark mode toggle", summary: "Add a switch between light and dark appearance.", assumptions: ["It follows the system appearance until changed"], checks: [], prompt: "Add a dark mode toggle." } },
+]);
 window.milagre = new Proxy({
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
@@ -62,7 +69,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
-  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true, tourDone: true }, tasks: [waitingTask, placingTask], memory: normalizeOrchestratorMemory(null), messages: angeloMessages, assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -158,6 +165,22 @@ async function browserChecks() {
       "every frame keeps the sidebar's scroll offset: " + JSON.stringify([...new Set(frames.map((frame) => frame.top))]),
     );
     await screenshot("one-list-after-link-switch");
+    const panelOpen = `!!document.querySelector('[data-orchestrator-waiting]')`;
+    const move = (from, to) =>
+      evaluate(
+        `document.querySelector('${from}').dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.querySelector('${to}') }))`,
+      );
+    await move("[data-prompt-editor]", "aside [data-orchestrator-row]");
+    await waitFor(panelOpen);
+    await move("aside [data-orchestrator-row]", "[data-orchestrator-waiting]");
+    await evaluate("window.pushRemote(Array.from({length: 26}, (_, i) => i + 4))");
+    await waitFor('document.querySelectorAll("aside [data-chat-id]").length >= 28');
+    await evaluate('document.querySelector(".sidebar-scroll").scrollTop = 120');
+    await delay(600);
+    assert.ok(await evaluate(panelOpen), "Angelo's waiting panel stays open through a Chat update and a scroll elsewhere");
+    await screenshot("angelo-waiting-after-update");
+    await move("[data-orchestrator-waiting]", "[data-prompt-editor]");
+    await waitFor(`!${panelOpen}`);
     const slot = () => evaluate(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot`);
     const angeloShown = `document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'project' && document.querySelector('aside [data-orchestrator-row]')?.getAttribute('aria-current') === 'page'`;
     assert.equal(await slot(), "link");
@@ -172,10 +195,67 @@ async function browserChecks() {
     await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);
     await waitFor(angeloShown);
     await screenshot("angelo-from-link");
+    const lastAboveComposer = `(() => {
+      const composer = document.querySelector('[data-orchestrator-page] [data-composer-dock] > div')?.getBoundingClientRect();
+      const last = [...document.querySelectorAll('[data-orchestrator-thread] [data-thread-message]')].at(-1)?.getBoundingClientRect();
+      return Boolean(composer && last) && last.bottom <= composer.top;
+    })()`;
+    await waitFor(lastAboveComposer);
+    const pickView = async (label) => {
+      await evaluate(`document.querySelector('[data-angelo-pill]').click()`);
+      await waitFor(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].some((item) => item.textContent === '${label}')`);
+      await evaluate(`[...document.querySelectorAll('[data-angelo-menu] [role=menuitemradio]')].find((item) => item.textContent === '${label}').click()`);
+    };
+    await pickView("Routines");
+    await waitFor(`!!document.querySelector('[data-orchestrator-routines]')`);
+    await pickView("Chat");
+    await waitFor(`!!document.querySelector('[data-orchestrator-thread]')`);
+    await waitFor(lastAboveComposer).catch(async (error) => {
+      const geometry = await evaluate(
+        `JSON.stringify({ dock: document.querySelector('[data-orchestrator-page] [data-composer-dock]')?.parentElement.style.getPropertyValue('--composer-dock'), composer: document.querySelector('[data-orchestrator-page] [data-composer-dock] > div')?.getBoundingClientRect().top, last: [...document.querySelectorAll('[data-orchestrator-thread] [data-thread-message]')].at(-1)?.getBoundingClientRect().bottom })`,
+      );
+      throw new Error(`Angelo's last message sits under the composer after Routines › Chat: ${geometry} ${error.message.slice(0, 40)}`);
+    });
+    await screenshot("angelo-back-from-routines");
+    const pillCentered = `(() => {
+      const pill = document.querySelector('[data-angelo-pill]').getBoundingClientRect();
+      const x = (pill.left + pill.right) / 2;
+      return Math.abs(x - innerWidth / 2) < 1 && !!document.elementFromPoint(x, (pill.top + pill.bottom) / 2)?.closest('[data-angelo-pill]');
+    })()`;
+    await waitFor(pillCentered);
+    assert.equal(
+      await evaluate(
+        `document.querySelectorAll('[data-orchestrator-page] [data-orchestrator-side-panel], [data-orchestrator-page] button[aria-label*="side panel"], [data-orchestrator-page] button[aria-label^="Open "][aria-label$="Chat"]').length`,
+      ),
+      0,
+      "Angelo's header has no side panel toggle or Chat button, and no side panel: the board and the pill's menu cover both",
+    );
+    const inline = `document.querySelector('[data-orchestrator-thread] [data-thread-question="t-asking"]')`;
+    await waitFor(`!!${inline}`);
+    await evaluate(`${inline}.scrollIntoView({ block: "center" })`);
+    assert.equal(
+      await evaluate(
+        `JSON.stringify({ heading: ${inline}.querySelector('h3')?.textContent, options: [...${inline}.querySelectorAll('[role=radio]')].map((option) => option.textContent), other: ${inline}.querySelector('input')?.placeholder ?? null, after: ${inline}.previousElementSibling?.getAttribute('data-thread-message'), composer: document.querySelector('[data-orchestrator-question]')?.textContent.includes('Settings or the top bar?') ?? false, more: [...document.querySelectorAll('[data-orchestrator-page] button')].some((button) => /More context/.test(button.textContent)) })`,
+      ),
+      JSON.stringify({ heading: "Settings or the top bar?", options: ["1Settings", "2Top bar"], other: "Other", after: "m15", composer: false, more: false }),
+      "Angelo's question sits in the conversation under its brief with its options and a typed Other as the last one; the composer card and More context never show it",
+    );
+    await screenshot("angelo-question-inline");
+    const question = `!!document.querySelector('[data-orchestrator-page] [data-orchestrator-question]')`;
+    const hiddenRow = `document.querySelector('[data-orchestrator-page] [data-orchestrator-hidden-questions]')`;
+    await waitFor(question);
+    await evaluate(
+      `[...document.querySelectorAll('[data-orchestrator-page] [data-orchestrator-question] button')].find((button) => button.textContent === 'Hide').click()`,
+    );
+    await waitFor(`!${question} && ${hiddenRow}?.textContent.includes('1 question waiting')`);
+    await screenshot("angelo-question-hidden");
+    await evaluate(`[...${hiddenRow}.querySelectorAll('button')].find((button) => button.textContent === 'Show').click()`);
+    await waitFor(`${question} && !${hiddenRow}`);
+    await screenshot("angelo-question-shown-again");
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, and both show Angelo",
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, both show Angelo, its waiting panel stays open through Chat updates, its last message stays above the composer after leaving Chat view and coming back, its pill sits centred with no side panel or header buttons beside it, and its own question is answered in the conversation instead of the composer, and a hidden question comes back with Show",
     );
     app.exit(0);
   } catch (error) {

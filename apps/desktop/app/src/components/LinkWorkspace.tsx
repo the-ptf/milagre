@@ -41,8 +41,8 @@ import { chatTitle, createPendingChat, withPreview, type PendingChat } from "@mi
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
 import { chatsNeedingAttention } from "@milagre/shared/attention";
 import { useHiddenProjects } from "../lib/hidden-projects";
-import { getSettings, useSettings } from "../lib/settings";
-import { useChatPins } from "../lib/chat-pins";
+import { getSettings } from "../lib/settings";
+import { useChatPlacement } from "../lib/chat-pins";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -50,7 +50,7 @@ import { DotBackground } from "./DotBackground";
 import SidebarNav from "./SidebarNav";
 import { runKeys, scopeChats } from "../lib/sidebar-scopes";
 import { ChatComposer } from "./ChatComposer";
-import { linkTerminalPlaces, useLinkChatExtras, useRunMarks } from "./link-chat-extras";
+import { linkComposer, type NewChatInScope, linkTerminalPlaces, useLinkChatExtras, useRunMarks } from "./link-chat-extras";
 import { useComposerPreferences } from "../lib/use-composer-preferences";
 import { effortFor, type ChatMessage, type CoordinatorState, type ImageAttachment, type ModelOption, type ModelProvider } from "../model";
 import type { PermissionDecision } from "@milagre/shared/model";
@@ -162,7 +162,7 @@ export function LinkWorkspace({
   usage?: ReactNode;
   /** Plan usage as one footer button beside Filters (Settings › Appearance › Plan usage › Button). */
   usageButton?: ReactNode;
-  onNewChatInScope?: (scopeKey: string) => void;
+  onNewChatInScope?: NewChatInScope;
   /** New chat (⌘N, the sidebar's +, the command palette) starts on this Mac's Project; only the Link's own + starts a Link Chat. */
   onNewChat?: (draftText?: string) => void;
   /** Another Chat (or a new one) was picked here, from the palette, the sidebar or a notification: App closes Settings. */
@@ -200,9 +200,8 @@ export function LinkWorkspace({
   const attentionKey = chatsNeedingAttention(runStatuses, "", hiddenProjects, useHiddenComputers()).join("\n");
   const sidebarRunKeys = runKeys(runStatuses);
   const attentionChats = useMemo(() => (attentionKey ? attentionKey.split("\n") : []), [attentionKey]);
-  const { chatOrder } = useSettings();
   const attentionPaths = useMemo(() => [...new Set(attentionChats.map(projectOfKey))], [attentionChats]);
-  const pins = useChatPins();
+  const { pins, order: chatOrder } = useChatPlacement();
   const runMarks = useRunMarks(sidebarRunKeys);
   const lean = isLean(state);
   const chatWindow = useChatMessages(lean ? owner : null, sessionId);
@@ -598,7 +597,6 @@ export function LinkWorkspace({
   }
   const root = session?.workspacePath ?? "";
   const gitSession = gitDialog ? state.sessions[gitDialog.sessionId] : undefined;
-  const gitDialogTitle = gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat";
   return (
     <BridgeContext.Provider value={bridge}>
       <ScopeContext.Provider value={owner}>
@@ -733,7 +731,7 @@ export function LinkWorkspace({
                         fastMode={composerPrefs.fastMode}
                         onFastModeChange={composerPrefs.setFastMode}
                         permissionMode={permissionMode}
-                        scopeKind="link"
+                        {...linkComposer({ opened, draftStore, drafts, onNewChatInScope })}
                         mentionContext={mentionContext}
                         agentsFamily={agentsFamily}
                         skillScope={isRemoteKey(owner) ? owner : (session?.workspacePath ?? owner)}
@@ -786,6 +784,7 @@ export function LinkWorkspace({
                         backgroundTasks={session?.backgroundTasks}
                         ports={chatId ? ports[chatId] : undefined}
                         agentChatId={chatId ?? undefined}
+                        onOpenAngelo={onOpenOrchestrator}
                         onOpenLinkedChat={linkConversationTarget(owner, pick, onCanvasChat)}
                         onOpenDiff={(path, worktree) => {
                           const member = session?.worktrees.find((item) => item.worktreePath === worktree);
@@ -949,7 +948,7 @@ export function LinkWorkspace({
               cwd={gitDialog.member.worktreePath}
               base={gitDialog.member.base}
               provider={gitSession?.provider}
-              chat={gitChatContext(gitDialogTitle, chatMessagesOf(gitDialog.sessionId))}
+              chat={gitChatContext(gitSession ? chatTitle(gitSession, chatMessagesOf(gitSession.id)) : "Chat", chatMessagesOf(gitDialog.sessionId))}
               turnRunning={Boolean(runStatuses[chatKeyForScope(scope, gitDialog.sessionId)])}
               onClose={() => setGitDialog(null)}
               onSendToAgent={(text) => {

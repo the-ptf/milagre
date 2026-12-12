@@ -11,7 +11,6 @@ import {
   gazeToward,
   replyLabel,
   replyQuote,
-  routeReason,
   sinceLabel,
   taskChatKey,
   taskForChat,
@@ -277,26 +276,6 @@ test("the mascot looks straight at a point at full strength", () => {
   assert.deepEqual(gazeToward(bot, { x: 20, y: 20 }), { x: 0, y: 0 });
 });
 
-test("the route's reason reads as sentences and names where it runs", () => {
-  const reason = { project: "Matched “gym” in its hints.", role: "“fix” → Build", account: "Least used today, 22%", computer: null };
-  assert.equal(
-    routeReason({ reason, computer: null }, "this computer"),
-    "Matched “gym” in its hints. “fix” → Build. Least used today, 22%. Runs on this computer.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null }, computer: "Studio" }, "this computer"),
-    "Matched “gym” in its hints. Least used today, 22%. Runs on Studio.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null }, computer: null }, "this computer", "Personal"),
-    "Matched “gym” in its hints. Uses Personal: least used today, 22%. Runs on this computer.",
-  );
-  assert.equal(
-    routeReason({ reason: { ...reason, role: null, account: null }, computer: null }, "this computer", "Personal"),
-    "Matched “gym” in its hints. Uses Personal. Runs on this computer.",
-  );
-});
-
 test("a request autopilot is about to answer keeps the card running", () => {
   const states = { "/p/app": { sessions: { 1: { id: 1 } } } };
   const runs = { "/p/app#1": run({ approvals: [{ requestId: "a", title: "Use Read?" }] }) } as unknown as AgentRuns;
@@ -332,6 +311,31 @@ test("the board uses verified PR state and explains unmet outcomes", () => {
   assert.equal(accepted.column, "done", "marking the Chat Done accepts it without a PR");
   assert.doesNotMatch(accepted.detail, /no PR verified/);
   assert.equal(boardCards([task("t1")], withPr as never, { "/p/app#1": run() } as AgentRuns, NOW, prSnapshot("OPEN") as never)[0]!.column, "running");
+});
+
+test("a finished task whose Chat offered designs asks for a pick instead of a missing PR, whatever its outcome", () => {
+  const offered = (summary: object) => ({ "/p/app": { sessions: { 1: { id: 1, summary: { lastOutcome: "completed", count: 4, ...summary } } } } });
+  const picking = offered({ designsToPick: ["Compact list", "Grouped rows"] });
+  const card = boardCards([task("t1")], picking, {}, NOW)[0]!;
+  assert.equal(card.column, "needs");
+  assert.equal(card.detail, "Pick a design to continue: 2 options are waiting (Compact list or Grouped rows).");
+  assert.deepEqual(card.designsToPick, ["Compact list", "Grouped rows"]);
+  const reply = boardCards([task("t1", { outcome: "reply" })], picking, {}, NOW)[0]!;
+  assert.deepEqual([reply.column, reply.designsToPick.length], ["needs", 2], "a reply-only task waits on the pick too");
+  const working = boardCards([task("t1")], picking, { "/p/app#1": run() } as AgentRuns, NOW)[0]!;
+  assert.deepEqual([working.column, working.designsToPick], ["running", []]);
+  assert.match(boardCards([task("t1")], offered({}), {}, NOW)[0]!.detail, /no PR verified/);
+  const blocked = boardCards([task("t1")], offered({ designsToPick: ["A", "B"] }), {}, NOW)[0]!;
+  assert.equal(blocked.designsToPick.length, 2);
+  const said = {
+    "/p/app": {
+      sessions: {
+        1: { id: 1, orchestrator: { blocked: { reason: "Pick A or B." } }, summary: { lastOutcome: "completed", count: 4, designsToPick: ["A", "B"] } },
+      },
+    },
+  };
+  const card2 = boardCards([task("t1")], said, {}, NOW)[0]!;
+  assert.deepEqual([card2.detail, card2.designsToPick], ["Blocked: Pick A or B.", ["A", "B"]], "the agent's block keeps its words and the options");
 });
 
 test("a task's PR reads from its Project's snapshot and meets the recorded outcome", () => {

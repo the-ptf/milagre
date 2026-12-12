@@ -11,7 +11,6 @@ import {
   type DesignLibraryChat,
 } from "@milagre/shared/artifact";
 import { requestFromDesigns } from "../../lib/design-library-page";
-import { showToast } from "../../lib/toast";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
 import { FIELD } from "../primitives/Field";
@@ -65,10 +64,7 @@ export function DesignChatsPanel({ projectKey, library }: { projectKey: string; 
           pages={library?.pages ?? []}
           source={{ designId: adding.design.id, title: adding.design.title }}
           onClose={() => setAdding(null)}
-          onAdded={(entry) => {
-            setAdding(null);
-            showToast(`Added to ${library?.pages.find((page) => page.id === entry.page)?.name ?? "the library"}`);
-          }}
+          onAdded={() => setAdding(null)}
         />
       )}
     </ScrollArea>

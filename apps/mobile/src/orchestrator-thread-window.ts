@@ -1,5 +1,5 @@
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
-import type { ThreadRow } from "@milagre/shared/orchestrator-thread";
+import { askedAfter, openChoice, type ThreadRow } from "@milagre/shared/orchestrator-thread";
 import type { BoardItem } from "./orchestrator-board.ts";
 
 /** Rows the thread mounts when it opens, and how many more each scroll to its top adds. */
@@ -18,6 +18,10 @@ export type ThreadEntry = {
   quoted: OrchestratorMessage["role"] | undefined;
   /** A folded run of starts: the tasks it started. */
   started: readonly OrchestratorTask[];
+  /** Whether nothing was sent after this message, so the choices of a reply that asks are still offered. */
+  open: boolean;
+  /** Tasks whose question Angelo asks before starting follows this row. */
+  asks: readonly OrchestratorTask[];
 };
 
 const NONE: readonly never[] = [];
@@ -32,6 +36,8 @@ export function threadEntries(
   const previousOf = new Map(messages.map((entry, at) => [entry.id, messages[at - 1]]));
   const roles = new Map(messages.map((entry) => [entry.id, entry.role]));
   const taskOf = new Map(tasks.map((task) => [task.id, task]));
+  const choice = openChoice(messages);
+  const asked = askedAfter(rows, tasks);
   return rows.map((row) => {
     const message = row.type === "message" ? row.message : undefined;
     const mentioned = message?.role === "bot" && message.taskIds?.length ? message.taskIds.flatMap((id) => byTask.get(id) ?? []) : NONE;
@@ -44,6 +50,8 @@ export function threadEntries(
       mentioned,
       quoted: message?.replyTo ? roles.get(message.replyTo.id) : undefined,
       started,
+      open: message?.id === choice,
+      asks: asked.get(row.key)?.flatMap((id) => taskOf.get(id) ?? []) ?? NONE,
     };
   });
 }
@@ -65,8 +73,10 @@ export function sameEntry(a: ThreadEntry, b: ThreadEntry) {
     a.task === b.task &&
     a.item === b.item &&
     a.quoted === b.quoted &&
+    a.open === b.open &&
     sameList(a.mentioned, b.mentioned) &&
-    sameList(a.started, b.started)
+    sameList(a.started, b.started) &&
+    sameList(a.asks, b.asks)
   );
 }
 

@@ -2,7 +2,6 @@ import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update
 import { CHAT_LIST_TITLE } from "@milagre/shared/chat-display";
 import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
-import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import { LINEAR_HINT, LINEAR_MOVE_TO_STARTED_HINT, LINEAR_MOVE_TO_STARTED_TITLE, LINEAR_TITLE } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
 import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
@@ -29,6 +28,7 @@ export const SETTINGS_PAGES = {
   archived: { title: "Archived Chats" },
   models: { title: "Models", needs: "computer" },
   accounts: { title: "Accounts", needs: "computer" },
+  "usage-limits": { title: "Usage limits", needs: "computer" },
   usage: { title: "Plan usage", needs: "computer" },
   "token-usage": { title: "Token usage", needs: "computer" },
   skills: { title: "Skills", needs: "computer" },
@@ -55,13 +55,11 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notify when waiting",
-    description: "Approvals and questions that need your input.",
     keywords: "alerts push approval question",
   },
   {
     page: "notifications",
     title: "Notify when finished",
-    description: "Completed turns and turns that fail.",
     keywords: "alerts push done complete failed",
   },
   {
@@ -72,7 +70,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   {
     page: "notifications",
     title: "Notification chime",
-    description: "Plays when a Chat finishes or needs you, on this phone. Picking one plays it.",
     keywords: "sound alert tone",
   },
   {
@@ -154,12 +151,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     keywords: "steer queue follow-up send now later",
   },
   {
-    page: "chat-display",
-    title: DEVICE_NOTES_LABEL,
-    description: DEVICE_NOTES_DESCRIPTION,
-    keywords: "sent from phone ipad tokens",
-  },
-  {
     page: "models",
     title: "Show size beside Send",
     group: "Context size",
@@ -190,7 +181,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     page: "chat-display",
     title: CHAT_LIST_TITLE,
     group: CHAT_LIST_TITLE,
-    keywords: "one list by project grouped sidebar",
+    keywords: "list one list by project grouped tree sidebar",
   },
   ...CHAT_ROW_FIELDS.filter((field) => field.id !== "computer").map((field) => ({
     page: "chat-display" as const,
@@ -258,18 +249,6 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   },
   { page: "experimental", title: "Fleet", keywords: "pair devices computers invitations" },
   { page: "experimental", title: "Review agent", keywords: "pull requests findings babysit review for me" },
-  {
-    page: "experimental",
-    title: "Floating inbox",
-    description: "A movable inbox button in the Chat. Tap to answer questions or approve requests. Flick it toward the left or right edge to tuck it away.",
-    keywords: "button questions approvals",
-  },
-  {
-    page: "experimental",
-    title: "Show Chat activity",
-    description: "Include working Chats with a progress summary and finished updates. Off: only questions and permission requests.",
-    keywords: "floating inbox progress",
-  },
   {
     page: "experimental",
     title: WORKSPACE_TABS_LABEL,
@@ -350,6 +329,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Turn on Angelo",
     keywords: "orchestrator router one box route prompt project model account subchat board church",
   },
+  {
+    page: "orchestrator-settings",
+    title: "Suggest separate work in Chats",
+    group: "Stepping into Chats",
+    keywords: "suggest separate work opt in interventions scope",
+  },
+  { page: "orchestrator-settings", title: "Which Chats", group: "Stepping into Chats", keywords: "suggest separate work opt in interventions scope" },
   { page: "orchestrator-settings", title: "Name", group: "Look", keywords: "rename orchestrator" },
   { page: "orchestrator-settings", title: "Mascot color", group: "Look", keywords: "pebble avatar" },
   { page: "orchestrator-settings", title: "Mascot avatar", group: "Look", keywords: "pebble shape open bot avatar" },
@@ -458,17 +444,15 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
 
   { page: "accounts", title: "Computer", keywords: "paired other remote mac machine manage accounts" },
   {
-    page: "accounts",
+    page: "usage-limits",
     title: "Switch accounts at usage limits",
-    group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit, move its Project to the next signed-in account and continue.",
-    keywords: "rate limit automatic switch",
+    description: "Move the Project to the next signed-in account and keep going. Providers may suspend accounts that do this.",
+    keywords: "rate limit automatic switch ban suspend",
   },
   {
-    page: "accounts",
+    page: "usage-limits",
     title: "Continue when the limit resets",
-    group: "Usage limits",
-    description: "When a Chat hits its plan's usage limit and no other account can take over, continue it at the reset time, up to a day later.",
+    description: "When no other account can take over, continue the Chat at the reset time, up to a day later.",
     keywords: "rate limit resume",
   },
 

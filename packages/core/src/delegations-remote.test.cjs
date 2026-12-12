@@ -30,6 +30,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
   const approvals = [];
   const reports = [];
   const made = [];
+  const finished = [];
   let turn = 0;
   const studioStore = memoryStore(studioData);
   const studio = new Delegations({
@@ -58,6 +59,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
         return { started: Promise.resolve({ turnId: `t${++turn}`, steered: false }) };
       },
       reply: async () => "Added GET /health.",
+      finished: async (key) => void finished.push(key),
       note: async (key, note) => studioNotes.push({ key, ...note }),
       permissionMode: () => studioMode,
       deliveryMode: () => studioMode,
@@ -113,7 +115,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
     },
   });
   const finish = (key, turnId = "t1") => studio.observe(key, { type: "turn-started", turnId }).then(() => studio.observe(key, { type: "turn-completed" }));
-  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, reports, made, finish };
+  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, reports, made, finish, finished };
 }
 
 async function waitFor(check, timeoutMs = 5000) {
@@ -549,4 +551,18 @@ test("two runtimes: linked_overview lists studio's Worktrees, and a Delegation t
   assert.equal(received.context.from, null);
   assert.match(received.context.fromLabel, /^api \/ main \/ .* on desk$/);
   assert.equal((await desk.invoke("linked:snapshot")).delegations.length, 0);
+});
+
+test("a hosted Delegation that finishes offers its Chat for Done; a failed one doesn't", async () => {
+  const fake = pair();
+  const from = { label: "api", computer: "desk" };
+  await fake.studio.receiveHosted({ id: "d-ok", worktree: "/web", chat: "/web#2", message: "Add it", mode: "full", from });
+  await fake.finish("/web#2");
+  await waitFor(() => fake.finished.length === 1);
+  assert.deepEqual(fake.finished, ["/web#2"]);
+  await fake.studio.receiveHosted({ id: "d-bad", worktree: "/web", chat: "/web#3", message: "Break it", mode: "full", from });
+  await fake.studio.observe("/web#3", { type: "turn-started", turnId: "t2" });
+  await fake.studio.observe("/web#3", { type: "turn-failed", message: "It broke." });
+  await waitFor(async () => (await fake.studio.hostedReports({ ids: [fake.studio.data.delegations.at(-1).remote_id] }))[0]?.status === "failed");
+  assert.deepEqual(fake.finished, ["/web#2"]);
 });

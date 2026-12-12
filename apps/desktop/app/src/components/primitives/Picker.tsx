@@ -19,8 +19,12 @@ export function PickerPanel({
   style,
   onKeyDown,
   onClose,
+  inline = false,
+  listClassName = "max-h-64",
   children,
 }: {
+  inline?: boolean;
+  listClassName?: string;
   title?: string;
   titleAction?: ReactNode;
   query?: string;
@@ -74,7 +78,7 @@ export function PickerPanel({
       value={query}
       onChange={(event) => onQueryChange(event.target.value)}
       placeholder={placeholder}
-      autoFocus
+      autoFocus={!inline}
     />
   );
 
@@ -82,8 +86,8 @@ export function PickerPanel({
     <div
       data-picker-panel
       onKeyDown={handleKeyDown}
-      className={`z-20 flex flex-col rounded-card bg-surface p-1.5 shadow-raised ${className}`}
-      style={{ animation: "pop-in var(--duration-base) var(--ease-enter) backwards", ...style }}
+      className={`flex flex-col rounded-card bg-surface p-1.5 ${inline ? "border border-line" : "z-20 shadow-raised"} ${className}`}
+      style={inline ? style : { animation: "pop-in var(--duration-base) var(--ease-enter) backwards", ...style }}
     >
       {title && (
         <div className="flex shrink-0 items-center justify-between gap-2 px-2 pb-2 pt-1">
@@ -93,7 +97,7 @@ export function PickerPanel({
       )}
       {header}
       {searchPlacement === "top" && search}
-      <ScrollArea className="grid max-h-64 grid-cols-1 content-start gap-px">
+      <ScrollArea className={`grid grid-cols-1 content-start gap-px ${listClassName}`}>
         {children}
         {isEmpty && <div className="px-2 py-5 text-center text-12 text-ink-3">{emptyLabel}</div>}
       </ScrollArea>
@@ -112,6 +116,7 @@ export function PickerRow({
   label,
   description,
   meta,
+  metaTone = "muted",
   trailing,
   selected,
   onClick,
@@ -125,6 +130,7 @@ export function PickerRow({
   label: string;
   description?: string;
   meta?: string;
+  metaTone?: "muted" | "accent";
   trailing?: string;
   selected: boolean;
   onClick: () => void;
@@ -154,7 +160,10 @@ export function PickerRow({
             {label}
           </strong>
           {meta && (
-            <span data-picker-meta className="shrink-0 rounded-inline bg-field px-1 text-10 font-medium tabular-nums text-ink-3">
+            <span
+              data-picker-meta
+              className={`shrink-0 rounded-inline px-1 text-10 font-medium tabular-nums ${metaTone === "accent" ? "bg-accent-tint text-accent-ink" : "bg-field text-ink-3"}`}
+            >
               {meta}
             </span>
           )}

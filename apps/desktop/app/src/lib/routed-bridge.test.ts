@@ -44,6 +44,8 @@ const ALLOWED: Record<string, string[]> = {
   // Notifications and milagre://chat links reach this Mac's window; a link's Chat on a paired computer is asked through computers.invoke.
   "lib/open-requests.ts": ["onOpenChat", "computers"],
   // The Orchestrator is this Mac's own: its host places tasks on paired computers itself and reports them back here.
+  // A video for Angelo uploads to this Mac's host, which places its task.
+  "lib/angelo-videos.ts": ["uploadAttachment"],
   "lib/orchestrator-store.ts": [
     "onOrchestrator",
     "readOrchestrator",
@@ -224,8 +226,6 @@ const ALLOWED: Record<string, string[]> = {
   "lib/linked-work.ts": ["getLinkedWork", "onLinkedWork"],
   // This Mac's own switch for its Chats delegating to other computers.
   "lib/remote-delegation.ts": ["readRemoteDelegationEnabled", "saveRemoteDelegationEnabled", "onRemoteDelegationEnabledChanged"],
-  // This Mac's own switch for telling its Chats' agents which device a message came from.
-  "lib/device-notes.ts": ["readDeviceNotesEnabled", "saveDeviceNotesEnabled", "onDeviceNotesEnabledChanged"],
   // This Mac's own Babysit PRs settings, which its daemon's poller follows.
   "lib/babysit-settings.ts": ["readBabysitSettings", "saveBabysitSettings", "onBabysitSettings"],
   "lib/terminal-sessions.ts": ["setTerminalFocused"],

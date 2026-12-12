@@ -6,6 +6,7 @@ import { SettingsModal } from "../components/settings/SettingsModal";
 import { WorktreeCleanup } from "../components/settings/WorktreeCleanup";
 import { bridgeFor } from "../lib/computer-bridge";
 import { lazyView } from "../lib/lazy-view";
+import { Notice } from "../components/editor-links";
 import type { OpenProject } from "../model";
 import type { AppDialogsState } from "./useAppDialogs";
 
@@ -21,7 +22,6 @@ export function AppSettingsModal({
   projectSettings,
   notice,
   onDismissNotice,
-  accountScope,
   models,
   update,
   onOpenUsageChat,
@@ -33,7 +33,6 @@ export function AppSettingsModal({
   projectSettings: boolean;
   notice: ReactNode;
   onDismissNotice: () => void;
-  accountScope: PanelProps["accountScope"];
   models: PanelProps["models"];
   update: PanelProps["update"];
   onOpenUsageChat: PanelProps["onOpenUsageChat"];
@@ -73,7 +72,6 @@ export function AppSettingsModal({
           section={section}
           project={shownProject}
           computerId={settingsComputer ?? undefined}
-          accountScope={accountScope}
           models={models}
           update={update}
           onSectionChange={setSettingsSection}
@@ -121,6 +119,7 @@ export function AppDialogs({
           }}
         />
       ) : null}
+      <Notice />
     </>
   );
 }

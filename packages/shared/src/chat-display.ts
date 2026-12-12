@@ -31,24 +31,24 @@ export function parseToolCallDisplay(value: unknown, murilo?: unknown): ToolCall
 }
 
 /**
- * One list shows every Chat of every Project in a single list; Grouped by Project keeps a fold per Project; Tree keeps
+ * List shows every Chat of every Project in a single list, title first; By Project keeps a fold per Project; Tree keeps
  * that fold too, with each Project's Chats by Worktree and each Named Link's member Projects under it.
  */
 export type ChatList = "list" | "grouped" | "tree";
 
 export const CHAT_LIST_MODES: { id: ChatList; label: string; description: string }[] = [
-  { id: "list", label: "One list", description: "Every Chat of every Project in one list, with its Project on the second line." },
-  { id: "grouped", label: "Grouped by Project", description: "A group per Project that folds." },
+  { id: "list", label: "List", description: "Every Chat of every Project, title first, with its state at the row's edge and its Project under the title." },
+  { id: "grouped", label: "By Project", description: "A group per Project that folds." },
   { id: "tree", label: "Tree", description: "A group per Project with its Worktrees, and each Link with its Projects under it." },
 ];
 
 export const CHAT_LIST_TITLE = "Chat list";
 
 export function chatListLabel(value: ChatList): string {
-  return CHAT_LIST_MODES.find((mode) => mode.id === value)?.label ?? "One list";
+  return CHAT_LIST_MODES.find((mode) => mode.id === value)?.label ?? "List";
 }
 
-/** A saved choice; anything else is One list. Adding a folder of repositories switches to Tree (treeLayout). */
+/** A saved choice; anything else is List. Adding a folder of repositories switches to Tree (treeLayout). */
 export function parseChatList(value: unknown): ChatList {
   return value === "grouped" || value === "tree" ? value : "list";
 }

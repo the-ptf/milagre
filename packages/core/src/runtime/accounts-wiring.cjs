@@ -7,6 +7,7 @@ const { createMcpStore } = require("../mcp/store.cjs");
 const { openInBrowser } = require("../antigravity-account.cjs");
 const { createAccounts } = require("../accounts.cjs");
 const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
+const { PROVIDERS } = require("@milagre/shared/providers");
 const { CHATS_ACCOUNT_LABEL } = require("@milagre/shared/chats-home");
 const { antigravityAcp, sweepTempDirs } = require("../agents/antigravity-acp.cjs");
 const { createCliCache } = require("../agents/cli.cjs");
@@ -38,7 +39,7 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
   const routing = createAccountRouting({ accounts, cli: baseCli, clientVersion: version });
   const agentCli = routing.cli;
   agentCli.invalidate = (provider) => baseCli.invalidate?.(provider);
-  commands.handle("accounts:list", (_event, refresh) => accounts.list(refresh === true));
+  commands.handle("accounts:list", (_event, refresh) => accounts.list(refresh === true || refresh === "terminal" ? refresh : false));
   let accountMutation = Promise.resolve();
   const queueAccountMutation = (run) => {
     const pending = accountMutation.then(run);
@@ -188,7 +189,8 @@ function registerAccountScopes({
     }
     return (await resolveProject(cwd)).path;
   }
-  commands.handle("accounts:scopes", () => accountScopes());
+  const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
+  commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
   function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
     const invalidating = scopeStates.has(key)
       ? scopeStates.get(key).then((state) =>

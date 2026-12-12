@@ -42,7 +42,7 @@ export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
 export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 /** What starting a placed task is doing: asking other computers for room, picking the account, making the Worktree, opening its Chat. */
-export const START_STEPS = Object.freeze(["computer", "account", "worktree", "chat"]);
+export const START_STEPS = Object.freeze(["access", "computer", "account", "worktree", "chat"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
@@ -66,6 +66,24 @@ const NOTES_KEPT = 200;
 const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
+export const ORCHESTRATOR_MAX_VIDEOS = 3;
+/** The upload scope for videos sent to Angelo, which belong to no Project until Angelo picks one. */
+export const ANGELO_UPLOAD_SCOPE = "angelo";
+
+/** Videos sent with a message: the name it shows and where the host saved it. */
+export function normalizeOrchestratorVideos(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((video) => isObject(video) && text(video.name, 180) && typeof video.path === "string" && video.path.startsWith("/") && video.path.length <= 4096)
+    .slice(0, ORCHESTRATOR_MAX_VIDEOS)
+    .map((video) => ({ name: text(video.name, 180), path: video.path }));
+}
+
+/** A composer's videos with one more, unless a video saved at the same host path is already there; at most three. */
+export function withOrchestratorVideo(list, video) {
+  if (list.some((item) => item.path === video.path)) return list;
+  return [...list, video].slice(0, ORCHESTRATOR_MAX_VIDEOS);
+}
 
 /** Angelo's own `/` commands, listed before skills in its composer. */
 export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
@@ -138,9 +156,11 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   callSpeed: 1,
   callLanguage: "en",
   name: "Angelo",
-  boardHidden: true,
+  boardHidden: false,
   autoStart: true,
   startDelaySeconds: 10,
+  suggestSeparateWorkInChats: false,
+  suggestionScope: "personal",
   learnFromChat: true,
   tourDone: false,
 });
@@ -234,7 +254,9 @@ export function normalizeOrchestratorSettings(raw) {
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),
     name: savedName(value.name),
-    boardHidden: value.boardHidden !== false,
+    boardHidden: value.boardHidden === true,
+    suggestSeparateWorkInChats: value.suggestSeparateWorkInChats === true,
+    suggestionScope: value.suggestionScope === "all" ? "all" : "personal",
     learnFromChat: value.learnFromChat !== false,
     autoStart: value.autoStart !== false,
     startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
@@ -249,26 +271,31 @@ function routineRef(raw, withRun) {
   return { routineId: raw.routineId, name: raw.name, ...(withRun ? { runId: raw.runId } : {}) };
 }
 
+function sourceChat(raw) {
+  return typeof raw.sourceChatId === "string" && raw.sourceChatId ? { sourceChatId: raw.sourceChatId } : {};
+}
+
+function normalizeExecutionGrant(grant) {
+  if (grant == null) return null;
+  return {
+    projectPaths: grant.projectPaths === "*" ? "*" : Array.isArray(grant.projectPaths) ? grant.projectPaths.filter((entry) => typeof entry === "string") : [],
+    permissionMode: ["ask", "auto", "full"].includes(grant.permissionMode) ? grant.permissionMode : "ask",
+  };
+}
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
   return {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
+    ...sourceChat(raw),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    ...(typeof raw.scopeQuestion === "string" && raw.scopeQuestion.trim() && { scopeQuestion: raw.scopeQuestion.slice(0, 20000) }),
+    ...(typeof raw.scopeProjectPath === "string" && raw.scopeProjectPath && { scopeProjectPath: raw.scopeProjectPath }),
     execution: raw.execution === true,
-    executionGrant:
-      raw.executionGrant == null
-        ? null
-        : {
-            projectPaths:
-              raw.executionGrant.projectPaths === "*"
-                ? "*"
-                : Array.isArray(raw.executionGrant.projectPaths)
-                  ? raw.executionGrant.projectPaths.filter((entry) => typeof entry === "string")
-                  : [],
-            permissionMode: ["ask", "auto", "full"].includes(raw.executionGrant.permissionMode) ? raw.executionGrant.permissionMode : "ask",
-          },
+    handoff: typeof raw.handoff === "string" && /^[0-9a-f]{64}$/.test(raw.handoff) ? raw.handoff : null,
+    executionGrant: normalizeExecutionGrant(raw.executionGrant),
     analysis:
       isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
         ? { provider: raw.analysis.provider, model: raw.analysis.model }
@@ -291,6 +318,7 @@ export function normalizeOrchestratorTask(raw) {
     model: typeof raw.model === "string" ? raw.model : null,
     effort: typeof raw.effort === "string" ? raw.effort : null,
     accountId: typeof raw.accountId === "string" ? raw.accountId : null,
+    room: normalizeTaskRoom(raw.room),
     reason: {
       project: text(reason.project, 200),
       role: text(reason.role, 200),
@@ -304,12 +332,35 @@ export function normalizeOrchestratorTask(raw) {
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
     answered: Array.isArray(raw.answered) ? raw.answered.filter(isObject).slice(-50) : [],
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     limit:
       isObject(raw.limit) && PROVIDER_IDS.has(raw.limit.provider)
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
     routine: routineRef(raw.routine, true),
+    mergedDone: Array.isArray(raw.mergedDone) ? [...new Set(raw.mergedDone.filter((url) => typeof url === "string"))] : [],
   };
+}
+
+const fraction = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null);
+
+/** The room Angelo measured on the computer a task was placed on, when it placed it; `null` when it measured none. */
+export function normalizeTaskRoom(raw) {
+  if (!isObject(raw)) return null;
+  const cpu = fraction(raw.cpu);
+  const memoryFree = fraction(raw.memoryFree);
+  const agents = Number.isInteger(raw.agents) && raw.agents >= 0 ? raw.agents : null;
+  return cpu === null && memoryFree === null && agents === null ? null : { cpu, memoryFree, agents };
+}
+
+/** A task's measured room as short facts, e.g. `["85% CPU free", "40% memory free", "2 agents running"]`. */
+export function taskRoomFacts(room) {
+  if (!room) return [];
+  const facts = [];
+  if (room.cpu !== null) facts.push(`${Math.round((1 - room.cpu) * 100)}% CPU free`);
+  if (room.memoryFree !== null) facts.push(`${Math.round(room.memoryFree * 100)}% memory free`);
+  if (room.agents !== null) facts.push(room.agents === 0 ? "No agents running" : room.agents === 1 ? "1 agent running" : `${room.agents} agents running`);
+  return facts;
 }
 
 /** What a task's card says while its provider is at its usage limit; `null` when it isn't. */
@@ -421,7 +472,9 @@ export function normalizeOrchestratorMessage(raw) {
     text: typeof raw.text === "string" ? raw.text.slice(0, MESSAGE_MAX) : "",
     at: Number.isFinite(raw.at) ? raw.at : 0,
     taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+    ...(raw.sourceChatId === null ? { sourceChatId: null } : sourceChat(raw)),
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    videos: normalizeOrchestratorVideos(raw.videos),
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,
@@ -430,6 +483,12 @@ export function normalizeOrchestratorMessage(raw) {
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
+    choices: Array.isArray(raw.choices)
+      ? raw.choices
+          .map((choice) => oneLine(choice, 80))
+          .filter(Boolean)
+          .slice(0, 3)
+      : [],
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
     routine: routineRef(raw.routine, false),
@@ -566,6 +625,14 @@ export function normalizeTaskOutcome(value, fallback = ORCHESTRATOR_DEFAULTS.out
   );
 }
 
+export const WORK_SUGGESTION_TOOL = "orchestrator_suggest_work";
+
+export function canRetractSuggestion(task) {
+  return Boolean(
+    task && task.sessionId === null && !task.remoteTaskId && !task.step && task.state !== "started" && !(task.state === "routing" && task.projectPath),
+  );
+}
+
 export const TASK_BLOCKED_TOOL = "task_blocked";
 const BLOCKED_PROMPT = `If you can't finish without the owner (an MCP server that needs sign-in, a missing credential or permission, an error only they can fix, a decision only they can make), call the milagre ${TASK_BLOCKED_TOOL} tool with what they must do before you end your turn, and say the same in your reply. The task then waits in Needs you instead of counting as finished.`;
 
@@ -602,6 +669,29 @@ export function pullRequestState(states, recorded = 0) {
   return states.length === 0 && recorded > 0 ? "open" : null;
 }
 
+/** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
+export function designPickText(titles) {
+  if (!titles?.length) return null;
+  const named = titles.length > 3 ? `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more` : titles.join(titles.length === 2 ? " or " : ", ");
+  return `Pick a design to continue: ${titles.length} options are waiting (${named}).`;
+}
+
+const NO_DESIGNS = Object.freeze([]);
+
+/** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
+export function designsOffered(session) {
+  return session?.summary?.designsToPick ?? NO_DESIGNS;
+}
+
+/**
+ * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
+ * waits on, which designs and why. `waiting`: it asks something else first.
+ */
+export function taskDesignPick(offered, { column, pullRequest, waiting }) {
+  if (waiting || column !== "needs" || pullRequest || offered.length === 0) return { designs: NO_DESIGNS, text: null };
+  return { designs: offered, text: designPickText(offered) };
+}
+
 export function taskOutcomeDetail(outcome, pullRequest) {
   if (outcome === "reply") return null;
   if (pullRequest === "closed") return "The PR was closed without merging. Reopen it or create a replacement.";
@@ -617,11 +707,12 @@ export function placedColumn(session) {
   return column && column !== "done" && BOARD_COLUMNS.includes(column) && !session.archived ? column : null;
 }
 
-export function boardColumn({ done, needsYou, pullRequest, finished = false, active = false, outcome = "reply", placed = null }) {
+export function boardColumn({ done, needsYou, pullRequest, finished = false, active = false, outcome = "reply", placed = null, picking = false }) {
   if (placed) return placed;
   if (needsYou) return "needs";
   if (active) return "running";
   if (done) return "done";
+  if (picking && finished && !pullRequest) return "needs";
   if (outcome === "reply") return finished ? "done" : "running";
   if (pullRequest === "merged") return "done";
   if (pullRequest === "closed") return "needs";
@@ -771,6 +862,11 @@ export function pickAccount({ mode, accounts, projectAccountId }) {
 }
 
 const PREFERENCE_WEIGHT = { prefer: 1.25, normal: 1, less: 0.6, manual: 0, never: 0 };
+
+/** Whether Angelo may send a task to this computer without the owner naming it: this one always, others unless Manual or Never. */
+export function placesOnItsOwn(candidate, preferences) {
+  return Boolean(candidate.local) || (PREFERENCE_WEIGHT[preferences?.[candidate.id] ?? "normal"] ?? 1) > 0;
+}
 
 /** Picks the computer with the most room among those that have the Project; `null` when only this one qualifies. */
 export function pickComputer({ candidates, preferences }) {

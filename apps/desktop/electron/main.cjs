@@ -74,6 +74,8 @@ const { BrowserWindow, shell, dialog } = background;
 let showMainWindow = () => null;
 const { bringForward, createChatLinks } = require("./chat-links.cjs");
 const chatLinks = createChatLinks({ app, focus: () => showMainWindow() });
+const MICROPHONE_SETTINGS =
+  process.platform === "win32" ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 const notificationsSupported = () => background.notifications(Notification.isSupported());
 protocol.registerSchemesAsPrivileged([
   { scheme: "milagre-artifact", privileges: { standard: true, secure: true, stream: true } },
@@ -370,11 +372,7 @@ async function startDesktop() {
   });
   registerDictation(ipcMain, dictation);
   registerTurnDetection(ipcMain, { dataDir: app.getPath("userData") });
-  ipcMain.handle("app:dictation-open-settings", () =>
-    shell.openExternal(
-      process.platform === "win32" ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-    ),
-  );
+  ipcMain.handle("app:dictation-open-settings", () => shell.openExternal(MICROPHONE_SETTINGS));
   ipcMain.handle("image:copy", (_event, file) => copyImageFile(file));
   ipcMain.handle("image:save", (event, file, name) => saveImageFile(event, file, name));
   ipcMain.handle("image:menu", (event, file, name) => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
@@ -11,6 +11,7 @@ import {
   ArrowLeft01Icon,
   Cancel01Icon,
   MaximizeScreenIcon,
+  Refresh01Icon,
   SmartphoneIcon,
   SmartWatch01Icon,
   Tablet01Icon,
@@ -33,7 +34,6 @@ import {
   createSimulatorBridge,
   createSimulatorReceiverHtml,
   SIMULATOR_CONNECTION_LABELS,
-  type SimulatorConnection,
   type SimulatorConnectionState,
 } from "@milagre/shared/simulator-receiver";
 import type { Client } from "./client";
@@ -43,7 +43,7 @@ import { DISABLED_OPACITY } from "./primitives/press-style";
 import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { StatusPill } from "./status-pill";
-import { CircleButton, ErrorNotice, PageScroll, PillButton, pressStyle, SheetHeader, useStyles } from "./ui";
+import { CircleButton, ErrorNotice, PageScroll, PillButton, pressStyle, PullDown, SheetHeader, useStyles } from "./ui";
 import { usePanelTabs } from "./panel-tabs";
 import { HandheldControls, HandheldStage, useHandheldMode } from "./simulator-handheld";
 
@@ -126,11 +126,9 @@ const goBack = () => router.back();
 const noop = () => {};
 
 /** The viewer: a page of its own on a phone, a tab of the right panel on an iPad, which `onClose` closes. */
-function connectionStateOf(reachable: boolean, paused: boolean, connection: SimulatorConnection | null, deviceId?: string): SimulatorConnection["state"] {
-  if (!reachable) return "error";
-  if (paused) return "paused";
-  return connection && connection.deviceId === deviceId ? connection.state : "connecting";
-}
+/** The sheet's own Close: none in the panel docked beside the Chat, whose own button closes it. */
+const sheetClose = (docked: boolean, onClose: () => void) => (docked ? undefined : onClose);
+
 export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: string; chatId?: string; onClose?: () => void }) {
   const { colors } = useTheme();
   // In the iPad's right panel the viewer takes the panel's surface, so it runs on from the tab row with no seam.
@@ -144,13 +142,11 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
   const [attaching, setAttaching] = useState(false),
     [busy, setBusy] = useState(false);
   const [chosen, setSelected] = useState<SimulatorDevice | null>(null);
-  const [connection, setConnection] = useState<SimulatorConnection | null>(null);
   const [choosing, setChoosing] = useState(false);
   const selected = attaching
     ? null
     : ((chosen && list?.devices.find((d) => d.id === chosen.id)) ?? (!choosing && list?.devices.length === 1 ? list.devices[0] : null));
   const [paused, setPaused] = useState(AppState.currentState === "background");
-  const connectionState = connectionStateOf(!!source, paused, connection, selected?.id);
   const mode = useHandheldMode(selected?.id, !paused, docked);
   const [revision, setRevision] = useState(0);
   const pausedRef = useRef(paused);
@@ -161,7 +157,6 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
   const resume = useCallback(() => {
     if (!pausedRef.current) return;
     pausedRef.current = false;
-    setConnection(null);
     setRevision((value) => value + 1);
     setPaused(false);
   }, []);
@@ -257,50 +252,36 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
       {/* One header view, kept by Fabric, sizes the native sheet. In the panel docked beside the Chat (an iPad), the panel's
       own button closes it. */}
       <View collapsable={false} style={{ flexShrink: 0, display: mode.fullscreen ? "none" : "flex" }}>
-        {selected ? (
-          deviceHeader({
-            colors,
-            device: selected,
-            state: connectionState,
-            onChoose: () => {
-              setChoosing(true);
-              setSelected(null);
-            },
-            onHandheld: mode.enter,
-            onClose: onClose === goBack ? onClose : undefined,
-          })
-        ) : (
-          <SheetHeader
-            title={attaching ? "Attach simulator" : "Simulators"}
-            subtitle={attaching ? "Other devices on this computer" : "This Chat"}
-            leading={
-              attaching ? (
-                <CircleButton
-                  label="Back to devices"
-                  icon={ArrowLeft01Icon}
-                  onPress={() => {
-                    setChoosing(true);
-                    setSelected(null);
-                    setAttaching(false);
-                  }}
-                />
-              ) : (
-                <View style={{ width: 40, alignItems: "center" }}>
-                  <Icon icon={SmartphoneIcon} tone="ink2" size={20} />
-                </View>
-              )
-            }
-            trailing={onClose === goBack ? <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={onClose} /> : undefined}
-          />
-        )}
+        {selected
+          ? deviceHeader({
+              colors,
+              device: selected,
+              list,
+              onPick: (device) => setSelected(device),
+              onList: (attach) => {
+                setChoosing(true);
+                setSelected(null);
+                setAttaching(attach);
+              },
+              onHandheld: mode.enter,
+              onClose: sheetClose(docked, onClose),
+            })
+          : listHeader({
+              attaching,
+              onBack: () => {
+                setChoosing(true);
+                setSelected(null);
+                setAttaching(false);
+              },
+              onClose: sheetClose(docked, onClose),
+            })}
       </View>
       <View collapsable={false} style={{ flex: 1, minHeight: 0 }}>
         {!source ? (
           <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open its simulators.</Text>
         ) : paused ? (
-          <View style={{ padding: 16, gap: 16 }}>
-            <Text style={styles.muted}>Viewer paused while the app was hidden.</Text>
-            <PillButton title="Retry" onPress={resume} />
+          <View style={RECONNECT}>
+            <PillButton title="Reconnect" icon={Refresh01Icon} onPress={resume} />
           </View>
         ) : selected ? (
           <HandheldStage docked={docked} handheld={mode.handheld} onExit={mode.exit}>
@@ -313,7 +294,6 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
               background={background}
               handheld={mode.handheld}
               onExitHandheld={mode.exit}
-              onConnection={setConnection}
             />
           </HandheldStage>
         ) : (
@@ -374,61 +354,106 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
   );
 }
 
-const pageStyle = (fullscreen: boolean, backgroundColor: string, insets: { top: number; bottom: number }) => ({
+const pageStyle = (fullscreen: boolean, backgroundColor: string, insets: EdgeInsets) => ({
   flex: 1,
   backgroundColor,
   paddingTop: fullscreen ? 0 : insets.top,
   paddingBottom: fullscreen ? 0 : insets.bottom,
+  paddingLeft: fullscreen ? 0 : insets.left,
+  paddingRight: fullscreen ? 0 : insets.right,
 });
+
+const RECONNECT = { flex: 1, alignItems: "center", justifyContent: "center", padding: 16 } as const;
+
+function reconnectButton({ reason, onPress }: { reason: string; onPress: () => void }) {
+  return (
+    <View style={RECONNECT}>
+      <PillButton title="Reconnect" accessibilityLabel={`Reconnect. ${reason}`} icon={Refresh01Icon} onPress={onPress} />
+    </View>
+  );
+}
+
+function listHeader({ attaching, onBack, onClose }: { attaching: boolean; onBack: () => void; onClose?: () => void }) {
+  return (
+    <SheetHeader
+      title={attaching ? "Attach simulator" : "Simulators"}
+      subtitle={attaching ? "Other devices on this computer" : undefined}
+      leading={attaching && <CircleButton label="Back to devices" icon={ArrowLeft01Icon} onPress={onBack} />}
+      trailing={onClose && <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={onClose} />}
+    />
+  );
+}
+
+const ATTACH = "attach";
+const ALL = "all";
 
 function deviceHeader({
   colors,
   device,
-  state,
-  onChoose,
+  list,
+  onPick,
+  onList,
   onHandheld,
   onClose,
 }: {
   colors: ReturnType<typeof useTheme>["colors"];
   device: SimulatorDevice;
-  state: SimulatorConnectionState;
-  onChoose: () => void;
-  onHandheld: () => void;
+  list: SimulatorList | null;
+  onPick: (device: SimulatorDevice) => void;
+  onList: (attach: boolean) => void;
+  onHandheld?: () => void;
   onClose?: () => void;
 }) {
+  const devices = list?.attached ?? [];
+  const running = list?.devices ?? [];
   const caption = { color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8, gap: 8 }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${device.name}, choose simulator`}
-          onPress={onChoose}
+      <View style={{ flex: 1, gap: 2, alignItems: "flex-start" }}>
+        <PullDown
+          label={`${device.name}, choose simulator`}
           hitSlop={12}
-          style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 4 }, pressStyle({ pressed })]}
+          sections={[
+            {
+              items: devices.map((item) => {
+                const live = running.some((d) => d.id === item.id);
+                return {
+                  id: item.id,
+                  title: item.name,
+                  subtitle: live ? simulatorRuntimeLabel(item) : "Stopped",
+                  checked: item.id === device.id,
+                  disabled: !live,
+                };
+              }),
+            },
+            {
+              items: [
+                { id: ALL, title: "All simulators", systemImage: "list.bullet" },
+                { id: ATTACH, title: "Attach simulator", systemImage: "plus" },
+              ],
+            },
+          ]}
+          onSelect={(id) => {
+            if (id === ATTACH || id === ALL) onList(id === ATTACH);
+            else {
+              const picked = devices.find((item) => item.id === id);
+              if (picked && picked.id !== device.id) onPick(picked);
+            }
+          }}
         >
-          <Text
-            numberOfLines={1}
-            style={{ flexShrink: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}
-          >
-            {device.name}
-          </Text>
-          <Icon icon={ArrowDown01Icon} tone="ink3" size={16} />
-        </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text
+              numberOfLines={1}
+              style={{ flexShrink: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, fontWeight: "600" }}
+            >
+              {device.name}
+            </Text>
+            <Icon icon={ArrowDown01Icon} tone="ink3" size={16} />
+          </View>
+        </PullDown>
         <Text style={caption}>{simulatorRuntimeLabel(device)}</Text>
       </View>
-      <View accessibilityLabel={SIMULATOR_CONNECTION_LABELS[state]} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <View
-          style={{
-            width: 6,
-            height: 6,
-            borderRadius: radius.full,
-            backgroundColor: state === "live" ? colors.green : state === "error" ? colors.red : colors.ink4,
-          }}
-        />
-        <Text style={caption}>{SIMULATOR_CONNECTION_LABELS[state]}</Text>
-      </View>
-      <CircleButton label="Handheld" icon={MaximizeScreenIcon} onPress={onHandheld} />
+      {onHandheld && <CircleButton label="Handheld" icon={MaximizeScreenIcon} onPress={onHandheld} />}
       {onClose && <CircleButton label="Close simulator" icon={Cancel01Icon} onPress={onClose} />}
     </View>
   );
@@ -524,7 +549,6 @@ function SimulatorWebView({
   background,
   handheld = false,
   onExitHandheld = noop,
-  onConnection,
 }: {
   client: Client;
   deviceId: string;
@@ -534,7 +558,6 @@ function SimulatorWebView({
   background: string;
   handheld?: boolean;
   onExitHandheld?: () => void;
-  onConnection?(connection: SimulatorConnection): void;
 }) {
   const { colors, scheme } = useTheme();
   const styles = useStyles();
@@ -565,7 +588,6 @@ function SimulatorWebView({
     [revision, setRevision] = useState(0);
   const bridge = useRef<ReturnType<typeof createSimulatorBridge> | null>(null);
   useEffect(() => {
-    onConnection?.({ deviceId: receiverConfig.deviceId, state: "connecting" });
     const frameFiles: File[] = [];
     let frameRevision = 0;
     const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -622,7 +644,6 @@ function SimulatorWebView({
       .catch((failure) => {
         if (!cancelled) {
           setError(failure instanceof Error ? failure.message : "Could not prepare the simulator viewer.");
-          onConnection?.({ deviceId: receiverConfig.deviceId, state: "error" });
         }
       });
     const subscription = AppState.addEventListener("change", (state) => {
@@ -640,26 +661,20 @@ function SimulatorWebView({
         if (file.exists) file.delete();
       } catch {}
     };
-  }, [client, receiverConfig, chatId, revision, onConnection]);
+  }, [client, receiverConfig, chatId, revision]);
   const failed = () => {
     bridge.current?.dispose();
-    onConnection?.({ deviceId, state: "error" });
     setError("The simulator viewer stopped. Retry to reconnect.");
   };
   if (error)
-    return (
-      <View style={{ padding: 16 }}>
-        <ErrorNotice
-          message={error}
-          retryTitle="Retry"
-          retry={() => {
-            setError("");
-            setUri(null);
-            setRevision((value) => value + 1);
-          }}
-        />
-      </View>
-    );
+    return reconnectButton({
+      reason: error,
+      onPress: () => {
+        setError("");
+        setUri(null);
+        setRevision((value) => value + 1);
+      },
+    });
   if (!uri) return <Text style={[styles.muted, { padding: 16 }]}>Preparing viewer…</Text>;
   return (
     <View style={{ flex: 1 }}>
@@ -683,10 +698,6 @@ function SimulatorWebView({
             const message = JSON.parse(event.nativeEvent.data);
             if (message.channel === "milagre-simulator" && message.event === "state" && Object.hasOwn(SIMULATOR_CONNECTION_LABELS, message.state)) {
               setViewerState(message.state as SimulatorConnectionState);
-              onConnection?.({
-                deviceId,
-                state: message.state as SimulatorConnectionState,
-              });
               return;
             }
             if (message.channel === "milagre-simulator" && message.event === "clipboard") {

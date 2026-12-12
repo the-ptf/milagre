@@ -2,7 +2,7 @@ import { useDesignsStage, useOfferDesigns } from "./designs-stage";
 import { HtmlReply } from "./HtmlReply";
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { CheckmarkCircle02Icon, PaintBoardIcon, File01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CheckmarkCircle02Icon, PaintBoardIcon, File01Icon } from "@hugeicons/core-free-icons";
 import {
   chosenDesign,
   designActivity,
@@ -13,6 +13,7 @@ import {
   type Artifact,
   type ArtifactComment,
   type DesignComment,
+  type DesignFeedback,
 } from "@milagre/shared/artifact";
 import type { ArtifactRef, ChatStep, ImageAttachment, Subagent } from "../../model";
 import { Button } from "../primitives/Button";
@@ -26,6 +27,7 @@ import type { DesignPin } from "./comment-model";
 import { useArtifact, useFramedHtml } from "./artifact-read";
 import { SentCommentImages } from "./CommentImages";
 import { bridgeForKey } from "../../lib/computer-bridge";
+import { designOpened, useWantedDesign } from "../../lib/design-open-request";
 import { remember, useSavedDesigns } from "./saved-designs";
 import { libraryDockPage, libraryPageId, useDesignLibrary } from "./design-library";
 import { useDesignWorkActive, useDesignWorkStarted, useLiveDesignFeed } from "./design-live";
@@ -112,9 +114,9 @@ function usePinColors() {
   const read = () => {
     const style = getComputedStyle(document.documentElement);
     return {
-      accent: style.getPropertyValue("--accent-ink").trim(),
+      ink: style.getPropertyValue("--ink").trim(),
       green: style.getPropertyValue("--green-ink").trim(),
-      onAccent: style.getPropertyValue("--on-accent").trim(),
+      onInk: style.getPropertyValue("--surface").trim(),
       onGreen: style.getPropertyValue("--on-green").trim(),
     };
   };
@@ -188,8 +190,8 @@ function ScaledPreview({
                         y: pin.y,
                         ...(pin.anchor ? { a: pin.anchor } : {}),
                         n: pin.label,
-                        fill: pin.resolved ? colors.green : colors.accent,
-                        ink: pin.resolved ? colors.onGreen : colors.onAccent,
+                        fill: pin.resolved ? colors.green : colors.ink,
+                        ink: pin.resolved ? colors.onGreen : colors.onInk,
                         label: `Comment ${pin.label}`,
                       },
                     ],
@@ -201,7 +203,7 @@ function ScaledPreview({
           {pin && format !== "html" && (
             <span
               aria-hidden
-              className={`absolute grid size-5 place-items-center rounded-full rounded-tl-none text-10 font-semibold shadow-pin ${pin.resolved ? "bg-green-ink text-on-green" : "bg-accent-ink text-on-accent"}`}
+              className={`absolute grid size-5 place-items-center rounded-full rounded-tl-none text-10 font-semibold shadow-pin ${pin.resolved ? "bg-green-ink text-on-green" : "bg-ink text-on-ink"}`}
               style={{
                 left: `${pin.x * 100}%`,
                 top: `${pin.y * 100}%`,
@@ -261,18 +263,27 @@ export function DesignFeedbackCard({
   messageId,
   images = NO_IMAGES,
 }: {
-  feedback: { choice: ArtifactRef | null; comments: DesignComment[] };
+  feedback: DesignFeedback;
   messageId: number | string;
   images?: ImageAttachment[];
 }) {
   const { chatId, openComment, enabled, latest, deleted } = useContext(Artifacts);
   const choice = feedback.choice && latest.has(feedback.choice.id) ? feedback.choice : null;
+  const unchoice = feedback.unchoice && latest.has(feedback.unchoice.id) ? feedback.unchoice : null;
   const comments = feedback.comments.filter((comment) => latest.has(comment.design.id) && !(comment.id && deleted.has(comment.id)));
-  if (enabled && !choice && !comments.length && feedback.comments.every((comment) => comment.id && deleted.has(comment.id)))
+  if (
+    enabled &&
+    !choice &&
+    !unchoice &&
+    !comments.length &&
+    feedback.comments.length &&
+    feedback.comments.every((comment) => comment.id && deleted.has(comment.id))
+  )
     return <p className="text-12 text-ink-3">Comment deleted</p>;
-  if (!enabled || (!choice && !comments.length)) return <FeedbackText feedback={feedback} />;
+  if (!enabled || (!choice && !unchoice && !comments.length)) return <FeedbackText feedback={feedback} />;
   const remaining = {
     choice: feedback.choice && !choice ? feedback.choice : null,
+    unchoice: feedback.unchoice && !unchoice ? feedback.unchoice : null,
     comments: feedback.comments.filter((comment) => !comments.includes(comment) && !(comment.id && deleted.has(comment.id))),
   };
   return (
@@ -291,6 +302,15 @@ export function DesignFeedbackCard({
             <span className="text-11 text-ink-3">{latest.get(choice.id)?.format === "html" ? "Artifact" : `v${choice.version}`}</span>
           </div>
         )}
+        {unchoice && (
+          <div data-slot="design-feedback-unchoice" className="flex w-full items-center gap-2 px-3 py-2">
+            <Icon icon={Cancel01Icon} size={16} className="shrink-0 text-ink-3" />
+            <span className="min-w-0 flex-1 truncate">
+              Took back <span className="font-medium">{unchoice.title}</span>
+            </span>
+            <span className="text-11 text-ink-3">v{unchoice.version}</span>
+          </div>
+        )}
         {comments.map((comment) => (
           <FeedbackComment
             key={feedback.comments.indexOf(comment)}
@@ -301,12 +321,12 @@ export function DesignFeedbackCard({
           />
         ))}
       </div>
-      {(remaining.choice || remaining.comments.length > 0) && <FeedbackText feedback={remaining} />}
+      {(remaining.choice || remaining.unchoice || remaining.comments.length > 0) && <FeedbackText feedback={remaining} />}
     </div>
   );
 }
 
-function FeedbackText({ feedback }: { feedback: { choice: ArtifactRef | null; comments: DesignComment[] } }) {
+function FeedbackText({ feedback }: { feedback: DesignFeedback }) {
   return (
     <div data-slot="design-feedback-text" className="max-w-full whitespace-pre-wrap break-words rounded-card bg-field px-3 py-2 text-13 text-ink">
       {designFeedbackText(feedback)}
@@ -419,6 +439,21 @@ export function ArtifactCards({ steps }: { steps: (ChatStep & { artifact: Artifa
 
 function GroupThumb({ design }: { design: ArtifactRef }) {
   const { chatId, open } = useContext(Artifacts);
+  return <DesignThumb chatId={chatId} design={design} onOpen={() => open(design)} />;
+}
+
+/** A design's preview with its title under it, opening it on click. */
+export function DesignThumb({
+  chatId,
+  design,
+  onOpen,
+  size = "large",
+}: {
+  chatId: string | null;
+  design: ArtifactRef;
+  onOpen: () => void;
+  size?: "large" | "small";
+}) {
   const { artifact, error } = useArtifact(chatId, design.id, design.version);
   return (
     <button
@@ -427,10 +462,10 @@ function GroupThumb({ design }: { design: ArtifactRef }) {
       data-artifact={design.id}
       aria-label={`Open ${design.title}, version ${design.version}`}
       disabled={!chatId}
-      onClick={() => open(design)}
-      className="flex w-40 shrink-0 flex-col gap-1 rounded-control p-1 text-left transition-colors enabled:hover:bg-hover enabled:active:bg-hover-2 disabled:opacity-40"
+      onClick={onOpen}
+      className={`flex shrink-0 flex-col gap-1 rounded-control p-1 text-left transition-colors enabled:hover:bg-hover enabled:active:bg-hover-2 disabled:opacity-40 ${size === "large" ? "w-40" : "w-[104px]"}`}
     >
-      <span className="relative block h-28 w-full overflow-hidden rounded-chip border border-line">
+      <span className={`relative block w-full overflow-hidden rounded-chip border border-line ${size === "large" ? "h-28" : "h-20"}`}>
         {artifact ? (
           <ScaledPreview artifact={artifact} title={`Preview of ${design.title}`} files={pageFiles(chatId, artifact)} />
         ) : (
@@ -601,6 +636,14 @@ export function ArtifactsProvider({
     }),
     [chatId, latest, sent, resolutions, anchors, deleted],
   );
+  const wanted = useWantedDesign(chatId);
+  const wantedRef = wanted ? latest.get(wanted.id) : undefined;
+  useEffect(() => {
+    if (!chatId || !wanted || !wantedRef) return;
+    designOpened(chatId);
+    value.open({ ...wantedRef, version: wanted.version });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- opens once per request, not on each new value.
+  }, [chatId, wanted, wantedRef]);
   const togglePanel = () => {
     if (document.querySelector("[data-slot=design-editor]")) return;
     if (opened && designsStage.toggleClosesTab) return designsStage.close(closePanel, opened.page)();

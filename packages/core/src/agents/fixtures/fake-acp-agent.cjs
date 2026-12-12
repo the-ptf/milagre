@@ -89,7 +89,8 @@ function ask(params) {
 }
 const picked = (result) => (result?.outcome?.outcome === "selected" ? result.outcome.optionId : "cancelled");
 
-const prompted = (id, params) => (params.prompt?.[0]?.text === "/compact" ? compactPrompt(id, params.sessionId) : runPrompt(id, params.sessionId));
+const prompted = (id, params) =>
+  params.prompt?.[0]?.text === "/compact" ? compactPrompt(id, params.sessionId) : runPrompt(id, params.sessionId, params.prompt?.at(-1)?.text ?? "");
 
 function offerCommands(sessionId) {
   if (!scenario.startsWith("native-compact")) return;
@@ -111,7 +112,7 @@ function compactPrompt(id, sessionId) {
   return send({ id, result: { stopReason: "end_turn" } });
 }
 
-async function runPrompt(id, sessionId) {
+async function runPrompt(id, sessionId, said) {
   const end = (stopReason = "end_turn") => send({ id, result: { stopReason } });
   switch (scenario) {
     case "thinking":
@@ -246,7 +247,12 @@ async function runPrompt(id, sessionId) {
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "ask-1", status: "failed", rawOutput: "Tool call was approved but never executed." });
       return end();
     }
-    case "question": {
+    case "question":
+    case "question-stubborn": {
+      if (said.startsWith("You asked:")) {
+        text(sessionId, `heard:${said}`);
+        return end();
+      }
       const result = await ask({
         sessionId,
         toolCall: { toolCallId: "interaction_7", title: "Which color?", kind: "other", status: "pending" },
@@ -256,6 +262,10 @@ async function runPrompt(id, sessionId) {
         ],
       });
       text(sessionId, `picked:${picked(result)}`);
+      if (scenario === "question-stubborn") {
+        promptWaiter = { id, sessionId };
+        return undefined;
+      }
       return end();
     }
     case "json":
@@ -383,6 +393,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return void prompted(id, params);
     case "session/cancel":
       if (scenario === "slow" && promptWaiter) {
+        text(promptWaiter.sessionId, "The request was cancelled by the client.");
         send({ id: promptWaiter.id, result: { stopReason: "cancelled" } });
         promptWaiter = null;
       }

@@ -1,18 +1,17 @@
 import { commentActivity } from "./comment-activity";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, Easing } from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { Cancel01Icon, CommentAdd01Icon, DashboardSquare01Icon, MoreHorizontalIcon, PlayIcon, Share08Icon } from "./icon-data";
+import { MoreHorizontalIcon } from "./icon-data";
 import {
   designGroups,
   designKitLabel,
   designShowsKit,
-  designFeedbackMessage,
   designsCanvasShell,
   isInteractiveDesign,
   newCommentId,
@@ -20,14 +19,13 @@ import {
   type Artifact,
   type ArtifactComment,
   type ArtifactSummary,
-  type DesignComment,
 } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "@milagre/shared/model";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, ErrorNotice, PullDown, SheetHeader, tap, useStyles } from "./ui";
 import { confirmSheet } from "./confirm-store";
-import { duration } from "./design-tokens";
+import { duration, space } from "./design-tokens";
 import { useReducedMotion } from "./motion";
 import { markDesignDeleted } from "./use-design-catalog";
 import { useShareAvailable } from "./use-share-available";
@@ -37,26 +35,24 @@ import { rememberCanvas } from "./artifact-pages";
 import { addToLibrary, isLibraryAdd, libraryAddSections, useDesignLibrary } from "./design-library";
 import type { DesignsTab } from "./panel-tabs";
 import { loadCanvasDesign } from "./design-font-cache";
-import { CommentHint, CommentSheet } from "./comment-sheet";
+import { useDesignChoice } from "./design-choice";
 import { useCommentThreads } from "./comment-threads";
-import type { Attachment } from "./attachments";
-import { designFeedback } from "./design-comment-images";
-import { designActionsMenu, designModeLabel, shownDesignMode } from "./design-modes-menu";
+import { canvasActionsMenu, designActionsMenu, designModeLabel, shownDesignMode } from "./design-modes-menu";
+import { useCommentDrafts } from "./comment-drafts";
+import { CommentLayer } from "./comment-layer";
+import type { PillAnchor } from "./comment-pill";
+import { TryStatus, ViewerToolbar, useViewerChrome } from "./viewer-toolbar";
 import { useDesignShareActions } from "./design-share-actions";
 import type { DesignMode } from "@milagre/shared/design-modes";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { useDesignBuildIn } from "./design-build-in";
 import { pageFileName } from "./page-file-name";
 
-type Note = DesignComment & { key: string; photos?: Attachment[] };
 type CanvasView = { mode: "design" | "canvas"; id: string | null };
-type Composer = { key: string; kind: "new" | "edit" | "read" };
 type CanvasCommand = Record<string, unknown> & { t: string };
 
-const unsent = new Map<string, Note[]>();
 const EMPTY_DESIGNS: Record<string, Artifact> = {};
-
-const isWritten = (note: Note) => !!note.text.trim() || !!note.photos?.length;
+const TOOLBAR_ROOM = 64;
 const refOf = (design: Artifact): ArtifactRef => ({ id: design.id, version: design.version, title: design.title, format: design.format });
 
 /**
@@ -121,29 +117,24 @@ export function DesignsSheet({
   });
   const loaded = loadedState.source === source && loadedState.chatId === chatId ? loadedState.designs : EMPTY_DESIGNS;
   const [view, setView] = useState<CanvasView>({ mode: "design", id: id ?? null });
-  const [notes, setNotes] = useState<Note[]>(() => (chatKey && unsent.get(chatKey)) || []);
-  const [choice, setChoice] = useState<ArtifactRef | null>(null);
+  const drafts = useCommentDrafts(chatKey);
+  const { notes, setNotes, focus, setFocus } = drafts;
+  const [anchor, setAnchor] = useState<PillAnchor | null>(null);
   const [stored, setSent] = useState<ArtifactComment[]>([]);
   const threads = useCommentThreads(source, hostId, chatId, [stored, setSent]);
+  const choice = useDesignChoice(chosen, (text) => threads.post([], { kind: "designs", text }));
   const { sent } = threads;
-  const [composer, setComposer] = useState<Composer | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const pendingComment = useRef<string | null>(null);
   // A repeated history tap must work after dismissing the bubble in an already mounted iPad panel.
   useEffect(() => {
     pendingComment.current = commentId ?? null;
-    setComposer(null);
+    setFocus(null);
     if (commentId && id && version) setVersions((current) => ({ ...current, [id]: Number(version) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setFocus is a state setter, the same every render
   }, [commentId, requestId, id, version]);
 
   const [painted, setPainted] = useState(false);
-
-  useEffect(() => {
-    if (!chatKey) return;
-    const written = notes.filter(isWritten);
-    if (written.length) unsent.set(chatKey, written);
-    else unsent.delete(chatKey);
-  }, [chatKey, notes]);
 
   const revision = commentActivity(snapshot, chatId, "artifact");
   const library = useDesignLibrary(source, chatId, reconnects);
@@ -230,6 +221,13 @@ export function DesignsSheet({
     if (!ready.current || !canvas.current) return;
     canvas.current.injectJavaScript(`window.milagreCanvas&&window.milagreCanvas.run(${JSON.stringify(message)});true;`);
   }, []);
+  const reveal = useCallback(
+    (at: { design: { id: string }; x?: number; y?: number; h?: number }) => {
+      setAnchor(null);
+      command({ t: "reveal", id: at.design.id, x: at.x, y: at.y, ...(at.h ? { h: at.h } : {}) });
+    },
+    [command],
+  );
 
   const layout = useMemo(
     () =>
@@ -242,18 +240,18 @@ export function DesignsSheet({
   const layoutKey = JSON.stringify(layout);
   useEffect(() => {
     if (!summaries?.length) return;
-    command({ t: "set", rows: layout, focus: id, pad: { top: 0, bottom: insets.bottom }, ink: colors.ink3, accent: colors.accent });
+    const bottom = insets.bottom + TOOLBAR_ROOM;
+    command({ t: "set", rows: layout, focus: id, pad: { top: 0, bottom }, ink: colors.ink3, accent: colors.accent, draft: colors.orange });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, insets.bottom, colors.ink3, colors.accent, command, epoch]);
+  }, [layoutKey, insets.bottom, colors.ink3, colors.accent, colors.orange, command, epoch]);
 
   useEffect(() => {
     command({ t: "comment", on: commenting });
   }, [command, epoch, commenting]);
 
-  const chosenId = choice?.id ?? (chosen ? chosen.slice(0, chosen.lastIndexOf(":")) : null);
   useEffect(() => {
-    command({ t: "chosen", id: chosenId, ink: colors.ink });
-  }, [command, epoch, layoutKey, chosenId, colors.ink]);
+    command({ t: "chosen", id: choice.chosenId, ink: colors.ink });
+  }, [command, epoch, layoutKey, choice.chosenId, colors.ink]);
 
   const canvasDoc = useDesignBuildIn(source, chatId, summaries, colors.accent);
   const sentDocs = useRef(new Map<string, string>());
@@ -283,8 +281,10 @@ export function DesignsSheet({
   const numbers = useMemo(() => sentNumbers(sent), [sent]);
   const pins = useMemo(() => {
     const shown = (designId: string) => loaded[designId]?.version;
-    const area = (key: string, at: { w?: number; h?: number }) =>
-      at.w && at.h ? { w: at.w, h: at.h, line: composer && composer.key !== key ? colors.ink4 : colors.accent, tint: !composer || composer.key === key } : {};
+    const area = (key: string, at: { w?: number; h?: number }, line: string, solid: boolean) =>
+      at.w && at.h
+        ? { w: at.w, h: at.h, line: focus && focus.key !== key ? colors.ink4 : line, tint: !focus || focus.key === key, ...(solid ? { solid } : {}) }
+        : {};
     const waiting = notes.flatMap((note, index) =>
       note.x === undefined || note.y === undefined || shown(note.design.id) !== note.design.version
         ? []
@@ -294,10 +294,10 @@ export function DesignsSheet({
               id: note.design.id,
               x: note.x,
               y: note.y,
-              ...area(note.key, note),
+              ...area(note.key, note, colors.orange, false),
               n: index + 1,
-              fill: colors.accent,
-              ink: colors.onAccent,
+              fill: colors.orange,
+              ink: colors.onOrange,
               label: `Comment ${index + 1}`,
             },
           ],
@@ -306,7 +306,7 @@ export function DesignsSheet({
       comment.x === undefined ||
       comment.y === undefined ||
       shown(comment.design.id) !== comment.design.version ||
-      (!showResolved && comment.resolved !== undefined && composer?.key !== `sent:${comment.id}`)
+      (!showResolved && comment.resolved !== undefined && focus?.key !== `sent:${comment.id}`)
         ? []
         : [
             {
@@ -314,16 +314,16 @@ export function DesignsSheet({
               id: comment.design.id,
               x: comment.x,
               y: comment.y,
-              ...area(`sent:${comment.id}`, comment),
+              ...area(`sent:${comment.id}`, comment, comment.resolved ? colors.green : colors.ink, true),
               n: numbers.get(comment.id) ?? 1,
-              fill: comment.resolved ? colors.green : colors.ink2,
-              ink: colors.page,
+              fill: comment.resolved ? colors.green : colors.ink,
+              ink: comment.resolved ? colors.onGreen : colors.onInk,
               label: `Sent comment${comment.resolved ? ", resolved" : ""}: ${comment.text}`,
             },
           ],
     );
     return [...done, ...waiting];
-  }, [notes, sent, numbers, loaded, composer, showResolved, colors.accent, colors.onAccent, colors.green, colors.ink2, colors.ink4, colors.page]);
+  }, [notes, sent, numbers, loaded, focus, showResolved, colors]);
   const pinsKey = JSON.stringify(pins);
   useEffect(() => {
     command({ t: "pins", pins: JSON.parse(pinsKey) });
@@ -335,9 +335,9 @@ export function DesignsSheet({
     if (!comment || comment.x === undefined || comment.y === undefined) return;
     if (loaded[comment.design.id]?.version !== comment.design.version) return;
     pendingComment.current = null;
-    setComposer({ key: `sent:${comment.id}`, kind: "read" });
-    command({ t: "reveal", id: comment.design.id, x: comment.x, y: comment.y });
-  }, [sent, loaded, id, commentId, requestId, epoch, command]);
+    setFocus({ key: `sent:${comment.id}`, kind: "read" });
+    reveal(comment);
+  }, [sent, loaded, id, commentId, requestId, epoch, reveal, setFocus]);
 
   const onMessage = useCallback(
     (data: string) => {
@@ -372,12 +372,20 @@ export function DesignsSheet({
           const w = number(message.w);
           const h = number(message.h);
           const artifact = typeof message.id === "string" ? loaded[message.id] : undefined;
-          if (!artifact || x === null || y === null || composer) return;
+          if (!artifact || x === null || y === null || focus) return;
           tap();
-          const key = newCommentId();
-          setNotes((current) => [...current, { key, design: refOf(artifact), x, y, ...(w && h ? { w, h } : {}), text: "" }]);
-          setComposer({ key, kind: "new" });
-          command({ t: "reveal", id: artifact.id, x, y });
+          const note = { key: newCommentId(), design: refOf(artifact), x, y, ...(w && h ? { w, h } : {}), text: "" };
+          drafts.add(note);
+          reveal(note);
+          return;
+        }
+        case "hold":
+          tap();
+          return;
+        case "anchor": {
+          const x = number(message.sx);
+          const y = number(message.sy);
+          if (x !== null && y !== null) setAnchor({ x, y, bottom: number(message.sb) });
           return;
         }
         case "pin": {
@@ -385,44 +393,22 @@ export function DesignsSheet({
           const note = notes.find((item) => item.key === key);
           const comment = key.startsWith("sent:") ? sent.find((item) => `sent:${item.id}` === key) : undefined;
           const target = note ?? comment;
-          if (!target || target.x === undefined || target.y === undefined || composer) return;
-          setComposer({ key, kind: note ? "edit" : "read" });
-          command({ t: "reveal", id: target.design.id, x: target.x, y: target.y });
+          if (!target || target.x === undefined || target.y === undefined || focus) return;
+          setFocus({ key, kind: note ? "edit" : "read" });
+          reveal(target);
           return;
         }
       }
     },
-    [command, composer, loaded, notes, sent],
+    [drafts, focus, loaded, notes, reveal, sent, setFocus],
   );
 
   const shownId = view.id ?? id ?? null;
   const shown = shownId ? loaded[shownId] : undefined;
   const summary = ordered.find((design) => design.id === shownId);
   const row = rows.find((item) => item.designs.some((design) => design.id === shownId));
-  const pendingHere = !!shown && choice?.id === shown.id && choice.version === shown.version;
-  const sentHere = !!shown && !choice && chosen === `${shown.id}:${shown.version}`;
 
-  const closeComposer = () => {
-    if (!composer) return;
-    const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || isWritten(note)));
-    setComposer(null);
-  };
-  const sendNote = (key: string, text: string) => {
-    const note = notes.find((item) => item.key === key);
-    if (!note || (!text.trim() && !note.photos?.length)) return;
-    const { comments, message } = designFeedback([{ ...note, text }], null);
-    threads.post(comments, message);
-    setNotes((current) => current.filter((item) => item.key !== key));
-    setComposer(comments[0]?.id ? { key: `sent:${comments[0].id}`, kind: "read" } : null);
-  };
-  const chooseShown = (design: Artifact) => {
-    if (pendingHere || sentHere) return;
-    const ref = refOf(design);
-    setChoice(ref);
-    threads.post([], { kind: "designs", text: designFeedbackMessage({ choice: ref, comments: [] }) });
-  };
-  const remove = (design: Artifact) =>
+  const remove = (design: ArtifactRef) =>
     confirmSheet(`Delete ${design.title}?`, "Every version of this design and the comments on it are deleted.", [
       {
         text: "Delete",
@@ -434,7 +420,7 @@ export function DesignsSheet({
             .then(() => {
               markDesignDeleted(source, chatId, design.id);
               setNotes((current) => current.filter((note) => note.design.id !== design.id));
-              setChoice((current) => (current?.id === design.id ? null : current));
+              choice.forget(design.id);
               const index = ordered.findIndex((item) => item.id === design.id);
               const next = ordered[index + 1] ?? ordered[index - 1];
               setSummaries((current) => current?.filter((item) => item.id !== design.id) ?? null);
@@ -448,13 +434,12 @@ export function DesignsSheet({
     ]);
 
   const canvasMode = view.mode === "canvas";
+  const shownRef = shown && refOf(shown);
   const latest = shown && "latest" in shown ? shown.latest : (summary?.versions ?? 1);
   const menu = designActionsMenu({
     shown,
     latest,
-    showResolved,
-    chosen: pendingHere || sentHere,
-    sent: sentHere,
+    chosen: choice.isChosen(shownRef),
     sharing,
     presentation: shareActions.presentation,
     mode: shown && modes[shown.id],
@@ -467,15 +452,17 @@ export function DesignsSheet({
     );
   };
   const choose = (action: string) => {
-    if (!shown || shareActions.choose(action, shown.id)) return;
-    if (action === "resolved") setShowResolved(!showResolved);
-    else if (action === "choose") chooseShown(shown);
-    else if (action === "delete") remove(shown);
-    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shown.id]: action.slice("mode:".length) as DesignMode }));
-    else if (isLibraryAdd(action)) addShownToLibrary(action, shown.id);
+    if (action === "resolved") return setShowResolved(!showResolved);
+    if (canvasMode && action === "share") return openArtifactShare(hostId, chatId, "workspace");
+    if (!shownRef || shareActions.choose(action, shownRef.id)) return;
+    if (action === "choose") choice.choose(shownRef);
+    else if (action === "unchoose") choice.unchoose(shownRef);
+    else if (action === "delete") remove(shownRef);
+    else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shownRef.id]: action.slice("mode:".length) as DesignMode }));
+    else if (isLibraryAdd(action)) addShownToLibrary(action, shownRef.id);
     else if (action.startsWith("version:")) {
       const number = Number(action.slice("version:".length));
-      setVersions((current) => ({ ...current, [shown.id]: number >= latest ? null : number }));
+      setVersions((current) => ({ ...current, [shownRef.id]: number >= latest ? null : number }));
     }
   };
 
@@ -492,8 +479,8 @@ export function DesignsSheet({
         .join(" · ");
   const tryable = !canvasMode && isInteractiveDesign(shown);
   useEffect(() => {
-    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId);
-  }, [hostId, chatId, shownId]);
+    if (hostId && chatId && shownId) rememberCanvas(hostId, chatId, shownId, choice.chosen);
+  }, [hostId, chatId, shownId, choice.chosen]);
   const pages = artifactPageMenu({
     hostId,
     chatId,
@@ -504,8 +491,36 @@ export function DesignsSheet({
     onPage,
   });
 
-  const openNote = composer && composer.kind !== "read" ? notes.find((note) => note.key === composer.key) : undefined;
-  const openSent = composer?.kind === "read" ? sent.find((comment) => `sent:${comment.id}` === composer.key) : undefined;
+  const trying = !!shown && playing === shown.id;
+  const tools =
+    source && ordered.length > 0 ? (
+      <ViewerToolbar
+        grid={{
+          label: canvasMode ? "Open the design" : `Open ${PARADISE_NAME}`,
+          onPress: () => command(canvasMode && shownId ? { t: "focus", id: shownId } : { t: "overview" }),
+        }}
+        onTry={
+          tryable && shown
+            ? () => {
+                drafts.keep();
+                setCommenting(false);
+                command({ t: "play", id: shown.id });
+              }
+            : undefined
+        }
+        onComment={() => {
+          drafts.keep();
+          setCommenting(true);
+        }}
+      />
+    ) : null;
+  const moreMenu = canvasMode ? canvasActionsMenu(showResolved, sharing) : menu;
+  const more = source && moreMenu.length > 0 && (
+    <PullDown key="actions" label="Design actions" sections={moreMenu} onSelect={choose}>
+      <CircleButton label="Design actions" icon={MoreHorizontalIcon} asTrigger />
+    </PullDown>
+  );
+  const chrome = useViewerChrome({ docked: !!onClose, close, tools, more });
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
@@ -513,54 +528,8 @@ export function DesignsSheet({
         title={title}
         subtitle={subtitle}
         center={<ArtifactPageTitle title={title} subtitle={subtitle} sections={pages.sections} onSelect={pages.choose} />}
-        leading={[
-          // In the panel docked beside the Chat (an iPad), the panel's own button closes it.
-          !onClose && <CircleButton key="close" label="Close artifact" icon={Cancel01Icon} onPress={close} />,
-          source && ordered.length > 0 && (
-            <CircleButton
-              key="overview"
-              label={canvasMode ? "Open the design" : `Open ${PARADISE_NAME}`}
-              icon={DashboardSquare01Icon}
-              selected={canvasMode}
-              onPress={() => command(canvasMode && shownId ? { t: "focus", id: shownId } : { t: "overview" })}
-            />
-          ),
-        ].filter(Boolean)}
-        trailing={[
-          tryable && shown && (
-            <CircleButton
-              key="try"
-              label={playing === shown.id ? "Stop trying the design" : "Try the design"}
-              icon={PlayIcon}
-              selected={playing === shown.id}
-              onPress={() => {
-                closeComposer();
-                if (playing !== shown.id) setCommenting(false);
-                command({ t: "play", id: playing === shown.id ? null : shown.id });
-              }}
-            />
-          ),
-          source && (
-            <CircleButton
-              key="comment"
-              label={commenting ? "Stop commenting" : "Comment on a design"}
-              icon={CommentAdd01Icon}
-              selected={commenting}
-              onPress={() => {
-                closeComposer();
-                setCommenting((value) => !value);
-              }}
-            />
-          ),
-          canvasMode
-            ? sharing && <CircleButton key="share" label="Share" icon={Share08Icon} onPress={() => openArtifactShare(hostId, chatId, "workspace")} />
-            : source &&
-              shown && (
-                <PullDown key="actions" label="Design actions" sections={menu} onSelect={choose}>
-                  <CircleButton label="Design actions" icon={MoreHorizontalIcon} asTrigger />
-                </PullDown>
-              ),
-        ].filter(Boolean)}
+        leading={chrome.leading}
+        trailing={chrome.trailing}
       />
       <View style={{ flex: 1 }}>
         {!source ? (
@@ -583,28 +552,17 @@ export function DesignsSheet({
             )}
           </>
         )}
-        {commenting && !composer && <CommentHint />}
-        {composer && (
-          <>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close the comment" style={StyleSheet.absoluteFill} onPress={() => closeComposer()} />
-            {(openNote || openSent) && (
-              <CommentSheet
-                key={composer.key}
-                comment={openSent}
-                draft={openNote}
-                onDraft={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
-                onPhotos={(photos) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, photos } : note)))}
-                onSend={(text) => (openSent ? threads.reply(openSent, text, "designs") : sendNote(composer.key, text))}
-                onResolve={(resolved) => openSent && threads.resolve(openSent, resolved)}
-                onEdit={(text) => openSent && threads.edit(openSent, text)}
-                onDelete={() => {
-                  if (openSent) threads.remove(openSent);
-                  setComposer(null);
-                }}
-                onClose={() => closeComposer()}
-              />
-            )}
-          </>
+        {source && (
+          <CommentLayer
+            drafts={drafts}
+            threads={threads}
+            kind="designs"
+            anchor={focus ? anchor : null}
+            commenting={commenting}
+            bottom={insets.bottom + space.md}
+            bar={trying ? <TryStatus onStop={() => command({ t: "play", id: null })} /> : chrome.bar}
+            onStop={() => setCommenting(false)}
+          />
         )}
       </View>
     </View>

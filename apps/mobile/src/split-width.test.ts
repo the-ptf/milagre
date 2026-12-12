@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardBottom, cardTop, chatAreaWidth, clampPanelWidth, rightDocks, sidebarFits, widthClass } from "./split-width.ts";
+import { barInTopStrip, barsInSideColumn, chatBarBottom, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -23,9 +23,25 @@ test("a tall landscape frame pins the sidebar, a phone on its side does not", ()
   assert.equal(widthClass(1024, 1366), "regular", "13-inch iPad portrait");
 });
 
-test("the pinned sidebar narrows the Chat", () => {
-  assert.equal(chatAreaWidth(1366, true), 1034);
-  assert.equal(chatAreaWidth(1366, false), 1366);
+test("only the iPhone Duo's sensor column takes the navigation bar's buttons", () => {
+  assert.equal(barsInSideColumn({ left: 0, right: 61 }), true, "iPhone Duo cover");
+  assert.equal(barsInSideColumn({ left: 61, right: 0 }), true, "iPhone Duo turned the other way");
+  assert.equal(barsInSideColumn({ left: 0, right: 0 }), false, "iPhone portrait");
+  assert.equal(barsInSideColumn({ left: 59, right: 59 }), false, "iPhone landscape, camera insets at both sides");
+});
+
+test("only the iPhone Duo's upright inner panel stands the navigation bar in the top strip", () => {
+  assert.equal(barInTopStrip(82, 82), true, "iPhone Duo inner panel, bar beside the clock");
+  assert.equal(barInTopStrip(62, 116), false, "iPhone, bar below the status bar");
+  assert.equal(barInTopStrip(82, 0), false, "hidden header");
+  assert.equal(barInTopStrip(0, 52), false, "no top safe area");
+});
+
+test("the Chat's content clears the bar wherever iOS stands it", () => {
+  assert.equal(chatBarBottom({ top: 62, header: 116, column: false, strip: false }), 114, "iPhone, a bar under the status bar");
+  assert.equal(chatBarBottom({ top: 82, header: 82, column: false, strip: true }), 82, "iPhone Duo upright inner panel, bar in the top strip");
+  assert.equal(chatBarBottom({ top: 0, header: 82, column: true, strip: false }), 82, "iPhone Duo cover or landscape inner panel, title bar over the content");
+  assert.equal(chatBarBottom({ top: 0, header: 0, column: true, strip: false }), 52, "side column before the header is measured");
 });
 
 test("a card reaches the top as it reaches the bottom, clear of a window's controls", () => {
@@ -48,19 +64,8 @@ test("the right panel docks beside the Chat wherever the Chat keeps a phone's wi
   assert.equal(rightDocks(1366), true, "13-inch iPad landscape");
 });
 
-test("the pinned sidebar gives way to the docked panel only when the Chat would get too narrow", () => {
-  assert.equal(sidebarFits(1194, false), true, "nothing docked");
-  assert.equal(sidebarFits(1194, true), false, "11-inch iPad landscape");
-  assert.equal(sidebarFits(1366, true), true, "13-inch iPad landscape");
-});
-
 test("a dragged panel keeps between its minimum and a phone-wide Chat", () => {
   assert.equal(clampPanelWidth(1194, 200), 320, "never narrower than the minimum");
   assert.equal(clampPanelWidth(1194, 2000), 810, "the Chat keeps 360 pt");
   assert.equal(clampPanelWidth(1366, 500.4), 500);
-});
-
-test("a wider panel makes the pinned sidebar give way sooner", () => {
-  assert.equal(sidebarFits(1366, true, 420), true);
-  assert.equal(sidebarFits(1366, true, 600), false);
 });

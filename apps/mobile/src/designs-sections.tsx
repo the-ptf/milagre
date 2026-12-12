@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { useFrame } from "./safe-frame";
 import { SvgXml } from "react-native-svg";
 import { router } from "expo-router";
 import { BubbleChatIcon, PaintBoardIcon } from "./icon-data";
@@ -55,7 +54,7 @@ export function DesignSystemSection({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { width } = useFrame();
+  const [width, setWidth] = useState(0);
   const { value, error } = useDesignsRead<DesignSystemView>(source, path, "system", reads);
   if (!value && error) return <EmptyState title={DESIGNS_COPY.failed} action={{ title: "Try again", onPress: onRetry }} />;
   if (!value) return null;
@@ -76,9 +75,10 @@ export function DesignSystemSection({
       </EmptyState>
     );
   return (
-    <View style={{ gap: space.lg }}>
+    <View style={{ gap: space.lg }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {value.boards.map((board, index) => {
-        const shown = Math.min(width - space.lg * 2, board.width);
+        const shown = Math.min(width, board.width);
+        if (!shown) return null;
         return (
           <View
             key={index}
@@ -144,7 +144,7 @@ export function DesignChatsSection({
                 sections={page ? [] : libraryAddSections(library)}
                 onSelect={(action) => {
                   if (!source || !library || !isLibraryAdd(action)) return;
-                  void addToLibrary(source, action, library.pages, { chatId: chat.chatId, designId: design.id }).then((entry) => entry && onChanged());
+                  void addToLibrary(source, action, library.pages, { chatId: chat.chatId, designId: design.id }, path).then((entry) => entry && onChanged());
                 }}
               >
                 <View style={{ minHeight: 48, justifyContent: "center", paddingVertical: space.sm }}>

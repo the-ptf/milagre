@@ -114,14 +114,14 @@ The `type` and `lineHeight` scales in `design-tokens.ts`: the iOS Dynamic Type d
 
 ## Radius
 
-| Token             | Value | Use                                                   |
-| ----------------- | ----- | ----------------------------------------------------- |
-| `radius.chip`     | 6     | Checkboxes, square tags                               |
-| `radius.control`  | 10    | Rows (iPad hover), fields, controls                   |
-| `radius.card`     | 14    | Cards and grouped lists                               |
-| `radius.sheet`    | 20    | Sheets, your message's bubble, the iPad Settings card |
-| `radius.composer` | 24    | The composer; its tray is composer + 4                |
-| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars            |
+| Token             | Value | Use                                           |
+| ----------------- | ----- | --------------------------------------------- |
+| `radius.chip`     | 6     | Checkboxes, square tags                       |
+| `radius.control`  | 10    | Rows (iPad hover), fields, controls           |
+| `radius.card`     | 14    | Cards and grouped lists                       |
+| `radius.sheet`    | 20    | Your message's bubble, the iPad Settings card |
+| `radius.composer` | 24    | The composer; its tray is composer + 4        |
+| `radius.full`     | 999   | Pills, chips, round buttons, dots, avatars    |
 
 Every corner sets `borderCurve: "continuous"`. A nested corner is the outer radius less the padding between them.
 
@@ -152,19 +152,19 @@ line, 56 with a subtitle, 48 compact (`rowMetrics`).
 Elevation is `boxShadow` from `theme.ts`, each token with its own hairline ring in `line`, so an elevated surface takes
 no border. Grouped cards are flat: the surface with a hairline (`useStyles().card`), no shadow.
 
-| Token           | Light                  | Dark                   | Use                                                                               |
-| --------------- | ---------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `shadowCard`    | `0 1px 3px #0000000f`  | `0 1px 3px #00000040`  | An inline card; Android's raised segment                                          |
-| `shadowRaised`  | `0 4px 20px #0000000f` | `0 4px 20px #00000059` | Floating controls: the inbox button, the undo panel, viewer chrome; Android glass |
-| `shadowOverlay` | `0 8px 28px #00000017` | `0 8px 28px #00000080` | The iPad Settings card, a secret or bug report card over the composer             |
+| Token           | Light                  | Dark                   | Use                                                                   |
+| --------------- | ---------------------- | ---------------------- | --------------------------------------------------------------------- |
+| `shadowCard`    | `0 1px 3px #0000000f`  | `0 1px 3px #00000040`  | An inline card; Android's raised segment                              |
+| `shadowRaised`  | `0 4px 20px #0000000f` | `0 4px 20px #00000059` | Floating controls: the undo panel, viewer chrome; Android glass       |
+| `shadowOverlay` | `0 8px 28px #00000017` | `0 8px 28px #00000080` | The iPad Settings card, a secret or bug report card over the composer |
 
 ## Surfaces
 
 - `page` under everything; `surface` for cards, sheets and the composer; `canvas` for recessed areas and your message's
   bubble; `inset` for a well inside a card; `field` for inputs.
 - **GlassSurface** (`primitives/glass-surface.tsx`) is the surface behind a floating control, absolutely filling its
-  parent at `radius` (full by default): the Chat header's action group (`HeaderActionGroup`), the Chats list's filter
-  and search, the phone header capsule (radius 20). iOS draws Liquid Glass (`LiquidGlassView`, regular, not
+  parent at `radius` (full by default): the Chat header's action group (`HeaderActionGroup`), the Chats list's bar
+  of tabs, the phone header capsule (radius 20). iOS draws Liquid Glass (`LiquidGlassView`, regular, not
   interactive, the surface as its reduced-transparency fallback). Android draws `surface` with `shadowRaised`. Fade an
   ancestor of iOS glass and its shared glass turns off, so a pressed `HeaderAction` tints itself with `hover` instead.
 - `EdgeFade` (`bottom-fade.tsx`) fades content under a floating edge: a native progressive blur over a page tint on
@@ -264,7 +264,7 @@ What the code does today. Each rule is also a card on Settings › Design system
 - **Going back.** iOS: the header's sidebar button and the edge swipe open the Chats list; there is no system back.
   Android: the system back pops a pushed page, closes an open panel such as Changes, and from a Chat at the root opens
   the Chats list; back on the Chats list leaves the app, as a launcher's first page does.
-- **Native header buttons.** iOS: `Stack.Toolbar.Button` with an SF Symbol (`xmark`, `sidebar.left`), its round glass
+- **Native header buttons.** iOS: `Stack.Toolbar.Button` with an SF Symbol (`xmark`, `sidebar.leading`), its round glass
   drawn by iOS. Android's toolbar takes no SF Symbols, so it is `Stack.Toolbar.View` holding a `HeaderButton` with the
   Hugeicons glyph (`Cancel01Icon`, `SidebarLeftIcon`).
 - **Glass icon buttons.** iOS: `GlassIconButton` is a SwiftUI button in the `glass` style (`glassProminent` when

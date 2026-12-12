@@ -55,7 +55,7 @@ function Fixture() {
   return (
     <div style={{ padding: 40, width: 760 }}>
       <NewChatHeader
-        link={linkOn}
+        link={linkOn ? { projects: ['Shop', 'API'] } : undefined}
         worktrees={linkOn ? [] : worktrees}
         branches={['main']}
         isolation={isolation}
@@ -183,7 +183,12 @@ async function checks(url) {
     await waitFor(`window.__started?.key === 'ENG-1'`);
     await window.loadURL(url + "?linear=off&link=on");
     await delay(300);
-    assert.equal(await evaluate(`!!document.querySelector('[data-new-chat-pickers]')`), false, "no chip row in a Link while Linear is off");
+    await waitFor(`document.querySelector('[data-new-chat-pickers] [data-new-chat-label]')?.textContent === 'Shop, API'`);
+    assert.equal(
+      await evaluate(`document.querySelectorAll('[data-new-chat-pickers] button').length`),
+      0,
+      "a Link's tray names its Projects and offers no chip while Linear is off",
+    );
     await evaluate(`localStorage.removeItem('milagre.linear.workspace')`);
     await window.loadURL(url + "?linear=on");
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);

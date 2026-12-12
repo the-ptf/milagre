@@ -56,6 +56,7 @@ import {
   type SimulatorConnectionState,
 } from "@milagre/shared/simulator-receiver";
 import { ScrollArea } from "../primitives/ScrollArea";
+import { MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import Tooltip from "../primitives/Tooltip";
 import { Icon } from "../primitives/Icon";
 import { IconButton } from "../primitives/Button";
@@ -66,14 +67,25 @@ import { useAnchoredPopover } from "./useAnchoredPopover";
 import { viewerTheme } from "./viewerTheme";
 import { dockLayer, useCloseWhenArtifactExpands, useDockArea, useSidePanelRoom } from "./dock-area";
 import { useSidePanel } from "./PanelToggles";
+import { simulatorShownDevice, simulatorWasOpen, useRememberSimulatorPanel } from "./simulator-panel-state";
 import { ResizableDockSlide } from "./DockSlide";
 import { usePanelWidth } from "./panel-width";
 import { SimulatorFocusButton, simulatorDockLayout, useSimulatorFocus } from "./simulator-focus";
 import { onAnyAgentEvent, useBridge } from "../../lib/computer-bridge";
 import { isTurnEnd } from "@milagre/shared/agent-runs";
 import { thisComputer } from "../../lib/shortcut-hints";
+import type { SimulatorArea } from "@milagre/shared/simulator-comments";
+import {
+  SimulatorCommentControls,
+  SimulatorCommentOverlay,
+  useSimulatorComments,
+  type ScreenRect,
+  type SendSimulatorComments,
+  type SimulatorCapture,
+  type SimulatorComments,
+} from "./SimulatorComments";
 
-export function SimulatorTrack({ chatId }: { chatId: string }) {
+export function SimulatorTrack({ chatId, onSendComments }: { chatId: string; onSendComments?: SendSimulatorComments }) {
   const bridge = useBridge();
   const [api] = useState(() => bridge?.simulators);
   const [simlock] = useState(() => bridge?.simlock);
@@ -84,19 +96,23 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   const panelId = useId();
   const revision = useRef(0);
   const [list, setList] = useState<SimulatorList>({ devices: [], supported: true });
-  const [opened, setOpened] = useState(false);
-  const [selected, setSelected] = useState<SimulatorDevice | null>(null);
+  const [opened, setOpened] = useState(() => simulatorWasOpen(chatId));
+  const [selected, setSelected] = useState<SimulatorDevice | null>(() => simulatorShownDevice(chatId));
+  useRememberSimulatorPanel(chatId, opened, selected);
   const [connection, setConnection] = useState<SimulatorConnection | null>(null);
   const connectionState = connection?.deviceId === selected?.id && connection ? connection.state : "connecting";
   const docked = !!selected;
   const [loading, setLoading] = useState(true);
   const [attaching, setAttaching] = useState(false),
     [busy, setBusy] = useState(false);
+  const comments = useSimulatorComments(onSendComments);
+  const { setCommenting } = comments;
   const close = useCallback(() => {
     setOpened(false);
     setSelected(null);
     setAttaching(false);
-  }, []);
+    setCommenting(false);
+  }, [setCommenting]);
   // Docked, the viewer is a side panel: pressing the chat or focusing the iframe must not dismiss it.
   const dock = useDockArea();
   const reduced = useReducedMotion();
@@ -236,10 +252,7 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   }, [polling]);
   const sole = list.devices.length === 1 ? list.devices[0] : null;
   const open = useCallback(() => {
-    if (opened) {
-      close();
-      return;
-    }
+    if (opened) return close();
     setSelected(sole ?? null);
     setOpened(true);
   }, [opened, close, sole]);
@@ -260,26 +273,14 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
   );
   const panelContent = (
     <>
-      {!selected && (
+      {attaching && !selected && (
         <header className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
-          {attaching ? (
-            <Tooltip label="Back to devices">
-              <IconButton
-                label="Back to devices"
-                icon={ArrowLeft01Icon}
-                size={24}
-                onClick={() => {
-                  setSelected(null);
-                  setAttaching(false);
-                }}
-              />
-            </Tooltip>
-          ) : (
-            <Icon icon={SmartphoneIcon} size={16} />
-          )}
+          <Tooltip label="Back to devices">
+            <IconButton label="Back to devices" icon={ArrowLeft01Icon} size={24} onClick={() => setAttaching(false)} />
+          </Tooltip>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-13">{attaching ? "Attach simulator" : selected ? "Simulator" : "Simulators"}</div>
-            {!selected && <div className="text-11 text-ink-3">{attaching ? `Other devices on ${thisComputer}` : "This Chat"}</div>}
+            <div className="truncate text-13">Attach simulator</div>
+            <div className="text-11 text-ink-3">Other devices on {thisComputer}</div>
           </div>
           <Tooltip label="Close simulator">
             <IconButton label="Close simulator" icon={Cancel01Icon} size={24} onClick={close} />
@@ -288,32 +289,17 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
       )}
       {selected ? (
         <>
-          <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-4">
-            <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                aria-label={`${selected.name}, choose simulator`}
-                onClick={() => setSelected(null)}
-                className="-ml-1 flex max-w-full items-center gap-1 rounded-chip px-1 text-13 font-medium transition-colors duration-fast hover:bg-hover"
-              >
-                <span className="truncate">{selected.name}</span>
-                <Icon icon={ArrowDown01Icon} size={14} className="shrink-0 text-ink-3" />
-              </button>
-              <DeviceRuntime device={selected} />
-            </div>
-            <div data-slot="simulator-connection" data-state={connectionState} className="flex shrink-0 items-center gap-1.5 text-11 text-ink-2">
-              <span
-                aria-hidden
-                className={`size-1.5 rounded-full ${connectionState === "live" ? "bg-green" : connectionState === "error" ? "bg-red" : "bg-ink-4"}`}
-              />
-              {SIMULATOR_CONNECTION_LABELS[connectionState]}
-            </div>
-            <SimulatorFocusButton focus={focus} />
-            <Tooltip label="Close simulator">
-              <IconButton label="Close simulator" icon={Cancel01Icon} size={32} onClick={close} />
-            </Tooltip>
-          </header>
-          <SimulatorFrame key={selected.id} api={api} device={selected} chatId={chatId} onClose={focus.closeFrame} onConnection={setConnection} />
+          <DeviceHeader
+            {...{ selected, list, focus, comments }}
+            connection={connectionState}
+            onPick={setSelected}
+            onList={(attach) => {
+              setSelected(null);
+              setAttaching(attach);
+            }}
+            onClose={close}
+          />
+          <SimulatorFrame key={selected.id} {...{ api, chatId, comments }} device={selected} onClose={focus.closeFrame} onConnection={setConnection} />
         </>
       ) : (
         <ScrollArea className="p-1">
@@ -397,13 +383,13 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
                   label="Resize simulator"
                   {...simulatorDockLayout(focus.focused, dock, resize.width)}
                   reserve="--simulator-dock"
-                  ref={panel}
                   id={panelId}
                   role="dialog"
                   aria-label="Simulator"
                   aria-modal="false"
                   tabIndex={-1}
                   data-slot="simulator-popover"
+                  data-connection={connectionState}
                   data-docked
                   panelClassName="overflow-hidden rounded-card bg-surface text-ink shadow-raised"
                 >
@@ -434,6 +420,109 @@ export function SimulatorTrack({ chatId }: { chatId: string }) {
         )}
       </PillSlot>
     </AnimatePresence>
+  );
+}
+
+function DeviceHeader({
+  selected,
+  list,
+  focus,
+  comments,
+  connection,
+  onPick,
+  onList,
+  onClose,
+}: {
+  selected: SimulatorDevice;
+  list: SimulatorList;
+  focus: ReturnType<typeof useSimulatorFocus>;
+  comments: SimulatorComments;
+  connection: SimulatorConnectionState;
+  onPick(device: SimulatorDevice): void;
+  onList(attach: boolean): void;
+  onClose(): void;
+}) {
+  return (
+    <header className="flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-4">
+      <div className="min-w-0 flex-1">
+        <DevicePicker selected={selected} list={list} onPick={onPick} onList={onList} />
+        <DeviceRuntime device={selected} />
+      </div>
+      <SimulatorCommentControls comments={comments} connection={connection} />
+      <SimulatorFocusButton focus={focus} />
+      <Tooltip label="Close simulator">
+        <IconButton label="Close simulator" icon={Cancel01Icon} size={32} onClick={onClose} />
+      </Tooltip>
+    </header>
+  );
+}
+
+function DevicePicker({
+  selected,
+  list,
+  onPick,
+  onList,
+}: {
+  selected: SimulatorDevice;
+  list: SimulatorList;
+  onPick(device: SimulatorDevice): void;
+  onList(attach: boolean): void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${selected.name}, choose simulator`}
+        onClick={() => setOpen((value) => !value)}
+        className="-ml-1 flex max-w-full items-center gap-1 rounded-chip px-1 text-13 font-medium transition-colors duration-fast hover:bg-hover aria-expanded:bg-hover"
+      >
+        <span className="truncate">{selected.name}</span>
+        <Icon icon={ArrowDown01Icon} size={14} className="shrink-0 text-ink-3" />
+      </button>
+      {open && (
+        <Popover anchor={trigger} align="start" width={260} label="Choose simulator" onClose={() => setOpen(false)} data-simulator-picker>
+          {(list.attached ?? []).map((device) => {
+            const live = list.devices.some((d) => d.id === device.id);
+            return (
+              <MenuRow
+                key={device.id}
+                data-simulator-device={device.id}
+                role="menuitemradio"
+                checked={device.id === selected.id}
+                disabled={!live}
+                icon={KIND_ICONS[simulatorKind(device)]}
+                title={device.name}
+                trailing={live ? simulatorRuntimeLabel(device) : "Stopped"}
+                onClick={() => {
+                  setOpen(false);
+                  if (device.id !== selected.id) onPick(device);
+                }}
+              />
+            );
+          })}
+          <MenuSeparator />
+          <MenuRow
+            title="All simulators"
+            onClick={() => {
+              setOpen(false);
+              onList(false);
+            }}
+          />
+          <MenuRow
+            title="Attach simulator"
+            onClick={() => {
+              setOpen(false);
+              onList(true);
+            }}
+          />
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -512,16 +601,43 @@ function SimulatorFrame({
   api,
   device,
   chatId,
+  comments,
   onClose,
   onConnection,
 }: {
   api: SimulatorApi;
   device: SimulatorDevice;
   chatId: string;
+  comments: SimulatorComments;
   onClose(): void;
   onConnection(connection: SimulatorConnection): void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const [screen, setScreen] = useState<ScreenRect | null>(null);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const captures = useRef(new Map<string, { resolve(value: SimulatorCapture): void; reject(error: Error): void }>());
+  const capture = useCallback(
+    (area: SimulatorArea, drawnOn: ScreenRect) =>
+      new Promise<SimulatorCapture>((resolve, reject) => {
+        const id = crypto.randomUUID();
+        captures.current.set(id, { resolve, reject });
+        const screen = { width: drawnOn.width, height: drawnOn.height };
+        frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-capture", id, area, screen }, "*");
+      }),
+    [],
+  );
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setRoom({ width: element.clientWidth, height: element.clientHeight }));
+    observer.observe(element);
+    const pending = captures.current;
+    return () => {
+      observer.disconnect();
+      for (const waiting of pending.values()) waiting.reject(new Error("The simulator closed."));
+      pending.clear();
+    };
+  }, []);
   const deviceId = device.id;
   const [html] = useState(() => createSimulatorReceiverHtml({ deviceId, device, theme: viewerTheme(), quality: simulatorQualityFor(chatId) }));
   const syncTheme = useCallback(() => frame.current?.contentWindow?.postMessage({ channel: "milagre-simulator-theme", theme: viewerTheme() }, "*"), []);
@@ -539,6 +655,18 @@ function SimulatorFrame({
       if (event.source !== frame.current?.contentWindow) return;
       if (event.data?.channel === "milagre-simulator" && event.data.event === "state" && Object.hasOwn(SIMULATOR_CONNECTION_LABELS, event.data.state)) {
         onConnection({ deviceId, state: event.data.state as SimulatorConnectionState });
+        return;
+      }
+      if (event.data?.channel === "milagre-simulator" && event.data.event === "screen") {
+        setScreen(event.data.rect && event.data.rect.width > 0 ? event.data.rect : null);
+        return;
+      }
+      if (event.data?.channel === "milagre-simulator" && event.data.event === "capture") {
+        const waiting = captures.current.get(event.data.id);
+        captures.current.delete(event.data.id);
+        if (typeof event.data.image === "string" && event.data.image.startsWith("data:image/png;base64,"))
+          waiting?.resolve({ image: event.data.image, width: event.data.width, height: event.data.height });
+        else waiting?.reject(new Error(typeof event.data.error === "string" ? event.data.error : "Could not capture the screen."));
         return;
       }
       if (event.data?.channel === "milagre-simulator" && event.data.event === "close") {
@@ -563,16 +691,19 @@ function SimulatorFrame({
     };
   }, [api, deviceId, chatId, onClose, onConnection]);
   return (
-    <iframe
-      ref={frame}
-      onLoad={syncTheme}
-      title="Live simulator"
-      data-slot="simulator-frame"
-      srcDoc={html}
-      // oxlint-disable-next-line react/iframe-missing-sandbox -- flagged for review, see PR body
-      sandbox="allow-scripts allow-same-origin"
-      allow="autoplay"
-      className="min-h-0 w-full flex-1 border-0 bg-surface"
-    />
+    <div className="relative min-h-0 w-full flex-1">
+      <iframe
+        ref={frame}
+        onLoad={syncTheme}
+        title="Live simulator"
+        data-slot="simulator-frame"
+        srcDoc={html}
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- flagged for review, see PR body
+        sandbox="allow-scripts allow-same-origin"
+        allow="autoplay"
+        className="absolute inset-0 size-full border-0 bg-surface"
+      />
+      {screen && <SimulatorCommentOverlay comments={comments} device={device} screen={screen} room={room} capture={capture} />}
+    </div>
   );
 }

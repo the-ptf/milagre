@@ -1,80 +1,120 @@
 import { findingsLabel, type ReviewCounts } from "@milagre/shared/pr-review";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  Alert02Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
-  GitMergeIcon,
-  GitPullRequestClosedIcon,
-  GitPullRequestDraftIcon,
-  GitPullRequestIcon,
-  Loading03Icon,
+  DashedLineCircleIcon,
+  Layers01Icon,
   Message01Icon,
+  UserCheck01Icon,
+  UserIcon,
+  UserRemove01Icon,
 } from "./icon-data";
-import { pullRequestChecksLabel, pullRequestReviewBadge, type PullRequestRow } from "@milagre/shared/pull-request-list";
+import {
+  pullRequestBadge,
+  pullRequestBadgeShows,
+  pullRequestChecksSummary,
+  pullRequestReviewBadge,
+  type PullRequestRow,
+} from "@milagre/shared/pull-request-list";
 import { Icon, type IconData, type Tone } from "./icons";
-import { Mascot } from "./mascot";
+import { Avatar } from "./pr-lists";
 import { ago } from "./pr-review";
+import { LabelPill, StateMark, badgeLabel, lifecycleOf } from "./pr-state-mark";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, Tag, pressStyle, tap, useStyles } from "./ui";
+import { DISABLED_OPACITY, pressStyle, tap, useStyles } from "./ui";
 
-const CHECKS: Record<string, { icon: IconData; tone: Tone; word: string }> = {
-  pass: { icon: CheckmarkCircle02Icon, tone: "greenInk", word: "passed" },
-  fail: { icon: CancelCircleIcon, tone: "redInk", word: "failing" },
-  running: { icon: Loading03Icon, tone: "orangeInk", word: "running" },
+const MARK = 22;
+/** Where the hairline between rows starts: the text column's edge. */
+const ROW_TEXT_INSET = space.gutter + MARK + space.lg;
+
+const CHECKS: Partial<Record<PullRequestRow["checks"]["state"], { icon: IconData; tone: Tone }>> = {
+  pass: { icon: CheckmarkCircle02Icon, tone: "green" },
+  running: { icon: DashedLineCircleIcon, tone: "orange" },
+  fail: { icon: CancelCircleIcon, tone: "red" },
+};
+const REVIEW: Partial<Record<NonNullable<PullRequestRow["reviewDecision"]>, { icon: IconData; tone: Tone }>> = {
+  APPROVED: { icon: UserCheck01Icon, tone: "green" },
+  CHANGES_REQUESTED: { icon: UserRemove01Icon, tone: "red" },
+  REVIEW_REQUIRED: { icon: UserIcon, tone: "ink4" },
 };
 
-function stateIcon(row: PullRequestRow): { icon: IconData; tone: Tone } {
-  if (row.state === "MERGED") return { icon: GitMergeIcon, tone: "purpleInk" };
-  if (row.state === "CLOSED") return { icon: GitPullRequestClosedIcon, tone: "redInk" };
-  if (row.isDraft) return { icon: GitPullRequestDraftIcon, tone: "ink3" };
-  return { icon: GitPullRequestIcon, tone: "green" };
+const repoName = (repo: string) => repo.slice(repo.lastIndexOf("/") + 1) || repo;
+const count = (value: number) => value.toLocaleString();
+
+/** The row's trailing status: conflicts, Angelo's findings, checks, review and size, less what the state mark's badge already shows. */
+function StatusCluster({ row, findings }: { row: PullRequestRow; findings?: ReviewCounts }) {
+  const { colors } = useTheme();
+  const shown = pullRequestBadgeShows(pullRequestBadge(row));
+  const checks = shown.checks ? undefined : CHECKS[row.checks.state];
+  const review = row.reviewDecision && !shown.review ? REVIEW[row.reviewDecision] : undefined;
+  const done = row.state !== "OPEN";
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, flexShrink: 0, opacity: done ? DISABLED_OPACITY.row : 1 }}>
+      {row.mergeable === "CONFLICTING" && !done && !shown.conflict ? <Icon icon={Alert02Icon} tone="red" size={16} /> : null}
+      {findings?.open ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs }}>
+          <Icon icon={Message01Icon} tone="orange" size={16} />
+          <Text style={{ color: colors.orangeInk, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
+            {findings.open}
+          </Text>
+        </View>
+      ) : null}
+      {checks && !row.statsPending ? <Icon icon={checks.icon} tone={checks.tone} size={16} /> : null}
+      {review ? <Icon icon={review.icon} tone={review.tone} size={16} /> : null}
+      {row.statsPending ? null : (
+        <Text style={{ fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500", fontVariant: ["tabular-nums"] }}>
+          <Text style={{ color: colors.greenInk }}>+{count(row.additions)}</Text> <Text style={{ color: colors.redInk }}>−{count(row.deletions)}</Text>
+        </Text>
+      )}
+    </View>
+  );
 }
 
-const repoName = (repo: string) => repo.slice(repo.lastIndexOf("/") + 1) || repo;
+const NO_LINK = { up: false, down: false };
 
-export type ReviewForMe = { color: string; reviewing: boolean; onPress: () => void } | null;
-
-/** One PR on the Pull requests page: title, where it is and who opened it, then checks, review and the Chat that opened it. */
+/** One PR on the Pull requests page: where it is and when it moved, its title, then labels and its status cluster. */
 export function PullRequestRowView({
   row,
   findings,
   now,
   computer,
-  review,
+  stackedOn,
+  link = NO_LINK,
   selected = false,
   onOpen,
   onPressIn,
 }: {
   row: PullRequestRow;
-  /** The PR shown beside the list on an iPad. */
-  selected?: boolean;
   findings?: ReviewCounts;
   now: number;
   computer: string;
-  review: ReviewForMe;
+  /** The number of the listed PR this one's base branch belongs to. */
+  stackedOn?: number;
+  /** Stack lines to the rows above and below, when they are this PR's stack neighbours. */
+  link?: { up: boolean; down: boolean };
+  /** The PR shown beside the list on an iPad. */
+  selected?: boolean;
   onOpen: () => void;
   onPressIn?: () => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const state = stateIcon(row);
-  const checks = CHECKS[row.checks.state];
-  const counted = pullRequestChecksLabel(row.checks);
-  const checksLabel = row.statsPending ? "" : counted;
-  const badge = pullRequestReviewBadge(row);
-  const chat = row.chats[0];
   const when = ago(row.updatedAt, now);
   const author = row.author?.login ?? "";
-  const where = `${repoName(row.repo)} #${row.number}${author ? ` · ${author}` : ""}${row.offline ? ` · ${computer}, offline` : ""}`;
+  const done = lifecycleOf(row) === "merged" || lifecycleOf(row) === "closed";
   const label = [
     row.title,
     `${row.repo} #${row.number}${author ? ` by ${author}` : ""}`,
+    stackedOn ? `Stacked on #${stackedOn}` : "",
     row.offline ? `${computer}, offline` : "",
-    checks && checksLabel ? `Checks ${checks.word}, ${checksLabel}` : "",
-    review ? (review.reviewing ? "Angelo reviewing" : "") : badge.label,
+    badgeLabel(row),
+    row.statsPending ? "" : pullRequestChecksSummary(row.checks),
+    row.state === "OPEN" ? pullRequestReviewBadge(row).label : "",
     findings?.open ? findingsLabel(findings.open) : "",
-    chat ? `Chat ${chat.title}` : "",
+    row.statsPending ? "" : `${row.additions} added, ${row.deletions} removed`,
     when ? `Updated ${when === "now" ? "just now" : `${when} ago`}` : "",
   ]
     .filter(Boolean)
@@ -90,86 +130,56 @@ export function PullRequestRowView({
         onOpen();
       }}
       style={({ pressed }) => [
-        { flexDirection: "row", alignItems: "flex-start", gap: space.lg, paddingVertical: space.lg },
-        selected && { backgroundColor: colors.hover2, marginHorizontal: -space.md, paddingHorizontal: space.md, borderRadius: radius.control },
+        { flexDirection: "row", alignItems: "flex-start", gap: space.lg, paddingHorizontal: space.gutter, paddingVertical: space.lg },
+        selected && { backgroundColor: colors.hover2 },
         row.offline && { opacity: DISABLED_OPACITY.row },
-        pressStyle({ pressed }),
+        pressStyle({ pressed, kind: "row" }),
       ]}
     >
-      <View style={{ paddingTop: space.xxs }}>
-        <Icon icon={state.icon} tone={state.tone} size={18} />
+      <View style={{ width: MARK, alignItems: "center", paddingTop: space.xxs, alignSelf: "stretch" }}>
+        {link.up ? <View style={[s.stackLine, { top: -space.lg, height: space.lg, backgroundColor: colors.ink4 }]} /> : null}
+        <StateMark pr={row} ring={selected ? undefined : colors.page} />
+        {link.down ? <View style={[s.stackLine, { top: 20 + space.md, bottom: -space.lg, backgroundColor: colors.ink4 }]} /> : null}
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: space.xxs }}>
-        <Text numberOfLines={2} style={[styles.text, { fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "500" }]}>
+      <View style={{ flex: 1, minWidth: 0, gap: space.xs }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          {author ? <Avatar login={author} size={18} /> : null}
+          <Text numberOfLines={1} style={[styles.footnote, { flexShrink: 1 }]}>
+            {repoName(row.repo)} #{row.number}
+            {row.offline ? ` · ${computer}, offline` : ""}
+          </Text>
+          {stackedOn ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, flexShrink: 0 }}>
+              <Icon icon={Layers01Icon} tone="ink3" size={12} />
+              <Text style={styles.footnote}>on #{stackedOn}</Text>
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          {when ? <Text style={[styles.footnote, { fontVariant: ["tabular-nums"] }]}>{when}</Text> : null}
+        </View>
+        <Text numberOfLines={2} style={{ color: done ? colors.ink2 : colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "500" }}>
           {row.title}
         </Text>
-        <Text numberOfLines={1} style={styles.footnote}>
-          {where}
-        </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, marginTop: space.xs, minHeight: 24 }}>
-          {checks && (counted || row.statsPending) ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, flexShrink: 0 }}>
-              <Icon icon={checks.icon} tone={checks.tone} size={12} strokeWidth={2} />
-              {checksLabel ? (
-                <Text style={{ color: colors[checks.tone], fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "600" }}>{checksLabel}</Text>
-              ) : null}
-            </View>
-          ) : null}
-          {review ? <ReviewButton {...review} /> : <Tag label={badge.label} tone={badge.tone} square style={{ flexShrink: 0 }} />}
-          {findings?.open ? <Text style={[styles.caption, { color: findings.high ? colors.redInk : colors.ink2 }]}>{findingsLabel(findings.open)}</Text> : null}
-          {chat ? (
-            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xs }}>
-              <Icon icon={Message01Icon} tone="ink3" size={12} />
-              <Text numberOfLines={1} style={[styles.caption, { flexShrink: 1 }]}>
-                {chat.title}
-              </Text>
-            </View>
-          ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 24 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: space.xs, overflow: "hidden" }}>
+            {row.labels.slice(0, 2).map((entry) => (
+              <LabelPill key={entry.name} name={entry.name} color={entry.color} />
+            ))}
+          </View>
+          <StatusCluster row={row} findings={findings} />
         </View>
       </View>
-      {when ? <Text style={[styles.footnote, { paddingTop: space.xxs }]}>{when}</Text> : null}
     </Pressable>
   );
 }
 
-export function ReviewButton({ color, reviewing, onPress }: { color: string; reviewing: boolean; onPress: () => void }) {
-  const { colors } = useTheme();
-  const shape = {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-    height: 28,
-    borderRadius: radius.full,
-    borderCurve: "continuous",
-    flexShrink: 0,
-  } as const;
-  if (reviewing)
-    return (
-      <View accessible accessibilityLabel="Angelo reviewing" style={[shape, { paddingHorizontal: space.md, backgroundColor: colors.field }]}>
-        <ActivityIndicator size="small" color={colors.ink3} />
-        <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Angelo reviewing</Text>
-      </View>
-    );
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Review for me"
-      accessibilityHint="Sends this pull request to Angelo to review"
-      hitSlop={{ top: 8, bottom: 8 }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        shape,
-        { paddingLeft: space.xs, paddingRight: space.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
-        pressStyle({ pressed }),
-      ]}
-    >
-      <Mascot size={20} color={color || undefined} mood="happy" />
-      <Text style={{ color: colors.ink, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Review for me</Text>
-    </Pressable>
-  );
+/** The hairline between two rows, from the text column's edge. */
+export function PullRequestRowDivider() {
+  const styles = useStyles();
+  return <View style={[styles.separator, { marginLeft: ROW_TEXT_INSET }]} />;
 }
 
-/** Rows' shapes while the first answer is on its way. */
+/** A row's shape while the first answer is on its way. */
 export function PullRequestRowSkeleton() {
   const { colors } = useTheme();
   const bar = (width: number | `${number}%`, height: number) => ({ width, height, borderRadius: radius.chip, backgroundColor: colors.field });
@@ -177,14 +187,23 @@ export function PullRequestRowSkeleton() {
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ flexDirection: "row", gap: space.lg, paddingVertical: space.lg }}
+      style={{ flexDirection: "row", gap: space.lg, paddingHorizontal: space.gutter, paddingVertical: space.lg }}
     >
-      <View style={[bar(18, 18), { borderRadius: radius.full }]} />
+      <View style={{ width: MARK, alignItems: "center", paddingTop: space.xxs }}>
+        <View style={[bar(20, 20), { borderRadius: radius.full }]} />
+      </View>
       <View style={{ flex: 1, gap: space.sm }}>
-        <View style={bar("85%", 14)} />
-        <View style={bar("50%", 12)} />
-        <View style={bar("35%", 12)} />
+        <View style={bar("40%", 12)} />
+        <View style={bar("85%", 16)} />
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <View style={bar("25%", 12)} />
+          <View style={bar("30%", 12)} />
+        </View>
       </View>
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  stackLine: { position: "absolute", width: 2, left: MARK / 2 - 1, borderRadius: radius.full },
+});

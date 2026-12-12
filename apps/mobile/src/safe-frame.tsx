@@ -1,6 +1,9 @@
-import { useMemo, type ReactNode } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { Platform, View, useWindowDimensions } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
+import { ColumnFootHost } from "./column-foot";
+import { barsInSideColumn } from "./split-width";
 import { useTheme } from "./theme";
 
 const SIDES: Edge[] = ["left", "right"];
@@ -17,16 +20,48 @@ export function useFrame(): Frame {
   return useMemo(() => ({ width: window.width - left - right, height: window.height, left, right }), [window.width, window.height, left, right]);
 }
 
-/** Keeps the screens and panels inside the frame, and `rail` in the column on its right. Sheets and full-screen pages are presented over the whole window. */
-export function FrameShell({ rail, children }: { rail: ReactNode; children: ReactNode }) {
+/** Whether iOS stands the window's bars in a side column (the iPhone Duo's sensor column), so a screen's header keeps no room for its buttons. */
+export function useSideColumn() {
+  const frame = useFrame();
+  return Platform.OS === "ios" && barsInSideColumn(frame);
+}
+
+/**
+ * The room the right panel takes where it docks over the screens instead of beside them: on a window with a side column,
+ * whose bars stay in that column only while the screens span the window.
+ */
+export const DockRoom = createContext<SharedValue<number> | null>(null);
+
+/** The window's screens. They span the whole window, so the system's bars stand in a side column (the iPhone Duo's sensor column) as they do in its own apps. */
+export function FrameShell({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
-  const { left, right } = useFrame();
+  const { left, right } = useSafeAreaInsets();
+  const sides = useMemo(() => ({ left, right }), [left, right]);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.page }}>
-      <View style={{ position: "absolute", top: 0, bottom: 0, left, right }}>{children}</View>
-      {right > 0 && <View style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: right }}>{rail}</View>}
-    </View>
+    <WindowSides.Provider value={sides}>
+      <View style={{ flex: 1, backgroundColor: colors.page }}>
+        {children}
+        <ColumnFootHost />
+      </View>
+    </WindowSides.Provider>
   );
+}
+
+/**
+ * The window's side insets. A native tab measures its own, and a tab opened for the first time reads 0 until it joins
+ * the window, which drew its first frame under the iPhone Duo's sensor column; the tab spans the window, so its sides
+ * are the window's.
+ */
+const WindowSides = createContext<{ left: number; right: number } | null>(null);
+
+/** A screen's own content, kept out of the side safe area its native bars stand in. */
+export function SideInsets({ children }: { children: ReactNode }) {
+  const own = useSafeAreaInsets();
+  const { left, right } = useContext(WindowSides) ?? own;
+  const none = useSharedValue(0);
+  const dock = useContext(DockRoom) ?? none;
+  const sides = useAnimatedStyle(() => ({ paddingLeft: left, paddingRight: Math.max(right, dock.get()) }));
+  return <Animated.View style={[{ flex: 1 }, sides]}>{children}</Animated.View>;
 }
 
 /**

@@ -5,6 +5,7 @@ export function mentionedFiles(prompt: string, files: readonly string[], root: s
 export function mentionedImages(prompt: string, count: number): Set<number>;
 export function mentionedQuotes(prompt: string, count: number): Set<number>;
 export function shiftImageMentions(prompt: string, removedIndex: number): string;
+export function droppedImageMentions(previous: string, next: string, count: number): { removed: number[]; text: string };
 export function shiftQuoteMentions(prompt: string, removedIndex: number): string;
 export function remapImageMentions(prompt: string, indices: readonly number[]): string;
 export function editImageMentions(
@@ -36,6 +37,8 @@ export function mentionedProject<T extends MentionProject>(prompt: string | null
 export type ShownSpan = { start: number; end: number; shownStart: number; shownEnd: number };
 export type ShownPrompt = { text: string; spans: ShownSpan[] };
 export function shownQuoteMention(index: number): string;
+export function shownComputerMention(name: string): string;
+export function shownProjectMention(name: string): string;
 export function shownPrompt(parts: readonly import("./prompt-parts.d.mts").PromptPart[], title: (id: number) => string | undefined): ShownPrompt;
 export function shownOffset(spans: readonly ShownSpan[], offset: number): number;
 export function draftOffset(spans: readonly ShownSpan[], offset: number, edge?: "start" | "end"): number;

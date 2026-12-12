@@ -5,7 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { createWorktree, renameWorktreeBranch } = require("./worktrees.cjs");
-const { removeWorktree, worktreeStatus } = require("./worktree-cleanup.cjs");
+const { mergedClean, removeWorktree, worktreeStatus } = require("./worktree-cleanup.cjs");
 const { LIMITS } = require("./git/client.cjs");
 
 const GIT_TIMEOUT_MS = LIMITS.READ.timeout;
@@ -364,3 +364,70 @@ test("it only deletes branches Milagre made", async (t) => {
   assert.equal(result.branchDeleted, false);
   assert.equal(branches(fx).includes("feature/mine"), true);
 });
+
+test(
+  "work a squash-merged PR took in counts as saved once GitHub deleted its branch; later or uncommitted work doesn't",
+  { timeout: REMOVE_TIMEOUT_MS },
+  async (t) => {
+    const fx = await fixture(t);
+    const squashMerge = async (wt) => {
+      await commit(wt, `${path.basename(wt.path)}.txt`);
+      wt.git("push", "-u", "origin", "HEAD");
+      const head = wt.git("rev-parse", "HEAD").trim();
+      fx.git("fetch", "origin");
+      fx.git("merge", "--squash", `origin/${wt.branch}`);
+      fx.git("commit", "-m", "squash");
+      fx.git("push", "origin", "main", `:${wt.branch}`);
+      wt.git("fetch", "--prune", "origin");
+      return head;
+    };
+    const merged = await fx.make("merged");
+    const mergedHead = await squashMerge(merged);
+    const before = await worktreeStatus(merged.path, merged.base);
+    assert.equal(before.removable, false, "squashed commits sit on no branch, so the plain check keeps it");
+    assert.equal(await mergedClean(before, merged.path, []), false, "without the merged PR's head it stays");
+    assert.equal(await mergedClean(before, merged.path, ["not-a-sha", mergedHead]), true);
+
+    const later = await fx.make("later");
+    const laterHead = await squashMerge(later);
+    await commit(later, "after-merge.txt");
+    const laterStatus = await worktreeStatus(later.path, later.base);
+    assert.equal(await mergedClean(laterStatus, later.path, [laterHead]), false, "a commit after the merge keeps it");
+    later.git("switch", "--detach", laterHead);
+    assert.equal(await mergedClean(laterStatus, later.path, [laterHead]), false, "the checked commit counts, not a HEAD moved since");
+
+    const dirty = await fx.make("dirty");
+    const dirtyHead = await squashMerge(dirty);
+    await fs.writeFile(path.join(dirty.path, "notes.txt"), "unsaved");
+    assert.equal(await mergedClean(await worktreeStatus(dirty.path, dirty.base), dirty.path, [dirtyHead]), false, "uncommitted work keeps it");
+
+    const saved = await fx.make("saved-late");
+    const savedHead = await squashMerge(saved);
+    await assert.rejects(
+      remove(fx, saved, { mergedHeads: [savedHead], closeSession: () => fs.writeFile(path.join(saved.path, "late.txt"), "saved late") }),
+      /changed after it was checked/,
+    );
+    assert.equal(await exists(path.join(saved.path, "late.txt")), true, "a file saved while the Chat closed keeps the Worktree");
+
+    const moved = await fx.make("moved");
+    const movedHead = await squashMerge(moved);
+    const { promisify } = require("node:util");
+    const real = promisify(require("node:child_process").execFile);
+    const newer = fx.git("rev-parse", "main").trim();
+    const kept = await remove(fx, moved, {
+      mergedHeads: [movedHead],
+      exec: async (command, args, options) => {
+        const result = await real(command, args, options);
+        if (args.includes("worktree") && args.includes("remove")) fx.git("update-ref", `refs/heads/${moved.branch}`, newer);
+        return result;
+      },
+    });
+    assert.equal(kept.branchDeleted, false, "a branch moved after the check is kept");
+    assert.equal(fx.git("rev-parse", `refs/heads/${moved.branch}`).trim(), newer);
+
+    const result = await remove(fx, merged, { mergedHeads: [mergedHead] });
+    assert.equal(result.removed, true);
+    assert.equal(result.branchDeleted, true, "the squash-merged branch goes too");
+    assert.equal(await exists(merged.path), false);
+  },
+);

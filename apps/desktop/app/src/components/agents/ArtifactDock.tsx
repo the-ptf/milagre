@@ -25,7 +25,8 @@ import {
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
 import type { ArtifactRef, ImageAttachment } from "../../model";
 import Tooltip from "../primitives/Tooltip";
-import { IconButton } from "../primitives/Button";
+import { Dialog } from "../primitives/Dialog";
+import { Button, IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
 import { Select } from "../primitives/Select";
@@ -37,6 +38,7 @@ import type { DesignPin } from "./ArtifactCanvas";
 import { useArtifact } from "./artifact-read";
 import { DesignPageShareDialog } from "./DesignPageShareDialog";
 import { CommentOptions } from "./CommentOptions";
+import { SendCommentsButton } from "./SendCommentsButton";
 import { COMMENT_KEY, useCommentKey } from "./comment-key";
 import { CanvasBody, PageBody, commentLabel } from "./ArtifactDockBodies";
 import { useDockFeedback, type DockFeedback, type DockPage } from "./dock-feedback";
@@ -48,6 +50,8 @@ import { AddToLibraryDialog, type LibrarySource } from "./AddToLibraryDialog";
 
 /** The panel's accessible name: the Cmd+Enter handler finds its own panel by it. */
 const ARTIFACT_DOCK_LABEL = "Artifact";
+
+type DockShare = PageShareScope | { kind: "choose"; designId: string };
 
 type DockProps = {
   page: DockPage;
@@ -85,7 +89,7 @@ export function ArtifactDock(props: DockProps) {
   const html = artifact?.format === "html" ? artifact : null;
   const [expandedByUser, setExpanded] = useState(false);
   const expanded = fillsWorkspace(expandedByUser, props.staged);
-  const [sharing, setSharing] = useState<PageShareScope | null>(null);
+  const [sharing, setSharing] = useState<DockShare | null>(null);
   const [adding, setAdding] = useState<LibrarySource | null>(null);
   const libraryPage = library.find((item) => item.id === libraryPageId(page));
   const sharingAvailable = useDesignSharingAvailable(chatId);
@@ -116,7 +120,7 @@ export function ArtifactDock(props: DockProps) {
   const pageFeedback = useDockFeedback({ ...shared, page: "page", openComment: page === "page" ? props.openComment : undefined });
   const active = page === "page" ? pageFeedback : canvasFeedback;
   const escape = () => {
-    if (document.querySelector("[data-slot=design-editor], [data-slot=design-page-share], [data-slot=add-to-library]")) return;
+    if (document.querySelector("[data-slot=design-editor], [data-slot=design-page-share], [data-slot=design-share-scope], [data-slot=add-to-library]")) return;
     if (active.commenting) active.setCommenting(false);
     else onClose();
   };
@@ -130,7 +134,7 @@ export function ArtifactDock(props: DockProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   useCommentKey(!!onSend, active.toggleComment);
-  const shareDesign = useCallback((design: ArtifactRef) => setSharing({ kind: "design", designId: design.id }), []);
+  const shareDesign = useCallback((design: ArtifactRef) => setSharing({ kind: "choose", designId: design.id }), []);
   const shareSelection = useCallback((designIds: string[]) => setSharing({ kind: "selection", designIds }), []);
   const canShare = sharingAvailable && !libraryPage;
   const addDesign = useCallback((design: ArtifactRef) => setAdding({ designId: design.id, title: design.title }), []);
@@ -237,18 +241,44 @@ export function ArtifactDock(props: DockProps) {
           }}
         />
       )}
-      {sharing && (
-        <DesignPageShareDialog
-          key={`${chatId}:${shareScopeKey(sharing)}`}
-          chatId={chatId}
-          scope={sharing}
-          revision={props.revision}
-          onClose={() => setSharing(null)}
-        />
-      )}
+      {sharing && <DockShareDialog chatId={chatId} sharing={sharing} revision={props.revision} onChange={setSharing} />}
     </ResizableDockSlide>,
     dockLayer(),
   );
+}
+
+function DockShareDialog({
+  chatId,
+  sharing,
+  revision,
+  onChange,
+}: {
+  chatId: string;
+  sharing: DockShare;
+  revision: string;
+  onChange: (scope: PageShareScope | null) => void;
+}) {
+  const close = () => onChange(null);
+  if (sharing.kind === "choose")
+    return (
+      <Dialog
+        title="Share"
+        data-slot="design-share-scope"
+        width={340}
+        onClose={close}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => onChange({ kind: "design", designId: sharing.designId })}>
+              Share this design
+            </Button>
+            <Button variant="secondary" onClick={() => onChange({ kind: "workspace" })}>
+              Share everything
+            </Button>
+          </>
+        }
+      />
+    );
+  return <DesignPageShareDialog key={`${chatId}:${shareScopeKey(sharing)}`} chatId={chatId} scope={sharing} revision={revision} onClose={close} />;
 }
 
 function PageMenu({
@@ -408,7 +438,7 @@ function DockHeader({
                 <MenuRow
                   data-slot="artifact-add-library"
                   icon={LibraryIcon}
-                  title="Add to Project library…"
+                  title="Add to library"
                   onClick={() => {
                     setMoreOpen(false);
                     onAddPage();
@@ -418,6 +448,16 @@ function DockHeader({
             </Popover>
           )}
         </span>
+      )}
+      {(page === "canvas" || page === "page") && (
+        <SendCommentsButton
+          total={feedback.drafts}
+          canSend={canComment}
+          sending={!!feedback.sending}
+          failed={feedback.sendFailed}
+          slot="artifact-send-comments"
+          onSend={() => void feedback.sendAll()}
+        />
       )}
       {page === "page" && (
         <CommentOptions shown={feedback.showResolved} onChange={feedback.setShowResolved}>

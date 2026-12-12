@@ -11,7 +11,8 @@ export type Slots = { shown: Slot[]; overflow: Slot[] };
 /**
  * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
  * shows the first two, moving the rest (and Tabs while only one is open) into the ⋯ menu; elsewhere Tabs, Browser and the PR
- * each keep a button.
+ * each keep a button, and so do Designs and the Artifact where the buttons stand in a side column (the iPhone Duo's), which
+ * has room for them all, the phone's cover screen included.
  */
 export function chatHeaderSlots(input: {
   phone: boolean;
@@ -20,15 +21,19 @@ export function chatHeaderSlots(input: {
   browser: boolean;
   tabs: boolean;
   tabCount: number;
+  close?: boolean;
+  column?: boolean;
 }): Slots {
   const pick = (pairs: [boolean, Slot][]) => pairs.filter(([on]) => on).map(([, slot]) => slot);
   const page = (id: Slot) => input.pages.some((item) => item.id === id);
-  if (!input.phone)
+  if (!input.phone || input.column)
     return {
       shown: pick([
         [input.tabs, OPEN_TABS],
         [input.browser, OPEN_BROWSER],
         [input.pr, "pr"],
+        [!!input.column && page(OPEN_PARADISE), OPEN_PARADISE],
+        [!!input.column && page(OPEN_ARTIFACT), OPEN_ARTIFACT],
       ]),
       overflow: [],
     };
@@ -40,10 +45,12 @@ export function chatHeaderSlots(input: {
     [input.tabs && input.tabCount > 1, OPEN_TABS],
   ]);
   const lone = pick([[input.tabs && input.tabCount <= 1, OPEN_TABS]]);
-  return { shown: ranked.slice(0, PHONE_HEADER_SLOTS), overflow: [...ranked.slice(PHONE_HEADER_SLOTS), ...lone] };
+  const extra = Number(!!input.close);
+  const fit = PHONE_HEADER_SLOTS - extra;
+  return { shown: ranked.slice(0, fit), overflow: [...ranked.slice(fit), ...lone] };
 }
 
-/** The ⋯ menu without the pages that have a button, and with the overflowed actions at the top. */
+/** The ⋯ menu without the pages and items that have a button or empty sections, and with the overflowed actions at the top. */
 export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: number | null; tabs: number }) {
   const extra: MenuSection["items"] = slots.overflow.flatMap((slot) =>
     slot === "pr" && labels.pr !== null
@@ -55,10 +62,12 @@ export function phoneMenu(menu: MenuSection[], slots: Slots, labels: { pr: numbe
           : [],
   );
   const shown = new Set<string>(slots.shown);
-  return menu.map((section, index) => ({
-    ...section,
-    items: [...(index === 0 ? extra : []), ...section.items.filter((item) => !shown.has(item.id))],
-  }));
+  return menu
+    .map((section, index) => ({
+      ...section,
+      items: [...(index === 0 ? extra : []), ...section.items.filter((item) => !shown.has(item.id))],
+    }))
+    .filter((section) => section.items.length > 0);
 }
 
 /** The Chat info the phone title opens: rename, the changes, the branch and the PR. */

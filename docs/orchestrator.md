@@ -5,8 +5,21 @@ its work, runs builds, tests, deploys, analyzers and commands in any Project on 
 changes into task Chats, picking the Project, role, model, account and computer for each. Each
 computer's host owns its own Angelo in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
-gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Angelo › Show the
-board brings back a Chat | Board switch.
+gets the `orchestrator` signal). The Chat | Board switch is visible by default. Settings › Church › Angelo › Show the board controls its visibility.
+
+## Suggestions in other Chats
+
+Settings › Church › Angelo › Suggest separate work in Chats is off by default on each host. With Angelo and this preference enabled, the Chat agent can call
+`orchestrator_suggest_work` with a title and brief. The host binds the suggestion to the calling Chat. “Chats I work in” excludes Routine Runs, task Chats and
+Subchats. “Every Chat” includes them. Angelo's own assistant and runner Chats always stay out.
+
+Desktop and phone read the owning host's pending suggestion. Accept sends the visible title as the task. Selecting the title expands the brief and shows
+the permission mode. Accept with the brief open includes its text in the task. The host caps execution at the source Chat’s permission mode and Project grant.
+Accept commits the decision and the new task together in `orchestrator.json`, so another client
+or retry cannot start it twice. When placing the task on a paired computer, both hosts use the same task ID. If the reply is lost, the
+origin reads the peer’s task by that ID. The peer saves a receipt with the task. Re-route can repeat a lost start against that same receipt store. An archived task stays retired, and an older reservation without a receipt-store ID requires checking the peer’s history. The source Project stays selected when it is eligible. The new task requires a separate Worktree even if creation fails.
+Not now dismisses the suggestion. An accepted confirmation lasts three seconds, with a fresh countdown after the pointer leaves. Undo retracts a handoff
+before task execution starts. Turning suggestions off clears the trays and preserves tasks already accepted. A folder-confined phone can read suggestions for its allowed Chats. Decisions require an unrestricted connection. Angelo keeps the source Chat on task messages so the phone can still check access after the board row is dismissed.
 
 ## The conversation
 
@@ -21,7 +34,7 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary, the assumptions it made and up to six
 checks; `task.request` keeps the owner's own words. A check is a `rule` (one shell command run from the repository root
 that exits 0 only when it holds) or a `look` (a visible result the agent shows evidence for). The card folds them into
-one "Done when N checks pass" row; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
+one "Done when N checks pass" row that unfolds inside its own box, never below it; open, the owner removes or adds one check at a time with `orchestrator:task:checks`
 (`{ add }` or `{ remove }`, applied on the host to the latest list so two quick edits never undo each other) until the
 task starts, each edit restarting the wait. A rule keeps its command exactly and a look its words: a rule over 1,000
 characters or a look over 300 is refused, never cut. No MCP tool writes checks: agents don't set the bar they are held to. They stay apart from `task.prompt`; every
@@ -37,7 +50,8 @@ commands, which then runs once, as that command in its own folder; the rest stay
 with rules never joins another Chat's run in its Worktree: it waits for it and runs its own. The first failing run sends the agent one fix round through `messageTask` with the failing output and
 a note not to edit the checks, tests or lint to pass; failing again puts the task in Needs you through `blocked`. Looks
 are not judged yet. Ask mode records the run as not run, as for any validation. When one missing answer would change the work it asks a single question instead of
-starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
+starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. Desktop and phone show
+that question in the conversation, under the task's last message (`askedAfter`), never in the composer's Needs you card. A briefed
 task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
 number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
 (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.
@@ -114,10 +128,20 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
-until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
-passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
-"Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
+request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
+message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
+Chat’s latest step (`stepStatus`, for example "Reading auth.ts…"), then "Writing the answer…".
+If the host restarts during a scope lookup, it clears `pending`, marks the lookup failed, and keeps the recovery record.
+Retry marks the original message pending again. A scoped lookup keeps the resolved Project path. If that Project is
+unavailable, Retry can still recover a request Chat already accepted. A new delivery needs the owner to choose the Project again.
+If Chat saved the input before the host stopped, Angelo waits while
+that lookup is queued, running, or due to resume. Removing it from the Chat queue saves a cancellation note with the
+owner’s message id and the removed queue entry’s id in the same Chat update. Retry reads that note even if the host
+quit before Angelo received the removal notification. If the work was abandoned, Angelo reports the interruption so the
+owner can ask again. Angelo removes the recovery record after saving the reply.
+The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
 
@@ -157,6 +181,23 @@ becomes the reply.
 
 A run needs a Project on this computer. With no Project that fits, the router's run becomes a task, which asks for the
 Project. Explicit `run on <provider>: …` requests keep the [direct path](providers.md#direct-requests).
+
+A merged-PR lookup stays in Angelo's conversation. The router can answer from the task list when it covers the
+requested scope and time window. Otherwise Angelo's own Chat checks PR origins and merge dates. When the scope is
+ambiguous, Angelo asks whether to include PRs from the tasks it started or all PRs in the developer's Projects.
+Desktop and phone show the reply's `choices` until the developer answers. Tapping a choice quotes that reply, and a
+caller can answer aloud. If the router is unavailable, the host can still ask the scope of a simple merged-PR question
+and send the selected scope to the assistant Chat.
+
+## What a call hears
+
+Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
+continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
+next sound is only a cough, the call sends the words it already held.
+
+After 700 ms of thinking, desktop and phone play the same 20-second loop of soft keyboard notes. The audio player
+repeats the samples and releases the loop when Angelo starts speaking or the call ends.
 
 ## What a call says
 
@@ -253,8 +294,17 @@ Angelo caps its configured task mode at that permission ceiling and stores the g
 reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
 advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
 again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
-Expansion requires the owner to grant Project access or approve a higher caller mode, then dispatch a new task;
-changing Angelo's defaults or picking a different Project does not expand an existing handoff's grant.
+An agent's `orchestrator_send` with `execution: true` waits until Angelo has placed the task (`access.cjs` gates
+routing, the start window and the start itself). When the router picks a Project outside the grant, the task waits at
+the `access` step ("Waiting for approval in the Chat that sent it…" on desktop and phone) while the calling Chat shows
+a project-access card. Allow widens that task's grant to the Project and the same task goes on, without another
+dispatch; a decline, a card closed by the end of the calling turn, or any other failure before the start fails the task
+and the tool answers "The task did not start: …". Full-permission callers aren't asked, as with other out-of-scope
+management tools. Outside clients have no Chat to ask in, so their handoffs still fail closed. A raised permission mode
+is never approved here. `requestId` dedupes retries: the call keys the task by caller, request and prompt, so a retry
+returns the existing task, joins one still being placed, or restarts one that failed before its Chat got a message, and
+never dispatches a second. Changing Angelo's defaults or the owner picking a different Project later does not expand an
+existing handoff's grant.
 
 These instructions are not a permission sandbox: the analysis keeps the owner's configured permission mode. Replies
 within it keep the analysis and handoff instructions. A reply carrying a new analysis choice starts a new task.
@@ -297,6 +347,18 @@ Project with more room, starts it there with `orchestrator:start-here`. Only com
 message names one: waking an offline computer costs its full 4 s timeout on every start. The local task keeps `remoteComputerId` and
 `remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
+Files the task names outrank room (`referenced-files.cjs`). An absolute, `~/` or drive-letter path in the message or
+brief only exists on some computers, and its agent can't open a file that isn't there. A path may hold spaces
+("Application Support"), so each unquoted mention becomes its possible paths: every end at a word with a separator or
+the word after one, up to where the next path starts. A quoted path is taken whole. The host asks only computers that
+can take the task (`orchestrator:files:held`, after `orchestrator:capacity`), sending those paths, not the rest of the
+sentence; a file counts as held where any of its paths exists. The task runs where the most of the files are, then
+where there's the most room, and its computer reason says which. When this computer holds them all, no one is asked.
+A named computer, this one included, loses to one that holds files it lacks. Computers set to Manual or Never only win
+when named. With Use other computers off, only a named computer is asked and files never move the task to one that
+wasn't named; with no name, its reason says a file isn't here. Files aren't copied between computers, since a capture
+folder can be hundreds of megabytes. A computer too old to answer counts as holding none.
+
 ## Completion
 
 Settings › Church › Angelo › Starting tasks sets the required outcome for new tasks: **PR created** (the default),
@@ -317,6 +379,19 @@ PR needs attention. Marking the task's Chat Done accepts it as it is, for work t
 saved before outcomes existed count as Agent finished, so upgrading doesn't move them. Running work, background tasks, approvals, failed turns and stopped turns take
 precedence over completion. PR merged does not authorize an automatic merge: autopilot still asks the owner.
 
+A board column derived from a merged PR is not a Done mark, so without one the Chat, its Worktree and its branch stayed
+forever. The task sweep (`task-sweep.cjs` `doneOnMerge`) marks a task Chat Done, dated at the last merge, once all its
+PRs are read (in batches of 60), none is open and one merged, its last turn completed and nothing runs or waits in the background (an advisor
+asking for approval included), every open Subchat Done would take along completed and is idle too, and its Worktree holds nothing the merges lack (`mergedClean`: nothing
+uncommitted, every commit pushed or under a merged PR's `headRefOid`, since a squash merge leaves the branch's commits on no
+branch and GitHub deletes the remote one). The task remembers those PRs in `mergedDone`, so a Chat the owner reopens stays
+open until another PR merges. From there the Done retention runs as for any Done Chat: the task leaves the board, and the
+Done sweep archives the Chat and retires its Worktree through `chat-worktree-retire.cjs`, the path Routine Runs use. The
+Chat moves to the Project folder with `formerWorktree`, transcript and PR links intact, findable in search with Archived
+on; the Worktree and its `milagre/` branch go. The move applies only if no Chat there changed since the check, and the
+removal never passes `--force`, so a file saved meanwhile keeps the Worktree. A Worktree with uncommitted work, an
+unpushed commit no merged PR includes, or an open PR from its branch stays.
+
 A turn that ends in prose can't say whether the work is finished, so a task's agent says it is blocked with the
 `task_blocked` milagre tool, which only task Chats get (every provider; the task prompt tells it when). It stores
 `session.orchestrator.blocked = { reason, at }` on the task Chat, not on the task, so a board reading the Chat from another
@@ -324,6 +399,15 @@ computer sees it too. While it is set the task waits in Needs you with "Blocked:
 Angelo row (tooltip on desktop, subtitle on the phone), and the Done sweep leaves it alone. The next turn's
 `turn-started` clears it; marking the Chat Done accepts the task as it is. Pending approvals, questions and secrets
 (questions with `secret`) already hold a task in Needs you without the tool.
+
+A task whose Chat offered designs to choose from waits on that pick, not on a PR it can't open yet. The host's Chat
+summary keeps `designsToPick` (`design-choice.mjs`): the titles of two or more designs in one group that `design_show`
+or `design_apply` showed since the last "I chose …" message, cleared by a choice and back after a take-back. While a
+finished task without a PR has them, it waits in Needs you whatever its outcome (`boardColumn` `picking`), and its card
+reads "Pick a design" with the options instead of "no PR verified", even when the agent also said `task_blocked`
+(whose reason stays the card's detail line). The composer's card and the sidebar's waiting panel on desktop show the
+options as thumbnails, and the phone's composer card as chips, each opening the task Chat on that design, so the owner
+sees what to do without opening the Chat first.
 
 Tasks saved before this setting existed require PR created, so a reply without a verified PR no longer appears Done.
 Without available PR evidence (including an unavailable computer), the board cannot infer successful completion.

@@ -1,3 +1,4 @@
+const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { randomUUID } = require("node:crypto");
 
 const withoutDraft = ({
@@ -9,6 +10,19 @@ const withoutDraft = ({
   suggestionTurnId: _suggestionTurn,
   ...rest
 }) => rest;
+
+function withLimitFields(state, sessionId, fields) {
+  const session = state.sessions[sessionId];
+  const next = { ...session };
+  for (const [name, value] of Object.entries(fields)) {
+    if (value === undefined) delete next[name];
+    else next[name] = value;
+  }
+  return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
+}
+function duplicateSend(message) {
+  return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
+}
 
 function sentMessage({ id, sessionId, body, images, files, brief, request, model }) {
   return {
@@ -30,6 +44,36 @@ function withoutQueued(session, id) {
   const left = queued.filter((item) => item.id !== id);
   if (!left.length) return rest;
   return { ...rest, queued: left, ...(session.queueHeld ? { queueHeld: true } : {}) };
+}
+
+function appendQueued(session, entry) {
+  const next = { ...session, queued: [...(session.queued ?? []), entry] };
+  if (entry.context?.kind === "chat-resume") delete next.resumeTurn;
+  return next;
+}
+
+function undoQueued(session, entry, original) {
+  if (!session.queued?.some((item) => item.id === entry.id)) return session;
+  const next = withoutQueued(session, entry.id);
+  if (entry.context?.kind === "chat-resume" && !next.resumeTurn && original.resumeTurn) next.resumeTurn = original.resumeTurn;
+  return next;
+}
+
+function removeQueuedEntry(state, sessionId, id) {
+  const session = state.sessions[sessionId];
+  const entry = session?.queued?.find((item) => item.id === id);
+  if (!entry) return { state };
+  const sessions = { ...state.sessions, [session.id]: withoutQueued(session, entry.id) };
+  if (session.orchestrator?.taskId !== ASSISTANT_TASK_ID || !entry.clientMessageId) return { state: { ...state, sessions }, entry };
+  const receipt = {
+    id: state.next_id,
+    session_id: session.id,
+    role: "assistant",
+    body: "The queued request was cancelled.",
+    clientMessageId: entry.clientMessageId,
+    context: { kind: "lookup-cancelled", queueId: entry.id },
+  };
+  return { state: { ...state, next_id: receipt.id + 1, sessions, messages: [...state.messages, receipt] }, entry, receipt };
 }
 
 function withNativeSessions(session, current, parked) {
@@ -80,6 +124,10 @@ const SEND_ROLLBACK_FIELDS = Object.freeze([
 ]);
 
 function sentTwin(state, clientMessageId, request) {
+  if (Object.hasOwn(request, "resumeStoppedAt")) {
+    const saved = state.sessions[request.sessionId]?.resumeTurn;
+    if (!saved || saved.stoppedAt !== request.resumeStoppedAt) return { session_id: request.sessionId };
+  }
   if (!clientMessageId) return null;
   const twin = state.messages.find((item) => item.clientMessageId === clientMessageId);
   if (twin) return twin;
@@ -98,4 +146,18 @@ function sendRolledBack(session, staged, original, kept) {
   return next;
 }
 
-module.exports = { withoutDraft, sentMessage, withoutQueued, withNativeSessions, turnOptions, queueEntry, sentTwin, sendRolledBack };
+module.exports = {
+  duplicateSend,
+  withLimitFields,
+  withoutDraft,
+  sentMessage,
+  withoutQueued,
+  appendQueued,
+  undoQueued,
+  removeQueuedEntry,
+  withNativeSessions,
+  turnOptions,
+  queueEntry,
+  sentTwin,
+  sendRolledBack,
+};

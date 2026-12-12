@@ -77,6 +77,35 @@ test("a cached window whose reset has passed no longer keeps the account full, s
   assert.equal(route.account.accountId, "team");
 });
 
+test("a full Antigravity quota limits only the models that draw on it", async () => {
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const providers = [
+    {
+      provider: "antigravity",
+      account: { id: "default", state: "ready" },
+      windows: [
+        { id: "gemini:5h", usedPercent: 10, resetsAt: "2026-12-08T17:00:00Z" },
+        { id: "antigravity:claude-and-gpt:weekly", usedPercent: 100, resetsAt: "2026-12-10T00:00:00Z" },
+      ],
+    },
+  ];
+  const accounts = createAccounts({
+    ports: { selectedAccount: () => "default", accountUsage: async () => signedInAccountUsage({ providers }, now) },
+    settings: () => ({ account: "least-used", roles }),
+    now: () => now,
+  });
+  let roles = [];
+  const gemini = await accounts.roleWithRoom({ provider: "antigravity", model: "gemini-4-argon" }, "/project");
+  assert.equal(gemini.account.accountId, "default");
+  assert.equal(gemini.exhausted, undefined);
+  const claude = await accounts.roleWithRoom({ provider: "antigravity", model: "antigravity:claude-opus-5-5" }, "/project");
+  assert.deepEqual(claude.exhausted, [{ provider: "antigravity", resetsAt: Date.parse("2026-12-10T00:00:00Z") }]);
+  roles = [{ id: "fast", name: "Fast", provider: "antigravity", model: "gemini-4-argon" }];
+  const fallback = await accounts.roleWithRoom({ provider: "antigravity", model: "antigravity:claude-opus-5-5" }, "/project");
+  assert.equal(fallback.role.id, "fast");
+  assert.equal(fallback.account.accountId, "default");
+});
+
 test("the router runs on the selected account unless it is signed out, then on a signed-in one, and on none when no account is", () => {
   const { routerAccount } = require("./orchestrator-wiring.cjs");
   const codex = (selectedId, ...accounts) => ({ providers: [{ provider: "codex", selectedId, accounts }] });

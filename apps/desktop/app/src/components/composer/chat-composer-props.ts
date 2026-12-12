@@ -91,6 +91,7 @@ export interface ChatComposerProps {
   sessionProvider?: ModelProvider;
   runStartedAt?: number;
   statusLabel?: string;
+  onOpenAngelo?: () => void;
   onOpenLinkedChat?: (chatKey: string) => void;
   onOpenAccounts?: () => void;
   resume?: { onContinue: () => void };
@@ -122,6 +123,7 @@ export interface ChatComposerProps {
     kind?: ProjectKind;
     onChange?: (key: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => void;
     onLinkPick?: (id: string) => void;
+    link?: { id: string; projects: readonly string[] };
   };
   worktrees: Array<{ id: number; name: string; path: string }>;
   selectedWorktreeId?: number;

@@ -402,6 +402,10 @@ test("account scope RPCs enumerate Projects and Links, validate scope, and persi
   assert.equal(antigravity, undefined);
   await runtime.invoke("accounts:assign", [linkKey, "claude", ids.shared]);
   assert.equal(claude(await runtime.invoke("accounts:scope", [linkKey])).accountId, ids.shared);
+  const listed = await runtime.invoke("accounts:scopes");
+  assert.equal(listed.find((scope) => scope.key === linkKey).accounts.claude, ids.shared);
+  assert.equal(listed.find((scope) => scope.key === projects[0]).accounts.claude, ids.work);
+  assert.equal(listed.find((scope) => scope.key === projects[0]).accounts.codex, "default", "a Project with no choice runs on the default");
   assert.equal(claude(await runtime.invoke("accounts:scope", [projects[0]])).accountId, ids.work);
   await runtime.invoke("accounts:assign", [projects[0], "claude", null]);
   const cleared = claude(await runtime.invoke("accounts:scope", [projects[0]]));
@@ -609,7 +613,7 @@ test("a usage limit marks the account, the limit card switches the Project and c
   await runtime.flush();
   await until(() => !created[0].turnActive);
   const failed = await lastMessage();
-  assert.deepEqual(failed.context, { kind: "limit", provider: "claude", resetsAt, accountId: ids.work });
+  assert.deepEqual(failed.context, { kind: "limit", provider: "claude", resetsAt, accountId: ids.work, notice: "You've hit your session limit" });
   const marked = claude(await runtime.invoke("accounts:scope", [project.path]));
   assert.equal(marked.accounts.find((account) => account.id === ids.work).limitedUntil, resetsAt);
 

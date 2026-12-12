@@ -15,7 +15,10 @@ import {
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
 import { imageLabel, projectMentionLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
+import { router } from "expo-router";
+import { useAngeloLook } from "./angelo-chip";
 import { Icon, type IconData } from "./icons";
+import { Mascot } from "./mascot";
 import { lineHeight, radius, type } from "./design-tokens";
 import { useTheme } from "./theme";
 
@@ -64,7 +67,7 @@ function Box({
   return <View style={style}>{children}</View>;
 }
 
-export function SkillChip({ name }: { name: string }) {
+function SkillChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={withAlpha(colors.accent, 0.4)} fill={colors.accentTint}>
@@ -126,7 +129,7 @@ function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void
   );
 }
 
-export function ComputerMentionChip({ name }: { name: string }) {
+function ComputerMentionChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`computer ${name}`}>
@@ -138,13 +141,26 @@ export function ComputerMentionChip({ name }: { name: string }) {
   );
 }
 
-export function ProjectMentionChip({ name }: { name: string }) {
+function ProjectMentionChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`Project ${projectMentionLabel(name)}`}>
       <Icon icon={Folder01Icon} size={chipIcon(textPx)} color={colors.ink2} />
       <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
         {projectMentionLabel(name)}
+      </Text>
+    </Box>
+  );
+}
+
+function AngeloMentionChip() {
+  const { colors, textPx } = useTheme();
+  const look = useAngeloLook();
+  return (
+    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={() => router.push("/orchestrator")} label={`Open ${look.name}`}>
+      <Mascot size={chipIcon(textPx)} color={look.color} avatar={look.avatar} />
+      <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
+        {look.name}
       </Text>
     </Box>
   );
@@ -166,6 +182,7 @@ export function promptPartNode(part: PromptPart, index: number, actions: PromptP
   }
   if (part.kind === "computer") return <ComputerMentionChip key={index} name={part.name} />;
   if (part.kind === "project") return <ProjectMentionChip key={index} name={part.name} />;
+  if (part.kind === "orchestrator") return <AngeloMentionChip key={index} />;
   if (part.kind === "chat")
     return <ChatMentionChip key={`chat:${part.id}:${part.start}`} title={actions.chatTitle(part.id)} onOpen={actions.openChat?.(part.id)} />;
   if (part.kind === "image") {

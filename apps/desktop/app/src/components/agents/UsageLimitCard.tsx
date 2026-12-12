@@ -12,6 +12,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 
 export function UsageLimitCard({
   limit,
+  notice,
   sessionId,
   interactive,
   onOpenAccounts,
@@ -21,6 +22,7 @@ export function UsageLimitCard({
   resumeBlocked = false,
 }: {
   limit: UsageLimitContext;
+  notice?: string;
   sessionId: number;
   interactive: boolean;
   onOpenAccounts?: () => void;
@@ -32,7 +34,7 @@ export function UsageLimitCard({
   const bridge = useBridge();
   const scope = useScope();
   const live = interactive && Boolean(scope) && !isRemoteKey(scope);
-  const { title, detail } = limitHeadline(limit);
+  const { title, detail } = limitHeadline(limit, undefined, notice);
   const [snapshot, setSnapshot] = useState<ProjectAccountsSnapshot | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");

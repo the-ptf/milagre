@@ -345,11 +345,11 @@ test("a working Chat is steered by the Delegation; a Chat waiting on the user re
   assert.match(web.prompts[3], /Second request/);
 });
 
-test("a Delegation queued behind an Antigravity turn survives a restart, runs after that turn and reports back", async (t) => {
+test("a Delegation queued behind a Kiro turn survives a restart, runs after that turn and reports back", async (t) => {
   const fixture = await linkedProjects(t);
   // web's first turn is still running when Milagre quits.
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Long user task", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Long user task", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   fixture.scripts.api = async (session) => {
     await session.call("delegate", delegation(fixture));
@@ -357,7 +357,7 @@ test("a Delegation queued behind an Antigravity turn survives a restart, runs af
   };
   await fixture.send("api", "Ask web");
   const webChat = async () => (await fixture.state("web")).sessions[fixture.chatOf("web").split("#").at(-1)];
-  // Antigravity can't be steered: the Delegation waits in web's queue instead of reaching the running turn.
+  // Kiro can't be steered: the Delegation waits in web's queue instead of reaching the running turn.
   await waitFor(async () => (await webChat()).queued?.length === 1);
   assert.equal(fixture.sessionOf("web").prompts.length, 1);
   // Only the receiver should resume. Restarting the still-active requester would make its fake script delegate again.
@@ -371,7 +371,7 @@ test("a Delegation queued behind an Antigravity turn survives a restart, runs af
   assert.equal((await webChat()).queued, undefined);
   assert.deepEqual(
     (await fixture.messages(fixture.chatOf("web"))).filter((message) => message.role === "user").map((message) => message.context?.kind ?? "user"),
-    ["user", "user", "delegation"],
+    ["user", "chat-resume", "delegation"],
     "the resumed turn runs first, then the Delegation in a turn of its own",
   );
   assert.equal(
@@ -398,7 +398,7 @@ test("a quit right after a Delegation is queued waits for its waiting flag to sa
     return renamed(...args);
   });
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Long user task", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Long user task", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   fixture.scripts.api = async (session) => {
     await session.call("delegate", delegation(fixture));
@@ -691,10 +691,10 @@ test("a Negotiation pauses while a side waits on the user", async (t) => {
   assert.equal((await findMessage(paused, "web", "negotiation-agreement")).body, "Agreed.");
 });
 
-test("an Antigravity Delegation reports after consuming its queued advisor result", async (t) => {
+test("a Kiro Delegation reports after consuming its queued advisor result", async (t) => {
   const fixture = await linkedProjects(t);
   fixture.scripts.web = async () => {};
-  await fixture.send("web", "Use Antigravity", "full", { provider: "antigravity", model: "gemini-test" });
+  await fixture.send("web", "Use Kiro", "full", { provider: "kiro", model: "kiro:auto" });
   await waitFor(() => fixture.sessionOf("web")?.turnActive);
   const parent = fixture.sessionOf("web");
   parent.finish("Ready");
@@ -1515,4 +1515,19 @@ test("a Chat can't delegate to itself", async (t) => {
   await waitFor(() => result);
   assert.equal(result.isError, true);
   assert.match(result.text, /can't delegate to itself/);
+});
+
+test("a concluded Negotiation offers the Chat it delegated to for Done; a stopped one doesn't", async () => {
+  for (const ending of ["concluded", "stopped"]) {
+    const fake = desk();
+    const finished = [];
+    fake.ports.finished = async (key) => void finished.push(key);
+    await fake.delegations.delegate("/api#1", { worktree: "/web", chat: "/web#2", message: "Shape?", negotiation: true });
+    await end(fake, "/web#2", "t1");
+    await waitFor(() => fake.delivered.at(-1).key === "/api#1");
+    assert.deepEqual(finished, [], "a reply mid-Negotiation isn't the end of it");
+    const negotiation = fake.delegations.data.negotiations[0];
+    await fake.delegations.end(negotiation, ending, ending === "concluded" ? { summary: "Agreed." } : { reason: "stopped by the user" });
+    assert.deepEqual(finished, ending === "concluded" ? ["/web#2"] : []);
+  }
 });

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowDown01Icon, BubbleChatIcon, Link04Icon } from "@hugeicons/core-free-icons";
-import { LOCAL_COMPUTER, computerOfKey } from "@milagre/shared/chat-scopes";
+import { LOCAL_COMPUTER, computerOfKey, scopeFromKey, unqualifyKey } from "@milagre/shared/chat-scopes";
 import { CHATS_GROUP_KEY, NO_PROJECT_LABEL, type ChatsHome, type ProjectKind } from "@milagre/shared/chats-home";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { PickerPanel, PickerRow } from "./primitives/Picker";
@@ -42,10 +42,18 @@ export function NewChatHeading({
   const chats = projectKind === "chats";
   const computerId = computerOfKey(projectKey);
   const chipped = groups.some((group) => group.copies.some((copy) => copy.key === projectKey));
-  const computer = chats || chipped ? "" : computerId === LOCAL_COMPUTER ? thisMac : (computers.find((item) => item.id === computerId)?.name ?? "Computer");
+  const scope = scopeFromKey(unqualifyKey(projectKey));
+  const linkId = scope.kind === "link" ? scope.linkId : undefined;
+  const computer =
+    chats || chipped || linkId ? "" : computerId === LOCAL_COMPUTER ? thisMac : (computers.find((item) => item.id === computerId)?.name ?? "Computer");
   const name = chats ? NO_PROJECT_LABEL : projectName;
   const place = (
     <>
+      {linkId && (
+        <span className="shrink-0 text-ink-3">
+          <Icon icon={Link04Icon} size={14} />
+        </span>
+      )}
       {computer && <span className="min-w-0 shrink truncate text-ink-3">{computer} /</span>}
       <span className="max-w-[300px] shrink-0 truncate">{name}</span>
     </>
@@ -71,7 +79,7 @@ export function NewChatHeading({
             data-new-chat-project
             aria-haspopup="listbox"
             aria-expanded={open}
-            aria-label={`Project: ${computer ? `${computer} / ` : ""}${name}`}
+            aria-label={`${linkId ? "Link" : "Project"}: ${computer ? `${computer} / ` : ""}${name}`}
             onClick={() => setOpen((current) => !current)}
             onKeyDown={(event) => {
               if (event.key === "ArrowDown" && !open) {
@@ -91,6 +99,7 @@ export function NewChatHeading({
               groups={groups}
               noProject={noProject}
               currentKey={projectKey}
+              currentLinkId={linkId}
               onPick={(key, home, others) => {
                 close();
                 if (key !== projectKey) onProjectChange(key, home, others);
@@ -98,8 +107,8 @@ export function NewChatHeading({
               onLinkPick={
                 onLinkPick &&
                 ((id) => {
-                  setOpen(false);
-                  onLinkPick(id);
+                  close();
+                  if (id !== linkId) onLinkPick(id);
                 })
               }
               onClose={close}
@@ -109,7 +118,7 @@ export function NewChatHeading({
       ) : (
         <span className="flex h-8 max-w-[480px] items-center gap-1 rounded-control bg-field px-2">{place}</span>
       )}
-      {!chats && <DesignsShortcut projectKey={projectKey} name={name} />}
+      {!chats && !linkId && <DesignsShortcut projectKey={projectKey} name={name} />}
     </div>
   );
 }
@@ -118,6 +127,7 @@ function ProjectPicker({
   groups,
   noProject,
   currentKey,
+  currentLinkId,
   onPick,
   onLinkPick,
   onClose,
@@ -125,6 +135,7 @@ function ProjectPicker({
   groups: ProjectGroup[];
   noProject?: ProjectGroup;
   currentKey: string;
+  currentLinkId?: string;
   onPick: (key: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => void;
   onLinkPick?: (id: string) => void;
   onClose: () => void;
@@ -199,7 +210,7 @@ function ProjectPicker({
               }
               label={link.name}
               trailing={link.projectIds.length === 1 ? "1 Project" : `${link.projectIds.length} Projects`}
-              selected={false}
+              selected={link.id === currentLinkId}
               onClick={() => onLinkPick(link.id)}
             />
           ))}

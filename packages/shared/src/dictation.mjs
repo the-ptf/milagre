@@ -1,6 +1,6 @@
 /** "auto" lets Whisper detect languages. Explicit languages can use Apple dictation; `locale` is its default region. */
 export const DICTATION_LANGUAGES = [
-  { code: "auto", name: "Detect automatically (experimental)", locale: null },
+  { code: "auto", name: "Automatic", locale: null },
   { code: "en", name: "English", locale: "en-US" },
   { code: "pt", name: "Portuguese", locale: "pt-BR" },
   { code: "es", name: "Spanish", locale: "es-ES" },

@@ -6,7 +6,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "./icon-data";
-import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask, OrchestratorVideo } from "@milagre/shared/orchestrator";
 import { lastStarted, pendingMessage, threadRows, workingLine } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
@@ -24,9 +24,9 @@ import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
-import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
-import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
-import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
+import { dropEndedDrafts } from "./orchestrator-drafts";
+import { askedId, ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
+import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type ThreadEntry, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { openAssistantChat, openSentChat } from "./orchestrator-actions";
@@ -116,6 +116,52 @@ function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: n
   return { highlight, goTo, place };
 }
 
+/**
+ * Follows the Tasks sheet's Answer: opens the composer on that task and scrolls to its question. Also forgets this
+ * computer's Other drafts once it reports their task answered or cancelled, not while a Cancel is still in flight.
+ */
+function useAskedQuestions(
+  { entries, messages, tasks }: { entries: readonly ThreadEntry[]; messages: readonly OrchestratorMessage[]; tasks: readonly OrchestratorTask[] },
+  host: string,
+  goTo: (id: string) => void,
+  onAsk: (taskId: string | null) => void,
+) {
+  const asked = useAskedAbout();
+  const [turn, setTurn] = useState(asked.turn);
+  if (asked.turn !== turn) {
+    setTurn(asked.turn);
+    onAsk(asked.id);
+  }
+  useEffect(() => dropEndedDrafts(host, messages, tasks), [host, messages, tasks]);
+  const shown = entries.some((entry) => entry.asks.some((task) => task.id === asked.id));
+  useEffect(() => {
+    if (shown && asked.id) goTo(askedId(asked.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumps once per Answer tap, not each time the thread changes.
+  }, [asked.turn]);
+}
+
+function useConversationWindow(items: readonly BoardItem[], messages: readonly OrchestratorMessage[], tasks: readonly OrchestratorTask[]) {
+  const now = useTicker(60_000);
+  const [first, setFirst] = useState<WindowFirst | null>(null);
+  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
+  const rows = useMemo(() => threadRows(messages, now), [messages, now]);
+  const entries = useMemo(() => threadEntries(rows, messages, tasks, byTask), [rows, messages, tasks, byTask]);
+  const from = windowStart(entries, first);
+  if (!first && entries.length) setFirst(windowAt(entries, from));
+  const mounted = useMemo(() => entries.slice(from), [entries, from]);
+  const earlier = (to: number) => {
+    const next = Math.max(0, to);
+    if (next < from) setFirst(windowAt(entries, next));
+  };
+  const reveal = (id: string) => {
+    const at = id.startsWith(askedId("")) ? entries.findIndex((entry) => entry.asks.some((task) => askedId(task.id) === id)) : entryOf(entries, id);
+    if (at < 0 || at >= from) return false;
+    earlier(at - 1);
+    return true;
+  };
+  return { byTask, entries, from, mounted, earlier, reveal };
+}
+
 function Conversation({
   snapshot,
   store,
@@ -148,7 +194,6 @@ function Conversation({
     [projects],
   );
   const { settings, messages, tasks } = snapshot;
-  const now = useTicker(60_000);
   const fill = useUserBubbleFill(settings.mascotColor);
   const color = settings.mascotColor;
   const scroll = useRef<ScrollViewInstance>(null);
@@ -161,33 +206,15 @@ function Conversation({
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
-  const [first, setFirst] = useState<WindowFirst | null>(null);
-  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
-  const rows = useMemo(() => threadRows(messages, now), [messages, now]);
-  const entries = useMemo(() => threadEntries(rows, messages, tasks, byTask), [rows, messages, tasks, byTask]);
-  const from = windowStart(entries, first);
-  if (!first && entries.length) setFirst(windowAt(entries, from));
-  const mounted = useMemo(() => entries.slice(from), [entries, from]);
-  const earlier = (to: number) => {
-    const next = Math.max(0, to);
-    if (next < from) setFirst(windowAt(entries, next));
-  };
-  const reveal = (messageId: string) => {
-    const at = entryOf(entries, messageId);
-    if (at < 0 || at >= from) return false;
-    earlier(at - 1);
-    return true;
-  };
+  const { byTask, entries, from, mounted, earlier, reveal } = useConversationWindow(items, messages, tasks);
   const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
-  const asked = useAskedAbout();
-  const [askedTurn, setAskedTurn] = useState(asked.turn);
-  if (asked.turn !== askedTurn) {
-    setAskedTurn(asked.turn);
-    setFocus(asked.id);
+  const host = home.hostId ?? "home";
+  useAskedQuestions({ entries, messages, tasks }, host, goTo, (id) => {
+    setFocus(id);
     setCollapsed(false);
-  }
-  const needs = columnItems(items, "needs");
+  });
+  const needs = columnItems(items, "needs").filter((item) => item.kind !== "needs-answer");
   const index = Math.max(
     0,
     needs.findIndex((item) => item.task.id === focus),
@@ -202,7 +229,6 @@ function Conversation({
   const empty = messages.length === 0 && working === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
-  const hostName = home.hostName;
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
@@ -212,12 +238,24 @@ function Conversation({
     [store],
   );
   const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
+  const answerTask = useCallback((taskId: string, label: string) => store.act("orchestrator:task:answer", [taskId, label]), [store]);
   const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
+  const choose = useCallback(
+    (message: OrchestratorMessage, choice: string) => {
+      setSendError("");
+      following.current = true;
+      void readPermission()
+        .then((permissionMode) => store.send(choice, { ...(permissionMode ? { permissionMode } : {}), replyTo: { id: message.id, text: message.text } }))
+        .catch((failure: Error) => setSendError(failure.message || "Couldn't send that. Try again."));
+    },
+    [store],
+  );
   const context = useMemo<ThreadContext>(
     () => ({
       client: home.client,
       projects,
-      hostName,
+      hostName: home.hostName,
+      host,
       name: settings.name,
       color,
       fill,
@@ -226,18 +264,38 @@ function Conversation({
       cheers,
       act,
       startTask,
+      answer: answerTask,
       openTask,
       reply: replyTo,
+      choose,
       goTo,
       place,
     }),
-    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
+    [
+      home.client,
+      projects,
+      home.hostName,
+      host,
+      settings.name,
+      color,
+      fill,
+      session.models,
+      call.callId,
+      cheers,
+      act,
+      startTask,
+      answerTask,
+      replyTo,
+      choose,
+      goTo,
+      place,
+    ],
   );
-  const send = (prompt: string, images: OrchestratorImage[]) => {
+  const send = (prompt: string, images: OrchestratorImage[], videos: OrchestratorVideo[] = []) => {
     setSendError("");
     following.current = true;
     const replying = reply;
-    const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
+    const answer = images.length || videos.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
     if (answer && current)
       return sentAnswers
         .send(answerKey(current), () => answer)
@@ -252,6 +310,7 @@ function Conversation({
         store.send(prompt, {
           ...(permissionMode ? { permissionMode } : {}),
           ...(images.length ? { images } : {}),
+          ...(videos.length ? { videos: videos.map(({ name, path }) => ({ name, path })) } : {}),
           ...(replying ? { replyTo: { id: replying.id, text: replying.text } } : {}),
         }),
       )
@@ -339,7 +398,6 @@ function Conversation({
                     items={needs}
                     index={index}
                     name={settings.name}
-                    messages={messages}
                     projects={projects}
                     store={store}
                     session={session}
@@ -364,8 +422,6 @@ export function OrchestratorView() {
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
-  const sideShown = useOrchestratorSideShown();
-  const listed = useOrchestratorProjects(home.client);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -377,7 +433,6 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
-        side={paneWidth !== null && settings?.enabled ? sideShown : null}
         shown={!touring}
         onAssistant={() => openAssistantChat(home, session)}
       />
@@ -401,11 +456,8 @@ export function OrchestratorView() {
       ) : (
         <>
           {error ? <ErrorNotice message={error} /> : null}
-          <View style={{ flex: 1, flexDirection: "row" }}>
-            <View style={{ flex: 1 }}>
-              <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
-            </View>
-            {paneWidth !== null && sideShown ? <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} /> : null}
+          <View style={{ flex: 1 }}>
+            <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
           </View>
         </>
       )}

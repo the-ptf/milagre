@@ -11,6 +11,7 @@ import { Icon } from "./icons";
 import { PromptField } from "./prompt-field";
 import { DISABLED_OPACITY, IconButton, InlineError, pressStyle, PullDown, useStyles } from "./ui";
 import { useTheme } from "./theme";
+import { questionCap, useDockRoom } from "./dock-room";
 import { lineHeight, radius, space, type } from "./design-tokens";
 
 type AnswerImages = Record<string, Attachment[]>;
@@ -37,6 +38,7 @@ export function ComposerQuestion({
   submit: (answers: QuestionAnswers | null, summary: string, images?: AnswerImages) => void;
 }) {
   const { colors } = useTheme();
+  const room = useDockRoom();
   const questions = request.questions;
   const [page, setPage] = useState(() =>
     Math.max(
@@ -130,8 +132,10 @@ export function ComposerQuestion({
       }
     >
       {!bare && <ComposerGlass radius={radius.composer} />}
-      <QuestionHeader request={request} page={page} answered={answered} busy={busy} onSelect={setPage} onSkip={() => submit(null, "")} />
-      <QuestionOptions question={question} picked={picked[question.id] ?? []} busy={busy} onChoose={choose} />
+      <ScrollView style={{ flexGrow: 0, maxHeight: questionCap(room) }} keyboardShouldPersistTaps="handled">
+        <QuestionHeader request={request} page={page} answered={answered} busy={busy} onSelect={setPage} onSkip={() => submit(null, "")} />
+        <QuestionOptions question={question} picked={picked[question.id] ?? []} busy={busy} onChoose={choose} scrolls={false} />
+      </ScrollView>
       {imagesOf(question).length > 0 && (
         <AnswerPhotos
           photos={imagesOf(question)}
@@ -261,20 +265,24 @@ export function QuestionOptions({
   picked,
   busy,
   onChoose,
+  scrolls = true,
+  divided = true,
 }: {
   question: AgentQuestion;
   picked: string[];
   busy: boolean;
   onChoose: (label: string) => void;
+  scrolls?: boolean;
+  divided?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   return (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
+    <View style={{ borderBottomWidth: divided ? 1 : 0, borderBottomColor: colors.line, paddingTop: space.md, paddingBottom: space.sm }}>
       {question.multiSelect && (
         <Text style={[styles.caption, { paddingHorizontal: space.xs, marginTop: -space.sm, marginBottom: space.md }]}>{COPY.pickAny}</Text>
       )}
-      <ScrollView style={{ maxHeight: 280 }} accessibilityRole={question.multiSelect ? undefined : "radiogroup"}>
+      <ScrollView scrollEnabled={scrolls} style={scrolls ? { maxHeight: 280 } : undefined} accessibilityRole={question.multiSelect ? undefined : "radiogroup"}>
         {question.options.map((option, index) => {
           const on = picked.includes(option.label);
           return (
@@ -357,7 +365,7 @@ function PhotoPicker({ busy, onPick }: { busy: boolean; onPick: (kind: "photos" 
   return (
     <PullDown
       label="Attach photos to your answer"
-      nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled: busy }}
+      nativeTrigger={{ systemImage: "paperclip", image: "attachment", iconSize: 18, disabled: busy }}
       sections={[
         {
           items: [

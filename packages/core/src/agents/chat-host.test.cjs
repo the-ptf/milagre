@@ -1966,6 +1966,42 @@ test("a chat a quit stopped continues once on its saved session when its project
   assert.equal(manager.sessions.size, 1);
 });
 
+test("concurrent Continue requests queue one saved continuation during compaction and deliver it once after restart", async (t) => {
+  const { host, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const resumeTurn = { provider: "codex", model: "gpt-6", permissionMode: "auto", stoppedAt: NOW - 60_000 };
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    next_id: 9,
+    sessions: { 7: { id: 7, worktree_id: 1, agent_name: "main", status: "Created", provider: "codex", native_session_id: "thread-1", resumeTurn } },
+    messages: [{ id: 8, session_id: 7, role: "user", body: "Compact", context: { kind: "compaction" } }],
+  }));
+  await states.flush();
+  host.startingTurns.set(ALPHA + "#7", { provider: "codex" });
+  t.mock.method(
+    states,
+    "flush",
+    async () => {
+      throw new Error("disk full");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(host.resumeChat(ALPHA, 7), /disk full/);
+  assert.deepEqual((await states.get(ALPHA)).sessions[7].resumeTurn, resumeTurn);
+  assert.deepEqual((await Promise.all([host.resumeChat(ALPHA, 7), host.resumeChat(ALPHA, 7)])).sort(), [false, true]);
+  const stored = await states.get(ALPHA);
+  assert.equal(stored.sessions[7].queued.length, 1);
+  assert.equal(stored.sessions[7].resumeTurn, undefined);
+  const next = harness({ read: async () => structuredClone(stored) });
+  t.after(() => next.manager.closeAll());
+  await next.host.resumeInterrupted(ALPHA, stored);
+  await waitUntil(() => next.session(ALPHA)?.turns.length === 1);
+  await next.host.resumeInterrupted(ALPHA, stored);
+  assert.equal(next.session(ALPHA).turns.length, 1);
+  assert.match(next.session(ALPHA).turns[0].prompt, /closed while you were working/);
+  assert.equal((await next.states.get(ALPHA)).sessions[7].queued, undefined);
+});
+
 test("a chat the usage limit stopped continues on the turn's options after its account changes", async (t) => {
   const { host, manager, saved, session } = harness();
   t.after(() => manager.closeAll());
@@ -2452,8 +2488,8 @@ test("a change that throws, or a state update that fails, writes and publishes n
   assert.equal((await states.get(ALPHA)).sessions[sessionId].plan, undefined);
 });
 
-// Antigravity (ACP) can't steer a running turn: what the user sends meanwhile waits in the chat's queue.
-const agy = (projectPath, body, extra = {}) => message(projectPath, body, { provider: "antigravity", model: "gemini-3-pro", ...extra });
+// Kiro (ACP) can't steer a running turn: what the user sends meanwhile waits in the chat's queue.
+const queuedOnly = (projectPath, body, extra = {}) => message(projectPath, body, { provider: "kiro", model: "kiro:auto", ...extra });
 
 for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
   test(`${provider}: explicit queue waits, survives a duplicate send and runs in order`, async (t) => {
@@ -2498,8 +2534,8 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
     };
     const result = await h.host.send(message(ALPHA, "urgent", { provider, sessionId: chat.sessionId, delivery: "now" }));
     await result.started;
-    assert.equal(interrupts, ["claude", "codex"].includes(provider) ? 0 : 1);
-    assert.equal(h.session(ALPHA).turns[1].prompt, ["claude", "codex"].includes(provider) ? steered("urgent") : "urgent");
+    assert.equal(interrupts, ["claude", "codex", "antigravity"].includes(provider) ? 0 : 1);
+    assert.equal(h.session(ALPHA).turns[1].prompt, ["claude", "codex", "antigravity"].includes(provider) ? steered("urgent") : "urgent");
     assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
   });
 }
@@ -2517,6 +2553,35 @@ test("Send now promotes a queued Codex message into its running turn without sto
   await queued.started;
   assert.equal(h.session(ALPHA).turns[1].prompt, steered("second"));
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+});
+
+test("Send now racing a saved removal leaves the active turn running", async (t) => {
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  const { host, session, states, manager } = harness();
+  t.after(() => manager.closeAll());
+  const chat = await host.send(message(ALPHA, "original", { provider: "codex" }));
+  await chat.started;
+  const chatId = ALPHA + "#" + chat.sessionId;
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID } } },
+  }));
+  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
+  const queued = await host.send(request);
+  const [entry] = (await states.get(ALPHA)).sessions[chat.sessionId].queued;
+  t.mock.method(
+    host,
+    "beforeSend",
+    async () => {
+      assert.equal(await host.removeQueued(chatId, entry.id), true);
+    },
+    { times: 1 },
+  );
+  assert.deepEqual(await host.sendQueuedNow(chatId, entry.id), { interrupt: false });
+  assert.equal((await queued.started).removed, true);
+  assert.equal(host.sendNext.has(chatId), false);
+  assert.equal(session(ALPHA).turns.length, 1);
 });
 
 test("queue requested after a turn ended starts immediately", async (t) => {
@@ -2538,7 +2603,7 @@ test("a failed durable send never interrupts the current turn", async (t) => {
   h.states.flush = async () => {
     throw new Error("Disk full");
   };
-  await assert.rejects(h.host.send(agy(ALPHA, "urgent", { sessionId: h.chat.sessionId, delivery: "now" })), /Disk full/);
+  await assert.rejects(h.host.send(queuedOnly(ALPHA, "urgent", { sessionId: h.chat.sessionId, delivery: "now" })), /Disk full/);
   h.states.flush = flush;
   assert.equal(interrupts, 0);
   assert.equal(h.session(ALPHA).turns.length, 1);
@@ -2554,7 +2619,7 @@ test("Send now accepts a message that drained while its queue save finished", as
     await result.started;
     return result;
   };
-  const sent = await h.host.send(agy(ALPHA, "urgent", { sessionId: h.chat.sessionId, delivery: "now" }));
+  const sent = await h.host.send(queuedOnly(ALPHA, "urgent", { sessionId: h.chat.sessionId, delivery: "now" }));
   await sent.started;
   assert.equal(h.session(ALPHA).turns.length, 2);
   assert.equal(h.session(ALPHA).turns[1].prompt, "urgent");
@@ -2563,7 +2628,7 @@ test("Send now accepts a message that drained while its queue save finished", as
 async function runningAgyChat(t, options) {
   const h = harness(options);
   t.after(() => h.manager.closeAll());
-  const chat = await h.host.send(agy(ALPHA, "build it"));
+  const chat = await h.host.send(queuedOnly(ALPHA, "build it"));
   await waitUntil(() => h.session(ALPHA)?.turns.length === 1);
   h.session(ALPHA).emit({ type: "session-started", nativeId: "agy-1" });
   h.session(ALPHA).emit({ type: "turn-started", turnId: "t1" });
@@ -2574,10 +2639,10 @@ async function runningAgyChat(t, options) {
 
 test("a message sent with noQueue is refused instead of waiting in a busy Chat's queue", async (t) => {
   const { host, saved, session, chat } = await runningAgyChat(t);
-  await assert.rejects(host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true })), (error) => error.queueRefused === true);
+  await assert.rejects(host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true })), (error) => error.queueRefused === true);
   assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
   assert.equal(session(ALPHA).turns.length, 1);
-  assert.equal((await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId }))).queued, true);
+  assert.equal((await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId }))).queued, true);
 });
 
 test("a noQueue message is refused when its Chat starts a turn while the message is on its way", async (t) => {
@@ -2593,9 +2658,9 @@ test("a noQueue message is refused when its Chat starts a turn while the message
     await gate;
     return null;
   };
-  const late = host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true }));
+  const late = host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, noQueue: true }));
   await waitUntil(() => held);
-  await host.send(agy(ALPHA, "keep going", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "keep going", { sessionId: chat.sessionId }));
   await waitUntil(() => session(ALPHA).turns.length === 2 && host.runs[chatId]);
   release();
   await assert.rejects(late, (error) => error.queueRefused === true);
@@ -2605,8 +2670,8 @@ test("a noQueue message is refused when its Chat starts a turn while the message
 
 test("a message for a running turn that can't be steered is queued, then starts its own turn when that one completes", async (t) => {
   const { host, saved, session, chat, chatId, broadcasts } = await runningAgyChat(t);
-  const first = await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1", effort: "high" }));
-  await host.send(agy(ALPHA, "and docs", { sessionId: chat.sessionId }));
+  const first = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1", effort: "high" }));
+  await host.send(queuedOnly(ALPHA, "and docs", { sessionId: chat.sessionId }));
   assert.equal(first.queued, true);
 
   const queued = saved.get(ALPHA).sessions[chat.sessionId].queued;
@@ -2649,10 +2714,10 @@ test("a message for a running turn that can't be steered is queued, then starts 
 
 test("a resend of a message still in the queue is not queued twice, and it runs once", async (t) => {
   const { host, saved, session, chat } = await runningAgyChat(t);
-  const first = await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
+  const first = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(first.queued, true);
   // The phone never saw the answer and sent the same message again.
-  const again = await host.send(agy(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
+  const again = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(again.duplicate, true);
   assert.equal(again.sessionId, chat.sessionId);
   assert.equal(await again.started, null);
@@ -2679,9 +2744,9 @@ test("a message for a running Claude turn still steers it", async (t) => {
 
 test("Stop holds the queue; Send now starts a message and the rest follow it, Remove drops one", async (t) => {
   const { host, saved, session, chat, chatId } = await runningAgyChat(t);
-  const removed = await host.send(agy(ALPHA, "first", { sessionId: chat.sessionId }));
-  await host.send(agy(ALPHA, "second", { sessionId: chat.sessionId }));
-  await host.send(agy(ALPHA, "third", { sessionId: chat.sessionId }));
+  const removed = await host.send(queuedOnly(ALPHA, "first", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "second", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "third", { sessionId: chat.sessionId }));
 
   session(ALPHA).emit({ type: "turn-cancelled" });
   await waitUntil(() => saved.get(ALPHA).sessions[chat.sessionId].queueHeld === true);
@@ -2713,8 +2778,8 @@ test("Stop holds the queue; Send now starts a message and the rest follow it, Re
 
 test("Send now while the turn runs stops it, then starts that message even though the turn was cancelled", async (t) => {
   const { host, saved, session, chat, chatId } = await runningAgyChat(t);
-  await host.send(agy(ALPHA, "later", { sessionId: chat.sessionId }));
-  await host.send(agy(ALPHA, "urgent", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "later", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "urgent", { sessionId: chat.sessionId }));
   const urgent = saved.get(ALPHA).sessions[chat.sessionId].queued[1];
   assert.deepEqual(await host.sendQueuedNow(chatId, urgent.id), { interrupt: true });
   // The runtime stops the turn; the agent ends it as cancelled.
@@ -2730,7 +2795,7 @@ test("Send now while the turn runs stops it, then starts that message even thoug
 
 test("a queued message whose save fails stays queued, and the queue waits for Send now", async (t) => {
   const { host, saved, session, chat, states } = await runningAgyChat(t);
-  await host.send(agy(ALPHA, "next", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "next", { sessionId: chat.sessionId }));
   const flush = states.flush.bind(states);
   states.flush = async () => {
     states.flush = flush;
@@ -2753,7 +2818,7 @@ test("a queued message whose save fails stays queued, and the queue waits for Se
 
 test("a failed turn holds the queue too", async (t) => {
   const { host, saved, session, chat } = await runningAgyChat(t);
-  await host.send(agy(ALPHA, "next", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "next", { sessionId: chat.sessionId }));
   session(ALPHA).emit({ type: "turn-failed", message: "boom" });
   await waitUntil(() => saved.get(ALPHA).sessions[chat.sessionId].queueHeld === true);
   assert.equal(session(ALPHA).turns.length, 1);
@@ -2761,7 +2826,7 @@ test("a failed turn holds the queue too", async (t) => {
 
 test("a quit keeps the queue, and it moves on once the resumed turn completes; nothing runs twice", async (t) => {
   const { host, saved, session, chat, states } = await runningAgyChat(t);
-  await host.send(agy(ALPHA, "queued before quit", { sessionId: chat.sessionId }));
+  await host.send(queuedOnly(ALPHA, "queued before quit", { sessionId: chat.sessionId }));
   await waitUntil(() => saved.get(ALPHA).sessions[chat.sessionId].native_session_id === "agy-1");
   await host.suspendRunning();
   await states.flush();
@@ -2821,12 +2886,12 @@ test("a queued message's images are stored when it is sent and reach the agent w
   const dataUrl = "data:image/png;base64," + (await fs.readFile(path.join(__dirname, "../../../../scripts/fixtures/photo.png"))).toString("base64");
   const { host, saved, session, manager } = harness({ read: async () => projectState(root) });
   t.after(() => manager.closeAll());
-  const chat = await host.send(agy(root, "build it"));
+  const chat = await host.send(queuedOnly(root, "build it"));
   await waitUntil(() => session(root)?.turns.length === 1);
   session(root).emit({ type: "session-started", nativeId: "agy-1" });
   session(root).emit({ type: "turn-started", turnId: "t1" });
   await waitUntil(() => host.runs[`${root}#${chat.sessionId}`]);
-  await host.send(agy(root, "look", { sessionId: chat.sessionId, images: [{ id: "i", name: "photo.png", dataUrl }] }));
+  await host.send(queuedOnly(root, "look", { sessionId: chat.sessionId, images: [{ id: "i", name: "photo.png", dataUrl }] }));
   const [queued] = saved.get(root).sessions[chat.sessionId].queued;
   assert.equal(queued.images[0].dataUrl, undefined);
   assert.ok(queued.images[0].path.startsWith(path.join(root, ".milagre", "images")));
@@ -2835,19 +2900,19 @@ test("a queued message's images are stored when it is sent and reach the agent w
   assert.deepEqual(session(root).turns[1].images, [{ id: "i", name: "photo.png", dataUrl }]);
 });
 
-test("a message sent while a handoff to Antigravity prepares is queued behind that turn", async (t) => {
+test("a message sent while a handoff to Kiro prepares is queued behind that turn", async (t) => {
   let release;
   const { host, manager, saved, session, created } = harness({
     handoverTools: { writeTranscript: async () => "/tmp/t.md", brief: () => new Promise((resolve) => (release = resolve)) },
   });
   t.after(() => manager.closeAll());
   const sessionId = await chatWithReply(host, session, saved);
-  await host.send(agy(ALPHA, "move over", { sessionId }));
+  await host.send(queuedOnly(ALPHA, "move over", { sessionId }));
   await waitUntil(() => release);
-  const queued = await host.send(agy(ALPHA, "after the move", { sessionId }));
+  const queued = await host.send(queuedOnly(ALPHA, "after the move", { sessionId }));
   assert.equal(queued.queued, true);
   release("BRIEF");
-  const agent = () => created.find((item) => item.provider === "antigravity");
+  const agent = () => created.find((item) => item.provider === "kiro");
   await waitUntil(() => agent()?.turns.length === 1);
   agent().emit({ type: "session-started", nativeId: "agy-9" });
   agent().emit({ type: "turn-started", turnId: "t1" });
@@ -3064,7 +3129,7 @@ test("a quit doesn't resume a wake's turn: the requests it was woken for end wit
 test("a question open at a quit is asked again by the turn that resumes", async (t) => {
   const h = harness();
   t.after(() => h.manager.closeAll());
-  const sent = await h.host.send(message(ALPHA, "working"));
+  const sent = await h.host.send(message(ALPHA, "working", { clientMessageId: "lookup" }));
   await sent.started;
   const chatId = `${ALPHA}#${sent.sessionId}`;
   const session = h.session(ALPHA);
@@ -3076,17 +3141,40 @@ test("a question open at a quit is asked again by the turn that resumes", async 
   });
   await waitUntil(() => h.host.runs[chatId]?.questions.length === 1);
   await h.host.suspendRunning();
+  await h.host.receive(chatId, { type: "turn-cancelled" });
   await h.states.flush();
   const saved = structuredClone(await h.states.get(ALPHA));
   assert.deepEqual(saved.sessions[sent.sessionId].resumeTurn.openQuestions, ["Which badge?"]);
-  const restored = harness({ read: async () => saved });
+  const preparing = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const restored = harness({
+    read: async () => saved,
+    hooks: {
+      beforeSend: () => {
+        preparing.resolve();
+        return proceed.promise;
+      },
+    },
+  });
   t.after(() => restored.manager.closeAll());
-  await restored.host.resumeChat(ALPHA, sent.sessionId);
+  const { readAssistantReply } = require("../runtime/orchestrator-wiring.cjs");
+  const read = () => readAssistantReply(restored.states, restored.host, { projectPath: ALPHA, sessionId: sent.sessionId }, "lookup", true);
+  assert.equal((await read())?.outcome ?? null, null);
+  const resumes = Promise.all([restored.host.resumeChat(ALPHA, sent.sessionId), restored.host.resumeChat(ALPHA, sent.sessionId)]);
+  await preparing.promise;
+  const pending = await read();
+  proceed.resolve();
+  assert.equal(pending?.outcome ?? null, null);
+  assert.deepEqual((await resumes).sort(), [false, true]);
   await waitUntil(() => restored.created[0]?.turns.length === 1);
   const { prompt, openQuestions } = restored.created[0].turns[0];
   assert.match(prompt, /You were waiting for the user's answer to "Which badge\?"/);
   assert.match(prompt, /ask it again with your question tool/);
   assert.equal(openQuestions, undefined);
+  assert.deepEqual(await read(), { outcome: null, text: "" });
+  await restored.host.receive(chatId, { type: "text-delta", text: "Found two PRs." });
+  await restored.host.receive(chatId, { type: "turn-completed" });
+  assert.deepEqual(await read(), { outcome: "completed", text: "Found two PRs." });
 });
 
 test("a turn resumed with no open question hears nothing about one", async (t) => {
@@ -3271,4 +3359,27 @@ test("a send whose permission mode drops while beforeSend waits commits nothing 
   await assert.rejects(h.host.send(message(ALPHA, "go", { sessionId: first.sessionId, permissionMode: "full", canStart })), /permission mode changed/);
   assert.equal((await h.states.allMessages(ALPHA)).length, before);
   assert.equal((await h.states.get(ALPHA)).sessions[first.sessionId].permissionMode, "ask");
+});
+
+test("a send to a held Chat waits, counted as sending, and starts once the hold is released", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const first = await h.host.send(message(ALPHA, "start"));
+  await first.started;
+  const chatId = `${ALPHA}#${first.sessionId}`;
+  await h.host.receive(chatId, { type: "turn-completed" });
+  await waitUntil(() => !h.host.runs[chatId]);
+  const release = h.host.turnHolds.hold([chatId]);
+  let settled = false;
+  const later = h.host.send(message(ALPHA, "again", { sessionId: first.sessionId })).then((result) => ((settled = true), result));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.host.turnHolds.sending(chatId), true);
+  assert.equal(settled, false, "the send waits while the Chat is held");
+  assert.equal(h.session("/projects/alpha").turns.length, 1);
+  release();
+  await (
+    await later
+  ).started;
+  assert.equal(h.session("/projects/alpha").turns.length, 2);
+  assert.equal(h.host.turnHolds.sending(chatId), false);
 });

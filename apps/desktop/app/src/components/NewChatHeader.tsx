@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { GithubIssue } from "@milagre/shared/github-issue";
 import type { IconSvgElement } from "@hugeicons/react";
-import { BubbleChatIcon, Folder01Icon, GitBranchIcon, GitForkIcon, ComputerIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, Folder01Icon, GitBranchIcon, GitForkIcon, ComputerIcon, Link04Icon } from "@hugeicons/core-free-icons";
 import { GithubLogo, LinearLogo } from "./ProviderLogo";
 import type { Isolation } from "../model";
 import { Icon } from "./primitives/Icon";
@@ -102,7 +102,7 @@ type NewChatHeaderProps = Pick<
   | "noGit"
 > & {
   chats?: boolean;
-  link?: boolean;
+  link?: { projects: readonly string[] };
   copies?: ProjectCopy[];
   currentKey?: string;
   onComputerChange?: (key: string) => void;
@@ -114,10 +114,6 @@ const WIDEST_PICKER = 420;
 
 const offersGithubIssue = (props: { chats: boolean; link: boolean; noGit: boolean; selected: unknown; onStartFromIssue: unknown }) =>
   !props.chats && (props.link || (!props.noGit && !!props.selected)) && !!props.onStartFromIssue;
-
-export const NO_WORKTREES: ChatComposerProps["worktrees"] = [];
-
-export const NO_BRANCHES: string[] = [];
 
 export function NewChatHeader({
   worktrees,
@@ -132,7 +128,7 @@ export function NewChatHeader({
   onStartFromIssue,
   noGit = false,
   chats = false,
-  link = false,
+  link,
   copies = NO_COPIES,
   currentKey,
   onComputerChange,
@@ -146,7 +142,7 @@ export function NewChatHeader({
   const [popover, setPopover] = useState({ left: 0, maxHeight: 480, up: true });
   const selected = worktrees.find((worktree) => worktree.id === selectedWorktreeId) ?? worktrees[0];
   const linearChip = !chats && linearActive && !!onStartFromIssue;
-  const githubProject = useGithubIssueProject(currentKey, offersGithubIssue({ chats, link, noGit, selected, onStartFromIssue }));
+  const githubProject = useGithubIssueProject(currentKey, offersGithubIssue({ chats, link: !!link, noGit, selected, onStartFromIssue }));
   const isolationOption = ISOLATIONS.find((option) => option.id === isolation) ?? ISOLATIONS[0];
   const search = query.trim().toLowerCase();
   const branchRows =
@@ -219,7 +215,7 @@ export function NewChatHeader({
           {selected.name} has no Git, so this Chat works in the folder itself.
         </p>
       )}
-      {(chats || (link ? linearChip || githubProject : !noGit && selected)) && (
+      {(chats || link || (!noGit && selected)) && (
         <div ref={pickersRef} data-new-chat-pickers className="relative mb-1 flex min-w-0 items-center gap-1">
           {chooseComputer && (
             <Tooltip label="Choose the computer" className="min-w-0">
@@ -231,7 +227,12 @@ export function NewChatHeader({
               />
             </Tooltip>
           )}
-          {link ? null : chats ? (
+          {link ? (
+            <span data-new-chat-label className="flex h-7 min-w-0 items-center gap-1.5 px-2.5 text-12 font-medium text-ink-2">
+              <Icon icon={Link04Icon} size={14} />
+              <span className="min-w-0 truncate">{link.projects.join(", ")}</span>
+            </span>
+          ) : chats ? (
             <span data-new-chat-label className="flex h-7 items-center gap-1.5 px-2.5 text-12 font-medium text-ink-2">
               <Icon icon={BubbleChatIcon} size={14} />
               {newChatLook("chats").trayLabel}

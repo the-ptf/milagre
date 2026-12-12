@@ -38,10 +38,12 @@ window.milagre = new Proxy({
   listRecentProjects: async () => [
     { path: "/fixture", name: "Fixture", openedAt: "" },
     { path: "/second", name: "Second", openedAt: "" },
+    { path: "/third", name: "Third", openedAt: "" },
   ],
   readProject: () => new Promise(() => {}),
   switchProject: (path) => new Promise((resolve, reject) => {
-    window.finishProjectSwitch = () => resolve({ path, name: "Second", state: { ...state, sessions: {}, messages: [], worktrees: { 1: { id: 1, name: "main", path, project_id: 1 } } } });
+    const third = path === "/third" && { sessions: { 9: { id: 9, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle" } }, messages: [{ id: 10, session_id: 9, role: "user", body: "Third chat", context: null }] };
+    window.finishProjectSwitch = () => resolve({ path, name: third ? "Third" : "Second", state: { ...state, sessions: {}, messages: [], ...third, worktrees: { 1: { id: 1, name: "main", path, project_id: 1 } } } });
     window.failProjectSwitch = () => reject(new Error("Computer unavailable"));
   }),
   listBranches: async () => ["main"],
@@ -242,6 +244,10 @@ async function browserChecks() {
     await screenshot("link-new-chat-draft");
     console.log("PASS: a slow Link open carries the latest draft to a new Chat, not its last Chat");
 
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label') === 'Link: Shop + API'`);
+    await waitFor(`document.querySelector('[data-composer-tray] [data-new-chat-label]')?.textContent === 'Fixture, Second'`);
+    console.log("PASS: a Link's new Chat keeps the heading and the tray a Project's new Chat has");
+
     await type("Edited in the Link");
     await newChat();
     await promptIs("");
@@ -250,6 +256,73 @@ async function browserChecks() {
     await evaluate(`window.finishLinkSwitch()`);
     await promptIs("Edited in the Link");
     console.log("PASS: a cached Link keeps its destination draft on an empty handoff and never replays the previous transfer");
+
+    const secondRow = `[...document.querySelectorAll('[data-new-chat-heading] [data-picker-row]')].find(row => row.querySelector('strong')?.textContent === 'Second')`;
+    const pickSecond = async (outcome) => {
+      await evaluate(`window.${outcome} = null; document.querySelector('[data-new-chat-project]').click()`);
+      await waitFor(`!!(${secondRow})`);
+      await evaluate(`(${secondRow}).click()`);
+      await waitFor(`typeof window.${outcome} === 'function'`);
+    };
+    const linkHeading = `document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label') === 'Link: Shop + API'`;
+    await pickSecond("failProjectSwitch");
+    await evaluate(`window.failProjectSwitch()`);
+    await waitFor(
+      `[...document.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('Computer unavailable') && el.getClientRects().length)`,
+    );
+    await waitFor(linkHeading);
+    await promptIs("Edited in the Link");
+    console.log("PASS: a failed cached Project open shows the error on the Link and leaves its draft available for retry");
+
+    await pickSecond("finishProjectSwitch");
+    await promptIs("Edited in the Link");
+    await type("Edited while Second opens");
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
+    await promptIs("Edited while Second opens");
+    console.log("PASS: a Project picked in a Link's new Chat heading takes the Link's draft when it shows and keeps edits made while it opens");
+
+    await evaluate(`window.finishProjectSwitch = null`);
+    await openChat("Alpha chat");
+    await evaluate(`window.finishProjectSwitch?.()`);
+    await newChat();
+    await type("");
+    await pickLink();
+    await evaluate(`window.finishLinkSwitch()`);
+    await waitFor(linkHeading);
+    await promptIs("");
+    await pickSecond("finishProjectSwitch");
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.startsWith('Project:')`);
+    await promptIs("Edited while Second opens");
+    console.log("PASS: the Link gives its draft up once the Project shows, and an empty handoff keeps the Project's own draft");
+
+    await pickLink();
+    await evaluate(`window.finishLinkSwitch()`);
+    await waitFor(linkHeading);
+    await type("Stay until Third opens");
+    const pickThird = async () => {
+      await evaluate(`window.finishProjectSwitch = null; document.querySelector('[data-new-chat-project]').click()`);
+      const thirdRow = `[...document.querySelectorAll('[data-new-chat-heading] [data-picker-row]')].find(row => row.querySelector('strong')?.textContent === 'Third')`;
+      await waitFor(`!!(${thirdRow})`);
+      await evaluate(`(${thirdRow}).click()`);
+      await waitFor(`typeof window.finishProjectSwitch === 'function'`);
+    };
+    await pickThird();
+    await evaluate(`void (window.finishFirstThird = window.finishProjectSwitch)`);
+    await waitFor(linkHeading);
+    await promptIs("Stay until Third opens");
+    await pickThird();
+    await evaluate(`window.finishProjectSwitch()`);
+    await waitFor(`document.querySelector('[data-new-chat-project]')?.getAttribute('aria-label')?.includes('Third')`);
+    await promptIs("Stay until Third opens");
+    await openChat("Third chat");
+    await evaluate(`window.finishFirstThird()`);
+    await delay(150);
+    await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes('Third chat')`);
+    await newChat();
+    await promptIs("Stay until Third opens");
+    console.log("PASS: a superseded Project opening from a Link's heading neither takes the draft nor restarts the Chat shown");
     app.exit(0);
   } catch (error) {
     console.error(error);

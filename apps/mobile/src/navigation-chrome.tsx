@@ -1,44 +1,13 @@
-import { lineHeight, radius, type } from "./design-tokens";
+import { lineHeight, type } from "./design-tokens";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { CloudOffIcon, ComputerIcon, LaptopIcon } from "./icon-data";
-import { GlassSurface } from "./primitives/glass-surface";
-import { Icon, type IconData } from "./icons";
-import { tap } from "./primitives/tap";
+import { Icon } from "./icons";
 import { DISABLED_OPACITY } from "./ui";
 import { useTheme } from "./theme";
 import { allComputers } from "./all-computers";
 import { isDesktopComputer } from "./computer-actions";
 import { useS } from "./navigation-styles";
-
-export function HeaderButton({ label, icon, onPress }: { label: string; icon: IconData; onPress: () => void }) {
-  const s = useS();
-  const { colors } = useTheme();
-  // A press tints the glass instead of fading it: UIKit drops Liquid Glass for good when an ancestor's alpha changes.
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={4}
-      onPress={() => {
-        tap();
-        onPress();
-      }}
-      style={s.headerButton}
-    >
-      {({ pressed }) => (
-        <>
-          {pressed && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius.sheet, backgroundColor: colors.hover }]} />}
-          <Icon icon={icon} tone="ink" size={20} />
-        </>
-      )}
-    </Pressable>
-  );
-}
-
-export function HeaderGlass() {
-  return <GlassSurface radius={radius.sheet} />;
-}
 
 export function OfflineLine({ hostIds }: { hostIds: string[] }) {
   const s = useS();
