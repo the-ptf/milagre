@@ -141,12 +141,13 @@ function backgroundAgentBridge(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "installProviderOffer" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "getInstallOutcome" | "installProviderOffer" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
  */
 function cliUpdateBridge(invoke, listen) {
   return {
     getProviderUpdates: () => invoke("agent:provider-updates"),
-    installProviderOffer: (provider, version) => invoke("agent:install-offer", provider, version),
+    installProviderOffer: (provider, version, requestId) => invoke("agent:install-offer", provider, version, requestId),
+    getInstallOutcome: (requestId) => invoke("agent:install-outcome", requestId),
     updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
     onProviderUpdatesChanged: (callback) => listen("provider-updates:changed", () => callback()),
     onCliProgress: (callback) => listen("agent:cli-progress", callback),

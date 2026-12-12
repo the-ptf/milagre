@@ -28,8 +28,9 @@ function target(id: string, name: string, onInstalled: () => void): UpdateTarget
     providers: async () => (await bridge.getProviderUpdates?.()) ?? [],
     restart: local ? bridge.installUpdate : bridge.installHostUpdate,
     check: local ? async () => ({ ...(await bridge.checkForUpdates()), current: await bridge.getAppVersion() }) : bridge.checkHostUpdate,
-    install: async (provider, version) => {
-      const result = await bridge.installProviderOffer(provider, version);
+    outcome: bridge.getInstallOutcome,
+    install: async (provider, version, requestId) => {
+      const result = await bridge.installProviderOffer(provider, version, requestId);
       if (result.ok && local) onInstalled();
       return result;
     },

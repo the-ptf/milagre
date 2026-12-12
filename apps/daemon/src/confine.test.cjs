@@ -962,6 +962,7 @@ test("provider update cards read and install through the phone bridge; confined 
   const confined = await fixture(t, { runtime });
   const refused = await confined.rpc("agent:update-cli", ["codex", "0.163.0"]);
   assert.notEqual(refused.status, 200);
+  assert.equal((await confined.rpc("agent:install-outcome", ["id"])).status, 403);
   assert.equal((await confined.rpc("agent:install-offer", ["claude", "1.2.3"])).status, 403);
   assert.equal(installed.length, 0);
   const normal = await fixture(t, { allowedRoot: false, runtime });
@@ -971,7 +972,10 @@ test("provider update cards read and install through the phone bridge; confined 
   assert.notEqual((await normal.rpc("agent:update-cli", ["codex", "$(bad)"])).status, 200);
   assert.equal(installed.length, 1);
   updates.push({ provider: "claude", installedVersion: "1.0.0", version: "1.2.3" });
-  assert.equal((await normal.rpc("agent:install-offer", ["claude", "1.2.3"])).body.result.ok, true);
+  const requestId = crypto.randomUUID();
+  assert.equal((await normal.rpc("agent:install-outcome", [requestId])).body.result, null);
+  assert.equal((await normal.rpc("agent:install-offer", ["claude", "1.2.3", requestId])).body.result.ok, true);
+  assert.deepEqual((await normal.rpc("agent:install-outcome", [requestId])).body.result, { status: "installed", version: "1.2.3" });
   assert.deepEqual(installed.at(-1), ["claude", "1.2.3"]);
 });
 

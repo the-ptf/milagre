@@ -199,6 +199,7 @@ test("this Mac's own actions are local-only, and the preload refuses the same on
     "routines:hook",
     "agent:provider-updates",
     "agent:install-offer",
+    "agent:install-outcome",
     "app-update:state",
     "app-update:check",
     "app-update:install",

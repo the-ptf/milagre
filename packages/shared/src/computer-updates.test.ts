@@ -12,6 +12,7 @@ function computer(id: string, providers: ProviderUpdate[], app: HostUpdate = nul
     id,
     name: id,
     local: id === "local",
+    outcome: async () => null,
     providers: async () => providers,
     app: async () => app,
     check: async () => app,
@@ -588,7 +589,7 @@ test("a retry keeps its original download deadline while disconnected and during
   }
 });
 
-test("a lost CLI reply keeps the quit hold and queued restart until the destination reports an idle queue", async (t) => {
+test("a lost CLI reply keeps the quit hold and queued restart until this request has a terminal outcome", async (t) => {
   const { store, rows } = setup(t);
   const local = computer("local", []);
   const host = computer("studio", [claude], ready);
@@ -598,14 +599,21 @@ test("a lost CLI reply keeps the quit hold and queued restart until the destinat
     return true;
   };
   host.restart = async () => events.push("restart");
-  host.install = async () => ({ ok: false, delivery: "unknown" });
+  const id = crypto.randomUUID();
+  host.createRequestId = () => id;
+  host.install = async (_tool, _version, requestId) => {
+    assert.equal(requestId, id);
+    return { ok: false, delivery: "unknown" };
+  };
   store.setTargets([local, host]);
   await Promise.all([store.load(), store.refreshAll()]);
   const checking = Promise.withResolvers<void>();
-  host.providers = async () => {
+  host.outcome = async (requestId) => {
     checking.resolve();
-    return [{ ...claude, queueState: "updating" }];
+    assert.equal(requestId, id);
+    return { status: "pending" };
   };
+  host.providers = async () => [{ ...claude, queueState: "available" }];
   const update = store.update(rows());
   await checking.promise;
   await store.refreshAll();
@@ -613,10 +621,71 @@ test("a lost CLI reply keeps the quit hold and queued restart until the destinat
   assert.equal(rows().find((row) => row.tool === "claude")?.status, "updating");
   store.setTargets([local, { ...host, offline: true }]);
   assert.deepEqual(events, ["hold"]);
-  host.providers = async () => [{ ...claude, queueState: "failed", error: "Installer failed" }];
+  host.outcome = async () => ({ status: "failed", error: "Installer failed" });
   store.setTargets([local, host]);
   await store.refreshAll();
   await update;
   assert.deepEqual(events, ["hold", "restart", "release"]);
   assert.equal(rows().find((row) => row.tool === "claude")?.error, "Installer failed");
+});
+
+test("observed progress survives disconnect, ignores stale reads and refreshes only the same pairing", async (t) => {
+  const { store, rows } = setup(t);
+  const host = { ...computer("studio", [{ ...claude, progress: { phase: "download", received: 4, total: 10 } }]), connection: {} };
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const observed = rows();
+  assert.equal(observed[0]?.percent, 40);
+  const pending = Promise.withResolvers<ProviderUpdate[]>();
+  host.providers = () => pending.promise;
+  const stale = store.refreshAll();
+  store.setTargets([{ ...host, offline: true }]);
+  pending.resolve([]);
+  await stale;
+  assert.deepEqual(rows(), observed);
+  assert.equal(store.snapshot()[0]?.target.offline, true);
+  const refreshed = Promise.withResolvers<void>();
+  host.providers = async () => {
+    refreshed.resolve();
+    return [{ ...claude, progress: { phase: "download", received: 8, total: 10 } }];
+  };
+  store.setTargets([host]);
+  await refreshed.promise;
+  await store.refreshAll();
+  assert.equal(rows()[0]?.percent, 80);
+  store.setTargets([{ ...host, offline: true, connection: {} }]);
+  assert.deepEqual(rows(), []);
+});
+
+test("after a lost reply a stale offer cannot override verified installation or extend the deadline", async (t) => {
+  for (const completes of [true, false]) {
+    const { store, rows, advance } = setup(t);
+    const host = computer("studio", [claude]);
+    const checking = Promise.withResolvers<void>();
+    host.install = async () => ({ ok: false, delivery: "unknown" });
+    host.outcome = async () => {
+      checking.resolve();
+      return null;
+    };
+    store.setTargets([host]);
+    await Promise.all([store.load(), store.refreshAll()]);
+    const request = store.update(rows());
+    await checking.promise;
+    await store.refreshAll();
+    advance(RESTART_GIVE_UP_MS - 1);
+    assert.equal(rows()[0]?.status, "updating");
+    if (completes) {
+      host.outcome = async () => ({ status: "installed", version: "2.1.5" });
+      await store.refreshAll();
+      assert.equal(rows()[0]?.status, "done");
+      assert.equal(rows()[0]?.version, "2.1.5");
+    } else {
+      host.outcome = async () => ({ status: "pending" });
+      await store.refreshAll();
+      advance(1);
+      assert.equal(rows()[0]?.status, "failed");
+      assert.match(rows()[0]?.error ?? "", /Could not confirm/);
+    }
+    await request;
+  }
 });

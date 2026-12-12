@@ -20006,6 +20006,7 @@ test("the phone keeps paired update clients across Projects and follows each con
   const { usePhoneUpdates } = load("phone-updates.ts", {
     react,
     "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "expo-crypto": { randomUUID: () => "id" },
     "@milagre/shared/use-computer-updates": { useComputerUpdates: () => store },
     "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
     "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
@@ -20033,9 +20034,9 @@ test("the phone keeps paired update clients across Projects and follows each con
     },
   });
   const client = { url: "laptop" };
-  const render = (token, lastUsed) => {
+  const render = (token, lastUsed, selected = client) => {
     react.begin();
-    return usePhoneUpdates({ client, hosts: [{ id: "studio", token, lastUsed }], refreshProviders() {} });
+    return usePhoneUpdates({ client: selected, hosts: [{ id: "studio", token, lastUsed }], refreshProviders() {} });
   };
   render("first", 1);
   render("first", 2);
@@ -20064,8 +20065,15 @@ test("the phone keeps paired update clients across Projects and follows each con
     throw new Error("No update ready");
   };
   await assert.rejects(targets[0].restart("1.0.2"), /No update ready/);
+  const maintenance = targets[1].connection;
+  render("first", 4, { url: "studio" });
+  assert.equal(targets[0].connection, maintenance);
+  assert.equal(opened.length, 1);
+  assert.ok(!maintenance.retired);
+  render("first", 5);
+  assert.equal(targets[1].connection, maintenance);
   opened[0].events.onStatus(false);
-  render("second", 4);
+  render("second", 6);
   opened[0].events.onStatus(false);
   assert.equal(targets[1].offline, false);
   assert.ok(opened[0].closed && opened[0].retired);

@@ -12,6 +12,12 @@ const MAX_REMEMBERED_CHARS = 32 * 1024 * 1024;
 const nameOf = (projectPath, recent) =>
   recent?.find?.((project) => project.path === projectPath)?.name ?? projectPath.split("/").findLast(Boolean) ?? projectPath;
 
+function isInstallOffer(args) {
+  const [provider, version, requestId] = args;
+  if (!["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version) return false;
+  return args.length === 2 || (args.length === 3 && typeof requestId === "string" && /^[a-f0-9-]{36}$/i.test(requestId));
+}
+
 function readOffline(cache, id, method, args) {
   if (KEPT_LISTS[method]) return cache.get(id, KEPT_LISTS[method], "") ?? [];
   if (KEPT_OBJECTS[method]) return cache.get(id, KEPT_OBJECTS[method], "") ?? null;
@@ -133,9 +139,8 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
       if (!blip) throw new Error(`${computer.name} is offline.`);
     }
     if (method === "agent:install-offer") {
+      if (!computer || !isInstallOffer(bare)) throw new Error("Select a CLI update offered by this computer.");
       const [provider, version] = bare;
-      if (!computer || bare.length !== 2 || !["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version)
-        throw new Error("Select a CLI update offered by this computer.");
       const offers = await computers.invoke(computerId, "agent:provider-updates", []);
       const current = computers.list().find((item) => item.id === computerId);
       if (

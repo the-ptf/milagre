@@ -1,7 +1,8 @@
 import { createContext, useCallback, useEffect, useRef } from "react";
+import { randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
 import type { HostUpdate } from "@milagre/shared/app-update";
-import type { ComputerUpdates, UpdateTarget } from "@milagre/shared/computer-updates";
+import type { ComputerUpdates, InstallOutcome, UpdateTarget } from "@milagre/shared/computer-updates";
 import type { ProviderUpdate } from "@milagre/shared/model";
 import { useComputerUpdates } from "@milagre/shared/use-computer-updates";
 import { retryKind } from "@milagre/shared/send-retry";
@@ -27,8 +28,12 @@ function target(client: Client, name: string, refresh: () => void): UpdateTarget
     providers: () => client.call<ProviderUpdate[]>("agent:provider-updates"),
     check: () => client.call<HostUpdate>("app-update:check"),
     restart: (version) => client.call("app-update:install-version", [version]).catch(lostUpdateReply),
-    install: async (provider, version) => {
-      const result = await client.call<{ ok: boolean; version?: string; error?: string }>("agent:install-offer", [provider, version]).catch(lostUpdateReply);
+    createRequestId: randomUUID,
+    outcome: (requestId) => client.call<InstallOutcome | null>("agent:install-outcome", [requestId]),
+    install: async (provider, version, requestId) => {
+      const result = await client
+        .call<{ ok: boolean; version?: string; error?: string }>("agent:install-offer", [provider, version, requestId])
+        .catch(lostUpdateReply);
       if (result.ok) refresh();
       return result;
     },
@@ -36,7 +41,7 @@ function target(client: Client, name: string, refresh: () => void): UpdateTarget
 }
 export function usePhoneUpdates({ hosts, client, hostName, refreshProviders }: ReturnType<typeof useSession>) {
   const store = useComputerUpdates(savedUpdateSnoozes);
-  const refresh = useRef(refreshProviders);
+  const active = useRef({ client, refreshProviders });
   const targetsRef = useRef<UpdateTarget[]>([]);
   const onStatus = useCallback(
     (source: Client, connected: boolean) => {
@@ -53,8 +58,8 @@ export function usePhoneUpdates({ hosts, client, hostName, refreshProviders }: R
   );
   const peers = useRef(new Map<string, { key: string; client: Client; close(): void }>());
   useEffect(() => {
-    refresh.current = refreshProviders;
-  }, [refreshProviders]);
+    active.current = { client, refreshProviders };
+  }, [client, refreshProviders]);
   useEffect(() => {
     const pool = peers.current;
     const subscription = AppState.addEventListener("change", (state) => {
@@ -69,15 +74,17 @@ export function usePhoneUpdates({ hosts, client, hostName, refreshProviders }: R
   }, [store]);
   useEffect(() => {
     const pool = peers.current;
-    const others = hosts.filter((host) => host.id !== client?.url);
+    const refresh = (id: string) => {
+      if (active.current.client?.url === id) void active.current.refreshProviders();
+    };
     for (const [id, peer] of pool) {
-      if (others.some((host) => host.id === id && credentials(host) === peer.key)) continue;
+      if (hosts.some((host) => host.id === id && credentials(host) === peer.key)) continue;
       peer.close();
       pool.delete(id);
     }
-    const targets = others.map((host) => {
+    const targets = hosts.map((host) => {
       const cached = pool.get(host.id);
-      if (cached) return target(cached.client, host.name, () => {});
+      if (cached) return target(cached.client, host.name, () => refresh(host.id));
       const paired = createClient(host, fetch, 10000, relayRuntime);
       const live = paired.live("", {
         onSignal: (signal) => {
@@ -93,9 +100,13 @@ export function usePhoneUpdates({ hosts, client, hostName, refreshProviders }: R
           paired.retire();
         },
       });
-      return target(paired, host.name, () => {});
+      return target(paired, host.name, () => refresh(host.id));
     });
-    if (client) targets.unshift(target(client, hostName || "Computer", () => void refresh.current()));
+    if (client) {
+      const index = targets.findIndex((item) => item.id === client.url);
+      const selected = index < 0 ? target(client, hostName || "Computer", () => refresh(client.url)) : targets.splice(index, 1)[0]!;
+      targets.unshift(selected);
+    }
     const offline = new Set(targetsRef.current.filter((item) => item.offline).map((item) => item.connection));
     targetsRef.current = targets.map((item) => ({ ...item, offline: offline.has(item.connection) }));
     store.setTargets(targetsRef.current);

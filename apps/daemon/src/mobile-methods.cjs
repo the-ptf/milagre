@@ -253,6 +253,7 @@ const METHODS = new Set([
   "agent:provider-updates",
   "agent:update-cli",
   "agent:install-offer",
+  "agent:install-outcome",
   "scope:retry-save",
   "chat:patch",
   "chat:delete",

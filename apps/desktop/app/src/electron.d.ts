@@ -904,6 +904,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getCliStatus: (scopeKey?: string) => Promise<AgentCliStatus>;
   /** Runs update for the specified CLI agent and refreshes status. */
   getProviderUpdates: () => Promise<import("@milagre/shared/model").ProviderUpdate[]>;
+  getInstallOutcome: import("@milagre/shared/computer-updates").UpdateTarget["outcome"];
   installProviderOffer: import("@milagre/shared/computer-updates").UpdateTarget["install"];
   updateCli: (provider: ModelProvider, targetVersion?: string) => Promise<{ ok: boolean; version?: string; error?: string; log?: string; status?: CliStatus }>;
   stopSubagent: (chatId: string, id: string, stopSession?: boolean) => Promise<{ stopped: boolean; requiresSessionStop: boolean }>;

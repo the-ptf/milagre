@@ -60,7 +60,30 @@ function createCliUpdateQueue({ install, progress, changed, providerUpdates }) {
   let offers = new Map();
   let tail = Promise.resolve();
   let checkingOffers = 0;
-  async function addOffer(provider, version) {
+  const outcomes = new Map();
+  async function addOffer(provider, version, requestId) {
+    if (requestId == null) return installOffer(provider, version);
+    if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId) || outcomes.has(requestId)) throw new Error("Invalid CLI update request.");
+    if (outcomes.size >= 256) {
+      for (const [id, result] of outcomes) {
+        if (result.status !== "pending") {
+          outcomes.delete(id);
+          break;
+        }
+      }
+      if (outcomes.size >= 256) throw new Error("Too many pending CLI updates.");
+    }
+    outcomes.set(requestId, { status: "pending" });
+    try {
+      const result = await installOffer(provider, version);
+      outcomes.set(requestId, result.ok ? { status: "installed", version: result.version } : { status: "failed", error: result.error });
+      return result;
+    } catch (error) {
+      outcomes.set(requestId, { status: "failed", error: error.message });
+      throw error;
+    }
+  }
+  async function installOffer(provider, version) {
     if (!["claude", "antigravity"].includes(provider) || !releaseVersion(version)) throw new Error("Select a CLI update offered by this computer.");
     const validate = async () => {
       const offers = await providerUpdates();
@@ -128,7 +151,7 @@ function createCliUpdateQueue({ install, progress, changed, providerUpdates }) {
     }
     return [...rows.values()];
   }
-  return { add, addOffer, snapshot, busy: () => checkingOffers > 0 || pending.size > 0 };
+  return { add, addOffer, snapshot, outcome: (id) => outcomes.get(id) ?? null, busy: () => checkingOffers > 0 || pending.size > 0 };
 }
 
 module.exports = { createProviderUpdates, createCliUpdateQueue, releaseVersion };

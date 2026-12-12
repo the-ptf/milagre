@@ -643,7 +643,8 @@ function registerChatStatus({
     return queue.add(provider, targetVersion);
   });
 
-  commands.handle("agent:install-offer", (_event, provider, version) => queue.addOffer(provider, version));
+  commands.handle("agent:install-offer", (_event, provider, version, requestId) => queue.addOffer(provider, version, requestId));
+  commands.handle("agent:install-outcome", (_event, requestId) => queue.outcome(requestId));
 
   commands.handle("agent:models", async (_event, scope) => {
     scope = await validateAccountScope(scope, true);

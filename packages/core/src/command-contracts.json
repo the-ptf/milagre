@@ -365,6 +365,24 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "requestId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "agent:install-outcome": {
+      "parameters": [
+        {
+          "name": "requestId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
         }
       ]
     },

@@ -127,9 +127,11 @@ test("Computers only installs a release still offered when its queue entry start
   const blocking = runtime.invoke("agent:update-cli", ["codex", "1.2.2"]);
   await started.promise;
   assert.equal(runtime.cliUpdatesPending(), true);
-  const queued = offer("claude", "1.2.3");
+  const requestId = crypto.randomUUID();
+  const outcome = () => runtime.invoke("agent:install-outcome", [requestId]);
+  const queued = runtime.invoke("agent:install-offer", ["claude", "1.2.3", requestId]);
   try {
-    await new Promise(setImmediate);
+    assert.deepEqual(await outcome(), { status: "pending" });
     const rows = await runtime.invoke("agent:provider-updates");
     assert.equal(rows.find((row) => row.provider === "claude").queueState, "queued");
     version = "1.2.4";
@@ -138,6 +140,7 @@ test("Computers only installs a release still offered when its queue entry start
   }
   await blocking;
   assert.equal((await queued).ok, false);
+  assert.equal((await outcome()).status, "failed");
   assert.equal(runtime.cliUpdatesPending(), false);
   assert.equal((await offer("claude", "1.2.4")).ok, true);
   assert.deepEqual(calls, [

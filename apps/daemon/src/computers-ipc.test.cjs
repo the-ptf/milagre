@@ -399,7 +399,8 @@ test("a paired desktop can only request an offered Claude or Antigravity release
   const install = (...args) => call("computers:invoke", studio.id, "agent:install-offer", args);
   await assert.rejects(call("computers:invoke", studio.id, "agent:update-cli", ["claude", "1.2.3"]), /Not available on a remote computer/);
   for (const args of [["claude"], ["codex", "1.0.0"], ["claude", "9.9.9"], ["claude", "1.2.3", "extra"]]) await assert.rejects(install(...args), /CLI update/);
-  await install("claude", "1.2.3");
+  const requestId = crypto.randomUUID();
+  await install("claude", "1.2.3", requestId);
   await install("antigravity", "2.0.1");
   offers[0].queueState = "updating";
   await assert.rejects(install("claude", "1.2.3"), /no longer available/);
@@ -407,7 +408,7 @@ test("a paired desktop can only request an offered Claude or Antigravity release
   paired = { ...studio, addedAt: 10 };
   await assert.rejects(switched, /no longer available/);
   assert.deepEqual(installs, [
-    ["claude", "1.2.3"],
+    ["claude", "1.2.3", requestId],
     ["antigravity", "2.0.1"],
   ]);
 });

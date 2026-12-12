@@ -4,6 +4,7 @@ import { ipcErrorMessage } from "./result.mjs";
 
 export const tools = { milagre: "Milagre", claude: "Claude CLI", antigravity: "Antigravity CLI" };
 type Tool = keyof typeof tools;
+export type InstallOutcome = { status: "pending" } | { status: "installed"; version?: string } | { status: "failed"; error?: string };
 export type UpdateTarget = {
   id: string;
   name: string;
@@ -15,7 +16,13 @@ export type UpdateTarget = {
   app(): Promise<HostUpdate>;
   check(): Promise<HostUpdate>;
   restart(version: string): Promise<unknown>;
-  install(provider: Exclude<Tool, "milagre">, version: string): Promise<{ ok: boolean; delivery?: "unknown"; version?: string; error?: string }>;
+  createRequestId?(): string;
+  outcome(requestId: string): Promise<InstallOutcome | null>;
+  install(
+    provider: Exclude<Tool, "milagre">,
+    version: string,
+    requestId: string,
+  ): Promise<{ ok: boolean; delivery?: "unknown"; version?: string; error?: string }>;
 };
 export type Offer = {
   host: string;
@@ -91,7 +98,7 @@ export function readSnoozes(value: string | null, now: number): Record<string, n
   }
 }
 
-type Run = { row: Offer; until?: number; restarting?: boolean; unconfirmed?: boolean; sending?: boolean };
+type Run = { row: Offer; requestId?: string; until?: number; restarting?: boolean; unconfirmed?: boolean; sending?: boolean };
 type Read = { app: boolean; providers: boolean; promise: Promise<void>; followup?: Promise<void> };
 type Snapshot = { app: HostUpdate; providers: ProviderUpdate[] };
 export class ComputerUpdates {
@@ -127,20 +134,22 @@ export class ComputerUpdates {
     this.publish();
   }
   setTargets(targets: UpdateTarget[]) {
+    const reconnected = new Set<string>();
     for (const previous of this.targets) {
       const next = targets.find((t) => t.id === previous.id);
       const same = next && next.connection === previous.connection;
       if (same && next.offline === previous.offline) continue;
       this.reads.delete(previous.id);
-      this.snapshots.delete(previous.id);
+      if (!same) this.snapshots.delete(previous.id);
+      else if (!next.offline) reconnected.add(next.id);
       for (const [key, run] of this.runs) {
         if (run.row.host !== previous.id) continue;
         if (!same) this.runs.delete(key);
-        else if (running(run.row) && !run.restarting && !run.unconfirmed) run.until = next.offline ? this.now() + RESTART_GIVE_UP_MS : undefined;
+        else if (running(run.row) && !run.restarting && !run.requestId) run.until = next.offline ? this.now() + RESTART_GIVE_UP_MS : undefined;
       }
     }
     this.targets = targets;
-    for (const target of targets) if (!target.offline && !this.snapshots.has(target.id)) void this.refresh(target);
+    for (const target of targets) if (!target.offline && (!this.snapshots.has(target.id) || reconnected.has(target.id))) void this.refresh(target);
     this.publish();
   }
   stop = () => {
@@ -178,7 +187,14 @@ export class ComputerUpdates {
       if (run.until > now) next = Math.min(next, run.until);
       else if (running(run.row)) {
         const name = this.targets.find((t) => t.id === run.row.host)?.name ?? "your computer";
-        this.fail(run.row, run.restarting ? restartLost(name) : `Lost connection to ${name}. Check for updates when it reconnects.`);
+        this.fail(
+          run.row,
+          run.restarting
+            ? restartLost(name)
+            : run.requestId
+              ? `Could not confirm the installation on ${name}. Check for updates again.`
+              : `Lost connection to ${name}. Check for updates when it reconnects.`,
+        );
       } else this.runs.delete(id);
     }
     if (this.quitHold && !this.pendingDispatch()) {
@@ -226,47 +242,54 @@ export class ComputerUpdates {
       if ((!readApp || active.app) && (!readProviders || active.providers)) return active.promise;
       return (active.followup ??= active.promise.then(() => this.refresh(target)));
     }
-    const read = Promise.allSettled([readApp ? target.app() : (previous?.app ?? null), readProviders ? target.providers() : (previous?.providers ?? [])]).then(
-      ([app, providers]) => {
-        if (this.reads.get(id)?.promise !== read) return;
-        this.reads.delete(id);
-        const freshApp = readApp && app.status === "fulfilled";
-        const freshProviders = readProviders && providers.status === "fulfilled" && Array.isArray(providers.value);
-        const data = {
-          app: app.status === "fulfilled" ? app.value : null,
-          providers: providers.status === "fulfilled" && Array.isArray(providers.value) ? providers.value : [],
-        };
-        this.snapshots.set(id, data);
-        for (const [key, run] of this.runs) {
-          const { row } = run;
-          if (row.host !== id) continue;
-          if (run.unconfirmed && row.tool !== "milagre" && freshProviders) {
-            this.observeCli(run, data.providers);
-            continue;
-          }
-          if (run.restarting && freshApp && data.app?.current === row.version) this.finish(row);
-          else if (run.restarting && run.unconfirmed && freshApp && data.app?.status === "installing" && data.app.version === row.version)
-            run.unconfirmed = false;
-          else if (run.restarting && freshApp && data.app?.error) this.fail(row, data.app.error);
-          else if (
-            row.status === "failed" &&
-            (row.tool === "milagre" ? freshApp : freshProviders) &&
-            !offers(id, data.app, data.providers).some((item) => offerId(item) === key)
-          )
-            this.runs.delete(key);
+    const read = Promise.allSettled([
+      readApp ? target.app() : (previous?.app ?? null),
+      readProviders ? target.providers() : (previous?.providers ?? []),
+      this.readOutcomes(target),
+    ]).then(([app, providers, outcomes]) => {
+      if (this.reads.get(id)?.promise !== read) return;
+      this.reads.delete(id);
+      const freshApp = readApp && app.status === "fulfilled";
+      const freshProviders = readProviders && providers.status === "fulfilled" && Array.isArray(providers.value);
+      const data = {
+        app: app.status === "fulfilled" ? app.value : null,
+        providers: providers.status === "fulfilled" && Array.isArray(providers.value) ? providers.value : [],
+      };
+      this.snapshots.set(id, data);
+      for (const [key, run] of this.runs) {
+        const { row } = run;
+        if (row.host !== id) continue;
+        if (run.requestId) {
+          const result = outcomes.status === "fulfilled" ? outcomes.value.get(run.requestId) : null;
+          if (result?.status === "installed") this.finish(row, result.version);
+          else if (result?.status === "failed") this.fail(row, result.error || "Update failed. Try again.");
+          continue;
         }
-        return this.publish();
-      },
-    );
+        if (run.restarting && freshApp && data.app?.current === row.version) this.finish(row);
+        else if (run.restarting && run.unconfirmed && freshApp && data.app?.status === "installing" && data.app.version === row.version)
+          run.unconfirmed = false;
+        else if (run.restarting && freshApp && data.app?.error) this.fail(row, data.app.error);
+        else if (
+          row.status === "failed" &&
+          (row.tool === "milagre" ? freshApp : freshProviders) &&
+          !offers(id, data.app, data.providers).some((item) => offerId(item) === key)
+        )
+          this.runs.delete(key);
+      }
+      return this.publish();
+    });
     this.reads.set(id, { app: readApp, providers: readProviders, promise: read });
     return read;
   }
-  private observeCli(run: Run, providers: ProviderUpdate[]) {
-    const { row } = run;
-    const offer = providers.find((item) => item.provider === row.tool);
-    if (offer?.queueState === "queued" || offer?.queueState === "updating" || offer?.progress) run.until = this.now() + RESTART_GIVE_UP_MS;
-    else if (offer?.version === row.version) this.fail(row, offer.error || "The installation could not be confirmed. Try again.");
-    else this.runs.delete(offerId(row));
+  private async readOutcomes(target: UpdateTarget) {
+    const results = new Map<string, InstallOutcome | null>();
+    const reads: Promise<void>[] = [];
+    for (const { row, requestId } of this.runs.values()) {
+      if (row.host !== target.id || !requestId) continue;
+      reads.push(target.outcome(requestId).then((result) => void results.set(requestId, result)));
+    }
+    await Promise.allSettled(reads);
+    return results;
   }
   private finish(row: Offer, installedVersion = row.version) {
     const data = this.snapshots.get(row.host);
@@ -315,11 +338,12 @@ export class ComputerUpdates {
     this.publish();
     try {
       if (row.tool !== "milagre") {
-        const result = await target.install(row.tool, row.version);
+        const requestId = target.createRequestId?.() ?? crypto.randomUUID();
+        const result = await target.install(row.tool, row.version, requestId);
         if (!current()) return;
         if (result.delivery === "unknown") {
           this.reads.delete(target.id);
-          run.unconfirmed = true;
+          run.requestId = requestId;
           run.until = this.now() + RESTART_GIVE_UP_MS;
           this.publish();
           void this.refresh(target, true);

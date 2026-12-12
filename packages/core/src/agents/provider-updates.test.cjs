@@ -154,3 +154,27 @@ test("a pending target stays visible until settled and a newer target gets its o
   await later;
   assert.deepEqual(queue.snapshot([]), []);
 });
+
+test("install outcomes track validation and completion by request even for the same release", async () => {
+  const offer = { provider: "claude", version: "1.2.3", installedVersion: "1.2.2" };
+  const gate = Promise.withResolvers();
+  const queue = createCliUpdateQueue({
+    changed() {},
+    progress() {},
+    providerUpdates: () => gate.promise,
+    install: async () => ({ ok: true, version: "1.2.4" }),
+  });
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const updating = queue.addOffer("claude", offer.version, first);
+  assert.deepEqual(queue.outcome(first), { status: "pending" });
+  assert.equal(queue.outcome(second), null);
+  assert.equal(queue.busy(), true);
+  gate.resolve([offer]);
+  await updating;
+  await assert.rejects(queue.addOffer("claude", offer.version, first), /Invalid CLI update request/);
+  await assert.rejects(queue.addOffer("claude", "1.2.2", second), /no longer available/);
+  assert.equal(queue.outcome(second).status, "failed");
+  assert.deepEqual(queue.outcome(first), { status: "installed", version: "1.2.4" });
+  assert.equal(queue.busy(), false);
+});
