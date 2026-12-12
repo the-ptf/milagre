@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeIn, FadeInDown, FadeOutDown, LinearTransition, ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import {
@@ -30,10 +30,8 @@ import {
 import { Icon, type IconData, type Tone } from "./icons";
 import { Mascot } from "./mascot";
 import { useMotionScale, useReducedMotion } from "./motion";
-import { PageScroll } from "./primitives/page-scroll";
-import { PillButton } from "./primitives/pill-button";
 import { useTheme } from "./theme";
-import { ErrorNotice, useStyles } from "./ui";
+import { ErrorNotice, PageScroll, PillButton, useStyles } from "./ui";
 import { useOrchestratorState } from "./use-orchestrator";
 
 const GROUP_ICONS: Record<AngeloBabysitGroup["icon"], IconData> = {
@@ -48,16 +46,17 @@ const ENTER = Easing.bezier(...easing.enter);
 /** Angelo's babysitting of the PR this Chat opened, read again on each "routines" signal; null when it isn't Angelo's. */
 function useBabysitStatus(client: Client | null, chatId: string) {
   const [read, setRead] = useState<{ client: Client; chatId: string; status: AngeloBabysitStatus | null } | null>(null);
-  const refresh = useCallback(() => {
-    if (!client) return;
-    client.call<AngeloBabysitStatus | null>("babysit:status", [chatId]).then(
-      (status) => setRead({ client, chatId, status: status ?? null }),
-      () => setRead({ client, chatId, status: null }),
-    );
-  }, [client, chatId]);
   useEffect(() => {
-    refresh();
     if (!client) return;
+    let revision = 0;
+    const refresh = () => {
+      const ticket = ++revision;
+      const receive = (status: AngeloBabysitStatus | null) => {
+        if (ticket === revision) setRead({ client, chatId, status });
+      };
+      void client.call<AngeloBabysitStatus | null>("babysit:status", [chatId]).then(receive, () => receive(null));
+    };
+    refresh();
     let down = false;
     const live = client.live("", {
       onSignal: (signal) => {
@@ -68,11 +67,12 @@ function useBabysitStatus(client: Client | null, chatId: string) {
         down = !up;
       },
     });
-    return () => live.close();
-  }, [client, refresh]);
-  const status = read && read.client === client && read.chatId === chatId ? read.status : null;
-  const setStatus = useCallback((next: AngeloBabysitStatus) => client && setRead({ client, chatId, status: next }), [client, chatId]);
-  return { status, setStatus, refresh };
+    return () => {
+      revision++;
+      live.close();
+    };
+  }, [client, chatId]);
+  return read && read.client === client && read.chatId === chatId ? read.status : null;
 }
 
 type Act = (work: () => Promise<unknown>) => void;
@@ -324,14 +324,14 @@ function Group({ group, scale }: { group: AngeloBabysitGroup; scale: number }) {
  * doing now, what needs the owner, and its passes grouped by what they did.
  */
 export function BabysitTray({ client, chatId }: { client: Client; chatId: string }) {
-  const { status, setStatus } = useBabysitStatus(client, chatId);
+  const status = useBabysitStatus(client, chatId);
   const { colors } = useTheme();
   const styles = useStyles();
   const reduced = useReducedMotion();
   const scale = useMotionScale();
   const look = useOrchestratorState(client).snapshot?.settings;
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [bodyHeight, setBodyHeight] = useState(0);
@@ -339,7 +339,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
   const [seen, setSeen] = useState(state);
   if (state !== seen) {
     setSeen(state);
-    setConfirming(false);
+    setConfirmingId(null);
     if (state === "needs-you" || state === "asking") setOpen(true);
   }
   if (!status || !look) return null;
@@ -350,14 +350,15 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
       .then((result) => {
         if (result && typeof result === "object" && "ok" in result && result.ok === false)
           throw new Error((result as { message?: string }).message ?? "GitHub didn't do it.");
-        if (result && typeof result === "object" && "routineId" in result) setStatus(result as AngeloBabysitStatus);
         return result;
       })
       .catch((cause: Error) => setError(cause.message))
       .finally(() => setBusy(false));
   };
+  const confirming = confirmingId === status.routineId;
   const merge = () => {
-    if (!confirming) return setConfirming(true);
+    if (!confirming) return setConfirmingId(status.routineId);
+    setConfirmingId(null);
     if (status.cwd) act(() => client.call("pr:merge", [{ cwd: status.cwd, number: status.pr.number, method: "squash" }]));
   };
   const mergeButton = (

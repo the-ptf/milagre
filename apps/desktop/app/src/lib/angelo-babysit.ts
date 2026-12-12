@@ -23,11 +23,13 @@ export function useBabysitStatus(key: string | null): AngeloBabysitStatus | null
     const off = bridge.onBabysitChanged?.((event) => {
       if (event?.chatId === chatId) refresh();
     });
+    const offRoutines = bridge.onRoutinesChanged?.(refresh);
     refresh();
     const disconnect = isRemoteKey(key) ? onComputerConnection(key, refresh, () => setStatus(null)) : undefined;
     return () => {
       active = false;
       off?.();
+      offRoutines?.();
       disconnect?.();
     };
   }, [key]);

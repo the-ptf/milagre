@@ -2138,6 +2138,64 @@ const enterAnimation = {
 };
 const reanimatedStub = { default: { View: "AnimatedView" }, FadeInDown: enterAnimation, Easing: { bezier() {} }, ReduceMotion: { System: "system" } };
 
+test("the phone tray confirms only the current PR and ignores an older status arriving late", async () => {
+  const react = hookHost({ effects: true });
+  const { BabysitTray } = load("babysit-tray.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
+    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation },
+    "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
+    "@milagre/shared/babysit": require("@milagre/shared/babysit"),
+    "@hugeicons/core-free-icons": {},
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useMotionScale: () => 1, useReducedMotion: () => true },
+    "./use-orchestrator": { useOrchestratorState: () => ({ snapshot: { settings: {} } }) },
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PillButton: "PillButton", PageScroll: "PageScroll" },
+  });
+  const reads = [];
+  const merges = [];
+  let signal;
+  const client = {
+    live: (_, handlers) => {
+      signal = handlers.onSignal;
+      return { close() {} };
+    },
+    call: async (method, args) => {
+      if (method === "pr:merge") return merges.push(args[0].number);
+      assert.equal(method, "babysit:status");
+      const read = deferred();
+      reads.push(read);
+      return read.promise;
+    },
+  };
+  const ready = (number) => ({ state: "ready", routineId: String(number), pr: { number }, cwd: "/wt", items: [], quiet: [] });
+  const button = () => {
+    react.begin();
+    const tree = BabysitTray({ client, chatId: "/project#1" });
+    return find(tree, (node) => node.type === "PillButton")?.props;
+  };
+  button();
+  reads[0].resolve(ready(1));
+  await new Promise(setImmediate);
+  button().onPress();
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  signal("routines");
+  reads[2].resolve(ready(2));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  reads[1].resolve(ready(1));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Confirm merge");
+  button().onPress();
+  assert.deepEqual(merges, [2]);
+  react.unmount();
+});
+
 test("mobile inbox position track jumps across long lists and keeps count and accessible navigation in sync", () => {
   for (const scheme of ["dark", "light"]) {
     const react = hookHost();

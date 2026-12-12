@@ -64,7 +64,7 @@ function Chip({ icon, children }: { icon: IconSvgElement; children: ReactNode })
   );
 }
 
-function NowCard({ status, act, source, onMerge }: { status: AngeloBabysitStatus; act: Act; source: string; onMerge: () => void }) {
+function NowCard({ status, act, source, mergeButton }: { status: AngeloBabysitStatus; act: Act; source: string; mergeButton: ReactNode }) {
   const bridge = bridgeForKey(source);
   const chatId = unqualifyKey(source);
   const pr = `#${status.pr.number}`;
@@ -135,12 +135,7 @@ function NowCard({ status, act, source, onMerge }: { status: AngeloBabysitStatus
     title = `${pr} is ready to merge`;
     const checks = status.checks?.total ? `${status.checks.total} of ${status.checks.total} checks pass` : "Nothing is failing";
     body = `${checks}${status.approved ? " · approved" : ""}. Merging waits for you.`;
-    actions = (
-      <Button size={28} onClick={onMerge}>
-        <Icon icon={GitMergeIcon} size={14} />
-        Merge
-      </Button>
-    );
+    actions = mergeButton;
   } else if (status.state === "merged" || status.state === "closed" || status.state === "ended") {
     icon = status.state === "merged" ? GitMergeIcon : CheckmarkCircle02Icon;
     title = status.state === "merged" ? `Merged ${pr}` : status.state === "closed" ? `${pr} was closed` : `Stopped watching ${pr}`;
@@ -271,16 +266,21 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
   };
   const merge = () => {
     if (!confirming) return setConfirming(true);
+    setConfirming(false);
     if (status.cwd) act(() => bridge.pr.merge({ cwd: status.cwd!, number: status.pr.number, method: "squash" }));
   };
   const row = babysitRow(status);
   const badge = row.badge ? BADGES[row.badge] : null;
   const live = !["merged", "closed", "ended"].includes(status.state);
+  const mergeButton = (
+    <Button size={28} disabled={busy || !status.cwd} onClick={merge}>
+      {open && <Icon icon={GitMergeIcon} size={14} />}
+      {confirming ? "Confirm merge" : "Merge"}
+    </Button>
+  );
   const rowAction =
     status.state === "ready" && !open ? (
-      <Button size={28} disabled={busy || !status.cwd} onClick={merge}>
-        {confirming ? "Confirm merge" : "Merge"}
-      </Button>
+      mergeButton
     ) : status.state === "needs-you" && !open ? (
       <Button size={28} variant="secondary" onClick={() => setOpen(true)}>
         Answer
@@ -358,6 +358,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
       </div>
       <motion.div
         initial={false}
+        inert={!open}
         animate={{ height: open ? "auto" : 0 }}
         transition={{ duration: DURATION.slow * speed, ease: EASE_OUT }}
         className="overflow-hidden"
@@ -368,7 +369,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
           transition={{ duration: DURATION.base * speed, ease: EASE_OUT, delay: open ? 0.06 * speed : 0 }}
         >
           <ScrollArea className="flex max-h-[300px] flex-col gap-2 px-0.5 pt-1.5 pb-1">
-            <NowCard status={status} act={act} source={source} onMerge={merge} />
+            <NowCard status={status} act={act} source={source} mergeButton={open ? mergeButton : null} />
             {groups.map((group) => (
               <Group key={group.kind} group={group} speed={speed} />
             ))}
