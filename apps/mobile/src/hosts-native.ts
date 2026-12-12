@@ -41,6 +41,11 @@ export const savedHiddenProjects = createHiddenProjectsStore({
     await temp.move(new File(Paths.document, key), { overwrite: true });
   },
 });
+const snoozeKey = "milagre.computer-update-snoozes";
+export const savedUpdateSnoozes = {
+  load: () => storage.getItemAsync(snoozeKey),
+  save: (value: string) => storage.setItemAsync(snoozeKey, value),
+};
 export const savedProviderUpdateDismissals = createProviderUpdateDismissals(storage);
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);

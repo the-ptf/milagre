@@ -7,6 +7,7 @@ import { useProviderUpdates, type ProviderUpdateTransport } from "@milagre/share
 import { downloadPercent, progressLine, updateListTitle, updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";
 import type { ProviderUpdate } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
+import { PhoneUpdates, usePhoneUpdates } from "./phone-updates";
 import { useSession } from "./session";
 import { savedProviderUpdateDismissals } from "./hosts-native";
 import { Icon, ProviderLogo, SpinnerRing } from "./icons";
@@ -64,7 +65,9 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
         : null,
     [client],
   );
-  const updates = useProviderUpdates(transport);
+  const fleet = usePhoneUpdates(session);
+  const all = useProviderUpdates(transport);
+  const updates = useMemo(() => ({ ...all, items: all.items.filter((item) => !client || !fleet.isSnoozed(client.url, item.provider)) }), [all, client, fleet]);
   const { items, clearDone } = updates;
   const allDone = items.length > 0 && items.every((item) => item.status === "done");
   useEffect(() => {
@@ -73,7 +76,11 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [allDone, clearDone]);
   const value = useMemo(() => ({ updates, host: session.hostName || "your computer", client }), [updates, session.hostName, client]);
-  return <ProviderUpdates.Provider value={value}>{children}</ProviderUpdates.Provider>;
+  return (
+    <PhoneUpdates.Provider value={fleet}>
+      <ProviderUpdates.Provider value={value}>{children}</ProviderUpdates.Provider>
+    </PhoneUpdates.Provider>
+  );
 }
 
 export function ProviderUpdatePane({ children, paneKey }: { children: ReactNode; paneKey: string }) {
@@ -262,7 +269,11 @@ function ProviderUpdateCard({ context, panel }: { context: Context; panel: PillP
           <Text style={{ color: colors.ink3, fontSize: type.footnote }}>Updates keep going if you close this. Running Chats stay on their version.</Text>
         )}
         {(left.length > 1 || (busy && left.length > 0)) && (
-          <PillButton title={busy ? `Queue ${left.length} more` : "Update all"} secondary={busy} onPress={() => void updates.installAll()} />
+          <PillButton
+            title={busy ? `Queue ${left.length} more` : "Update all"}
+            secondary={busy}
+            onPress={() => void Promise.all(left.map((item) => updates.install(item.provider)))}
+          />
         )}
         {!busy && left.length > 0 && (
           <PillButton
