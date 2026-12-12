@@ -271,7 +271,7 @@ export function ChatComposer({
     store,
     root,
   });
-  const focusPrompt = usePromptFocus(root);
+  const focusPrompt = usePromptFocus(root, agentChatId, offScreen);
   const moveDraft = useEvent((key: string, home?: Pick<ChatsHome, "exists">, others?: readonly string[]) => {
     root.current?.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
     setup.newChatChange?.(key, home, others);
