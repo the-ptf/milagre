@@ -7,10 +7,10 @@ import { useTaskDesigns } from "./task-designs";
 export function TaskDesignStrip({ card, onOpenDesign }: { card: TaskCard; onOpenDesign: (design: ArtifactRef) => void }) {
   const designs = useTaskDesigns(card.kind === "chat" ? card.key : null);
   if (!card.key || designs.length === 0) return null;
-  const offered = new Set(card.designsToPick);
-  const options = designs.filter((design) => offered.has(design.title));
+  const offered = new Set(card.designPick?.options.map((option) => option.id));
+  const options = designs.filter((design) => offered.has(design.id));
   const shown = options.length > 1 ? options : designs;
-  const picking = card.designsToPick.length > 0;
+  const picking = Boolean(card.designPick);
   return (
     <div data-orchestrator-designs data-picking={picking || undefined} className="flex flex-col gap-1">
       <span className="text-12 text-ink-3">

@@ -122,13 +122,16 @@ test("completed replies require the recorded outcome on the phone", () => {
 });
 
 test("a finished task whose Chat offered designs asks for a pick on the phone too", () => {
-  const offered = { chat: chat({ summary: { count: 4, lastOutcome: "completed", designsToPick: ["A", "B", "C"] } as AgentSession["summary"] }) };
+  const options = ["A", "B", "C"].map((title) => ({ id: title.toLowerCase(), title }));
+  const offered = { chat: chat({ summary: { count: 4, lastOutcome: "completed", designOptions: options } as AgentSession["summary"] }) };
   const item = boardItem(task(), offered, null, 0);
   assert.equal(item.column, "needs");
   assert.equal(item.detail, "Pick a design to continue: 3 options are waiting (A, B, C).");
-  assert.deepEqual(item.designsToPick, ["A", "B", "C"]);
+  assert.deepEqual(item.designPick?.options, options);
   assert.equal(boardItem(task({ outcome: "reply" }), offered, null, 0).column, "needs");
-  assert.deepEqual(boardItem(task(), offered, "open", 0).designsToPick, [], "a PR outranks the pick");
+  assert.equal(boardItem(task(), offered, "open", 0).designPick, null, "a PR outranks the pick");
+  const blocked = { chat: chat({ ...offered.chat, orchestrator: { blocked: { reason: "Pick one." } } } as AgentSession) };
+  assert.equal(boardItem(task(), blocked, null, 0).designPick?.note, "Blocked: Pick one.", "the agent's block shows beside the options");
 });
 
 test("a finished task is Done; one its agent marked blocked or that asks a question waits in Needs you with why", () => {

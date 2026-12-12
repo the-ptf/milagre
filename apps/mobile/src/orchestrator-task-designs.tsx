@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ArtifactSummary } from "@milagre/shared/artifact";
-import type { OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { DesignOption, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { over } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { ArrowRight01Icon, PaintBoardIcon } from "./icon-data";
@@ -12,7 +12,7 @@ import { useTheme } from "./theme";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 
 const NONE: ArtifactSummary[] = [];
-const NO_TITLES: readonly string[] = [];
+const NO_OPTIONS: readonly DesignOption[] = [];
 
 /** The designs a task's Chat saved, in its canvas's order; none while they load or when its computer can't be reached. */
 function useTaskDesigns(task: OrchestratorTask): ArtifactSummary[] {
@@ -42,9 +42,9 @@ function useTaskDesigns(task: OrchestratorTask): ArtifactSummary[] {
 }
 
 /** The designs to show: the offered options when two or more of them are found, else every design the Chat saved. */
-function shownDesigns(designs: ArtifactSummary[], offered: readonly string[]) {
-  const titles = new Set(offered);
-  const options = designs.filter((design) => titles.has(design.title));
+function shownDesigns(designs: ArtifactSummary[], offered: readonly DesignOption[]) {
+  const ids = new Set(offered.map((option) => option.id));
+  const options = designs.filter((design) => ids.has(design.id));
   return options.length > 1 ? options : designs;
 }
 
@@ -90,12 +90,12 @@ function DesignChips({ designs, onOpen }: { designs: ArtifactSummary[]; onOpen: 
  */
 export function TaskDesigns({
   task,
-  offered = NO_TITLES,
+  offered = NO_OPTIONS,
   chips = false,
   onOpen,
 }: {
   task: OrchestratorTask;
-  offered?: readonly string[];
+  offered?: readonly DesignOption[];
   chips?: boolean;
   onOpen: (design: ArtifactSummary) => void;
 }) {

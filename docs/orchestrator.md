@@ -401,12 +401,14 @@ Angelo row (tooltip on desktop, subtitle on the phone), and the Done sweep leave
 (questions with `secret`) already hold a task in Needs you without the tool.
 
 A task whose Chat offered designs to choose from waits on that pick, not on a PR it can't open yet. The host's Chat
-summary keeps `designsToPick` (`design-choice.mjs`): the titles of two or more designs in one group that `design_show`
-or `design_apply` showed since the last "I chose …" message, cleared by a choice and back after a take-back. While a
-finished task without a PR has them, it waits in Needs you whatever its outcome (`boardColumn` `picking`), and its card
-reads "Pick a design" with the options instead of "no PR verified", even when the agent also said `task_blocked`
-(whose reason stays the card's detail line). The composer's card and the sidebar's waiting panel on desktop show the
-options as thumbnails, and the phone's composer card as chips, each opening the task Chat on that design, so the owner
+summary keeps `designOptions` (`design-choice.mjs`): the ids and titles of two or more designs in one group that
+`design_show` or `design_apply` showed since the last "I chose …" message. A choice clears them; taking it back brings
+back the options that choice cleared, not every design the Chat ever showed. A revision of the chosen design is the
+agent going on from it, not a new option. While a finished task without a PR has options, it waits in Needs you
+whatever its outcome (`boardColumn` `picking`), and its card reads "Pick a design" with the options instead of "no PR
+verified". When the agent also said `task_blocked`, its reason replaces the generic line on the card, beside the
+options. The composer's card and the sidebar's waiting panel on desktop show the options as thumbnails, and the phone's
+composer card as chips, matched to the Chat's designs by id and each opening the task Chat on that design, so the owner
 sees what to do without opening the Chat first.
 
 Tasks saved before this setting existed require PR created, so a reply without a verified PR no longer appears Done.
