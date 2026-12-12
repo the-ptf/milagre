@@ -293,7 +293,10 @@ export async function playThinkingCue(signal: AbortSignal) {
   }
   if (signal.aborted) return;
   const player = createAudioPlayer({ uri: thinkingFile.uri });
-  const stop = () => player.remove();
+  const stop = () => {
+    player.pause();
+    player.remove();
+  };
   try {
     player.loop = true;
     player.play();
