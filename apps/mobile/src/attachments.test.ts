@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendAttachments, attachmentPrompt, addMention, mentionAttachment, mentionAttachments, prepareAttachments, type Attachment } from "./attachments.ts";
+import {
+  appendAttachments,
+  attachmentPrompt,
+  attachmentUploads,
+  addMention,
+  mentionAttachment,
+  mentionAttachments,
+  prepareAttachments,
+  type Attachment,
+} from "./attachments.ts";
 import type { Client } from "./client.ts";
 test("attachment drafts have no count cap", () => {
   const files = Array.from({ length: 120 }, (_, i) => ({ id: String(i), name: `${i}.txt`, uri: `file:///${i}` }));
@@ -130,4 +139,44 @@ test("appendImageMentions appends 1-based [Image #N] tokens for newly added imag
   assert.equal(appendImageMentions("Compare this", 0, 2), "Compare this [Image #1] [Image #2] ");
   assert.equal(appendImageMentions("Compare [Image #1] ", 1, 1), "Compare [Image #1] [Image #2] ");
   assert.equal(appendImageMentions("Compare ", 1, 0), "Compare ");
+});
+
+test("an attachment uploads when picked, reports its progress, and Send reuses that upload", async () => {
+  let finish: (file: { path: string; name: string; id: string }) => void = () => {};
+  let report: (sent: number, total: number) => void = () => {};
+  let calls = 0;
+  const client = {
+    upload: (_project: string, name: string, _base64: string, onProgress: (sent: number, total: number) => void) => {
+      calls++;
+      report = onProgress;
+      return new Promise((resolve) => (finish = resolve)).then((file) => ({ ...(file as object), name }));
+    },
+  } as unknown as Client;
+  const video = { id: "v", name: "clip.mp4", uri: "file:///clip.mp4", base64: "aGk=", video: true };
+  attachmentUploads.start(client, "/p", [video]);
+  assert.equal(attachmentUploads.pending([video]), true);
+  report(1, 2);
+  assert.deepEqual(attachmentUploads.progress("v"), { sentBytes: 1, totalBytes: 2 });
+  const sent = prepareAttachments(client, "/p", [video]);
+  finish({ path: "/host/clip.mp4", name: "clip.mp4", id: "u1" });
+  assert.deepEqual((await sent).files, ["/host/clip.mp4"]);
+  assert.equal(calls, 1);
+  assert.equal(attachmentUploads.pending([video]), false);
+});
+
+test("removing an attachment cancels its upload and Send uploads it again if it comes back", async () => {
+  const live: (() => boolean)[] = [];
+  const client = {
+    upload: (_project: string, name: string, _base64: string, _progress: unknown, isLive: () => boolean) => {
+      live.push(isLive);
+      return Promise.resolve({ path: `/host/${name}`, name });
+    },
+  } as unknown as Client;
+  const file = { id: "f", name: "a.txt", uri: "file:///a", base64: "aGk=" };
+  attachmentUploads.start(client, "/p", [file]);
+  attachmentUploads.cancel("f");
+  assert.equal(live[0]!(), false);
+  assert.equal(attachmentUploads.pending([file]), false);
+  assert.deepEqual((await prepareAttachments(client, "/p", [file])).files, ["/host/a.txt"]);
+  assert.equal(live.length, 2);
 });

@@ -1019,3 +1019,18 @@ test("a secret value never leaves over a route that ends TLS before the computer
   await loopback.call("secrets:set", [{ name: "A_TOKEN", value: "value-123456", projects: "all" }]);
   assert.equal(sent.length, 3, "a development host on this machine takes it");
 });
+
+test("an attachment cancelled while its chunk waits out a busy Mac sends nothing more", async () => {
+  let calls = 0;
+  let live = true;
+  const client = createClient({ address: "http://127.0.0.1:8787", token: "token" }, async () => {
+    calls++;
+    live = false;
+    return new Response(JSON.stringify({ v: 1, error: { message: "Too many pending requests" } }), { status: 429 });
+  });
+  await assert.rejects(
+    client.upload("/repo", "clip.mov", "QUJD", undefined, () => live),
+    /cancelled/,
+  );
+  assert.equal(calls, 1);
+});

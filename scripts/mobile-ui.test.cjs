@@ -82,6 +82,9 @@ function hookHost({ effects = false } = {}) {
     useDeferredValue(value) {
       return value;
     },
+    useSyncExternalStore(_subscribe, read) {
+      return read();
+    },
     effect(fn, deps) {
       const index = cursor++;
       const previous = slots[index];
@@ -136,6 +139,7 @@ const uiHooks = {
       "InlineError",
       "EmptyState",
       "ProgressBar",
+      "ProgressRing",
     ].map((name) => [name, name]),
   ),
 };
@@ -250,6 +254,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         );
       if (relative === "bug-report-question" && !(id in modules))
         return load("bug-report-question.tsx", { "./design-tokens": require("../apps/mobile/src/design-tokens.ts"), ...modules }, "", cache);
+      // The progress ring is SVG drawing; a test reads its props.
+      if (relative === "primitives/progress-ring" && !(id in modules)) return { ProgressRing: "ProgressRing" };
       if (relative?.startsWith("primitives/") || relative === "persistence-notice") {
         const target = [relative, `${relative}.tsx`, `${relative}.ts`].find((candidate) =>
           fs.existsSync(path.join(__dirname, "../apps/mobile/src", candidate)),

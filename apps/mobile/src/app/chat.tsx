@@ -55,9 +55,11 @@ import {
   appendAttachments,
   appendImageMentions,
   attachmentPrompt,
+  attachmentUploads,
   mentionAttachments,
   prepareAnswerImages,
   prepareAttachments,
+  type Attachment,
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
@@ -1072,6 +1074,13 @@ function ChatPane({
       setBusy(false);
     }
   }
+  function keepPicked(attachments: Attachment[], added: Attachment[]) {
+    const existingImages = attachments.filter((item) => item.image).length;
+    const addedImages = added.filter((item) => item.image).length;
+    composer.setAttachments((current) => ({ ...current, [chatId]: appendAttachments(attachments, added) }));
+    if (!offline) attachmentUploads.start(client, project.path, added);
+    if (addedImages) composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, addedImages) }));
+  }
   async function pick(kind: "photos" | "camera" | "files" | "paste") {
     if (attachmentDisabled || pickingNow.current) return;
     pickingNow.current = true;
@@ -1081,13 +1090,7 @@ function ChatPane({
     try {
       const added = await pickAttachments(kind);
       if (currentScrollKey.current !== scrollKey) return;
-      const existingImages = attachments.filter((item) => item.image).length;
-      const addedImages = added.filter((item) => item.image).length;
-      const next = appendAttachments(attachments, added);
-      composer.setAttachments((current) => ({ ...current, [chatId]: next }));
-      if (addedImages > 0) {
-        composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, addedImages) }));
-      }
+      keepPicked(attachments, added);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1118,10 +1121,7 @@ function ChatPane({
     try {
       const added = await preparePastedImage(image);
       if (currentScrollKey.current !== scrollKey) return;
-      const existingImages = attachments.filter((item) => item.image).length;
-      const next = appendAttachments(attachments, [added]);
-      composer.setAttachments((current) => ({ ...current, [chatId]: next }));
-      composer.setDrafts((current) => ({ ...current, [chatId]: appendImageMentions(current[chatId] || "", existingImages, 1) }));
+      keepPicked(attachments, [added]);
     } catch (failure) {
       if (currentScrollKey.current === scrollKey) setError((failure as Error).message);
     } finally {
@@ -1175,7 +1175,7 @@ function ChatPane({
     const key = `${client.url}|${origin}`;
     const sendKey = stay ? key : sendingKey;
     if (!body && !(withAttachments && attachments.length)) return false;
-    if (busy || sendingRef.current.has(sendKey) || picking) return "busy";
+    if (busy || sendingRef.current.has(sendKey) || picking || (withAttachments && !offline && attachmentUploads.pending(attachments))) return "busy";
     sendingRef.current.add(sendKey);
     setSendingKeys((current) => [...current, sendKey]);
     setError("");
