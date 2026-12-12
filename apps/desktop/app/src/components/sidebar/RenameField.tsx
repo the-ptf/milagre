@@ -41,6 +41,10 @@ export function RenameField({
       maxLength={maxLength}
       placeholder={placeholder}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+          event.stopPropagation();
+          return;
+        }
         if (event.key === "Enter") {
           event.preventDefault();
           finish(event.currentTarget.value.trim());

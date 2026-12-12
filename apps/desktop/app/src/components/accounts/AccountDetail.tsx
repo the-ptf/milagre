@@ -57,13 +57,13 @@ function AccountName({
   busy: boolean;
   rename: (label: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"idle" | "editing" | "cancelled">("idle");
   const name = accountName(provider, account);
   const builtIn = account.id === "default" ? accountName(provider, { ...account, renamed: undefined }) : undefined;
   return (
     <span className="flex min-w-0 items-baseline gap-0.5">
       <span className="shrink-0">{providerName(provider)} ·</span>
-      {editing ? (
+      {mode === "editing" ? (
         <RenameField
           initial={name}
           label="Account name"
@@ -72,7 +72,7 @@ function AccountName({
           fit
           className="min-w-[4ch] rounded-inline px-1 ring-1 ring-line-strong ring-inset"
           onDone={(next) => {
-            setEditing(false);
+            setMode(next === null ? "cancelled" : "idle");
             if (next === null || next === name || (!next && !account.renamed)) return;
             rename(next);
           }}
@@ -81,9 +81,10 @@ function AccountName({
         <button
           type="button"
           data-account-name
+          autoFocus={mode === "cancelled"}
           title="Rename"
           disabled={busy}
-          onClick={() => setEditing(true)}
+          onClick={() => setMode("editing")}
           className="min-w-0 cursor-text truncate rounded-inline px-1 text-left transition-colors duration-fast hover:bg-hover"
         >
           {name}

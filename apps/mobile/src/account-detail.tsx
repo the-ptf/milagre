@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
@@ -9,7 +9,8 @@ import { AccountProjects } from "./account-projects";
 import { AccountSignInCode } from "./account-sign-in-code";
 import type { Client } from "./client";
 import { ProviderLogo } from "./icons";
-import { InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
+import { Cancel01Icon } from "./icon-data";
+import { IconButton, InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
 import { WindowRow } from "./usage-section";
 import { useUsageDisplay } from "./usage-display-setting";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -20,10 +21,13 @@ type Rename = { name: string; placeholder?: string; busy: boolean; save: (label:
 function EditableName({ provider, rename }: { provider: ModelProvider; rename: Rename }) {
   const { colors } = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
+  const finished = useRef(false);
   const title = { color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" as const };
-  const finish = () => {
-    if (draft === null) return;
+  const finish = (action: "save" | "cancel") => {
+    if (draft === null || finished.current) return;
+    finished.current = true;
     setDraft(null);
+    if (action === "cancel") return;
     const next = draft.trim();
     if (next !== rename.name && (next || rename.placeholder !== undefined)) rename.save(next);
   };
@@ -36,7 +40,10 @@ function EditableName({ provider, rename }: { provider: ModelProvider; rename: R
           accessibilityLabel={rename.name}
           accessibilityHint="Renames this account"
           disabled={rename.busy}
-          onPress={() => setDraft(rename.name)}
+          onPress={() => {
+            finished.current = false;
+            setDraft(rename.name);
+          }}
           style={{ flexShrink: 1 }}
         >
           <Text numberOfLines={1} style={title}>
@@ -44,20 +51,27 @@ function EditableName({ provider, rename }: { provider: ModelProvider; rename: R
           </Text>
         </Pressable>
       ) : (
-        <TextInput
-          autoFocus
-          selectTextOnFocus
-          value={draft}
-          maxLength={80}
-          placeholder={rename.placeholder}
-          placeholderTextColor={colors.ink3}
-          returnKeyType="done"
-          accessibilityLabel="Account name"
-          onChangeText={setDraft}
-          onSubmitEditing={finish}
-          onBlur={finish}
-          style={[title, { flex: 1, padding: 0, borderBottomWidth: 1, borderBottomColor: colors.lineStrong }]}
-        />
+        <>
+          <TextInput
+            autoFocus
+            selectTextOnFocus
+            value={draft}
+            maxLength={80}
+            placeholder={rename.placeholder}
+            placeholderTextColor={colors.ink3}
+            returnKeyType="done"
+            accessibilityLabel="Account name"
+            onChangeText={setDraft}
+            onSubmitEditing={() => finish("save")}
+            onBlur={() => finish("save")}
+            onAccessibilityEscape={() => finish("cancel")}
+            onKeyPress={({ nativeEvent }) => {
+              if (nativeEvent.key === "Escape") finish("cancel");
+            }}
+            style={[title, { flex: 1, padding: 0, borderBottomWidth: 1, borderBottomColor: colors.lineStrong }]}
+          />
+          <IconButton label="Cancel rename" icon={Cancel01Icon} size={32} onPress={() => finish("cancel")} />
+        </>
       )}
     </View>
   );
