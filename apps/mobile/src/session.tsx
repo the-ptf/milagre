@@ -1,3 +1,4 @@
+import { useFleetDisconnect, useSavedHosts } from "./use-saved-hosts";
 import { isChatsHomeProject } from "@milagre/shared/chats-home";
 import { reconcileState } from "@milagre/shared/reconcile";
 import { keepOrder } from "@milagre/shared/stable-order";
@@ -6,13 +7,14 @@ import { AppState } from "react-native";
 import type { AgentRun } from "@milagre/shared/agent-runs";
 import { createClient, type ClientHost, type Client, type OpenProject, type RecentProject, type Runs, type Snapshot, type ProjectPreview } from "./client";
 import { relayRuntime } from "./relay-native";
-import { learnRoutes, lanRoutes } from "./routes-native";
+import { learnRoutes } from "./routes-native";
 import { syncProject } from "./live";
 import { RunsStore } from "./session-runs-store.ts";
 import { RunShapeReader, type RunShape } from "./run-shape";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { refreshLinks } from "./use-links";
-import { savedHiddenProjects, savedHosts, savedNavigation, savedProjectOrder } from "./hosts-native";
+import { saveComputer } from "./save-computer";
+import { savedHiddenProjects, savedNavigation, savedProjectOrder } from "./hosts-native";
 import type { ChatLocation } from "./navigation-store";
 import type { SavedHost } from "./hosts-store";
 import type { AgentCliStatus, AgentModels, ModelProvider, NamedLinkDeleted } from "@milagre/shared/model";
@@ -129,36 +131,6 @@ function openForChat(client: Client, path: string, chatId?: number) {
   return opened;
 }
 
-async function saveComputer(host: HostLink, address: string, name: string) {
-  try {
-    await savedHosts.save({ name, address, token: host.token.trim(), access: host.access, relay: host.relay });
-  } catch {
-    throw new Error("Could not save this computer on your device. Try pairing again.");
-  }
-}
-
-function useSavedHosts() {
-  const [hosts, setHosts] = useState<SavedHost[]>([]);
-  const [booted, setBooted] = useState(false);
-  const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
-  const loadHosts = useCallback(async () => {
-    const list = await savedHosts.list();
-    setHosts(list);
-    for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
-    return list;
-  }, []);
-  // Saved computers are read once at launch; the startup splash waits for them.
-  useEffect(() => {
-    void Promise.all([
-      Promise.resolve()
-        .then(loadHosts)
-        .catch(() => {}),
-      savedNavigation.read().then(setLastLocation),
-    ]).finally(() => setBooted(true));
-  }, [loadHosts]);
-  return { hosts, booted, lastLocation, setLastLocation, loadHosts };
-}
-
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -220,11 +192,6 @@ function useSessionState() {
   const [opening, setOpening] = useState<{ path: string; cached: boolean } | null>(null);
   // Launch may open the only saved computer once; after any connect or a Disconnect it never does again.
   const autoOpen = useRef(true);
-  const claimAutoOpen = () => {
-    const first = autoOpen.current;
-    autoOpen.current = false;
-    return first;
-  };
   const scopeKey = snapshot?.project.path;
   const providerRequest = useRef(0);
   // Each Project's last model lists and CLI status, per computer, shown at once on a switch while they reload.
@@ -715,6 +682,7 @@ function useSessionState() {
     putSnapshot(null);
     setError("");
   };
+  useFleetDisconnect(client, disconnect);
   return {
     booted,
     lastLocation,
@@ -729,7 +697,11 @@ function useSessionState() {
     /** The open Link this phone left because another device deleted it, set each time; the Chat screen leaves it. */
     deletedLink,
     setProjectHidden,
-    claimAutoOpen,
+    claimAutoOpen() {
+      const first = autoOpen.current;
+      autoOpen.current = false;
+      return first;
+    },
     opening,
     hosts,
     loadHosts,

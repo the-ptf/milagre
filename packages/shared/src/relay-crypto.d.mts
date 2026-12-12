@@ -33,12 +33,23 @@ export function phoneHello(args: {
   message: Uint8Array;
   ephemeral: KeyPair;
 };
+export const FLEET_CHANNEL_TOKEN: string;
 export function hostAccept(args: {
   host: KeyPair;
   hello: Uint8Array;
   isKnown: (phoneKey: string) => boolean;
+  fleetAccess?: (id: string, kind: string) => unknown;
   canPair?: boolean | ((phoneKey: string) => boolean);
   token: string;
   random: Random;
-}): { reply: Uint8Array; channel: Channel; phoneKey: string; firstPairing: boolean; kind: DeviceKind; name: string | null; caps: string[] };
+}): {
+  fleet?: boolean;
+  reply: Uint8Array;
+  channel: Channel;
+  phoneKey: string;
+  firstPairing: boolean;
+  kind: DeviceKind;
+  name: string | null;
+  caps: string[];
+};
 export function phoneFinish(args: { ephemeral: KeyPair; phone: KeyPair; host: Uint8Array; reply: Uint8Array }): Channel;

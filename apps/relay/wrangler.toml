@@ -24,3 +24,11 @@ new_sqlite_classes = ["HookDirectory"]
 [[analytics_engine_datasets]]
 binding = "DIAG"
 dataset = "relay_room_events"
+
+[[durable_objects.bindings]]
+name = "FLEETS"
+class_name = "FleetDirectory"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["FleetDirectory"]

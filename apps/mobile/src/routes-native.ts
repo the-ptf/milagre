@@ -1,3 +1,5 @@
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
+import { requireFleetSetting } from "./fleet-setting";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
@@ -41,6 +43,7 @@ function entry(id: string, token: string): Entry {
     probe,
     async openLan(endpoint, lan, onLost) {
       const identity = await phoneIdentity();
+      requireFleetSetting(created.token);
       const transport = createRelayTransport({
         relay: endpoint,
         hostId: lan.hostId,
@@ -69,6 +72,7 @@ export const lanRoutes = {
     const { supervisor } = entry(host.id, host.token);
     return {
       current: () => {
+        requireFleetSetting(host.token);
         const route = supervisor.current();
         return route.kind === "lan" ? route.transport : null;
       },
@@ -92,6 +96,9 @@ export const lanRoutes = {
   },
   subscribe(id: string, listener: () => void) {
     return entry(id, entries.get(id)?.token ?? "").supervisor.subscribe(() => listener());
+  },
+  forgetFleet() {
+    for (const [id, found] of entries) if (found.token === FLEET_CHANNEL_TOKEN) lanRoutes.forget(id);
   },
   forget(id: string) {
     entries.get(id)?.supervisor.close();

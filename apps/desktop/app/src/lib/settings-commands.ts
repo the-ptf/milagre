@@ -3,7 +3,8 @@ import { searchTrail } from "@milagre/shared/settings-search";
 import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickPatch, type SidebarUsagePick } from "@milagre/shared/usage";
 import type { SettingsSection } from "../components/Settings";
 import type { Command } from "./commands";
-import { SECTION_KEYWORDS, SECTION_TITLES, SETTINGS_INDEX } from "./settings-index.ts";
+import { SETTINGS_INDEX } from "./settings-index.ts";
+import { SECTION_KEYWORDS, SECTION_TITLES } from "./settings-sections.ts";
 import type { AppSettings } from "./settings";
 import { computerNoun } from "./shortcut-hints.ts";
 

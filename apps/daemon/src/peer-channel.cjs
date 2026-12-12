@@ -4,7 +4,7 @@ const { createPeerStreams, dialTcp } = require("./peer-streams.cjs");
 const PEER_BUDGET = 2 * MAX_FRAME_BYTES;
 const PONG = new TextEncoder().encode('{"t":"pong"}');
 
-function openPeerChannel({ openPeer, deliver, queued, isOpen, drop, budget = PEER_BUDGET, dial = dialTcp }) {
+function openPeerChannel({ openPeer, deliver, queued, isOpen, drop, budget = PEER_BUDGET, streamsAllowed = true, dial = dialTcp }) {
   const reader = createFrameReader("rpc");
   const writer = createFrameWriter("evt");
   const encoder = new TextEncoder();
@@ -41,7 +41,7 @@ function openPeerChannel({ openPeer, deliver, queued, isOpen, drop, budget = PEE
         if (isOpen()) deliver(PONG);
         return;
       }
-      if (streams.isStreamMessage(message)) return streams.receive(message);
+      if (streams.isStreamMessage(message)) return streamsAllowed ? streams.receive(message) : drop();
       if (message?.t !== "rpc" && message?.t !== "part") throw new Error("Unknown message");
       let read;
       try {

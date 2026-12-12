@@ -423,6 +423,7 @@ export type SearchInput = {
   manyHosts: boolean;
   connected: boolean;
   ipad: boolean;
+  fleet?: boolean;
   /** Lists the Settings it matches before Chats and messages, when Search was opened from Settings. */
   settingsFirst?: boolean;
 };
@@ -518,7 +519,7 @@ export function searchRows(input: SearchInput): Row[] {
       },
       ...projectHits,
     );
-  const settings: Row[] = searchPhoneSettings(query, { connected, ipad })
+  const settings: Row[] = searchPhoneSettings(query, { connected, ipad, fleet: input.fleet })
     .slice(0, SETTINGS_SHOWN)
     .map(({ entry }) => ({
       key: `setting:${entry.row ? "row" : "page"}:${entry.page}:${entry.group ?? ""}:${entry.title}`,

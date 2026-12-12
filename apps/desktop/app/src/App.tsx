@@ -1958,7 +1958,7 @@ function App() {
   const openScopeChat = useEvent((scopeKey: string, id: string) => void openCanvasChat(scopeKey, Number(id)));
   const switchLinkFromSidebar = useEvent((id: string) => void selectLink(id));
   const editLinkFromSidebar = useEvent((id: string) => void editLink(id));
-  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice);
+  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice, () => openSettingsAt("fleet"));
   const deleteLinkFromSidebar = useEvent((id: string) => void deleteLink(id));
   const hoverChat = useEvent((scopeKey: string, id: string) => {
     const state = isLinkScopeKey(scopeKey)

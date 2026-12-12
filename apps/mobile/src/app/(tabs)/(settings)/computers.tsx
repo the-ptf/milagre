@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../../fleet-setting";
 import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
@@ -18,6 +19,7 @@ import { useTheme } from "../../../theme";
 const add = () => router.push("/add-computer");
 
 export default function ComputersScreen() {
+  const [fleet] = useFleetSetting();
   const styles = useStyles();
   const { colors } = useTheme();
   const session = useSession();
@@ -42,6 +44,11 @@ export default function ComputersScreen() {
         </Stack.Toolbar>
       </>
       <PageScroll>
+        {fleet && (
+          <Group>
+            <ListRow title="Fleet" onPress={() => router.push("/fleet")} />
+          </Group>
+        )}
         {hosts.length > 0 && (
           <Segmented
             label="Show computers as"

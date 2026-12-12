@@ -33,6 +33,7 @@ const LOCAL_ONLY_PREFIXES = Object.freeze([
   "canvas:",
   "computers:",
   "devices:",
+  "fleet:",
   "editor:",
   "image:",
   "floating-inbox:",

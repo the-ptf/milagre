@@ -402,7 +402,10 @@ function fakePeerDaemon() {
     },
   };
 }
-async function startTestMac(t, { autoAllow = true, lan = true, runtime: runtimeExtra = {}, relay: relayOptions = {} } = {}) {
+async function startTestMac(
+  t,
+  { autoAllow = true, lan = true, runtime: runtimeExtra = {}, relay: relayOptions = {}, fleetOptions = {}, computerOptions = {} } = {},
+) {
   const fs = require("node:fs/promises");
   const os = require("node:os");
   const path = require("node:path");
@@ -434,6 +437,8 @@ async function startTestMac(t, { autoAllow = true, lan = true, runtime: runtimeE
     homeDir: directory,
     version: "9.8.7",
     runtimeOptions: { cwd: project, environmentReady: Promise.resolve(), titleModels: {}, readPullRequests: async (_worktree, refs) => refs, ...runtimeExtra },
+    fleetOptions,
+    computerOptions,
     phoneOptions: {
       relayUrl: relay.url,
       localPort: 0,
@@ -461,7 +466,7 @@ async function startTestMac(t, { autoAllow = true, lan = true, runtime: runtimeE
     sockets.push(socket);
     return socket;
   };
-  return { clock, client, project, identity, token, dial, relay, dataDir, home: directory };
+  return { clock, client, project, identity, token, dial, relay, dataDir, home: directory, stop: () => daemon.close() };
 }
 
 module.exports = {

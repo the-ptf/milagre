@@ -424,8 +424,8 @@ function startRelayHost({
   return {
     status: () => status,
     connectedKeys: () => (session && channels ? channels.keysOf(session) : []),
-    drop(key) {
-      if (session && channels) channels.dropKey(session, key);
+    drop(key, fleetOnly = false) {
+      if (session && channels) channels.dropKey(session, key, fleetOnly);
     },
     syncHooks() {
       if (session) sendHookSet(session);

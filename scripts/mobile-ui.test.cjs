@@ -325,9 +325,30 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (id === "@milagre/shared/fleet" && !(id in modules)) return require(id);
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "fleet-setting" && !(id in modules))
+        return load(
+          "fleet-setting.ts",
+          { ...modules, "./device-setting": { deviceSetting: () => Object.assign(() => [false, () => {}], { get: () => false }) } },
+          "",
+          cache,
+        );
+      if (["browser-back", "save-computer"].includes(base) && !(id in modules)) return load(base + ".ts", modules, "", cache);
+      if (base === "use-saved-hosts" && !(id in modules))
+        return load(
+          "use-saved-hosts.ts",
+          {
+            ...modules,
+            react: { ...modules.react, useEffectEvent: (callback) => callback },
+            "./relay-native": { ...modules["./relay-native"], pauseFleetTransports() {} },
+            "./fleet-native": { useRefreshFleet() {} },
+          },
+          "",
+          cache,
+        );
       if (CHAT_BRANCH_PARTS.has(base) && !(id in modules)) return loadChatBranchPart(base, modules, load, cache);
       // The phone's own pins (chat-pins-store.ts): none saved unless a test gives its own store.
       if (["render-values", "navigation-chat-menu"].includes(base) && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
@@ -10693,7 +10714,7 @@ test("mobile browser requests an authenticated proxy off the LAN and releases it
   h.cleanup();
   await settle();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ["browser:page-url", [{ url: props.url }]],
+    ["browser:page-url", [{ url: props.url, chatId: props.chatId }]],
     ["browser:release-page-url", [{ id: "lease" }]],
   ]);
 });

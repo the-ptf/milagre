@@ -1,0 +1,235 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { boxKeyPair, b64url } = require("@milagre/shared/relay-crypto");
+const { createFleetClient, fleetId, FLEET_CHANNEL_TOKEN, FLEET_LEASE_MS } = require("@milagre/shared/fleet");
+const { startTestMac, connectPhone, random, until } = require("./relay-test-kit.cjs");
+const { fleetCommand } = require("../../relay/src/fleet.mjs");
+test("one approval admits a phone to Studio with the approving Mac offline, until removal or lease expiry", async (t) => {
+  const directory = new Map();
+  let time = Date.now();
+  const request = async (fleet, secret, command) => {
+    const { state, result } = fleetCommand({
+      fleet,
+      actor: fleetId(secret),
+      state: structuredClone(directory.get(fleet)),
+      command,
+      now: time,
+      allowLocalRelay: true,
+    });
+    directory.set(fleet, state);
+    return structuredClone(result);
+  };
+  const options = {
+    fleetOptions: { request, now: () => time },
+    computerOptions: { allowLocalRelay: true },
+  };
+  const owner = await startTestMac(t, options),
+    studio = await startTestMac(t, { ...options, runtime: require("./demo-agent.cjs").demoRuntimeOptions() });
+  for (const mac of [owner, studio]) await mac.client.call("computers:setup-key", [{ file: path.join(mac.home, "key") }]);
+  const action = (mac, input) => mac.client.call("fleet:command", [input]);
+  assert.equal(await owner.client.call("fleet:setting", []), false);
+  await assert.rejects(action(owner, { op: "create" }), /Settings › Church/);
+  await assert.rejects(owner.client.call("fleet:connect", ["studio"]), /Settings › Church/);
+  for (const mac of [owner, studio]) assert.equal(await mac.client.call("fleet:setting", [true]), true);
+  await action(owner, { op: "create" });
+  const macInvite = await action(owner, { op: "invite" });
+  const joining = await action(studio, { op: "join", link: macInvite.link });
+  const allow = async (mac, join, role, access) => {
+    const view = await action(mac, { op: "read" });
+    const pending = view.snapshot.requests.find((p) => p.code === join.snapshot.code);
+    assert.ok(pending);
+    await action(mac, {
+      op: "allow",
+      id: pending.member.id,
+      code: pending.code,
+      scope: "all",
+      access,
+      role,
+    });
+    return pending.member.id;
+  };
+  await allow(owner, joining, "admin", "full");
+  await action(studio, { op: "read" });
+  const openedProject = await studio.client.call("project:open", [studio.project]);
+  const worktreeId = Object.values(openedProject.state.worktrees)[0].id;
+  const { sessionId } = await studio.client.call("chat:send", [
+    { projectPath: studio.project, worktreeId, body: "Fleet transcript", provider: "codex", model: "demo", permissionMode: "ask" },
+  ]);
+  await action(studio, { op: "projects", projects: [studio.project] });
+  const key = boxKeyPair(random);
+  await studio.client.call("phone:open-pairing", []);
+  const independent = studio.dial(connectPhone, { key, token: studio.token });
+  assert.ok((await independent.hello()).channel);
+  const phone = createFleetClient({
+    identity: async () => ({
+      kind: "phone",
+      name: "Phone",
+      key: b64url(key.publicKey),
+    }),
+    read: async () => null,
+    write: async () => {},
+    random,
+    request,
+    now: () => time,
+  });
+  const invite = await action(owner, { op: "invite" });
+  const phoneId = await allow(owner, await phone.command({ op: "join", link: invite.link }), "member", "chats");
+  const bookState = await action(owner, { op: "read" });
+  const studioMember = bookState.snapshot.members.find((m) => m.host);
+  await owner.client.call("fleet:connect", [studioMember.id]);
+  const peer = await until(
+    async () => (await owner.client.call("computers:list")).computers.find((c) => c.state === "online"),
+    "desktop to connect directly to Studio",
+  );
+  const opened = await owner.client.call("computers:invoke", [peer.id, "project:open-at", [studio.project]]);
+  assert.ok(opened.path.endsWith(studio.project));
+  await owner.stop();
+  await action(studio, { op: "read" });
+  assert.ok((await studio.client.call("devices:list")).some((d) => d.key === b64url(key.publicKey)));
+  await studio.client.call("fleet:setting", [false]);
+  independent.request(91, { path: "/snapshot?projectPath=" + encodeURIComponent(studio.project) });
+  assert.equal((await independent.response(91)).status, 200);
+  await studio.client.call("fleet:setting", [true]);
+  await action(studio, { op: "read" });
+  await action(studio, { op: "migrate", keys: [b64url(key.publicKey)] });
+  await independent.closed;
+  const dial = () => studio.dial(connectPhone, { key, token: FLEET_CHANNEL_TOKEN });
+  const device = dial();
+  assert.ok((await device.hello()).channel);
+  let id = 0;
+  async function rpc(input, method, args) {
+    input.request(++id, {
+      method: "POST",
+      path: "/rpc",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ v: 1, method, args }),
+    });
+    const result = await input.response(id);
+    return {
+      status: result.status,
+      body: JSON.parse(new TextDecoder().decode(result.body)),
+    };
+  }
+  const recent = await rpc(device, "project:recent", []);
+  assert.equal(recent.status, 200, recent.body.error?.message);
+  assert.equal(recent.body.result[0].path, studio.project);
+  device.request(++id, {
+    path: "/snapshot?projectPath=" + encodeURIComponent(studio.project),
+  });
+  assert.equal((await device.response(id)).status, 200);
+  assert.equal((await rpc(device, "agent:respond-permission", [{}])).status, 403);
+  assert.equal((await rpc(device, "project:open", [owner.project])).status, 403);
+  device.request(++id, { path: "/chat-messages?projectPath=" + encodeURIComponent(studio.project) + "&chatId=" + sessionId });
+  const transcript = await device.response(id);
+  assert.equal(transcript.status, 200);
+  assert.match(new TextDecoder().decode(transcript.body), /Fleet transcript/);
+  const reply = { projectPath: studio.project, sessionId, worktreeId, body: "Reply from phone", provider: "codex", model: "demo" };
+  const sent = await rpc(device, "chat:send", [reply]);
+  assert.equal(sent.status, 200, sent.body.error?.message);
+  assert.equal((await rpc(device, "chat:send", [{ ...reply, sessionId: null }])).status, 403);
+  for (const method of ["terminal:list", "browser:list", "media:read", "fleet:command", "fleet:setting"])
+    assert.ok((await rpc(device, method, [{}])).status >= 400, method);
+  const routes = await rpc(device, "phone:routes", [{ phoneKey: b64url(boxKeyPair(random).publicKey) }]);
+  assert.equal(routes.status, 200);
+  assert.deepEqual(await studio.client.call("devices:list"), []);
+  assert.equal(await studio.client.call("fleet:setting", [false]), false);
+  await device.closed;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  assert.equal(await studio.client.call("fleet:setting", [true]), true);
+  await action(studio, { op: "read" });
+  assert.ok((await dial().hello()).channel);
+  time += FLEET_LEASE_MS;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  await action(studio, { op: "read" });
+  assert.ok((await dial().hello()).channel);
+  await action(studio, { op: "remove", id: phoneId });
+  await device.closed;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  assert.equal((await studio.dial(connectPhone, { key, token: studio.token }).hello()).error.code, "bad-token");
+});
+
+test("Fleet invitations expire, bind one identity and delegate only the approver's own access", () => {
+  const { fleetSecret, FLEET_INVITE_MS } = require("@milagre/shared/fleet");
+  const token = () => fleetSecret(random);
+  const owner = fleetId(token()),
+    helper = fleetId(token()),
+    guest = fleetId(token());
+  const identity = (name, kind = "phone") => ({ name, kind, key: b64url(boxKeyPair(random).publicKey) });
+  let state,
+    now = 1;
+  function call(actor, command) {
+    const next = fleetCommand({ fleet: owner, actor, command, state: structuredClone(state), now });
+    state = next.state;
+    return next.result;
+  }
+  function request(actor, member) {
+    const invite = token();
+    call(owner, { op: "invite", invite });
+    return { invite, ...call(actor, { op: "join", member, invite }) };
+  }
+  call(owner, { op: "create", member: identity("Studio", "computer") });
+  const first = request(helper, identity("Helper"));
+  call(owner, { op: "allow", id: helper, code: first.code, role: "approver", access: "chats", scope: [owner] });
+  const expired = request(guest, identity("Guest"));
+  now += FLEET_INVITE_MS;
+  assert.throws(() => call(helper, { op: "allow", id: guest, code: expired.code, scope: [owner], access: "chats" }), /expired/);
+  const member = identity("Guest"),
+    pending = request(guest, member);
+  assert.throws(() => call(guest, { op: "join", member: identity("Substitute"), invite: pending.invite }), /identity changed/);
+  const approval = { op: "allow", id: guest, code: pending.code, access: "chats", scope: [owner] };
+  for (const forbidden of [{ scope: "all" }, { access: "full" }, { role: "admin" }, { role: "approver" }])
+    assert.throws(() => call(helper, { ...approval, ...forbidden }));
+  assert.throws(() => call(helper, { ...approval, code: "wrong" }), /changed/);
+  call(helper, approval);
+  assert.throws(() => call(helper, approval), /changed/);
+  assert.throws(() => call(guest, { op: "invite", invite: token() }), /approver/);
+  assert.throws(() => call(helper, { op: "remove", id: guest }), /administrator/);
+  assert.throws(() => call(owner, { op: "leave" }), /another administrator/);
+  const revision = call(owner, { op: "read" }).revision;
+  call(owner, { op: "edit", id: guest, scope: "all", access: "full", role: "admin", revision });
+  assert.throws(() => call(owner, { op: "edit", id: guest, scope: [], access: "chats", revision }), /changed/);
+  call(owner, { op: "leave" });
+  assert.equal(
+    call(guest, { op: "read" }).members.some((m) => m.id === owner),
+    false,
+  );
+});
+
+test("full control keeps files, terminals and Browser page leases within the shared Project", async (t) => {
+  const fs = require("node:fs/promises");
+  const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const project = path.join(home, "shared"),
+    other = path.join(home, "other.txt"),
+    file = path.join(project, "notes.txt");
+  await fs.mkdir(project);
+  await fs.writeFile(other, "private");
+  await fs.writeFile(file, "shared");
+  await fs.symlink(other, path.join(project, "shortcut.txt"));
+  const policy = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "full", projects: [project] }));
+  const calls = [];
+  async function invoke(method, args) {
+    calls.push(method);
+    if (method === "project:worktree-paths") return [project];
+    if (method === "attachment:read") return fs.readFile(args[0], "utf8");
+    if (method === "browser:list") return { targets: [{ url: "http://localhost:4070/" }], others: [{ title: "Unshared" }] };
+    if (method === "chat:ports") return { ports: [] };
+    if (method === "browser:page-url") return { id: "lease" };
+    if (method === "terminal:list") return { terminals: [{ id: "shared-terminal" }] };
+    return true;
+  }
+  const call = (method, ...args) => policy.call(method, args, invoke);
+  assert.equal(await call("attachment:read", file), "shared");
+  await assert.rejects(call("attachment:read", other), /Outside/);
+  await assert.rejects(call("attachment:read", path.join(project, "shortcut.txt")), /Outside/);
+  assert.deepEqual((await call("browser:list", { chatId: project + "#1" })).others, []);
+  await call("terminal:list", { chatId: project + "#1" });
+  assert.equal(await call("terminal:read", { terminalId: "shared-terminal" }), true);
+  await assert.rejects(call("terminal:read", { terminalId: "other" }), /Outside/);
+  await assert.rejects(call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4071/" }), /Outside/);
+  await call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4070/" });
+  await assert.rejects(call("browser:keep-page-url", { id: "another-device" }), /Outside/);
+  policy.close();
+  assert.equal(calls.at(-1), "browser:release-page-url");
+});

@@ -1,3 +1,5 @@
+import { FLEET_SETTING_DESCRIPTION } from "@milagre/shared/fleet";
+import { useFleetSetting } from "./fleet-setting";
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "./review-agent";
 import { Text, View } from "react-native";
@@ -10,6 +12,7 @@ import { useWorkspaceTabs } from "./workspace-tabs-store";
 import { OrchestratorChurchRow } from "./orchestrator-church-row";
 
 export function ExperimentalSection() {
+  const [fleet, setFleet] = useFleetSetting();
   const styles = useStyles();
   const { colors } = useTheme();
   const [workspaceTabs, setWorkspaceTabs] = useWorkspaceTabs();
@@ -17,6 +20,10 @@ export function ExperimentalSection() {
   const reviewAgent = useReviewAgent(session.client);
   return (
     <View style={{ gap: space.md }}>
+      <View style={[styles.card, { gap: space.xs }]}>
+        <Toggle title="Fleet" selected={fleet} onPress={() => setFleet(!fleet)} />
+        <Text style={styles.caption}>{FLEET_SETTING_DESCRIPTION}</Text>
+      </View>
       <OrchestratorChurchRow />
       <View style={[styles.card, { gap: space.xs }]}>
         <Toggle title={WORKSPACE_TABS_LABEL} selected={workspaceTabs} onPress={() => setWorkspaceTabs(!workspaceTabs)} />

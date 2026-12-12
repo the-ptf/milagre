@@ -21,7 +21,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 542,
+            "max": 521,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -34,7 +34,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 390,
+            "max": 364,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -60,7 +60,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 382,
+            "max": 358,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -73,7 +73,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 640,
+            "max": 635,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -118,7 +118,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 291,
+            "max": 278,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -498,7 +498,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 346,
+            "max": 345,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -572,7 +572,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 375,
+            "max": 369,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -606,7 +606,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 267,
+            "max": 266,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -683,7 +683,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 413,
+            "max": 410,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -734,14 +734,6 @@
     {
       "files": ["apps/mobile/src/session.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 814,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {

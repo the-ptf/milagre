@@ -1,0 +1,194 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { randomBytes } = require("node:crypto");
+const { assertPrivate } = require("@milagre/core/private-files");
+const { createFleetClient, localFleetRequest, fleetDestinations } = require("@milagre/shared/fleet");
+const { b64url } = require("@milagre/shared/relay-crypto");
+const { writePrivate } = require("./relay-identity.cjs");
+const { computerName } = require("./mobile-pairing.cjs");
+
+function createFleetHost({ dataDir, phone, computers, projects, onSetting, request, now = Date.now }) {
+  const file = path.join(dataDir, "fleet.json");
+  const settingsFile = path.join(dataDir, "fleet-enabled.json");
+  let enabled = false;
+  try {
+    enabled = JSON.parse(require("node:fs").readFileSync(settingsFile, "utf8")) === true;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  let timer;
+  let previous = new Map();
+  let refreshing = false;
+  let closed = false;
+  let expiry;
+  const client = createFleetClient({
+    random: randomBytes,
+    now,
+    request: request ?? localFleetRequest(process.env.MILAGRE_FLEET_DIRECTORY_URL),
+    async read() {
+      try {
+        assertPrivate(file);
+        return JSON.parse(await fs.readFile(file, "utf8"));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      }
+    },
+    write: (state) => writePrivate(file, state),
+    identity: async () => ({
+      key: b64url((await computers.identity()).publicKey),
+      kind: "computer",
+      name: computerName(),
+      host: null,
+    }),
+    changed() {
+      if (closed || !enabled) return;
+      const snapshot = client.view().snapshot;
+      const current = new Map();
+      for (const member of snapshot?.members ?? []) {
+        const access = client.access(member.key, member.kind);
+        if (access) current.set(member.key, JSON.stringify([access.access, access.projects]));
+      }
+      for (const [key, permissions] of previous) if (current.get(key) !== permissions) phone.dropFleetDevice(key);
+      previous = current;
+      clearTimeout(expiry);
+      const until = client.view().checked + require("@milagre/shared/fleet").FLEET_LEASE_MS;
+      if (current.size && until > now()) {
+        expiry = setTimeout(() => {
+          for (const key of previous.keys()) phone.dropFleetDevice(key);
+        }, until - now());
+        expiry.unref();
+      }
+    },
+  });
+  async function command(input) {
+    if (!input || typeof input.op !== "string") throw new Error("Choose a Fleet action.");
+    if (input.op === "projects") {
+      const current = await client.command({ op: "local" });
+      if (!current.snapshot?.members) throw new Error("Join a fleet first.");
+      const known = new Set((await projects()).map((p) => p.path));
+      if (!Array.isArray(input.projects) || !input.projects.every((p) => known.has(p))) throw new Error("Choose local Projects.");
+      if (input.projects.length && !phone.status().enabled) {
+        await phone.setEnabled(true, { pairing: false });
+        await phone.settled();
+      }
+      const host = input.projects.length ? await phone.fleetRoute() : null;
+      if (input.projects.length && !host) throw new Error("Turn on Phone & sharing before sharing Projects.");
+      await client.command(input);
+      return client.command({ op: "host", host });
+    }
+    if (input.op === "host") throw new Error("Choose the Projects to share on this computer.");
+    if (input.op === "migrate") {
+      const state = await client.command({ op: "local" });
+      const keys = input.keys ?? [input.key];
+      if (!Array.isArray(keys) || !keys.length || keys.length > 64) throw new Error("Choose paired devices.");
+      const pairs = await phone.devices();
+      for (const key of keys) {
+        const member = state.snapshot?.members?.find((m) => m.key === key);
+        if (!member || !client.access(key, member.kind) || (!state.migrated.includes(key) && !pairs.some((d) => d.key === key)))
+          throw new Error("Approve each selected device for this computer first.");
+      }
+      await client.command({ op: "migrate", keys });
+      for (const key of keys) await phone.removeDevice(key);
+      return client.view();
+    }
+    const state = await client.command(input);
+    if (input.op !== "local") await computers.syncFleet(fleetDestinations(state, now()));
+    return state;
+  }
+  let operations = Promise.resolve();
+  function serial(work) {
+    const next = operations.then(work);
+    operations = next.catch(() => {});
+    return next;
+  }
+  const refresh = async () => {
+    if (closed || !enabled || refreshing) return;
+    refreshing = true;
+    try {
+      await serial(async () => {
+        if (closed || !enabled) return;
+        const state = await client.command({ op: "local" });
+        if (state.fleet) {
+          try {
+            const current = await client.command({ op: "read" });
+            const me = current.snapshot?.members?.find((m) => m.id === current.snapshot.me);
+            if (me) {
+              const route = current.projects.length ? await phone.fleetRoute() : null;
+              if (JSON.stringify(route) !== JSON.stringify(me.host)) await client.command({ op: "host", host: route });
+            }
+          } finally {
+            if (!closed) await computers.syncFleet(fleetDestinations(client.view(), now()));
+          }
+        }
+      });
+    } finally {
+      refreshing = false;
+    }
+  };
+  function startRefresh() {
+    timer = setInterval(() => void refresh().catch(() => {}), 15000);
+    timer.unref();
+    void refresh().catch(() => {});
+  }
+  if (enabled) startRefresh();
+  else
+    void serial(async () => {
+      await client.command({ op: "local" });
+      await computers.syncFleet([]);
+    }).catch(() => {});
+
+  async function setting(next) {
+    if (next == null || next === enabled) return enabled;
+    if (typeof next !== "boolean") throw new Error("Choose whether to enable Fleet.");
+    await writePrivate(settingsFile, next);
+    enabled = next;
+    onSetting?.(enabled);
+    if (enabled) startRefresh();
+    else {
+      clearInterval(timer);
+      clearTimeout(expiry);
+      for (const key of previous.keys()) phone.dropFleetDevice(key);
+      previous.clear();
+      await computers.syncFleet([]);
+    }
+    return enabled;
+  }
+  function requireEnabled(work) {
+    return serial(() => {
+      if (!enabled) throw new Error("Turn on Fleet in Settings › Church on this device.");
+      return work();
+    });
+  }
+  async function connect(id) {
+    let state;
+    try {
+      state = await client.command({ op: "read" });
+    } catch (error) {
+      if (error.status === 403) throw error;
+      state = await client.command({ op: "local" });
+    }
+    const destinations = fleetDestinations(state, now());
+    const member = destinations.find((m) => m.id === id);
+    if (!member) throw new Error("This computer is outside your Fleet access or its access has expired.");
+    await computers.syncFleet(destinations);
+    await computers.invoke("computers:set-enabled", [true]);
+    const saved = (await computers.invoke("computers:list", [])).computers.find((c) => c.hostId === member.host.hostId);
+    if (!saved) throw new Error("This computer is no longer available.");
+    return saved;
+  }
+  return {
+    enabled: () => enabled,
+    setting: (next) => serial(() => setting(next)),
+    command: (input) => requireEnabled(() => command(input)),
+    connect: (id) => requireEnabled(() => connect(id)),
+    access: (key, kind) => (enabled ? client.access(key, kind) : null),
+    migrated: (key) => client.view().migrated.includes(key),
+    close: () => {
+      closed = true;
+      clearTimeout(expiry);
+      clearInterval(timer);
+    },
+  };
+}
+module.exports = { createFleetHost };

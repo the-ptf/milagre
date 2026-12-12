@@ -11,7 +11,8 @@ import {
 import { dictationLanguage, speechModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
 import { parseDictationAction, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { createChatDefaultsStore } from "./chat-defaults-store";
-import { createHostsStore } from "./hosts-store";
+import { fleetHosts } from "./fleet-native";
+import { createHostsStore, type SavedHost } from "./hosts-store";
 import { createNavigationStore } from "./navigation-store";
 import { createProjectOrderStore } from "./project-order-store";
 import { createFoldedProjectsStore } from "./folded-projects-store";
@@ -45,7 +46,15 @@ export const savedProviderUpdateDismissals = createProviderUpdateDismissals(stor
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);
 export const savedNavigation = createNavigationStore(storage);
-export const savedHosts = createHostsStore(storage);
+const independentHosts = createHostsStore(storage);
+export const savedHosts = {
+  ...independentHosts,
+  async list(): Promise<SavedHost[]> {
+    const [legacy, shared] = await Promise.all([independentHosts.list(), fleetHosts().catch(() => [])]);
+    const known = new Set(legacy.map((h) => h.id));
+    return [...legacy, ...shared.filter((h) => !known.has(h.id))];
+  },
+};
 export const savedChatDefaults = createChatDefaultsStore(storage);
 export const useChatDefaultsVersion = () => useSyncExternalStore(savedChatDefaults.subscribe, savedChatDefaults.version);
 

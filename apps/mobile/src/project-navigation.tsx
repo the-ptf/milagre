@@ -1,4 +1,5 @@
 import { useDoneMarks } from "./settled-marks";
+import { useFleetSetting } from "./fleet-setting";
 import { tabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
 import { hideRevealed } from "./chat-swipe-row";
@@ -156,6 +157,13 @@ export function ProjectNavigation(props: NavigationProps) {
   return <NavigationBody {...props} session={watched.session} snapshot={watched.snapshot} pendingChats={watched.pendingChats} readComposer={readComposer} />;
 }
 
+function hasUnreadRuns(builds: HostBuild[], currentHostId: string | undefined) {
+  const states: Record<string, { sessions: Record<string, AgentSession> }> = {};
+  for (const project of builds.find((build) => build.hostId === currentHostId)?.projects ?? [])
+    if (project.copy) states[project.path] = project.copy.project.state;
+  return unreadRunRoutines(states).size > 0;
+}
+
 type BodyProps = NavigationProps & Watched & { readComposer: () => ReturnType<typeof useComposer> };
 function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   return {
@@ -200,6 +208,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
   const [subchatOpen, setSubchatOpen] = useState<ReadonlySet<string>>(() => new Set());
   const subchatFolds = useMemo(() => ({ has: (key: string) => !subchatOpen.has(key) }), [subchatOpen]);
   const [doneMarks, setDoneMarks] = useDoneMarks();
+  const [fleet] = useFleetSetting();
   const [tabsOn] = useWorkspaceTabs();
   const [snoozeMarks, setSnoozeMarks] = useState<ReadonlyMap<string, SnoozeMark>>(() => new Map());
   const [page, setPage] = useState<"add" | null>(null);
@@ -322,19 +331,15 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
             projectHits,
             manyHosts,
             connected: Boolean(session.client),
+            fleet,
             ipad: Platform.OS === "ios" && Platform.isPad,
             settingsFirst,
           })
         : rows,
-    [rows, needle, searchQuery, session.client, searchable, hostMatches, hostHits, searchHosts, searchArchived, projectHits, manyHosts, settingsFirst],
+    [fleet, rows, needle, searchQuery, session.client, searchable, hostMatches, hostHits, searchHosts, searchArchived, projectHits, manyHosts, settingsFirst],
   );
 
-  const unreadRuns = useMemo(() => {
-    const states: Record<string, { sessions: Record<string, AgentSession> }> = {};
-    for (const project of builds.find((build) => build.hostId === currentHostId)?.projects ?? [])
-      if (project.copy) states[project.path] = project.copy.project.state;
-    return unreadRunRoutines(states).size > 0;
-  }, [builds, currentHostId]);
+  const unreadRuns = useMemo(() => hasUnreadRuns(builds, currentHostId), [builds, currentHostId]);
   useEffect(() => {
     if (!search) setUnreadRuns(unreadRuns);
   }, [unreadRuns, search]);
