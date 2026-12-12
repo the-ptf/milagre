@@ -34,7 +34,7 @@ test("the ready row counts what Angelo did on the PR", () => {
 
 test("the row puts what needs the owner first, and what Angelo is on while it works", () => {
   const question = { id: "q", header: "", question: "Retry or raise the timeout?", options: [] };
-  assert.deepEqual(babysitRow(status({ state: "needs-you", attention: { kind: "question", requestId: "a", question, more: false } })), {
+  assert.deepEqual(babysitRow(status({ state: "needs-you", attention: { kind: "question", requestId: "a", questions: [question] } })), {
     badge: "needs-you",
     text: "Retry or raise the timeout?",
   });

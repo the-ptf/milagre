@@ -21,6 +21,10 @@ export function babysitGroups(status) {
   return groups;
 }
 
+export function babysitMergeTarget({ routineId, pr: { repo, number, head } }) {
+  return { routineId, repo, number, head };
+}
+
 const firstLine = (text) =>
   String(text ?? "")
     .split("\n")
@@ -35,7 +39,7 @@ export function babysitRow(status) {
     case "needs-you":
       return {
         badge: "needs-you",
-        text: status.attention?.kind === "question" ? status.attention.question.question : (status.attention?.title ?? "Angelo is waiting for you"),
+        text: status.attention?.kind === "question" ? status.attention.questions[0].question : (status.attention?.title ?? "Angelo is waiting for you"),
       };
     case "ready":
       return { badge: "ready", text: `${pr} can merge`, tally };

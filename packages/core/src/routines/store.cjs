@@ -665,9 +665,8 @@ function createRoutineStore({
     assertWritable();
     if (!isObject(input)) throw new Error("A Routine needs its settings");
     const at = now();
-    if (input.target?.kind === "chat" && (input.trigger?.kind === "linear" || input.trigger?.kind === "webhook")) {
+    if (input.target?.kind === "chat" && ["linear", "webhook"].includes(input.trigger?.kind))
       throw new Error("Only schedule triggers can target an existing Chat");
-    }
     const name = checkText(input.name, "name", NAME_MAX);
     const isFlow = input.flow != null;
     const prompt = isFlow ? (typeof input.prompt === "string" ? input.prompt.slice(0, PROMPT_MAX) : "") : checkText(input.prompt, "prompt", PROMPT_MAX);
@@ -678,6 +677,7 @@ function createRoutineStore({
     if (trigger.kind === "pull-request" && target.kind !== "chat") throw new Error("A pull-request trigger must target an existing Chat");
     const createdBy = checkCreatedBy(input.createdBy);
     const routine = { id: id(), name, prompt, trigger, target, enabled: true, createdBy, runCount: 0, createdAt: at, updatedAt: at };
+    if (trigger.kind === "pull-request" && input.angelo === true) routine.angelo = true;
     if (isFlow) routine.flow = newFlow(input.flow, trigger.kind, at);
     if (routine.flow?.revision === 0) routine.enabled = false;
     for (const key of ["provider", "model", "permissionMode"]) if (input[key] != null) routine[key] = checkText(input[key], key);

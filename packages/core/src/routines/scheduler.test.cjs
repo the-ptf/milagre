@@ -2124,3 +2124,28 @@ test("an Orchestrator that refuses a Run fails it, and three failures in a row p
   assert.equal(after.completedAt, undefined);
   assert.match(after.pausedReason, /3 failed runs in a row/);
 });
+
+test("Angelo rechecks the Routine, hand-back and the origin after runner setup", async () => {
+  for (const change of ["pause", "remove", "hold", "idle", "now"]) {
+    const plan = { whileBusy: change === "now", prompt: "" };
+    const ctx = triggers({
+      chatOptions: {
+        ...onFeature,
+        angeloPlan: () => plan,
+        angeloRunner: async (routine) => {
+          if (change === "pause") ctx.store.update(routine.id, { enabled: false });
+          else if (change === "remove") ctx.store.remove(routine.id);
+          else if (change === "hold") plan.hold = true;
+          else ctx.state.busy.add("c1");
+          return { chatId: "angelo" };
+        },
+      },
+    });
+    const routine = createBabysit(ctx, { level: 4 });
+    ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
+    await ctx.scheduler.tick();
+    assert.equal(ctx.calls.send.length, change === "now" ? 1 : 0, change);
+    if (change === "now") assert.equal(ctx.calls.send[0].context.babysit.level, 1);
+    if (change === "idle" || change === "hold") assert.equal(ctx.calls.defer.length, 1);
+  }
+});

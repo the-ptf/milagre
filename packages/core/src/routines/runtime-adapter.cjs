@@ -5,7 +5,6 @@ const { shortTitle } = require("@milagre/shared/chats");
 const { routineIssueContext } = require("@milagre/shared/linear-issue");
 const { routineRunOf } = require("@milagre/shared/routines");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
-const { z } = require("zod");
 const { createGit } = require("../git/client.cjs");
 const { createRoutineStore } = require("./store.cjs");
 const { createGitActions } = require("../git-actions.cjs");
@@ -28,7 +27,6 @@ const knownMode = (mode) => (PERMISSION_MODES.has(mode) ? mode : undefined);
 const STOP_WAIT_MS = 5000;
 const START_TIMEOUT_MS = 2 * 60 * 1000;
 const git = createGit();
-const WITHHELD = new Set(["heartbeat_create", "routine_create", "routine_run_now", "routine_update", "routine_delete"]);
 const HOOK_REFUSED = "The relay won't take this webhook's URL yet. Rotate the URL if this stays.";
 const SIGNED_NEEDS_SECRET = "A signed webhook needs a signing secret.";
 
@@ -270,7 +268,7 @@ function routineChats({
     exists: (chatId) => cachedState(projectOfKey(chatId)) === undefined || Boolean(session(chatId)),
     archived: (chatId) => session(chatId)?.archived === true,
     busy: (chatId) => busy(chatId),
-    async send(chatId, { body, prompt, context, settings: claimed, pinned = false }) {
+    async send(chatId, { body, prompt, context, settings: claimed, pinned = false, canDeliver = () => true }) {
       if (isClosing()) throw new Error("Milagre is closing.");
       const projectPath = projectOfKey(chatId);
       const sessionId = sessionIdFromKey(chatId);
@@ -282,7 +280,7 @@ function routineChats({
         const state = await openState(projectPath, sessionId);
         const target = state?.sessions?.[sessionId];
         if (!target) throw new Error("That Chat is no longer in its Project.");
-        if (busy(chatId)) throw busyError();
+        if (!canDeliver() || busy(chatId)) throw busyError();
         const latest = pinned && claimed?.provider ? claimed : chats.turnSettings(chatId);
         const settings = latest ?? {
           provider: target.provider ?? claimed?.provider ?? "claude",
@@ -302,7 +300,7 @@ function routineChats({
           worktreeId: target.worktree_id ?? 0,
           canStart: () => {
             asks += 1;
-            if (asks > 2 || !busy(chatId)) return true;
+            if (canDeliver() && (asks > 2 || !busy(chatId))) return true;
             waited = true;
             return false;
           },
@@ -418,6 +416,18 @@ function orNull(get) {
   };
 }
 
+function savedChatSettings(chats, cachedState, chatId) {
+  const latest = chats.turnSettings(chatId);
+  const state = cachedState(projectOfKey(chatId));
+  const session = state?.sessions?.[sessionIdFromKey(chatId)];
+  if (!latest && !session) return null;
+  return {
+    provider: latest?.provider ?? session?.provider,
+    model: latest?.model || (state ? lastUserModel(state, sessionIdFromKey(chatId)) : undefined) || undefined,
+    permissionMode: knownMode(session?.permissionMode) ?? latest?.permissionMode,
+  };
+}
+
 function createRoutines({
   file,
   chats,
@@ -480,7 +490,6 @@ function createRoutines({
   let prPoller = null;
   const changed = () => {
     emit("routines:changed", {});
-    for (const routine of store.list()) if (routine.trigger.kind === "pull-request" && !routine.completedAt) angelo?.snapshotChanged(routine);
     poller?.sync();
     prPoller?.sync();
   };
@@ -519,10 +528,13 @@ function createRoutines({
     linearTools: () => getLinearTools(),
     notifyWaiting: (notice) => notifyWaiting(notice),
   });
+  const chatSettings = (chatId) => savedChatSettings(chats, cachedState, chatId);
   angelo = createAngeloBabysit({
     file,
     store,
     chats,
+    chatSettings,
+    openState,
     replyText: (chatId) => routineChatsView.replyText(chatId),
     checkTarget,
     keepTarget: (routine) => keepTarget(routine),
@@ -557,6 +569,7 @@ function createRoutines({
   prPoller = createPullRequestPoller({
     store,
     scheduler,
+    onSnapshot: angelo.snapshotChanged,
     read: (pr) => readPullRequestSnapshot(pr, { settings: pr.settings }),
     onChange: changed,
     now,
@@ -564,22 +577,13 @@ function createRoutines({
     ...(timers.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
   });
   const linearWorkspaces = () => (linearNow()?.enabled() ? linearNow().workspaces() : []).map((item) => item.id);
-  function chatSettings(chatId) {
-    const latest = chats.turnSettings(chatId);
-    const state = cachedState(projectOfKey(chatId));
-    const session = state?.sessions?.[sessionIdFromKey(chatId)];
-    if (!latest && !session) return null;
-    return {
-      provider: latest?.provider ?? session?.provider,
-      model: latest?.model || (state ? lastUserModel(state, sessionIdFromKey(chatId)) : undefined) || undefined,
-      permissionMode: knownMode(session?.permissionMode) ?? latest?.permissionMode,
-    };
-  }
   const startedByRoutine = (chatId) => {
     const routine = cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.routine;
     return Boolean(routine) && routine.hidden !== false;
   };
   const tools = createRoutineTools({
+    startedByRoutine,
+    ownsStopRule: angelo.ownsStopRule,
     store,
     scheduler,
     checkTarget,
@@ -713,9 +717,7 @@ function createRoutines({
 
   return {
     definitions: (chatId, reach) =>
-      [...tools.definitions(chatId, reach), ...(startedByRoutine(chatId) ? [flowOutputTool(chatId)] : [])]
-        .filter((tool) => !startedByRoutine(chatId) || !WITHHELD.has(tool.name))
-        .map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
+      tools.definitions(chatId, reach).map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
     observe(chatId, event) {
       try {
         scheduler.observe(chatId, event);
@@ -805,21 +807,6 @@ function createRoutines({
       return { run };
     },
   };
-
-  function flowOutputTool(chatId) {
-    return {
-      name: "flow_step_output",
-      description:
-        "Hand back the fields this Routine flow step asks for, once, when the work is done. The step's message lists the fields and their types; send them as `fields`. A step with no fields takes an empty object.",
-      input: { fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).describe("Each field the step asks for, by name.") },
-      readOnly: false,
-      run: async ({ fields }) => {
-        const result = scheduler.flowOutput(chatId, fields ?? {});
-        if (!result.ok) throw new Error(result.error);
-        return result.text;
-      },
-    };
-  }
 }
 
 const FLOW_ACTIONS = new Set(["approve", "reject", "pause", "resume", "end", "retry"]);

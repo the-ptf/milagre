@@ -77,3 +77,36 @@ test("an update that changes nothing but word order or case is still ignored", a
   const call = async () => JSON.stringify({ add: [], update: [{ id: "n", text: "you prefer SMALL prs" }], forget: [] });
   assert.equal(await learnFrom({ call, message: "small PRs please", notes }), null);
 });
+
+test("PR learning adds only local notes, keeps review suggestions disabled and cannot rewrite memory", async () => {
+  const { createLearning } = require("./memory-learn.cjs");
+  const local = { ...NOTES[1], project: "/app" };
+  let data = { memory: { notes: [NOTES[0], local] } };
+  const prompts = [];
+  const learning = createLearning({
+    store: {
+      read: () => data,
+      update: (fn) => {
+        data = fn(data);
+      },
+    },
+    settings: () => ({ babysitLearn: true }),
+    call:
+      () =>
+      async ({ prompt }) => {
+        prompts.push(prompt);
+        return JSON.stringify({ add: [{ text: "Use pnpm", project: null }], update: [{ id: "b", text: "replace" }], forget: ["a", "b"] });
+      },
+  });
+  await learning.fromBabysitting("Review comment", "/app", "review");
+  assert.match(prompts[0], /Project: \/app/);
+  assert.ok(!prompts[0].includes(NOTES[0].text));
+  assert.deepEqual(data.memory.notes.slice(0, 2), [NOTES[0], local]);
+  const suggestion = data.memory.notes[2];
+  assert.equal(suggestion.project, "/app");
+  assert.equal(suggestion.source, "PR review");
+  assert.equal(suggestion.enabled, false);
+  assert.equal(memoryForTask([suggestion], "/app"), "");
+  assert.match(memoryForTask([{ ...suggestion, enabled: true }], "/app"), /Use pnpm/);
+  assert.equal(memoryForTask([{ ...suggestion, enabled: true }], "/other"), "");
+});

@@ -159,4 +159,16 @@ function isGreen(snapshot) {
   );
 }
 
-module.exports = { parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, isGreen, BABYSIT_MARKER };
+async function mergeWatchedPullRequest({ repo, number, head }, { exec = defaultExec, env = process.env } = {}) {
+  const { host, owner, name } = splitRepo(repo);
+  if (!/^[a-f0-9]{40}$/i.test(head) || ![host, owner, name].every((part) => /^[a-z0-9][a-z0-9_.-]*$/i.test(part)) || !Number.isSafeInteger(number))
+    throw new Error("The watched PR needs a valid repository, number and head commit.");
+  const args = ["api", "--hostname", host, "--method", "PUT", `repos/${owner}/${name}/pulls/${number}/merge`, "-f", "merge_method=squash", "-f", `sha=${head}`];
+  const result = await exec("gh", args, ghOptions(undefined, env)).catch((error) => {
+    throw new Error(ghMessage(error), { cause: error });
+  });
+  const response = JSON.parse(result.stdout);
+  if (response.merged !== true) throw new Error(response.message || "GitHub did not merge this PR.");
+}
+
+module.exports = { mergeWatchedPullRequest, parsePullRequestUrl, readPullRequestSnapshot, diffSnapshots, isGreen, BABYSIT_MARKER };

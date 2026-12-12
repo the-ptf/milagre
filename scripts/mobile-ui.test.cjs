@@ -2145,6 +2145,7 @@ test("the phone tray confirms only the current PR and ignores an older status ar
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
     "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation },
+    "./questions": { Questions: "Questions" },
     "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
     "@milagre/shared/babysit": require("@milagre/shared/babysit"),
     "@hugeicons/core-free-icons": {},
@@ -2164,14 +2165,14 @@ test("the phone tray confirms only the current PR and ignores an older status ar
       return { close() {} };
     },
     call: async (method, args) => {
-      if (method === "pr:merge") return merges.push(args[0].number);
+      if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
       assert.equal(method, "babysit:status");
       const read = deferred();
       reads.push(read);
       return read.promise;
     },
   };
-  const ready = (number) => ({ state: "ready", routineId: String(number), pr: { number }, cwd: "/wt", items: [], quiet: [] });
+  const ready = (number, head = "first") => ({ state: "ready", routineId: String(number), pr: { number, head }, cwd: "/wt", items: [], quiet: [] });
   const button = () => {
     react.begin();
     const tree = BabysitTray({ client, chatId: "/project#1" });
@@ -2191,8 +2192,13 @@ test("the phone tray confirms only the current PR and ignores an older status ar
   reads[1].resolve(ready(1));
   await new Promise(setImmediate);
   assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  reads[3].resolve(ready(2, "second"));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
   button().onPress();
-  assert.deepEqual(merges, [2]);
+  button().onPress();
+  assert.deepEqual(merges, [[2, "second"]]);
   react.unmount();
 });
 

@@ -43,7 +43,7 @@ function fakeTimers() {
   };
 }
 
-function setup({ file, settings = {} } = {}) {
+function setup({ file, settings = {}, onSnapshot } = {}) {
   const dir = file ? path.dirname(file) : fs.mkdtempSync(path.join(os.tmpdir(), "pr-poller-"));
   file ??= path.join(dir, "routines.json");
   const clock = { t: START };
@@ -68,6 +68,7 @@ function setup({ file, settings = {} } = {}) {
       if (world.error) throw world.error;
       return structuredClone(world.next);
     },
+    onSnapshot,
     onChange: () => changes.push(clock.t),
     now: () => clock.t,
     setTimeout: timers.setTimeout,
@@ -460,4 +461,17 @@ test("a failure to hand changes over is not reported as a GitHub error", async (
   // The snapshot didn't move on, so the next poll hands the change over.
   await ctx.poll();
   assert.equal(ctx.delivered.length, 1);
+});
+
+test("a quiet passing snapshot notifies the tray even when watching continues", async () => {
+  const seen = [];
+  const ctx = setup({ settings: { stopWhenGreen: false }, onSnapshot: (_, next) => seen.push(next.pendingChecks) });
+  ctx.routine();
+  ctx.poller.start();
+  for (const pendingChecks of [1, 0, 0]) {
+    ctx.world.next = snapshot({ totalChecks: 1, pendingChecks });
+    await ctx.poll();
+  }
+  assert.deepEqual(ctx.delivered, []);
+  assert.deepEqual(seen, [1, 0]);
 });

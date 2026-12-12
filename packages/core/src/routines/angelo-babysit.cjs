@@ -4,7 +4,8 @@ const { randomUUID } = require("node:crypto");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { babysitStoppedText } = require("@milagre/shared/babysit");
-const { isGreen } = require("./pull-request-watch.cjs");
+const { validAnswers } = require("../agents/questions.cjs");
+const { isGreen, mergeWatchedPullRequest } = require("./pull-request-watch.cjs");
 
 const BABYSIT_DEFAULT_DAYS = 30;
 const DAY_MS = 864e5;
@@ -83,8 +84,7 @@ function attentionIn(run) {
       detail: approval.command ?? approval.description ?? null,
     };
   const question = run.questions?.find((request) => !(request.requestId in answered) && !request.secretRequest && !request.bugReport);
-  if (question?.questions?.[0])
-    return { kind: "question", requestId: question.requestId, question: question.questions[0], more: question.questions.length > 1 };
+  if (question?.questions?.[0]) return { kind: "question", requestId: question.requestId, questions: question.questions };
   return null;
 }
 
@@ -92,12 +92,81 @@ function stateOf(entry, { attention, enabled, ready, busy }) {
   const end = entry.end?.reason;
   if (end === "merged" || end === "closed") return end;
   if (entry.mode === "ask" && !entry.accepted) return "asking";
-  if (attention) return "needs-you";
   if (entry.held) return "held";
+  if (attention) return "needs-you";
   if (busy && !end) return "working";
   if (ready) return "ready";
   if (end) return "ended";
   return enabled ? "waiting" : "paused";
+}
+
+async function answerRunner(entry, input, request, port, learn) {
+  const refused = "That question is no longer waiting for an answer.";
+  if (request?.kind !== "question" || request.requestId !== input.requestId) throw new Error(refused);
+  const { answers, images } = input;
+  if (
+    !validAnswers(answers) ||
+    (answers !== null &&
+      !request.questions.every(({ id, multiSelect }) => {
+        const values = answers?.[id];
+        return (
+          Array.isArray(values) &&
+          (multiSelect || values.length <= 1) &&
+          (values.some((value) => typeof value === "string" && value.trim()) || images?.[id]?.length)
+        );
+      }))
+  )
+    throw new Error("Answer every question before submitting.");
+  const summary = request.questions
+    .map((question) => (question.secret ? "[hidden answer]" : answers?.[question.id]?.join(", ")))
+    .filter(Boolean)
+    .join(", ");
+  if (!(await port.answer(entry.runner, request.requestId, answers, images, summary))) throw new Error(refused);
+  if (!answers) return;
+  for (const question of request.questions) {
+    const said = answers[question.id].join(", ");
+    if (!question.secret && said) learn(`Angelo asked: "${question.question}". The developer answered: "${said}".`, entry.origin, "answer");
+  }
+}
+
+function chatWorkspace(origin, state) {
+  return origin?.workspacePath ?? state?.worktrees?.[origin?.worktree_id]?.path ?? null;
+}
+
+function trayStatus({ routine, entry }, store, chats, settings, port, cachedState, session) {
+  const chatId = entry.origin;
+  const attention = attentionIn(chats.runs?.[entry.runner]);
+  const runs = store.runs(routine.id);
+  const passes = runs.filter((run) => run.status !== "running" && run.status !== "missed");
+  const working = runs.find((run) => run.status === "running" && run.chatId && run.chatId === entry.runner);
+  const snapshot = store.prSnapshot(routine.id)?.snapshot ?? entry.finalSnapshot ?? null;
+  const projectPath = projectOfKey(chatId);
+  const state = stateOf(entry, {
+    attention,
+    enabled: routine.enabled,
+    ready: entry.end?.reason === "green" || isGreen(snapshot),
+    busy: Boolean(entry.runner && chats.isBusy?.(entry.runner)),
+  });
+  return {
+    routineId: routine.id,
+    pr: { number: routine.trigger.number, url: routine.trigger.url, repo: routine.trigger.repo, head: snapshot?.headOid ?? null },
+    state,
+    runnerChatId: entry.runner ?? null,
+    since: routine.createdAt,
+    endedAt: entry.end?.at ?? null,
+    level: routine.trigger.settings?.level ?? 3,
+    takeOver: settings?.babysitTakeOver ?? "idle",
+    memory: settings?.babysitMemory !== false && Boolean(port?.memory?.(projectPath)),
+    passes: passes.length,
+    quiet: passes.filter((run) => run.status === "quiet").map((run) => run.startedAt),
+    working: working ? { summary: working.event?.summary ?? null, title: working.title ?? null } : null,
+    latest: passes.find((run) => run.status !== "quiet")?.title ?? null,
+    attention,
+    checks: snapshot ? { total: snapshot.totalChecks ?? 0, failing: snapshot.failingChecks?.length ?? 0, pending: snapshot.pendingChecks ?? 0 } : null,
+    approved: snapshot?.reviewDecision === "APPROVED",
+    items: entry.items ?? [],
+    cwd: chatWorkspace(session(chatId), cachedState(projectPath)),
+  };
 }
 
 /**
@@ -113,6 +182,9 @@ function createAngeloBabysit({
   chats,
   replyText,
   checkTarget,
+  chatSettings,
+  openState,
+  merge = mergeWatchedPullRequest,
   keepTarget,
   track,
   changed,
@@ -147,6 +219,7 @@ function createAngeloBabysit({
     const name = `Babysit PR #${number}`;
     const routine = store.create({
       name,
+      angelo: mode !== "chat",
       prompt: name,
       trigger: { kind: "pull-request", url, repo, number, settings: { ...babysit } },
       target,
@@ -162,8 +235,6 @@ function createAngeloBabysit({
     touch(target.chatId);
     return routine;
   }
-
-  const ready = (routine, entry) => entry.end?.reason === "green" || isGreen(store.prSnapshot(routine.id)?.snapshot);
 
   function noteStopped(routine, reason) {
     if (routine?.trigger?.kind !== "pull-request" || routine.target?.kind !== "chat") return;
@@ -202,7 +273,9 @@ function createAngeloBabysit({
   /** What the scheduler does with a pass of `routine`: null runs it in its own Chat as always. */
   function plan(routine) {
     const entry = entryOf(routine.id);
-    if (!entry || entry.mode === "chat") return null;
+    if (!entry) return routine.angelo ? { hold: true } : null;
+    if (entry.origin !== routine.target.chatId || !["chat", "ask", "angelo"].includes(entry.mode)) return { hold: true };
+    if (entry.mode === "chat") return null;
     if ((entry.mode === "ask" && !entry.accepted) || entry.held) return { hold: true };
     const memory = settings()?.babysitMemory === false ? "" : (port?.memory?.(projectOfKey(entry.origin)) ?? "");
     return { whileBusy: entry.mode === "angelo" && settings()?.babysitTakeOver === "now", prompt: `${ANGELO_HINT}${memory}` };
@@ -212,6 +285,7 @@ function createAngeloBabysit({
   async function runner(routine, run) {
     const entry = entryOf(routine.id);
     const origin = routine.target.chatId;
+    if (!session(origin)) await openState(projectOfKey(origin), sessionIdFromKey(origin));
     learnReviews(run, origin);
     const current = entry.runner ? session(entry.runner) : null;
     if (current && !current.archived) return { chatId: entry.runner, settings: turnSettings(origin) };
@@ -228,19 +302,19 @@ function createAngeloBabysit({
   }
 
   function turnSettings(origin) {
-    const latest = chats.turnSettings?.(origin);
+    const latest = chats.turnSettings?.(origin) ?? chatSettings?.(origin);
     const mode = session(origin)?.permissionMode;
     return latest?.provider ? { ...latest, ...(mode ? { permissionMode: mode } : {}) } : null;
   }
 
-  function learn(text, chatId) {
+  function learn(text, chatId, source) {
     if (!text || settings()?.babysitLearn !== true) return;
-    Promise.resolve(port?.learn?.(text, projectOfKey(chatId))).catch((error) => console.warn("[babysit] couldn't learn from a pass", error));
+    Promise.resolve(port?.learn?.(text, projectOfKey(chatId), source)).catch((error) => console.warn("[babysit] couldn't learn from a pass", error));
   }
 
   function learnReviews(run, origin) {
     for (const line of String(run.event?.summary ?? "").split("\n"))
-      if (REVIEW_LINE.test(line.trim())) learn(`A code review comment on the developer's PR. ${line.trim()}`, origin);
+      if (REVIEW_LINE.test(line.trim())) learn(`A code review comment on the developer's PR. ${line.trim()}`, origin, "review");
   }
 
   function collect(routineId, entry) {
@@ -283,59 +357,40 @@ function createAngeloBabysit({
   function status(chatId) {
     const found = routineFor(chatId);
     if (!found) return null;
-    const { routine, entry } = found;
-    const attention = needsYou(entry.runner);
-    const runs = store.runs(routine.id);
-    const passes = runs.filter((run) => run.status !== "running" && run.status !== "missed");
-    const working = runs.find((run) => run.status === "running" && run.chatId && run.chatId === entry.runner);
-    const snapshot = store.prSnapshot(routine.id)?.snapshot ?? null;
-    const projectPath = projectOfKey(chatId);
-    const state = stateOf(entry, {
-      attention,
-      enabled: routine.enabled,
-      ready: ready(routine, entry),
-      busy: Boolean(entry.runner && chats.isBusy?.(entry.runner)),
-    });
-    return {
-      routineId: routine.id,
-      pr: { number: routine.trigger.number, url: routine.trigger.url },
-      state,
-      runnerChatId: entry.runner ?? null,
-      since: routine.createdAt,
-      endedAt: entry.end?.at ?? null,
-      level: routine.trigger.settings?.level ?? 3,
-      takeOver: settings()?.babysitTakeOver ?? "idle",
-      memory: settings()?.babysitMemory !== false && Boolean(port?.memory?.(projectPath)),
-      passes: passes.length,
-      quiet: passes.filter((run) => run.status === "quiet").map((run) => run.startedAt),
-      working: working ? { summary: working.event?.summary ?? null, title: working.title ?? null } : null,
-      latest: passes.find((run) => run.status !== "quiet")?.title ?? null,
-      attention,
-      checks: snapshot ? { total: snapshot.totalChecks ?? 0, failing: snapshot.failingChecks?.length ?? 0, pending: snapshot.pendingChecks ?? 0 } : null,
-      approved: snapshot?.reviewDecision === "APPROVED",
-      items: entry.items ?? [],
-      cwd: session(chatId)?.workspacePath ?? cachedState(projectPath)?.worktrees?.[session(chatId)?.worktree_id]?.path ?? null,
-    };
+    return trayStatus(found, store, chats, settings(), port, cachedState, session);
+  }
+
+  async function mergeReady(routine, entry, input) {
+    const current = status(entry.origin);
+    const { pr } = current;
+    if (current.state !== "ready" || !pr.head || pr.head !== input.head || pr.repo !== input.repo || pr.number !== input.number)
+      throw new Error("The PR changed. Check it again before merging.");
+    await merge(pr);
+    entry.end = { reason: "merged", at: now() };
+    if (!routine.completedAt) store.complete(routine.id, "merged");
   }
 
   async function act(chatId, action, input = {}) {
     const found = routineFor(chatId);
-    if (!found) throw new Error("Angelo isn't babysitting a PR from this Chat.");
+    if (!found || input.routineId !== found.routine.id) throw new Error("This PR is no longer in the tray.");
     const { routine, entry } = found;
     if (action === "accept") entry.accepted = true;
     else if (action === "decline") entry.mode = "chat";
-    else if (action === "hand-back") entry.held = true;
-    else if (action === "resume") entry.held = false;
+    else if (action === "hand-back") {
+      entry.held = true;
+      save();
+      try {
+        if (entry.runner && (needsYou(entry.runner) || chats.isBusy?.(entry.runner))) await port.stop(entry.runner);
+      } catch (error) {
+        entry.held = false;
+        save();
+        throw error;
+      }
+    } else if (action === "resume") entry.held = false;
     else if (action === "dismiss") entry.dismissed = true;
-    else if (action === "answer") {
-      const attention = needsYou(entry.runner);
-      if (attention?.kind !== "question" || attention.requestId !== input.requestId) throw new Error("That question was already answered.");
-      await port.answer(entry.runner, input.requestId, input.answers);
-      const said = Object.values(input.answers ?? {})
-        .flat()
-        .join(", ");
-      learn(`While babysitting PR #${routine.trigger.number}, Angelo asked: "${attention.question.question}". The developer answered: "${said}".`, chatId);
-    } else throw new Error("That isn't something Angelo does with a PR.");
+    else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
+    else if (action === "merge") await mergeReady(routine, entry, input);
+    else throw new Error("That isn't something Angelo does with a PR.");
     save();
     changed();
     touch(chatId);
@@ -353,14 +408,23 @@ function createAngeloBabysit({
     if (any) save();
   }
 
-  function snapshotChanged(routine) {
+  function snapshotChanged(routine, snapshot, ending) {
     const entry = entryOf(routine.id);
-    if (!entry || entry.mode === "chat" || entry.notified || !isGreen(store.prSnapshot(routine.id)?.snapshot)) return;
-    readyNotice(routine, entry);
+    if (!entry || entry.mode === "chat") return;
+    if (ending) {
+      const { headOid, totalChecks, reviewDecision } = snapshot;
+      entry.finalSnapshot = { headOid, totalChecks, reviewDecision };
+      return;
+    }
+    if (isGreen(snapshot)) readyNotice(routine, entry);
     touch(entry.origin);
   }
 
   return {
+    ownsStopRule(chatId, routine) {
+      const entry = entryOf(routine?.id);
+      return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());
+    },
     createBabysit,
     noteStopped,
     isStop: (reason) => BABYSIT_STOPS.has(reason),

@@ -14,12 +14,13 @@ const ANGELO = {
   babysitNotifyReady: true,
 };
 
-function harness({ angelo = ANGELO, reply = "", runs = {}, snapshot = null, busy = false } = {}) {
+function harness({ angelo = ANGELO, reply = "", runs = {}, snapshot = null, busy = false, accepted = true, saved = null, merge = async () => {} } = {}) {
   const routines = new Map();
   const sessions = { 2: { worktree_id: 1, workspacePath: "/wt" } };
   const answered = [];
   const learned = [];
   const notices = [];
+  const stopped = [];
   let made = 3;
   const store = {
     create: (routine) => {
@@ -34,11 +35,13 @@ function harness({ angelo = ANGELO, reply = "", runs = {}, snapshot = null, busy
   const chats = {
     runs,
     emptyChat: async () => made++,
-    turnSettings: () => ({ provider: "claude", model: "opus" }),
+    turnSettings: () => (saved ? null : { provider: "claude", model: "opus" }),
     isBusy: () => busy,
   };
   const babysit = createAngeloBabysit({
     file: null,
+    merge,
+    chatSettings: () => saved,
     store,
     chats,
     replyText: () => reply,
@@ -54,11 +57,18 @@ function harness({ angelo = ANGELO, reply = "", runs = {}, snapshot = null, busy
     settings: () => angelo,
     memory: () => "\n\nWhat Angelo knows: prefers squash merges.",
     learn: (text) => learned.push(text),
-    answer: async (chatId, requestId, answers) => answered.push({ chatId, requestId, answers }),
+    stop: async (chatId) => {
+      stopped.push(chatId);
+      delete runs[chatId];
+    },
+    answer: async (chatId, requestId, answers) => {
+      answered.push({ chatId, requestId, answers });
+      return accepted;
+    },
   });
   const open = (options = {}) =>
     babysit.createBabysit({ chatId: ORIGIN, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: { level: 3 }, ...options });
-  return { babysit, open, answered, learned, notices, sessions };
+  return { babysit, open, answered, learned, notices, sessions, stopped };
 }
 
 test("a pass's reply ends in Fixed, Answered and Left alone lines, read with their commit", () => {
@@ -108,21 +118,21 @@ test("with the sidebar switch off, a task Chat on the board or Babysit PRs off, 
   assert.equal(await babysitOff.open({ babysitOn: false }), null);
 });
 
-test("Ask each time holds every pass until the owner lets Angelo babysit it, and Not now gives it back to the Chat", async () => {
+test("Ask once per PR holds passes until the owner lets Angelo babysit it, and Not now gives it back to the Chat", async () => {
   const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
   const routine = await open();
   assert.deepEqual(babysit.plan(routine), { hold: true });
   assert.equal(babysit.status(ORIGIN).state, "asking");
-  await babysit.act(ORIGIN, "accept");
+  await babysit.act(ORIGIN, "accept", { routineId: routine.id });
   assert.ok(babysit.plan(routine).prompt);
-  await babysit.act(ORIGIN, "decline");
+  await babysit.act(ORIGIN, "decline", { routineId: routine.id });
   assert.equal(babysit.plan(routine), null);
 });
 
 test("handing the PR back holds Angelo's passes until the owner's next turn in the Chat ends", async () => {
   const { babysit, open } = harness();
   const routine = await open();
-  assert.equal((await babysit.act(ORIGIN, "hand-back")).state, "held");
+  assert.equal((await babysit.act(ORIGIN, "hand-back", { routineId: routine.id })).state, "held");
   assert.deepEqual(babysit.plan(routine), { hold: true });
   babysit.observe(ORIGIN, { type: "turn-completed" });
   assert.equal(babysit.status(ORIGIN).state, "waiting");
@@ -136,13 +146,13 @@ test("a question Angelo asks shows in the tray, and the owner's answer reaches i
   await babysit.runner(routine, { id: "run1", event: { summary: "Review comment from @mira: retry instead?" } });
   const status = babysit.status(ORIGIN);
   assert.equal(status.state, "needs-you");
-  assert.equal(status.attention.question.question, "Raise the timeout or retry?");
-  await babysit.act(ORIGIN, "answer", { requestId: "ask1", answers: { q: ["Retry"] } });
+  assert.equal(status.attention.questions[0].question, "Raise the timeout or retry?");
+  await babysit.act(ORIGIN, "answer", { routineId: routine.id, requestId: "ask1", answers: { q: ["Retry"] } });
   assert.deepEqual(answered, [{ chatId: "/project#3", requestId: "ask1", answers: { q: ["Retry"] } }]);
   assert.equal(learned.length, 2);
   assert.match(learned[0], /code review comment.*@mira/);
   assert.match(learned[1], /answered: "Retry"/);
-  await assert.rejects(babysit.act(ORIGIN, "answer", { requestId: "gone", answers: {} }), /already answered/);
+  await assert.rejects(babysit.act(ORIGIN, "answer", { routineId: routine.id, requestId: "gone", answers: {} }), /no longer waiting/);
 });
 
 test("what each pass did is read from the end of its reply when Angelo's turn ends", async () => {
@@ -169,7 +179,7 @@ test("a green stop leaves the tray ready to merge, tells the owner once, and Dis
   assert.equal(notices[0].title, "PR #42 is ready to merge");
   babysit.noteStopped(routine, "merged");
   assert.equal(babysit.status(ORIGIN).state, "merged");
-  await babysit.act(ORIGIN, "dismiss");
+  await babysit.act(ORIGIN, "dismiss", { routineId: routine.id });
   assert.equal(babysit.status(ORIGIN), null);
 });
 
@@ -190,4 +200,65 @@ test("a pass Angelo is still running shows as working even on a PR that could me
   const busy = harness({ snapshot: green, busy: true });
   await busy.babysit.runner(await busy.open(), { id: "run1", event: { summary: "" } });
   assert.equal(busy.babysit.status(ORIGIN).state, "working");
+});
+
+test("a missing Angelo record holds a delegated pass and stale actions cannot apply to a newer PR", async () => {
+  const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
+  const first = await open();
+  assert.deepEqual(harness().babysit.plan(first), { hold: true });
+  const second = await open({ number: 43 });
+  await assert.rejects(babysit.act(ORIGIN, "accept", { routineId: first.id }), /no longer in the tray/);
+  assert.deepEqual(babysit.plan(second), { hold: true });
+});
+
+test("the runner uses saved settings and hand-back stops its pending approval", async () => {
+  const saved = { provider: "codex", model: "test", permissionMode: "ask" };
+  const { babysit, open, stopped } = harness({ saved, runs: { "/project#3": { approvals: [{ requestId: "a1", title: "Run?" }] } } });
+  const routine = await open({ settings: { ownRule: true, ownRuleText: "Stop after review" } });
+  const runner = await babysit.runner(routine, { id: "run1" });
+  assert.deepEqual(runner.settings, saved);
+  assert.ok(babysit.ownsStopRule(runner.chatId, routine));
+  assert.equal(babysit.ownsStopRule("/project#4", routine), false);
+  assert.equal(babysit.status(ORIGIN).state, "needs-you");
+  const next = await babysit.act(ORIGIN, "hand-back", { routineId: routine.id });
+  assert.deepEqual(stopped, [runner.chatId]);
+  assert.equal(next.state, "held");
+  assert.equal(next.attention, null);
+});
+
+test("a complete custom and multi-select reply is required and a refused reply never teaches Angelo", async () => {
+  const questions = [
+    { id: "a", question: "Where?", allowOther: true },
+    { id: "b", question: "Which?", multiSelect: true },
+  ];
+  const runs = { "/project#3": { questions: [{ requestId: "ask", questions }] } };
+  const { babysit, open, learned, answered } = harness({ runs, accepted: false });
+  const routine = await open();
+  await babysit.runner(routine, { id: "run1" });
+  assert.deepEqual(babysit.status(ORIGIN).attention.questions, questions);
+  const input = { routineId: routine.id, requestId: "ask", answers: { a: ["Canada"] } };
+  await assert.rejects(babysit.act(ORIGIN, "answer", input), /every question/);
+  assert.equal(answered.length, 0);
+  input.answers.b = ["One", "Two"];
+  await assert.rejects(babysit.act(ORIGIN, "answer", input), /no longer waiting/);
+  assert.deepEqual(answered[0].answers, input.answers);
+  assert.deepEqual(learned, []);
+});
+
+test("the final green snapshot binds Merge to the watched repo and head and the tray ends as merged", async () => {
+  const merged = [];
+  const { babysit, open } = harness({ merge: async (pr) => merged.push(pr) });
+  const routine = await open();
+  babysit.snapshotChanged(routine, { headOid: "a".repeat(40), totalChecks: 4 }, true);
+  routine.completedAt = 1;
+  babysit.noteStopped(routine, "green");
+  const { pr, routineId } = babysit.status(ORIGIN);
+  assert.equal(pr.head, "a".repeat(40));
+  const action = (patch) => babysit.act(ORIGIN, "merge", { routineId, ...pr, ...patch });
+  await assert.rejects(action({ repo: "github.com/other/app" }), /PR changed/);
+  await assert.rejects(action({ head: "b".repeat(40) }), /PR changed/);
+  assert.equal(merged.length, 0);
+  assert.equal((await action({})).state, "merged");
+  assert.deepEqual(merged, [pr]);
+  await assert.rejects(action({}), /PR changed/);
 });

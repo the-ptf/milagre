@@ -179,7 +179,7 @@ function pickedModel(id: string): OrchestratorSettings["router"] | null {
 
 const TAKE_OVER: { id: BabysitTakeOver; title: string }[] = [
   { id: "idle", title: "When the Chat is idle" },
-  { id: "ask", title: "Ask each time" },
+  { id: "ask", title: "Ask once per PR" },
   { id: "now", title: "Right away" },
 ];
 
@@ -277,7 +277,9 @@ export function OrchestratorSection({
           </View>
           <View style={{ gap: space.xs, paddingVertical: space.md }}>
             <Toggle title="Learn from babysitting" selected={settings.babysitLearn} onPress={() => save({ babysitLearn: !settings.babysitLearn })} />
-            <Text style={styles.caption}>Learns from your answers in the tray and from code review comments on your PRs</Text>
+            <Text style={styles.caption}>
+              Learns from your answers in the tray. Suggestions from code review comments stay off until you enable them in Memory.
+            </Text>
           </View>
           <View style={{ gap: space.xs, paddingVertical: space.md }}>
             <Toggle

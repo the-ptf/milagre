@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
 const { diffSnapshots } = require("./pull-request-watch.cjs");
 const { ghMessage } = require("../pull-request-review.cjs");
 
@@ -32,6 +33,7 @@ function createPullRequestPoller({
   scheduler,
   read,
   onChange = () => {},
+  onSnapshot = () => {},
   now = Date.now,
   setTimeout: setTimer = setTimeout,
   clearTimeout: clearTimer = clearTimeout,
@@ -160,8 +162,10 @@ function createPullRequestPoller({
           const routine = store.get(id);
           if (!live(routine)) return void drop(id);
           const at = now();
-          const decision = decide(routine, store.prSnapshot(id), next, at, store.hasPending(id));
+          const previous = store.prSnapshot(id);
+          const decision = decide(routine, previous, next, at, store.hasPending(id));
           if (decision.stop) {
+            if (decision.stop === "green") onSnapshot(routine, next, true);
             store.complete(id, decision.stop === "closed" && next.state === "MERGED" ? "merged" : decision.stop);
             drop(id);
             onChange();
@@ -171,6 +175,7 @@ function createPullRequestPoller({
           // Handed over before the snapshot moves on: a crash in between hands the same changes over again, perhaps as
           if (handing.length) scheduler.enqueueEvents([{ at, routineId: id, event: eventOf(routine, handing, kept, next, at) }]);
           store.setPrSnapshot(id, kept);
+          if (!isDeepStrictEqual(previous?.snapshot, next)) onSnapshot(routine, next, false);
           setError(routine, null);
         } catch (error) {
           console.warn(`[routines] pull request poll of ${id} could not be applied`, error?.message ?? error);

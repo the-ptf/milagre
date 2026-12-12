@@ -5,12 +5,16 @@ import {
   babysitClock,
   babysitFoot,
   babysitGroups,
+  babysitMergeTarget,
   babysitRow,
   type AngeloBabysitAction,
   type AngeloBabysitGroup,
   type AngeloBabysitStatus,
 } from "@milagre/shared/angelo-babysit";
 import { BABYSIT_LEVELS } from "@milagre/shared/babysit";
+import { projectOfKey } from "@milagre/shared/agent-runs";
+import { prepareAnswerImages } from "./attachments";
+import { Questions } from "./questions";
 import type { Client } from "./client";
 import { composerLedge, duration, easing, radius, space, type } from "./design-tokens";
 import {
@@ -138,7 +142,7 @@ function nowContent(status: AngeloBabysitStatus) {
       return {
         icon: Wrench01Icon,
         title: `Babysit ${pr} for you?`,
-        body: "Angelo works on it in a Chat of its own and reports here, so this Chat stays quiet.",
+        body: "Angelo will handle every pass for this PR in its own Chat and report here until you stop watching.",
       };
     case "paused":
       return { icon: Wrench01Icon, title: `Babysitting ${pr} is paused`, body: "No passes run until you resume it." };
@@ -164,7 +168,7 @@ function NowCard({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const babysit = (action: AngeloBabysitAction, input?: unknown) => act(() => client.call("babysit:act", [chatId, action, input ?? {}]));
+  const babysit = (action: AngeloBabysitAction) => act(() => client.call("babysit:act", [chatId, action, { routineId: status.routineId }]));
   const respond = (requestId: string, decision: "allow" | "deny") =>
     act(() => client.call("agent:respond-permission", [{ chatId: status.runnerChatId ?? "", requestId, decision }]));
   const level = BABYSIT_LEVELS.find((entry) => entry.level === status.level);
@@ -176,20 +180,22 @@ function NowCard({
   let actions: ReactNode = null;
   if (attention?.kind === "question") {
     icon = HelpCircleIcon;
-    title = attention.question.question;
-    body = attention.question.header || null;
+    title = "Angelo needs your answer";
+    body = null;
     actions = (
       <>
-        {attention.question.options.map((option, index) => (
-          <PillButton
-            key={option.label}
-            title={option.label}
-            size="small"
-            variant={index === 0 ? "primary" : "secondary"}
-            disabled={busy}
-            onPress={() => babysit("answer", { requestId: attention.requestId, answers: { [attention.question.id]: [option.label] } })}
-          />
-        ))}
+        <Questions
+          key={attention.requestId}
+          variant="inline"
+          request={attention}
+          busy={busy}
+          submit={(answers, _summary, images) =>
+            act(async () => {
+              const uploaded = await prepareAnswerImages(client, projectOfKey(chatId), images);
+              return client.call("babysit:act", [chatId, "answer", { routineId: status.routineId, requestId: attention.requestId, answers, images: uploaded }]);
+            })
+          }
+        />
         {handBack}
       </>
     );
@@ -355,14 +361,15 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
       .catch((cause: Error) => setError(cause.message))
       .finally(() => setBusy(false));
   };
-  const confirming = confirmingId === status.routineId;
+  const mergeId = JSON.stringify(babysitMergeTarget(status));
+  const confirming = confirmingId === mergeId;
   const merge = () => {
-    if (!confirming) return setConfirmingId(status.routineId);
+    if (!confirming) return setConfirmingId(mergeId);
     setConfirmingId(null);
-    if (status.cwd) act(() => client.call("pr:merge", [{ cwd: status.cwd, number: status.pr.number, method: "squash" }]));
+    act(() => client.call("babysit:act", [chatId, "merge", babysitMergeTarget(status)]));
   };
   const mergeButton = (
-    <PillButton title={confirming ? "Confirm merge" : "Merge"} icon={GitMergeIcon} size="small" disabled={busy || !status.cwd} onPress={merge} />
+    <PillButton title={confirming ? "Confirm merge" : "Merge"} icon={GitMergeIcon} size="small" disabled={busy || !status.pr.head} onPress={merge} />
   );
   const row = babysitRow(status);
   const live = !["merged", "closed", "ended"].includes(status.state);
@@ -380,7 +387,13 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
         onPress={() => act(() => client.call("routines:update", [status.routineId, { enabled: true }]))}
       />
     ) : !live ? (
-      <PillButton title="Dismiss" size="small" variant="plain" disabled={busy} onPress={() => act(() => client.call("babysit:act", [chatId, "dismiss", {}]))} />
+      <PillButton
+        title="Dismiss"
+        size="small"
+        variant="plain"
+        disabled={busy}
+        onPress={() => act(() => client.call("babysit:act", [chatId, "dismiss", { routineId: status.routineId }]))}
+      />
     ) : null;
   const footAction =
     status.state === "ready" || status.state === "paused" ? (

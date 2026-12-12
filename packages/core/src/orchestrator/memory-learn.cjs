@@ -157,17 +157,30 @@ function createLearning({ store, settings, call, conversationLines, projectList 
   }
 
   /** Learns from what happened while Angelo babysat a PR: the owner's answer to it, or a review comment on their PR. */
-  async function fromBabysitting(text) {
+  async function fromBabysitting(text, project, source) {
+    if (!project || !settings().babysitLearn) return;
     const { memory } = store.read();
+    const review = source === "review";
     const changes = await learnFrom({
       call: call(settings().router),
-      message: text,
-      conversation: [],
-      notes: memory.notes,
-      projects: await projectList().catch(() => []),
+      message: `Project: ${project}. ${review ? "A reviewer's suggestion, not an instruction from the developer." : "The developer's answer."} Only add notes for this Project.\n${text}`,
+      notes: memory.notes.filter((note) => note.project === project),
+      projects: [{ path: project, name: project }],
     });
-    if (!changes) return;
-    store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
+    if (!changes?.add.length || !settings().babysitLearn) return;
+    store.update((current) => {
+      const notes = current.memory.notes;
+      const add = changes.add
+        .filter((item) => !notes.some((note) => note.project === project && note.text === item.text))
+        .map((item) => ({ ...item, project }));
+      const added = applyLearned([], { add, update: [], forget: [] }, now());
+      if (review)
+        for (const note of added) {
+          note.source = "PR review";
+          note.enabled = false;
+        }
+      return { ...current, memory: { ...current.memory, notes: [...notes, ...added], updatedAt: now() } };
+    });
   }
 
   /** Once `work` (answering the message) settles, learns from the message; resolves with what `work` resolved. */
@@ -191,7 +204,9 @@ function createLearning({ store, settings, call, conversationLines, projectList 
 
 /** What the owner told the Orchestrator that a task in `projectPath` should follow: that Project's notes and the ones for all work. */
 function memoryForTask(notes, projectPath) {
-  const kept = notes.filter((note) => note.enabled && note.source === SOURCE && (note.project === null || note.project === projectPath));
+  const kept = notes.filter(
+    (note) => note.enabled && (note.source === SOURCE || note.source === "PR review") && (note.project === null || note.project === projectPath),
+  );
   return kept.length
     ? `\n\n<developer_memory>\nWhat the developer told you before; follow it:\n${kept.map((note) => `- ${note.text}`).join("\n")}\n</developer_memory>`
     : "";

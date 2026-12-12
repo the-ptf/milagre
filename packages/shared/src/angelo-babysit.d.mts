@@ -1,17 +1,17 @@
-import type { AgentQuestion } from "./model.ts";
+import type { AgentQuestion, QuestionAnswers, QuestionImages } from "./model.ts";
 
 export type AngeloBabysitState = "asking" | "needs-you" | "held" | "ready" | "ended" | "paused" | "working" | "waiting" | "merged" | "closed";
 
 export type AngeloBabysitItem = { kind: "fixed" | "answered" | "left"; text: string; sha?: string; at: number };
 
 export type AngeloBabysitAttention =
-  | { kind: "question"; requestId: string; question: AgentQuestion; more: boolean }
+  | { kind: "question"; requestId: string; questions: AgentQuestion[] }
   | { kind: "approval"; requestId: string; title: string; detail: string | null };
 
 /** What the tray above a sidebar Chat's composer shows while Angelo babysits the PR it opened (babysit:status). */
 export interface AngeloBabysitStatus {
   routineId: string;
-  pr: { number: number; url: string };
+  pr: { number: number; url: string; repo: string; head: string | null };
   state: AngeloBabysitState;
   /** Angelo's own hidden Chat in the same Worktree, where its passes run; null before the first. */
   runnerChatId: string | null;
@@ -35,7 +35,7 @@ export interface AngeloBabysitStatus {
   cwd: string | null;
 }
 
-export type AngeloBabysitAction = "accept" | "decline" | "hand-back" | "resume" | "dismiss" | "answer";
+export type AngeloBabysitAction = "accept" | "decline" | "hand-back" | "resume" | "dismiss" | "answer" | "merge";
 
 export type AngeloBabysitGroup = {
   kind: "fixed" | "answered" | "left" | "quiet";
@@ -45,6 +45,7 @@ export type AngeloBabysitGroup = {
   times?: number[];
 };
 
+export function babysitMergeTarget(status: AngeloBabysitStatus): { routineId: string; repo: string; number: number; head: string | null };
 export function babysitTally(items: AngeloBabysitItem[]): string | null;
 export function babysitGroups(status: AngeloBabysitStatus): AngeloBabysitGroup[];
 export function babysitRow(status: AngeloBabysitStatus): {
@@ -64,7 +65,15 @@ export type AngeloBabysitBridge = {
   babysitAct: (
     chatId: string,
     action: AngeloBabysitAction,
-    input?: { requestId?: string; answers?: Record<string, string[]> },
+    input: {
+      routineId: string;
+      requestId?: string;
+      answers?: QuestionAnswers | null;
+      images?: QuestionImages;
+      head?: string | null;
+      repo?: string;
+      number?: number;
+    },
   ) => Promise<AngeloBabysitStatus | null>;
   /** A Chat's babysitting tray changed. */
   onBabysitChanged: (callback: (value: { chatId: string }) => void) => () => void;

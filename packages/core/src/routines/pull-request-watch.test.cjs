@@ -299,3 +299,17 @@ test("a babysit read asks again after GitHub times out, and reports a timeout wi
     message: "GitHub didn't answer in time (HTTP 504). Try again in a moment.",
   });
 });
+
+test("merge uses the watched repository and GitHub's SHA check and requires a merge receipt", async () => {
+  const { mergeWatchedPullRequest } = require("./pull-request-watch.cjs");
+  const head = "a".repeat(40);
+  const pr = { repo: "github.com/acme/app", number: 7, head };
+  const exec = async (command, args) => {
+    assert.equal(command, "gh");
+    assert.ok(args.includes("repos/acme/app/pulls/7/merge"));
+    assert.ok(args.includes(`sha=${head}`));
+    return { stdout: '{"merged":true}' };
+  };
+  await mergeWatchedPullRequest(pr, { exec });
+  await assert.rejects(mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false}' }) }), /did not merge/);
+});

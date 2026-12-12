@@ -132,7 +132,14 @@ class AttentionNotifier {
   /** @param {{ chatId?: string; requestId?: string; title?: string; body?: string }} [notice] */
   notify({ chatId, requestId, title, body } = {}) {
     const key = keyOf(String(chatId), String(requestId));
-    if (!this.open.has(key) || this.open.get(key) || this.isHidden(String(chatId)) || this.isAppFocused() || !notificationAllowed(this.schedule, this.now()))
+    const ready = Boolean(chatId && requestId?.startsWith("babysit-ready:"));
+    if (
+      (!ready && !this.open.has(key)) ||
+      this.open.get(key) ||
+      this.isHidden(String(chatId)) ||
+      this.isAppFocused() ||
+      !notificationAllowed(this.schedule, this.now())
+    )
       return false;
     const { notification, played } = this.chatNotification({
       title: capped(title, MAX_TITLE) || "Milagre",
@@ -140,7 +147,7 @@ class AttentionNotifier {
       body: notificationText(body, { markdown: false }),
     });
     notification.on("click", () => this.openChat(String(chatId)));
-    this.open.set(key, notification);
+    if (!ready) this.open.set(key, notification);
     notification.show();
     played();
     return true;

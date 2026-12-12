@@ -8,7 +8,7 @@ type Save = (patch: Partial<OrchestratorSettings>) => void;
 
 const TAKE_OVER: { value: BabysitTakeOver; label: string }[] = [
   { value: "idle", label: "When the Chat is idle" },
-  { value: "ask", label: "Ask each time" },
+  { value: "ask", label: "Ask once per PR" },
   { value: "now", label: "Right away" },
 ];
 
@@ -55,7 +55,10 @@ export function BabysittingGroup({ settings, save }: { settings: OrchestratorSet
       <Row label="Use my memory" description="Passes follow what Angelo remembers about how you work">
         <SettingCheckbox label="Use my memory" checked={settings.babysitMemory} onChange={(babysitMemory) => save({ babysitMemory })} />
       </Row>
-      <Row label="Learn from babysitting" description="Learns from your answers in the tray and from code review comments on your PRs">
+      <Row
+        label="Learn from babysitting"
+        description="Learns from your answers in the tray. Suggestions from code review comments stay off until you enable them in Memory."
+      >
         <SettingCheckbox label="Learn from babysitting" checked={settings.babysitLearn} onChange={(babysitLearn) => save({ babysitLearn })} />
       </Row>
       <Row label="Tell me when a PR is ready" description="A notification when nothing stands between it and merging">

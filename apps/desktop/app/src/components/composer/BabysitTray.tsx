@@ -16,13 +16,22 @@ import {
   Wrench01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
-import { babysitClock, babysitFoot, babysitGroups, babysitRow, type AngeloBabysitGroup, type AngeloBabysitStatus } from "@milagre/shared/angelo-babysit";
+import {
+  babysitClock,
+  babysitFoot,
+  babysitGroups,
+  babysitMergeTarget,
+  babysitRow,
+  type AngeloBabysitGroup,
+  type AngeloBabysitStatus,
+} from "@milagre/shared/angelo-babysit";
 import { BABYSIT_LEVELS } from "@milagre/shared/babysit";
 import { unqualifyKey } from "@milagre/shared/chat-scopes";
 import { useBabysitStatus } from "../../lib/angelo-babysit";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { DURATION, EASE_OUT, useMotionScale } from "../../lib/ease";
 import { useMascotLook } from "../../lib/orchestrator-store";
+import { QuestionCard } from "../agents/QuestionCard";
 import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
@@ -64,7 +73,7 @@ function Chip({ icon, children }: { icon: IconSvgElement; children: ReactNode })
   );
 }
 
-function NowCard({ status, act, source, mergeButton }: { status: AngeloBabysitStatus; act: Act; source: string; mergeButton: ReactNode }) {
+function NowCard({ status, act, source, busy, mergeButton }: { busy: boolean; status: AngeloBabysitStatus; act: Act; source: string; mergeButton: ReactNode }) {
   const bridge = bridgeForKey(source);
   const chatId = unqualifyKey(source);
   const pr = `#${status.pr.number}`;
@@ -87,28 +96,24 @@ function NowCard({ status, act, source, mergeButton }: { status: AngeloBabysitSt
   if (status.state === "needs-you" && attention) {
     icon = HelpCircleIcon;
     const handBack = (
-      <Button size={28} variant="quiet" onClick={() => act(() => bridge.babysitAct(chatId, "hand-back"))}>
+      <Button size={28} variant="quiet" onClick={() => act(() => bridge.babysitAct(chatId, "hand-back", { routineId: status.routineId }))}>
         I'll do it in this Chat
       </Button>
     );
     if (attention.kind === "question") {
-      title = attention.question.question;
-      body = attention.question.header || null;
+      title = "Angelo needs your answer";
+      body = null;
       actions = (
         <>
-          {attention.question.options.map((option, index) => (
-            <Button
-              key={option.label}
-              size={28}
-              variant={index === 0 ? "primary" : "secondary"}
-              title={option.description}
-              onClick={() =>
-                act(() => bridge.babysitAct(chatId, "answer", { requestId: attention.requestId, answers: { [attention.question.id]: [option.label] } }))
-              }
-            >
-              {option.label}
-            </Button>
-          ))}
+          <QuestionCard
+            key={attention.requestId}
+            request={attention}
+            waiting={0}
+            answering={busy ? "answered" : null}
+            onAnswer={(answers, images) =>
+              act(() => bridge.babysitAct(chatId, "answer", { routineId: status.routineId, requestId: attention.requestId, answers, images }))
+            }
+          />
           {handBack}
         </>
       );
@@ -144,19 +149,19 @@ function NowCard({ status, act, source, mergeButton }: { status: AngeloBabysitSt
     title = `${pr} is back in this Chat`;
     body = "Angelo holds its passes until your next turn here ends.";
     actions = (
-      <Button size={28} variant="secondary" onClick={() => act(() => bridge.babysitAct(chatId, "resume"))}>
+      <Button size={28} variant="secondary" onClick={() => act(() => bridge.babysitAct(chatId, "resume", { routineId: status.routineId }))}>
         Let Angelo go on
       </Button>
     );
   } else if (status.state === "asking") {
     title = `Babysit ${pr} for you?`;
-    body = "Angelo works on it in a Chat of its own and reports here, so this Chat stays quiet.";
+    body = "Angelo will handle every pass for this PR in its own Chat and report here until you stop watching.";
     actions = (
       <>
-        <Button size={28} onClick={() => act(() => bridge.babysitAct(chatId, "accept"))}>
+        <Button size={28} onClick={() => act(() => bridge.babysitAct(chatId, "accept", { routineId: status.routineId }))}>
           Let Angelo babysit it
         </Button>
-        <Button size={28} variant="quiet" onClick={() => act(() => bridge.babysitAct(chatId, "decline"))}>
+        <Button size={28} variant="quiet" onClick={() => act(() => bridge.babysitAct(chatId, "decline", { routineId: status.routineId }))}>
           Not now
         </Button>
       </>
@@ -240,14 +245,16 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
   const look = useMascotLook();
   const speed = useMotionScale();
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const mergeId = JSON.stringify(babysitMergeTarget(status));
+  const confirming = confirmingId === mergeId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const state = status.state;
   const [seenState, setSeenState] = useState(state);
   if (seenState !== state) {
     setSeenState(state);
-    setConfirming(false);
+    setConfirmingId(null);
     if (state === "needs-you" || state === "asking") setOpen(true);
   }
   const bridge = bridgeForKey(source);
@@ -265,15 +272,15 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
       .finally(() => setBusy(false));
   };
   const merge = () => {
-    if (!confirming) return setConfirming(true);
-    setConfirming(false);
-    if (status.cwd) act(() => bridge.pr.merge({ cwd: status.cwd!, number: status.pr.number, method: "squash" }));
+    if (!confirming) return setConfirmingId(mergeId);
+    setConfirmingId(null);
+    act(() => bridge.babysitAct(chatId, "merge", babysitMergeTarget(status)));
   };
   const row = babysitRow(status);
   const badge = row.badge ? BADGES[row.badge] : null;
   const live = !["merged", "closed", "ended"].includes(status.state);
   const mergeButton = (
-    <Button size={28} disabled={busy || !status.cwd} onClick={merge}>
+    <Button size={28} disabled={busy || !status.pr.head} onClick={merge}>
       {open && <Icon icon={GitMergeIcon} size={14} />}
       {confirming ? "Confirm merge" : "Merge"}
     </Button>
@@ -290,7 +297,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
         Resume
       </Button>
     ) : !live ? (
-      <Button size={28} variant="quiet" disabled={busy} onClick={() => act(() => bridge.babysitAct(chatId, "dismiss"))}>
+      <Button size={28} variant="quiet" disabled={busy} onClick={() => act(() => bridge.babysitAct(chatId, "dismiss", { routineId: status.routineId }))}>
         Dismiss
       </Button>
     ) : null;
@@ -369,7 +376,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
           transition={{ duration: DURATION.base * speed, ease: EASE_OUT, delay: open ? 0.06 * speed : 0 }}
         >
           <ScrollArea className="flex max-h-[300px] flex-col gap-2 px-0.5 pt-1.5 pb-1">
-            <NowCard status={status} act={act} source={source} mergeButton={open ? mergeButton : null} />
+            <NowCard status={status} act={act} source={source} busy={busy} mergeButton={open ? mergeButton : null} />
             {groups.map((group) => (
               <Group key={group.kind} group={group} speed={speed} />
             ))}
