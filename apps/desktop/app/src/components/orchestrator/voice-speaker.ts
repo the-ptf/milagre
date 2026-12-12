@@ -7,7 +7,7 @@ export type Speaker = ReturnType<typeof createSpeaker>;
 /**
  * Speaks text as it arrives: every sentence handed to `add` is synthesized at once and played right after the one
  * before, so the first words sound while the rest of the reply is still being written. `finish` says nothing more is
- * coming; `onDone` fires once the last sentence has played, `onIdle` when it runs out of sentences before that.
+ * coming; `onStart` runs before each sentence is scheduled and returns how many seconds to hold it; `onDone` fires once the last sentence has played, `onIdle` when it runs out of sentences before that.
  * `level` follows the voice, 0–1, for the waveform.
  */
 export function createSpeaker({
@@ -18,7 +18,7 @@ export function createSpeaker({
   level,
 }: {
   synthesize: (line: string) => Promise<Spoken>;
-  onStart: () => void;
+  onStart: () => number;
   onDone: () => void;
   onIdle?: () => void;
   level: { current: number };
@@ -76,10 +76,9 @@ export function createSpeaker({
             },
             { once: true },
           );
-          at = Math.max(at, audio.currentTime);
+          at = Math.max(at, audio.currentTime + onStart());
           source.start(at);
           at += buffer.duration;
-          onStart();
         }
         settle();
       });
