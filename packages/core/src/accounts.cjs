@@ -239,6 +239,12 @@ function readSaved(file) {
   return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
 }
 
+const key = (provider, id) => `${provider}:${id}`;
+
+function providerCheck(provider) {
+  if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
+}
+
 function createAccounts({
   dataDir,
   cli,
@@ -259,10 +265,6 @@ function createAccounts({
   const signIns = new Map();
   let checking = null;
   let closed = false;
-  const key = (provider, id) => `${provider}:${id}`;
-  function providerCheck(provider) {
-    if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
-  }
   function account(provider, id) {
     providerCheck(provider);
     if (id === "default") return { id, provider, label: DEFAULT_LABELS[provider] ?? "Connected CLI account" };
@@ -400,7 +402,7 @@ function createAccounts({
     await list(refresh);
     return scopeSnapshot(key);
   }
-  function assign(scope, provider, id) {
+  function validateAssignment(scope, provider, id) {
     validScope(scope);
     providerCheck(provider);
     if (id !== null) {
@@ -408,6 +410,9 @@ function createAccounts({
       if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
       if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
     }
+  }
+  function assign(scope, provider, id) {
+    validateAssignment(scope, provider, id);
     const choices = { ...saved.scopes[scope] };
     if (id === null) delete choices[provider];
     else choices[provider] = id;
@@ -594,6 +599,7 @@ function createAccounts({
     directory,
     selected,
     scope,
+    validateAssignment,
     assign,
     close() {
       closed = true;

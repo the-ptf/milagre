@@ -620,6 +620,20 @@ async function browserChecks() {
     await pickerShot("model-picker-fast");
     // Ultra, the last effort bar, turns Ultracode on and the composer purple; any other bar turns it off. A bar picks and closes.
     const bar = (level) => `[data-model-picker] [data-picker-row][aria-selected="true"] [data-effort="${level}"]`;
+    const effortLabel = `document.querySelector('${bar("low")}').closest('[data-effort-bars]').querySelector('.sr-only')`;
+    const lowButton = `document.querySelector('${bar("low")}')`;
+    await evaluate(`${lowButton}.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await waitFor(`${effortLabel}.textContent === 'Low'`);
+    window.webContents.debugger.attach();
+    try {
+      await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await evaluate(`${lowButton}.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: ${effortLabel}.parentElement }))`);
+      await waitFor(`${effortLabel}.textContent === 'High'`);
+      assert.equal(await evaluate(`${effortLabel}.nextElementSibling.getAnimations({ subtree: true }).length`), 0);
+    } finally {
+      await window.webContents.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });
+      window.webContents.debugger.detach();
+    }
     await evaluate(`document.querySelector('${bar("ultra")}').click()`);
     await waitFor(`!!document.querySelector('[data-promptbar] [data-ultracode]') && !document.querySelector('[data-model-picker]')`);
     await evaluate(`document.querySelector('${trigger}').click()`);

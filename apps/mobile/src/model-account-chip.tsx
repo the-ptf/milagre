@@ -8,7 +8,7 @@ import { Icon } from "./icons";
 import type { Client } from "./client";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, PullDown } from "./ui";
+import { DISABLED_OPACITY, ErrorNotice, PullDown } from "./ui";
 import { hitSlopFor, lineHeight, type } from "./design-tokens";
 
 const DEFAULT = "__default__";
@@ -34,13 +34,16 @@ export function ModelAccountChip({ client, scopeKey, provider }: { client: Clien
     if (active.current !== client) return;
     const version = ++request.current;
     try {
-      const value = await client.call<ProjectAccountsSnapshot>("accounts:scope", [scopeKey, false]);
+      const value = await client.call<ProjectAccountsSnapshot | null>("accounts:scope", [scopeKey, false]);
       if (version === request.current) {
-        setHeld({ client, value });
+        setHeld(value ? { client, value } : null);
         setError(false);
       }
-    } catch {
-      if (version === request.current) setError(true);
+    } catch (failure) {
+      if (version !== request.current) return;
+      setHeld(null);
+      const unsupported = failure instanceof Error && ["Unknown command: accounts:scope", "Command is not available from mobile"].includes(failure.message);
+      setError(!unsupported);
     }
   }, [client, scopeKey]);
   useEffect(() => {
@@ -51,7 +54,8 @@ export function ModelAccountChip({ client, scopeKey, provider }: { client: Clien
     };
   }, [load, session.providerRevision]);
   const group = snapshot?.providers.find((item) => item.provider === provider);
-  if (error || !group) return null;
+  if (error) return <ErrorNotice message="Could not load accounts." retry={() => void load()} retryTitle="Retry" />;
+  if (!group) return null;
   const fallback = group.accounts.find((account) => account.id === group.defaultId);
   const assigned = group.accounts.find((account) => account.id === group.accountId);
   const shown = group.accountId === null ? fallback : assigned;

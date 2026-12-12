@@ -12442,6 +12442,45 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
+test("the model sheet retries temporary account read failures and hides unavailable account commands", async () => {
+  const react = hookHost({ effects: true });
+  const session = { providerRevision: 0 };
+  let failure = Object.assign(new Error("Computer is busy"), { status: 429 });
+  const client = {
+    call: async () => {
+      if (failure) throw failure;
+      return { scopeKey: "/p", providers: [{ provider: "claude", accountId: null, accounts: [] }] };
+    },
+  };
+  const { ModelAccountChip } = load("model-account-chip.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "expo-router": { router: {} },
+    "./session": { useSession: () => session },
+    "./icons": { Icon: "Icon" },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", PullDown: "PullDown", DISABLED_OPACITY: { row: 0.5 } },
+  });
+  const render = () => {
+    react.begin();
+    return ModelAccountChip({ client, scopeKey: "/p", provider: "claude" });
+  };
+  render();
+  await settle();
+  const notice = render();
+  assert.equal(notice.type, "ErrorNotice");
+  failure = null;
+  notice.props.retry();
+  await settle();
+  assert.equal(render().type, "PullDown");
+  failure = new Error("Command is not available from mobile");
+  session.providerRevision++;
+  render();
+  await settle();
+  assert.equal(render(), null);
+});
+
 test("the first phone model pin preserves favorites while storage loads", async () => {
   const read = Promise.withResolvers();
   const hydrated = Promise.withResolvers();

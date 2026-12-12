@@ -32,7 +32,7 @@ export function MorphText({ text, className = "" }: { text: string; className?: 
     const spans = [...text].map((char) => letter(char));
     spans.forEach((span) => (span.dataset.letter = ""));
     host.replaceChildren(...spans);
-    if (prev === null || scale === 0) return;
+    if (prev === null || scale === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const duration = DURATION.slow * 1000 * scale;
     const now = host.getBoundingClientRect();
     const matches = morphMatches(old.map((item) => item.char).join(""), text);

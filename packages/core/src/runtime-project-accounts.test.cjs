@@ -252,6 +252,37 @@ test("a persisted usage-limit continuation resumes its unopened Project once on 
   await assert.rejects(restored.invoke("chat:limit-resume:cancel", [opened.path, -1, pending.sendId]), /Open this Chat/);
 });
 
+test("an account change waits for continuation cleanup to reach disk, including on retry", async (t) => {
+  const { make, projects, ids, send, created, events } = await fixture(t);
+  const runtime = make();
+  const opened = await runtime.openProject(projects[1]);
+  const sessionId = Object.values(opened.state.sessions)[0].id;
+  await send(runtime, opened.path, sessionId);
+  await until(() => created[0]?.turnActive);
+  created[0].limit(new Date(Date.now() + 120_000).toISOString());
+  await until(() => events.some((event) => event.channel === "project:state" && event.payload.state.sessions[sessionId]?.limitResume));
+  await runtime.flush();
+  const stateFile = require("./project-store.cjs").stateFile(opened.path);
+  const rename = fs.rename;
+  const blocked = t.mock.method(fs, "rename", async (from, to) => {
+    if (to === stateFile) throw Error("Cannot save continuation cleanup");
+    return rename(from, to);
+  });
+  const useDefault = () => runtime.invoke("accounts:assign", [opened.path, "claude", null]);
+  try {
+    await assert.rejects(useDefault(), /Cannot save continuation cleanup/);
+    await assert.rejects(useDefault(), /Cannot save continuation cleanup/);
+    const scope = await runtime.invoke("accounts:scope", [opened.path]);
+    assert.equal(scope.providers.find((group) => group.provider === "claude").accountId, ids.personal);
+  } finally {
+    blocked.mock.restore();
+  }
+  const group = (await useDefault()).providers.find((entry) => entry.provider === "claude");
+  assert.equal(group.accountId, null);
+  assert.equal(group.effectiveId, ids.personal);
+  assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).sessions[sessionId].limitResume, undefined);
+});
+
 test("Stop cancels a pending usage-limit continuation and it stays cancelled after restart", async (t) => {
   const { make, projects, created, events, send } = await fixture(t);
   let clock = Date.now();

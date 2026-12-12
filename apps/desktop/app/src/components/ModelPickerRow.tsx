@@ -117,7 +117,7 @@ function EffortBars({ name, levels, level, onPick }: { name: string; levels: Eff
   const at = peek ?? Math.max(0, levels.indexOf(level));
   const shown = levels[at] ?? level;
   return (
-    <span data-effort-bars className="flex items-center gap-1.5" onMouseLeave={() => setPeek(null)}>
+    <span data-effort-bars className="flex items-center gap-1.5">
       <MorphText
         text={effortCopy(shown).name}
         className={`min-w-[58px] text-right text-11 font-normal transition-colors ${shown === "ultra" ? "text-purple-ink" : "text-ink-3"}`}
@@ -146,6 +146,7 @@ function EffortBars({ name, levels, level, onPick }: { name: string; levels: Eff
             aria-pressed={item === level}
             data-effort={item}
             onMouseEnter={() => setPeek(index)}
+            onMouseLeave={() => setPeek(null)}
             onClick={(event) => {
               event.stopPropagation();
               onPick(item);
