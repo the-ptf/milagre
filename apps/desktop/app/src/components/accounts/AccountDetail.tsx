@@ -1,5 +1,6 @@
-import { Delete02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
-import { TERMINAL_SIGN_IN, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
+import { useState } from "react";
+import { Delete02Icon, PencilEdit02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
+import { TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import type { MilagreBridge } from "../../electron";
@@ -9,6 +10,7 @@ import { Icon } from "../primitives/Icon";
 import { DefaultChip, DetailHeader, DetailRow, ProviderTile, StatusLine, TerminalCommand } from "./account-parts";
 import { AccountProjects } from "./AccountProjects";
 import { AccountUsage } from "./AccountUsage";
+import { RenameAccountDialog } from "./RenameAccountDialog";
 import type { AccountAction } from "./use-accounts";
 
 function SignInAction({
@@ -83,6 +85,7 @@ export function AccountDetail({
   const name = providerName(provider);
   const cli = isCliLogin(provider, account.id);
   const plan = planLabel(account.plan);
+  const [renaming, setRenaming] = useState(false);
   const where = account.email ? (cli ? `${account.email}, the login your terminal's ${provider} uses` : account.email) : account.message || status.label;
   return (
     <section aria-label={accountTitle(provider, account)} data-account-detail={`${provider}:${account.id}`} className="min-w-0">
@@ -97,6 +100,14 @@ export function AccountDetail({
         </DetailRow>
       ) : (
         <>
+          <DetailRow label="Name" description={`${accountName(provider, account)} · shows only in Milagre, the sign-in stays the same`}>
+            <div className="flex justify-end">
+              <Button variant="secondary" size={28} data-rename-account-open disabled={busy} onClick={() => setRenaming(true)}>
+                <Icon icon={PencilEdit02Icon} size={14} />
+                Rename
+              </Button>
+            </div>
+          </DetailRow>
           <DetailRow label="Account" description={where} stacked={cli || account.state === "signing-in"}>
             <SignInAction provider={provider} account={account} busy={busy} computerLabel={computerLabel} act={(action) => act(action, provider, account.id)} />
             {account.state === "signing-in" && account.signInUrl && (
@@ -140,6 +151,7 @@ export function AccountDetail({
           )}
         </>
       )}
+      {renaming && <RenameAccountDialog provider={provider} account={account} bridge={bridge} onSaved={onSnapshot} onClose={() => setRenaming(false)} />}
     </section>
   );
 }

@@ -51,6 +51,13 @@ test("the terminal's own login reads as the CLI login, with its plan", () => {
   assert.equal(accountTitle("antigravity", snapshot.providers[1]!.accounts[0]!), "Antigravity · Main");
 });
 
+test("a renamed default account shows the name it was given, still as the CLI login", () => {
+  const cli = { ...snapshot.providers[0]!.accounts[0]!, label: "Personal", renamed: true as const };
+  assert.equal(accountTitle("codex", cli), "Codex · Personal");
+  assert.equal(accountStatus("codex", cli).label, "CLI login · Plus");
+  assert.equal(accountTitle("antigravity", { ...snapshot.providers[1]!.accounts[0]!, label: "Lab", renamed: true }), "Antigravity · Lab");
+});
+
 test("providers Milagre signs in are listed; the rest sit under the terminal section", () => {
   assert.deepEqual(
     accountRows(snapshot).map((row) => `${row.provider}:${row.account.id}:${row.isDefault}`),

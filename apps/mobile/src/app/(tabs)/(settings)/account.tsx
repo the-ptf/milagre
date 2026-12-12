@@ -40,6 +40,7 @@ export default function AccountScreen() {
             error={accounts.error}
             computerName={computer.name}
             act={accounts.act}
+            rename={accounts.rename}
             onSnapshot={accounts.setSnapshot}
           />
         ) : (

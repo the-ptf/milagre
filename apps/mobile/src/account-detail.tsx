@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { AppState, Text, View } from "react-native";
 import { router } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
-import { TERMINAL_SIGN_IN, accountStatus, accountTitle, isCliLogin, planLabel, terminalRows } from "@milagre/shared/account-list";
+import { TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel, terminalRows } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { TONE_INK, useClientUsage, type AccountAction } from "./accounts-data";
 import { AccountProjects } from "./account-projects";
 import { AccountSignInCode } from "./account-sign-in-code";
 import type { Client } from "./client";
 import { ProviderLogo } from "./icons";
+import { promptText } from "./text-prompt";
 import { InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
 import { WindowRow } from "./usage-section";
 import { useUsageDisplay } from "./usage-display-setting";
@@ -149,6 +150,7 @@ export function AccountDetail({
   error,
   computerName,
   act,
+  rename,
   onSnapshot,
 }: {
   client: Client | null;
@@ -160,6 +162,7 @@ export function AccountDetail({
   error: string;
   computerName: string;
   act: (action: AccountAction, provider: ModelProvider, value: string) => Promise<AccountsSnapshot | null>;
+  rename: (provider: ModelProvider, id: string, label: string) => Promise<AccountsSnapshot | null>;
   onSnapshot: (next: AccountsSnapshot) => void;
 }) {
   const styles = useStyles();
@@ -172,6 +175,19 @@ export function AccountDetail({
   const status = accountStatus(provider, account, installed);
   const where = account.email ? (cli ? `${account.email}, the login your terminal's ${provider} uses` : account.email) : account.message || status.label;
   const run = (action: AccountAction) => void act(action, provider, account.id);
+  const name = accountName(provider, account);
+  const builtIn = account.id === "default" ? accountName(provider, { ...account, renamed: undefined }) : null;
+  const askName = () =>
+    void promptText("Rename account", {
+      value: name,
+      message: builtIn
+        ? `Shows only in Milagre; the sign-in stays the same. Leave it empty to go back to ${builtIn}.`
+        : "Shows only in Milagre; the sign-in stays the same.",
+    }).then((typed) => {
+      const next = typed?.trim();
+      if (typed === null || next === name || (!next && !account.renamed)) return;
+      void rename(provider, account.id, next ?? "");
+    });
   return (
     <View style={{ gap: 24 }}>
       <AccountHeader provider={provider} title={accountTitle(provider, account)} status={status} />
@@ -184,6 +200,15 @@ export function AccountDetail({
         </View>
       ) : (
         <>
+          <View style={{ gap: 8 }}>
+            <SectionLabel>Name</SectionLabel>
+            <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+              <Text numberOfLines={1} style={[styles.text, { flex: 1 }]}>
+                {name}
+              </Text>
+              <PillButton title="Rename" secondary size="small" disabled={busy} onPress={askName} />
+            </View>
+          </View>
           <View style={{ gap: 8 }}>
             <SectionLabel>Account</SectionLabel>
             <View style={[styles.card, { gap: 12 }]}>

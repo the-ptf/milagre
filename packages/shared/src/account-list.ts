@@ -18,12 +18,13 @@ export const TERMINAL_SIGN_IN: Partial<Record<ModelProvider, string>> = {
 
 export const isCliLogin = (provider: ModelProvider, id: string) => id === "default" && (provider === "claude" || provider === "codex");
 
-export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountName(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
+  if (account.renamed) return account.label;
   if (isCliLogin(provider, account.id)) return "Terminal";
   return account.id === "default" && provider === "antigravity" ? "Main" : account.label;
 }
 
-export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label">) {
+export function accountTitle(provider: ModelProvider, account: Pick<ProviderAccount, "id" | "label" | "renamed">) {
   return `${providerName(provider)} · ${accountName(provider, account)}`;
 }
 
