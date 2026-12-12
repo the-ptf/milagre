@@ -71,9 +71,6 @@ test("the higher version wins, a tie goes to the higher computer name, and a sta
   const { mac, studio, macSync, studioSync } = pair(t);
   await mac.vault.set({ name: "A_TOKEN", value: "first-123456", projects: "all" });
   await macSync.share({ computer: "studio-id", on: true });
-  await studio.vault.set({ name: "A_TOKEN", value: "studio-edit-123456", projects: "all" });
-  await macSync.syncOne("studio-id");
-  assert.equal((await values(studio.vault)).A_TOKEN, "studio-edit-123456", "the mac's older version doesn't overwrite");
   assert.equal(newer({ version: 3, changedOn: "a" }, { version: 3, changedOn: "b" }), false);
   assert.equal(newer({ version: 3, changedOn: "b" }, { version: 3, changedOn: "a" }), true);
   await mac.vault.set({ name: "A_TOKEN", value: "mac-again-123456", projects: "all" });
@@ -107,6 +104,57 @@ test("the higher version wins, a tie goes to the higher computer name, and a sta
     "old-laptop-key",
   );
   assert.deepEqual(stale.applied, [], "an older version can't bring a deleted secret back");
+});
+
+test("a computer never changes or deletes this computer's own secrets, nor what a third computer sent", async (t) => {
+  const { mac, studio, macSync, studioSync } = pair(t);
+  await mac.vault.set({ name: "A_TOKEN", value: "first-123456", projects: "all" });
+  await mac.vault.set({ name: "B_TOKEN", value: "mac-b-123456", projects: "all" });
+  await macSync.share({ computer: "studio-id", on: true });
+  await studio.vault.set({ name: "A_TOKEN", value: "studio-edit-123456", projects: "all" });
+  await studio.vault.set({ name: "OWN_TOKEN", value: "studio-own-123456", projects: "all" });
+  for (let index = 0; index < 3; index++) await mac.vault.set({ name: "A_TOKEN", value: `mac-${index}-123456`, projects: "all" });
+  await macSync.syncOne("studio-id");
+  assert.equal((await values(studio.vault)).A_TOKEN, "studio-edit-123456", "an edited copy is the studio's own");
+  const record = (version, value) => ({
+    kind: "text",
+    value,
+    fileName: null,
+    projects: "all",
+    delivery: "on-demand",
+    askEachUse: false,
+    unattended: false,
+    note: null,
+    version,
+    changedOn: "zzz",
+    updatedAt: 1,
+  });
+  const tombstone = { version: 99, changedOn: "zzz", updatedAt: 1 };
+  const evil = await studioSync.receive(
+    {
+      entries: [
+        { name: "OWN_TOKEN", secret: record(99, "evil-123456") },
+        { name: "A_TOKEN", tombstone },
+        { name: "B_TOKEN", secret: record(99, "evil-123456") },
+      ],
+    },
+    "laptop-key",
+  );
+  assert.deepEqual(evil.applied, []);
+  const gone = await studioSync.receive(
+    {
+      entries: [
+        { name: "OWN_TOKEN", tombstone },
+        { name: "B_TOKEN", tombstone },
+      ],
+    },
+    "laptop-key",
+  );
+  assert.deepEqual(gone.applied, []);
+  assert.deepEqual(await values(studio.vault), { A_TOKEN: "studio-edit-123456", B_TOKEN: "mac-b-123456", OWN_TOKEN: "studio-own-123456" });
+  await mac.vault.remove("A_TOKEN");
+  await macSync.syncOne("studio-id");
+  assert.equal((await values(studio.vault)).A_TOKEN, "studio-edit-123456", "the mac's delete leaves the studio's own copy");
 });
 
 test("a reserved or malformed entry from another computer is dropped, never stored", async (t) => {
