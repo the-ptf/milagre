@@ -69,7 +69,7 @@ async function chromeExecutable() {
     for (const root of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean))
       candidates.push(path.join(root, "Google/Chrome/Application/chrome.exe"), path.join(root, "Microsoft/Edge/Application/msedge.exe"));
   for (const root of (process.env.PATH ?? "").split(path.delimiter))
-    for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) candidates.push(path.join(root, name));
+    for (const name of ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]) candidates.push(path.join(root, name));
   for (const candidate of candidates.filter(Boolean))
     if (
       await fs.access(candidate, fs.constants.X_OK).then(
@@ -81,6 +81,12 @@ async function chromeExecutable() {
   throw Error(
     "HTML preview needs Chrome or Chromium on this computer. Install one or set MILAGRE_HTML_PREVIEW_CHROME to its executable. html_render still works without it.",
   );
+}
+
+function startError(stderr) {
+  if (/No usable sandbox/i.test(stderr))
+    return "Chrome found no usable sandbox; install Google Chrome, or allow unprivileged user namespaces for Chromium, and preview again.";
+  return stderr.trim().split("\n").at(-1)?.slice(0, 300) ?? "";
 }
 
 const OFFLINE_FLAGS = [
@@ -134,16 +140,22 @@ async function withPreviewPage(run, { timeout = 20_000, offline = false } = {}) 
         ...(offline ? OFFLINE_FLAGS : []),
         "about:blank",
       ],
-      { stdio: "ignore", windowsHide: true },
+      { stdio: ["ignore", "ignore", "pipe"], windowsHide: true },
     );
     child.on("error", (error) => {
       failure = error;
     });
+    let errors = "";
+    child.stderr.on("data", (chunk) => {
+      errors = (errors + chunk).slice(-2000);
+    });
     let port;
     while (!port) {
       if (failure) throw failure;
-      if (child.exitCode !== null) throw Error(`The HTML preview browser could not start: it exited with code ${child.exitCode}.`);
-      if (Date.now() > deadline) throw Error(`The HTML preview browser could not start: no debugging port after ${timeout / 1000} s.`);
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw Error(`The HTML preview browser could not start: it exited (${child.exitCode ?? child.signalCode}). ${startError(errors)}`.trim());
+      if (Date.now() > deadline)
+        throw Error(`The HTML preview browser could not start: no debugging port after ${timeout / 1000} s. ${startError(errors)}`.trim());
       // Chromium writes the file in place, so a read can catch the port's first digits only: wait for the line to end.
       const [line, rest] = (await fs.readFile(path.join(directory, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n");
       if (rest !== undefined) port = Number(line);

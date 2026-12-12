@@ -44,7 +44,7 @@ function guardReasons(routine, caller) {
   ];
 }
 
-const pausesOnly = (patch) => Object.keys(patch).length === 1 && patch.enabled === false;
+const togglesOnly = (patch) => Object.keys(patch).length === 1 && typeof patch.enabled === "boolean";
 
 function expiresInMs(value) {
   const match = /^(\d+)([mhd])$/.exec(value);
@@ -350,7 +350,7 @@ function createRoutineTools({
           if ([linearEvent, team, label, state].some((value) => value !== undefined))
             patch.trigger = linearTrigger(current.trigger, { linearEvent, team, label, state });
           if (fallback !== undefined) patch.fallback = fallback;
-          if (!pausesOnly(patch)) await approved(current, "Change the Routine", patch);
+          if (!togglesOnly(patch)) await approved(current, "Change the Routine", patch);
           const routine = store.update(id, patch);
           if (routine.target?.kind === "chat") await keepChat(routine.target.chatId);
           return `Updated "${routine.name}": ${summary(routine)}${fallback !== undefined ? `, retries on ${fallbackText(routine)}` : ""}.`;

@@ -610,6 +610,7 @@ test("an agent changing or running a Routine the user set up, or one that runs a
   assert.deepEqual(declined.ran, []);
   assert.equal(declined.cards[1].title, 'Run the Routine "nightly"?');
   assert.equal((await declined.call("routine_update", { id: mine.id, enabled: false })).isError, false, "pausing needs no card");
+  assert.equal((await declined.call("routine_update", { id: mine.id, enabled: true })).isError, false, "resuming needs no card");
   assert.equal(declined.cards.length, 2);
 
   const auto = setup({ mode: "auto", decide: () => "deny" });

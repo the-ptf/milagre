@@ -49,7 +49,7 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, c
         ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
       };
       const requestAccess = accessAsk(context, requestScope, assertActive);
-      if (!execution) return send(prompt, options, grant, requestAccess ? { key: null, requestAccess, wait: false } : null);
+      if (!execution) return requestAccess ? send(prompt, options, grant, { key: null, requestAccess, wait: false }) : send(prompt, options, grant);
       const handoff = { key: handoffKey(context, requestId, prompt), requestAccess };
       const task = await send(prompt, options, grant, handoff);
       if (task?.state === "failed") throw new Error(`The task did not start: ${task.error ?? "Angelo couldn't start it."}`);
