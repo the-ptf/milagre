@@ -224,7 +224,7 @@ export function OrchestratorVideoStrip({
         return (
           <View key={item.id} style={[chip, { paddingRight: space.md }]}>
             <ProgressRing size={26} stroke={2} progress={item.progress} accessibilityLabel={`Uploading ${item.name}`}>
-              <Icon icon={Video01Icon} tone="ink3" size={13} />
+              <Icon icon={Video01Icon} tone="ink3" size={12} />
             </ProgressRing>
             <Text numberOfLines={1} style={[caption, { flexShrink: 1 }]}>
               {item.name}

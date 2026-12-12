@@ -142,13 +142,13 @@ function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string
   const percent = upload?.totalBytes ? Math.min(100, Math.round((upload.sentBytes / upload.totalBytes) * 100)) : 0;
   const ring = upload && (
     <ProgressRing
-      size={28}
+      size={30}
       stroke={2.5}
       progress={percent / 100}
       accessibilityLabel={`Uploading ${item.name}`}
       valueText={`${megabytes(upload.sentBytes, upload.totalBytes)} of ${megabytes(upload.totalBytes, upload.totalBytes)} MB`}
     >
-      {!item.image && <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={14} />}
+      {!item.image && <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={16} />}
     </ProgressRing>
   );
   const details = (
