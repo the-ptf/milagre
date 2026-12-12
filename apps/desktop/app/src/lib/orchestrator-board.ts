@@ -18,7 +18,7 @@ import {
   type BoardPullRequest,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
-import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
+import type { DesignPick, OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { startLabel, startingStatus, WORKING_ROUTING } from "@milagre/shared/orchestrator-thread";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
@@ -44,8 +44,8 @@ export type TaskCard = {
   /** Its open PR, to merge or open from the Orchestrator's thread. */
   mergeTarget: BoardMergeTarget | null;
   detail: string;
-  /** The titles of the designs its Chat offered and waits for the owner to pick from; empty when it waits on nothing of the kind. */
-  designsToPick: readonly string[];
+  /** The designs its Chat offered and waits for the owner to pick from, and why; null when it waits on nothing of the kind. */
+  designPick: DesignPick | null;
   ask: TaskAsk | null;
   inSidebar: boolean;
   countdown: string | null;
@@ -84,7 +84,7 @@ function pending(task: OrchestratorTask, kind: TaskCardKind, column: BoardColumn
     pullRequestKnown: true,
     mergeTarget: null,
     detail,
-    designsToPick: [],
+    designPick: null,
     ask: null,
     inSidebar: false,
     countdown: null,
@@ -164,7 +164,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     placed: placedColumn(session),
     finished: !run && (state.kind === "stopped" || (state.kind === "done" && (Boolean(session?.summary?.lastOutcome) || (session?.summary?.count ?? 0) > 1))),
   });
-  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks, blocked });
   return {
     task,
     key,
@@ -184,7 +184,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
         pick.text ??
         (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
         state.detail),
-    designsToPick: pick.designs,
+    designPick: pick.pick,
     ask: askUnless(run, autopilot),
     inSidebar: session ? !session.orchestrator?.hidden : false,
     countdown: doneCardCountdown(column, session, retentionHours, now),

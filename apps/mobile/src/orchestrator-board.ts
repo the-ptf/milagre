@@ -9,6 +9,7 @@ import {
   taskOutcomeDetail,
   type BoardColumn,
   type BoardPullRequest,
+  type DesignPick,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
@@ -39,8 +40,8 @@ export type BoardItem = {
   kind: BoardKind;
   mark: ChatMark | null;
   detail: string;
-  /** The titles of the designs its Chat offered and waits for the owner to pick from; empty when it waits on nothing of the kind. */
-  designsToPick: readonly string[];
+  /** The designs its Chat offered and waits for the owner to pick from, and why; null when it waits on nothing of the kind. */
+  designPick: DesignPick | null;
   pullRequest: PullRequestState;
   pullRequestMark: BoardPullRequestMark | null;
   inSidebar: boolean;
@@ -64,7 +65,7 @@ const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot 
 
 type Base = Pick<
   BoardItem,
-  "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening" | "designsToPick"
+  "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening" | "designPick"
 >;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
@@ -100,7 +101,7 @@ export function boardItem(
     pullRequestKnown,
     mergeTarget,
     opening: null,
-    designsToPick: [],
+    designPick: null,
   };
   const early = beforeChat(task, base, now);
   if (early) return early;
@@ -127,7 +128,7 @@ export function boardItem(
     placed: placedColumn(chat.chat),
     finished: !chat.run && (chat.chat.summary?.lastOutcome === "completed" || (chat.chat.summary?.count ?? chat.messages?.length ?? 0) > 1),
   });
-  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks });
+  const pick = taskDesignPick(offered, { column, pullRequest, waiting: asks, blocked });
   return {
     ...base,
     opening: agentOpening(task, chat.run, chat.chat),
@@ -144,7 +145,7 @@ export function boardItem(
         pick.text ??
         (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ??
         state.detail),
-    designsToPick: pick.designs,
+    designPick: pick.pick,
   };
 }
 
