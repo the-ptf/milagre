@@ -672,7 +672,7 @@ test("a computer that keeps refusing is dialed less and less often, and a connec
   assert.equal(mac.open().length, 0);
 });
 
-test("a computer the relay says is offline is dialed every few minutes, and a call for it dials at once", async (t) => {
+test("a computer the relay says is offline is dialed every minute, and a call for it dials at once", async (t) => {
   const mac = fakeMac();
   const steps = [20, 40];
   const offline = [400, 5000];
@@ -705,6 +705,45 @@ test("a computer the relay says is offline is dialed every few minutes, and a ca
   assert.deepEqual(await computers.invoke(id, "project:recent", ["x"]), { echo: ["x"] });
   assert.ok(Date.now() - started < 2000, `the call dialed at once: ${Date.now() - started}ms`);
   assert.equal(state(), "online");
+});
+
+test("an offline computer is dialed at once when the window gains focus or this computer's network changes, unless it refused", async (t) => {
+  let network = "home";
+  const mac = fakeMac();
+  const { computers, state } = await paired(t, mac, {
+    backoffMs: [10],
+    offlineBackoffMs: [60_000],
+    reconnectMs: 5,
+    offlineAfterMs: 50,
+    networkMs: 10,
+    networkSignature: () => network,
+  });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => state() === "online", "online");
+  const sleep = async () => {
+    mac.hello = "offline";
+    mac.drop();
+    await until(() => state() === "offline", "offline");
+    mac.hello = "accept";
+  };
+  await sleep();
+  computers.setFocused(true);
+  await until(() => state() === "online", "online after focus", 2000);
+  computers.setFocused(false);
+  await sleep();
+  network = "office";
+  await until(() => state() === "online", "online after the network changed", 2000);
+  mac.hello = { code: "unknown-phone" };
+  mac.drop();
+  await until(() => state() === "refused", "refused");
+  const opened = mac.urls.length;
+  mac.hello = "accept";
+  computers.setFocused(true);
+  network = "cafe";
+  await delay(60);
+  assert.equal(mac.urls.length, opened, "a refused computer is not dialed again");
+  assert.equal(state(), "refused");
 });
 
 test("a keychain that can't be opened for a computer already here is shown and retried, not given up on", async (t) => {
