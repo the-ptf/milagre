@@ -35,6 +35,9 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
       options.agentModels?.invalidate?.(provider);
       emit("accounts:changed", {});
     },
+    renamed() {
+      emit("accounts:changed", {});
+    },
   });
   const routing = createAccountRouting({ accounts, cli: baseCli, clientVersion: version });
   const agentCli = routing.cli;
@@ -49,6 +52,7 @@ function createAccountsWiring({ options, dataDir, emit, commands, version, envir
   for (const method of ["add", "select", "login", "cancel", "remove"])
     commands.handle(`accounts:${method}`, (_event, provider, value) => queueAccountMutation(() => accounts[method](provider, value)));
   commands.handle("accounts:code", (_event, provider, id, entered) => queueAccountMutation(() => accounts.code(provider, id, entered)));
+  commands.handle("accounts:rename", (_event, provider, id, label) => queueAccountMutation(() => accounts.rename(provider, id, label)));
   const mcpStore = createMcpStore(path.join(dataDir, "mcp.json"));
   const mcp = createMcp({
     accounts,

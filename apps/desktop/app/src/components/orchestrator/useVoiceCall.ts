@@ -12,7 +12,9 @@ import {
   pcm16,
   speakReply,
   replyTimeout,
+  hushThinking,
   CONTINUATION_MS,
+  THINKING_CUE,
   spokenRequest,
   waveLevel,
   type CallRefs,
@@ -151,7 +153,8 @@ export function useVoiceCall(
     known.current = messages;
     config.current = { voices, whisper, language: spokenLanguage, send, terms };
   });
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback }), []);
+  const cue = useRef<CallRefs["cue"]["current"]>(null);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback, cue }), []);
   const fail = useCallback((text: string) => setError({ text, at: Date.now() }), [setError]);
 
   const move = useCallback(
@@ -198,7 +201,9 @@ export function useVoiceCall(
         }),
       level,
       onStart: () => {
+        const hushed = hushThinking(refs);
         if (live.current === "thinking") move("speaking");
+        return hushed ? THINKING_CUE.fadeSeconds : 0;
       },
       onIdle: () => {
         if (playback.current === made && live.current === "speaking" && waiting.current) move("thinking");
@@ -212,7 +217,7 @@ export function useVoiceCall(
     });
     playback.current = made;
     return made;
-  }, [fail, listen, move, stopSpeaking]);
+  }, [fail, listen, move, refs, stopSpeaking]);
 
   /** What you said, written down and sent; a noise or a filler word is dropped, and an interrupted reply carries on. */
   const endTurn = useCallback(

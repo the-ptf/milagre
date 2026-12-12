@@ -6,6 +6,7 @@ const { ATTACHMENT_PART_TYPE, readAttachmentPart } = require("@milagre/shared/at
 const { chatsNeedingAttention } = require("@milagre/shared/attention");
 const { secretAnswerFlag } = require("@milagre/shared/agent-runs");
 const { METHODS } = require("./mobile-methods.cjs");
+const { createAttachmentCheck } = require("./remote-reach.cjs");
 const {
   failure,
   forPhone,
@@ -163,7 +164,9 @@ function createMobileRoutes({
   attachmentQuota,
   phoneRoutes,
   serveMedia,
+  dataDir,
 }) {
+  const attachments = createAttachmentCheck({ dataDir, call: (method, args) => client.call(method, args) });
   const newest = (a, b) => b.score - a.score || (b.chat.lastAt ?? 0) - (a.chat.lastAt ?? 0) || b.message.id - a.message.id;
   const confinedSearch = async (query, options) => {
     const [recent, known] = await Promise.all([client.call("project:recent", []), client.call("project:known", [])]);
@@ -196,6 +199,7 @@ function createMobileRoutes({
     let result;
     const fleet = fleetPolicy?.(req);
     const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
+    if (!fleet && !confine) await attachments(method, visibleArgs);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));

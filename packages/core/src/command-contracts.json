@@ -491,6 +491,31 @@
         }
       ]
     },
+    "accounts:rename": {
+      "parameters": [
+        {
+          "name": "provider",
+          "optional": false,
+          "schema": {
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
+          }
+        },
+        {
+          "name": "accountId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "secrets:status": {
       "parameters": []
     },

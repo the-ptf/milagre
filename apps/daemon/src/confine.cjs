@@ -134,7 +134,7 @@ const PATHS = Object.freeze({
   "project-git:read": ([projectPath]) => [projectPath],
   "project-git:save": ([projectPath]) => [projectPath],
   "project-validation:read": ([projectPath]) => [projectPath],
-  "project-validation:save": ([projectPath]) => [projectPath],
+  "project-validation:save": denied,
   "main-sync:read": ([projectPath]) => [projectPath],
   "main-sync:save": ([projectPath]) => [projectPath],
   "main-sync:default:read": none,
@@ -226,7 +226,7 @@ const PATHS = Object.freeze({
   "checkpoint:preview": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:restore": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:rewind": ([value]) => [chatProject(value?.chatId)],
-  "validation:run": ([value]) => [chatProject(value?.chatId)],
+  "validation:run": denied,
   "validation:stop": ([value]) => [chatProject(value?.chatId)],
   "validation:log": ([value]) => [chatProject(value?.chatId)],
   "chat:ports": ([chatId]) => [chatProject(chatId)],
@@ -261,6 +261,7 @@ const PATHS = Object.freeze({
   "accounts:cancel": none,
   "accounts:code": none,
   "accounts:remove": none,
+  "accounts:rename": none,
   "mcp:accounts": none,
   "mcp:check": none,
   "mcp:definition": none,
@@ -288,7 +289,7 @@ const PATHS = Object.freeze({
   "usage:accounts:cached": denied,
   "agent:answer-question": ([value]) => [chatProject(value?.chatId)],
   "agent:dismiss-suggestion": ([value]) => [chatProject(value?.chatId)],
-  "agent:set-permission-mode": ([value]) => [chatProject(value?.chatId)],
+  "agent:set-permission-mode": denied,
   "agent:models": (args) => (args[0] == null ? [] : [args[0]]),
   "agent:provider-updates": () => [],
   "agent:update-cli": denied,
@@ -494,7 +495,7 @@ function sendRequest(request) {
     const { path: _path, sourcePath: _sourcePath, ...rest } = image;
     return rest;
   });
-  return { ...request, ...(images ? { images } : {}) };
+  return { ...request, permissionMode: "ask", ...(images ? { images } : {}) };
 }
 
 module.exports = { createConfinement, PATHS, REFUSED, MCP_REFUSED, NOTIFICATIONS_OFF, TOO_LONG, MAX_BODY };

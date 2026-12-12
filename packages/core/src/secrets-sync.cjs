@@ -43,12 +43,17 @@ function acceptable(state, name, secret) {
   return Boolean(state.secrets[name]) || Object.keys(state.secrets).length < SECRET_LIMITS.count;
 }
 
-/** Applies what a computer sent; a reserved or malformed entry is skipped, never stored. Returns the names it changed. */
+/**
+ * Applies what a computer sent; a reserved or malformed entry is skipped, never stored. A computer only adds, changes or
+ * deletes its own copies: this computer's secrets and those another computer sent are never touched. Returns the names
+ * it changed.
+ */
 function merge(state, entries, from) {
   const applied = [];
   for (const entry of Array.isArray(entries) ? entries : []) {
     const name = entry?.name;
     if (secretNameProblem(name)) continue;
+    if (state.secrets[name] && state.secrets[name].from !== from) continue;
     const secret = entry.secret ? recordSchema.safeParse(entry.secret) : null;
     const tombstone = entry.tombstone ? tombstoneSchema.safeParse(entry.tombstone) : null;
     const incoming = secret?.success ? secret.data : tombstone?.success ? tombstone.data : null;

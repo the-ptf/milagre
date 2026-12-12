@@ -10,6 +10,7 @@ import {
   speakReply,
   speechSentences,
   replyTimeout,
+  hushThinking,
   CONTINUATION_MS,
   spokenRequest,
   thinkingCueSamples,
@@ -69,7 +70,14 @@ test("speechSentences splits a reply where the voice should pause", () => {
 });
 
 function call(live: string, waiting: CallWaiting | null): CallRefs {
-  return { live: { current: live }, waiting: { current: waiting }, callRef: { current: "call-1" }, spokenText: { current: "" }, playback: { current: null } };
+  return {
+    live: { current: live },
+    waiting: { current: waiting },
+    callRef: { current: "call-1" },
+    spokenText: { current: "" },
+    playback: { current: null },
+    cue: { current: null },
+  };
 }
 
 function recorder() {
@@ -319,6 +327,34 @@ test("a thinking turn starts one loop after the delay and releases it before the
   assert.equal(signals[0]?.aborted, false);
   stop();
   assert.equal(signals[0]?.aborted, true);
+});
+
+test("a fast reply hushes the pending cue so it never starts under the voice", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const signals: AbortSignal[] = [];
+  const stop = replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  t.mock.timers.tick(THINKING_CUE.delayMs - 1);
+  assert.equal(hushThinking(refs), false);
+  t.mock.timers.tick(THINKING_CUE.delayMs);
+  assert.equal(signals.length, 0);
+  stop();
+});
+
+test("a slow reply plays the cue while thinking and hushes it before the first words, ahead of the phase change", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const signals: AbortSignal[] = [];
+  const stop = replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  t.mock.timers.tick(THINKING_CUE.delayMs);
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]?.aborted, false);
+  assert.equal(hushThinking(refs), true);
+  assert.equal(signals[0]?.aborted, true);
+  assert.equal(hushThinking(refs), false);
+  stop();
+  t.mock.timers.tick(3 * THINKING_CUE.delayMs);
+  assert.equal(signals.length, 1);
 });
 
 test("the thinking loop plays throughout its 20 seconds and wraps without a click", () => {

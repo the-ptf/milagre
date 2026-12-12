@@ -5,6 +5,8 @@ const { ATTACHMENT_CHUNK_CHARS } = require("@milagre/shared/attachment-upload");
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const failure = (message, status = 400) => Object.assign(new Error(message), { status });
 const RETENTION_MS = 30 * 60 * 1000;
+const LIMITS = Object.freeze({ transfers: 64, perDevice: 16 });
+const BUSY = "Too many uploads are under way on this computer. Try again when one finishes.";
 
 function createQueues() {
   const tails = new Map();
@@ -67,8 +69,10 @@ async function writeAt(file, bytes, offset) {
   }
 }
 
-function createAttachmentTransfers({ dataDir, upload }) {
+function createAttachmentTransfers({ dataDir, upload, limits = LIMITS }) {
   const pending = new Map();
+  const underWay = (device) => [...pending.values()].filter((entry) => !entry.result && (device === undefined || entry.device === device)).length;
+  const full = (device) => underWay() >= limits.transfers || underWay(device) >= limits.perDevice;
   const queues = createQueues();
   const everything = async (work) => {
     await queues.settled();
@@ -111,32 +115,37 @@ function createAttachmentTransfers({ dataDir, upload }) {
       await fs.rmdir(directory);
     }
   }
-  async function withinQuota(quota) {
+  async function withinQuota(quota, incoming = 0) {
     if (quota === undefined) return;
     if (!Number.isSafeInteger(quota) || quota < 0) throw failure("Invalid attachment quota");
     const staged = [...pending.values()].reduce((total, item) => total + (item.result ? 0 : item.received), 0);
     const stored = await require("./upload-bytes.cjs").folderBytes(path.join(dataDir, "mobile-attachments"));
-    if (stored + staged > quota) throw failure("This demo computer is full.", 507);
+    if (stored + staged + incoming > quota) throw failure("This demo computer is full.", 507);
   }
-  async function receivePart(request) {
+  async function start({ transferId, projectPath, name, totalBytes, quota }, device, incoming) {
+    if (full(device)) throw failure(BUSY, 429);
+    await withinQuota(quota, incoming);
+    if (full(device)) throw failure(BUSY, 429);
+    const entry = { projectPath, name, totalBytes, quota, device, received: 0, ranges: [], folder: null, result: null };
+    pending.set(transferId, entry);
+    refresh(transferId, entry);
+    try {
+      entry.folder = await fs.mkdtemp(path.join(dataDir, "attachment-transfer-"));
+      await fs.writeFile(path.join(entry.folder, "data"), Buffer.alloc(0), { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if (pending.get(transferId) === entry) pending.delete(transferId);
+      await remove(entry).catch(() => {});
+      throw error;
+    }
+    return entry;
+  }
+  async function receivePart(request, device) {
     const { transferId, projectPath, name, offset, totalBytes, quota } = request;
     const bytes = readPart(request);
     let entry = pending.get(transferId);
     if (!entry) {
       if (offset !== 0) throw failure("Attachment upload was interrupted. Restart it from offset 0.");
-      entry = {
-        projectPath,
-        name,
-        totalBytes,
-        quota,
-        received: 0,
-        ranges: [],
-        folder: await fs.mkdtemp(path.join(dataDir, "attachment-transfer-")),
-        result: null,
-      };
-      pending.set(transferId, entry);
-      refresh(transferId, entry);
-      await fs.writeFile(path.join(entry.folder, "data"), Buffer.alloc(0), { flag: "wx", mode: 0o600 });
+      entry = await start(request, device, bytes.length);
     }
     refresh(transferId, entry);
     if (entry.projectPath !== projectPath || entry.name !== name || entry.totalBytes !== totalBytes || entry.quota !== quota)
@@ -166,7 +175,7 @@ function createAttachmentTransfers({ dataDir, upload }) {
   }
   return {
     sweep: () => everything(sweep),
-    receive: (request) => (request.transferId === undefined ? upload(request) : queues.run(request.transferId, () => receivePart(request))),
+    receive: (request, device) => (request.transferId === undefined ? upload(request) : queues.run(request.transferId, () => receivePart(request, device))),
     close: () =>
       everything(async () => {
         for (const entry of pending.values()) await remove(entry);
