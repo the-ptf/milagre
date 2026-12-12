@@ -236,7 +236,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
               key={item.task.id}
               task={item.task}
               offered={item.designPick?.options}
-              onOpen={(design) => void openBoardItem(item, item.task.id, session, home.hostId, { fromSheet: true, design })}
+              onOpen={(design) => void openBoardItem(item, item.task.id, session, home.hostId, { target: "chat", fromSheet: true, design })}
             />
           )}
           {shownError ? <ErrorNotice message={shownError} /> : null}
@@ -250,7 +250,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
                 size="small"
                 variant="plain"
                 icon={ArrowUpRight01Icon}
-                onPress={() => void openBoardItem(item, item.task.id, session, home.hostId, { fromSheet: true })}
+                onPress={() => void openBoardItem(item, item.task.id, session, home.hostId, { target: "chat", fromSheet: true })}
               />
             )}
           </View>

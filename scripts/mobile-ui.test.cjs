@@ -21510,6 +21510,41 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
+test("Try again on an offline task refreshes its computer, active session and failed Chat page", async (t) => {
+  const hosts = [];
+  const screen = chatHost({
+    computers: {
+      useNewChatProjects: () => [],
+      useNoProjectChoice: () => undefined,
+      useComputerViews: () => [],
+      allComputers: { viewOf: () => undefined, refreshHosts: async (ids) => hosts.push(...ids) },
+    },
+  });
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.messagesInChats = true;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  let attempts = 0;
+  screen.session.refresh = async () => {
+    if (++attempts === 1) throw new Error("Offline");
+    screen.session.error = "";
+  };
+  let reads = 0;
+  globalThis.chatPage = (client, path, id) =>
+    client && path === "/p" && id === 7 ? { messages: [], loading: false, total: 0, retry: async () => reads++ } : undefined;
+  t.after(() => delete globalThis.chatPage);
+  const strip = () => find(screen.render(), (node) => node.type?.name === "TaskStrip");
+  const retry = () => find(strip(), (node) => node.type === "Pressable" && textOf(node) === "Try again");
+  await retry().props.onPress();
+  assert.match(textOf(strip()), /Couldn't reconnect/);
+  await retry().props.onPress();
+  assert.equal(attempts, 2);
+  assert.equal(reads, 2);
+  assert.deepEqual(hosts, ["mac", "mac"]);
+  assert.equal(retry(), undefined);
+});
+
 test("a task Chat disconnected before its first read only claims a saved copy once it has messages", () => {
   const screen = chatHost();
   screen.params.id = "7";
@@ -21552,6 +21587,7 @@ test("a waiting task without a saved page opens details and offers its own saved
   assert.equal(opened.length, 0);
   assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
   assert.equal(screen.router.pushed.at(-1).params.id, task.id);
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
   const { OrchestratorTaskSheet } = load("orchestrator-task-sheet.tsx", {
     ...modules,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
@@ -21591,8 +21627,21 @@ test("a waiting task without a saved page opens details and offers its own saved
   assert.equal(opened[0][4], "peer-task");
   assert.equal(screen.router.pushed.at(-1).params.angeloHome, "home");
   assert.equal(screen.router.pushed.at(-1).params.hostId, "right");
+  task.state = "failed";
+  item.kind = "failed";
+  assert.ok(open(render()));
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/chat");
+  assert.equal(opened.length, 2);
+  pages.clear();
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(opened.length, 2);
   views.pop();
   assert.equal(actions.taskHost(task, "home", views), undefined);
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat" });
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
+  assert.match(screen.router.pushed.at(-1).params.error, /Pair Studio/);
 });
 
 for (const source of ["assistant", "task"]) {

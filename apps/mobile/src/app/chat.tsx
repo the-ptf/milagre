@@ -513,7 +513,7 @@ function ChatPane({
       setPendingChats((current) => (current[pendingKey] ? { ...current, [pendingKey]: { ...current[pendingKey], promoted: true } } : current));
     }, [acceptedSessionId, pending?.promoted, pendingKey, setPendingChats, adoptChat]),
   );
-  const { lean, media, historyPage, messages, hasSavedMessages } = useChatTranscriptData({
+  const { lean, media, historyPage, retryChat, messages, hasSavedMessages } = useChatTranscriptData({
     session,
     connected,
     projectPath,
@@ -2026,7 +2026,7 @@ function ChatPane({
                 {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
                 {strip && !headerAutoHide.hidden && (
-                  <TaskStrip {...strip} hostId={client.url} computer={computerName || "This computer"} top={insets.barBottom + 4} />
+                  <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} top={insets.barBottom + 4} />
                 )}
                 {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (

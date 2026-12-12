@@ -54,7 +54,7 @@ export type TaskCard = {
 };
 
 export function offlineTaskComputer(task: OrchestratorTask, computers: readonly Pick<ComputerView, "id" | "name" | "state">[]) {
-  if (task.state !== "started" || !task.remoteComputerId) return null;
+  if (!task.remoteComputerId || (task.state !== "started" && !(task.state === "failed" && taskChatKey(task)))) return null;
   const computer = computers.find((entry) => entry.id === task.remoteComputerId);
   return computer?.state === "online" ? null : (computer?.name ?? task.computer ?? "Task computer");
 }
@@ -165,7 +165,7 @@ function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
 
 function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns, now: number, snapshots: Snapshots, retentionHours: number): TaskCard {
   const early = beforeChat(task, now);
-  if (early) return early;
+  if (early) return early.kind === "failed" ? { ...early, key: taskChatKey(task), session: taskSession(task, states) } : early;
   const key = taskChatKey(task);
   const session = taskSession(task, states);
   const run = key ? runs[key] : undefined;

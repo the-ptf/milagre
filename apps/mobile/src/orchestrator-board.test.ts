@@ -200,6 +200,11 @@ test("a task opens its Chat only once the host has assigned it a Project and ses
   assert.equal(opens({ sessionId: null }), false);
   assert.equal(opens({}), true);
   assert.equal(opens({ remoteComputerId: "studio" }), true);
+  const failed = boardItem(task({ state: "failed" }), undefined, null, 0);
+  assert.equal(opensChat(failed, "chat"), true);
+  assert.equal(opensChat(boardItem(task({ state: "failed", sessionId: null }), undefined, null, 0), "chat"), false);
+  const unpaired = withAway(failed, { reason: "unpaired", computer: "Studio", seen: 0 }, 0);
+  assert.equal(opensChat(unpaired, "chat"), false);
 });
 
 test("an unreachable task names the computer and never offers stale live controls", () => {
@@ -212,7 +217,7 @@ test("an unreachable task names the computer and never offers stale live control
   assert.equal(offline.ask, null);
   assert.equal(offline.mergeTarget, null);
   assert.equal(opensChat(offline), true);
-  assert.match(awayCopy(away, true, true).body, /saved copy.*queue/);
+  assert.match(awayCopy(away, true, true).body, /saved copy.*Queued replies stay with this Chat.*unsent replies/);
   assert.match(awayCopy(away, true, false).body, /Open the saved copy/);
   for (const inChat of [true, false]) assert.match(awayCopy(away, false, inChat).body, /no saved messages/);
   const unpaired = withAway(item, { ...away, reason: "unpaired" }, 780000);

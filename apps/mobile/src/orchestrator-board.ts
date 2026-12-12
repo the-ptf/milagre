@@ -61,7 +61,7 @@ export type BoardItem = {
 export type TaskAway = { computer: string; reason: "offline" | "unpaired"; seen: number };
 
 export function withAway(item: BoardItem, away: TaskAway | null, now: number): BoardItem {
-  if (!away || item.task.state !== "started") return item;
+  if (!away || !hasTaskChat(item.task)) return item;
   return { ...item, away, mark: null, opening: null, ask: null, designPick: null, mergeTarget: null, countdown: null, detail: awayDetail(away, now) };
 }
 
@@ -81,13 +81,17 @@ export function awayCopy({ computer, reason }: TaskAway, saved: boolean, inChat:
     body: !saved
       ? `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`
       : inChat
-        ? `You're reading a saved copy. Messages you queue will send when ${computer} reconnects.`
+        ? `You're reading a saved copy. Queued replies stay with this Chat. If Angelo replaces it, check for unsent replies here before continuing in the new Chat.`
         : `Open the saved copy to read messages or queue a reply while you wait for ${computer} to reconnect.`,
   };
 }
 
-export function opensChat({ task, away }: BoardItem): boolean {
-  return task.state === "started" && !!task.projectPath && task.sessionId !== null && away?.reason !== "unpaired";
+export function hasTaskChat(task: OrchestratorTask): boolean {
+  return (task.state === "started" || task.state === "failed") && !!task.projectPath && task.sessionId !== null;
+}
+
+export function opensChat({ task, away }: BoardItem, target: "task" | "chat" = "task"): boolean {
+  return hasTaskChat(task) && (target === "chat" || task.state === "started") && away?.reason !== "unpaired";
 }
 
 export function hasSavedTaskMessages(

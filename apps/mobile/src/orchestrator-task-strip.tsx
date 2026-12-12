@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ASSISTANT_TASK_ID } from "@milagre/shared/orchestrator";
@@ -17,6 +18,7 @@ export function TaskStrip({
   taskId,
   offline,
   saved,
+  retry,
   owner,
   top,
   hostId,
@@ -25,12 +27,22 @@ export function TaskStrip({
   taskId: string;
   owner?: string;
   saved: boolean;
+  retry: () => Promise<unknown>;
   offline: boolean;
   top: number;
   hostId: string;
   computer: string;
 }) {
   const { colors } = useTheme();
+  const [retryFailed, setRetryFailed] = useState(false);
+  const reconnect = async () => {
+    setRetryFailed(false);
+    try {
+      await Promise.all([retry(), allComputers.refreshHosts([hostId])]);
+    } catch {
+      setRetryFailed(true);
+    }
+  };
   const lastSeen = allComputers.viewOf(hostId)?.lastSuccess;
   const seen = offline && lastSeen ? new Date(lastSeen).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : null;
   const label = { color: colors.ink, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" } as const;
@@ -57,15 +69,16 @@ export function TaskStrip({
             <Icon icon={ArrowDown01Icon} size={16} tone="ink2" />
           </Pressable>
           {offline && (
-            <Pressable accessibilityRole="button" hitSlop={6} onPress={() => void allComputers.refreshHosts([hostId])}>
+            <Pressable accessibilityRole="button" hitSlop={6} onPress={reconnect}>
               <Text style={label}>Try again</Text>
             </Pressable>
           )}
         </View>
         {offline && (
           <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, paddingBottom: space.md }}>
-            {saved ? "Saved copy." : "No saved messages for this Chat."} {seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`} You
-            can queue a message.
+            {saved ? "Saved copy." : "No saved messages for this Chat."}{" "}
+            {retryFailed ? `Couldn't reconnect to ${computer}.` : seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`} You can queue
+            a message.
           </Text>
         )}
       </View>

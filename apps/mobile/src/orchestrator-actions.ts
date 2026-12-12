@@ -101,18 +101,21 @@ export async function openTaskChat(task: TaskTarget, session: Session, homeHostI
   router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
 }
 
-/** The task's sheet: the only place to act before it has a Chat, and what's left to show when its computer can't be reached. */
-function openTaskSheet(id: string, error?: string) {
-  router.push({ pathname: "/orchestrator-task", params: error ? { id, error } : { id } });
-}
-
 /** A tapped task opens its Chat when this phone can show it, and its sheet otherwise (or when opening fails). */
-export async function openBoardItem(item: BoardItem | undefined, taskId: string, session: Session, homeHostId: string | null, options?: OpenOptions) {
-  if (!item || !session.client || !opensChat(item)) return openTaskSheet(taskId);
+export async function openBoardItem(
+  item: BoardItem | undefined,
+  taskId: string,
+  session: Session,
+  homeHostId: string | null,
+  options?: OpenOptions & { target?: "chat" },
+) {
+  const owner = homeHostId ?? session.client?.url;
+  const details = (error?: string) => router.push({ pathname: "/orchestrator-task", params: { id: taskId, owner, error } });
+  if (!item || !session.client || !opensChat(item, options?.target)) return details();
   try {
-    if ((await openTaskChat(item.task, session, homeHostId, options)) === false) openTaskSheet(taskId);
+    if ((await openTaskChat(item.task, session, homeHostId, options)) === false) details();
   } catch (failure) {
-    openTaskSheet(taskId, failure instanceof Error ? failure.message : String(failure));
+    details(failure instanceof Error ? failure.message : String(failure));
   }
 }
 

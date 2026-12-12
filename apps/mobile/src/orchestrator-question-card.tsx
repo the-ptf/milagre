@@ -177,7 +177,7 @@ function Body({
           task={task}
           offered={item.designPick.options}
           chips
-          onOpen={(design) => void openBoardItem(item, task.id, session, home.hostId, { design })}
+          onOpen={(design) => void openBoardItem(item, task.id, session, home.hostId, { target: "chat", design })}
         />
       </View>
     );
@@ -262,7 +262,11 @@ export function QuestionCard({
       {shownError ? <ErrorNotice message={shownError} /> : null}
       {task.sessionId !== null ? (
         <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
-          <Link label={item.away ? "View task" : "Open Chat"} icon={BubbleChatIcon} onPress={() => openBoardItem(item, task.id, session, home.hostId)} />
+          <Link
+            label={item.away ? "View task" : "Open Chat"}
+            icon={BubbleChatIcon}
+            onPress={() => openBoardItem(item, task.id, session, home.hostId, { target: "chat" })}
+          />
         </View>
       ) : null}
     </View>

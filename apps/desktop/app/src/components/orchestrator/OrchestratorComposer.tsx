@@ -90,7 +90,7 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
       <InlineError size={12} className="px-1">
         {queue.error || null}
       </InlineError>
-      {card.key && card.kind === "chat" && (
+      {card.key && (
         <div className="flex gap-1">
           <Button variant="quiet" size={24} onClick={() => card.key && onOpen(card.key)}>
             <Icon icon={BubbleChatIcon} size={14} />

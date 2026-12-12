@@ -6,7 +6,7 @@ import { allComputers, useComputerViews } from "./all-computers";
 import { retentionOf, useDoneRetention } from "./done-retention";
 import { taskHost } from "./orchestrator-actions";
 import type { HostView, ProjectCopy } from "./all-computers-store";
-import { boardItem, boardCounts, withAway, type BoardItem, type TaskAway, type TaskChat } from "./orchestrator-board";
+import { boardItem, boardCounts, hasTaskChat, withAway, type BoardItem, type TaskAway, type TaskChat } from "./orchestrator-board";
 import { keepEqualEntries } from "./keep-equal";
 import { sentAnswers, waitingKeys, withAnswers, type AnswersState } from "./orchestrator-answers";
 import { useListSnapshot, useSession } from "./session";
@@ -16,7 +16,7 @@ type Joined = { task: OrchestratorTask; chat?: TaskChat; prPath?: string; prRefs
 
 /** Why this phone can't reach a started task's computer, or null when it can. */
 function awayOf(task: OrchestratorTask, at: string | undefined, view: HostView | undefined): TaskAway | null {
-  if (task.state !== "started" || !task.projectPath) return null;
+  if (!hasTaskChat(task)) return null;
   if (!at) return task.remoteComputerId ? { computer: task.computer ?? "Its computer", reason: "unpaired", seen: 0 } : null;
   return view?.state === "offline" ? { computer: view.name, reason: "offline", seen: view.lastSuccess } : null;
 }
@@ -75,9 +75,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
       }),
     [tasks, snapshot, views, home, sessionHost, cachedProject],
   );
-  const missing = joined
-    .filter((entry) => entry.task.state === "started" && !entry.chat && entry.task.projectPath && entry.at)
-    .map((entry) => `${entry.at}\t${entry.task.projectPath}`);
+  const missing = joined.filter((entry) => hasTaskChat(entry.task) && !entry.chat && entry.at).map((entry) => `${entry.at}\t${entry.task.projectPath}`);
   const missingKey = [...new Set(missing)].sort().join("\n");
   useEffect(() => {
     if (!missingKey) return;

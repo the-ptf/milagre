@@ -222,14 +222,19 @@ marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it 
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
 
-A task in Angelo's conversation opens its Chat directly. On the phone, Angelo task under the Chat title opens the
-routing details and task actions. Keep the task sheet available before a Chat exists. When the computer is offline,
+A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
+Chat. Keep the failure in Needs you and let Open Chat reach that session. On the phone, Angelo task under the Chat
+title opens the routing details and task actions. Keep the originating Angelo home on both routes so a change of
+home during navigation cannot send the task lookup to a different board.
+
+When the computer is offline,
 a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
 independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
 session before switching computers. Check the Chat page for that computer, Project and session even when the
 sheet opened before the task started. The phone may already have saved the page in the background.
-Without it, show the task and routing details. With it, identify the saved copy and queue messages for reconnection.
-The last connection time describes the computer, not the freshness of individual messages.
+Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
+session. If Angelo replaces the Chat, the phone retains the unsent reply for the owner to review. The last
+connection time describes the computer. Try again refreshes the computer, the active Project and the Chat page.
 
 ## Moving and deleting tasks
 

@@ -62,7 +62,7 @@ test("tasks still routing, without a Project or failed get their own cards befor
     [
       task("t1", { state: "routing", projectPath: null, sessionId: null }),
       task("t2", { state: "needs-project", projectPath: null, sessionId: null, createdAt: NOW - 1 }),
-      task("t3", { state: "failed", error: "No role has a model", createdAt: NOW - 2 }),
+      task("t3", { state: "failed", sessionId: null, error: "No role has a model", createdAt: NOW - 2 }),
     ],
     {},
     {},
@@ -260,6 +260,12 @@ test("a task placed on a paired computer reads its Chat under that computer's ke
   assert.equal(offline.run, undefined);
   assert.equal(offline.key, "studio|/r/app#4");
   assert.equal(offline.session, card.session);
+  const failed = boardCards([{ ...remote, state: "failed", error: "First send failed" }], states, {}, NOW)[0]!;
+  assert.equal(failed.kind, "failed");
+  assert.equal(failed.detail, "First send failed");
+  assert.equal(failed.key, "studio|/r/app#4");
+  assert.equal(failed.session, card.session);
+  assert.equal(withTaskConnection(failed, [{ ...computer, state: "offline" }]).offline, "Studio");
   assert.equal(withTaskConnection(card, [{ ...computer, state: "online" }]), card);
 });
 

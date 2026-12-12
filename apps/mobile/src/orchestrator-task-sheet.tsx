@@ -324,7 +324,7 @@ export function OrchestratorTaskSheet({ taskId, owner, inChat = false, error = "
       {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} away={item.away ?? null} /> : null}
       {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} /> : null}
       {openError ? <ErrorNotice message={openError} /> : null}
-      {!inChat && opensChat(item) && (!item.away || saved) && (
+      {!inChat && opensChat(item, "chat") && (!item.away || saved) && (
         <PillButton
           title="Open Chat"
           size="large"
