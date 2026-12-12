@@ -26,10 +26,12 @@ const BUTTON = 44;
  */
 export function ColumnFootHost() {
   const entry = useSyncExternalStore(subscribe, () => shown);
-  const { right, bottom } = useSafeAreaInsets();
-  if (!entry || !right) return null;
+  const { left, right, bottom } = useSafeAreaInsets();
+  const side = right > 0 ? "right" : "left";
+  const column = Math.max(left, right);
+  if (!entry || !column) return null;
   return (
-    <View pointerEvents="box-none" style={{ position: "absolute", right: right / 2 + COLUMN_INSET - BUTTON / 2, bottom }}>
+    <View pointerEvents="box-none" style={{ position: "absolute", [side]: column / 2 + COLUMN_INSET - BUTTON / 2, bottom }}>
       <HeaderActionAxis value="column">{entry.content}</HeaderActionAxis>
     </View>
   );

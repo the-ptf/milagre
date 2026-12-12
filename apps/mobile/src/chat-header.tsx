@@ -89,9 +89,13 @@ export function useChatInsets() {
   return { ...insets, barBottom: chatBarBottom({ top: insets.top, header, column: Platform.OS === "ios" && column, strip: useBarInTopStrip() }) };
 }
 
-/** Whether a Chat's actions stand in the side column: a paired pane draws its own header across the pane instead. */
-export function useColumnActions(paired: boolean) {
-  return useSideColumn() && !paired;
+/**
+ * Whether a Chat's actions stand in the side column (a paired pane draws its own header across the pane instead), and
+ * whether they end with Close to Angelo: in the column, Close stays at its head and the actions go to its foot.
+ */
+export function useColumnActions(paired: boolean, back: unknown) {
+  const column = useSideColumn() && !paired;
+  return { column, closeToAngelo: !paired && back === "angelo" && !column };
 }
 
 /** The Chat's own width: the window less the right panel docked beside it. */

@@ -279,7 +279,6 @@ function ChatPane({
   const navigation = useNavigation<NavigationProp<{ chat: { worktreeId?: string } }, "chat">>();
   const secondary = pane === "secondary";
   const paired = pane !== "single";
-  const closeToAngelo = !paired && params.back === "angelo";
   const [ownDraft] = useState(() => randomUUID());
   const draftId = params.draft || ownDraft;
   const session = useSession();
@@ -288,7 +287,7 @@ function ChatPane({
   const composer = useComposer();
   const pendingStore = usePendingChats();
   const insets = useChatInsets();
-  const columnActions = useColumnActions(paired);
+  const { column: columnActions, closeToAngelo } = useColumnActions(paired, params.back);
   const window = useWindowDimensions();
   const split = useSplitLayout();
   const column = { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" } as const;
