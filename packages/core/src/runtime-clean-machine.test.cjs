@@ -111,7 +111,7 @@ test("Computers only installs a release still offered when its queue entry start
     providerUpdates: async () => [{ provider: "claude", version, installedVersion: "1.2.1" }],
     agentCliStatus: async () => ({}),
     runCliUpdate: async (provider, options) => {
-      calls.push([provider, options.targetVersion]);
+      calls.push([provider, options.targetVersion, options.exact]);
       if (provider === "codex") {
         started.resolve();
         await gate.promise;
@@ -129,6 +129,7 @@ test("Computers only installs a release still offered when its queue entry start
   assert.equal(runtime.cliUpdatesPending(), true);
   const requestId = crypto.randomUUID();
   const outcome = () => runtime.invoke("agent:install-outcome", [requestId]);
+  const repair = runtime.invoke("agent:update-cli", ["claude", "1.2.3"]);
   const queued = runtime.invoke("agent:install-offer", ["claude", "1.2.3", requestId]);
   try {
     assert.deepEqual(await outcome(), { status: "pending" });
@@ -139,12 +140,14 @@ test("Computers only installs a release still offered when its queue entry start
     gate.resolve();
   }
   await blocking;
+  assert.equal((await repair).ok, true);
   assert.equal((await queued).ok, false);
   assert.equal((await outcome()).status, "failed");
   assert.equal(runtime.cliUpdatesPending(), false);
   assert.equal((await offer("claude", "1.2.4")).ok, true);
   assert.deepEqual(calls, [
-    ["codex", "1.2.2"],
-    ["claude", "1.2.4"],
+    ["codex", "1.2.2", false],
+    ["claude", "1.2.3", false],
+    ["claude", "1.2.4", true],
   ]);
 });

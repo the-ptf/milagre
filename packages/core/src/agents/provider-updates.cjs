@@ -99,7 +99,8 @@ function createCliUpdateQueue({ install, progress, changed, providerUpdates }) {
     }
   }
   function add(provider, version, validate) {
-    const key = `${provider}:${version ?? ""}`;
+    const exact = Boolean(validate);
+    const key = `${provider}:${version ?? ""}:${exact ? "exact" : "minimum"}`;
     const existing = pending.get(key);
     if (existing) return existing.result;
     failures.delete(provider);
@@ -115,7 +116,7 @@ function createCliUpdateQueue({ install, progress, changed, providerUpdates }) {
       try {
         if (validate) await validate();
         report({ phase: "install" });
-        const result = await install(provider, version, report);
+        const result = await install(provider, version, report, exact);
         if (!result.ok) failures.set(provider, { version, error: result.error, log: result.log });
         return result;
       } catch (reason) {

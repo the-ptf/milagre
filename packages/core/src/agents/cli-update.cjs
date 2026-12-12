@@ -149,6 +149,7 @@ async function updateAntigravity({ antigravity, onProgress, signal } = {}) {
 async function upgradeRelease(name, deps) {
   const {
     targetVersion,
+    exact = false,
     inspect = inspectCli,
     execImpl = exec,
     execFileImpl = execFile,
@@ -156,10 +157,10 @@ async function upgradeRelease(name, deps) {
     linkVersion = linkNewestClaudeVersion,
   } = deps;
   const meetsTarget = ({ version }) => parseVersion(version) && isAtLeast(parseVersion(version), targetVersion);
-  const satisfied = (status) => !status.problem && (name === "claude" ? status.version === targetVersion : meetsTarget(status));
+  const satisfied = (status) => !status.problem && (exact ? status.version === targetVersion : meetsTarget(status));
   let status = await inspect(name);
   if (satisfied(status)) return { ok: true, version: status.version };
-  if (name === "claude" && meetsTarget(status))
+  if (exact && meetsTarget(status))
     return { ok: false, version: status.version, error: "The selected CLI update is no longer available. Check for updates again." };
   const windows = (deps.platform || process.platform) === "win32";
   const channel = windows ? { kind: "other" } : (deps.channelOf ?? installChannel)(name, status.command);
@@ -167,11 +168,12 @@ async function upgradeRelease(name, deps) {
   deps.onProgress?.({ phase: "install" });
   // Codex may come from npm, bun, pnpm or Homebrew. A plain `npm install -g` can land in another prefix than the
   const codex = !windows && name === "codex" && status.command ? status.command : null;
+  const release = exact ? targetVersion : "latest";
   const commands =
     name === "claude"
       ? [
-          ["claude", ["install", "--force", targetVersion]],
-          ["npm", ["install", "-g", `@anthropic-ai/claude-code@${targetVersion}`]],
+          ["claude", ["install", "--force", release]],
+          ["npm", ["install", "-g", `@anthropic-ai/claude-code@${release}`]],
         ]
       : [...(codex ? [[codex, ["update"]]] : []), ["npm", ["install", "-g", "@openai/codex@latest"]]];
   const firstDirs = codex ? [path.dirname(codex)] : [];
@@ -198,7 +200,7 @@ async function upgradeRelease(name, deps) {
       const result = await runCommand([shellQuote(program), ...args].join(" "), execImpl, firstDirs);
       failure = result.error ? lastLine(result.stderr) || result.error : failure;
       log = updateLog(log, result);
-      if (name === "claude") linkVersion(undefined, targetVersion);
+      if (name === "claude") linkVersion(undefined, exact ? targetVersion : undefined);
     }
     status = await inspect(name);
     if (satisfied(status)) return { ok: true, version: status.version };
@@ -231,7 +233,7 @@ async function brewSelection(channel, execImpl) {
 // Homebrew owns the binary on PATH, so only Homebrew may replace it: an npm install there fails with EEXIST.
 async function upgradeWithHomebrew(name, channel, deps, satisfied) {
   const { targetVersion, inspect = inspectCli, execImpl = exec, onProgress, release = channelRelease, sizeOf = downloadSize, watch = watchBrewDownload } = deps;
-  const exact = name === "claude";
+  const exact = deps.exact;
   const candidate = exact || channel.kind === "homebrew-cask" ? await release(name, channel).catch(() => null) : null;
   const url = candidate?.url;
   const total = url ? await sizeOf(url) : null;

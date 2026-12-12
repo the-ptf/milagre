@@ -626,8 +626,8 @@ function registerChatStatus({
       }, 250);
     },
     progress: (provider, progress) => emit("agent:cli-progress", { provider, ...progress }),
-    install: async (provider, targetVersion, onProgress) => {
-      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, antigravity, onProgress });
+    install: async (provider, targetVersion, onProgress, exact) => {
+      const result = await (options.runCliUpdate ?? runCliUpdate)(provider, { targetVersion, exact, antigravity, onProgress });
       agentCli.invalidate(provider);
       agentCliStatus.invalidate(provider);
       const status = await agentCliStatus();

@@ -148,6 +148,7 @@ test("an advertised Claude upgrade runs even when the installed CLI meets the mi
   const commands = [];
   let version = "2.1.288";
   const result = await runCliUpdate("claude", {
+    exact: true,
     targetVersion: "2.1.300",
     platform: "darwin",
     linkVersion() {},
@@ -299,9 +300,36 @@ test("Windows installs a missing CLI with the official PowerShell installer from
 
 const CASK = { kind: "homebrew-cask", token: "codex", brew: "/opt/homebrew/bin/brew" };
 
+test("Claude repair accepts the latest compatible release even when the minimum is older", async () => {
+  for (const channel of [{ ...CASK, token: "claude-code" }, { kind: "installer" }]) {
+    const commands = [];
+    let version = "2.1.331";
+    const repair = () =>
+      runCliUpdate("claude", {
+        platform: "darwin",
+        targetVersion: "2.1.332",
+        inspect: async () => ({ command: "/bin/claude", version }),
+        channelOf: () => channel,
+        release: async () => ({ version: "2.1.346", url: null }),
+        linkVersion(_home, target) {
+          assert.equal(target, undefined);
+        },
+        execImpl(cmd, _opts, callback) {
+          commands.push(cmd);
+          version = "2.1.346";
+          callback(null, "", "");
+        },
+      });
+    assert.deepEqual(await repair(), { ok: true, version: "2.1.346" });
+    assert.deepEqual(await repair(), { ok: true, version: "2.1.346" });
+    assert.deepEqual(commands, [channel.kind === "installer" ? "claude install --force latest" : "/opt/homebrew/bin/brew upgrade --cask claude-code"]);
+  }
+});
+
 test("a changed Homebrew release stops a Claude update before any command runs", async () => {
   const result = await runCliUpdate("claude", {
     platform: "darwin",
+    exact: true,
     targetVersion: "2.1.300",
     inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: "2.1.299" }),
     channelOf: () => ({ ...CASK, token: "claude-code" }),
@@ -316,6 +344,7 @@ test("a failed Homebrew refresh stops Claude before reading stale metadata or up
   const commands = [];
   const result = await runCliUpdate("claude", {
     platform: "darwin",
+    exact: true,
     targetVersion: "2.1.346",
     inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: "2.1.344" }),
     channelOf: () => ({ ...CASK, token: "claude-code" }),
@@ -338,6 +367,7 @@ test("Claude checks Homebrew's actual selection before upgrading and requires th
       const commands = [];
       const result = await runCliUpdate("claude", {
         platform: "darwin",
+        exact: true,
         targetVersion: "2.1.300",
         inspect: async () => ({ command: "/opt/homebrew/bin/claude", version: installed }),
         channelOf: () => ({ ...CASK, kind, token: "claude-code" }),
