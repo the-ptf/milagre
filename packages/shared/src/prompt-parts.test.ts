@@ -248,6 +248,8 @@ test("a draft shows a computer mention this viewer can't resolve as a chip once 
   assert.deepEqual(computerChips("Send to my @computer:Arketa computer"), ["@computer:Arketa"]);
   assert.deepEqual(computerChips("Send to my @computer:Arketa"), [], "the name being typed at the end stays text");
   assert.deepEqual(computerChips("Send to my @computer:Arketa."), ["@computer:Arketa"]);
+  assert.deepEqual(computerChips('Send to my @computer:"Victor XPro"'), ['@computer:"Victor XPro"'], "a closing quote ends the name");
+  assert.deepEqual(computerChips('Send to my @computer:"Victor XP'), [], "an open quote is still being typed");
   assert.deepEqual(computerChips("Run it on @computer:Santo"), ["@computer:Santo"], "a known computer is a chip at once");
   const answer = "Send to my @computer:Arketa computer";
   assert.deepEqual(
