@@ -1,20 +1,42 @@
+import { requestAccountsSettings } from "../lib/documents-requests";
 import { cliName, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import type { AgentCliStatus, ModelProvider } from "../model";
+import { ProviderSetupBar } from "./composer/ProviderSetupBar";
 import { cliNotice, messageParts } from "../lib/cli-status";
+
+export type PickerCliActions = {
+  onCheckAgain: () => void;
+  onUpdateCli?: (provider: ModelProvider) => void;
+  updatingCli?: ModelProvider | null;
+};
 
 /** Why a provider can't run here (missing, outdated or broken CLI), with Install or Update when Milagre can do it. */
 export function ProviderCliNotice({
   provider,
   cliStatus,
+  onDismiss,
+  onCheckAgain,
   onUpdateCli,
   updatingCli,
-}: {
+}: PickerCliActions & {
   provider: ModelProvider;
   cliStatus: AgentCliStatus | null;
-  onUpdateCli?: (provider: ModelProvider) => void;
-  updatingCli?: ModelProvider | null;
+  onDismiss?: () => void;
 }) {
+  if (cliStatus?.[provider]?.state === "logged-out")
+    return (
+      <ProviderSetupBar
+        inPicker
+        provider={provider}
+        cliStatus={cliStatus}
+        onOpenAccounts={() => {
+          onDismiss?.();
+          requestAccountsSettings();
+        }}
+        onCheckAgain={onCheckAgain}
+      />
+    );
   const providerNotice = cliNotice(cliStatus?.[provider]);
   if (!providerNotice) return null;
   return (

@@ -1,3 +1,4 @@
+import { ProviderCliNotice, type PickerCliActions } from "./ProviderCliNotice";
 import { Fragment, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Add01Icon, ChatGptIcon, Search01Icon, StarIcon } from "@hugeicons/core-free-icons";
 import { effortPick, modelPinKey, pickerEffort, pickerEfforts, pinnedFirst } from "@milagre/shared/model-pins";
@@ -55,7 +56,7 @@ export function ModelPicker({
   query,
   onQueryChange,
   cliStatus,
-  notice,
+  cliActions,
   selectedModel,
   onModelChange,
   capability,
@@ -79,7 +80,7 @@ export function ModelPicker({
   query: string;
   onQueryChange: (query: string) => void;
   cliStatus: AgentCliStatus | null;
-  notice?: ReactNode;
+  cliActions?: PickerCliActions;
   selectedModel: ModelOption;
   onModelChange: (model: ModelOption, effort?: EffortLevel) => void;
   capability: ModelCapability;
@@ -276,7 +277,11 @@ export function ModelPicker({
         </ScrollArea>
       ) : (
         <>
-          {!favorites && !searching && notice && <div className="px-1 pt-1.5">{notice}</div>}
+          {!favorites && !searching && cliActions && cliStatus?.[provider] && cliStatus[provider].state !== "ready" && (
+            <div className="px-1 pt-1.5">
+              <ProviderCliNotice provider={provider} cliStatus={cliStatus} onDismiss={onDone} {...cliActions} />
+            </div>
+          )}
           {(favorites || searching) && (
             <SectionLabel as="div" variant="menu" className="px-4 pt-2 pb-1">
               {searching ? "All providers" : "Favorites"}

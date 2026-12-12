@@ -3,16 +3,16 @@ import { Alert, Text, View } from "react-native";
 import { router } from "expo-router";
 import type { ModelProvider, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { accountType, providerName } from "@milagre/shared/providers";
-import { UserIcon } from "./icon-data";
+import { ModelAccountMenu } from "./model-account-menu";
+import { ArrowDown01Icon, UserIcon } from "./icon-data";
 import { Icon } from "./icons";
 import type { Client } from "./client";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, ErrorNotice, PullDown } from "./ui";
-import { hitSlopFor, lineHeight, type } from "./design-tokens";
+import { DISABLED_OPACITY, ErrorNotice } from "./ui";
+import { lineHeight, radius, type } from "./design-tokens";
 
 const DEFAULT = "__default__";
-const MANAGE = "__manage__";
 
 /** The Project's account for the picked provider, in the model sheet's footer as on desktop. Picking one applies at once. */
 export function ModelAccountChip({ client, scopeKey, provider }: { client: Client; scopeKey: string; provider: ModelProvider }) {
@@ -59,7 +59,8 @@ export function ModelAccountChip({ client, scopeKey, provider }: { client: Clien
   const fallback = group.accounts.find((account) => account.id === group.defaultId);
   const assigned = group.accounts.find((account) => account.id === group.accountId);
   const shown = group.accountId === null ? fallback : assigned;
-  const name = group.accountId !== null && (!assigned || assigned.missing) ? "Unavailable account" : shown?.email || shown?.label || "Computer default";
+  const accountName = (account: typeof shown) => account?.email || (account?.id === "default" ? "CLI account" : account?.label);
+  const name = group.accountId !== null && (!assigned || assigned.missing) ? "Unavailable account" : accountName(shown) || "Computer default";
   const assign = async (id: string | null) => {
     if (active.current !== client) return;
     const version = ++request.current;
@@ -80,44 +81,49 @@ export function ModelAccountChip({ client, scopeKey, provider }: { client: Clien
     }
   };
   return (
-    <PullDown
-      label={`${providerName(provider)} account`}
-      hitSlop={hitSlopFor(32)}
-      sections={[
-        {
-          items: [
-            {
-              id: DEFAULT,
-              title: fallback?.email || fallback?.label || "Computer default",
-              subtitle: "Default",
-              checked: group.accountId === null,
-              disabled: busy,
-            },
-            ...group.accounts
-              .filter((account) => !account.missing)
-              .map((account) => ({
-                id: account.id,
-                title: account.email || account.label,
-                subtitle: account.state === "ready" ? (accountType(account.plan) ?? undefined) : "Not signed in",
-                checked: group.accountId === account.id,
-                disabled: busy || account.state !== "ready",
-              })),
-          ],
-        },
-        { items: [{ id: MANAGE, title: "Manage accounts…", systemImage: "gearshape" }] },
+    <ModelAccountMenu
+      label={`${providerName(provider)} account, ${name}`}
+      choices={[
+        { id: DEFAULT, title: fallback?.email ? `Default · ${fallback.email}` : "Computer default", checked: group.accountId === null, disabled: busy },
+        ...group.accounts
+          .filter((account) => !account.missing)
+          .map((account) => ({
+            id: account.id,
+            title: [accountName(account), account.state === "ready" ? accountType(account.plan) : "Signed out"].filter(Boolean).join(" · "),
+            checked: group.accountId === account.id,
+            disabled: busy || account.state !== "ready",
+          })),
       ]}
       onSelect={(id) => {
-        if (active.current !== client) return;
-        if (id === MANAGE) router.push({ pathname: "/accounts", params: { hostId: client.url } });
-        else void assign(id === DEFAULT ? null : id);
+        if (active.current === client) void assign(id === DEFAULT ? null : id);
+      }}
+      onManage={() => {
+        if (active.current === client) router.push({ pathname: "/accounts", params: { hostId: client.url } });
       }}
     >
-      <View style={{ minHeight: 32, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 4, opacity: busy ? DISABLED_OPACITY.row : 1 }}>
+      <View
+        style={{
+          minHeight: 32,
+          paddingHorizontal: 8,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          borderRadius: radius.full,
+          borderWidth: 1,
+          borderColor: colors.lineStrong,
+          backgroundColor: colors.surface,
+          opacity: busy ? DISABLED_OPACITY.row : 1,
+        }}
+      >
         <Icon icon={UserIcon} tone="ink2" size={16} />
-        <Text numberOfLines={1} style={{ maxWidth: 140, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}>
+        <Text
+          numberOfLines={1}
+          style={{ maxWidth: 140, flexShrink: 1, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}
+        >
           {name}
         </Text>
+        <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
       </View>
-    </PullDown>
+    </ModelAccountMenu>
   );
 }

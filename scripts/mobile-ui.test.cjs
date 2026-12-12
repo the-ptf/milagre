@@ -12571,8 +12571,9 @@ test("the model sheet retries temporary account read failures and hides unavaila
     "expo-router": { router: {} },
     "./session": { useSession: () => session },
     "./icons": { Icon: "Icon" },
+    "./model-account-menu": { ModelAccountMenu: "ModelAccountMenu" },
     "./theme": themeHooks,
-    "./ui": { ErrorNotice: "ErrorNotice", PullDown: "PullDown", DISABLED_OPACITY: { row: 0.5 } },
+    "./ui": { ErrorNotice: "ErrorNotice", DISABLED_OPACITY: { row: 0.5 } },
   });
   const render = () => {
     react.begin();
@@ -12585,7 +12586,7 @@ test("the model sheet retries temporary account read failures and hides unavaila
   failure = null;
   notice.props.retry();
   await settle();
-  assert.equal(render().type, "PullDown");
+  assert.equal(render().type, "ModelAccountMenu");
   failure = new Error("Command is not available from mobile");
   session.providerRevision++;
   render();

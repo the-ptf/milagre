@@ -7,6 +7,7 @@ import { bridgeForKey } from "../lib/computer-bridge";
 import { requestAccountsSettings } from "../lib/documents-requests";
 import { accountMenuOptions, useProjectAccounts } from "./ProjectAccountsSettings";
 import { Icon } from "./primitives/Icon";
+import { Chip } from "./primitives/Chip";
 import { Select } from "./primitives/Select";
 
 export const PERMISSION_ICONS = { shield: Shield01Icon, "security-check": SecurityCheckIcon, "shield-alert": ShieldAlertIcon } as const;
@@ -31,24 +32,16 @@ export function ModelPickerFooter({
   return (
     <div data-permission-footer className="flex h-11 shrink-0 items-center gap-1 border-t border-line px-2">
       {onFastModeChange && (
-        <button
-          type="button"
-          role="checkbox"
-          aria-label="Fast mode"
-          aria-checked={fastMode ?? false}
-          onClick={() => onFastModeChange(!fastMode)}
-          className={`flex h-7 shrink-0 items-center gap-1 rounded-chip px-1.5 text-12 font-medium transition-colors ${fastMode ? "bg-orange-tint text-orange-ink" : "text-ink-2 hover:bg-hover"}`}
-        >
-          <Icon icon={FlashIcon} size={14} className={fastMode ? "text-orange" : ""} />
+        <Chip variant="filter" role="checkbox" aria-label="Fast mode" checked={fastMode ?? false} onClick={() => onFastModeChange(!fastMode)} icon={FlashIcon}>
           Fast
-        </button>
+        </Chip>
       )}
       {scope && <AccountChip key={`${scope}:${provider}`} scope={scope} provider={provider} />}
       {permissionMode && onPermissionModeChange && (
-        <span className="ml-auto flex shrink-0 pr-1.5">
+        <span className="ml-auto flex shrink-0">
           <Select
             label="Agent permissions"
-            variant="text"
+            variant="chip"
             compact
             align="end"
             side="above"
@@ -63,12 +56,7 @@ export function ModelPickerFooter({
                   <Icon icon={PERMISSION_ICONS[permissionPresentation(mode.id).icon]} size={16} />
                 </span>
               ),
-              display: (
-                <span className="flex items-center gap-1.5">
-                  <Icon icon={PERMISSION_ICONS[permissionPresentation(mode.id).icon]} size={14} />
-                  {PERMISSION_MODE_LABEL[mode.id]}
-                </span>
-              ),
+              display: <span className="flex items-center gap-1.5">{PERMISSION_MODE_LABEL[mode.id]}</span>,
             }))}
             onChange={onPermissionModeChange}
           />
@@ -94,10 +82,10 @@ function AccountChip({ scope, provider }: { scope: string; provider: ModelProvid
   const options = accountMenuOptions(group);
   const picked = options.find((option) => option.value === (group.accountId ?? "")) ?? options[0];
   return (
-    <span data-model-account className="flex min-w-0 pl-1.5">
+    <span data-model-account className="flex min-w-0">
       <Select
         label={`${providerName(provider)} account`}
-        variant="text"
+        variant="chip"
         compact
         align="start"
         side="above"
@@ -114,7 +102,7 @@ function AccountChip({ scope, provider }: { scope: string; provider: ModelProvid
             </span>
           ),
         }))}
-        actions={[{ label: "Manage accounts…", icon: <Icon icon={Settings01Icon} size={16} />, onSelect: requestAccountsSettings }]}
+        actions={[{ label: "Accounts…", icon: <Icon icon={Settings01Icon} size={16} />, onSelect: requestAccountsSettings }]}
         onChange={(id) => void act(() => bridgeForKey(scope).assignProjectAccount(scope, provider, id || null))}
       />
     </span>

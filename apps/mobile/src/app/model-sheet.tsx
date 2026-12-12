@@ -12,6 +12,7 @@ import { useComposer, useSession } from "../session";
 import { PermissionChip, useChatPermissionMode } from "../agent-controls";
 import { modelsFor, selectedModel, afterSheet, type MobileModel, type TurnPreferences } from "../turn-options";
 import { Icon, ProviderLogo } from "../icons";
+import { ProviderSetupNotice } from "../provider-setup-notice";
 import { InstallOffer } from "../install-offer";
 import { ultraRumble } from "../ultra-haptics";
 import { useModelPins } from "../model-pins";
@@ -143,7 +144,14 @@ export default function ModelSheet() {
         ) : (
           <View accessibilityRole="radiogroup" accessibilityLabel="Model" style={{ paddingHorizontal: 16 }}>
             {busy && <Text style={[styles.caption, { paddingBottom: 8 }]}>Changes apply to your next message. This turn keeps its settings.</Text>}
-            {cli && cli.state !== "ready" ? (
+            {cli?.state === "logged-out" ? (
+              <View style={{ paddingBottom: 12 }}>
+                <ProviderSetupNotice
+                  provider={draft.provider}
+                  onOpenAccounts={() => router.push({ pathname: "/accounts", params: { hostId: session.client?.url } })}
+                />
+              </View>
+            ) : cli && cli.state !== "ready" ? (
               <InlineError warning message={cli.message || `${providerName(draft.provider)} is ${cli.state}.`} style={{ paddingBottom: 8 }} />
             ) : null}
             {searchable && (
@@ -199,7 +207,7 @@ export default function ModelSheet() {
             }}
           />
         )}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginHorizontal: -8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {model.fastMode && <FastChip value={draft.fastMode} onChange={(value) => setDraft((current) => ({ ...current, fastMode: value }))} />}
           <View style={{ flexShrink: 1 }}>
             {params.hostId && session.client?.url === params.hostId && (

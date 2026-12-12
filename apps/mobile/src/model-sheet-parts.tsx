@@ -141,9 +141,11 @@ export function FastChip({ value, onChange }: { value: boolean; onChange: (value
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
-          borderRadius: radius.chip,
+          borderRadius: radius.full,
           borderCurve: "continuous",
-          backgroundColor: value ? colors.orangeTint : "transparent",
+          backgroundColor: value ? colors.orangeTint : colors.surface,
+          borderWidth: 1,
+          borderColor: value ? colors.orange : colors.lineStrong,
         },
         pressStyle({ pressed }),
       ]}

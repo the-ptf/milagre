@@ -15,7 +15,6 @@ import type { AgentCliStatus, ContextUsage, EffortLevel, ModelCapability, ModelO
 import { effortCopy, PERMISSION_MODE_LABEL } from "../model";
 import type { ImageDraft } from "./usePastedImages";
 import { ModelPicker } from "./ModelPicker";
-import { ProviderCliNotice } from "./ProviderCliNotice";
 import { useDismiss } from "../lib/use-dismiss";
 import { useSettings } from "../lib/settings";
 import { shortcutCommand } from "../lib/keybindings";
@@ -611,7 +610,7 @@ export function PromptComposer({
             query={query}
             onQueryChange={setQuery}
             cliStatus={cliStatus}
-            notice={<ProviderCliNotice provider={provider} cliStatus={cliStatus} onUpdateCli={onUpdateCli} updatingCli={updatingCli} />}
+            cliActions={{ onCheckAgain: onModelPickerOpen, onUpdateCli, updatingCli }}
             capabilityOf={capabilityOf}
             onDone={() => {
               setModelOpen(false);
