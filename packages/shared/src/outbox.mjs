@@ -50,6 +50,18 @@ const validItem = (item) =>
   Array.isArray(item.attachments) &&
   item.attachments.every((file) => file && typeof file.name === "string" && (typeof file.base64 === "string" || typeof file.path === "string"));
 
+/** A live send whose attachments are already on the computer, as the outbox item that would deliver it. */
+export function unsentOutboxItem({ computerId, computerName, request, link, chat }) {
+  return {
+    id: request.clientMessageId,
+    ...queuedChat(computerId, request.projectPath, link ? null : chat, request.clientMessageId, request.sessionId ?? null),
+    computerName: computerName || "Computer",
+    request,
+    ...(link ? { link } : {}),
+    attachments: [],
+  };
+}
+
 /** One durable outbox per device. Writes commit before the composer clears or any remote mutation starts. */
 export function createOutbox({ storage, deliver, available, now = Date.now }) {
   let snapshot = { loaded: false, items: [], error: "" };
@@ -197,6 +209,16 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
         await save([...snapshot.items, item]);
         return item;
       });
+    },
+    async queueUnsent(failure, input) {
+      if (!input || retryKind(failure) !== "unsent") return false;
+      try {
+        await api.enqueue(input);
+      } catch {
+        return false;
+      }
+      void api.flush().catch(() => {});
+      return true;
     },
     async remove(id) {
       await ready;

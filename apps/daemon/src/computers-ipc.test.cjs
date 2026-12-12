@@ -148,16 +148,18 @@ test("while a computer isn't online, the window's reads come from its cache; any
   );
   assert.deepEqual(await call("computers:invoke", ID, "chat:messages", [`${ID}|/p`, 4, { before: 9 }]), { messages: [], hasMore: false, total: 30 });
   assert.deepEqual(await call("computers:invoke", ID, "chat:runs", []), { runs: {}, seq: 0 });
-  await assert.rejects(call("computers:invoke", ID, "project:switch", [`${ID}|/never`]), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "chat:send", [{ projectPath: `${ID}|/p` }]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "project:switch", [`${ID}|/never`]), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "chat:send", [{ projectPath: `${ID}|/p` }]), { message: "studio is offline. Your command was not sent." });
   // Its Routines read as last seen; a webhook URL is a secret, never kept, and a change waits for it.
   assert.deepEqual(await call("computers:invoke", ID, "routines:list", []), {
     routines: [{ id: `${ID}|abcd1234`, target: { kind: "chat", chatId: `${ID}|/p#4` }, runs: [] }],
   });
   assert.deepEqual(await call("computers:invoke", ID, "routines:enabled:read", []), { enabled: true });
-  await assert.rejects(call("computers:invoke", ID, "routines:targets", []), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "routines:hook", [`${ID}|abcd1234`]), { message: "studio is offline." });
-  await assert.rejects(call("computers:invoke", ID, "routines:update", [`${ID}|abcd1234`, { enabled: false }]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "routines:targets", []), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "routines:hook", [`${ID}|abcd1234`]), { message: "studio is offline. Your command was not sent." });
+  await assert.rejects(call("computers:invoke", ID, "routines:update", [`${ID}|abcd1234`, { enabled: false }]), {
+    message: "studio is offline. Your command was not sent.",
+  });
 
   // The window paints a chat from its copy while the computer, online, answers: the copy comes back qualified.
   await call("computers:remember", ID, {
@@ -225,7 +227,7 @@ test("a computer away still says where its Chats home is, and its kept home read
     state: { sessions: { 1: { id: 1 } } },
   });
   // Making the home needs the computer.
-  await assert.rejects(call("computers:invoke", ID, "chats:ensure", []), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "chats:ensure", []), { message: "studio is offline. Your command was not sent." });
 });
 
 test("the copy an opened Project's state leaves is written after the answer, and follows each change", async (t) => {
@@ -287,7 +289,7 @@ test("while a computer is reconnecting, what its cache can't answer goes to it (
     ],
   );
   const { call } = setup({ list: () => [{ ...studio, state: "offline" }], invoke: async () => assert.fail("an offline computer is not called") });
-  await assert.rejects(call("computers:invoke", "c1", "chat:send", [{}]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", "c1", "chat:send", [{}]), { message: "studio is offline. Your command was not sent." });
 });
 
 test("a damaged cache file is deleted so it rebuilds, warns once, and never fails the call", async (t) => {
@@ -312,7 +314,7 @@ test("a damaged cache file is deleted so it rebuilds, warns once, and never fail
   await fs.writeFile(path.join(dir, ID, "cache.sqlite"), Buffer.alloc(4096, 7));
   let state = "offline";
   const { call } = setup({ list: () => [{ ...studio, id: ID, state }], invoke: async () => [{ path: "/p", name: "p" }] }, { cache });
-  await assert.rejects(call("computers:invoke", ID, "chat:send", [{}]), { message: "studio is offline." });
+  await assert.rejects(call("computers:invoke", ID, "chat:send", [{}]), { message: "studio is offline. Your command was not sent." });
   assert.equal(await call("computers:invoke", ID, "chat:messages", [`${ID}|/p`, 1, {}]).then((r) => r.total), 0);
   await call("computers:invoke", ID, "project:recent", []);
   await assert.rejects(fs.stat(path.join(dir, ID, "cache.sqlite")), { code: "ENOENT" }, "the damaged copy was deleted");

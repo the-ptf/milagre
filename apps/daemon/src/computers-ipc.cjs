@@ -1,3 +1,4 @@
+const { NOT_SENT } = require("@milagre/shared/send-retry");
 const { ALIASES, NOT_REMOTE, isLocalOnly, qualifyEvent, qualifyResult, stripComputer } = require("./computer-routing.cjs");
 
 const KEPT_LISTS = { "project:recent": "recent", "project:known": "known", "link:list": "links", "project:registry": "registry" };
@@ -130,7 +131,7 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         if (OPENED.has(method)) console.log(`computers: ${computerId} ${method} ${bare[0]} answered from its offline copy (${computer.state})`);
         return qualifyResult(computerId, method, kept);
       }
-      if (!blip) throw new Error(`${computer.name} is offline.`);
+      if (!blip) throw new Error(`${computer.name} is offline. ${NOT_SENT}`);
     }
     const result = await computers.invoke(computerId, method, bare);
     const scope = cache && OPENED.has(method) && result?.state && typeof result.path === "string" ? `${computerId}\n${result.path}` : null;

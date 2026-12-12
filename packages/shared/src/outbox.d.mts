@@ -34,6 +34,13 @@ export function queuedChat(
 ): Pick<OutboxInput, "owner" | "computerId" | "conversation" | "taskId">;
 export function taskRecoveryTarget(item: OutboxItem, computerId: string, owner: string, chat: AgentSession | null | undefined): RecoveryTarget | undefined;
 export function canCancelOutbox(item: OutboxItem): boolean;
+export function unsentOutboxItem(send: {
+  computerId: string;
+  computerName?: string | null;
+  chat?: AgentSession | null;
+  request: ChatSendRequest & { clientMessageId: string };
+  link?: OutboxInput["link"];
+}): OutboxInput;
 export function createOutbox(options: {
   storage: OutboxStorage;
   available(item: OutboxItem): boolean;
@@ -44,6 +51,8 @@ export function createOutbox(options: {
   getSnapshot(): OutboxSnapshot;
   subscribe(listener: () => void): () => void;
   enqueue(item: OutboxInput): Promise<OutboxItem>;
+  /** Queues a live send the computer never received, once its retries are spent; false leaves it to the caller. */
+  queueUnsent(error: unknown, item: OutboxInput | null): Promise<boolean>;
   remove(id: string): Promise<void>;
   retry(id: string): Promise<void>;
   recover(id: string, target: RecoveryTarget): Promise<void>;

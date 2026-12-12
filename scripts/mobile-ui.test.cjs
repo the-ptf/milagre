@@ -194,6 +194,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
               throw new Error("Unexpected offline enqueue");
             },
             flush: async () => {},
+            queueUnsent: async () => false,
           },
           outboxAttachments: (items) => items,
           useOutbox: () => ({ loaded: true, items: [], error: "" }),
@@ -303,7 +304,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/bug-report" ||
           id === "@milagre/shared/chats-home" ||
           id === "@milagre/shared/question-composer" ||
-          id === "@milagre/shared/approval-copy") &&
+          id === "@milagre/shared/approval-copy" ||
+          id === "@milagre/shared/outbox") &&
         !(id in modules)
       )
         return require(id);
@@ -690,7 +692,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           SHORTCUTS: [],
         };
       // The PR sheet's bridge to the Chat is pure; opening the sheet is recorded on globalThis.openedPullRequests.
-      if (id === "@milagre/shared/outbox" && !(id in modules)) return require("@milagre/shared/outbox");
       if (base === "pr-chat" && !(id in modules)) return (globalThis.prChat = load("pr-chat.ts", modules, "", cache));
       // A PR badge's glyph by state (pr-look.ts): each icon by its name.
       if (base === "pr-look" && !(id in modules))
@@ -9789,19 +9790,29 @@ test("a live turn's step whose output the phone left out does not expand, while 
   assert.ok(find(saved.tool({ step, live: false, waiting: false }), (node) => node.type === "Text" && node.props.children === "Loading output…"));
 });
 
-test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return, closed on forget", async () => {
+test("relay transports: one per Mac, replaced by a new code, kept open in the background, checked on return and on a network change, closed on forget", async () => {
   const listeners = [],
+    networkListeners = [],
     made = [];
+  const appState = {
+    currentState: "active",
+    addEventListener: (_event, listener) => {
+      listeners.push((state) => {
+        appState.currentState = state;
+        listener(state);
+      });
+      return { remove() {} };
+    },
+  };
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
   const phoneRandom = (n) => new Uint8Array(n);
   const { relayRuntime } = load("relay-native.ts", {
     "expo-crypto": { randomUUID: require("node:crypto").randomUUID },
-    "react-native": {
-      AppState: {
-        addEventListener: (_event, listener) => {
-          listeners.push(listener);
-          return { remove() {} };
-        },
+    "react-native": { AppState: appState },
+    "expo-network": {
+      addNetworkStateListener: (listener) => {
+        networkListeners.push(listener);
+        return { remove() {} };
       },
     },
     // oxlint-disable-next-line typescript/no-extraneous-class -- empty classes stub expo-file-system constructors in the test
@@ -9844,8 +9855,12 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   for (const listener of listeners) listener("inactive");
   for (const listener of listeners) listener("background");
   assert.deepEqual([a2.closed, b.closed], [0, 0]);
+  for (const listener of networkListeners) listener({ isConnected: true });
+  assert.deepEqual([a2.resumed, b.resumed], [0, 0], "a network change in the background checks nothing");
   for (const listener of listeners) listener("active");
   assert.deepEqual([a2.resumed, b.resumed], [1, 1]);
+  for (const listener of networkListeners) listener({ isConnected: true });
+  assert.deepEqual([a2.resumed, b.resumed], [2, 2], "a network change checks every relay socket");
   assert.equal(await relayRuntime.transport({ relay: link("B".repeat(22)), token: "a".repeat(64) }), b);
   // Forget closes the transport and drops it: the next use builds a new one.
   relayRuntime.forget("B".repeat(22));
@@ -9856,7 +9871,7 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   for (const listener of listeners) listener("background");
   for (const listener of listeners) listener("active");
   assert.equal(b.closed, 1, "a forgotten transport is not closed again");
-  assert.equal(b.resumed, 1, "a forgotten transport is not checked again");
+  assert.equal(b.resumed, 2, "a forgotten transport is not checked again");
 });
 
 test("refreshing saved hosts during startup cannot cancel the claimed auto-open", async () => {
@@ -21862,6 +21877,46 @@ test("an offline phone send saves text, destination and attachment bytes before 
   assert.equal(host.calls.filter((call) => call.method === "chat:send").length, 0);
   // The message waits in this Chat's composer tray, which says the computer is offline.
   assert.equal(find(host.render(), (node) => node.type === "OfflineTray")?.props.target.offline, true);
+});
+
+test("a live phone send the computer never received moves to the outbox once its retries run out, not back to the composer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { createOutbox } = require("@milagre/shared/outbox");
+  let saved;
+  const box = createOutbox({
+    storage: {
+      read: async () => null,
+      write: async (data) => {
+        saved = structuredClone(data);
+      },
+    },
+    available: () => false,
+    deliver: async () => assert.fail("offline delivery"),
+  });
+  const host = chatHost({
+    localOutbox: box,
+    call: (method) => {
+      if (method === "project:branches") return Promise.resolve(["main"]);
+      if (method === "chat:send") return Promise.reject(new Error("studio is offline. Your command was not sent."));
+      return Promise.resolve();
+    },
+  });
+  host.render();
+  host.send();
+  await settle();
+  for (let tick = 0; tick < 30; tick++) {
+    if (saved) break;
+    t.mock.timers.tick(30_000);
+    await settle();
+  }
+  await settle();
+  const sends = host.calls.filter((call) => call.method === "chat:send");
+  assert.ok(sends.length > 1, "it is retried first");
+  assert.equal(saved.items.length, 1);
+  assert.equal(saved.items[0].id, sends[0].args[0].clientMessageId, "the outbox keeps the id the computer dedupes by");
+  assert.equal(saved.items[0].request.body, "first message");
+  assert.equal(host.field().value, "", "the composer is not refilled");
+  assert.equal(host.calls.filter((call) => call.method === "chat:send-status").length, 0, "a send that never left needs no receipt check");
 });
 
 test("an offline queue storage failure keeps the phone draft and attachments", async () => {

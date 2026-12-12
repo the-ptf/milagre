@@ -5,7 +5,7 @@ import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
-import { queuedChat } from "@milagre/shared/outbox";
+import { queuedChat, unsentOutboxItem } from "@milagre/shared/outbox";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
 import { isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
@@ -47,7 +47,7 @@ import { useTaskEffort } from "../use-orchestrator";
 import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
-import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
+import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
 import { pickAttachments, preparePastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
 import { chatMentionChoices, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import {
@@ -1298,6 +1298,7 @@ function ChatPane({
     const retried = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) !== null });
     const retriedUnsent = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) === "unsent" });
     let accepted = false;
+    let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
     try {
       const media = await prepareAttachments(client, sendingProjectPath, sending, retried);
       let target = { sessionId: params.id ? Number(params.id) : (null as number | null), worktreeId };
@@ -1327,44 +1328,26 @@ function ChatPane({
         current[key] ? { ...current, [key]: { ...current[key], preview: { ...current[key].preview, targetSessionId: target.sessionId } } } : current,
       );
       const link = project.link;
+      const clientMessageId = preview.message.clientMessageId!;
       const prompt = prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(sent, media.files);
-      const result = await retriedUnsent(() =>
-        link
-          ? client.call<{ sessionId: number }>("link:send", [
-              {
-                linkId: link.link.id,
-                sessionId: params.id ? Number(params.id) : null,
-                operationId,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ])
-          : client.call<{ sessionId: number }>("chat:send", [
-              {
-                projectPath: sendingProjectPath,
-                ...target,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ]),
-      ).catch(async (error) => {
-        if (retryKind(error) !== "unknown") throw error;
-        const receipt = await client
-          .call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, preview.message.clientMessageId])
-          .catch(() => null);
-        if (receipt) return receipt;
-        throw error;
+      const message = { clientMessageId, body: sent, ...media, prompt, ...options, ...issueSendFields(issue, draft) };
+      const request = { projectPath: sendingProjectPath, ...target, ...message };
+      unsent = unsentOutboxItem({
+        computerId: client.url,
+        computerName,
+        request,
+        chat,
+        link: link && operationId ? { linkId: link.link.id, operationId } : undefined,
       });
+      const result = await retryDelivery(
+        () =>
+          link
+            ? client.call<{ sessionId: number }>("link:send", [
+                { ...message, linkId: link.link.id, sessionId: target.sessionId, operationId, sentFrom: SENT_FROM },
+              ])
+            : client.call<{ sessionId: number }>("chat:send", [{ ...request, sentFrom: SENT_FROM }]),
+        { status: () => client.call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, clientMessageId]) },
+      );
       accepted = true;
       failedSends.current.forget(key);
       if (operationId) composer.linkOperations.accepted(key, operationId);
@@ -1421,13 +1404,15 @@ function ChatPane({
       void session.refresh().catch(() => {});
       return true;
     } catch (e) {
+      const queued = !accepted && (await outbox.queueUnsent(e, unsent));
       if (!accepted) {
-        failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
+        if (!queued) failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
         pendingStore.setPendingChats((current) => {
           const next = { ...current };
           delete next[key];
           return next;
         });
+        if (queued) return true;
         if (clearsDraft) composer.setDrafts((current) => ({ ...current, [chatId]: [draft, current[chatId]].filter(Boolean).join("\n\n") }));
         if (sentQuotes.length)
           composer.setQuotes((held) => ({

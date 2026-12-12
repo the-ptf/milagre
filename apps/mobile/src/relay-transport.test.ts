@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { boxKeyPair, hostAccept, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
 import { createAssembler, decodeFrame, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
 import { deflateSync } from "fflate";
-import { createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
+import { retryKind } from "@milagre/shared/send-retry";
+import { closingWhenIdle, createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
 
 const random = (n: number) => new Uint8Array(randomBytes(n));
 const encoder = new TextEncoder();
@@ -323,6 +324,42 @@ test("resume keeps a socket that answers the liveness ping", async () => {
   transport.close();
 });
 
+test("alive asks the open socket for a pong and never dials or drops one", async () => {
+  const fake = relay();
+  const { transport, run } = transportFor(fake);
+  assert.equal(await transport.alive(), false, "no socket yet: nothing to ask, and nothing is dialed");
+  assert.equal(fake.sockets.length, 0);
+  await GET(transport);
+  assert.equal(await transport.alive(), true);
+  fake.state.pongs = false;
+  const silent = transport.alive();
+  await settle();
+  run(1500);
+  assert.equal(await silent, false);
+  assert.equal(fake.sockets.length, 1);
+  assert.equal(fake.sockets[0]?.open, true, "a silent ping alone does not close the socket");
+  transport.close();
+});
+
+test("a transport closing when idle lets the requests under way finish first", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
+  const retiring = closingWhenIdle(transportFor(fake).transport);
+  await GET(retiring);
+  const slow = retiring.request("GET", "/slow", {});
+  await settle();
+  retiring.closeWhenIdle();
+  const socket = fake.sockets[0]!;
+  assert.equal(socket.open, true, "a request under way keeps the socket open");
+  socket.say({ t: "res", id: 2, status: 200, headers: {}, chunk: "", more: false });
+  assert.equal((await slow).status, 200);
+  assert.equal(socket.open, false, "closed once idle");
+  const quiet = relay();
+  const idle = closingWhenIdle(transportFor(quiet).transport);
+  await GET(idle);
+  idle.closeWhenIdle();
+  assert.equal(quiet.sockets[0]?.open, false, "an idle transport closes at once");
+});
+
 test("resume replaces a silent socket and holds requests until the winner is ready", async () => {
   const fake = relay((request) => (request.path === "/stuck" ? "never" : { body: JSON.stringify({ path: request.path }) }));
   let lost = 0;
@@ -400,11 +437,15 @@ test("a JSON body travels as UTF-8 bytes", async () => {
   transport.close();
 });
 
-test("host gone rejects pending requests, and the next request reconnects", async () => {
+test("host gone rejects pending requests as maybe run, and the next request reconnects", async () => {
   const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"again"' }));
   const { transport } = transportFor(fake);
   const slow = GET(transport, "/slow");
-  const failure = assert.rejects(slow, { message: LOST });
+  const failure = assert.rejects(slow, (error) => {
+    assert.equal((error as Error).message, LOST);
+    assert.equal(retryKind(error), "unknown");
+    return true;
+  });
   await settle();
   assert.equal(fake.seen.length, 1, "the request reached the Mac");
   assert.ok(fake.sockets[0] !== undefined);
@@ -471,11 +512,15 @@ test("a phone the Mac does not know says pairing is closed", async () => {
   transport.close();
 });
 
-test("host offline says to open Milagre", async () => {
+test("host offline says to open Milagre, and marks the request as never sent", async () => {
   const fake = relay();
   fake.state.mode = "offline";
   const { transport } = transportFor(fake);
-  await assert.rejects(GET(transport), { message: OFFLINE });
+  await assert.rejects(GET(transport), (error) => {
+    assert.equal((error as Error).message, OFFLINE);
+    assert.equal(retryKind(error), "unsent");
+    return true;
+  });
   fake.state.mode = "host";
   assert.equal((await GET(transport)).status, 200, "the next request tries again");
   assert.equal(fake.sockets.length, 2);

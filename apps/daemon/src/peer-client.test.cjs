@@ -23,7 +23,7 @@ const until = (check, label) => pollUntil(check, { tries: 400, delayMs: 5, messa
  */
 function fakeMac({ hello = "accept", answer = echo, zframe = false } = {}) {
   const host = boxKeyPair(random);
-  const mac = { hostKey: b64url(host.publicKey), sockets: [], hellos: [], accept: () => {} };
+  const mac = { hostKey: b64url(host.publicKey), sockets: [], hellos: [], accept: () => {}, silent: false };
   mac.createSocket = (url) => {
     const reader = createFrameReader("rpc");
     const writer = createFrameWriter("evt");
@@ -90,7 +90,7 @@ function fakeMac({ hello = "accept", answer = echo, zframe = false } = {}) {
           return;
         }
         const message = channel.open(bytes);
-        if (message.t === "ping") return socket.deliver(channel.seal({ t: "pong" }));
+        if (message.t === "ping") return mac.silent ? undefined : socket.deliver(channel.seal({ t: "pong" }));
         const read = reader.read(message);
         if (!read) return;
         const reply = answer(read.frame);
@@ -215,6 +215,17 @@ test("a dropped channel fails its calls and says close once", async () => {
   assert.equal(closes, 1);
   assert.equal(client.closed, true);
   await assert.rejects(client.call("project:recent"), /closed/);
+});
+
+test("ping says whether the computer still answers, without ending a channel that is quiet", async () => {
+  const mac = fakeMac();
+  const client = await dial(mac);
+  assert.equal(await client.ping(1000), true);
+  mac.silent = true;
+  assert.equal(await client.ping(30), false);
+  assert.equal(client.closed, false, "a missed ping alone leaves the channel to its caller");
+  client.close();
+  assert.equal(await client.ping(1000), false);
 });
 
 test("the relay's gone notice, a text frame, ends the channel at once: the desktop hangs up and says close", async () => {

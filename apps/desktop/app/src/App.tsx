@@ -1,6 +1,6 @@
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
 import { queuedChat } from "@milagre/shared/outbox";
-import { outbox, outboxAttachments, queueForComputer, hasQueuedChat, startOutbox } from "./lib/outbox";
+import { outbox, outboxAttachments, queueForComputer, hasQueuedChat, startOutbox, sendReceipt, unsentOutboxItem } from "./lib/outbox";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import { OfflineTray, useOfflineTray } from "./components/OfflineTray";
 import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
@@ -122,7 +122,7 @@ import { type AppView, chatOnScreen, chatPanelsHidden, keepsRoutinesView, readsO
 import { ChatGrid, GridDropOverlay } from "./components/ChatGrid";
 import { createPendingChat, pendingChatSessionId, withPreview } from "@milagre/shared/chats";
 import { sendStatusLabel } from "@milagre/shared/tool-activity";
-import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
+import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
 import { getSettings, toggleTheme, useApplyTheme, useSettings } from "./lib/settings";
 import { useChatPlacement } from "./lib/chat-pins";
 import { sessionsWithPins } from "@milagre/shared/chat-pins";
@@ -1654,6 +1654,7 @@ function App() {
     let target: Awaited<ReturnType<typeof resolveSendTarget>> = null;
     let sent = false;
     let uploading = true;
+    let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
     try {
       const uploadedFiles = await prepareLocalFileUploads(project.path, files, images, imageDraft.localFiles);
       const uploadedImages = await prepareImageUploads(project.path, images);
@@ -1662,24 +1663,21 @@ function App() {
       if (!target) return false;
       if (firstMessage && stillHere()) preparedTarget.current = { ...target, view, projectPath: project.path };
       dispatchPending({ type: "target", clientMessageId: preview.message.clientMessageId, sessionId: target.sessionId, worktreeId: target.worktreeId });
-      const sendTarget = target;
-      const { sessionId } = await retrySend(
-        () =>
-          agentRuns.send({
-            projectPath: project.path,
-            clientMessageId: preview.message.clientMessageId,
-            sessionId: sendTarget.sessionId,
-            worktreeId: sendTarget.worktreeId,
-            body,
-            images: uploadedImages,
-            files: uploadedFiles,
-            prompt: prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(body, uploadedFiles),
-            ...options,
-            ...(prAction ? { prAction: { action: prAction.action, pr: prAction.pr, url: prAction.url } } : {}),
-            ...issueSendFields(issue, submittedDraft),
-          }),
-        { retryable: (error) => retryKind(error) !== null },
-      );
+      const request = {
+        projectPath: project.path,
+        clientMessageId: preview.message.clientMessageId!,
+        sessionId: target.sessionId,
+        worktreeId: target.worktreeId,
+        body,
+        images: uploadedImages,
+        files: uploadedFiles,
+        prompt: prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(body, uploadedFiles),
+        ...options,
+        ...(prAction ? { prAction: { action: prAction.action, pr: prAction.pr, url: prAction.url } } : {}),
+        ...issueSendFields(issue, submittedDraft),
+      };
+      unsent = unsentOutboxItem({ computerId: computerOfKey(project.path), computerName: openComputer?.name ?? "This computer", request, chat: session });
+      const { sessionId } = await retryDelivery(() => agentRuns.send(request), { status: () => sendReceipt(project.path, request.clientMessageId) });
       if (preparedTarget.current?.view === view) preparedTarget.current = null;
       sent = true;
       failedSendIds.current.forget(sendKey);
@@ -1693,6 +1691,7 @@ function App() {
       }
       return true;
     } catch (error) {
+      if (await outbox.queueUnsent(error, unsent)) return true;
       failedSendIds.current.remember(sendKey, preview.message.clientMessageId!, body, resendParts);
       const message = `${uploading ? "Could not upload attachments" : target ? "Could not send the message" : "Could not create the worktree"}: ${ipcErrorMessage(error)}`;
       if (stillHere()) {
