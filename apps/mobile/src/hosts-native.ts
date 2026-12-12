@@ -11,7 +11,9 @@ import {
 import { dictationLanguage, speechModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
 import { parseDictationAction, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { createChatDefaultsStore } from "./chat-defaults-store";
-import { createHostsStore } from "./hosts-store";
+import { fleetHosts } from "./fleet-native";
+import { createHostsStore, type SavedHost } from "./hosts-store";
+import { applyFleetChoices, createFleetChoices } from "./fleet-choices";
 import { createNavigationStore } from "./navigation-store";
 import { createProjectOrderStore } from "./project-order-store";
 import { createFoldedProjectsStore } from "./folded-projects-store";
@@ -45,7 +47,40 @@ export const savedProviderUpdateDismissals = createProviderUpdateDismissals(stor
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);
 export const savedNavigation = createNavigationStore(storage);
-export const savedHosts = createHostsStore(storage);
+const independentHosts = createHostsStore(storage);
+const fleetChoices = createFleetChoices(storage);
+async function isIndependent(id: string) {
+  return (await independentHosts.list()).some((host) => host.id === id);
+}
+export const savedHosts = {
+  ...independentHosts,
+  async list(): Promise<SavedHost[]> {
+    const [legacy, shared, choices] = await Promise.all([independentHosts.list(), fleetHosts().catch(() => []), fleetChoices.read()]);
+    const known = new Set(legacy.map((h) => h.id));
+    return [
+      ...legacy,
+      ...applyFleetChoices(
+        shared.filter((h) => !known.has(h.id)),
+        choices,
+      ),
+    ];
+  },
+  async rename(id: string, name: string) {
+    if (await isIndependent(id)) return independentHosts.rename(id, name);
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("Give this computer a name.");
+    await fleetChoices.update(id, { name: trimmed.slice(0, 80) });
+  },
+  async setHidden(id: string, hidden: boolean) {
+    if (await isIndependent(id)) return independentHosts.setHidden(id, hidden);
+    await fleetChoices.update(id, { hidden });
+  },
+  async forget(id: string) {
+    await independentHosts.forget(id);
+    await fleetChoices.update(id, { forgotten: true });
+  },
+  restoreFleet: (id: string) => fleetChoices.update(id, { forgotten: false }),
+};
 export const savedChatDefaults = createChatDefaultsStore(storage);
 export const useChatDefaultsVersion = () => useSyncExternalStore(savedChatDefaults.subscribe, savedChatDefaults.version);
 

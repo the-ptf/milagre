@@ -1,3 +1,5 @@
+import { FLEET_SETTING_DESCRIPTION } from "@milagre/shared/fleet";
+import { useFleetSetting, saveFleetSetting } from "../../lib/fleet-setting";
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "../../lib/review-agent";
 import { useEffect, useState } from "react";
@@ -12,6 +14,8 @@ import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
 
 export function ExperimentalSettings({ title, models, onOpenKeybindings }: { title?: string; models: ModelOption[]; onOpenKeybindings?: () => void }) {
   const settings = useSettings();
+  const fleetEnabled = useFleetSetting();
+  const [fleetError, setFleetError] = useState("");
   const reviewAgent = useReviewAgent();
   const [page, setPage] = useState<"church" | "orchestrator">(() => (takeAngeloSettingsRequest() ? "orchestrator" : "church"));
   useEffect(
@@ -27,6 +31,21 @@ export function ExperimentalSettings({ title, models, onOpenKeybindings }: { tit
       <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
       <p className="mt-1 text-13 text-ink-2">Features still taking shape. They may change or go away.</p>
       <Group title="Beta">
+        <Row label="Fleet" description={FLEET_SETTING_DESCRIPTION}>
+          <SettingCheckbox
+            label="Fleet"
+            checked={fleetEnabled}
+            onChange={(value) => {
+              setFleetError("");
+              void saveFleetSetting(value).catch((error: Error) => setFleetError(error.message));
+            }}
+          />
+        </Row>
+        {fleetError && (
+          <p role="alert" className="px-4 text-12 text-red-ink">
+            {fleetError}
+          </p>
+        )}
         <OrchestratorRow onOpen={() => setPage("orchestrator")} />
         <Row
           label="Floating inbox"

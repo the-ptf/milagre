@@ -5,6 +5,7 @@
   "files": [
     "src/orchestrator-voice.mjs",
     "src/orchestrator-voice.d.mts",
+    "src/use-fleet.ts",
     "src/after-paint.ts",
     "src/chat-window-cache.ts",
     "src/display-clock.ts",
@@ -380,6 +381,15 @@
       "types": "./src/git-codes.d.mts",
       "default": "./src/git-codes.mjs"
     },
+    "./fleet-qr": {
+      "types": "./src/fleet-qr.d.mts",
+      "default": "./src/fleet-qr.mjs"
+    },
+    "./use-fleet": "./src/use-fleet.ts",
+    "./fleet": {
+      "types": "./src/fleet.d.mts",
+      "default": "./src/fleet.mjs"
+    },
     "./relay-crypto": {
       "types": "./src/relay-crypto.d.mts",
       "default": "./src/relay-crypto.mjs"
@@ -635,6 +645,7 @@
     "@openuidev/lang-core": "^1.2.0",
     "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
+    "qrcode": "^1.5.4",
     "refractor": "^5.0.0",
     "tweetnacl": "1.0.3",
     "zod": "^4.6.7"

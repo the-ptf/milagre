@@ -80,6 +80,102 @@ function released(entry) {
   for (const done of [...entry.waiting]) done();
 }
 
+function computerView(computer, entry, enabled) {
+  const state = enabled ? (entry?.state ?? "connecting") : "off";
+  return {
+    id: computer.id,
+    name: computer.name,
+    hostId: computer.hostId,
+    relayHost: hostOf(computer.relay),
+    state,
+    route: state === "online" ? (entry?.route ?? null) : null,
+    address: state === "online" && entry?.route === "lan" ? (entry.address ?? null) : null,
+    lastSeen: computer.lastSeen,
+    message: enabled ? (entry?.message ?? null) : null,
+    lan: computer.lanRoutes.length > 0,
+    lanRoutes: [...computer.lanRoutes],
+    addedAt: computer.addedAt,
+  };
+}
+
+async function syncFleet(members, { ready, store, keys, entries, removeComputer, enabled, start, entryFor, changed, live }) {
+  await ready;
+  live(true);
+  const hosts = new Set(members.map((m) => m.host.hostId));
+  const removed = [];
+  for (const saved of store.list())
+    if (saved.fleet && !hosts.has(saved.hostId)) {
+      await removeComputer(saved.id);
+      removed.push(saved.id);
+    }
+  for (const member of members) {
+    const { hostId, key: hostKey, url: relay, direct: lanRoutes = [] } = member.host;
+    const saved = store.list().find((c) => c.hostId === hostId);
+    if (saved && !saved.fleet) continue;
+    const id = saved?.id ?? randomUUID();
+    const entry = entries.get(id);
+    const sameGrant = saved?.relay === relay && (await keys.secretsOf(id))?.hostKey === hostKey;
+    const sameDetails = saved?.name === member.name && JSON.stringify(saved.lanRoutes) === JSON.stringify(lanRoutes);
+    if (sameGrant && (sameDetails || entry?.refused)) {
+      if (!sameDetails) await store.add({ id, hostId, name: member.name, relay, lanRoutes, fleet: true });
+      if (!entry && enabled) void start(entryFor(id));
+      continue;
+    }
+    if (entry) {
+      await stop(entry);
+      entries.delete(id);
+    }
+    await keys.save(id, { hostKey, token: require("@milagre/shared/fleet").FLEET_CHANNEL_TOKEN });
+    await store.add({ id, hostId, name: member.name, relay, lanRoutes, fleet: true });
+    if (enabled) void start(entryFor(id));
+  }
+  changed();
+  return removed;
+}
+
+async function probeHello(fetch, endpoint, hostId) {
+  try {
+    const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: AbortSignal.timeout(PROBE_TIMEOUT) });
+    if (!response.ok) return false;
+    const body = await response.json();
+    return body?.v === 1 && body.hostId === hostId;
+  } catch {
+    return false;
+  }
+}
+
+function fleetGate(context, fleetEnabled) {
+  let live = false;
+  const set = (value) => {
+    live = value;
+  };
+  return {
+    holds: (id) => Boolean(context.store.get(id)?.fleet) && !(live && fleetEnabled()),
+    shows: (computer) => !computer.fleet || live,
+    sync: (members, enabled) => (members ? syncFleet(members, { ...context, enabled, live: set }) : pauseFleet({ ...context, live: set })),
+  };
+}
+
+async function pauseFleet({ ready, store, entries, live, changed }) {
+  await ready;
+  live(false);
+  const stopping = store
+    .list()
+    .filter((computer) => computer.fleet)
+    .map((computer) => entries.get(computer.id))
+    .filter(Boolean);
+  for (const entry of stopping) entries.delete(entry.id);
+  await Promise.all(stopping.map(stop));
+  changed();
+}
+
+async function redialFor(entry, reconnectWaitMs) {
+  if (entry.state === "offline" && entry.wake) {
+    entry.wake();
+    await whenOnline(entry, reconnectWaitMs);
+  } else if (entry.state === "connecting" || entry.state === "reconnecting") await whenOnline(entry, reconnectWaitMs);
+}
+
 function whenOnline(entry, ms) {
   return new Promise((/** @type {(value?: any) => void} */ resolve) => {
     const done = () => {
@@ -131,7 +227,7 @@ async function stop(entry) {
  * @param {{
  *   dataDir: string; safeStorage?: any; credentials?: any; name?: () => string; onChange?: (computers: any[]) => void;
  *   emit?: (id: string, channel: string, payload: unknown) => void; ownHostId?: () => Promise<string | null>;
- *   allowLocalRelay?: boolean; createSocket?: (url: string) => any; fetch?: typeof globalThis.fetch;
+ *   allowLocalRelay?: boolean; fleetEnabled?: () => boolean; createSocket?: (url: string) => any; fetch?: typeof globalThis.fetch;
  *   now?: () => number; random?: (n: number) => Uint8Array; reconnectMs?: number; switchWaitMs?: number;
  *   offlineAfterMs?: number; checkEveryMs?: number; networkMs?: number; backoffMs?: number[]; offlineBackoffMs?: number[];
  *   lanWaitMs?: number;
@@ -147,6 +243,7 @@ function createComputers({
   emit = () => {},
   ownHostId = async () => null,
   allowLocalRelay = false,
+  fleetEnabled = () => false,
   createSocket,
   fetch = globalThis.fetch,
   now = Date.now,
@@ -174,31 +271,13 @@ function createComputers({
   let focused = false;
   /** @type {AbortController | null} */
   let adding = null;
-  /** @type {any} */
-  let checkTimer = null;
-  /** @type {any} */
-  let networkTimer = null;
+  let checkTimer = /** @type {any} */ (null);
+  let networkTimer = /** @type {any} */ (null);
   const socketOption = { ...(createSocket ? { createSocket } : {}), ...(acceptStream ? { acceptStream } : {}) };
 
-  function view(computer) {
-    const entry = entries.get(computer.id);
-    const state = enabled ? (entry?.state ?? "connecting") : "off";
-    return {
-      id: computer.id,
-      name: computer.name,
-      hostId: computer.hostId,
-      relayHost: hostOf(computer.relay),
-      state,
-      route: state === "online" ? (entry?.route ?? null) : null,
-      address: state === "online" && entry?.route === "lan" ? (entry.address ?? null) : null,
-      lastSeen: computer.lastSeen,
-      message: enabled ? (entry?.message ?? null) : null,
-      lan: computer.lanRoutes.length > 0,
-      lanRoutes: [...computer.lanRoutes],
-      addedAt: computer.addedAt,
-    };
-  }
-  const list = () => store.list().map(view);
+  const fleet = fleetGate({ ready, store, keys, entries, removeComputer, start, entryFor, changed }, fleetEnabled);
+  const view = (computer) => computerView(computer, entries.get(computer.id), enabled);
+  const list = () => store.list().filter(fleet.shows).map(view);
   function changed() {
     try {
       onChange(list());
@@ -206,16 +285,7 @@ function createComputers({
   }
   void ready.then(changed, () => {});
 
-  async function probe(endpoint, hostId) {
-    try {
-      const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: AbortSignal.timeout(PROBE_TIMEOUT) });
-      if (!response.ok) return false;
-      const body = await response.json();
-      return body?.v === 1 && body.hostId === hostId;
-    } catch {
-      return false;
-    }
-  }
+  const probe = (endpoint, hostId) => probeHello(fetch, endpoint, hostId);
 
   async function dial(entry, url) {
     const computer = store.get(entry.id);
@@ -460,7 +530,7 @@ function createComputers({
   }
 
   function start(entry, first = /** @type {any} */ (null)) {
-    if (!enabled || closed || entry.stopped || entry.refused || entry.runtime || entry.starting) {
+    if (!enabled || closed || fleet.holds(entry.id) || entry.stopped || entry.refused || entry.runtime || entry.starting) {
       first?.close();
       return entry.starting;
     }
@@ -511,13 +581,6 @@ function createComputers({
       }
     })();
     return entry.starting;
-  }
-
-  async function redialFor(entry) {
-    if (entry.state === "offline" && entry.wake) {
-      entry.wake();
-      await whenOnline(entry, reconnectWaitMs);
-    } else if (entry.state === "connecting" || entry.state === "reconnecting") await whenOnline(entry, reconnectWaitMs);
   }
 
   function checkRoutes() {
@@ -573,6 +636,7 @@ function createComputers({
   return {
     loaded: ready.then(() => undefined),
     list,
+    syncFleet: (members) => fleet.sync(members, enabled),
     async preview(link) {
       await ready;
       const { pairing, relay } = await read(link);
@@ -675,13 +739,13 @@ function createComputers({
         await Promise.race([entry.recovery.promise, new Promise((resolve) => (timer = setTimeout(resolve, switchWaitMs)))]);
         clearTimeout(timer);
       }
-      if (entry) await redialFor(entry);
+      if (entry) await redialFor(entry, reconnectWaitMs);
       if (!entry?.runtime || entry.state !== "online") throw new Error(`${store.get(id)?.name ?? "That computer"} is offline.`);
       return entry.runtime.invoke(method, args);
     },
     async openStream(id, target, port) {
       const entry = entries.get(id);
-      if (entry) await redialFor(entry);
+      if (entry) await redialFor(entry, reconnectWaitMs);
       if (!entry?.runtime || entry.state !== "online")
         throw Object.assign(new Error(`${store.get(id)?.name ?? "That computer"} is offline.`), { code: "offline" });
       return entry.runtime.openStream(target, port);

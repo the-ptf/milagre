@@ -132,6 +132,7 @@ async function carriesSecret(request, hostRuns) {
 }
 
 function createMobileRoutes({
+  fleetPolicy,
   readScope,
   hostRuns,
   withMessages,
@@ -175,14 +176,22 @@ function createMobileRoutes({
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
     const visibleArgs = withoutHiddenArgs(request);
     let result;
+    const fleet = fleetPolicy?.(req);
+    const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
-      result = "result" in decided ? decided.result : await confine.filterResult(method, await client.call(method, decided.args));
-    } else result = await client.call(method, visibleArgs);
+      result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
+    } else result = await call(visibleArgs);
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {
-    "/media": async ({ target, res }) => {
+    "/media": async ({ target, req, res }) => {
+      const fleet = fleetPolicy?.(req);
+      if (fleet)
+        target.searchParams.set(
+          "path",
+          await fleet.media(target.searchParams.get("projectPath"), target.searchParams.get("path"), (method, args) => client.call(method, args)),
+        );
       await serveMedia(target, res);
       return;
     },
@@ -320,9 +329,9 @@ function createMobileRoutes({
         await confine?.check(projectPath);
         await scopeRoots(projectPath);
       }
-      const outcome = await client.call("attachment:upload", [
-        { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) },
-      ]);
+      const upload = { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) };
+      const fleet = fleetPolicy?.(req);
+      const outcome = fleet ? await fleet.upload(upload, (method, args) => client.call(method, args)) : await client.call("attachment:upload", [upload]);
       if (outcome.error) throw failure(outcome.error.status, outcome.error.message);
       result = outcome.file;
     } else {
@@ -330,7 +339,7 @@ function createMobileRoutes({
         throw failure(400, "Expected version 1, method and args array");
       if (request.method === "phone:routes") {
         if (!phoneRoutes || confine) throw failure(403, "Command is not available from mobile");
-        result = await phoneRoutes(request.args[0]?.phoneKey);
+        result = await phoneRoutes(request.args[0]?.phoneKey, Boolean(fleetPolicy?.(req)));
       } else result = await dispatch(req, request.method, request.args);
     }
     return result;
