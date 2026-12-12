@@ -67,6 +67,7 @@ function AccountsBrowser({ computerId, computerLabel, remote, online }: { comput
               scopes={scopes}
               scopesError={scopesError}
               act={(action, provider, value) => void accounts.act(action, provider, value)}
+              rename={(provider, id, label) => void accounts.rename(provider, id, label)}
               reload={check}
               reloadScopes={loadScopes}
               onSnapshot={accounts.setSnapshot}

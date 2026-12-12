@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { AppState, Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
 import { TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel, terminalRows } from "@milagre/shared/account-list";
@@ -9,17 +9,74 @@ import { AccountProjects } from "./account-projects";
 import { AccountSignInCode } from "./account-sign-in-code";
 import type { Client } from "./client";
 import { ProviderLogo } from "./icons";
-import { promptText } from "./text-prompt";
 import { InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
 import { WindowRow } from "./usage-section";
 import { useUsageDisplay } from "./usage-display-setting";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { fonts, useTheme } from "./theme";
 
-function AccountHeader({ provider, title, status }: { provider: ModelProvider; title: string; status: { label: string; tone: keyof typeof TONE_INK } }) {
+type Rename = { name: string; placeholder?: string; busy: boolean; save: (label: string) => void };
+
+function EditableName({ provider, rename }: { provider: ModelProvider; rename: Rename }) {
+  const { colors } = useTheme();
+  const [draft, setDraft] = useState<string | null>(null);
+  const title = { color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" as const };
+  const finish = () => {
+    if (draft === null) return;
+    setDraft(null);
+    const next = draft.trim();
+    if (next !== rename.name && (next || rename.placeholder !== undefined)) rename.save(next);
+  };
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Text style={title}>{providerName(provider)} · </Text>
+      {draft === null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={rename.name}
+          accessibilityHint="Renames this account"
+          disabled={rename.busy}
+          onPress={() => setDraft(rename.name)}
+          style={{ flexShrink: 1 }}
+        >
+          <Text numberOfLines={1} style={title}>
+            {rename.name}
+          </Text>
+        </Pressable>
+      ) : (
+        <TextInput
+          autoFocus
+          selectTextOnFocus
+          value={draft}
+          maxLength={80}
+          placeholder={rename.placeholder}
+          placeholderTextColor={colors.ink3}
+          returnKeyType="done"
+          accessibilityLabel="Account name"
+          onChangeText={setDraft}
+          onSubmitEditing={finish}
+          onBlur={finish}
+          style={[title, { flex: 1, padding: 0, borderBottomWidth: 1, borderBottomColor: colors.lineStrong }]}
+        />
+      )}
+    </View>
+  );
+}
+
+function AccountHeader({
+  provider,
+  title,
+  status,
+  rename,
+}: {
+  provider: ModelProvider;
+  title: string;
+  status: { label: string; tone: keyof typeof TONE_INK };
+  rename?: Rename;
+}) {
   const { colors } = useTheme();
   return (
-    <View accessible accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
+    <View accessible={!rename} accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
       <View
         style={{
           width: 40,
@@ -34,7 +91,11 @@ function AccountHeader({ provider, title, status }: { provider: ModelProvider; t
         <ProviderLogo provider={provider} size={24} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>{title}</Text>
+        {rename ? (
+          <EditableName provider={provider} rename={rename} />
+        ) : (
+          <Text style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>{title}</Text>
+        )}
         <Text style={{ color: colors[TONE_INK[status.tone]], fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{status.label}</Text>
       </View>
     </View>
@@ -175,22 +236,15 @@ export function AccountDetail({
   const status = accountStatus(provider, account, installed);
   const where = account.email ? (cli ? `${account.email}, the login your terminal's ${provider} uses` : account.email) : account.message || status.label;
   const run = (action: AccountAction) => void act(action, provider, account.id);
-  const name = accountName(provider, account);
-  const builtIn = account.id === "default" ? accountName(provider, { ...account, renamed: undefined }) : null;
-  const askName = () =>
-    void promptText("Rename account", {
-      value: name,
-      message: builtIn
-        ? `Shows only in Milagre; the sign-in stays the same. Leave it empty to go back to ${builtIn}.`
-        : "Shows only in Milagre; the sign-in stays the same.",
-    }).then((typed) => {
-      const next = typed?.trim();
-      if (typed === null || next === name || (!next && !account.renamed)) return;
-      void rename(provider, account.id, next ?? "");
-    });
+  const naming: Rename = {
+    name: accountName(provider, account),
+    placeholder: account.renamed ? accountName(provider, { ...account, renamed: undefined }) : undefined,
+    busy,
+    save: (label) => void rename(provider, account.id, label),
+  };
   return (
     <View style={{ gap: 24 }}>
-      <AccountHeader provider={provider} title={accountTitle(provider, account)} status={status} />
+      <AccountHeader provider={provider} title={accountTitle(provider, account)} status={status} rename={naming} />
       <InlineError message={error} />
       {!installed ? (
         <View style={styles.card}>
@@ -200,15 +254,6 @@ export function AccountDetail({
         </View>
       ) : (
         <>
-          <View style={{ gap: 8 }}>
-            <SectionLabel>Name</SectionLabel>
-            <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
-              <Text numberOfLines={1} style={[styles.text, { flex: 1 }]}>
-                {name}
-              </Text>
-              <PillButton title="Rename" secondary size="small" disabled={busy} onPress={askName} />
-            </View>
-          </View>
           <View style={{ gap: 8 }}>
             <SectionLabel>Account</SectionLabel>
             <View style={[styles.card, { gap: 12 }]}>
