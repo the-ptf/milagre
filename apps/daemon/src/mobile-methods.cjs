@@ -240,6 +240,7 @@ const METHODS = new Set([
   "accounts:cancel",
   "accounts:code",
   "accounts:remove",
+  "accounts:rename",
   "usage:read",
   "usage:accounts:read",
   "usage:accounts:cached",
