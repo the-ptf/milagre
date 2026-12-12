@@ -571,8 +571,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           ProviderUpdatePane: ({ children }) => children,
           useUpdatePanelRoom: () => undefined,
         };
-      // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
-      if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
+      // The Chat header's slots and menus (chat-header-slots.ts), the page ids they rank (artifact-pages.ts) and when it hides on scroll
+      // (header-autohide.ts) are plain logic.
+      if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
@@ -604,6 +605,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-transcript-rows",
           "chat-transcript-data",
           "chat-follow",
+          "use-header-autohide",
           "chat-composer-dock",
           "new-chat-tray",
           "issue-pickers",
