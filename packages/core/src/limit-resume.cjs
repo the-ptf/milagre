@@ -23,7 +23,7 @@ function createLimitResume({
   scopes,
   readState,
   prepareScope,
-  beforeSweep,
+  cleanup,
   accountId,
   now = Date.now,
   timers = globalThis,
@@ -65,7 +65,7 @@ function createLimitResume({
   }
 
   async function sweep() {
-    await beforeSweep?.();
+    cleanup?.retry();
     if (!discovered) {
       for (const projectPath of await scopes()) unread.add(projectPath);
       discovered = true;
@@ -127,7 +127,7 @@ function createLimitResume({
     async stop() {
       stopped = true;
       if (timer !== null) timers.clearInterval(timer);
-      await ticking;
+      await Promise.all([ticking, cleanup?.drain()]);
     },
   };
 }

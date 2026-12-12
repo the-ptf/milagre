@@ -222,7 +222,8 @@ function writeAccounts(file, next) {
   preparePrivateDirectory(path.dirname(file));
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flush: true });
+    const document = Object.keys(next.cancellations ?? {}).length ? { pendingChatCancellations: next } : next;
+    fs.writeFileSync(temp, JSON.stringify(document), { mode: 0o600, flush: true });
     fs.renameSync(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
@@ -231,8 +232,11 @@ function writeAccounts(file, next) {
 }
 
 function readSaved(file) {
+  let document;
+  let saved;
   try {
-    const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
+    document = JSON.parse(fs.readFileSync(file, "utf8"));
+    const parsed = withCurrentAccountProviders(document.pendingChatCancellations ?? document);
     if (
       !Array.isArray(parsed.accounts) ||
       !parsed.selected ||
@@ -251,7 +255,7 @@ function readSaved(file) {
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
-    return {
+    saved = {
       scopes,
       cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
@@ -259,8 +263,10 @@ function readSaved(file) {
     };
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Could not read saved accounts. Restore accounts/accounts.json before switching accounts.", { cause: error });
+    return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
   }
-  return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+  if (!document.pendingChatCancellations && Object.keys(saved.cancellations).length) writeAccounts(file, saved);
+  return saved;
 }
 
 const key = (provider, id) => `${provider}:${id}`;

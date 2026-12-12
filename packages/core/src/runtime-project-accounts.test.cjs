@@ -263,6 +263,14 @@ test("account selection commits with its cancellations and recovers them before 
   await until(() => created[0]?.turnActive);
   created[0].limit(new Date(clock + 120_000).toISOString());
   await until(() => events.some((event) => event.channel === "project:state" && event.payload.state.sessions[sessionId]?.limitResume));
+  const other = await initial.openProject(projects[0]);
+  const otherChat = Object.values(other.state.sessions)[0].id;
+  await send(initial, other.path, otherChat);
+  await until(() => created[1]?.turnActive);
+  created[1].limit(new Date(clock + 120_000).toISOString());
+  await until(() =>
+    events.some(({ channel, payload }) => channel === "project:state" && payload.path === other.path && payload.state.sessions[otherChat]?.limitResume),
+  );
   await initial.close();
   const stateFile = require("./project-store.cjs").stateFile(opened.path);
   const accountFile = path.join(dataDir, "accounts", "accounts.json");
@@ -296,7 +304,9 @@ test("account selection commits with its cancellations and recovers them before 
     assert.equal(group.effectiveId, ids.personal);
     committed = await fs.readFile(accountFile);
     interruptedState = await fs.readFile(stateFile);
-    assert.equal(JSON.parse(committed).cancellations[opened.path][0].sendId, pending.sendId);
+    const document = JSON.parse(committed);
+    assert.equal(document.accounts, undefined, "Earlier hosts require a top-level accounts array before starting");
+    assert.equal(document.pendingChatCancellations.cancellations[opened.path][0].sendId, pending.sendId);
     assert.equal(JSON.parse(interruptedState).sessions[sessionId].limitResume.sendId, pending.sendId);
   } finally {
     chatFailure.mock.restore();
@@ -305,11 +315,30 @@ test("account selection commits with its cancellations and recovers them before 
   await fs.writeFile(stateFile, interruptedState);
   await fs.writeFile(accountFile, committed);
   clock += 180_000;
-  const readsBefore = created.length;
+  const sessionsBefore = created.length;
+  const { ProjectStates } = require("./project-states.cjs");
+  const flush = ProjectStates.prototype.flush;
+  const stalled = Promise.withResolvers();
+  const cleanupStarted = Promise.withResolvers();
+  const blocked = t.mock.method(ProjectStates.prototype, "flush", async function (key) {
+    if (key === opened.path) {
+      cleanupStarted.resolve();
+      await stalled.promise;
+    }
+    return flush.call(this, key);
+  });
   const recovered = make({ limitResume: limits });
-  await until(() => !JSON.parse(fsSync.readFileSync(accountFile)).cancellations?.[opened.path]);
+  try {
+    await cleanupStarted.promise;
+    await until(() => created.slice(sessionsBefore).some((session) => session.context.cwd === other.path && session.turns.length === 1));
+    assert.ok(JSON.parse(await fs.readFile(accountFile)).pendingChatCancellations);
+  } finally {
+    stalled.resolve();
+    blocked.mock.restore();
+  }
+  await until(() => Array.isArray(JSON.parse(fsSync.readFileSync(accountFile)).accounts));
   await recovered.close();
-  assert.equal(created.length, readsBefore);
+  assert.equal(created.length, sessionsBefore + 1);
   assert.equal(JSON.parse(await fs.readFile(stateFile)).sessions[sessionId].limitResume, undefined);
 });
 

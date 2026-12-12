@@ -68,4 +68,38 @@ function readCancellations(records = {}, validScope) {
   return records;
 }
 
-module.exports = { cancellationTargets, applyCancellations, withCancellations, readCancellations };
+function createCancellationCleanup(accounts, scopeStates, chats) {
+  const active = new Map();
+  async function save(key) {
+    try {
+      let targets;
+      while ((targets = accounts.cancellations()[key])?.length) {
+        const update = await scopeStates.update(key, (latest) => applyCancellations(latest, targets), { chats: [] });
+        if (update.changed) chats.broadcast(key, update.state);
+        await scopeStates.flush(key);
+        if (accounts.cancellations()[key] === targets) accounts.acknowledgeCancellations(key);
+      }
+    } catch (error) {
+      console.warn("Milagre will retry saving canceled account continuations:", key, error.message);
+    } finally {
+      active.delete(key);
+    }
+  }
+  function finish(key) {
+    if (!active.has(key) && accounts.cancellations()[key]?.length)
+      active.set(
+        key,
+        Promise.resolve().then(() => save(key)),
+      );
+    return active.get(key);
+  }
+  return {
+    finish,
+    retry() {
+      for (const key of Object.keys(accounts.cancellations())) finish(key);
+    },
+    drain: () => Promise.all(active.values()),
+  };
+}
+
+module.exports = { cancellationTargets, createCancellationCleanup, withCancellations, readCancellations };
