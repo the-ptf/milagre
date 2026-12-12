@@ -677,19 +677,24 @@ export function designPickText(titles) {
 }
 
 const NO_DESIGNS = Object.freeze([]);
+const NO_PICK = Object.freeze({ text: null, pick: null });
 
 /** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
 export function designsOffered(session) {
-  return session?.summary?.designsToPick ?? NO_DESIGNS;
+  return session?.summary?.designOptions ?? NO_DESIGNS;
 }
 
 /**
  * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
- * waits on, which designs and why. `waiting`: it asks something else first.
+ * waits on, which designs and why. `waiting`: it asks something else first. `blocked`: the agent's own reason, which
+ * the card shows beside the options instead of the generic line.
  */
-export function taskDesignPick(offered, { column, pullRequest, waiting }) {
-  if (waiting || column !== "needs" || pullRequest || offered.length === 0) return { designs: NO_DESIGNS, text: null };
-  return { designs: offered, text: designPickText(offered) };
+export function taskDesignPick(offered, { column, pullRequest, waiting, blocked = null }) {
+  if (waiting || column !== "needs" || pullRequest || offered.length === 0) return NO_PICK;
+  return {
+    text: designPickText(offered.map((design) => design.title)),
+    pick: { options: offered, note: blocked ?? `${offered.length} options are waiting for your choice. The task goes on from the one you choose.` },
+  };
 }
 
 export function taskOutcomeDetail(outcome, pullRequest) {

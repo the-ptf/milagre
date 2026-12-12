@@ -16,12 +16,13 @@ const DESIGN_TOOLS = new Set(["design_show", "design_apply"]);
 const MAX_OPTIONS = 6;
 
 /**
- * The titles of the designs a Chat offered as options and the user hasn't picked from: two or more designs in one
- * group, shown since the last choice. Empty while a choice stands or the Chat showed fewer than two in any group.
+ * The designs a Chat offered as options and the user hasn't picked from: two or more designs in one group, shown
+ * since the last choice. Empty while a choice stands or the Chat showed fewer than two in any group. Taking a choice
+ * back brings back the options that choice cleared.
  */
 export function designsToPick(messages) {
-  const shown = new Map();
   let since = new Map();
+  let cleared = new Map();
   let chosen = null;
   for (const message of messages) {
     if (message.role === "user") {
@@ -29,28 +30,26 @@ export function designsToPick(messages) {
       const [, id] = CHOICE.exec(body) ?? [];
       if (id) {
         chosen = id;
+        cleared = since;
         since = new Map();
       }
       const [, , taken] = UNCHOICE.exec(body) ?? [];
       if (taken && taken === chosen) {
         chosen = null;
-        since = new Map(shown);
+        since = new Map([...cleared, ...since]);
+        cleared = new Map();
       }
       continue;
     }
     for (const step of message.steps ?? []) {
       const ref = step.artifact;
-      if (!ref || !DESIGN_TOOLS.has(step.tool) || ref.format === "html" || ref.inline) continue;
-      const design = { title: ref.title, group: ref.group ?? "" };
-      shown.delete(ref.id);
-      shown.set(ref.id, design);
-      if (ref.id === chosen) continue;
+      if (!ref || !DESIGN_TOOLS.has(step.tool) || ref.format === "html" || ref.inline || ref.id === chosen) continue;
       since.delete(ref.id);
-      since.set(ref.id, design);
+      since.set(ref.id, { id: ref.id, title: ref.title, group: ref.group ?? "" });
     }
   }
   const groups = new Map();
-  for (const design of since.values()) groups.set(design.group, [...(groups.get(design.group) ?? []), design.title]);
-  const options = [...groups.values()].findLast((titles) => titles.length >= 2) ?? [];
+  for (const { id, title, group } of since.values()) groups.set(group, [...(groups.get(group) ?? []), { id, title }]);
+  const options = [...groups.values()].findLast((designs) => designs.length >= 2) ?? [];
   return options.slice(0, MAX_OPTIONS);
 }
