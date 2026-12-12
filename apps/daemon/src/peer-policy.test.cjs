@@ -60,6 +60,7 @@ test("a paired Mac manages this Mac's accounts while switching a Chat at its lim
     "accounts:cancel",
     "accounts:code",
     "accounts:remove",
+    "accounts:rename",
   ])
     assert.equal(peerPolicy.denies(method), false, method);
   assert.equal(peerPolicy.denies("chat:limit-switch"), true);

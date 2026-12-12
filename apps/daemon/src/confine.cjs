@@ -261,6 +261,7 @@ const PATHS = Object.freeze({
   "accounts:cancel": none,
   "accounts:code": none,
   "accounts:remove": none,
+  "accounts:rename": none,
   "mcp:accounts": none,
   "mcp:check": none,
   "mcp:definition": none,
