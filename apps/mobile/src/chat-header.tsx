@@ -176,7 +176,10 @@ export function chatStackHeader({
   /** The same actions as native bar buttons and menu, which iOS draws in place of `actions` when there is no side rail. */
   toolbar: ChatToolbarModel;
   onSelect: (id: string) => void;
-  /** The phone hides its bar while the transcript scrolls down (`useHeaderAutoHide`). */
+  /**
+   * The phone hides its bar while the transcript scrolls down (`useHeaderAutoHide`). iOS's toolbar items put
+   * `headerShown: true` back over the screen's options, so the hidden bar is a `Stack.Header` mounted after them.
+   */
   hidden?: boolean;
 }) {
   if (pane === "secondary") return null;
@@ -188,6 +191,7 @@ export function chatStackHeader({
       <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
         {actions}
       </ChatToolbar>
+      {hidden && <Stack.Header hidden />}
     </>
   );
 }
