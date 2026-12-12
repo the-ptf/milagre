@@ -152,7 +152,7 @@ function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string
     </ProgressRing>
   );
   const details = (
-    <View style={{ flexShrink: 1, paddingLeft: 6, gap: 4 }}>
+    <View style={{ flexShrink: 1, paddingLeft: space.sm, paddingVertical: space.sm, gap: space.xxs }}>
       <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
         {item.image ? `#${imageIndex} ${item.name}` : item.name}
       </Text>
