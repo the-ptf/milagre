@@ -6,6 +6,7 @@ export const useFleetSetting = deviceSetting(
   false,
   (saved) => saved === "on",
   (enabled) => (enabled ? "on" : "off"),
+  { reportFailures: true },
 );
 
 export function requireFleetSetting(token: string) {

@@ -352,6 +352,22 @@ test("every refusal that retrying can't fix refuses, with its words", async (t) 
   }
 });
 
+test("a Fleet computer that refused is not dialed again by an unchanged directory refresh", async (t) => {
+  const mac = fakeMac({ hello: { code: "unknown-phone" } });
+  const { computers, state } = await paired(t, mac, { fleetEnabled: () => true });
+  const member = { name: "studio", host: { hostId: HOST, key: mac.hostKey, url: "wss://relay.milagre.cloud" } };
+  await computers.setEnabled(true);
+  await computers.syncFleet([member]);
+  await until(() => state() === "refused", "refused");
+  const id = computers.list()[0].id;
+  const opened = mac.urls.length;
+  await computers.syncFleet([member]);
+  await delay(60);
+  assert.equal(mac.urls.length, opened, "not dialed again");
+  assert.equal(computers.list()[0].id, id);
+  assert.equal(state(), "refused");
+});
+
 test("a refused computer is paired again from a new link, replacing the old entry", async (t) => {
   const mac = fakeMac();
   const { computers, state } = await paired(t, mac);

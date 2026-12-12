@@ -203,6 +203,15 @@ function bridgeFleetPolicy(fleetAccess) {
   return fleetPolicy;
 }
 
+function mediaCheck(confine, fleet) {
+  if (!confine && !fleet) return undefined;
+  return async (scope, file) => {
+    await fleet?.(scope, file);
+    if (!confine) return;
+    await confine.check(scope);
+    await confine.check(file, { uploads: true });
+  };
+}
 async function startMobileBridge({
   dataDir,
   port = 8787,
@@ -412,7 +421,7 @@ async function startMobileBridge({
       }
     }
   });
-  async function serveMedia(target, res) {
+  async function serveMedia(target, res, fleet) {
     const { handle, type, size } = await openMedia(
       {
         scope: target.searchParams.get("projectPath"),
@@ -422,12 +431,7 @@ async function startMobileBridge({
         dataDir,
         scopeRoots,
         chatImage: (scope, file) => client.call("project:chat-image", [scope, file]),
-        check: confine
-          ? async (scope, file) => {
-              await confine.check(scope);
-              await confine.check(file, { uploads: true });
-            }
-          : undefined,
+        check: mediaCheck(confine, fleet),
       },
     );
     try {

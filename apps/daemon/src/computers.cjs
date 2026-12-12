@@ -117,8 +117,7 @@ async function syncFleet(members, { ready, store, keys, entries, removeComputer,
       saved?.relay === relay &&
       saved.name === member.name &&
       JSON.stringify(saved.lanRoutes) === JSON.stringify(lanRoutes) &&
-      (await keys.secretsOf(id))?.hostKey === hostKey &&
-      !entries.get(id)?.refused
+      (await keys.secretsOf(id))?.hostKey === hostKey
     )
       continue;
     const entry = entries.get(id);

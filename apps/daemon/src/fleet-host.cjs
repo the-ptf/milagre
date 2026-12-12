@@ -35,32 +35,34 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       }
     },
     write: (state) => writePrivate(file, state),
+    discard: () => fs.rm(file, { force: true }),
     identity: async () => ({
       key: b64url((await computers.identity()).publicKey),
       kind: "computer",
       name: computerName(),
       host: null,
     }),
-    changed() {
-      if (closed || !enabled) return;
-      const snapshot = client.view().snapshot;
-      const current = new Map();
-      for (const member of snapshot?.members ?? []) {
-        const access = client.access(member.key, member.kind);
-        if (access) current.set(member.key, JSON.stringify([access.access, access.projects]));
-      }
-      for (const [key, permissions] of previous) if (current.get(key) !== permissions) phone.dropFleetDevice(key);
-      previous = current;
-      clearTimeout(expiry);
-      const until = client.view().checked + require("@milagre/shared/fleet").FLEET_LEASE_MS;
-      if (current.size && until > now()) {
-        expiry = setTimeout(() => {
-          for (const key of previous.keys()) phone.dropFleetDevice(key);
-        }, until - now());
-        expiry.unref();
-      }
-    },
+    changed: track,
   });
+  function track() {
+    if (closed || !enabled) return;
+    const snapshot = client.view().snapshot;
+    const current = new Map();
+    for (const member of snapshot?.members ?? []) {
+      const access = client.access(member.key, member.kind);
+      if (access) current.set(member.key, JSON.stringify([access.access, access.projects]));
+    }
+    for (const [key, permissions] of previous) if (current.get(key) !== permissions) phone.dropFleetDevice(key);
+    previous = current;
+    clearTimeout(expiry);
+    const until = client.view().checked + require("@milagre/shared/fleet").FLEET_LEASE_MS;
+    if (current.size && until > now()) {
+      expiry = setTimeout(() => {
+        for (const key of previous.keys()) phone.dropFleetDevice(key);
+      }, until - now());
+      expiry.unref();
+    }
+  }
   async function command(input) {
     if (!input || typeof input.op !== "string") throw new Error("Choose a Fleet action.");
     if (input.op === "projects") {
@@ -144,8 +146,11 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
     await writePrivate(settingsFile, next);
     enabled = next;
     onSetting?.(enabled);
-    if (enabled) startRefresh();
-    else {
+    if (enabled) {
+      await client.command({ op: "local" });
+      track();
+      startRefresh();
+    } else {
       clearInterval(timer);
       clearTimeout(expiry);
       for (const key of previous.keys()) phone.dropFleetDevice(key);

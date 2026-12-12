@@ -94,7 +94,7 @@ export function FleetSettings() {
             </div>
           </div>
         )}
-        {!ui.state?.fleet && (
+        {ui.needsLink && (
           <input
             aria-label="Fleet invitation"
             placeholder="Paste Fleet invitation"
@@ -141,7 +141,7 @@ export function FleetSettings() {
                   onChange={(on) =>
                     ui.run({
                       op: "projects",
-                      projects: on ? [...ui.state!.projects, p.path] : ui.state!.projects.filter((path) => path !== p.path),
+                      projects: projects.map((project) => project.path).filter((path) => (path === p.path ? on : ui.state!.projects.includes(path))),
                     })
                   }
                 />

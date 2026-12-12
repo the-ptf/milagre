@@ -128,7 +128,7 @@ function FleetPage() {
             </View>
           </View>
         )}
-        {!ui.state?.fleet && <Field label="Fleet invitation" placeholder="Paste invitation" value={ui.link} onChangeText={ui.setLink} />}
+        {ui.needsLink && <Field label="Fleet invitation" placeholder="Paste invitation" value={ui.link} onChangeText={ui.setLink} />}
         {qr && ui.invitation && (
           <View style={{ alignItems: "center", gap: 8 }}>
             <Svg width={160} height={160} viewBox={`0 0 ${qr.size} ${qr.size}`}>

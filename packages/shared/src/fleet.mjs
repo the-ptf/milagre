@@ -68,8 +68,9 @@ export async function fleetRequest(fleet, secret, command, origin = FLEET_ORIGIN
       redirect: "error",
       signal: controller.signal,
     });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(body.error || "The Fleet directory is unavailable."), { status: response.status });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw Object.assign(new Error(body?.error || "The Fleet directory is unavailable."), { status: response.status });
+    if (!body || typeof body !== "object") throw new Error("The Fleet directory sent an incomplete reply.");
     return body;
   } finally {
     clearTimeout(timer);
@@ -82,7 +83,7 @@ export function localFleetRequest(origin) {
   return (id, secret, command) => fleetRequest(id, secret, command, origin);
 }
 
-export function createFleetClient({ read, write, identity, random, request = fleetRequest, now = Date.now, changed = () => {} }) {
+export function createFleetClient({ read, write, discard, identity, random, request = fleetRequest, now = Date.now, changed = () => {} }) {
   let state;
   let queue = Promise.resolve();
   async function save(next) {
@@ -142,7 +143,12 @@ export function createFleetClient({ read, write, identity, random, request = fle
       if (error.status === 403 && op === "read") {
         state = { ...state, checked: 0, snapshot: null };
         changed();
-        await write(state);
+        try {
+          await write(state);
+        } catch (failure) {
+          if (!discard) throw failure;
+          await discard();
+        }
       }
       throw error;
     }

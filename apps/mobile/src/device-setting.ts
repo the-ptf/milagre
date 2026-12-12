@@ -31,21 +31,24 @@ export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value
     changed = true;
     value = next;
     notify();
-    void save(next);
+    return save(next);
   };
   const get = () => value;
-  const useSetting = (): [T, (next: T) => void] => [useSyncExternalStore(subscribe, get), set];
+  const useSetting = (): [T, (next: T) => Promise<void>] => [useSyncExternalStore(subscribe, get), set];
   return Object.assign(useSetting, { get, load });
 }
 
 /** A value kept on this device only, loaded on first subscription. */
-export function deviceSetting<T>(key: string, initial: T, parse: (saved: string) => T, serialize: (value: T) => string) {
+export function deviceSetting<T>(key: string, initial: T, parse: (saved: string) => T, serialize: (value: T) => string, { reportFailures = false } = {}) {
   return phoneSetting(
     initial,
     async () => {
       const saved = await SecureStore.getItemAsync(key);
       return saved === null ? initial : parse(saved);
     },
-    (next) => SecureStore.setItemAsync(key, serialize(next), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }).catch(() => {}),
+    async (next) => {
+      const saving = SecureStore.setItemAsync(key, serialize(next), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      await (reportFailures ? saving : saving.catch(() => {}));
+    },
   );
 }

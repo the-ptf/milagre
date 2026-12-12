@@ -34,9 +34,12 @@ async function projectFile(method, args, invoke, projects) {
   }
   if (typeof args[0] !== "string" || !filePath.isAbsolute(args[0])) refused();
   const data = await fs.realpath(args[0]);
-  const canonical = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
-  if (!canonical.some((root) => root && (data === root || data.startsWith(root + filePath.sep)))) refused();
+  if (!(await within(roots, data))) refused();
   return invoke(method, [data, ...args.slice(1)]);
+}
+async function within(roots, data) {
+  const canonical = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => null)));
+  return canonical.some((root) => root && (data === root || data.startsWith(root + filePath.sep)));
 }
 function fleetPageLeases(grant, requireProject) {
   const leases = new Map();
@@ -76,6 +79,7 @@ function fleetPageLeases(grant, requireProject) {
 function createFleetPolicy(access) {
   const terminals = new Map();
   const viewers = new Map();
+  const uploads = new Map();
   const pages = fleetPageLeases(access, requireProject);
   function grant() {
     return access() || refused();
@@ -89,32 +93,69 @@ function createFleetPolicy(access) {
       runs: Object.fromEntries(Object.entries(value?.runs ?? {}).filter(([key]) => grant().projects.includes(projectOfKey(key)))),
     };
   }
+  async function attachments(request, permission, invoke) {
+    if (permission.access !== "full") return { files: [], images: [] };
+    const files = Array.isArray(request.files) ? request.files : [];
+    const images = Array.isArray(request.images) ? request.images : [];
+    const roots = files.length || images.length ? await sharedRoots(permission.projects, invoke) : [];
+    async function allowed(path) {
+      if (typeof path !== "string" || !filePath.isAbsolute(path)) refused();
+      if (uploads.get(path) === request.projectPath) return;
+      const data = await fs.realpath(path).catch(() => refused());
+      if (!(await within(roots, data))) refused();
+    }
+    for (const file of files) await allowed(file);
+    for (const image of images) await allowed(image?.path);
+    return { files, images };
+  }
   async function send(args, invoke, permission) {
-    const { projectPath, sessionId, worktreeId, body, clientMessageId, provider, model } = args[0] ?? {};
+    const request = args[0] ?? {};
+    const { projectPath, sessionId, worktreeId, body, prompt, clientMessageId, provider, model, delivery } = request;
     requireProject(projectPath);
     if (
       (permission.access === "chats" && sessionId == null) ||
       (sessionId != null && (!Number.isSafeInteger(sessionId) || sessionId < 1)) ||
       (sessionId == null && !Number.isSafeInteger(worktreeId)) ||
       typeof body !== "string" ||
-      !body.trim()
+      (delivery !== undefined && delivery !== "queue" && delivery !== "now")
     )
       refused();
+    const { files, images } = await attachments(request, permission, invoke);
+    if (!body.trim() && !files.length && !images.length) refused();
     return invoke("chat:send", [
       {
         projectPath,
         sessionId,
         worktreeId,
         body,
-        prompt: body,
-        files: [],
-        images: [],
+        prompt: permission.access === "full" && typeof prompt === "string" ? prompt : body,
+        files,
+        images,
         clientMessageId,
         provider,
         model,
+        delivery,
         permissionMode: "ask",
       },
     ]);
+  }
+  async function upload(request, invoke) {
+    if (grant().access !== "full") refused();
+    requireProject(request?.projectPath);
+    const outcome = await invoke("attachment:upload", [request]);
+    if (outcome?.file?.path) uploads.set(outcome.file.path, request.projectPath);
+    if (uploads.size > 256) uploads.delete(uploads.keys().next().value);
+    return outcome;
+  }
+  async function media(scope, requested, invoke) {
+    if (grant().access !== "full") refused();
+    requireProject(scope);
+    if (typeof requested !== "string" || !filePath.isAbsolute(requested)) refused();
+    if (uploads.get(requested) === scope) return;
+    const data = await fs.realpath(requested).catch(() => null);
+    if (data && (await within(await sharedRoots([scope], invoke), data))) return;
+    if (await invoke("project:chat-image", [scope, requested]).catch(() => null)) return;
+    refused();
   }
   async function call(method, args, invoke) {
     const permission = grant();
@@ -140,6 +181,7 @@ function createFleetPolicy(access) {
                 "attachment:preview",
                 "attachment:read",
                 "terminal:profiles",
+                "worktree:create",
                 "chat:ports",
                 "browser:page-url",
                 "browser:keep-page-url",
@@ -182,8 +224,13 @@ function createFleetPolicy(access) {
     }
     if (method === "browser:page-url") return pages.open(args, invoke);
     if (["browser:keep-page-url", "browser:release-page-url"].includes(method)) return pages.change(method, args, invoke);
+    if (method === "worktree:create") {
+      const { projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue } = args[0] ?? {};
+      requireProject(projectPath);
+      return invoke(method, [{ projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue }]);
+    }
     if (method === "media:read") {
-      requireProject(args[0]?.scope);
+      await media(args[0]?.scope, args[0]?.path, invoke);
       return invoke(method, args);
     }
     if (
@@ -237,7 +284,7 @@ function createFleetPolicy(access) {
   }
   function route(method, url) {
     grant();
-    if (method === "POST" && url.pathname === "/rpc") return;
+    if (method === "POST" && (url.pathname === "/rpc" || (url.pathname === "/attachments" && grant().access === "full"))) return;
     if (method !== "GET") refused();
     if (url.pathname === "/chat-lists") {
       const paths = JSON.parse(url.searchParams.get("paths") ?? "null");
@@ -260,6 +307,6 @@ function createFleetPolicy(access) {
       ["agent:event", "chat:btw-event"].includes(channel) && typeof payload?.chatId === "string" && permission.projects.includes(projectOfKey(payload.chatId))
     );
   }
-  return { call, route, event, snapshot, close: pages.close, denies: () => false };
+  return { call, upload, media, route, event, snapshot, close: pages.close, denies: () => false };
 }
 module.exports = { createFleetPolicy, HEADER };

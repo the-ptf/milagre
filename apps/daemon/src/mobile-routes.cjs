@@ -177,16 +177,17 @@ function createMobileRoutes({
     const visibleArgs = withoutHiddenArgs(request);
     let result;
     const fleet = fleetPolicy?.(req);
-    if (fleet) result = await fleet.call(method, visibleArgs, (name, values) => client.call(name, values));
-    else if (confine) {
+    const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
+    if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
-      result = "result" in decided ? decided.result : await confine.filterResult(method, await client.call(method, decided.args));
-    } else result = await client.call(method, visibleArgs);
+      result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
+    } else result = await call(visibleArgs);
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {
-    "/media": async ({ target, res }) => {
-      await serveMedia(target, res);
+    "/media": async ({ target, req, res }) => {
+      const fleet = fleetPolicy?.(req);
+      await serveMedia(target, res, fleet && ((scope, file) => fleet.media(scope, file, (method, args) => client.call(method, args))));
       return;
     },
     "/snapshot": async ({ target, req, reply }) => {
@@ -323,9 +324,9 @@ function createMobileRoutes({
         await confine?.check(projectPath);
         await scopeRoots(projectPath);
       }
-      const outcome = await client.call("attachment:upload", [
-        { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) },
-      ]);
+      const upload = { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) };
+      const fleet = fleetPolicy?.(req);
+      const outcome = fleet ? await fleet.upload(upload, (method, args) => client.call(method, args)) : await client.call("attachment:upload", [upload]);
       if (outcome.error) throw failure(outcome.error.status, outcome.error.message);
       result = outcome.file;
     } else {

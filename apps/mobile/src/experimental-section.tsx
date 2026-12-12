@@ -2,6 +2,7 @@ import { FLEET_SETTING_DESCRIPTION } from "@milagre/shared/fleet";
 import { useFleetSetting } from "./fleet-setting";
 import { REVIEW_AGENT_DESCRIPTION } from "@milagre/shared/pr-review";
 import { useReviewAgent } from "./review-agent";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { space } from "./design-tokens";
 import { useSession } from "./session";
@@ -13,6 +14,7 @@ import { OrchestratorChurchRow } from "./orchestrator-church-row";
 
 export function ExperimentalSection() {
   const [fleet, setFleet] = useFleetSetting();
+  const [fleetError, setFleetError] = useState("");
   const styles = useStyles();
   const { colors } = useTheme();
   const [workspaceTabs, setWorkspaceTabs] = useWorkspaceTabs();
@@ -21,8 +23,16 @@ export function ExperimentalSection() {
   return (
     <View style={{ gap: space.md }}>
       <View style={[styles.card, { gap: space.xs }]}>
-        <Toggle title="Fleet" selected={fleet} onPress={() => setFleet(!fleet)} />
+        <Toggle
+          title="Fleet"
+          selected={fleet}
+          onPress={() => {
+            setFleetError("");
+            setFleet(!fleet).catch(() => setFleetError("Milagre couldn't save this on the phone, so it may change back after a restart. Try again."));
+          }}
+        />
         <Text style={styles.caption}>{FLEET_SETTING_DESCRIPTION}</Text>
+        {!!fleetError && <Text style={[styles.caption, { color: colors.redInk }]}>{fleetError}</Text>}
       </View>
       <OrchestratorChurchRow />
       <View style={[styles.card, { gap: space.xs }]}>

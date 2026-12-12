@@ -1,4 +1,4 @@
-import { useFleetSetting } from "../../fleet-setting";
+import { useFleetSetting } from "../../../fleet-setting";
 import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";

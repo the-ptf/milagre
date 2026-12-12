@@ -52,6 +52,7 @@ export type FleetClient = {
 export function createFleetClient(options: {
   read(): Promise<unknown>;
   write(state: unknown): Promise<void>;
+  discard?(): Promise<void>;
   identity(): Promise<Omit<FleetIdentity, "id">>;
   random(n: number): Uint8Array;
   request?: typeof fleetRequest;

@@ -18,6 +18,14 @@ type Options = {
   initialLink?: string;
 };
 const action = (label: string, run: () => void, selected?: boolean): FleetAction => ({ label, run, selected });
+function waitingSection(snap: FleetState["snapshot"] | undefined, clear: FleetAction, retry: () => void): FleetSection {
+  if (snap && "pending" in snap) return { title: "Compare this code", detail: snap.code, actions: [clear] };
+  return {
+    title: "Fleet access unavailable",
+    detail: "Retry your invitation or clear local Fleet settings.",
+    actions: [action("Retry invitation", retry), clear],
+  };
+}
 function computerChoices(me: FleetMember, members: FleetMember[], mode: FleetPermission, setMode: (p: FleetPermission) => void): FleetSection {
   const choices: FleetAction[] = [];
   if (me.scope === "all") choices.push(action("All computers, including future ones", () => setMode({ ...mode, scope: "all" }), mode.scope === "all"));
@@ -171,12 +179,7 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
       detail: "Paste an invitation from an authorized device, or start a fleet here.",
       actions: [action("Join fleet", () => run({ op: "join", link })), action("Create fleet", () => run({ op: "create" }))],
     });
-  else if (state?.fleet && !me)
-    sections.push({
-      title: snap && "pending" in snap ? "Compare this code" : "Fleet access unavailable",
-      detail: snap && "pending" in snap ? snap.code : "Retry your invitation or clear local Fleet settings.",
-      actions: [remove("Clear local Fleet settings", { op: "forget" })],
-    });
+  else if (state?.fleet && !me) sections.push(waitingSection(snap, remove("Clear local Fleet settings", { op: "forget" }), () => run({ op: "join", link })));
   if (me) {
     for (const req of directory?.requests ?? [])
       sections.push({
@@ -267,6 +270,7 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
     error,
     link,
     setLink,
+    needsLink: !state?.fleet || (!me && !(snap && "pending" in snap)),
     selected,
     select: (id: string) => {
       select(id);

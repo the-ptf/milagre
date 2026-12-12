@@ -189,6 +189,10 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   const revision = call(owner, { op: "read" }).revision;
   call(owner, { op: "edit", id: guest, scope: "all", access: "full", role: "admin", revision });
   assert.throws(() => call(owner, { op: "edit", id: guest, scope: [], access: "chats", revision }), /changed/);
+  const host = { url: "wss://relay.milagre.cloud/", hostId: b64url(random(16)).slice(0, 22), key: b64url(boxKeyPair(random).publicKey) };
+  call(owner, { op: "host", host });
+  const impostor = fleetId(token());
+  assert.throws(() => request(impostor, { ...identity("Impostor", "computer"), host }), /already shares/);
   call(owner, { op: "leave" });
   assert.equal(
     call(guest, { op: "read" }).members.some((m) => m.id === owner),
@@ -230,6 +234,51 @@ test("full control keeps files, terminals and Browser page leases within the sha
   await assert.rejects(call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4071/" }), /Outside/);
   await call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4070/" });
   await assert.rejects(call("browser:keep-page-url", { id: "another-device" }), /Outside/);
+  const sent = [];
+  const sending = async (method, args) => {
+    if (method === "chat:send") sent.push(args[0]);
+    if (method === "attachment:upload") return { file: { path: path.join(home, "upload.png") } };
+    if (method === "worktree:create") return { worktreeId: 7, args };
+    return invoke(method, args);
+  };
+  const send = (request) => policy.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", ...request }], sending);
+  await assert.rejects(policy.upload({ projectPath: home, name: "x.png", base64: "" }, sending), /Outside/);
+  const uploaded = (await policy.upload({ projectPath: project, name: "x.png", base64: "" }, sending)).file.path;
+  await send({ files: [file], images: [{ id: "i", name: "x.png", path: uploaded }], prompt: "with files", delivery: "queue" });
+  assert.deepEqual(
+    { files: sent[0].files, images: sent[0].images.map((i) => i.path), prompt: sent[0].prompt, delivery: sent[0].delivery },
+    { files: [file], images: [uploaded], prompt: "with files", delivery: "queue" },
+  );
+  await assert.rejects(send({ files: [other] }), /Outside/);
+  await assert.rejects(send({ delivery: "later" }), /Outside/);
+  assert.deepEqual((await policy.call("worktree:create", [{ projectPath: project, baseBranch: "main", cwd: "/" }], sending)).args, [
+    {
+      projectPath: project,
+      baseBranch: "main",
+      useProjectBase: undefined,
+      prompt: undefined,
+      issueKey: undefined,
+      issueWorkspace: undefined,
+      githubIssue: undefined,
+    },
+  ]);
+  await assert.rejects(policy.call("worktree:create", [{ projectPath: home }], sending), /Outside/);
+  const image = path.join(project, "shot.png"),
+    unshared = path.join(home, "unshared.png"),
+    generated = path.join(home, "generated.png");
+  await fs.writeFile(image, "");
+  await fs.writeFile(unshared, "");
+  const media = (file) =>
+    policy.call("media:read", [{ scope: project, path: file }], async (method, args) =>
+      method === "project:chat-image" ? (args[1] === generated ? image : null) : sending(method, args),
+    );
+  for (const allowed of [image, uploaded, generated]) assert.equal(await media(allowed), true);
+  await assert.rejects(media(unshared), /Outside/);
+  await assert.rejects(policy.media(home, unshared, sending), /Outside/);
+  const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
+  await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", files: [file], prompt: "other" }], sending);
+  assert.deepEqual({ files: sent.at(-1).files, prompt: sent.at(-1).prompt }, { files: [], prompt: "hi" });
   policy.close();
   assert.equal(calls.at(-1), "browser:release-page-url");
 });
