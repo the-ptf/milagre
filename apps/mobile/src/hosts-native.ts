@@ -13,7 +13,7 @@ import { parseDictationAction, type DictationActionPreference } from "@milagre/s
 import { createChatDefaultsStore } from "./chat-defaults-store";
 import { fleetHosts } from "./fleet-native";
 import { createHostsStore, type SavedHost } from "./hosts-store";
-import { applyFleetChoices, createFleetChoices } from "./fleet-choices";
+import { applyFleetChoices, createFleetChoices, unpairedFleetHosts } from "./fleet-choices";
 import { createNavigationStore } from "./navigation-store";
 import { createProjectOrderStore } from "./project-order-store";
 import { createFoldedProjectsStore } from "./folded-projects-store";
@@ -56,14 +56,7 @@ export const savedHosts = {
   ...independentHosts,
   async list(): Promise<SavedHost[]> {
     const [legacy, shared, choices] = await Promise.all([independentHosts.list(), fleetHosts().catch(() => []), fleetChoices.read()]);
-    const known = new Set(legacy.map((h) => h.id));
-    return [
-      ...legacy,
-      ...applyFleetChoices(
-        shared.filter((h) => !known.has(h.id)),
-        choices,
-      ),
-    ];
+    return [...legacy, ...applyFleetChoices(unpairedFleetHosts(shared, legacy), choices)];
   },
   async rename(id: string, name: string) {
     if (await isIndependent(id)) return independentHosts.rename(id, name);
