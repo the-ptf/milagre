@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomBytes } = require("node:crypto");
 const { assertPrivate } = require("@milagre/core/private-files");
-const { createFleetClient, localFleetRequest, fleetDestinations } = require("@milagre/shared/fleet");
+const { createFleetClient, localFleetRequest, fleetDestinations, FLEET_LEASE_MS } = require("@milagre/shared/fleet");
 const { b64url } = require("@milagre/shared/relay-crypto");
 const { writePrivate } = require("./relay-identity.cjs");
 const { computerName } = require("./mobile-pairing.cjs");
@@ -55,13 +55,19 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
     for (const [key, permissions] of previous) if (current.get(key) !== permissions) phone.dropFleetDevice(key);
     previous = current;
     clearTimeout(expiry);
-    const until = client.view().checked + require("@milagre/shared/fleet").FLEET_LEASE_MS;
+    const until = client.view().checked + FLEET_LEASE_MS;
     if (current.size && until > now()) {
       expiry = setTimeout(() => {
         for (const key of previous.keys()) phone.dropFleetDevice(key);
       }, until - now());
       expiry.unref();
     }
+  }
+  function syncComputers(state) {
+    if (!enabled) return computers.pauseFleet();
+    if (!state?.snapshot?.members) return computers.syncFleet([]);
+    if (now() < state.checked || now() - state.checked >= FLEET_LEASE_MS) return computers.pauseFleet();
+    return computers.syncFleet(fleetDestinations(state, now()));
   }
   async function command(input) {
     if (!input || typeof input.op !== "string") throw new Error("Choose a Fleet action.");
@@ -95,7 +101,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       return client.view();
     }
     const state = await client.command(input);
-    if (input.op !== "local") await computers.syncFleet(fleetDestinations(state, now()));
+    if (input.op !== "local") await syncComputers(state);
     return state;
   }
   let operations = Promise.resolve();
@@ -120,7 +126,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
               if (JSON.stringify(route) !== JSON.stringify(me.host)) await client.command({ op: "host", host: route });
             }
           } finally {
-            if (!closed) await computers.syncFleet(fleetDestinations(client.view(), now()));
+            if (!closed) await syncComputers(client.view());
           }
         }
       });
@@ -137,7 +143,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   else
     void serial(async () => {
       await client.command({ op: "local" });
-      await computers.syncFleet([]);
+      await computers.pauseFleet();
     }).catch(() => {});
 
   async function setting(next) {
@@ -155,7 +161,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       clearTimeout(expiry);
       for (const key of previous.keys()) phone.dropFleetDevice(key);
       previous.clear();
-      await computers.syncFleet([]);
+      await computers.pauseFleet();
     }
     return enabled;
   }

@@ -124,10 +124,15 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
     [command],
   );
   useEffect(() => {
+    if (initialLink) setLink(initialLink);
+  }, [initialLink]);
+  useEffect(() => {
     let active = true;
+    let refreshing = false;
     async function refresh() {
       setNow(Date.now());
-      if (activity.busy()) return;
+      if (activity.busy() || refreshing) return;
+      refreshing = true;
       try {
         const local = await command({ op: "local" });
         if (active && !activity.busy()) setState(local);
@@ -140,6 +145,8 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
         }
       } catch (e) {
         if (active && !activity.busy()) setError((e as Error).message);
+      } finally {
+        refreshing = false;
       }
     }
     void refresh();

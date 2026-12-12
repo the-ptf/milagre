@@ -173,6 +173,11 @@ function createComputerService({ dataDir, emit = () => {}, onRemoteEvent = () =>
           hear(() => onRemoved(id));
         }
       }),
+    pauseFleet: () =>
+      control(async () => {
+        await ready;
+        await computers.syncFleet(null);
+      }),
     masterKey: () => vault.masterKey(),
     setFocused: (value) => computers.setFocused(value),
     remote: {

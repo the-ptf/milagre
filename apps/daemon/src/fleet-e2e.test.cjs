@@ -142,9 +142,10 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   time += FLEET_LEASE_MS;
   assert.equal((await dial().hello()).error.code, "bad-token");
   await action(studio, { op: "read" });
-  assert.ok((await dial().hello()).channel);
+  const live = dial();
+  assert.ok((await live.hello()).channel);
   await action(studio, { op: "remove", id: phoneId });
-  await device.closed;
+  await live.closed;
   assert.equal((await dial().hello()).error.code, "bad-token");
   assert.equal((await studio.dial(connectPhone, { key, token: studio.token }).hello()).error.code, "bad-token");
 });
@@ -200,7 +201,7 @@ test("Fleet invitations expire, bind one identity and delegate only the approver
   );
 });
 
-test("full control keeps files, terminals and Browser page leases within the shared Project", async (t) => {
+test("full control keeps files and Browser page leases within the shared Project, and never opens a terminal", async (t) => {
   const fs = require("node:fs/promises");
   const home = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "milagre-fleet-files-"));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
@@ -220,7 +221,6 @@ test("full control keeps files, terminals and Browser page leases within the sha
     if (method === "browser:list") return { targets: [{ url: "http://localhost:4070/" }], others: [{ title: "Unshared" }] };
     if (method === "chat:ports") return { ports: [] };
     if (method === "browser:page-url") return { id: "lease" };
-    if (method === "terminal:list") return { terminals: [{ id: "shared-terminal" }] };
     return true;
   }
   const call = (method, ...args) => policy.call(method, args, invoke);
@@ -228,9 +228,9 @@ test("full control keeps files, terminals and Browser page leases within the sha
   await assert.rejects(call("attachment:read", other), /Outside/);
   await assert.rejects(call("attachment:read", path.join(project, "shortcut.txt")), /Outside/);
   assert.deepEqual((await call("browser:list", { chatId: project + "#1" })).others, []);
-  await call("terminal:list", { chatId: project + "#1" });
-  assert.equal(await call("terminal:read", { terminalId: "shared-terminal" }), true);
-  await assert.rejects(call("terminal:read", { terminalId: "other" }), /Outside/);
+  for (const method of ["terminal:open", "terminal:list", "terminal:read", "terminal:input", "terminal:profiles"])
+    await assert.rejects(call(method, { chatId: project + "#1", terminalId: "shared-terminal" }), /Terminals aren't available through Fleet/);
+  assert.ok(!calls.some((method) => method.startsWith("terminal:")));
   await assert.rejects(call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4071/" }), /Outside/);
   await call("browser:page-url", { chatId: project + "#1", url: "http://localhost:4070/" });
   await assert.rejects(call("browser:keep-page-url", { id: "another-device" }), /Outside/);
@@ -268,11 +268,12 @@ test("full control keeps files, terminals and Browser page leases within the sha
     generated = path.join(home, "generated.png");
   await fs.writeFile(image, "");
   await fs.writeFile(unshared, "");
+  const stored = path.join(project, ".milagre", "images", "generated.png");
   const media = (file) =>
     policy.call("media:read", [{ scope: project, path: file }], async (method, args) =>
-      method === "project:chat-image" ? (args[1] === generated ? image : null) : sending(method, args),
+      method === "project:chat-image" ? (args[1] === generated ? stored : null) : method === "media:read" ? args[0].path : sending(method, args),
     );
-  for (const allowed of [image, uploaded, generated]) assert.equal(await media(allowed), true);
+  assert.deepEqual([await media(image), await media(uploaded), await media(generated)], [image, uploaded, stored]);
   await assert.rejects(media(unshared), /Outside/);
   await assert.rejects(policy.media(home, unshared, sending), /Outside/);
   const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));

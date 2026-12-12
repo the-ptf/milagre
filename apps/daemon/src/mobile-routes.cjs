@@ -187,7 +187,12 @@ function createMobileRoutes({
   const get = {
     "/media": async ({ target, req, res }) => {
       const fleet = fleetPolicy?.(req);
-      await serveMedia(target, res, fleet && ((scope, file) => fleet.media(scope, file, (method, args) => client.call(method, args))));
+      if (fleet)
+        target.searchParams.set(
+          "path",
+          await fleet.media(target.searchParams.get("projectPath"), target.searchParams.get("path"), (method, args) => client.call(method, args)),
+        );
+      await serveMedia(target, res);
       return;
     },
     "/snapshot": async ({ target, req, reply }) => {

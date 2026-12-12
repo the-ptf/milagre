@@ -30,20 +30,24 @@ async function host(t, { enabled, request }) {
   await writePrivate(path.join(dataDir, "fleet.json"), grant(now));
   await writePrivate(path.join(dataDir, "fleet-enabled.json"), enabled);
   const dropped = [];
+  const synced = [];
   const fleet = createFleetHost({
     dataDir,
     request,
     now: () => now,
     phone: { dropFleetDevice: (key) => dropped.push(key), fleetRoute: async () => ({ hostId: "h" }) },
-    computers: { syncFleet: async () => {} },
+    computers: {
+      syncFleet: async () => synced.push("sync"),
+      pauseFleet: async () => synced.push("pause"),
+    },
     projects: async () => [],
   });
   t.after(() => fleet.close());
-  return { fleet, dropped };
+  return { fleet, dropped, synced };
 }
 
 test("turning Fleet on tracks cached grants, so turning it off drops them even when the directory is down", async (t) => {
-  const { fleet, dropped } = await host(t, {
+  const { fleet, dropped, synced } = await host(t, {
     enabled: false,
     request: async () => {
       throw Object.assign(new Error("down"), { status: 503 });
@@ -53,6 +57,7 @@ test("turning Fleet on tracks cached grants, so turning it off drops them even w
   assert.ok(fleet.access(phoneKey, "phone"));
   await fleet.setting(false);
   assert.deepEqual(dropped, [phoneKey]);
+  assert.equal(synced.at(-1), "pause", "Fleet computers are paused, keeping their ids");
 });
 
 test("a grant the directory rejects is discarded from disk when saving the cleared state fails", async () => {

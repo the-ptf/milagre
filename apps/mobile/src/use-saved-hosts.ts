@@ -3,6 +3,7 @@ import type { Client } from "./client";
 import type { SavedHost } from "./hosts-store";
 import type { ChatLocation } from "./navigation-store";
 import { savedHosts, savedNavigation } from "./hosts-native";
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { lanRoutes } from "./routes-native";
 import { pauseFleetTransports } from "./relay-native";
 import { useFleetSetting } from "./fleet-setting";
@@ -28,7 +29,7 @@ export function useSavedHosts() {
   const loadHosts = useCallback(async () => {
     const list = await savedHosts.list();
     setHosts(list);
-    for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
+    for (const saved of list) if (saved.routes || saved.token !== FLEET_CHANNEL_TOKEN) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
     return list;
   }, []);
   useRefreshFleet(loadHosts);

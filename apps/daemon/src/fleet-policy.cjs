@@ -18,7 +18,7 @@ const reads = new Set([
   "chat:search",
   "chat:send-status",
 ]);
-const owned = new Set(["terminal:list", "terminal:open", "browser:list", "agent:answer-question", "agent:respond-permission", "browser:open"]);
+const owned = new Set(["browser:list", "agent:answer-question", "agent:respond-permission", "browser:open"]);
 const emptyLists = new Set(["link:list", "canvas:links", "agent:ports"]);
 const filePath = require("node:path");
 const fs = require("node:fs/promises");
@@ -77,7 +77,6 @@ function fleetPageLeases(grant, requireProject) {
   return { open, change, close };
 }
 function createFleetPolicy(access) {
-  const terminals = new Map();
   const viewers = new Map();
   const uploads = new Map();
   const pages = fleetPageLeases(access, requireProject);
@@ -151,14 +150,16 @@ function createFleetPolicy(access) {
     if (grant().access !== "full") refused();
     requireProject(scope);
     if (typeof requested !== "string" || !filePath.isAbsolute(requested)) refused();
-    if (uploads.get(requested) === scope) return;
+    if (uploads.get(requested) === scope) return requested;
     const data = await fs.realpath(requested).catch(() => null);
-    if (data && (await within(await sharedRoots([scope], invoke), data))) return;
-    if (await invoke("project:chat-image", [scope, requested]).catch(() => null)) return;
-    refused();
+    if (data && (await within(await sharedRoots([scope], invoke), data))) return requested;
+    const stored = await invoke("project:chat-image", [scope, requested]).catch(() => null);
+    return typeof stored === "string" ? stored : refused();
   }
   async function call(method, args, invoke) {
     const permission = grant();
+    if (method.startsWith("terminal:"))
+      throw Object.assign(new Error("Terminals aren't available through Fleet. Pair this device with the computer directly to use one."), { status: 403 });
     if (lists.has(method)) return (await invoke(method, [])).filter((p) => permission.projects.includes(p.path));
     if (emptyLists.has(method)) return method === "agent:ports" ? {} : [];
     if (method === "chats:home") return null;
@@ -180,7 +181,6 @@ function createFleetPolicy(access) {
                 "project:files",
                 "attachment:preview",
                 "attachment:read",
-                "terminal:profiles",
                 "worktree:create",
                 "chat:ports",
                 "browser:page-url",
@@ -190,10 +190,6 @@ function createFleetPolicy(access) {
                 "git:diff-file",
                 "git:diff-files",
                 "git:changes",
-                "terminal:read",
-                "terminal:input",
-                "terminal:resize",
-                "terminal:close",
                 "browser:frame",
                 "browser:status",
                 "browser:input",
@@ -217,7 +213,6 @@ function createFleetPolicy(access) {
   }
   async function fullControl(method, args, invoke, permission) {
     if (["project:files", "attachment:preview", "attachment:read"].includes(method)) return projectFile(method, args, invoke, permission.projects);
-    if (method === "terminal:profiles") return invoke(method, []);
     if (method === "chat:ports") {
       requireProject(projectOfKey(String(args[0])));
       return invoke(method, args);
@@ -229,29 +224,12 @@ function createFleetPolicy(access) {
       requireProject(projectPath);
       return invoke(method, [{ projectPath, baseBranch, useProjectBase, prompt, issueKey, issueWorkspace, githubIssue }]);
     }
-    if (method === "media:read") {
-      await media(args[0]?.scope, args[0]?.path, invoke);
-      return invoke(method, args);
-    }
-    if (
-      [
-        "terminal:read",
-        "terminal:input",
-        "terminal:resize",
-        "terminal:close",
-        "browser:frame",
-        "browser:status",
-        "browser:close",
-        "browser:input",
-        "browser:control",
-      ].includes(method)
-    ) {
-      const terminal = method.startsWith("terminal:");
-      const table = terminal ? terminals : viewers;
-      const id = terminal ? args[0]?.terminalId : args[0]?.viewerId;
-      requireProject(table.get(id));
+    if (method === "media:read") return invoke(method, [{ ...args[0], path: await media(args[0]?.scope, args[0]?.path, invoke) }]);
+    if (["browser:frame", "browser:status", "browser:close", "browser:input", "browser:control"].includes(method)) {
+      const id = args[0]?.viewerId;
+      requireProject(viewers.get(id));
       const result = await invoke(method, args);
-      if (method.endsWith(":close")) table.delete(id);
+      if (method === "browser:close") viewers.delete(id);
       return result;
     }
     if (["git:diff-file", "git:diff-files", "git:changes"].includes(method)) {
@@ -264,8 +242,6 @@ function createFleetPolicy(access) {
       if (method === "agent:answer-question" && isSecretRequest(args[0]?.requestId)) refused();
       const result = await invoke(method, args);
       const owner = projectOfKey(args[0].chatId);
-      if (method === "terminal:list") for (const t of result.terminals) terminals.set(t.id, owner);
-      if (method === "terminal:open") terminals.set(result.id, owner);
       if (method === "browser:open") viewers.set(result.viewerId, owner);
       if (method === "browser:list") return { ...result, others: [] };
       return result;

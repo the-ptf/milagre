@@ -46,6 +46,7 @@ function FleetPage() {
   const params = useLocalSearchParams<{ id?: string; invite?: string }>();
   async function connect(member: FleetMember) {
     if (!member.host) return;
+    await savedHosts.restoreFleet(relayAddress(member.host.hostId));
     const saved = (await savedHosts.list()).find((item) => item.relay?.hostId === member.host!.hostId);
     if (
       await session.connect(
