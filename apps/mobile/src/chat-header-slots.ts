@@ -11,7 +11,8 @@ export type Slots = { shown: Slot[]; overflow: Slot[] };
 /**
  * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
  * shows the first two, moving the rest (and Tabs while only one is open) into the ⋯ menu; elsewhere Tabs, Browser and the PR
- * each keep a button.
+ * each keep a button, and so do Designs and the Artifact where the buttons stand in a side column (the iPhone Duo's open
+ * screen), which has room for them all.
  */
 export function chatHeaderSlots(input: {
   phone: boolean;
@@ -21,6 +22,7 @@ export function chatHeaderSlots(input: {
   tabs: boolean;
   tabCount: number;
   close?: boolean;
+  column?: boolean;
 }): Slots {
   const pick = (pairs: [boolean, Slot][]) => pairs.filter(([on]) => on).map(([, slot]) => slot);
   const page = (id: Slot) => input.pages.some((item) => item.id === id);
@@ -30,6 +32,8 @@ export function chatHeaderSlots(input: {
         [input.tabs, OPEN_TABS],
         [input.browser, OPEN_BROWSER],
         [input.pr, "pr"],
+        [!!input.column && page(OPEN_PARADISE), OPEN_PARADISE],
+        [!!input.column && page(OPEN_ARTIFACT), OPEN_ARTIFACT],
       ]),
       overflow: [],
     };
