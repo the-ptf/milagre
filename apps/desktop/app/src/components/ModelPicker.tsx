@@ -1,46 +1,49 @@
-import { Fragment, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import {
-  Add01Icon,
-  ChatGptIcon,
-  FlashIcon,
-  Search01Icon,
-  SecurityCheckIcon,
-  Shield01Icon,
-  ShieldAlertIcon,
-  UserMultipleIcon,
-} from "@hugeicons/core-free-icons";
-import { permissionPresentation } from "@milagre/shared/model-copy";
+import { Fragment, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Add01Icon, ChatGptIcon, Search01Icon, StarIcon } from "@hugeicons/core-free-icons";
+import { effortPick, modelPinKey, pickerEffort, pickerEfforts, pinnedFirst } from "@milagre/shared/model-pins";
 import { installableProviders, providerName } from "@milagre/shared/providers";
-import { formatCredits } from "@milagre/shared/kiro-models";
 import type { AgentCliStatus, EffortLevel, ModelCapability, ModelOption, ModelProvider, PermissionMode } from "../model";
-import { effortCopy, PERMISSION_MODES } from "../model";
+import { capabilityFor, modelMatches } from "../model";
 import { cliMessage, cliTabLabel } from "../lib/cli-status";
-import { contextWindowFor } from "../model";
-import { formatTokens } from "./usage/format";
+import { useModelPins } from "../lib/model-pins";
 import { ProviderLogo } from "./ProviderLogo";
 import { InstallOffer } from "./InstallOffer";
+import { ModelPickerFooter } from "./ModelPickerFooter";
+import { ModelPickerRow, modelRowId } from "./ModelPickerRow";
 import { EmptyState } from "./primitives/EmptyState";
-import { PickerRow } from "./primitives/Picker";
 import { ScrollArea } from "./primitives/ScrollArea";
-import { RangeSlider } from "./primitives/RangeSlider";
 import { FieldGroup } from "./primitives/Field";
 import { Icon } from "./primitives/Icon";
 import { SectionLabel } from "./primitives/SectionLabel";
 import Tooltip from "./primitives/Tooltip";
-import { projectAccountOptions, useProjectAccounts } from "./ProjectAccountsSettings";
-import { Select } from "./primitives/Select";
-import { bridgeForKey } from "../lib/computer-bridge";
 
-function contextLabel(model: ModelOption) {
-  const size = contextWindowFor(model);
-  return size ? formatTokens(size) : undefined;
+export { PERMISSION_ICONS } from "./ModelPickerFooter";
+
+type Preview = { key: string; level: EffortLevel };
+
+function focusRowControl(id: string) {
+  const button = document.getElementById(id)?.querySelector<HTMLButtonElement>('[data-effort][aria-pressed="true"], [data-model-pin]');
+  button?.focus();
+  return Boolean(button);
 }
 
-function metaLabel(model: ModelOption) {
-  return model.credits ? formatCredits(model.credits) : contextLabel(model);
+function GridNotice({ children }: { children: ReactNode }) {
+  return (
+    <div role="row">
+      <div role="gridcell">{children}</div>
+    </div>
+  );
 }
 
-export const PERMISSION_ICONS = { shield: Shield01Icon, "security-check": SecurityCheckIcon, "shield-alert": ShieldAlertIcon } as const;
+function PickerHeading({ title, separated }: { title: string; separated: boolean }) {
+  return (
+    <GridNotice>
+      <SectionLabel as="div" variant="menu" className={`px-2 pb-1 ${separated ? "mt-1 border-t border-line pt-2" : "pt-1"}`}>
+        {title}
+      </SectionLabel>
+    </GridNotice>
+  );
+}
 
 export function ModelPicker({
   scope,
@@ -56,6 +59,7 @@ export function ModelPicker({
   selectedModel,
   onModelChange,
   capability,
+  capabilityOf,
   effort,
   onEffortChange,
   fastMode,
@@ -64,6 +68,7 @@ export function ModelPicker({
   onUltracodeChange,
   permissionMode,
   onPermissionModeChange,
+  onDone,
 }: {
   scope?: string;
   style: CSSProperties;
@@ -76,8 +81,9 @@ export function ModelPicker({
   cliStatus: AgentCliStatus | null;
   notice?: ReactNode;
   selectedModel: ModelOption;
-  onModelChange: (model: ModelOption) => void;
+  onModelChange: (model: ModelOption, effort?: EffortLevel) => void;
   capability: ModelCapability;
+  capabilityOf?: (model: ModelOption) => ModelCapability;
   effort?: EffortLevel;
   onEffortChange: (effort: EffortLevel) => void;
   fastMode?: boolean;
@@ -86,348 +92,278 @@ export function ModelPicker({
   onUltracodeChange?: (on: boolean) => void;
   permissionMode?: PermissionMode;
   onPermissionModeChange?: (mode: PermissionMode) => void;
+  onDone?: () => void;
 }) {
-  const levels = capability.efforts;
-  const lowest = levels[0];
-  const highest = levels.at(-1);
-  const showFast = capability.fastMode && Boolean(onFastModeChange);
-  const showUltracode = capability.ultracode && Boolean(onUltracodeChange);
-  const installable = installableProviders(cliStatus);
+  const [pins, togglePin] = useModelPins();
+  const [favorites, setFavorites] = useState(false);
   const [adding, setAdding] = useState(false);
-  const hasSettings = !adding && (levels.length > 0 || showFast || showUltracode);
-  const index = Math.max(0, levels.indexOf(effort ?? ""));
-  const current = levels[index];
-  const mixed = new Set(models.map((model) => model.provider)).size > 1;
-  const grouped = new Set(models.map((model) => model.group).filter(Boolean)).size > 1;
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const installable = installableProviders(cliStatus);
+  const searching = query.trim().length > 0;
+  const isSelected = (model: ModelOption) => model.provider === selectedModel.provider && model.id === selectedModel.id;
+  const ownCapability = (model: ModelOption) => {
+    const own = isSelected(model) ? capability : (capabilityOf?.(model) ?? capabilityFor(model, null));
+    return { ...own, ultracode: own.ultracode && Boolean(onUltracodeChange) };
+  };
+  const matching = models.filter((model) => providers.includes(model.provider) && modelMatches(model, query));
+  const scoped = searching
+    ? matching
+    : favorites
+      ? pins.flatMap((key) => matching.filter((model) => modelPinKey(model) === key))
+      : matching.filter((model) => model.provider === provider);
+  const { pinned, rest } = searching || favorites ? { pinned: [], rest: scoped } : pinnedFirst(scoped, pins);
+  const rows = [...pinned, ...rest];
+  const mixed = searching || favorites;
+  const grouped = !mixed && new Set(rest.map((model) => model.group).filter(Boolean)).size > 1;
+  const highlighted = rows.find((model) => modelPinKey(model) === highlight);
+
+  function shownLevel(model: ModelOption) {
+    const key = modelPinKey(model);
+    if (preview?.key === key) return preview.level;
+    return pickerEffort(ownCapability(model), effort ?? "", ultracode ?? false);
+  }
+
+  function choose(model: ModelOption, level?: EffortLevel) {
+    const own = ownCapability(model);
+    const picked = level ?? shownLevel(model);
+    if (picked && own.efforts.length > 0) {
+      const next = effortPick(own, picked);
+      if (isSelected(model)) onEffortChange(next.effort);
+      else onModelChange(model, next.effort);
+      if (own.ultracode) onUltracodeChange?.(next.ultracode);
+    } else if (!isSelected(model)) onModelChange(model);
+    setPreview(null);
+    onDone?.();
+  }
+
+  function hover(model: ModelOption) {
+    const key = modelPinKey(model);
+    if (key === highlight) return;
+    setHighlight(key);
+    setPreview(null);
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.target instanceof Element && event.target.closest('[role="listbox"]')) {
-      event.stopPropagation();
+    if (adding || event.target !== inputRef.current || event.nativeEvent.isComposing) return;
+    if (highlighted && event.key === "Tab" && !event.shiftKey) {
+      if (focusRowControl(modelRowId(listId, highlighted))) event.preventDefault();
       return;
     }
-    const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-picker-row]")];
-    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-    const searching = event.target instanceof HTMLInputElement;
+    const at = highlighted ? rows.indexOf(highlighted) : -1;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      if (!searching && at < 0) return;
       event.preventDefault();
       event.stopPropagation();
-      const next = at < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
-      rows[next]?.focus({ preventScroll: true });
-      rows[next]?.scrollIntoView({ block: "nearest" });
-    } else if (searching && event.key === "Enter" && !event.nativeEvent.isComposing) {
+      if (rows.length === 0) return;
+      const next = rows[at < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
+      if (!next) return;
+      hover(next);
+      document.getElementById(modelRowId(listId, next))?.scrollIntoView({ block: "nearest" });
+    } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && highlighted && !searching) {
+      const levels = pickerEfforts(ownCapability(highlighted));
+      const current = shownLevel(highlighted);
+      if (levels.length === 0 || !current) return;
       event.preventDefault();
       event.stopPropagation();
-      rows[0]?.click();
+      const index = Math.max(0, Math.min(levels.length - 1, levels.indexOf(current) + (event.key === "ArrowRight" ? 1 : -1)));
+      setPreview({ key: modelPinKey(highlighted), level: levels[index] ?? current });
+    } else if (event.key === "Enter") {
+      const target = highlighted ?? rows[0];
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      choose(target);
     }
   }
+
+  function changeQuery(value: string) {
+    setHighlight(null);
+    setPreview(null);
+    onQueryChange(value);
+  }
+
+  const list = (
+    <ScrollArea role="grid" id={listId} aria-label="Models" data-model-list className="flex max-h-[300px] flex-col gap-0.5 px-2 pt-0.5 pb-2">
+      {rows.map((model, index) => {
+        const key = modelPinKey(model);
+        const own = ownCapability(model);
+        const heading =
+          pinned.length > 0 && index === 0
+            ? "Pinned"
+            : pinned.length > 0 && index === pinned.length
+              ? "All models"
+              : grouped && model.group !== rows[index - 1]?.group && index >= pinned.length
+                ? model.group
+                : undefined;
+        return (
+          <Fragment key={key}>
+            {heading && <PickerHeading title={heading} separated={index > 0} />}
+            <ModelPickerRow
+              id={modelRowId(listId, model)}
+              model={model}
+              mixed={mixed}
+              selected={isSelected(model)}
+              highlighted={key === highlight}
+              levels={pickerEfforts(own)}
+              level={shownLevel(model)}
+              pinned={pins.includes(key)}
+              onHover={() => hover(model)}
+              onPick={(level) => choose(model, level)}
+              onPin={() => togglePin(model)}
+            />
+          </Fragment>
+        );
+      })}
+      {rows.length === 0 && (
+        <GridNotice>
+          <EmptyState size="compact" title={favorites && !searching ? "Star a model to keep it here" : "No models found"} />
+        </GridNotice>
+      )}
+    </ScrollArea>
+  );
 
   return (
     <div
       data-picker-panel
       data-model-picker
-      className={`absolute z-20 flex h-[380px] flex-col overflow-hidden rounded-card bg-surface shadow-raised ${hasSettings || adding ? "w-[580px]" : "w-[300px]"}`}
+      onKeyDown={handleKeyDown}
+      className="absolute z-20 flex w-[360px] flex-col overflow-hidden rounded-card bg-surface shadow-raised"
       style={{ animation: "pop-in var(--duration-base) var(--ease-enter) backwards", ...style }}
     >
-      <div className="flex min-h-0 flex-1">
-        <ProviderTabs
-          providers={providers}
-          provider={adding ? null : provider}
-          cliStatus={cliStatus}
-          canAdd={installable.length > 0}
-          adding={adding}
-          onProviderChange={(item) => {
-            setAdding(false);
-            onProviderChange(item);
-          }}
-          onAdd={() => setAdding(true)}
+      <div className="shrink-0 px-2 pt-1.5">
+        <FieldGroup
+          ref={inputRef}
+          role="combobox"
+          aria-haspopup="grid"
+          aria-label="Search models"
+          aria-expanded={!adding}
+          aria-controls={adding ? undefined : listId}
+          aria-activedescendant={!adding && highlighted ? modelRowId(listId, highlighted) : undefined}
+          fill="bare"
+          className="pl-[7px]"
+          leading={<Icon icon={Search01Icon} size={14} className="shrink-0 text-ink-3" />}
+          value={query}
+          onChange={(event) => changeQuery(event.target.value)}
+          placeholder="Search models…"
+          autoFocus
         />
-
-        {adding ? (
-          <ScrollArea data-install-offers className="flex min-w-0 flex-1 flex-col gap-2 p-2">
-            {installable.map((item) => (
-              <InstallOffer key={item} provider={item} />
-            ))}
-          </ScrollArea>
-        ) : (
-          <div onKeyDown={handleKeyDown} className={`flex min-w-0 flex-col pt-2 pl-2 ${hasSettings ? "w-[240px] shrink-0 border-r border-line" : "flex-1"}`}>
-            {scope && <ModelAccountPicker key={scope} scope={scope} provider={provider} />}
-            <div className="mr-4.5 mb-1 shrink-0">
-              <FieldGroup
-                fill="bare"
-                className="pl-[7px]"
-                leading={<Icon icon={Search01Icon} size={14} className="shrink-0 text-ink-3" />}
-                value={query}
-                onChange={(event) => onQueryChange(event.target.value)}
-                placeholder="Search models…"
-                autoFocus
-              />
-            </div>
-            {notice}
-            <ScrollArea className="grid flex-1 grid-cols-1 content-start gap-0.5 pr-2 pb-2 [scrollbar-gutter:stable]">
-              {models.map((model, index) => (
-                <Fragment key={model.id}>
-                  {grouped && model.group !== models[index - 1]?.group && (
-                    <SectionLabel as="div" variant="menu" className={`px-2 pb-1 ${index > 0 ? "pt-2" : ""}`}>
-                      {model.group}
-                    </SectionLabel>
-                  )}
-                  <ModelTip
-                    description={[model.description, model.credits ? `Uses ${formatCredits(model.credits)} the credits Auto would` : undefined]
-                      .filter(Boolean)
-                      .join(". ")}
-                  >
-                    <PickerRow
-                      icon={mixed ? <ProviderLogo provider={model.provider} size={16} /> : undefined}
-                      label={model.name}
-                      meta={metaLabel(model)}
-                      selected={model.id === selectedModel.id && model.provider === selectedModel.provider}
-                      onClick={() => onModelChange(model)}
-                    />
-                  </ModelTip>
-                </Fragment>
-              ))}
-              {models.length === 0 && <EmptyState size="compact" title="No models found" />}
-            </ScrollArea>
-          </div>
-        )}
-
-        {hasSettings && (
-          <div data-model-settings className="flex min-w-0 flex-1 flex-col gap-3 px-3 pt-2.5 pb-3">
-            {levels.length > 0 && current && (
-              <div className="flex flex-col">
-                <SectionLabel as="span" variant="menu" className="pb-2">
-                  Thinking effort
-                </SectionLabel>
-                {levels.length > 1 && lowest !== undefined && highest !== undefined ? (
-                  <>
-                    <RangeSlider
-                      label="Thinking effort"
-                      value={index}
-                      min={0}
-                      max={levels.length - 1}
-                      step={1}
-                      onValueChange={(value) => {
-                        const level = levels[value];
-                        if (level !== undefined) onEffortChange(level);
-                      }}
-                      formatValueText={(value) => (levels[value] === undefined ? "" : effortCopy(levels[value]).name)}
-                    />
-                    <div className="flex justify-between pt-1.5 text-11 text-ink-3">
-                      <span>{effortCopy(lowest).name}</span>
-                      <span>{effortCopy(highest).name}</span>
-                    </div>
-                  </>
-                ) : null}
-                <p data-effort-caption className="pt-1.5 text-11 text-ink-3">
-                  <strong className={`font-semibold ${current === "ultra" ? "text-purple-ink" : "text-ink"}`}>{effortCopy(current).name}</strong>
-                  {effortCopy(current).description ? ` · ${effortCopy(current).description}` : ""}
-                </p>
-              </div>
-            )}
-            {(showFast || showUltracode) && (
-              <div className="flex flex-col gap-1.5">
-                {showFast && onFastModeChange && (
-                  <SettingRow
-                    icon={FlashIcon}
-                    label="Fast mode"
-                    title="Fast"
-                    detail="Quicker replies, higher usage"
-                    on={fastMode ?? false}
-                    onChange={onFastModeChange}
-                  />
-                )}
-                {showUltracode && onUltracodeChange && (
-                  <SettingRow
-                    icon={UserMultipleIcon}
-                    label="Ultracode"
-                    title="Ultracode"
-                    tone="purple"
-                    detail="Parallel agents for big work"
-                    on={ultracode ?? false}
-                    onChange={onUltracodeChange}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
-      {permissionMode && onPermissionModeChange && (
-        <div data-permission-footer className="flex shrink-0 items-center justify-end border-t border-line py-1 pr-2.5 pl-2">
-          <Select
-            label="Agent permissions"
-            variant="text"
-            compact
-            align="end"
-            side="above"
-            width={220}
-            value={permissionMode}
-            triggerClassName={permissionMode === "full" ? "text-orange-ink" : undefined}
-            options={PERMISSION_MODES.map((mode) => ({
-              value: mode.id,
-              label: mode.name,
-              icon: (
-                <span className={`flex shrink-0 ${mode.id === "full" ? "text-orange-ink" : "text-ink-2"}`}>
-                  <Icon icon={PERMISSION_ICONS[permissionPresentation(mode.id).icon]} size={16} />
-                </span>
-              ),
-              display: (
-                <span className="flex items-center gap-1.5">
-                  <Icon icon={PERMISSION_ICONS[permissionPresentation(mode.id).icon]} size={14} />
-                  {mode.name}
-                </span>
-              ),
-            }))}
-            onChange={onPermissionModeChange}
-          />
-        </div>
+      <ProviderTiles
+        providers={providers}
+        current={adding ? "add" : favorites ? "favorites" : provider}
+        cliStatus={cliStatus}
+        canAdd={installable.length > 0}
+        onFavorites={() => {
+          setAdding(false);
+          setFavorites(true);
+          changeQuery("");
+        }}
+        onProviderChange={(item) => {
+          setAdding(false);
+          setFavorites(false);
+          changeQuery("");
+          onProviderChange(item);
+        }}
+        onAdd={() => setAdding(true)}
+      />
+      {adding ? (
+        <ScrollArea data-install-offers className="flex max-h-[300px] flex-col gap-2 p-2">
+          {installable.map((item) => (
+            <InstallOffer key={item} provider={item} />
+          ))}
+        </ScrollArea>
+      ) : (
+        <>
+          {!favorites && !searching && notice && <div className="px-1 pt-1.5">{notice}</div>}
+          {(favorites || searching) && (
+            <SectionLabel as="div" variant="menu" className="px-4 pt-2 pb-1">
+              {searching ? "All providers" : "Favorites"}
+            </SectionLabel>
+          )}
+          {!favorites && !searching && <div className="h-1.5 shrink-0" />}
+          {list}
+        </>
       )}
-    </div>
-  );
-}
-
-function ModelAccountPicker({ scope, provider }: { scope: string; provider: ModelProvider }) {
-  const { shown, busy, error, load, act } = useProjectAccounts(scope);
-  const group = shown?.providers.find((item) => item.provider === provider);
-  if (error)
-    return (
-      <p role="alert" className="mr-2 mb-2 text-11 text-red-ink">
-        {error}{" "}
-        <button className="underline" onClick={() => void load(true)}>
-          Retry
-        </button>
-      </p>
-    );
-  if (!shown)
-    return (
-      <p role="status" className="mb-2 text-11 text-ink-3">
-        Checking accounts...
-      </p>
-    );
-  if (!group) return null;
-  return (
-    <div data-model-account className="mr-2 mb-2 flex min-w-0 flex-col gap-1">
-      <Select
-        label={`${providerName(provider)} account`}
-        value={group.accountId ?? ""}
-        width={340}
-        disabled={busy}
-        triggerClassName="w-full"
-        options={projectAccountOptions(group)}
-        onChange={(id) => void act(() => bridgeForKey(scope).assignProjectAccount(scope, provider, id || null))}
+      <ModelPickerFooter
+        scope={scope}
+        provider={mixed ? selectedModel.provider : provider}
+        fastMode={fastMode}
+        onFastModeChange={capability.fastMode ? onFastModeChange : undefined}
+        permissionMode={permissionMode}
+        onPermissionModeChange={onPermissionModeChange}
       />
     </div>
   );
 }
 
-function SettingRow({
-  icon,
-  label,
-  title,
-  detail,
-  on,
-  onChange,
-  tone = "orange",
-}: {
-  tone?: "orange" | "purple";
-  icon: typeof FlashIcon;
-  label: string;
-  title: string;
-  detail: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const ink = tone === "purple" ? "text-purple-ink" : "text-orange-ink";
-  const fill = tone === "purple" ? "text-purple" : "text-orange";
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-label={label}
-      aria-checked={on}
-      onClick={() => onChange(!on)}
-      className={`flex w-full items-center gap-2 rounded-control border px-2.5 py-2 text-left transition-colors ${on ? `border-transparent ${tone === "purple" ? "bg-purple-tint" : "bg-orange-tint"}` : "border-line hover:bg-hover"}`}
-    >
-      <span className={`flex shrink-0 ${on ? fill : "text-ink-2"}`}>
-        <Icon icon={icon} size={16} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <strong className={`text-12 font-semibold ${on ? ink : "text-ink"}`}>{title}</strong>
-        <span className="truncate text-11 text-ink-3">{detail}</span>
-      </span>
-    </button>
-  );
-}
-
-function ModelTip({ description, children }: { description?: string; children: ReactNode }) {
-  return description ? (
-    <Tooltip label={description} wrap className="w-full">
-      {children}
-    </Tooltip>
-  ) : (
-    children
-  );
-}
-
-/** The provider tiles down the picker's left edge, and a "+" that offers an opt-in agent that isn't installed. */
-function ProviderTabs({
+/** Favorites, then one tile per provider, then a "+" that offers an opt-in agent that isn't installed. */
+function ProviderTiles({
   providers,
-  provider,
+  current,
   cliStatus,
   canAdd,
-  adding,
+  onFavorites,
   onProviderChange,
   onAdd,
 }: {
   providers: ModelProvider[];
-  provider: ModelProvider | null;
+  current: ModelProvider | "favorites" | "add";
   cliStatus: AgentCliStatus | null;
   canAdd: boolean;
-  adding: boolean;
+  onFavorites: () => void;
   onProviderChange: (provider: ModelProvider) => void;
   onAdd: () => void;
 }) {
+  const tile = (on: boolean) =>
+    `group/tile relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-control transition-colors ${on ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover hover:text-ink-2"}`;
   return (
-    <ScrollArea data-provider-tabs aria-label="Providers" className="flex w-[45px] shrink-0 flex-col items-center gap-1 border-r border-line bg-inset py-2">
-      {providers.map((item) => {
-        const warning = cliTabLabel(cliStatus?.[item]);
-        const on = item === provider;
-        return (
-          <Tooltip key={item} label={cliMessage(cliStatus?.[item]) ?? providerName(item)} wrap asChild>
+    <div className="flex shrink-0 items-center gap-0.5 border-b border-line px-2 pt-0.5 pb-1.5">
+      <Tooltip label="Favorites" asChild>
+        <button
+          type="button"
+          aria-label="Favorites"
+          aria-pressed={current === "favorites"}
+          data-model-favorites
+          onClick={onFavorites}
+          className={tile(current === "favorites")}
+        >
+          <Icon icon={StarIcon} size={16} />
+        </button>
+      </Tooltip>
+      <div data-provider-tabs aria-label="Providers" className="contents">
+        {providers.map((item) => {
+          const warning = cliTabLabel(cliStatus?.[item]);
+          const on = item === current;
+          return (
+            <Tooltip key={item} label={cliMessage(cliStatus?.[item]) ?? providerName(item)} wrap asChild>
+              <button type="button" aria-label={providerName(item)} aria-pressed={on} onClick={() => onProviderChange(item)} className={tile(on)}>
+                {item === "codex" ? (
+                  <Icon icon={ChatGptIcon} size={18} />
+                ) : (
+                  <ProviderLogo provider={item} size={18} mono className={on ? "text-ink" : "text-ink-3 transition-colors group-hover/tile:text-ink-2"} />
+                )}
+                {warning && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />}
+              </button>
+            </Tooltip>
+          );
+        })}
+        {canAdd && (
+          <Tooltip label="Add a provider" wrap asChild>
             <button
               type="button"
-              aria-label={providerName(item)}
-              aria-pressed={on}
-              onClick={() => onProviderChange(item)}
-              className={`group/tile relative flex size-8 shrink-0 items-center justify-center rounded-control transition-colors ${on ? "bg-hover-2" : "hover:bg-hover"}`}
+              aria-label="Add a provider"
+              aria-pressed={current === "add"}
+              data-add-provider
+              onClick={onAdd}
+              className={`ml-auto ${tile(current === "add")}`}
             >
-              {item === "codex" ? (
-                <span className={`flex ${on ? "text-ink" : "text-ink-3 transition-colors group-hover/tile:text-ink-2"}`}>
-                  <Icon icon={ChatGptIcon} size={18} />
-                </span>
-              ) : (
-                <ProviderLogo provider={item} size={18} mono className={on ? "text-ink" : "text-ink-3 transition-colors group-hover/tile:text-ink-2"} />
-              )}
-              {warning && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-orange" />}
+              <Icon icon={Add01Icon} size={16} />
             </button>
           </Tooltip>
-        );
-      })}
-      {canAdd && (
-        <Tooltip label="Add a provider" wrap asChild>
-          <button
-            type="button"
-            aria-label="Add a provider"
-            aria-pressed={adding}
-            data-add-provider
-            onClick={onAdd}
-            className={`group/tile flex size-8 shrink-0 items-center justify-center rounded-control transition-colors ${adding ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover hover:text-ink-2"}`}
-          >
-            <Icon icon={Add01Icon} size={16} />
-          </button>
-        </Tooltip>
-      )}
-    </ScrollArea>
+        )}
+      </div>
+    </div>
   );
 }

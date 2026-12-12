@@ -38,12 +38,12 @@ export function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value
 }
 
 /** A value kept on this device only, loaded on first subscription. */
-export function deviceSetting<T>(key: string, initial: T, parse: (saved: string) => T, serialize: (value: T) => string) {
+export function deviceSetting<T>(key: string, initial: T, parse: (saved: string) => T, serialize: (value: T) => string, whenMissing = initial) {
   return phoneSetting(
     initial,
     async () => {
       const saved = await SecureStore.getItemAsync(key);
-      return saved === null ? initial : parse(saved);
+      return saved === null ? whenMissing : parse(saved);
     },
     (next) => SecureStore.setItemAsync(key, serialize(next), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }).catch(() => {}),
   );

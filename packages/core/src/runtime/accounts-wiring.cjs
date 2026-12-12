@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { cancellationTargets, createCancellationCleanup } = require("../account-continuations.cjs");
 const { createAccountRouting } = require("../account-routing.cjs");
 const { createLimitSwitch } = require("../limit-switch.cjs");
 const { createLimitResume } = require("../limit-resume.cjs");
@@ -17,7 +18,7 @@ const { createLinear } = require("../linear/index.cjs");
 const { createLinearIssues } = require("../linear/issues.cjs");
 const { createLinearTools } = require("../linear/tools.cjs");
 const { createConnectorsWiring } = require("./connectors-wiring.cjs");
-const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { resolveProject } = require("../project-identity.cjs");
 
 function createAccountsWiring({ options, dataDir, emit, commands, version, environmentReady, readProject }) {
@@ -191,27 +192,22 @@ function registerAccountScopes({
   }
   const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
   commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
-  function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
-    const invalidating = scopeStates.has(key)
-      ? scopeStates.get(key).then((state) =>
-          Promise.all(
-            Object.values(state.sessions)
-              .filter(
-                (session) =>
-                  chatKey(key, session.id) !== preserveChat && (session.limitTurn?.provider === provider || session.limitResume?.provider === provider),
-              )
-              .map((session) => chats.cancelLimitResume(key, session.id)),
-          ),
-        )
-      : Promise.resolve();
-    for (const chatId of chats.limitResumeGenerations.keys())
-      if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
-    return queueAccountMutation(async () => {
-      await invalidating;
+  const readAccountState = (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key));
+  const cleanup = createCancellationCleanup(accounts, scopeStates, chats);
+  async function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
+    const change = await queueAccountMutation(async () => {
       const validated = await validateAccountScope(key);
+      accounts.validateAssignment(validated, provider, id);
+      const targets = cancellationTargets(await readAccountState(key), key, provider, preserveChat);
+      if (targets.length && !scopeStates.has(key)) await scopeStates.get(key);
       if (canAssign && !canAssign()) return null;
-      return accounts.assign(validated, provider, id);
+      const snapshot = accounts.assign(validated, provider, id, targets);
+      for (const chatId of chats.limitResumeGenerations.keys())
+        if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
+      return { snapshot, cleanup: targets.length > 0 };
     });
+    if (change?.cleanup) await cleanup.finish(key);
+    return change?.snapshot ?? null;
   }
   const limitSwitch = createLimitSwitch({
     file: path.join(dataDir, "limit-switch.json"),
@@ -246,9 +242,11 @@ function registerAccountScopes({
         ]),
       ];
     },
-    readState: (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key)),
-    prepareScope: async (key) => {
+    readState: readAccountState,
+    cleanup,
+    prepareScope: async (key, sessionId, pending) => {
       await environmentReady;
+      if (accounts.cancellations()[key]?.some((target) => target.sessionId === sessionId && target.sendId === pending.sendId)) return false;
       if (!isLinkScopeKey(key)) await ownProject(key);
       await scopeStates.get(key);
     },

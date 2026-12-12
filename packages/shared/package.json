@@ -19,6 +19,8 @@
     "src/git-diff.ts",
     "src/pull-request-review.ts",
     "src/model-options.ts",
+    "src/model-pins.ts",
+    "src/text-morph.ts",
     "src/model-copy.ts",
     "src/approval-copy.ts",
     "src/question-composer.ts",
@@ -405,6 +407,8 @@
       "default": "./src/route-supervisor.mjs"
     },
     "./model-options": "./src/model-options.ts",
+    "./model-pins": "./src/model-pins.ts",
+    "./text-morph": "./src/text-morph.ts",
     "./model-catalog": {
       "types": "./src/model-catalog.d.mts",
       "default": "./src/model-catalog.mjs"

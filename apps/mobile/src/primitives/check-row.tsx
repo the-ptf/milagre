@@ -21,6 +21,7 @@ export function CheckRow({
   leading,
   accessory,
   trailing,
+  trailingAction,
   titleLines = 2,
   subtitleLines,
   destructive = false,
@@ -35,6 +36,7 @@ export function CheckRow({
   leading?: React.ReactNode;
   accessory?: React.ReactNode;
   trailing?: React.ReactNode;
+  trailingAction?: React.ReactNode;
   titleLines?: number;
   subtitleLines?: number;
   destructive?: boolean;
@@ -48,7 +50,8 @@ export function CheckRow({
       {title}
     </Text>
   );
-  return (
+  const tick = kind === "radio" && checked && <Icon icon={Tick02Icon} tone="ink" size={18} />;
+  const choice = (
     <Pressable
       {...pointer}
       accessibilityRole={kind}
@@ -59,7 +62,12 @@ export function CheckRow({
         tap();
         onPress();
       }}
-      style={({ pressed }) => [metrics.box, hovered && !disabled && rowHover(colors.hover), pressStyle({ pressed, disabled, kind: "row" })]}
+      style={({ pressed }) => [
+        metrics.box,
+        trailingAction ? { flex: 1 } : undefined,
+        hovered && !disabled && rowHover(colors.hover),
+        pressStyle({ pressed, disabled, kind: "row" }),
+      ]}
     >
       {kind === "checkbox" && <CheckboxBox checked={checked} />}
       {leading}
@@ -79,7 +87,15 @@ export function CheckRow({
         ) : null}
       </View>
       {trailing}
-      {kind === "radio" && checked && <Icon icon={Tick02Icon} tone="ink" size={18} />}
+      {!trailingAction && tick}
     </Pressable>
+  );
+  if (!trailingAction) return choice;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {choice}
+      {trailingAction}
+      {tick}
+    </View>
   );
 }

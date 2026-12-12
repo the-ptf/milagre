@@ -17,7 +17,18 @@ function eligibleLimitTurn(state, session, stopped) {
   );
 }
 
-function createLimitResume({ chats, settings, scopes, readState, prepareScope, accountId, now = Date.now, timers = globalThis, onError = console.warn }) {
+function createLimitResume({
+  chats,
+  settings,
+  scopes,
+  readState,
+  prepareScope,
+  cleanup,
+  accountId,
+  now = Date.now,
+  timers = globalThis,
+  onError = console.warn,
+}) {
   let stopped = false;
   let timer = null;
   let ticking = null;
@@ -54,6 +65,7 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   }
 
   async function sweep() {
+    cleanup?.retry();
     if (!discovered) {
       for (const projectPath of await scopes()) unread.add(projectPath);
       discovered = true;
@@ -75,7 +87,7 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
           if (!pending || now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) continue;
           if (stopped) return;
           const token = chats.limitResumeToken(projectPath, session.id);
-          if ((await prepareScope(projectPath)) === false) continue;
+          if ((await prepareScope(projectPath, session.id, pending)) === false) continue;
           if (stopped || !token.valid()) continue;
           if (now() > pending.expiresAt) {
             await chats.cancelLimitResume(projectPath, session.id);
@@ -115,7 +127,7 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
     async stop() {
       stopped = true;
       if (timer !== null) timers.clearInterval(timer);
-      await ticking;
+      await Promise.all([ticking, cleanup?.drain()]);
     },
   };
 }

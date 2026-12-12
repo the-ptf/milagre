@@ -20,6 +20,11 @@ function withLimitFields(state, sessionId, fields) {
   }
   return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
 }
+function withoutLimitResume(session) {
+  if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return session;
+  const { limitResume: _pending, ...rest } = session;
+  return session.limitTurn ? { ...rest, limitTurn: { ...session.limitTurn, automatic: false } } : rest;
+}
 function duplicateSend(message) {
   return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
 }
@@ -149,6 +154,7 @@ function sendRolledBack(session, staged, original, kept) {
 module.exports = {
   duplicateSend,
   withLimitFields,
+  withoutLimitResume,
   withoutDraft,
   sentMessage,
   withoutQueued,

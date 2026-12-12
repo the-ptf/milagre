@@ -1789,7 +1789,7 @@ function ChatPane({
         compactButton,
         model,
         preferences,
-        onModel: () => openModelSheet({ chatId, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
+        onModel: () => openModelSheet({ chatId, hostId: targetHost, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
         quietContext,
         compactionFeedback,
         contextUsage,

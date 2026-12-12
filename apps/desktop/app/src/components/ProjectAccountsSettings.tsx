@@ -61,6 +61,23 @@ export function projectAccountOptions(group: ProviderAccounts): SelectOption<str
   ];
 }
 
+/** The model picker's account menu: one row per account, its plan or status on the right, no descriptions. */
+export function accountMenuOptions(group: ProviderAccounts): SelectOption<string>[] {
+  const defaultAccount = group.accounts.find((account) => account.id === group.defaultId);
+  const name = (account?: ProviderAccounts["accounts"][number]) => (account ? account.email || account.label : "");
+  const missing = group.accountId !== null && !group.accounts.some((account) => account.id === group.accountId);
+  return [
+    { value: "", label: name(defaultAccount) || "Computer default", trailing: "Default" },
+    ...(missing ? [{ value: group.accountId!, label: "Unavailable account", disabled: true }] : []),
+    ...group.accounts.map((account) => ({
+      value: account.id,
+      label: account.missing ? "Unavailable account" : name(account),
+      trailing: account.missing ? "Removed" : account.state === "ready" ? (accountType(account.plan) ?? undefined) : statusLabel(account.state),
+      disabled: account.missing || account.state !== "ready",
+    })),
+  ];
+}
+
 export function useProjectAccounts(scope: string) {
   const [snapshot, setSnapshot] = useState<ProjectAccountsSnapshot | null>(null);
   const [error, setError] = useState("");

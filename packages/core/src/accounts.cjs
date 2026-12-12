@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
+const { withCancellations, readCancellations } = require("./account-continuations.cjs");
 const { spawnCommand, execCommand } = require("./agents/command.cjs");
 const { CodexRpc } = require("./agents/codex-rpc.cjs");
 const { killTree } = require("./agents/process-tree.cjs");
@@ -207,9 +208,35 @@ async function sendSignInCode(entry, entered) {
   await Promise.race([entry.done, new Promise((resolve) => setTimeout(resolve, CODE_WAIT_MS).unref?.())]);
 }
 
-function readSaved(file) {
+function withAssignment(saved, scope, provider, id) {
+  const choices = { ...saved.scopes[scope] };
+  if (id === null) delete choices[provider];
+  else choices[provider] = id;
+  const scopes = { ...saved.scopes };
+  if (Object.keys(choices).length) scopes[scope] = choices;
+  else delete scopes[scope];
+  return { ...saved, scopes };
+}
+
+function writeAccounts(file, next) {
+  preparePrivateDirectory(path.dirname(file));
+  const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
+    const document = Object.keys(next.cancellations ?? {}).length ? { pendingChatCancellations: next } : next;
+    fs.writeFileSync(temp, JSON.stringify(document), { mode: 0o600, flush: true });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function readSaved(file) {
+  let document;
+  let saved;
+  try {
+    document = JSON.parse(fs.readFileSync(file, "utf8"));
+    const parsed = withCurrentAccountProviders(document.pendingChatCancellations ?? document);
     if (
       !Array.isArray(parsed.accounts) ||
       !parsed.selected ||
@@ -228,15 +255,24 @@ function readSaved(file) {
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
-    return {
+    saved = {
       scopes,
+      cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
     };
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Could not read saved accounts. Restore accounts/accounts.json before switching accounts.", { cause: error });
+    return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
   }
-  return { scopes: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+  if (!document.pendingChatCancellations && Object.keys(saved.cancellations).length) writeAccounts(file, saved);
+  return saved;
+}
+
+const key = (provider, id) => `${provider}:${id}`;
+
+function providerCheck(provider) {
+  if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
 }
 
 function createAccounts({
@@ -259,10 +295,6 @@ function createAccounts({
   const signIns = new Map();
   let checking = null;
   let closed = false;
-  const key = (provider, id) => `${provider}:${id}`;
-  function providerCheck(provider) {
-    if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
-  }
   function account(provider, id) {
     providerCheck(provider);
     if (id === "default") return { id, provider, label: DEFAULT_LABELS[provider] ?? "Connected CLI account" };
@@ -307,10 +339,7 @@ function createAccounts({
     return next;
   }
   function persist(next) {
-    preparePrivateDirectory(root);
-    const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAccounts(file, next);
     saved = next;
   }
   function snapshot() {
@@ -400,7 +429,7 @@ function createAccounts({
     await list(refresh);
     return scopeSnapshot(key);
   }
-  function assign(scope, provider, id) {
+  function validateAssignment(scope, provider, id) {
     validScope(scope);
     providerCheck(provider);
     if (id !== null) {
@@ -408,13 +437,10 @@ function createAccounts({
       if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
       if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
     }
-    const choices = { ...saved.scopes[scope] };
-    if (id === null) delete choices[provider];
-    else choices[provider] = id;
-    const scopes = { ...saved.scopes };
-    if (Object.keys(choices).length) scopes[scope] = choices;
-    else delete scopes[scope];
-    persist({ ...saved, scopes });
+  }
+  function assign(scope, provider, id, targets = []) {
+    validateAssignment(scope, provider, id);
+    persist(withCancellations(withAssignment(saved, scope, provider, id), scope, targets));
     changed(provider);
     return scopeSnapshot(scope);
   }
@@ -594,6 +620,12 @@ function createAccounts({
     directory,
     selected,
     scope,
+    validateAssignment,
+    cancellations: () => saved.cancellations ?? {},
+    acknowledgeCancellations(scope) {
+      const { [scope]: _completed, ...cancellations } = saved.cancellations;
+      persist({ ...saved, cancellations });
+    },
     assign,
     close() {
       closed = true;
