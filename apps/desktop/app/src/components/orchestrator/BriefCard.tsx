@@ -15,6 +15,9 @@ import { ProjectIcon, type CardEnv } from "./TaskCards";
 /** The thread's bubbles keep the approved conversation's 22px corners, rounder than any card. */
 export const BUBBLE: CSSProperties = { borderRadius: 22 };
 
+/** The width of Angelo's side of the thread: every bubble and card of a reply shares its left and right edges. */
+export const ANGELO_COLUMN = "max-w-[85%]";
+
 function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +59,7 @@ export function BriefCard({ brief, card, env, className = "" }: { brief: Orchest
     ? [env.projectName(task.projectPath), roleById(env.roles, task.role)?.name, task.model ? routeLabel(task) : null].filter(Boolean).join(" · ")
     : "";
   return (
-    <div data-thread-brief className={`w-[560px] max-w-[85%] bg-surface px-4 py-3 ${className}`} style={BUBBLE}>
+    <div data-thread-brief className={`w-full ${ANGELO_COLUMN} bg-surface px-4 py-3 ${className}`} style={BUBBLE}>
       {title && (
         <div className="mb-2 flex items-center gap-2.5">
           <ProjectIcon path={task?.projectPath ?? null} name={task ? env.projectName(task.projectPath) : title} size={20} />

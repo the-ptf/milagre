@@ -12,7 +12,7 @@ import { modelName, projectName } from "./orchestrator-board";
 import { DoneWhen } from "./orchestrator-done-when";
 import type { Projects } from "./orchestrator-cards";
 import { bubbleRadius, useTicker } from "./orchestrator-thread";
-import { replyAccessibility } from "./orchestrator-reply";
+import { ANGELO_COLUMN, replyAccessibility } from "./orchestrator-reply";
 import { ProjectIcon } from "./project-icon";
 import { fonts, useTheme } from "./theme";
 import { PillButton, pressStyle } from "./ui";
@@ -73,7 +73,7 @@ export function BriefCard({
     <View
       style={{
         alignSelf: "flex-start",
-        width: "94%",
+        width: ANGELO_COLUMN,
         backgroundColor: colors.surface,
         borderRadius: bubbleRadius,
         borderCurve: "continuous",
