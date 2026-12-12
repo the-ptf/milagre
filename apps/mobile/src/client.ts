@@ -1,5 +1,5 @@
 import { carriesSecretValue } from "@milagre/shared/secrets";
-import { uploadAttachment } from "@milagre/shared/attachment-upload";
+import { uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { ChatMessage, CoordinatorState, NamedProjectLink, OpenLink } from "@milagre/shared/model";
 import { isLinkScopeKey, scopeKey } from "@milagre/shared/chat-scopes";
@@ -307,6 +307,21 @@ async function openSnapshot(
   return phoneSnapshot(await read(link ? owner : (opened.path ?? owner)));
 }
 
+type UploadedPart = { path: string; name: string; id?: string };
+
+function chunkedUpload(send: (part: AttachmentUploadRequest) => Promise<UploadedPart | null>, createId?: () => string) {
+  return (projectPath: string, name: string, base64: string, onProgress?: (sentBytes: number, totalBytes: number) => void, live = () => true) =>
+    uploadAttachment(
+      (part) => {
+        if (!live()) throw new Error("Attachment upload was cancelled.");
+        return retrySend(() => send(part), { retryable: (error) => live() && retryKind(error) !== null });
+      },
+      { projectPath, name, base64 },
+      createId,
+      onProgress,
+    );
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
@@ -515,15 +530,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
         ),
       );
     },
-    upload: (projectPath: string, name: string, base64: string) =>
-      uploadAttachment(
-        (part) =>
-          retrySend(() => request<{ path: string; name: string; id?: string } | null>("/attachments", part), {
-            retryable: (error) => retryKind(error) !== null,
-          }),
-        { projectPath, name, base64 },
-        runtime?.randomUUID,
-      ),
+    upload: chunkedUpload((part) => request<UploadedPart | null>("/attachments", part), runtime?.randomUUID),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
       return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));

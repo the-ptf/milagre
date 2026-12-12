@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
@@ -22,7 +22,7 @@ import { ContextRing } from "./context-ring";
 import { PiStats } from "./pi-stats";
 import { ProviderSetupNotice } from "./provider-setup-notice";
 import { Icon } from "./icons";
-import { DISABLED_OPACITY, IconButton, PageScroll, PullDown, useStyles } from "./ui";
+import { DISABLED_OPACITY, IconButton, PageScroll, ProgressBar, PullDown, useStyles } from "./ui";
 import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
@@ -42,7 +42,7 @@ import { asksInComposer } from "@milagre/shared/question-composer";
 import { UndoPanel, type CheckpointReview, type UndoIntent } from "./undo-panel";
 import type { KnownFiles } from "./file-mentions";
 import type { PastedImage } from "./attachment-picker";
-import type { Attachment } from "./attachments";
+import { attachmentUploads, type Attachment } from "./attachments";
 import type { MobileModel, TurnPreferences } from "./turn-options";
 import type { RunShape } from "./run-shape";
 import { armSendLaunch } from "./send-launch-store";
@@ -114,69 +114,99 @@ function DockChips(props: DockChipsProps) {
 }
 
 function AttachmentStrip({ chatId, attachments, disabled }: { chatId: string; attachments: Attachment[]; disabled: boolean }) {
+  return (
+    <PageScroll horizontal contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 8 }}>
+      {attachments.map((item) => (
+        <AttachmentTile
+          key={item.id}
+          chatId={chatId}
+          item={item}
+          imageIndex={item.image ? attachments.filter((attachment) => attachment.image).indexOf(item) + 1 : 0}
+          disabled={disabled}
+        />
+      ))}
+    </PageScroll>
+  );
+}
+
+const MB = 1024 * 1024;
+const megabytes = (bytes: number, total: number) => (bytes / MB).toFixed(total < 10 * MB ? 1 : 0);
+
+function AttachmentTile({ chatId, item, imageIndex, disabled }: { chatId: string; item: Attachment; imageIndex: number; disabled: boolean }) {
   const { colors } = useTheme();
   const openFile = useOpenFile();
   const styles = useStyles();
   const composer = useComposer();
-  return (
-    <PageScroll horizontal contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 8 }}>
-      {attachments.map((item) => {
-        const imageIndex = item.image ? attachments.filter((attachment) => attachment.image).indexOf(item) + 1 : 0;
-        return (
-          <View
-            key={item.id}
-            style={{
-              backgroundColor: colors.field,
-              borderRadius: radius.card,
-              borderCurve: "continuous",
-              paddingLeft: item.image ? 4 : space.md,
-              flexDirection: "row",
-              alignItems: "center",
-              maxWidth: 220,
-            }}
-          >
-            {item.image ? (
-              <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Preview ${item.name}`}
-                onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
-                style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
-              >
-                <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />
-                <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, paddingLeft: 6 }]}>
-                  {item.name}
-                </Text>
-              </Pressable>
-            )}
-            {item.image && (
-              <Text numberOfLines={1} style={[styles.label, { flexShrink: 1, paddingLeft: 6 }]}>
-                {`#${imageIndex} ${item.name}`}
-              </Text>
-            )}
-            <IconButton
-              label={`Remove ${item.name}`}
-              icon={Cancel01Icon}
-              size={32}
-              disabled={disabled}
-              onPress={() => {
-                composer.setAttachments((currentAttachments) => ({
-                  ...currentAttachments,
-                  [chatId]: (currentAttachments[chatId] || []).filter((attachment) => attachment.id !== item.id),
-                }));
-                if (imageIndex > 0) {
-                  composer.setDrafts((current) => ({
-                    ...current,
-                    [chatId]: shiftImageMentions(current[chatId] || "", imageIndex),
-                  }));
-                }
-              }}
+  const upload = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.progress(item.id));
+  const percent = upload?.totalBytes ? Math.min(100, Math.round((upload.sentBytes / upload.totalBytes) * 100)) : 0;
+  const details = (
+    <View style={{ flexShrink: 1, paddingLeft: 6, gap: 4 }}>
+      <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>
+        {item.image ? `#${imageIndex} ${item.name}` : item.name}
+      </Text>
+      {upload && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 96 }}>
+          <View style={{ flex: 1 }}>
+            <ProgressBar
+              size={4}
+              value={percent / 100}
+              accessibilityLabel={`Uploading ${item.name}`}
+              valueText={`${megabytes(upload.sentBytes, upload.totalBytes)} of ${megabytes(upload.totalBytes, upload.totalBytes)} MB`}
             />
           </View>
-        );
-      })}
-    </PageScroll>
+          <Text style={[styles.caption, { fontVariant: ["tabular-nums"] }]}>{`${percent}%`}</Text>
+        </View>
+      )}
+    </View>
+  );
+  return (
+    <View
+      style={{
+        backgroundColor: colors.field,
+        borderRadius: radius.card,
+        borderCurve: "continuous",
+        paddingLeft: item.image ? 4 : space.md,
+        flexDirection: "row",
+        alignItems: "center",
+        maxWidth: 220,
+      }}
+    >
+      {item.image ? (
+        <>
+          <Image source={{ uri: item.uri }} accessibilityLabel={item.name} style={{ width: 44, height: 44, borderRadius: radius.control }} />
+          {details}
+        </>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Preview ${item.name}`}
+          onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
+          style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
+        >
+          <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />
+          {details}
+        </Pressable>
+      )}
+      <IconButton
+        label={upload ? `Cancel uploading ${item.name}` : `Remove ${item.name}`}
+        icon={Cancel01Icon}
+        size={32}
+        disabled={disabled}
+        onPress={() => {
+          attachmentUploads.cancel(item.id);
+          composer.setAttachments((currentAttachments) => ({
+            ...currentAttachments,
+            [chatId]: (currentAttachments[chatId] || []).filter((attachment) => attachment.id !== item.id),
+          }));
+          if (imageIndex > 0) {
+            composer.setDrafts((current) => ({
+              ...current,
+              [chatId]: shiftImageMentions(current[chatId] || "", imageIndex),
+            }));
+          }
+        }}
+      />
+    </View>
   );
 }
 
@@ -327,7 +357,8 @@ function DraftComposer(props: DraftComposerProps) {
   const quotes = held.quotes[chatId] || NO_QUOTES;
   const attachments = held.attachments[chatId] || NO_ATTACHMENTS;
   const empty = !draft.trim() && !attachments.length;
-  const sendDisabled = props.sendBlocked || empty;
+  const uploading = useSyncExternalStore(attachmentUploads.subscribe, () => attachmentUploads.pending(attachments));
+  const sendDisabled = props.sendBlocked || empty || uploading;
   const focused = useRef(false);
   const field = useRef<ViewInstance>(null);
   const send = () => {
