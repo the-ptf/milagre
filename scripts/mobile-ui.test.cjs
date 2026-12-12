@@ -11856,6 +11856,36 @@ test("a route handoff never reads the new Chat id from the previous computer or 
   assert.equal(reads.length, 0);
 });
 
+test("a Chat retry waits for its own read and reports a failure even with a prefetch in flight", async () => {
+  const react = hookHost();
+  const { useChatPage, prefetchChatPage } = load("chat-pages.ts", {
+    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
+  });
+  const first = deferred();
+  let reads = 0;
+  const client = {
+    url: "retry-race",
+    chatMessages: async () => {
+      if (++reads === 1) return first.promise;
+      if (reads === 2) throw new Error("Read timed out");
+      return { messages: [], hasMore: false, total: 0 };
+    },
+  };
+  const render = () => {
+    react.begin();
+    return useChatPage(client, "/p", 7);
+  };
+  prefetchChatPage(client, "/p", 7);
+  const retry = render().retry();
+  assert.equal(reads, 1);
+  first.resolve({ messages: [], hasMore: false, total: 0 });
+  assert.equal(await retry, "Read timed out");
+  assert.equal(render().error, "Read timed out");
+  assert.equal(await render().retry(), undefined);
+  assert.equal(render().error, undefined);
+  assert.equal(reads, 3);
+});
+
 test("a mobile tail refresh retains history loaded while it was in flight", async () => {
   const react = hookHost();
   const { useChatPage } = load("chat-pages.ts", {
@@ -21528,22 +21558,33 @@ test("Try again on an offline task refreshes its computer, active session and fa
   state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
   screen.session.error = "Disconnected";
   let attempts = 0;
+  const reconnect = deferred();
   screen.session.refresh = async () => {
     if (++attempts === 1) throw new Error("Offline");
+    if (attempts === 2) return reconnect.promise;
     screen.session.error = "";
   };
   let reads = 0;
   globalThis.chatPage = (client, path, id) =>
-    client && path === "/p" && id === 7 ? { messages: [], loading: false, total: 0, retry: async () => reads++ } : undefined;
+    client && path === "/p" && id === 7
+      ? { messages: [], loading: false, total: 0, retry: async () => (++reads === 1 ? "Read timed out" : undefined) }
+      : undefined;
   t.after(() => delete globalThis.chatPage);
   const strip = () => find(screen.render(), (node) => node.type?.name === "TaskStrip");
   const retry = () => find(strip(), (node) => node.type === "Pressable" && textOf(node) === "Try again");
   await retry().props.onPress();
   assert.match(textOf(strip()), /Couldn't reconnect/);
+  assert.equal(reads, 0);
+  const pending = retry().props.onPress();
+  assert.equal(reads, 0);
+  reconnect.resolve();
+  await pending;
+  assert.equal(reads, 1);
+  assert.match(textOf(strip()), /Couldn't load this Chat/);
   await retry().props.onPress();
-  assert.equal(attempts, 2);
+  assert.equal(attempts, 3);
   assert.equal(reads, 2);
-  assert.deepEqual(hosts, ["mac", "mac"]);
+  assert.deepEqual(hosts, ["mac", "mac", "mac"]);
   assert.equal(retry(), undefined);
 });
 

@@ -200,20 +200,19 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
         if (snapshot.error) throw new Error(snapshot.error);
         const item = snapshot.items.find((entry) => entry.id === id);
         if (!item || item.status !== "failed" || !canCancelOutbox(item)) throw new Error("Check delivery before recovering this message.");
+        const recovered = {
+          ...item,
+          status: "queued",
+          phase: "ready",
+          error: "",
+          createWorktree: undefined,
+          conversation: `chat:${target.sessionId}`,
+          request: { ...item.request, ...target },
+        };
         await save(
-          snapshot.items.map((entry) =>
-            entry.id === id
-              ? {
-                  ...entry,
-                  status: "queued",
-                  phase: "ready",
-                  error: "",
-                  createWorktree: undefined,
-                  conversation: `chat:${target.sessionId}`,
-                  request: { ...item.request, ...target },
-                }
-              : entry,
-          ),
+          lane(item) === lane(recovered)
+            ? snapshot.items.map((entry) => (entry.id === id ? recovered : entry))
+            : [...snapshot.items.filter((entry) => entry.id !== id), recovered],
         );
       });
       await api.flush();

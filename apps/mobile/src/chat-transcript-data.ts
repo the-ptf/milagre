@@ -67,7 +67,10 @@ export function useChatTranscriptData({
   const [transcript, setTranscript] = useState({ key: scrollKey, messages: loadedMessages });
   const messages = lean && historyPage.loading && !loadedMessages.length && transcript.key === scrollKey ? transcript.messages : loadedMessages;
   if (transcript.key !== scrollKey || transcript.messages !== messages) setTranscript({ key: scrollKey, messages });
-  const retryChat = () => Promise.all([session.refresh(), historyPage.retry()]);
+  const retryChat = async () => {
+    await session.refresh();
+    return historyPage.retry();
+  };
   return { lean, media, historyPage, retryChat, messages, hasSavedMessages: savedMessages.length > 0 };
 }
 

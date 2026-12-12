@@ -248,6 +248,37 @@ test("a definite pre-send setup failure can retry, and a failed lane does not ho
   assert.deepEqual(delivered, ["other-chat", "first", "later"]);
 });
 
+test("a recovered reply that fails again cannot block messages already queued in the replacement Chat", async () => {
+  const storage = disk();
+  const attempts = [];
+  const box = createOutbox({
+    storage,
+    available: () => true,
+    deliver: async (item) => {
+      attempts.push([item.id, item.request.sessionId]);
+      if (item.id === "old") throw new Error("Missing attachment");
+      return { sessionId: item.request.sessionId };
+    },
+  });
+  await box.enqueue(input("old"));
+  await box.flush();
+  await box.enqueue(input("waiting", { conversation: "chat:9", request: { ...input("waiting").request, sessionId: 9 } }));
+  await box.recover("old", { sessionId: 9, worktreeId: 8 });
+  await box.flush();
+  assert.deepEqual(attempts, [
+    ["old", 4],
+    ["waiting", 9],
+    ["old", 9],
+  ]);
+  assert.deepEqual(
+    storage.saved().items.map(({ id, status }) => [id, status]),
+    [
+      ["waiting", "sent"],
+      ["old", "failed"],
+    ],
+  );
+});
+
 test("a failed task reply survives restart and only moves to its replacement Chat on explicit recovery", async () => {
   const storage = disk();
   const delivered = [];

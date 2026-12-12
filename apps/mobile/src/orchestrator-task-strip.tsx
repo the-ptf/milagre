@@ -27,20 +27,21 @@ export function TaskStrip({
   taskId: string;
   owner?: string;
   saved: boolean;
-  retry: () => Promise<unknown>;
+  retry: () => Promise<string | undefined>;
   offline: boolean;
   top: number;
   hostId: string;
   computer: string;
 }) {
   const { colors } = useTheme();
-  const [retryFailed, setRetryFailed] = useState(false);
+  const [retryError, setRetryError] = useState("");
   const reconnect = async () => {
-    setRetryFailed(false);
+    setRetryError("");
     try {
-      await Promise.all([retry(), allComputers.refreshHosts([hostId])]);
+      const [pageError] = await Promise.all([retry(), allComputers.refreshHosts([hostId])]);
+      if (pageError) setRetryError("Couldn't load this Chat.");
     } catch {
-      setRetryFailed(true);
+      setRetryError(`Couldn't reconnect to ${computer}.`);
     }
   };
   const lastSeen = allComputers.viewOf(hostId)?.lastSuccess;
@@ -77,8 +78,7 @@ export function TaskStrip({
         {offline && (
           <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, paddingBottom: space.md }}>
             {saved ? "Saved copy." : "No saved messages for this Chat."}{" "}
-            {retryFailed ? `Couldn't reconnect to ${computer}.` : seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`} You can queue
-            a message.
+            {retryError || (seen ? `Last connected to ${computer} on ${seen}.` : `${computer} is offline.`)} You can queue a message.
           </Text>
         )}
       </View>
