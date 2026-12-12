@@ -15,6 +15,9 @@ import { IconButton, pressStyle } from "./ui";
 /** The message a sent prompt replies to, and who said it, for the composer's bar. */
 export type ReplyDraft = { id: string; text: string; who: string };
 
+/** The width of Angelo's side of the thread: every bubble and card of a reply shares its left and right edges. */
+export const ANGELO_COLUMN = "84%";
+
 const ARM = 64;
 const MAX = 88;
 const MARK = 32;

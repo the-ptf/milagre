@@ -14,7 +14,7 @@ import { Fold, FoldChip } from "./orchestrator-cheers";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
-import { ReplyQuote } from "./orchestrator-reply";
+import { ANGELO_COLUMN, ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { PullRequestAction } from "./orchestrator-reply-cards";
 import { ProjectIcon } from "./project-icon";
@@ -102,7 +102,7 @@ export function Bubble({
       }}
       style={{
         alignSelf: mine ? "flex-end" : "flex-start",
-        maxWidth: mine ? "80%" : "84%",
+        maxWidth: mine ? "80%" : ANGELO_COLUMN,
         backgroundColor: mine ? fill : colors.surface,
         borderRadius: BUBBLE_RADIUS,
         borderCurve: "continuous",
@@ -254,7 +254,7 @@ export function TaskRow({
       style={({ pressed }) => [
         {
           alignSelf: "flex-start",
-          width: inList ? "100%" : "84%",
+          width: inList ? "100%" : ANGELO_COLUMN,
           minHeight: 56,
           flexDirection: "row",
           alignItems: "center",
@@ -303,7 +303,7 @@ export function TaskRows({
     <View
       style={{
         alignSelf: "flex-start",
-        width: "84%",
+        width: ANGELO_COLUMN,
         overflow: "hidden",
         backgroundColor: colors.surface,
         borderRadius: BUBBLE_RADIUS,

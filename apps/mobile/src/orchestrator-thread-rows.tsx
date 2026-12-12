@@ -13,7 +13,7 @@ import type { Projects } from "./orchestrator-cards";
 import { OrchestratorCallDivider } from "./orchestrator-call-divider";
 import { OrchestratorVideoStrip } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
-import { ReplySwipe } from "./orchestrator-reply";
+import { ANGELO_COLUMN, ReplySwipe } from "./orchestrator-reply";
 import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
 import { sameEntry, type ThreadEntry } from "./orchestrator-thread-window";
@@ -115,7 +115,7 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
       {message.role === "bot" && message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
       {message.role === "bot" && message.sources?.length ? <SourceChips sources={message.sources} /> : null}
       {message.role === "bot" && entry.open && message.choices?.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: ANGELO_COLUMN }}>
           {message.choices.map((choice) => (
             <Chip key={choice} label={choice} onPress={() => context.choose(message, choice)} />
           ))}
