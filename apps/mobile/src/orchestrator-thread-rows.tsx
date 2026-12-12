@@ -117,7 +117,7 @@ function Message({ entry, message, highlighted, context }: { entry: ThreadEntry;
       {message.role === "bot" && entry.open && message.choices?.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, maxWidth: ANGELO_COLUMN }}>
           {message.choices.map((choice) => (
-            <Chip key={choice} label={choice} onPress={() => context.choose(message, choice)} />
+            <Chip key={choice} label={choice} wrap onPress={() => context.choose(message, choice)} />
           ))}
         </View>
       ) : null}

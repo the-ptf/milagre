@@ -370,7 +370,14 @@ export function ThreadMessage({
       {onChoose && message.choices?.length ? (
         <div data-reply-choices className={`flex ${ANGELO_COLUMN} flex-wrap gap-1.5 self-start`}>
           {message.choices.map((choice) => (
-            <Button key={choice} variant="secondary" size={28} shape="pill" onClick={() => onChoose(message, choice)}>
+            <Button
+              key={choice}
+              variant="secondary"
+              size={28}
+              shape="pill"
+              className="h-auto! min-h-7 max-w-full py-1 whitespace-normal!"
+              onClick={() => onChoose(message, choice)}
+            >
               {choice}
             </Button>
           ))}
