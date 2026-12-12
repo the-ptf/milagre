@@ -194,7 +194,10 @@ function ColumnFoot({ children }: { children: ReactNode }) {
   return null;
 }
 
-/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, and down the side column's foot. */
+/**
+ * The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, and down the side column's foot.
+ * In the iPhone Duo's top strip iOS gives each native button its own circle, so the strip draws the React capsule too.
+ */
 function ChatToolbar({
   shape,
   toolbar,
@@ -209,14 +212,15 @@ function ChatToolbar({
   head?: boolean;
   children: ReactNode;
 }) {
-  const column = useRail() === "column" && !head;
+  const rail = useRail();
+  const column = rail === "column" && !head;
   const slot = useHeaderSlot(children);
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
     latest.current = onSelect;
   });
   const select = useCallback((id: string) => latest.current?.(id), []);
-  const native = Platform.OS === "ios" && toolbar ? JSON.stringify(toolbar) : null;
+  const native = Platform.OS === "ios" && toolbar && rail !== "strip" ? JSON.stringify(toolbar) : null;
   const items = useMemo(
     () =>
       native ? (
