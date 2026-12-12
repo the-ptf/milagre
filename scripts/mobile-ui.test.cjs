@@ -566,6 +566,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       }
       if (base === "header-slot" && !(id in modules)) return load("header-slot.tsx", modules, "", cache);
+      // The side column's foot (column-foot.tsx) draws above the navigator, outside any screen a test renders.
+      if (base === "column-foot" && !(id in modules)) return { useColumnFoot: () => {}, ColumnFootHost: () => null };
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&

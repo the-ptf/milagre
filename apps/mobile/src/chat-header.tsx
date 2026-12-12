@@ -19,6 +19,7 @@ import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
+import { useColumnFoot } from "./column-foot";
 import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "./header-slot";
 import type { ChatToolbarModel } from "./chat-phone-header";
 import { toolbarMenuSections } from "./toolbar-menu";
@@ -172,29 +173,34 @@ export function chatStackHeader({
     <>
       <ChatStackOptions title={title} starting={starting} header={header} />
       {!closeToAngelo && sidebar}
-      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect} back={!closeToAngelo}>
+      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
         {actions}
       </ChatToolbar>
     </>
   );
 }
 
-/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere. */
+function ColumnFoot({ children }: { children: ReactNode }) {
+  useColumnFoot(children);
+  return null;
+}
+
+/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, and down the side column's foot. */
 function ChatToolbar({
   shape,
   toolbar,
   onSelect,
-  back = false,
+  head = false,
   children,
 }: {
   shape: string;
   toolbar?: ChatToolbarModel;
   onSelect?: (id: string) => void;
-  /** Back joins the actions' group where they stand in a side column, so the column holds one group, not two. */
-  back?: boolean;
+  /** Stays at the side column's head with Back, as Close does, instead of joining the actions at its foot. */
+  head?: boolean;
   children: ReactNode;
 }) {
-  const grouped = useRail() === "column" && back;
+  const column = useRail() === "column" && !head;
   const slot = useHeaderSlot(children);
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
@@ -206,14 +212,15 @@ function ChatToolbar({
     () =>
       native ? (
         // oxlint-disable-next-line react/refs -- `select` reads the ref only when a button is pressed, never during render
-        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select, grouped)
+        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select)
       ) : (
         <Stack.Toolbar.View key={shape} hidesSharedBackground>
           <HeaderSlot slot={slot} />
         </Stack.Toolbar.View>
       ),
-    [native, shape, slot, select, grouped],
+    [native, shape, slot, select],
   );
+  if (column) return <ColumnFoot>{children}</ColumnFoot>;
   return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
@@ -222,10 +229,9 @@ const MAX_COUNT_SYMBOL = 50;
 
 const countSymbol = (count: number) => (count >= 1 && count <= MAX_COUNT_SYMBOL ? `${count}.square` : "square.on.square");
 
-function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void, back: boolean) {
+function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void) {
   if (Platform.OS !== "ios") return [];
   return [
-    ...(back ? [<Stack.Toolbar.Button key="back" icon="chevron.left" accessibilityLabel="Back" onPress={backToList} />] : []),
     ...model.buttons.map((button) => (
       <Stack.Toolbar.Button
         key={button.id}
@@ -340,23 +346,20 @@ export function chatHeaderTitle({
 
 /**
  * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
- * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column; in the top strip Back
- * stays on the left, as in a bar.
  */
-export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
+export function ChatLeftToolbar({ back }: { back?: string }) {
   if (back === "angelo")
     return (
-      <ChatToolbar shape="close">
+      <ChatToolbar shape="close" head>
         <HeaderActionGroup>
           <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />
         </HeaderActionGroup>
       </ChatToolbar>
     );
-  return <BackToolbar grouped={grouped} />;
+  return <BackToolbar />;
 }
 
-function BackToolbar({ grouped }: { grouped: boolean }) {
-  const rail = useRail();
+function BackToolbar() {
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
@@ -368,7 +371,6 @@ function BackToolbar({ grouped }: { grouped: boolean }) {
       ),
     [],
   );
-  if (grouped && rail === "column") return null;
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 

@@ -1814,7 +1814,7 @@ function ChatPane({
               title,
               starting: startingChat,
               header,
-              sidebar: <ChatLeftToolbar back={params.back} grouped />,
+              sidebar: <ChatLeftToolbar back={params.back} />,
               closeToAngelo,
               shape: slots.shown.join("|"),
               actions: headerActions,
