@@ -528,7 +528,7 @@ function createRuntime(options) {
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
     const prompt =
-      options.expandSkills === false ? request.prompt : await expandSkillPrompt(await folderSkillRoots(request.cwd).catch(() => request.cwd), request.prompt);
+      options.expandSkills === false ? request.prompt : await expandSkillPrompt(await folderSkillRoots(request.cwd).catch(() => request.cwd), request.prompt, request.routineRun ? undefined : { onSkills: (names) => require("./routines/skill-trigger.cjs").noteSkillUses(request, names) });
     const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskAccounts.cli(request.chatId, request.provider));
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };

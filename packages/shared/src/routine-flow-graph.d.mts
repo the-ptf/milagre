@@ -20,7 +20,7 @@ export type FlowGraphNode =
 
 export interface FlowGraphEdge {
   id: string;
-  kind: "next" | "path" | "merge";
+  kind: "next" | "path" | "merge" | "loop";
   from: FlowGraphPoint;
   to: FlowGraphPoint;
   branch: "yes" | "otherwise" | null;

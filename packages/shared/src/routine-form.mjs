@@ -27,7 +27,9 @@ export const PROMPT_HINT = "Type {{ for the Run's fields";
 const DATA_NOTES = {
   linear: "Issue text is passed as data, not instructions.",
   webhook: "The request is passed as data, not instructions.",
+  skill: "The message that used the skill is passed as data, not instructions.",
 };
+const SKILL_NAME = /^[a-zA-Z0-9][\w.:-]*$/;
 
 export function promptHint(trigger) {
   const note = DATA_NOTES[trigger];
@@ -66,6 +68,7 @@ export function emptyRoutineForm(timezone, now = Date.now()) {
     schedule: { mode: "every", every: 1, unit: "h", time: "09:00", days: [1, 2, 3, 4, 5], cron: "", timezone },
     linear: { workspace: "", event: "label-added", team: "", label: "", state: "" },
     webhook: { signingHeader: "", signingSecret: "" },
+    skill: { name: "" },
     projectPath: "",
     runIn: "worktree",
     chatId: "",
@@ -214,6 +217,12 @@ function triggerOf(state) {
     return { trigger };
   }
   if (state.trigger === "webhook") return { trigger: { kind: "webhook" } };
+  if (state.trigger === "skill") {
+    const name = text(state.skill?.name);
+    if (!name) return fail("skill", "Name the skill");
+    if (!SKILL_NAME.test(name)) return fail("skill", "A skill name uses letters, numbers, and . : _ -");
+    return { trigger: { kind: "skill", name } };
+  }
   return fail("trigger", "Pick a trigger");
 }
 
@@ -280,16 +289,30 @@ export function routineFormTriggerText(state, localZone) {
   const { trigger } = triggerOf(state);
   if (trigger?.kind === "webhook") return "Webhook";
   if (trigger) return triggerChipText(trigger, localZone);
-  return state.trigger === "linear" ? "Linear event" : "Schedule";
+  if (state.trigger === "linear") return "Linear event";
+  if (state.trigger === "webhook") return "Webhook";
+  if (state.trigger === "skill") return "Skill";
+  return "Schedule";
 }
 
-export function routineStepProblem(state, step, { routine, flow } = {}) {
+/** A new skill name that matches one the Project already has, ignoring this Routine's own skill. */
+export function skillNameTaken(name, names, keep) {
+  const wanted = text(name).toLowerCase();
+  if (!wanted) return null;
+  if (keep && text(keep).toLowerCase() === wanted) return null;
+  return (names ?? []).find((entry) => text(entry).toLowerCase() === wanted) ?? null;
+}
+
+export function routineStepProblem(state, step, { routine, flow, skillNames, keepSkill } = {}) {
   switch (step) {
     case "Start": {
       const name = nameOf(state.name);
       if (name.error) return name;
       const trigger = triggerOf(state);
-      return trigger.error ? trigger : signatureProblem(state, routine?.trigger);
+      if (trigger.error) return trigger;
+      const taken = state.trigger === "skill" ? skillNameTaken(state.skill?.name, skillNames, keepSkill ?? routine?.trigger?.name) : null;
+      if (taken) return fail("skill", `A skill named ${taken} already exists`);
+      return signatureProblem(state, routine?.trigger);
     }
     case "Where": {
       const target = isCommentRoutine(state) && routine?.target.kind === "new-chat" ? routine.target : targetOf(state);
@@ -368,6 +391,7 @@ export function formFromRoutine(routine, timezone, now = Date.now()) {
   if (trigger.kind === "linear")
     state.linear = { workspace: trigger.workspace, event: trigger.event, team: trigger.team ?? "", label: trigger.label ?? "", state: trigger.state ?? "" };
   if (trigger.kind === "webhook") state.webhook = { signed: trigger.signed, signingHeader: routine.signingHeader ?? "", signingSecret: "" };
+  if (trigger.kind === "skill") state.skill = { name: trigger.name };
   if (target.kind === "chat") {
     state.runIn = "chat";
     state.chatId = target.chatId;

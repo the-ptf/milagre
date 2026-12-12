@@ -190,6 +190,8 @@ export function triggerText(trigger) {
       return linearText(trigger);
     case "webhook":
       return "Webhook";
+    case "skill":
+      return `skill /${trigger.name}`;
     case "pull-request":
       return `PR #${trigger.number}`;
     default:

@@ -124,6 +124,21 @@ export function layoutFlow(steps, options = {}) {
   const body = list.length
     ? place(list, 0, sizes.step.height + sizes.gapY, { id: "trigger", x: 0, y: sizes.step.height }, { parentId: null, branch: null })
     : { bottom: sizes.step.height, last: { id: "trigger", x: 0, y: sizes.step.height } };
+  for (const entry of flattenSteps(list)) {
+    const step = entry.step;
+    if (step.kind !== "loop" || !step.to) continue;
+    const fromNode = nodes.find((node) => node.id === step.id);
+    const toNode = nodes.find((node) => node.id === step.to);
+    if (!fromNode || !toNode) continue;
+    edges.push({
+      id: `${step.id}->${step.to}:loop`,
+      kind: "loop",
+      from: { id: step.id, x: fromNode.x, y: fromNode.y + fromNode.height / 2 },
+      to: { id: step.to, x: toNode.x, y: toNode.y + toNode.height / 2 },
+      branch: null,
+      where: null,
+    });
+  }
   const end = { id: "end", x: 0, y: body.bottom + sizes.gapY / 2, from: body.last, where: { parentId: null, branch: null, index: list.length } };
   const width = Math.max(sizes.step.width, columnWidth(list, null));
   return { nodes, edges, merges, end, bounds: { x: -width / 2, y: 0, width, height: end.y } };

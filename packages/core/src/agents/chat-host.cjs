@@ -1121,7 +1121,7 @@ class ChatHost {
           images,
           resumeId: target.resumeId,
           rewind: request.rewind,
-          messageId: pendingId,
+          messageId: pendingId, routineRun: Boolean(routine),
           ...(request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken
             ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId }
             : {}),

@@ -23,6 +23,10 @@ export type FlowCanvasProps = Omit<CanvasHandlers, "lit" | "badRefs" | "toggleFo
 
 function route(edge: FlowGraphEdge): string {
   const { from: a, to: b } = edge;
+  if (edge.kind === "loop") {
+    const left = Math.min(a.x, b.x) - 48;
+    return `M${a.x} ${a.y} C${left} ${a.y}, ${left} ${b.y}, ${b.x} ${b.y}`;
+  }
   if (Math.abs(a.x - b.x) < 1) return `M${a.x} ${a.y} L${b.x} ${b.y}`;
   const d = b.x > a.x ? CORNER : -CORNER;
   const turn = edge.kind === "merge" ? b.y : edge.kind === "path" ? a.y + 18 : b.y - 18;

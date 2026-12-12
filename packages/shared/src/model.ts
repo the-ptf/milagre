@@ -383,13 +383,15 @@ export type WorktreeLinkedContext = {
 };
 
 /**
- * What starts a Routine: the clock, a change in a Linear workspace, or a POST to its webhook URL. A webhook's `hookId` is
- * the hex sha256 of the secret in the URL, so the Routine never holds the secret itself; `signed` says an HMAC is checked.
+ * What starts a Routine: the clock, a change in a Linear workspace, a POST to its webhook URL, or someone using a skill.
+ * A webhook's `hookId` is the hex sha256 of the secret in the URL, so the Routine never holds the secret itself; `signed`
+ * says an HMAC is checked. A skill trigger's `name` is the skill, without the slash.
  */
 export type RoutineTrigger =
   | { kind: "schedule"; cron: string; timezone: string }
   | { kind: "linear"; workspace: string; event: "assigned" | "label-added" | "state" | "comment"; team?: string; label?: string; state?: string }
-  | { kind: "webhook"; hookId: string; signed: boolean };
+  | { kind: "webhook"; hookId: string; signed: boolean }
+  | { kind: "skill"; name: string };
 
 export type RoutineTarget =
   | { kind: "chat"; chatId: string }
@@ -423,7 +425,8 @@ export interface LinearCommentSnapshot {
 export type RoutineEvent =
   | { kind: "schedule" }
   | { kind: "linear"; key: string; change: "assigned" | "label-added" | "state" | "comment"; issue: LinearIssueSnapshot; comment?: LinearCommentSnapshot }
-  | { kind: "webhook"; key: string; deliveryId: string };
+  | { kind: "webhook"; key: string; deliveryId: string }
+  | { kind: "skill"; key: string; name: string; text: string };
 
 /**
  * How a Run ended or stands. `ended` is a flow Run that stopped without failing: an approval rejected or expired, or ended
@@ -442,7 +445,7 @@ export interface FlowField {
   description?: string;
 }
 
-export type FlowStep = FlowAgentStep | FlowIfStep | FlowAskStep | FlowWaitStep | FlowPullRequestStep | FlowCommentStep;
+export type FlowStep = FlowAgentStep | FlowIfStep | FlowLoopStep | FlowAskStep | FlowWaitStep | FlowPullRequestStep | FlowCommentStep;
 export type FlowStepKind = FlowStep["kind"];
 
 /**
@@ -476,6 +479,22 @@ export interface FlowIfStep {
   value?: string;
   yes: FlowStep[];
   otherwise: FlowStep[];
+}
+
+/**
+ * Goes back to an earlier step while a field test holds. `max` is how many times it may go back; null means no limit.
+ * The steps from `to` up to this one run again, and their previous output is cleared.
+ */
+export interface FlowLoopStep {
+  id: string;
+  name: string;
+  kind: "loop";
+  /** An earlier step's id. */
+  to: string;
+  field: string;
+  test: "is" | "is-not" | "contains" | "is-set";
+  value?: string;
+  max: number | null;
 }
 
 export interface FlowAskStep {
@@ -538,6 +557,8 @@ export interface FlowStepRun {
   summary?: string;
   tries?: Array<{ startedAt: number; endedAt: number; error: string; chatId?: string }>;
   taken?: "yes" | "otherwise";
+  /** How many times a loop step has gone back. */
+  loops?: number;
   note?: string;
   askedForOutput?: boolean;
   turnEnded?: boolean;

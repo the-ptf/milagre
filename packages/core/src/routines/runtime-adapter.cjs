@@ -8,6 +8,7 @@ const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { z } = require("zod");
 const { createGit } = require("../git/client.cjs");
+const { saveRoutineCreate, saveRoutineUpdate } = require("./routine-skill.cjs");
 const { createRoutineStore } = require("./store.cjs");
 const { createGitActions } = require("../git-actions.cjs");
 const { readPullRequestState } = require("../pull-request.cjs");
@@ -763,8 +764,7 @@ function createRoutines({
     async create(input) {
       if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("A Routine needs its settings.");
       const target = await checkTarget(input.target);
-      const routine =
-        input.trigger?.kind === "webhook" ? webhooks.create({ ...input, target }) : store.create({ ...input, target, createdBy: { kind: "user" } });
+      const routine = await saveRoutineCreate(store, webhooks, input, target);
       if (input.trigger?.kind !== "webhook") changed();
       await keepTarget(routine);
       return routine;
@@ -773,8 +773,7 @@ function createRoutines({
       if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
       if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("A Routine change must be an object.");
       const checked = patch.target === undefined ? patch : { ...patch, target: await checkTarget(patch.target) };
-      const webhook = store.get(id)?.trigger.kind === "webhook";
-      const routine = webhook ? webhooks.update(id, checked) : store.update(id, checked);
+      const { routine, webhook } = await saveRoutineUpdate(store, webhooks, id, checked);
       if (!webhook) changed();
       await keepTarget(routine);
       return routine;

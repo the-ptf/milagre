@@ -5,6 +5,7 @@ import {
   HashtagIcon,
   HourglassIcon,
   LeftToRightListBulletIcon,
+  RepeatIcon,
   Link01Icon,
   Message01Icon,
   SecurityCheckIcon,
@@ -21,6 +22,7 @@ export const STEP_LOOK: Record<FlowStepKind | "trigger", { icon: HugeIconData; t
   trigger: { icon: ZapIcon, tile: "bg-purple-tint text-purple-ink" },
   agent: { icon: BotIcon, tile: "bg-accent-tint text-accent-ink" },
   if: { icon: SplitIcon, tile: "bg-field text-ink-2" },
+  loop: { icon: RepeatIcon, tile: "bg-purple-tint text-purple-ink" },
   ask: { icon: SecurityCheckIcon, tile: "bg-orange-tint text-orange-ink" },
   wait: { icon: HourglassIcon, tile: "bg-purple-tint text-purple-ink" },
   "pull-request": { icon: GitPullRequestIcon, tile: "bg-green-tint text-green-ink" },
@@ -46,6 +48,7 @@ export const FIELD_TYPE_WORDS: Record<FlowField["type"], string> = {
 export function triggerTitle(trigger: RoutineTrigger): string {
   if (trigger.kind === "schedule") return "Schedule";
   if (trigger.kind === "webhook") return "Webhook";
+  if (trigger.kind === "skill") return "Skill";
   if (trigger.kind !== "linear") return "Trigger";
   switch (trigger.event) {
     case "assigned":
@@ -86,6 +89,7 @@ export function triggerRunText(routine: Routine, run: RoutineRun): string {
     return change === "assigned" ? `${issue.key} assigned at ${at}` : `${what} ${issue.key} at ${at}`;
   }
   if (run.event?.kind === "webhook") return `Delivery at ${at}`;
+  if (run.event?.kind === "skill") return `/${run.event.name} at ${at}`;
   return run.flow?.dryRun ? `Test run at ${at}` : `Started at ${at}`;
 }
 

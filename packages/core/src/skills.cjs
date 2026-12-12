@@ -138,6 +138,7 @@ async function expandSkillPrompt(projectPath, prompt, options) {
   const lead = leading && !visible.slice(0, leading.start).trim() ? selected.find((skill) => skill.name.toLowerCase() === leading.name.toLowerCase()) : null;
   const native = lead && lead.provider === "claude" && !(Array.isArray(projectPath) && lead.scope === "workspace");
   const intro = lead && !native ? `The user invoked the skill /${lead.name} with this message:\n\n` : "";
+  if (typeof options?.onSkills === "function") options.onSkills(selected.map((skill) => skill.name));
   return `${intro}${prompt}\n\nThe user invoked the following skills. Read and apply their instructions for this request, subject to the user's instructions and the current permission mode.\n\n${sections.join("\n\n")}`;
 }
 

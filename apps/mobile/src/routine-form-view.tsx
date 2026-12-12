@@ -18,6 +18,7 @@ import {
   type RoutineFormState,
   type RoutineFormStep,
 } from "@milagre/shared/routine-form";
+import type { SkillCatalog } from "@milagre/shared/model";
 import { pickerProviders } from "@milagre/shared/providers";
 import { useSession } from "./session";
 import { useRoutines, type RoutineWithRuns } from "./use-routines";
@@ -57,6 +58,12 @@ function currentProjectOf(targets: Targets | null | undefined, path: string | un
   return projects.find((item) => item.path === path)?.path ?? projects[0]?.path ?? "";
 }
 
+function useFormSkills(client: Client | null, trigger: RoutineFormState["trigger"], targets: Targets | null | undefined, path: string | undefined) {
+  const projectPath = currentProjectOf(targets, path);
+  const catalog = useRpc<SkillCatalog>(trigger === "skill" && client ? client : null, "skills:list", [projectPath || null]).data;
+  return { projectPath, skills: catalog?.skills ?? [] };
+}
+
 async function submitRoutine(client: Client, routine: RoutineWithRuns | undefined, resolved: RoutineFormState, flow: boolean): Promise<Submitted | null> {
   const checked = flow ? { ...resolved, prompt: resolved.prompt.trim() || "Flow" } : resolved;
   const made = routine ? formToUpdate(checked, routine, Date.now()) : formToInput(checked, Date.now());
@@ -79,14 +86,21 @@ function askDiscard(onDiscard: () => void) {
   ]);
 }
 
-function useFormSteps(id: string, resolved: RoutineFormState, routine: RoutineWithRuns | undefined, flow: boolean, blocked: boolean) {
+function useFormSteps(
+  id: string,
+  resolved: RoutineFormState,
+  routine: RoutineWithRuns | undefined,
+  flow: boolean,
+  blocked: boolean,
+  skillNames: readonly string[],
+) {
   const [{ step, direction }, setPosition] = useState<{ step: RoutineFormStep; direction: "forward" | "backward" | null }>({
     step: id ? "Review" : "Start",
     direction: null,
   });
   const motion = useRoutineStepMotion();
   const [returnToReview, setReturnToReview] = useState(false);
-  const validation = routineStepProblem(resolved, step, { routine, flow });
+  const validation = routineStepProblem(resolved, step, { routine, flow, skillNames });
   const adjacentStep = (offset: number) => ROUTINE_FORM_STEPS[ROUTINE_FORM_STEPS.indexOf(step) + offset] ?? step;
   const moveTo = (next: RoutineFormStep) => {
     if (next !== step) setPosition({ step: next, direction: motion.prepare(step, next) });
@@ -200,13 +214,14 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
   const editing = !!routine;
   const flow = routine ? !!routine.flow : kind === "flow";
   const targets = useRpc<Targets>(client, "routines:targets", []).data;
+  const { projectPath, skills } = useFormSkills(client, form.trigger, targets, session.snapshot?.project.path);
   const linearOptions = useRpc<LinearOptions>(form.trigger === "linear" ? client : null, "routines:linear-options", [
     { workspace: form.linear.workspace || undefined, team: form.linear.team || undefined },
   ]).data;
   const hook = useRpc<Hook>(routine?.trigger.kind === "webhook" && client ? client : null, "routines:hook", [routine?.id ?? ""]);
-  const resolved = resolveForm(form, linearOptions, currentProjectOf(targets, session.snapshot?.project.path));
+  const resolved = resolveForm(form, linearOptions, projectPath);
   const blocked = !client || !!routines.unavailable || saving;
-  const navigation = useFormSteps(id, resolved, routine, flow, blocked);
+  const navigation = useFormSteps(id, resolved, routine, flow, blocked, skills.map((skill) => skill.name));
   const { step, validation, editStep } = navigation;
   const [headerFor, setHeaderFor] = useState("");
   if (hook.data && routine && loadedFor === routine.id && headerFor !== routine.id) {
@@ -301,6 +316,7 @@ export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: R
     colors,
     styles,
     linearOptions,
+    skills,
     targets,
     url: hookUrl || hook.data?.url || "",
     change,

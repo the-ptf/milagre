@@ -210,6 +210,19 @@ test("runRows marks the path not taken and flowRunText reads the Run", () => {
   assert.equal(flowRunText({ flow: { ...flow, status: "failed", state: { ...flow.state, pr: { status: "failed" } } } }), "Stopped at Open pull request");
 });
 
+test("a loop returns to an earlier step, and an unlimited one needs a step that waits", () => {
+  const work = { id: "work", name: "Work", kind: "agent", prompt: "Try", chat: "run", output: [{ name: "again", type: "yes-no" }], retries: 0, onInvalid: "stop" };
+  const loop = { id: "again", name: "Loop", kind: "loop", to: "work", field: "work.again", test: "is", value: "true", max: 3 };
+  assert.deepEqual(flowProblems([work, loop], "schedule"), []);
+  assert.match(flowProblems([work, { ...loop, to: "later" }], "schedule")[0].message, /isn't before it/);
+  assert.deepEqual(flowProblems([work, { ...loop, max: null }], "schedule"), []);
+  const onlyIfs = [
+    { id: "check", name: "If", kind: "if", field: "trigger.time", test: "is-set", yes: [], otherwise: [] },
+    { id: "again", name: "Loop", kind: "loop", to: "check", field: "trigger.time", test: "is-set", max: null },
+  ];
+  assert.match(flowProblems(onlyIfs, "schedule")[0].message, /no limit/);
+});
+
 test("a step cannot overwrite the trigger namespace or read inherited object properties", () => {
   assert.throws(() => checkFlowSteps([{ ...pilot()[0], id: "trigger" }], "linear"), /reserved/);
   assert.equal(fillTemplate("{{trigger.constructor}}", { trigger: {} }), "");

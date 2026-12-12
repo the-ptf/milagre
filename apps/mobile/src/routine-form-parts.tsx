@@ -10,6 +10,7 @@ import {
   FlashIcon,
   Globe02Icon,
   Link02Icon,
+  MagicWand01Icon,
   Refresh01Icon,
   RepeatIcon,
   Shield01Icon,
@@ -46,6 +47,7 @@ export type FormContext = {
   colors: Colors;
   styles: ReturnType<typeof useStyles>;
   linearOptions: LinearOptions | null | undefined;
+  skills: { name: string; description?: string }[];
   targets: Targets | null | undefined;
   url: string;
   change: (patch: Partial<RoutineFormState>) => void;
@@ -63,6 +65,7 @@ export const TRIGGERS: { id: RoutineFormState["trigger"]; label: string; icon: I
   { id: "schedule", label: "On a schedule", icon: Clock01Icon },
   { id: "linear", label: "Linear event", icon: Tag01Icon },
   { id: "webhook", label: "Webhook", icon: ApiIcon },
+  { id: "skill", label: "Skill", icon: MagicWand01Icon },
 ];
 const EVENTS: { id: RoutineLinearEvent; title: string }[] = [
   { id: "label-added", title: "Label added" },
@@ -380,6 +383,32 @@ export function WebhookAddress({ url, colors, styles, rotate }: FormContext) {
         <PillButton title="Rotate" icon={Refresh01Icon} secondary onPress={rotate} style={{ flex: 1 }} />
       </View>
     </View>
+  );
+}
+
+export function skillCard({ form, flow, change }: FormContext) {
+  const name = form.skill.name;
+  return (
+    <Card>
+      <FormRow icon={MagicWand01Icon} label="Skill">
+        <Field
+          bare
+          label="Skill"
+          hideLabel
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="New skill name"
+          value={name}
+          onChangeText={(next) => change({ skill: { name: next.trim() } })}
+        />
+      </FormRow>
+      <FormRow
+        icon={MagicWand01Icon}
+        label="Creates"
+        value={`/${name || "name"} for this ${flow ? "flow" : "Routine"}`}
+        readOnly
+      />
+    </Card>
   );
 }
 

@@ -566,3 +566,12 @@ test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks,
   assert.equal(refused.isError, true);
   assert.match(refused.text, /leave out the fallback/);
 });
+
+test("routine_create with a skill trigger stores the skill name", async () => {
+  const { store, call } = setup();
+  const made = await call("routine_create", { name: "On review", prompt: "Look at {{skill.text}}", trigger: "skill", skill: "review" });
+  assert.equal(made.isError, false);
+  assert.match(made.text, /skill \/review/);
+  assert.deepEqual(store.list()[0].trigger, { kind: "skill", name: "review" });
+  assert.equal((await call("routine_create", { name: "x", prompt: "p", trigger: "skill" })).isError, true);
+});

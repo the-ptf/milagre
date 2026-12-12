@@ -58,6 +58,7 @@ import { Icon, type IconData } from "../icons";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { CircleButton, ErrorNotice, Field, PageScroll, PillButton, PullDown, SheetHeader, Toggle, useStyles } from "../ui";
 import { useTheme } from "../theme";
+import { LoopFields } from "../flow-loop-fields";
 
 const DEFAULT = "__default";
 const FIELD_TYPES: { id: FlowField["type"]; title: string }[] = [
@@ -159,6 +160,8 @@ export default function FlowStepSheet() {
             <AgentFields step={step} fields={fields} placeholders={placeholders} onChange={change} steps={draft.steps} />
           ) : step.kind === "if" ? (
             <IfFields step={step} fields={fields} onChange={change} />
+          ) : step.kind === "loop" ? (
+            <LoopFields step={step} steps={draft.steps} fields={fields} onChange={change} />
           ) : step.kind === "ask" ? (
             <AskFields step={step} fields={fields} placeholders={placeholders} onChange={change} />
           ) : step.kind === "wait" ? (

@@ -1,4 +1,5 @@
 const { linearPrompt, schedulePrompt } = require("./scheduler.cjs");
+const { skillPrompt } = require("./skill-trigger.cjs");
 const { webhookPrompt } = require("./webhook.cjs");
 
 const WEBHOOK_LATER = "Webhook Routines arrive in a later update.";
@@ -10,6 +11,8 @@ function runPrompt(routine, run, at, delivery) {
     if (!delivery) throw new Error("The webhook delivery is no longer on this Mac.");
     return webhookPrompt(routine.prompt, delivery);
   }
+  if (event?.kind === "skill") return skillPrompt(routine.prompt, event);
+  if (routine.trigger.kind === "skill") return skillPrompt(routine.prompt, { name: routine.trigger.name, text: "" });
   if (routine.trigger.kind === "webhook") throw new Error(WEBHOOK_LATER);
   if (event?.kind === "linear")
     return linearPrompt(routine.prompt, event.issue, event.change === "comment" ? event.comment : undefined, routine.trigger.workspace);
