@@ -80,6 +80,23 @@ function closeQuietly(transport) {
   } catch {}
 }
 
+function retireQuietly(transport) {
+  try {
+    if (transport.closeWhenIdle) transport.closeWhenIdle();
+    else transport.close();
+  } catch {
+    closeQuietly(transport);
+  }
+}
+
+const settled = (promise) =>
+  Promise.resolve()
+    .then(promise)
+    .then(
+      (value) => value !== false,
+      () => false,
+    );
+
 export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
   let active = PRIMARY;
   let walking = null;
@@ -88,7 +105,7 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
   const held = new Map();
   const listeners = new Set();
 
-  function set(next) {
+  function set(next, retire = closeQuietly) {
     const previous = active;
     if (previous === next) return;
     active = next;
@@ -98,7 +115,7 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
         listener(next);
       } catch {}
     }
-    if (previous.kind === "lan") closeQuietly(previous.transport);
+    if (previous.kind === "lan") retire(previous.transport);
   }
 
   function lost() {
@@ -110,22 +127,18 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
     const route = lan();
     if (active.kind === "lan") {
       const current = active;
-      const { endpoint } = current;
-      const answered = route?.endpoints.includes(endpoint) && (await probe(endpoint, route.hostId).catch(() => false));
+      const { endpoint, transport } = current;
+      const listed = route?.endpoints.includes(endpoint);
+      const answered = listed && (await probe(endpoint, route.hostId).catch(() => false));
       if (closed) return active;
       if (active === current) {
-        if (answered) {
-          const ready = await current.transport.ready().then(
-            () => true,
-            () => false,
-          );
-          if (closed) return active;
-          if (active === current) {
-            if (ready) return active;
-            held.set(endpoint, now() + HOLD_MS);
-          }
+        const working = answered ? await settled(() => transport.ready()) : listed && !!transport.alive && (await settled(() => transport.alive()));
+        if (closed) return active;
+        if (active === current) {
+          if (working) return active;
+          if (answered) held.set(endpoint, now() + HOLD_MS);
+          set(PRIMARY, retireQuietly);
         }
-        if (active === current) set(PRIMARY);
       }
     }
     if (!route) return active;

@@ -57,7 +57,7 @@ export const outbox = createOutbox({
         await (opened = read());
       },
       chats: () => (opened ??= read()),
-      receipt: (id) => bridge.sendStatus(item.owner, id),
+      receipt: (id) => sendReceipt(item.owner, id),
       create: (request) => bridge.createWorktree(request),
       upload: (name, base64) => uploadFile(item.owner, name, base64),
       send: (request) => bridge.sendMessage(request),
@@ -65,6 +65,8 @@ export const outbox = createOutbox({
     });
   },
 });
+export { unsentOutboxItem } from "@milagre/shared/outbox";
+export const sendReceipt = (owner: string, id: string) => bridgeForKey(owner).sendStatus(owner, id);
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
 export const queueForComputer = (owner: string) =>
   computerOfKey(owner) !== LOCAL_COMPUTER && computersSnapshot().computers.find((computer) => computer.id === computerOfKey(owner))?.state !== "online";
