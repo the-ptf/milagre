@@ -48,6 +48,7 @@ class AttentionNotifier {
     this.activity = createActivityTracker();
     this.completed = new Map();
     this.completionNotifications = new Map();
+    this.readyNotifications = new Map();
     this.unread = new Set();
     /** @type {string | null} */
     this.activeChatId = null;
@@ -136,6 +137,7 @@ class AttentionNotifier {
     if (
       (!ready && !this.open.has(key)) ||
       this.open.get(key) ||
+      this.readyNotifications.has(key) ||
       this.isHidden(String(chatId)) ||
       this.isAppFocused() ||
       !notificationAllowed(this.schedule, this.now())
@@ -146,8 +148,19 @@ class AttentionNotifier {
       subtitle: "",
       body: notificationText(body, { markdown: false }),
     });
-    notification.on("click", () => this.openChat(String(chatId)));
-    if (!ready) this.open.set(key, notification);
+    if (ready) {
+      this.readyNotifications.set(key, notification);
+      notification.on("close", () => {
+        if (this.readyNotifications.get(key) === notification) this.readyNotifications.delete(key);
+      });
+    } else this.open.set(key, notification);
+    notification.on("click", () => {
+      if (ready) {
+        this.readyNotifications.delete(key);
+        notification.close();
+      }
+      this.openChat(String(chatId));
+    });
     notification.show();
     played();
     return true;
@@ -253,7 +266,16 @@ class AttentionNotifier {
     notification?.close();
   }
 
+  closeReady(matches) {
+    for (const [key, notification] of this.readyNotifications) {
+      if (!matches(key.slice(0, key.lastIndexOf("\n")))) continue;
+      this.readyNotifications.delete(key);
+      notification.close();
+    }
+  }
+
   hiddenChanged() {
+    this.closeReady((chatId) => this.isHidden(chatId));
     for (const [key, notification] of this.open) {
       if (notification && this.isHidden(key.slice(0, key.lastIndexOf("\n")))) {
         notification.close();
@@ -278,11 +300,13 @@ class AttentionNotifier {
       this.completionNotifications.delete(chatId);
     }
     for (const map of [this.completed, this.asked]) for (const chatId of map.keys()) if (mine(chatId)) map.delete(chatId);
+    this.closeReady(mine);
     this.activity.forget(mine);
     this.updateBadge();
   }
 
   closeAll() {
+    this.closeReady(() => true);
     for (const key of Array.from(this.open.keys())) this.close(key);
     for (const notification of this.completionNotifications.values()) notification.close();
     this.completionNotifications.clear();

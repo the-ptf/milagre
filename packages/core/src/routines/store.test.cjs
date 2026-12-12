@@ -2144,12 +2144,12 @@ for (const code of ["EACCES", "EIO"]) {
 
 test("a file from a newer version opens read-only", () => {
   const { file, options } = setup();
-  const text = JSON.stringify({ version: 2, enabled: true, routines: [], runs: {}, journal: [] });
+  const text = JSON.stringify({ version: 3, enabled: true, routines: [], runs: {}, journal: [] });
   fs.writeFileSync(file, text);
   const { value: store, logged } = captureErrors(() => createRoutineStore(options));
   assert.equal(logged.length, 1);
-  assert.throws(() => store.upsertHeartbeat(base), /Routine store is read-only: .*version 2/);
-  assert.match(store.readOnlyReason(), /version 2/);
+  assert.throws(() => store.upsertHeartbeat(base), /Routine store is read-only: .*version 3/);
+  assert.match(store.readOnlyReason(), /version 3/);
   // A daemon start recovers interrupted Runs: a store that holds none and can't write has nothing to recover.
   store.recoverInterrupted();
   assert.equal(bytes(file), text);
@@ -2404,6 +2404,17 @@ const prEvent = (n, extra = {}) => ({
   changes: [{ kind: "comment", id: String(n), text: "fix this" }],
   branch: "feature",
   ...extra,
+});
+
+test("only stores with Angelo watches require an ownership-aware scheduler", () => {
+  const { store, file, options } = setup();
+  const routine = store.create({ ...prSpec, angelo: true });
+  assert.equal(JSON.parse(bytes(file)).version, 2);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(bytes(file)), version: 1 }));
+  assert.equal(createRoutineStore(options).get(routine.id).angelo, true);
+  assert.equal(JSON.parse(bytes(file)).version, 2);
+  store.remove(routine.id);
+  assert.equal(JSON.parse(bytes(file)).version, 1);
 });
 
 test("create accepts a pull-request trigger on a chat target", () => {

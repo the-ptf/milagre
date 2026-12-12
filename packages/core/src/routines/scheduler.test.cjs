@@ -2126,16 +2126,19 @@ test("an Orchestrator that refuses a Run fails it, and three failures in a row p
 });
 
 test("Angelo rechecks the Routine, hand-back and the origin after runner setup", async () => {
-  for (const change of ["pause", "remove", "hold", "idle", "now"]) {
+  for (const change of ["pause", "remove", "hold", "idle", "now", "level", "branch"]) {
+    let branch = "feature";
     const plan = { whileBusy: change === "now", prompt: "" };
     const ctx = triggers({
       chatOptions: {
-        ...onFeature,
+        pullRequestWorktree: async () => ({ branch }),
         angeloPlan: () => plan,
         angeloRunner: async (routine) => {
           if (change === "pause") ctx.store.update(routine.id, { enabled: false });
           else if (change === "remove") ctx.store.remove(routine.id);
           else if (change === "hold") plan.hold = true;
+          else if (change === "branch") branch = "main";
+          else if (change === "level") ctx.store.update(routine.id, { trigger: { ...routine.trigger, settings: { level: 1 } } });
           else ctx.state.busy.add("c1");
           return { chatId: "angelo" };
         },
@@ -2144,8 +2147,17 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
     const routine = createBabysit(ctx, { level: 4 });
     ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
     await ctx.scheduler.tick();
-    assert.equal(ctx.calls.send.length, change === "now" ? 1 : 0, change);
-    if (change === "now") assert.equal(ctx.calls.send[0].context.babysit.level, 1);
+    const sent = ["now", "level", "branch"].includes(change);
+    assert.equal(ctx.calls.send.length, sent ? 1 : 0, change);
+    if (sent) {
+      assert.equal(ctx.calls.send[0].context.babysit.level, 1);
+      assert.equal(ctx.calls.send[0].canDeliver(), true);
+      ctx.store.update(routine.id, { trigger: { ...routine.trigger, settings: { level: 2 } } });
+      assert.equal(ctx.calls.send[0].canDeliver(), false);
+      ctx.scheduler.observe("angelo", { type: "turn-cancelled", limitResumeAborted: true });
+      assert.equal(ctx.calls.defer.length, 1);
+      assert.deepEqual(ctx.store.runs(routine.id), []);
+    }
     if (change === "idle" || change === "hold") assert.equal(ctx.calls.defer.length, 1);
   }
 });

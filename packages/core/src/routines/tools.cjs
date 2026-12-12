@@ -384,7 +384,7 @@ function createRoutineTools({
         description: "Stop this PR's babysitting when the owner's stop rule is met.",
         run: async ({ id }) => {
           if (id !== watched.id || !ownsStopRule(chatId, store.get(id))) throw new Error("This Run can only stop its own babysitting Routine.");
-          remove(id, { byChat: chatId });
+          store.complete(id, "own-rule");
           return "Stopped babysitting this PR.";
         },
       });

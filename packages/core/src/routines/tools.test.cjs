@@ -567,7 +567,7 @@ test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks,
   assert.match(refused.text, /leave out the fallback/);
 });
 
-test("a hidden runner can only delete its own watched Routine while its stop rule applies", async () => {
+test("a hidden runner can only complete its own watched Routine while its stop rule applies", async () => {
   const { store, call } = setup();
   await call("heartbeat_create", create);
   await call("heartbeat_create", { ...create, name: "another" });
@@ -579,6 +579,7 @@ test("a hidden runner can only delete its own watched Routine while its stop rul
   await assert.rejects(remove.run({ id: "id1" }), /only stop its own/);
   allowed = true;
   await remove.run({ id: "id1" });
-  assert.equal(store.get("id1"), null);
+  assert.equal(store.get("id1").completedReason, "own-rule");
+  assert.equal(store.get("id1").enabled, false);
   assert.ok(store.get("id2"));
 });

@@ -51,7 +51,7 @@ const RUN_STATUSES = new Set(["running", "acted", "quiet", "failed", "skipped-bu
 const PURGE_AFTER_MS = 30 * 864e5;
 const MAINTAIN_EVERY_MS = 3600_000;
 const NO_NEXT_RUN = "schedule has no next run";
-const VERSION = 1;
+const VERSION = 2;
 
 function parseExpiresIn(value) {
   const match = typeof value === "string" ? /^(\d+)([mhd])$/.exec(value) : null;
@@ -472,7 +472,7 @@ function createRoutineStore({
       return empty();
     }
     if (!isObject(parsed) || !Array.isArray(parsed.routines) || !isObject(parsed.runs)) return openReadOnly(`${file} has an unexpected shape`);
-    if (parsed.version !== undefined && parsed.version !== VERSION) {
+    if (parsed.version !== undefined && parsed.version !== 1 && parsed.version !== VERSION) {
       return openReadOnly(
         finite(parsed.version) && parsed.version > VERSION
           ? `${file} is version ${parsed.version}, newer than this Milagre reads`
@@ -524,7 +524,7 @@ function createRoutineStore({
       } catch (error) {
         console.error("[routines] could not save the store without its invalid records", error);
       }
-    }
+    } else if (parsed.version !== VERSION && routines.some((routine) => routine.angelo)) write(state);
     return state;
   }
 
@@ -546,6 +546,7 @@ function createRoutineStore({
   }
 
   function write(state, target = file, mode) {
+    if (target === file) state.version = state.routines.some((routine) => routine.angelo) ? VERSION : 1;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const temp = `${target}.${crypto.randomUUID()}.tmp`;
     try {
@@ -605,12 +606,8 @@ function createRoutineStore({
       .toSorted((a, b) => b.createdAt - a.createdAt)
       .map(copy);
   }
-  function get(routineId) {
-    return copy(find(data, routineId) ?? null);
-  }
-  function runs(routineId) {
-    return (data.runs[routineId] ?? []).toReversed().map(copy);
-  }
+  const get = (routineId) => copy(find(data, routineId) ?? null);
+  const runs = (routineId) => (data.runs[routineId] ?? []).toReversed().map(copy);
 
   function upsertHeartbeat({ chatId, name, prompt, cron, every, timezone, maxRuns, expiresIn, provider, model, permissionMode, createdBy }) {
     assertWritable();

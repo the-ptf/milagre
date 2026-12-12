@@ -135,7 +135,11 @@ function nowContent(status: AngeloBabysitStatus) {
     case "closed":
       return { icon: CheckmarkCircle02Icon, title: `${pr} was closed`, body: "Angelo stopped babysitting it." };
     case "ended":
-      return { icon: CheckmarkCircle02Icon, title: `Stopped watching ${pr}`, body: "Angelo stopped babysitting it." };
+      return {
+        icon: CheckmarkCircle02Icon,
+        title: `Stopped watching ${pr}`,
+        body: status.stopReason === "own-rule" ? "Your stop rule was met." : "Angelo stopped babysitting it.",
+      };
     case "held":
       return { icon: Wrench01Icon, title: `${pr} is back in this Chat`, body: "Angelo holds its passes until your next turn here ends." };
     case "asking":

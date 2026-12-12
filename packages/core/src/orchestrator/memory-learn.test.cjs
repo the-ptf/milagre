@@ -81,7 +81,8 @@ test("an update that changes nothing but word order or case is still ignored", a
 test("PR learning adds only local notes, keeps review suggestions disabled and cannot rewrite memory", async () => {
   const { createLearning } = require("./memory-learn.cjs");
   const local = { ...NOTES[1], project: "/app" };
-  let data = { memory: { notes: [NOTES[0], local] } };
+  let data = { messages: [], memory: { notes: [NOTES[0], local] } };
+  const before = structuredClone(data.memory.notes);
   const prompts = [];
   const learning = createLearning({
     store: {
@@ -90,7 +91,8 @@ test("PR learning adds only local notes, keeps review suggestions disabled and c
         data = fn(data);
       },
     },
-    settings: () => ({ babysitLearn: true }),
+    settings: () => ({ babysitLearn: true, learnFromChat: true }),
+    conversationLines: () => [],
     call:
       () =>
       async ({ prompt }) => {
@@ -101,7 +103,7 @@ test("PR learning adds only local notes, keeps review suggestions disabled and c
   await learning.fromBabysitting("Review comment", "/app", "review");
   assert.match(prompts[0], /Project: \/app/);
   assert.ok(!prompts[0].includes(NOTES[0].text));
-  assert.deepEqual(data.memory.notes.slice(0, 2), [NOTES[0], local]);
+  assert.deepEqual(data.memory.notes.slice(0, 2), before);
   const suggestion = data.memory.notes[2];
   assert.equal(suggestion.project, "/app");
   assert.equal(suggestion.source, "PR review");
@@ -109,4 +111,12 @@ test("PR learning adds only local notes, keeps review suggestions disabled and c
   assert.equal(memoryForTask([suggestion], "/app"), "");
   assert.match(memoryForTask([{ ...suggestion, enabled: true }], "/app"), /Use pnpm/);
   assert.equal(memoryForTask([{ ...suggestion, enabled: true }], "/other"), "");
+  await learning.after(Promise.resolve(), { text: "My message" });
+  assert.ok(!prompts[1].includes(suggestion.text));
+  const pending = learning.fromBabysitting("Old comment", "/app", "review");
+  learning.actions.forgetMemory();
+  await pending;
+  assert.deepEqual(data.memory.notes, []);
+  await learning.fromBabysitting("New comment", "/app", "review");
+  assert.equal(data.memory.notes.length, 1);
 });

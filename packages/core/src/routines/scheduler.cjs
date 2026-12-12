@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require("node:util");
 const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { clock, parsePass } = require("@milagre/shared/routines");
 const { renderRoutinePrompt } = require("@milagre/shared/routine-prompt");
@@ -141,6 +142,45 @@ function passMessage(route, routine, run, worktree, now) {
   return { body, prompt: text + extra + BABYSIT_PASS_HINT, context, settings: claimed ?? claimedSettings(routine), pinned };
 }
 
+async function deliverPullRequest(routine, run, { stopped, store, chats, pending, now, chatGone, finish, deliver }) {
+  const chatId = routine.target.chatId;
+  if (chatGone(chatId)) {
+    store.complete(routine.id, "chat gone");
+    finish(run, chatId, { status: "failed", error: "chat gone" });
+    return;
+  }
+  const { url } = routine.trigger;
+  const canStart = () => canStartPass({ stopped: stopped(), store, run, routine, now, chatGone, finish });
+  if (!canStart()) return;
+  const plan = chats.angeloPlan?.(routine);
+  const prepare = plan && !plan.hold && (plan.whileBusy || (!pending.has(chatId) && !chats.busy(chatId)));
+  const runner = prepare ? await chats.angeloRunner(routine, run) : null;
+  const worktree = await Promise.resolve()
+    .then(() => chats.pullRequestWorktree?.(chatId, url))
+    .catch(() => null);
+  if (!canStart()) return;
+  routine = store.get(routine.id);
+  const route = babysitRoute(chats, pending, routine, runner);
+  if (!route) {
+    store.deferRun(run.id, now() + COMMENT_RETRY_MS);
+    return;
+  }
+  const message = passMessage(route, routine, run, worktree, now);
+  message.canDeliver = () => {
+    const current = store.get(routine.id);
+    if (stopped() || !current?.enabled || current.completedAt || chatGone(chatId) || current.target.chatId !== chatId || current.trigger.url !== url)
+      return false;
+    if (!isDeepStrictEqual(current.trigger, routine.trigger)) return false;
+    const latest = chats.angeloPlan?.(current);
+    if (!runner) return !latest;
+    if (!latest || latest.hold) return false;
+    return (!pending.has(chatId) && !chats.busy(chatId)) || (latest.whileBusy && message.context.babysit.level === 1);
+  };
+  const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
+  pending.set(route.to, entry);
+  await deliver(route.to, entry, message);
+}
+
 function createRoutineScheduler({
   store,
   chats,
@@ -223,7 +263,7 @@ function createRoutineScheduler({
     Promise.resolve(started).then(
       (result) => {
         if (result?.turnId) entry.turnId ??= result.turnId;
-        if (result?.steered) release(chatId, entry, BUSY);
+        if ((result?.cancelled && entry.comment) || result?.steered) release(chatId, entry, BUSY);
         else if (!result?.turnId) release(chatId, entry, "turn did not start");
         return null;
       },
@@ -386,43 +426,6 @@ function createRoutineScheduler({
     await deliver(chatId, entry, { body: text, prompt: text + PASS_HINT, context, settings: claimedSettings(routine) });
   }
 
-  async function deliverPullRequest(routine, run) {
-    const chatId = routine.target.chatId;
-    if (chatGone(chatId)) {
-      store.complete(routine.id, "chat gone");
-      finish(run, chatId, { status: "failed", error: "chat gone" });
-      return;
-    }
-    const { url } = routine.trigger;
-    const worktree = await Promise.resolve()
-      .then(() => chats.pullRequestWorktree?.(chatId, url))
-      .catch(() => null);
-    const canStart = () => canStartPass({ stopped, store, run, routine, now, chatGone, finish });
-    if (!canStart()) return;
-    const plan = chats.angeloPlan?.(routine);
-    const prepare = plan && !plan.hold && (plan.whileBusy || (!pending.has(chatId) && !chats.busy(chatId)));
-    const runner = prepare ? await chats.angeloRunner(routine, run) : null;
-    if (!canStart()) return;
-    const route = babysitRoute(chats, pending, routine, runner);
-    if (!route) {
-      store.deferRun(run.id, now() + COMMENT_RETRY_MS);
-      return;
-    }
-    const message = passMessage(route, routine, run, worktree, now);
-    if (runner)
-      message.canDeliver = () => {
-        const current = store.get(routine.id);
-        if (stopped || !current?.enabled || current.completedAt || chatGone(chatId) || current.target.chatId !== chatId || current.trigger.url !== url)
-          return false;
-        const latest = chats.angeloPlan?.(current);
-        if (!latest || latest.hold) return false;
-        return (!pending.has(chatId) && !chats.busy(chatId)) || (latest.whileBusy && message.context.babysit.level === 1);
-      };
-    const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
-    pending.set(route.to, entry);
-    await deliver(route.to, entry, message);
-  }
-
   async function dispatch(routine, run) {
     if (routine.flow || toOrchestrator(routine)) {
       if (!run.event && !scheduleAllows(routine, run)) return;
@@ -431,7 +434,8 @@ function createRoutineScheduler({
     }
     if (run.event) {
       if (isComment(run.event)) await deliverComment(routine, run);
-      else if (isPullRequest(run.event)) await deliverPullRequest(routine, run);
+      else if (isPullRequest(run.event))
+        await deliverPullRequest(routine, run, { stopped: () => stopped, store, chats, pending, now, chatGone, finish, deliver });
       else await runInNewChat(routine, run);
     } else if (scheduleAllows(routine, run)) {
       if (routine.target.kind === "new-chat") await runInNewChat(routine, run);
@@ -452,6 +456,12 @@ function createRoutineScheduler({
   function release(chatId, entry, error, event) {
     if (pending.get(chatId) !== entry) return;
     pending.delete(chatId);
+    if (entry.comment && !entry.turnStarted && (event?.limitResumeAborted || error === BUSY)) {
+      if (event) event.quiet = true;
+      store.deferRun(entry.runId, now() + COMMENT_RETRY_MS);
+      onChange();
+      return;
+    }
     if (retries(entry, error, event)) {
       if (event) event.quiet = true;
       startRetry(chatId, entry, error);

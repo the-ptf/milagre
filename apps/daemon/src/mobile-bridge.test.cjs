@@ -2190,6 +2190,8 @@ test("a provider's masked question counts as a secret by the question this compu
   const hostRuns = { read: async () => ({ runs: { "/p#1": { questions: [masked, plain] } } }) };
   const answer = (requestId, extra = {}) => ({ method: "agent:answer-question", args: [{ chatId: "/p#1", requestId, answers: {}, ...extra }] });
   assert.equal(await carriesSecret(answer("q-1", { chatId: "/p#2" }), hostRuns), false, "a question is looked up in its own Chat");
+  assert.equal(await carriesSecret({ method: "babysit:act", args: ["/p#1", "answer", { requestId: "q-1" }] }, hostRuns), true);
+  assert.equal(await carriesSecret({ method: "babysit:act", args: ["/p#1", "resume"] }, hostRuns), false);
   assert.equal(await carriesSecret(answer("q-1"), hostRuns), true, "an older phone that sends no flag still goes through the sealed check");
   assert.equal(await carriesSecret(answer("q-2"), hostRuns), false);
   assert.equal(await carriesSecret(answer("q-2", { secretAnswer: true }), hostRuns), true);

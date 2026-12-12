@@ -1011,6 +1011,7 @@ test("a secret value never leaves over a route that ends TLS before the computer
     tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { pw: ["x"] }, secretAnswer: true }]),
     /encrypted connection/,
   );
+  await assert.rejects(tunnel.call("babysit:act", ["c", "answer", { routineId: "r", requestId: "q1", answers: { pw: ["x"] } }]), /encrypted connection/);
   assert.deepEqual(sent, [], "nothing reached the tunnel");
   await tunnel.call("secrets:list", []);
   await tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { k: ["yes"] } }]);

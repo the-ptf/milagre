@@ -144,7 +144,7 @@ function NowCard({ status, act, source, busy, mergeButton }: { busy: boolean; st
   } else if (status.state === "merged" || status.state === "closed" || status.state === "ended") {
     icon = status.state === "merged" ? GitMergeIcon : CheckmarkCircle02Icon;
     title = status.state === "merged" ? `Merged ${pr}` : status.state === "closed" ? `${pr} was closed` : `Stopped watching ${pr}`;
-    body = "Angelo stopped babysitting it.";
+    body = status.stopReason === "own-rule" ? "Your stop rule was met." : "Angelo stopped babysitting it.";
   } else if (status.state === "held") {
     title = `${pr} is back in this Chat`;
     body = "Angelo holds its passes until your next turn here ends.";

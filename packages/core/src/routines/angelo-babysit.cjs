@@ -5,11 +5,11 @@ const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { validAnswers } = require("../agents/questions.cjs");
-const { isGreen, mergeWatchedPullRequest } = require("./pull-request-watch.cjs");
+const { isGreen, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
 
 const BABYSIT_DEFAULT_DAYS = 30;
 const DAY_MS = 864e5;
-const BABYSIT_STOPS = new Set(["merged", "closed", "green", "failures", "expired"]);
+const BABYSIT_STOPS = new Set(["merged", "closed", "green", "failures", "expired", "own-rule"]);
 const ITEMS_MAX = 60;
 const LABELS = { fixed: "fixed", answered: "answered", "left alone": "left" };
 const OUTCOME_LINE = /^\s*[-*]?\s*\**(Fixed|Answered|Left alone)\**\s*:\**\s*(.+?)\s*$/i;
@@ -91,10 +91,11 @@ function attentionIn(run) {
 function stateOf(entry, { attention, enabled, ready, busy }) {
   const end = entry.end?.reason;
   if (end === "merged" || end === "closed") return end;
+  if (end && end !== "green") return "ended";
   if (entry.mode === "ask" && !entry.accepted) return "asking";
   if (entry.held) return "held";
   if (attention) return "needs-you";
-  if (busy && !end) return "working";
+  if (busy) return "working";
   if (ready) return "ready";
   if (end) return "ended";
   return enabled ? "waiting" : "paused";
@@ -118,7 +119,11 @@ async function answerRunner(entry, input, request, port, learn) {
   )
     throw new Error("Answer every question before submitting.");
   const summary = request.questions
-    .map((question) => (question.secret ? "[hidden answer]" : answers?.[question.id]?.join(", ")))
+    .map(({ id, secret }) => {
+      if (secret) return "[hidden answer]";
+      const count = images?.[id]?.length;
+      return [answers?.[id]?.join(", "), count && (count === 1 ? "1 image" : `${count} images`)].filter(Boolean).join(", ");
+    })
     .filter(Boolean)
     .join(", ");
   if (!(await port.answer(entry.runner, request.requestId, answers, images, summary))) throw new Error(refused);
@@ -133,18 +138,17 @@ function chatWorkspace(origin, state) {
   return origin?.workspacePath ?? state?.worktrees?.[origin?.worktree_id]?.path ?? null;
 }
 
-function trayStatus({ routine, entry }, store, chats, settings, port, cachedState, session) {
+function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, cachedState, session) {
   const chatId = entry.origin;
   const attention = attentionIn(chats.runs?.[entry.runner]);
   const runs = store.runs(routine.id);
   const passes = runs.filter((run) => run.status !== "running" && run.status !== "missed");
   const working = runs.find((run) => run.status === "running" && run.chatId && run.chatId === entry.runner);
-  const snapshot = store.prSnapshot(routine.id)?.snapshot ?? entry.finalSnapshot ?? null;
   const projectPath = projectOfKey(chatId);
   const state = stateOf(entry, {
     attention,
     enabled: routine.enabled,
-    ready: entry.end?.reason === "green" || isGreen(snapshot),
+    ready: Boolean(snapshot?.headOid) && isGreen(snapshot),
     busy: Boolean(entry.runner && chats.isBusy?.(entry.runner)),
   });
   return {
@@ -154,6 +158,7 @@ function trayStatus({ routine, entry }, store, chats, settings, port, cachedStat
     runnerChatId: entry.runner ?? null,
     since: routine.createdAt,
     endedAt: entry.end?.at ?? null,
+    stopReason: entry.end?.reason ?? null,
     level: routine.trigger.settings?.level ?? 3,
     takeOver: settings?.babysitTakeOver ?? "idle",
     memory: settings?.babysitMemory !== false && Boolean(port?.memory?.(projectPath)),
@@ -167,6 +172,66 @@ function trayStatus({ routine, entry }, store, chats, settings, port, cachedStat
     items: entry.items ?? [],
     cwd: chatWorkspace(session(chatId), cachedState(projectPath)),
   };
+}
+
+function trayActions({ data, store, chats, refreshed, settings, port, cachedState, session, needsYou, read, merge, now }) {
+  function completedTrays() {
+    return Object.entries(data.routines)
+      .filter(([, entry]) => entry.mode !== "chat" && !entry.dismissed && (!entry.end || entry.end.reason === "green"))
+      .map(([id]) => store.get(id))
+      .filter((routine) => routine?.completedReason === "green");
+  }
+
+  function routineFor(chatId) {
+    let best = null;
+    for (const [id, entry] of Object.entries(data.routines).toReversed()) {
+      if (entry.origin !== chatId || entry.mode === "chat" || entry.dismissed) continue;
+      const routine = store.get(id);
+      if (!routine) continue;
+      const snapshot = refreshed.has(id) ? refreshed.get(id) : store.prSnapshot(id)?.snapshot;
+      const live = !entry.end && !routine.completedAt;
+      const actionable = live || (entry.end?.reason === "green" && isGreen(snapshot));
+      const rank = !actionable ? 0 : needsYou(entry.runner) ? 4 : entry.mode === "ask" && !entry.accepted ? 3 : isGreen(snapshot) ? 2 : 1;
+      if (!best || rank > best.rank) best = { routine, entry, snapshot, rank };
+    }
+    return best;
+  }
+
+  /** What the tray above `chatId`'s composer shows, or null when Angelo isn't babysitting a PR it opened. */
+  function status(chatId) {
+    const found = routineFor(chatId);
+    if (!found) return null;
+    return trayStatus(found, store, chats, settings(), port(), cachedState, session);
+  }
+
+  async function mergeReady(routine, entry, input, snapshotChanged) {
+    const confirmed = () => {
+      const current = status(entry.origin);
+      const pr = current?.pr;
+      if (
+        current?.routineId !== routine.id ||
+        current.state !== "ready" ||
+        !pr.head ||
+        pr.head !== input.head ||
+        pr.repo !== input.repo ||
+        pr.number !== input.number
+      )
+        throw new Error("The PR changed. Check it again before merging.");
+      return pr;
+    };
+    const pr = confirmed();
+    const fresh = await read(pr);
+    confirmed();
+    if (!isGreen(fresh) || fresh.headOid !== pr.head) {
+      snapshotChanged(routine, fresh, true);
+      throw new Error("The PR changed. Check it again before merging.");
+    }
+    await merge(pr);
+    entry.end = { reason: "merged", at: now() };
+    if (!routine.completedAt) store.complete(routine.id, "merged");
+  }
+
+  return { completedTrays, routineFor, status, mergeReady };
 }
 
 /**
@@ -185,6 +250,7 @@ function createAngeloBabysit({
   chatSettings,
   openState,
   merge = mergeWatchedPullRequest,
+  read = readPullRequestSnapshot,
   keepTarget,
   track,
   changed,
@@ -195,6 +261,7 @@ function createAngeloBabysit({
 }) {
   const where = file ? path.join(path.dirname(file), "babysit-angelo.json") : null;
   const data = load(where);
+  const refreshed = new Map();
   let port = null;
   const settings = () => port?.settings?.() ?? null;
   const entryOf = (routineId) => data.routines[routineId] ?? null;
@@ -242,7 +309,7 @@ function createAngeloBabysit({
     if (entry && entry.mode !== "chat") {
       entry.end = { reason, at: now() };
       save();
-      if (reason === "green") readyNotice(routine, entry);
+      readyNotice(entry.origin);
       touch(entry.origin);
       return;
     }
@@ -258,8 +325,11 @@ function createAngeloBabysit({
     );
   }
 
-  function readyNotice(routine, entry) {
-    if (entry.notified || settings()?.babysitNotifyReady === false) return;
+  function readyNotice(chatId) {
+    if (settings()?.babysitNotifyReady === false) return;
+    const found = routineFor(chatId);
+    if (!found || found.entry.notified || !isGreen(found.snapshot) || status(chatId)?.state !== "ready") return;
+    const { routine, entry } = found;
     entry.notified = true;
     save();
     notifyWaiting({
@@ -328,47 +398,38 @@ function createAngeloBabysit({
     if (!SIGNALS.has(event?.type)) return;
     for (const [routineId, entry] of Object.entries(data.routines)) {
       if (entry.runner === chatId) {
-        if (isTurnEnd(event)) collect(routineId, entry);
+        if (isTurnEnd(event) && !event.limitResumeAborted) collect(routineId, entry);
+        readyNotice(entry.origin);
         touch(entry.origin);
       } else if (entry.origin === chatId) {
         if (entry.held && isTurnEnd(event)) {
           entry.held = false;
           save();
+          readyNotice(chatId);
         }
         touch(chatId);
       }
     }
   }
 
-  function routineFor(chatId) {
-    const matches = Object.entries(data.routines).filter(([, entry]) => entry.origin === chatId && entry.mode !== "chat" && !entry.dismissed);
-    for (const [routineId, entry] of matches.toReversed()) {
-      const routine = store.get(routineId);
-      if (routine) return { routine, entry };
-    }
-    return null;
-  }
-
   function needsYou(runnerChatId) {
     return attentionIn(runnerChatId ? chats.runs?.[runnerChatId] : null);
   }
 
-  /** What the tray above `chatId`'s composer shows, or null when Angelo isn't babysitting a PR it opened. */
-  function status(chatId) {
-    const found = routineFor(chatId);
-    if (!found) return null;
-    return trayStatus(found, store, chats, settings(), port, cachedState, session);
-  }
-
-  async function mergeReady(routine, entry, input) {
-    const current = status(entry.origin);
-    const { pr } = current;
-    if (current.state !== "ready" || !pr.head || pr.head !== input.head || pr.repo !== input.repo || pr.number !== input.number)
-      throw new Error("The PR changed. Check it again before merging.");
-    await merge(pr);
-    entry.end = { reason: "merged", at: now() };
-    if (!routine.completedAt) store.complete(routine.id, "merged");
-  }
+  const { completedTrays, routineFor, status, mergeReady } = trayActions({
+    data,
+    store,
+    chats,
+    refreshed,
+    settings,
+    port: () => port,
+    cachedState,
+    session,
+    needsYou,
+    read,
+    merge,
+    now,
+  });
 
   async function act(chatId, action, input = {}) {
     const found = routineFor(chatId);
@@ -389,10 +450,11 @@ function createAngeloBabysit({
     } else if (action === "resume") entry.held = false;
     else if (action === "dismiss") entry.dismissed = true;
     else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
-    else if (action === "merge") await mergeReady(routine, entry, input);
+    else if (action === "merge") await mergeReady(routine, entry, input, snapshotChanged);
     else throw new Error("That isn't something Angelo does with a PR.");
     save();
     changed();
+    readyNotice(chatId);
     touch(chatId);
     return status(chatId);
   }
@@ -402,6 +464,7 @@ function createAngeloBabysit({
     for (const id of routineIds)
       if (data.routines[id]) {
         touch(data.routines[id].origin);
+        refreshed.delete(id);
         delete data.routines[id];
         any = true;
       }
@@ -410,17 +473,24 @@ function createAngeloBabysit({
 
   function snapshotChanged(routine, snapshot, ending) {
     const entry = entryOf(routine.id);
-    if (!entry || entry.mode === "chat") return;
+    if (!entry || entry.mode === "chat" || entry.dismissed || (entry.end && entry.end.reason !== "green")) return;
     if (ending) {
-      const { headOid, totalChecks, reviewDecision } = snapshot;
-      entry.finalSnapshot = { headOid, totalChecks, reviewDecision };
-      return;
-    }
-    if (isGreen(snapshot)) readyNotice(routine, entry);
+      if (!entry.end && routine.completedReason === "green") entry.end = { reason: "green", at: routine.completedAt };
+      if (snapshot?.state === "MERGED" || snapshot?.state === "CLOSED") {
+        const reason = snapshot.state.toLowerCase();
+        if (!routine.completedAt) store.complete(routine.id, reason);
+        else noteStopped(routine, reason);
+        return;
+      }
+      refreshed.set(routine.id, snapshot && { ...snapshot, comments: [] });
+      if (!routine.completedAt && isGreen(snapshot) && !store.prSnapshot(routine.id)) return;
+    } else refreshed.delete(routine.id);
+    readyNotice(entry.origin);
     touch(entry.origin);
   }
 
   return {
+    completedTrays,
     ownsStopRule(chatId, routine) {
       const entry = entryOf(routine?.id);
       return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());

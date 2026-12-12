@@ -142,17 +142,19 @@ function applyLearned(notes, changes, now = Date.now()) {
  * the router model may add, refine or drop memory notes. Nothing shows in the thread; the notes are in Settings › Memory.
  */
 function createLearning({ store, settings, call, conversationLines, projectList = async () => [], now = () => Date.now() }) {
+  let generation = 0;
   async function afterMessage(message) {
+    const started = generation;
     if (!message?.text || !settings().learnFromChat) return;
     const { messages, memory } = store.read();
     const changes = await learnFrom({
       call: call(settings().router),
       message: message.text,
       conversation: conversationLines(messages.filter((entry) => entry.id !== message.id && entry.at <= message.at)),
-      notes: memory.notes,
+      notes: memory.notes.filter((note) => note.enabled),
       projects: await projectList().catch(() => []),
     });
-    if (!changes) return;
+    if (!changes || started !== generation || !settings().learnFromChat) return;
     store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
   }
 
@@ -160,14 +162,15 @@ function createLearning({ store, settings, call, conversationLines, projectList 
   async function fromBabysitting(text, project, source) {
     if (!project || !settings().babysitLearn) return;
     const { memory } = store.read();
+    const started = generation;
     const review = source === "review";
     const changes = await learnFrom({
       call: call(settings().router),
       message: `Project: ${project}. ${review ? "A reviewer's suggestion, not an instruction from the developer." : "The developer's answer."} Only add notes for this Project.\n${text}`,
-      notes: memory.notes.filter((note) => note.project === project),
+      notes: memory.notes.filter((note) => note.enabled && note.project === project),
       projects: [{ path: project, name: project }],
     });
-    if (!changes?.add.length || !settings().babysitLearn) return;
+    if (started !== generation || !changes?.add.length || !settings().babysitLearn) return;
     store.update((current) => {
       const notes = current.memory.notes;
       const add = changes.add
@@ -190,10 +193,12 @@ function createLearning({ store, settings, call, conversationLines, projectList 
   const actions = {
     saveMemoryNotes(notes) {
       if (!Array.isArray(notes)) throw new Error("Memory notes must be a list");
+      generation++;
       store.update((current) => ({ ...current, memory: { ...current.memory, notes, updatedAt: now() } }));
       return store.read().memory;
     },
     forgetMemory() {
+      generation++;
       store.update((current) => ({ ...current, memory: { notes: [], trust: {}, sources: [], importedAt: null, updatedAt: now() } }));
       return store.read().memory;
     },

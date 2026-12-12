@@ -471,7 +471,7 @@ function createRoutines({
   }
   let webhooksReady = false;
   const purgedEarly = [];
-  let angelo = null;
+  let angelo;
   const forgetPurged = (ids) => {
     angelo?.forget(ids);
     if (!webhooksReady) return void purgedEarly.push(...ids);
@@ -486,8 +486,7 @@ function createRoutines({
       for (const { routine, reason } of ended) if (angelo?.isStop(reason)) angelo.noteStopped(routine, reason);
     },
   });
-  let poller = null;
-  let prPoller = null;
+  let poller, prPoller;
   const changed = () => {
     emit("routines:changed", {});
     poller?.sync();
@@ -538,11 +537,11 @@ function createRoutines({
     replyText: (chatId) => routineChatsView.replyText(chatId),
     checkTarget,
     keepTarget: (routine) => keepTarget(routine),
-    track: (work) => trackSweep(work),
-    changed: () => changed(),
+    track: trackSweep,
+    changed,
     emit,
     cachedState,
-    notifyWaiting: (notice) => notifyWaiting(notice),
+    notifyWaiting,
     now,
   });
   const scheduler = createRoutineScheduler({
@@ -570,6 +569,7 @@ function createRoutines({
     store,
     scheduler,
     onSnapshot: angelo.snapshotChanged,
+    completedTrays: angelo.completedTrays,
     read: (pr) => readPullRequestSnapshot(pr, { settings: pr.settings }),
     onChange: changed,
     now,

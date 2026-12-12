@@ -3383,3 +3383,27 @@ test("a send to a held Chat waits, counted as sending, and starts once the hold 
   assert.equal(h.session("/projects/alpha").turns.length, 2);
   assert.equal(h.host.turnHolds.sending(chatId), false);
 });
+
+test("a babysit pass revoked after staging or during provider setup leaves no busy Chat or sent message", async (t) => {
+  for (const duringSetup of [false, true]) {
+    let allowed = true;
+    const h = harness({
+      hooks: {
+        startTurn: async ({ canStart }) => {
+          allowed = false;
+          return { cancelled: !canStart(), turnId: null };
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const send = await h.host.send(
+      message(ALPHA, "PR changed", {
+        context: babysitContext,
+        canStart: () => allowed && (duringSetup || !Object.keys(h.host.runs).length),
+      }),
+    );
+    assert.equal((await send.started)?.cancelled, true);
+    assert.equal(h.host.isBusy(`${ALPHA}#${send.sessionId}`), false);
+    assert.equal((await h.states.allMessages(ALPHA)).length, 0);
+  }
+});

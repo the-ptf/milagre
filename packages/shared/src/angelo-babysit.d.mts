@@ -17,6 +17,7 @@ export interface AngeloBabysitStatus {
   runnerChatId: string | null;
   since: number;
   endedAt: number | null;
+  stopReason?: string | null;
   level: number;
   takeOver: "idle" | "ask" | "now";
   /** Its passes get Angelo's memory of the owner. */

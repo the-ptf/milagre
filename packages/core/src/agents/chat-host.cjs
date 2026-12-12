@@ -1101,13 +1101,13 @@ class ChatHost {
             return null;
           })
         : Promise.resolve("");
+    const guarded = request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken || (babysit && request.canStart);
     const started = ready
       .then(async (handoffBrief) => {
         if (handoffBrief === null) return null;
         if (request.canStart && !request.canStart()) {
-          if (request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken)
-            await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry);
-          return null;
+          if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry);
+          return babysit ? { cancelled: true, turnId: null, steered: false } : null;
         }
         const prompt = withLead(framedBrief(handoffBrief), turn.prompt);
         const launchedTurn = { ...turn, prompt };
@@ -1122,12 +1122,9 @@ class ChatHost {
           resumeId: target.resumeId,
           rewind: request.rewind,
           messageId: pendingId,
-          ...(request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken
-            ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId }
-            : {}),
+          ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId } : {}),
         });
-        if ((request.limitResumeId || request.limitSwitchToken || request.queueReleaseToken) && result?.cancelled)
-          await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry);
+        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry);
         return result;
       })
       .catch((error) => {

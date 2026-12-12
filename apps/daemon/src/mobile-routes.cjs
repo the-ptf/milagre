@@ -125,7 +125,7 @@ const masksAnswer = (runs, chatId, requestId) =>
  * out. A masked question is known by the question this computer holds, whatever the phone says about it.
  */
 async function carriesSecret(request, hostRuns) {
-  if (request.method === "secrets:set") return true;
+  if (request.method === "secrets:set" || (request.method === "babysit:act" && request.args[1] === "answer")) return true;
   if (request.method !== "agent:answer-question") return false;
   const { chatId, requestId, secretAnswer } = request.args[0] ?? {};
   return isSecretRequest(requestId) || secretAnswer === true || masksAnswer((await hostRuns.read()).runs, chatId, requestId);

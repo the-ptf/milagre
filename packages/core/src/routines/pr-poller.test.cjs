@@ -43,7 +43,7 @@ function fakeTimers() {
   };
 }
 
-function setup({ file, settings = {}, onSnapshot } = {}) {
+function setup({ file, settings = {}, onSnapshot, completedTrays } = {}) {
   const dir = file ? path.dirname(file) : fs.mkdtempSync(path.join(os.tmpdir(), "pr-poller-"));
   file ??= path.join(dir, "routines.json");
   const clock = { t: START };
@@ -69,6 +69,7 @@ function setup({ file, settings = {}, onSnapshot } = {}) {
       return structuredClone(world.next);
     },
     onSnapshot,
+    completedTrays,
     onChange: () => changes.push(clock.t),
     now: () => clock.t,
     setTimeout: timers.setTimeout,
@@ -474,4 +475,30 @@ test("a quiet passing snapshot notifies the tray even when watching continues", 
   }
   assert.deepEqual(ctx.delivered, []);
   assert.deepEqual(seen, [1, 0]);
+});
+
+test("a completed green tray refreshes across restarts without delivering new passes", async () => {
+  let id;
+  const seen = [];
+  const ctx = setup({
+    settings: { stopWhenGreen: true },
+    completedTrays: () => (ctx.store.get(id)?.completedAt && !seen.includes("MERGED") ? [ctx.store.get(id)] : []),
+    onSnapshot: (_, next, ending) => {
+      if (ending) seen.push(next.state);
+    },
+  });
+  id = ctx.routine().id;
+  ctx.poller.start();
+  ctx.world.next = snapshot({ totalChecks: 1 });
+  await ctx.poller.pollNow(id);
+  await ctx.poller.pollNow(id);
+  assert.equal(ctx.store.get(id).completedReason, "green");
+  assert.equal(ctx.timers.pending().length, 1);
+  ctx.poller.stop();
+  ctx.poller.start();
+  ctx.world.next = snapshot({ state: "MERGED", comments: [comment("later")] });
+  await ctx.poller.pollNow(id);
+  assert.deepEqual(seen, ["OPEN", "MERGED"]);
+  assert.deepEqual(ctx.delivered, []);
+  assert.deepEqual(ctx.timers.pending(), []);
 });
