@@ -26,6 +26,8 @@ const link = { id: "f1713d69-569d-405b-a0b2-19bfdf565a76", name: "Shop + API", p
 const linkState = { next_id: 9, messagesInChats: true, sessions: { 3: { id: 3, agent_name: "Claude", provider: "claude", status: "Idle", title: "Old link chat", workspacePath: "/w", worktrees: [], summary: { count: 1, firstId: 1, lastId: 1, titleLine: "Old link chat" } } }, messages: [], preparations: {} };
 window.milagre = new Proxy({
   listNamedLinks: async () => [link],
+  readLink: async () => ({ state: linkState }),
+  readChatMessages: async () => ({ messages: [{ id: 1, session_id: 3, role: "user", body: "Old link chat" }], hasMore: false, total: 1 }),
   openNamedLink: () => new Promise((resolve, reject) => {
     window.finishLinkSwitch = () => resolve({ link, projects: [{ id: "p1", path: "/fixture", name: "Fixture" }, { id: "p2", path: "/second", name: "Second" }], state: structuredClone(linkState), version: 1, epoch: "link-host" });
     window.failLinkSwitch = () => reject(new Error("Link unavailable"));
@@ -91,10 +93,13 @@ async function browserChecks() {
   const expectPermissionMode = async (mode) => {
     await waitFor(modeIs(mode));
   };
-  async function openChat(title) {
+  async function pickRow(title) {
     const row = `[...document.querySelectorAll('aside [data-row]')].find(row => row.textContent.includes(${JSON.stringify(title)}))`;
     await waitFor(`!!(${row})`);
-    await evaluate(`(${row}).click()`);
+    await evaluate(`{ const row = ${row}; row.focus(); row.click(); }`);
+  }
+  async function openChat(title) {
+    await pickRow(title);
     await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes(${JSON.stringify(title)})`);
   }
   const newChat = async () => {
@@ -111,15 +116,20 @@ async function browserChecks() {
   try {
     await openRenderer(window, process.argv[2], `!!document.querySelector('[data-sidebar-new]')`);
     await openChat("Alpha chat");
-    await type("Draft for alpha");
+    await waitFor(`document.activeElement === ${prompt} && getSelection().isCollapsed && ${prompt}.contains(getSelection().anchorNode)`);
+    await window.webContents.insertText("Draft for alpha");
     await promptIs("Draft for alpha");
     await screenshot("alpha-draft");
     await openChat("Beta chat");
     await promptIs("");
     await screenshot("beta-empty");
-    await type("Draft for beta");
+    await window.webContents.insertText("Draft for beta");
+    await promptIs("Draft for beta");
+    console.log("PASS: selecting a sidebar Chat places the caret in its composer and typing follows the next selection");
     await openChat("Alpha chat");
     await promptIs("Draft for alpha");
+    await openChat("Alpha chat");
+    await waitFor(`document.activeElement === ${prompt}`);
     await openChat("Beta chat");
     await promptIs("Draft for beta");
     console.log("PASS: a draft stays in the Chat it was typed in");
@@ -323,6 +333,14 @@ async function browserChecks() {
     await newChat();
     await promptIs("Stay until Third opens");
     console.log("PASS: a superseded Project opening from a Link's heading neither takes the draft nor restarts the Chat shown");
+    await evaluate(`window.finishLinkSwitch = null`);
+    await pickRow("Old link chat");
+    await waitFor(`typeof window.finishLinkSwitch === 'function'`);
+    await evaluate(`window.finishLinkSwitch()`);
+    await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes('Old link chat')`);
+    await window.webContents.insertText("Link draft");
+    await promptIs("Link draft");
+    console.log("PASS: sidebar focus follows a Chat in another workspace");
     app.exit(0);
   } catch (error) {
     console.error(error);
