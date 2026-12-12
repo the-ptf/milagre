@@ -290,7 +290,7 @@ function App() {
     setSelectedModel,
     models,
     capabilities,
-    selectedCapability,
+    pickerCapabilities,
     cliStatus,
     refreshCliStatus,
     staleProviders,
@@ -2244,7 +2244,7 @@ function App() {
         onModelPickerOpen: refreshCliStatus,
         onUpdateCli: handleUpdateCli,
         updatingCli,
-        capability: selectedCapability,
+        ...pickerCapabilities,
       }}
       onSwitchProject={(path) => void switchProject(path)}
       onSwitchLink={(id) => void selectLink(id)}
@@ -2705,11 +2705,10 @@ function App() {
                         updatingCli={updatingCli}
                         selectedModel={selectedModel}
                         onModelChange={chooseModel}
-                        capability={selectedCapability}
-                        capabilityOf={(model) => capabilityFor(model, capabilities)}
-                        effort={effortFor(selectedCapability, effort)}
+                        {...pickerCapabilities}
+                        effort={effortFor(pickerCapabilities.capability, effort)}
                         onEffortChange={setEffort}
-                        ultracode={selectedCapability.ultracode && ultracode}
+                        ultracode={pickerCapabilities.capability.ultracode && ultracode}
                         onUltracodeChange={setUltracode}
                         fastMode={fastMode}
                         onFastModeChange={setFastMode}

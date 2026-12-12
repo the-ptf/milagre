@@ -27,7 +27,7 @@ export default function ModelSheet() {
   const { colors } = useTheme();
   const styles = useStyles();
   const bottomInset = useSheetBottomInset();
-  const params = useLocalSearchParams<{ chatId: string; model?: string; provider?: string; on?: string; busy?: string }>();
+  const params = useLocalSearchParams<{ chatId: string; hostId?: string; model?: string; provider?: string; on?: string; busy?: string }>();
   const session = useSession();
   const composer = useComposer();
   const saved = composer.preferences[params.chatId] || composer.defaults;
@@ -101,7 +101,7 @@ export default function ModelSheet() {
           checked={item.id === model.id}
           pinned={pins.includes(modelPinKey(item))}
           onPress={() => setDraft((current) => ({ ...current, model: item.id }))}
-          onPin={() => togglePin(item)}
+          onPin={togglePin && (() => togglePin(item))}
         />
       </View>
     ));
@@ -202,7 +202,14 @@ export default function ModelSheet() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginHorizontal: -8 }}>
           {model.fastMode && <FastChip value={draft.fastMode} onChange={(value) => setDraft((current) => ({ ...current, fastMode: value }))} />}
           <View style={{ flexShrink: 1 }}>
-            <ModelAccountChip key={`${draft.provider}`} scopeKey={projectOfKey(params.chatId)} provider={draft.provider} />
+            {params.hostId && session.client?.url === params.hostId && (
+              <ModelAccountChip
+                key={JSON.stringify([params.hostId, params.chatId, draft.provider])}
+                client={session.client}
+                scopeKey={projectOfKey(params.chatId)}
+                provider={draft.provider}
+              />
+            )}
           </View>
           <View style={{ flex: 1 }} />
           <PermissionChip mode={permissionMode} onPress={() => router.push({ pathname: "/permission-sheet", params: { chatId: params.chatId } })} />

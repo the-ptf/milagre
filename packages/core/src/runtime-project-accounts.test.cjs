@@ -233,6 +233,8 @@ test("a persisted usage-limit continuation resumes its unopened Project once on 
   const pending = scheduled().payload.state.sessions[sessionId].limitResume;
   assert.equal(pending.accountId, ids.work);
   assert.equal(pending.mode, "automatic");
+  await assert.rejects(first.invoke("accounts:assign", [opened.path, "claude", randomUUID()]));
+  assert.deepEqual((await first.invoke("project:snapshot", [opened.path])).state.sessions[sessionId].limitResume, pending);
   await first.flush();
   await first.close();
   clock += 180_000;

@@ -21,6 +21,30 @@ export { PERMISSION_ICONS } from "./ModelPickerFooter";
 
 type Preview = { key: string; level: EffortLevel };
 
+function focusRowControl(id: string) {
+  const button = document.getElementById(id)?.querySelector<HTMLButtonElement>('[data-effort][aria-pressed="true"], [data-model-pin]');
+  button?.focus();
+  return Boolean(button);
+}
+
+function GridNotice({ children }: { children: ReactNode }) {
+  return (
+    <div role="row">
+      <div role="gridcell">{children}</div>
+    </div>
+  );
+}
+
+function PickerHeading({ title, separated }: { title: string; separated: boolean }) {
+  return (
+    <GridNotice>
+      <SectionLabel as="div" variant="menu" className={`px-2 pb-1 ${separated ? "mt-1 border-t border-line pt-2" : "pt-1"}`}>
+        {title}
+      </SectionLabel>
+    </GridNotice>
+  );
+}
+
 export function ModelPicker({
   scope,
   style,
@@ -84,7 +108,7 @@ export function ModelPicker({
     const own = isSelected(model) ? capability : (capabilityOf?.(model) ?? capabilityFor(model, null));
     return { ...own, ultracode: own.ultracode && Boolean(onUltracodeChange) };
   };
-  const matching = models.filter((model) => modelMatches(model, query));
+  const matching = models.filter((model) => providers.includes(model.provider) && modelMatches(model, query));
   const scoped = searching
     ? matching
     : favorites
@@ -104,7 +128,7 @@ export function ModelPicker({
 
   function choose(model: ModelOption, level?: EffortLevel) {
     const own = ownCapability(model);
-    const picked = level ?? (preview?.key === modelPinKey(model) ? preview.level : undefined);
+    const picked = level ?? shownLevel(model);
     if (picked && own.efforts.length > 0) {
       const next = effortPick(own, picked);
       if (isSelected(model)) onEffortChange(next.effort);
@@ -124,6 +148,10 @@ export function ModelPicker({
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (adding || event.target !== inputRef.current || event.nativeEvent.isComposing) return;
+    if (highlighted && event.key === "Tab" && !event.shiftKey) {
+      if (focusRowControl(modelRowId(listId, highlighted))) event.preventDefault();
+      return;
+    }
     const at = highlighted ? rows.indexOf(highlighted) : -1;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -132,7 +160,7 @@ export function ModelPicker({
       const next = rows[at < 0 ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (at + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
       if (!next) return;
       hover(next);
-      document.getElementById(modelRowId(next))?.scrollIntoView({ block: "nearest" });
+      document.getElementById(modelRowId(listId, next))?.scrollIntoView({ block: "nearest" });
     } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && highlighted && !searching) {
       const levels = pickerEfforts(ownCapability(highlighted));
       const current = shownLevel(highlighted);
@@ -150,8 +178,14 @@ export function ModelPicker({
     }
   }
 
+  function changeQuery(value: string) {
+    setHighlight(null);
+    setPreview(null);
+    onQueryChange(value);
+  }
+
   const list = (
-    <ScrollArea role="listbox" id={listId} aria-label="Models" data-model-list className="flex max-h-[300px] flex-col gap-0.5 px-2 pt-0.5 pb-2">
+    <ScrollArea role="grid" id={listId} aria-label="Models" data-model-list className="flex max-h-[300px] flex-col gap-0.5 px-2 pt-0.5 pb-2">
       {rows.map((model, index) => {
         const key = modelPinKey(model);
         const own = ownCapability(model);
@@ -165,12 +199,9 @@ export function ModelPicker({
                 : undefined;
         return (
           <Fragment key={key}>
-            {heading && (
-              <SectionLabel as="div" variant="menu" className={`px-2 pb-1 ${index > 0 ? "mt-1 border-t border-line pt-2" : "pt-1"}`}>
-                {heading}
-              </SectionLabel>
-            )}
+            {heading && <PickerHeading title={heading} separated={index > 0} />}
             <ModelPickerRow
+              id={modelRowId(listId, model)}
               model={model}
               mixed={mixed}
               selected={isSelected(model)}
@@ -185,7 +216,11 @@ export function ModelPicker({
           </Fragment>
         );
       })}
-      {rows.length === 0 && <EmptyState size="compact" title={favorites && !searching ? "Star a model to keep it here" : "No models found"} />}
+      {rows.length === 0 && (
+        <GridNotice>
+          <EmptyState size="compact" title={favorites && !searching ? "Star a model to keep it here" : "No models found"} />
+        </GridNotice>
+      )}
     </ScrollArea>
   );
 
@@ -201,15 +236,16 @@ export function ModelPicker({
         <FieldGroup
           ref={inputRef}
           role="combobox"
+          aria-haspopup="grid"
           aria-label="Search models"
           aria-expanded={!adding}
           aria-controls={adding ? undefined : listId}
-          aria-activedescendant={!adding && highlighted ? modelRowId(highlighted) : undefined}
+          aria-activedescendant={!adding && highlighted ? modelRowId(listId, highlighted) : undefined}
           fill="bare"
           className="pl-[7px]"
           leading={<Icon icon={Search01Icon} size={14} className="shrink-0 text-ink-3" />}
           value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
           placeholder="Search models…"
           autoFocus
         />
@@ -222,12 +258,12 @@ export function ModelPicker({
         onFavorites={() => {
           setAdding(false);
           setFavorites(true);
-          onQueryChange("");
+          changeQuery("");
         }}
         onProviderChange={(item) => {
           setAdding(false);
           setFavorites(false);
-          onQueryChange("");
+          changeQuery("");
           onProviderChange(item);
         }}
         onAdd={() => setAdding(true)}

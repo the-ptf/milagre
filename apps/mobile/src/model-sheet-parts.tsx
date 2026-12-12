@@ -33,7 +33,7 @@ export function ModelRow({
   checked: boolean;
   pinned: boolean;
   onPress: () => void;
-  onPin: () => void;
+  onPin?: () => void;
 }) {
   const { colors } = useTheme();
   const meta = metaOf(model);
@@ -71,6 +71,8 @@ export function ModelRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${pinned ? "Unpin" : "Pin"} ${model.name}`}
+          disabled={!onPin}
+          accessibilityState={{ disabled: !onPin }}
           onPress={onPin}
           style={({ pressed }) => [{ width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }, pressStyle({ pressed })]}
         >

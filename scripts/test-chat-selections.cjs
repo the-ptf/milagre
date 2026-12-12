@@ -82,6 +82,16 @@ async function browserChecks() {
     await delay(300);
     require("node:fs").writeFileSync(path.join(dir, name + ".png"), (await window.webContents.capturePage()).toPNG());
   }
+  const key = (name) =>
+    evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }))`);
+  async function search(placeholder, query) {
+    await evaluate(`(() => {
+        const input = [...document.querySelectorAll("input")].find(el => el.placeholder === ${JSON.stringify(placeholder)});
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+  }
   const newChat = () => evaluate(NEW_CHAT);
   const modelIs = (name) => waitFor(`document.querySelector('[data-promptbar] [data-model-name]')?.textContent === ${JSON.stringify(name)}`);
   try {
@@ -108,7 +118,18 @@ async function browserChecks() {
       rows.join(" | "),
     );
     await shot("composer-antigravity-models");
-    await pickModel("Gemini 4 Argon");
+    await search("Search models…", "Gemini");
+    await key("ArrowDown");
+    await waitFor(`!!document.querySelector('input[aria-activedescendant]')`);
+    await search("Search models…", "Argon");
+    await waitFor(`!document.querySelector('input[aria-activedescendant]')`);
+    await key("ArrowDown");
+    await key("Tab");
+    await waitFor(`document.activeElement.matches('[data-effort][aria-pressed="true"]')`);
+    const direction = await evaluate("document.activeElement.nextElementSibling ? 'ArrowRight' : 'ArrowLeft'");
+    await key(direction);
+    await waitFor(`document.activeElement.matches('[data-effort][aria-pressed="false"]')`);
+    await evaluate("document.activeElement.click()");
     await modelIs("Gemini 4 Argon");
     await click("Gemini 4 Argon");
     const bars = `[...document.querySelectorAll('[data-picker-row][aria-selected="true"] [data-effort]')].map(bar => bar.dataset.effort).join()`;
@@ -126,8 +147,6 @@ async function browserChecks() {
     await click("main");
     await waitFor(`!!document.querySelector('input[placeholder="Search Worktrees"]')`);
     await evaluate(`document.querySelector('input[placeholder="Search Worktrees"]').focus()`);
-    const key = (name) =>
-      evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }))`);
     await key("ArrowDown");
     assert.equal(await evaluate(`document.activeElement.textContent.includes('main')`), true, "Down from search focuses first worktree");
     await key("ArrowDown");
@@ -136,19 +155,11 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.activeElement.textContent.includes('main')`), true, "Up returns to previous worktree");
     await key("ArrowUp");
     assert.equal(await evaluate(`document.activeElement.textContent.includes('develop')`), true, "Up wraps to the last worktree");
-    async function searchWorktrees(query) {
-      await evaluate(`(() => {
-        const input = document.querySelector('input[placeholder="Search Worktrees"]');
-        input.focus();
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(query)});
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`);
-    }
-    await searchWorktrees("no-matching-branch");
+    await search("Search Worktrees", "no-matching-branch");
     await waitFor(`document.body.textContent.includes('No Worktrees found')`);
     await key("ArrowDown");
     await key("ArrowUp");
-    await searchWorktrees("dev");
+    await search("Search Worktrees", "dev");
     await waitFor(`document.querySelectorAll('[data-picker-row]').length === 1`);
     await key("ArrowDown");
     assert.equal(await evaluate(`document.activeElement.textContent.includes('develop')`), true, "Navigation follows the filtered results");

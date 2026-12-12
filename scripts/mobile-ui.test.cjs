@@ -12442,17 +12442,43 @@ test("mobile provider discovery uses the selected scope and ignores late respons
   }
 });
 
+test("the first phone model pin preserves favorites while storage loads", async () => {
+  const read = Promise.withResolvers();
+  const hydrated = Promise.withResolvers();
+  let saved;
+  const store = load("device-setting.ts", {
+    react: {
+      useSyncExternalStore: (subscribe, get) => {
+        subscribe(hydrated.resolve);
+        return get();
+      },
+    },
+    "expo-secure-store": {
+      getItemAsync: () => read.promise,
+      setItemAsync: async (_key, value) => {
+        saved = JSON.parse(value);
+      },
+    },
+  });
+  const { useModelPins } = load("model-pins.ts", { "./device-setting": store, "@milagre/shared/model-pins": require("@milagre/shared/model-pins") });
+  assert.equal(useModelPins()[1], undefined);
+  read.resolve(JSON.stringify(["pi:first"]));
+  await hydrated.promise;
+  useModelPins()[1]({ provider: "pi", id: "second" });
+  assert.deepEqual(saved, ["pi:first", "pi:second"]);
+});
+
 test("mobile Accounts shows the chosen computer's accounts", () => {
   const opened = [];
   const { SettingsView } = loadSettings({ client: { url: "http://mac", call: async () => null } });
   find(SettingsView({ onOpen: (page) => opened.push(page) }), (n) => n.props.title === "Accounts").props.onPress();
   assert.deepEqual(opened, ["accounts"]);
-  const state = { chosen: null, views: [] };
+  const state = { chosen: null, views: [], params: {} };
   const studio = { url: "http://studio", call: async () => null };
-  const { default: Screen } = load("app/(tabs)/(settings)/accounts.tsx", {
+  const { default: Route } = load("app/(tabs)/(settings)/accounts.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     react: { useState: () => [state.chosen, (value) => (state.chosen = value)] },
-    "expo-router": { Stack: { Screen: "Screen" } },
+    "expo-router": { Stack: { Screen: "Screen" }, useLocalSearchParams: () => state.params },
     "react-native": { Text: "Text", View: "View" },
     "../settings-find": { Findable: "Findable", SettingsScroll: "SettingsScroll" },
     "../ui": { PullDown: "PullDown", SectionLabel: "SectionLabel", useStyles: () => ({ card: {}, text: {} }) },
@@ -12463,6 +12489,10 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     },
     "../accounts-section": { AccountsSection: "AccountsSection" },
   });
+  const Screen = () => {
+    const page = Route();
+    return page.type(page.props);
+  };
   const alone = Screen();
   assert.equal(find(alone, (n) => n.type === "Screen").props.options.title, "Accounts");
   assert.equal(
@@ -12471,7 +12501,7 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
     "One computer needs no Computer menu",
   );
   const here = find(alone, (n) => n.type === "AccountsSection").props;
-  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, undefined, "Mac mini"]);
+  assert.deepEqual([here.client.url, here.current, here.hostId, here.computerName], ["http://mac", true, "http://mac", "Mac mini"]);
 
   state.views = [
     { hostId: "http://mac", name: "Mac mini", state: "online" },
@@ -12484,7 +12514,13 @@ test("mobile Accounts shows the chosen computer's accounts", () => {
   const remote = find(Screen(), (n) => n.type === "AccountsSection").props;
   assert.deepEqual([remote.client, remote.current, remote.hostId, remote.computerName], [studio, false, studio.url, "Studio"]);
   find(Screen(), (n) => n.type === "PullDown").props.onSelect("http://mac");
-  assert.equal(state.chosen, null);
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client.url, "http://mac");
+  state.chosen = null;
+  state.params = { hostId: studio.url };
+  assert.equal(find(Screen(), (n) => n.type === "AccountsSection").props.client, studio);
+  state.views = [];
+  const unavailable = find(Screen(), (n) => n.type === "AccountsSection").props;
+  assert.deepEqual([unavailable.client, unavailable.hostId], [null, studio.url]);
 });
 
 test("a hidden suggestion keeps its original confirmation deadline and clears a held hover", (t) => {

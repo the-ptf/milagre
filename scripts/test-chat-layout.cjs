@@ -37,6 +37,7 @@ function Fixture() {
   const [draftStore] = useState(createDraftStore);
   const [model, setModel] = useState(MODEL_CATALOG[0]);
   const [fastMode, setFastMode] = useState(false);
+  const [effort, setEffort] = useState("high");
   const [ultracode, setUltracode] = useState(false);
   const [prAction, setPrAction] = useState(null);
   const [sending, setSending] = useState(false);
@@ -62,7 +63,7 @@ function Fixture() {
       <img alt={"Generated image " + (index + 1)} style={{ width: 320 }} src={"data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="' + (index === 49 ? imageHeight : 320) + '"><rect width="100%" height="100%" fill="teal"/></svg>')} />
     </article>)}
   </MessageScroller>;
-  return <div style={{ height: "100%", padding: 12 }}>
+  return <div data-fixture-effort={effort} style={{ height: "100%", padding: 12 }}>
     <PersistenceNotices scopes={saveScopes}>{disconnected && <div data-save-connection>Reconnecting to your computer</div>}</PersistenceNotices>
     {/* Exercise the fully expanded history, as when Find is open; paging has its own regression. */}
     <ChatComposer findOpen loadError={loadError} onRetryLoad={() => { setLoadError(undefined); setLoading(false); setCount(100); }} loading={loading} agentChatId={"/fixture#" + sessionId} scrollKey={sessionId} messages={[...messages, ...extra]}
@@ -70,7 +71,7 @@ function Fixture() {
       projectPath="/fixture" store={draftStore} onSend={noop} isSending={sending} sendBlocked={false}
       pullRequestAction={prAction ? { ...prAction, onRun: () => window.resolveClicks++ } : undefined}
       models={MODEL_CATALOG} cliStatus={null} onModelPickerOpen={noop} selectedModel={model} onModelChange={noop}
-      capability={capabilityFor(model, null)} onEffortChange={noop} ultracode={ultracode} onUltracodeChange={setUltracode}
+      capability={capabilityFor(model, null)} effort={effort} onEffortChange={setEffort} ultracode={ultracode} onUltracodeChange={setUltracode}
       fastMode={fastMode} onFastModeChange={setFastMode} permissionMode="auto" onPermissionModeChange={noop}
       onRecommendationSelect={noop} worktrees={[{ id: 1, name: "main", path: "/fixture" }]} onWorktreeChange={noop}
       isolation="worktree" onIsolationChange={noop} branches={["main"]} baseBranch="main" onBaseBranchChange={noop} newChatError={null}
@@ -623,9 +624,11 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-promptbar] [data-ultracode]') && !document.querySelector('[data-model-picker]')`);
     await evaluate(`document.querySelector('${trigger}').click()`);
     await waitFor(`document.querySelector('${bar("ultra")}')?.getAttribute("aria-pressed") === "true"`);
+    assert.equal(await evaluate('document.querySelector("[data-fixture-effort]").dataset.fixtureEffort'), "max");
     await pickerShot("model-picker-ultracode");
     await evaluate(`document.querySelector('${bar("high")}').click()`);
     await waitFor(`!document.querySelector('[data-promptbar] [data-ultracode]') && !document.querySelector('[data-model-picker]')`);
+    assert.equal(await evaluate('document.querySelector("[data-fixture-effort]").dataset.fixtureEffort'), "high");
     await evaluate('window.setDraft("short")');
     await waitFor('document.querySelector("[data-prompt-editor]").value === "short"');
     // The prompt has its own row above the model and permission controls at every width.

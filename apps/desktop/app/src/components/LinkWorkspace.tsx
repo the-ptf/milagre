@@ -84,7 +84,7 @@ const CANVAS_STATES = {};
 
 type Preferences = Pick<
   ComponentProps<typeof ChatComposer>,
-  "models" | "selectedModel" | "cliStatus" | "onModelPickerOpen" | "onUpdateCli" | "updatingCli" | "capability"
+  "models" | "selectedModel" | "cliStatus" | "onModelPickerOpen" | "onUpdateCli" | "updatingCli" | "capability" | "capabilityOf"
 > & {
   /** A pick, kept by the open chat (its key), or the default for new chats when none is open. */
   onModelChange: (model: ModelOption, chatId: string | null) => void;

@@ -192,25 +192,24 @@ function registerAccountScopes({
   const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
   commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
   function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
-    const invalidating = scopeStates.has(key)
-      ? scopeStates.get(key).then((state) =>
-          Promise.all(
-            Object.values(state.sessions)
-              .filter(
-                (session) =>
-                  chatKey(key, session.id) !== preserveChat && (session.limitTurn?.provider === provider || session.limitResume?.provider === provider),
-              )
-              .map((session) => chats.cancelLimitResume(key, session.id)),
-          ),
-        )
-      : Promise.resolve();
-    for (const chatId of chats.limitResumeGenerations.keys())
-      if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
     return queueAccountMutation(async () => {
-      await invalidating;
       const validated = await validateAccountScope(key);
+      const state = scopeStates.has(key) ? await scopeStates.get(key) : null;
       if (canAssign && !canAssign()) return null;
-      return accounts.assign(validated, provider, id);
+      const snapshot = accounts.assign(validated, provider, id);
+      for (const chatId of chats.limitResumeGenerations.keys())
+        if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
+      if (state) {
+        await Promise.all(
+          Object.values(state.sessions)
+            .filter(
+              (session) =>
+                chatKey(key, session.id) !== preserveChat && (session.limitTurn?.provider === provider || session.limitResume?.provider === provider),
+            )
+            .map((session) => chats.cancelLimitResume(key, session.id)),
+        );
+      }
+      return snapshot;
     });
   }
   const limitSwitch = createLimitSwitch({

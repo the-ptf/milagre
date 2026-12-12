@@ -18,8 +18,8 @@ function metaLabel(model: ModelOption) {
   return size ? formatTokens(size) : undefined;
 }
 
-export function modelRowId(model: Pick<ModelOption, "provider" | "id">) {
-  return `model-row-${model.provider}-${model.id}`.replace(/[^\w-]/g, "-");
+export function modelRowId(listId: string, model: Pick<ModelOption, "provider" | "id">) {
+  return `${listId}-${model.provider}-${encodeURIComponent(model.id)}`;
 }
 
 /**
@@ -27,6 +27,7 @@ export function modelRowId(model: Pick<ModelOption, "provider" | "id">) {
  * clicking the row picks it at the effort it shows. The picked model always shows its effort and a tick.
  */
 export function ModelPickerRow({
+  id,
   model,
   mixed,
   selected,
@@ -38,6 +39,7 @@ export function ModelPickerRow({
   onPick,
   onPin,
 }: {
+  id: string;
   model: ModelOption;
   mixed: boolean;
   selected: boolean;
@@ -54,8 +56,9 @@ export function ModelPickerRow({
   const name = <strong className="min-w-0 truncate font-medium">{model.name}</strong>;
   return (
     <div
-      id={modelRowId(model)}
-      role="option"
+      id={id}
+      role="row"
+      aria-label={model.name}
       aria-selected={selected}
       data-picker-row
       data-highlighted={highlighted || undefined}
@@ -63,20 +66,22 @@ export function ModelPickerRow({
       onClick={() => onPick()}
       className={`relative flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-inline pr-1.5 pl-2 text-13 font-medium text-ink transition-colors ${highlighted ? "bg-hover-2" : ""}`}
     >
-      {mixed && <ProviderLogo provider={model.provider} size={16} />}
-      {description ? (
-        <Tooltip label={description} wrap asChild>
-          {name}
-        </Tooltip>
-      ) : (
-        name
-      )}
-      {meta && (
-        <span data-picker-meta className="shrink-0 rounded-inline bg-field px-1 text-10 font-medium text-ink-3 tabular-nums">
-          {meta}
-        </span>
-      )}
-      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+      <span role="gridcell" className="flex min-w-0 items-center gap-2">
+        {mixed && <ProviderLogo provider={model.provider} size={16} />}
+        {description ? (
+          <Tooltip label={description} wrap asChild>
+            {name}
+          </Tooltip>
+        ) : (
+          name
+        )}
+        {meta && (
+          <span data-picker-meta className="shrink-0 rounded-inline bg-field px-1 text-10 font-medium text-ink-3 tabular-nums">
+            {meta}
+          </span>
+        )}
+      </span>
+      <span role="gridcell" className="ml-auto flex shrink-0 items-center gap-1.5">
         {levels.length > 0 && level && (highlighted || selected) && (
           <EffortBars name={model.name} levels={levels} level={level} onPick={(next) => onPick(next)} />
         )}
@@ -122,7 +127,21 @@ function EffortBars({ name, levels, level, onPick }: { name: string; levels: Eff
           <button
             key={item}
             type="button"
-            tabIndex={-1}
+            tabIndex={item === level ? 0 : -1}
+            onFocus={() => setPeek(index)}
+            onBlur={() => setPeek(null)}
+            onKeyDown={(event) => {
+              const sibling =
+                event.key === "ArrowRight"
+                  ? event.currentTarget.nextElementSibling
+                  : event.key === "ArrowLeft"
+                    ? event.currentTarget.previousElementSibling
+                    : null;
+              if (sibling instanceof HTMLButtonElement) {
+                event.preventDefault();
+                sibling.focus();
+              }
+            }}
             aria-label={`${name}, ${effortCopy(item).name} effort`}
             aria-pressed={item === level}
             data-effort={item}
