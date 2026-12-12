@@ -10,6 +10,7 @@ import {
   heardOwnVoice,
   speakReply,
   replyTimeout,
+  hushThinking,
   CONTINUATION_MS,
   spokenRequest,
   type CallRefs,
@@ -207,7 +208,8 @@ export function useOrchestratorCall(
     known.current = messages;
     config.current = { voices, client, send, terms };
   });
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback }), []);
+  const cue = useRef<CallRefs["cue"]["current"]>(null);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback, cue }), []);
 
   const move = useCallback((next: CallPhase) => {
     if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
@@ -256,6 +258,7 @@ export function useOrchestratorCall(
         }),
       level,
       onStart: () => {
+        hushThinking(refs);
         if (live.current === "thinking") move("speaking");
       },
       onIdle: () => {
@@ -269,7 +272,7 @@ export function useOrchestratorCall(
     });
     playback.current = made;
     return made;
-  }, [fail, listen, move, stopSpeaking, synthesizeLine]);
+  }, [fail, listen, move, refs, stopSpeaking, synthesizeLine]);
 
   const transcribe = useCallback((audio: Float32Array) => {
     const language = CALL_LANGUAGES.find((entry) => entry.value === config.current.voices.language)?.whisper ?? "en";

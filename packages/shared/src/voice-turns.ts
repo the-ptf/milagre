@@ -275,7 +275,7 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
   };
 }
 
-export const THINKING_CUE = { delayMs: 700, seconds: 20, rate: 24_000 } as const;
+export const THINKING_CUE = { delayMs: 2000, seconds: 20, rate: 24_000, fadeSeconds: 0.03 } as const;
 
 /** A loop of felt-key notes. Each note's decay and room reflection can carry across the loop boundary. */
 export function thinkingCueSamples(rate: number = THINKING_CUE.rate): Float32Array<ArrayBuffer> {
@@ -400,6 +400,7 @@ export type CallRefs = {
   callRef: Ref<string>;
   spokenText: Ref<string>;
   playback: Ref<unknown>;
+  cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
 };
 
 /**
@@ -433,10 +434,13 @@ export function speakReply(messages: readonly CallMessage[], refs: CallRefs, spe
 
 /** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */
 export function replyTimeout(refs: CallRefs, options: { listen: () => void; cue?: (signal: AbortSignal) => void; giveUpMs: number }) {
-  const { waiting, live } = refs;
-  const controller = new AbortController();
+  const { waiting, live, cue } = refs;
+  const armed = { controller: new AbortController(), sounding: false };
+  cue.current = armed;
   const startCue = setTimeout(() => {
-    if (live.current === "thinking" && (waiting.current || refs.playback.current)) options.cue?.(controller.signal);
+    if (cue.current !== armed || live.current !== "thinking" || !(waiting.current || refs.playback.current)) return;
+    armed.sounding = true;
+    options.cue?.(armed.controller.signal);
   }, THINKING_CUE.delayMs);
   const giveUp = setTimeout(() => {
     if (live.current !== "thinking") return;
@@ -445,7 +449,20 @@ export function replyTimeout(refs: CallRefs, options: { listen: () => void; cue?
   }, options.giveUpMs);
   return () => {
     clearTimeout(startCue);
-    controller.abort();
     clearTimeout(giveUp);
+    armed.controller.abort();
+    if (cue.current === armed) cue.current = null;
   };
+}
+
+/**
+ * Silences the thinking cue and keeps a pending one from starting. The speaker calls it right before the reply's
+ * audio plays, so the cue never sounds under it while React catches up with the phase. True when a cue was sounding.
+ */
+export function hushThinking(refs: Pick<CallRefs, "cue">): boolean {
+  const armed = refs.cue.current;
+  if (!armed) return false;
+  refs.cue.current = null;
+  armed.controller.abort();
+  return armed.sounding;
 }

@@ -149,13 +149,14 @@ function cliUpdateBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "onAccountsChanged" | "connectors" | "secrets">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "renameAccount" | "onAccountsChanged" | "connectors" | "secrets">}
  */
 function accountsBridge(invoke, listen) {
   return {
     listAccounts: (refresh = false) => invoke("accounts:list", refresh),
     accountAction: (action, provider, value) => invoke(`accounts:${action}`, provider, value),
     submitAccountCode: (provider, accountId, code) => invoke("accounts:code", provider, accountId, code),
+    renameAccount: (provider, accountId, label) => invoke("accounts:rename", provider, accountId, label),
     onAccountsChanged: (callback) => listen("accounts:changed", () => callback()),
     connectors: connectorsBridge(invoke, listen),
     secrets: secretsBridge(invoke, listen),
@@ -774,9 +775,8 @@ function dispatchComputerEvent(_event, event) {
   if (set) for (const callback of Array.from(set)) callback(event.payload);
 }
 function syncComputerListener() {
-  const wanted = computerSubscribers.size > 0 || anyComputerSubscribers.size > 0;
   ipcRenderer.removeListener("computers:event", dispatchComputerEvent);
-  if (wanted) ipcRenderer.on("computers:event", dispatchComputerEvent);
+  if (computerSubscribers.size > 0 || anyComputerSubscribers.size > 0) ipcRenderer.on("computers:event", dispatchComputerEvent);
 }
 /** @param {string} id @param {string} channel @param {(payload: any) => void} callback */
 function listenComputer(id, channel, callback) {

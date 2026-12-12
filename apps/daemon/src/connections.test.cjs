@@ -154,6 +154,21 @@ test("a policy refuses what it denies before it runs, and daemon:status leaves t
   assert.ok(localStatus.capabilities.includes("mobile-push-v1"), "and so are its capabilities");
 });
 
+test("a paired computer attaches only files in the Chat's Worktrees or uploads; this computer's own client attaches any file", async (t) => {
+  const daemon = await daemonFixture(t);
+  const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-peer-files-")));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
+  const secret = path.join(os.homedir(), ".ssh", "id_rsa");
+  const peer = virtualClient(daemon, { policy: peerPolicy });
+  for (const method of ["chat:send", "chat:edit"]) {
+    const reply = await peer.call(method, [{ projectPath: project, worktreeId: 1, sessionId: 1, messageId: 1, body: "read", files: [secret] }]);
+    assert.equal(reply.error?.code, "NOT_AVAILABLE_REMOTELY", method);
+  }
+  const local = virtualClient(daemon);
+  const reply = await local.call("chat:send", [{ projectPath: project, worktreeId: 1, body: "read", files: [secret] }]);
+  assert.notEqual(reply.error?.code, "NOT_AVAILABLE_REMOTELY", "a file dragged in on this computer may come from anywhere");
+});
+
 test("a request that arrives after close is dropped, and the connection is not registered again", async (t) => {
   const daemon = await daemonFixture(t);
   const client = virtualClient(daemon);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createClient, localEndpoint, type RelayRuntime, type RouteView } from "./client.ts";
 import { RelayTransportError, type RelayResponse, type RelayTransport } from "./relay-transport.ts";
 import { retryKind } from "@milagre/shared/send-retry";
+import { ATTACHMENT_PART_TYPE, readAttachmentPart } from "@milagre/shared/attachment-upload";
 
 test("recent scopes strip the computer's own hidden flags so the phone keeps its own visibility", async () => {
   const link = { id: "6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7", name: "Checkout", projectIds: ["shop", "api"], hidden: true };
@@ -1033,4 +1034,55 @@ test("an attachment cancelled while its chunk waits out a busy Mac sends nothing
     /cancelled/,
   );
   assert.equal(calls, 1);
+});
+
+test("a computer that takes raw parts gets attachment bytes unencoded, two parts at a time after the first", async () => {
+  const bytes = new Uint8Array(Array.from({ length: 1024 * 1024 + 3 }, (_, i) => i % 256));
+  const base64 = Buffer.from(bytes).toString("base64");
+  let open = 0;
+  let most = 0;
+  const parts: { meta: Record<string, unknown>; bytes: Uint8Array }[] = [];
+  const relay = fakeRelay(async (sent) => {
+    open++;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    assert.equal(sent.headers["Content-Type"], ATTACHMENT_PART_TYPE);
+    assert.ok(sent.body instanceof Uint8Array);
+    const part = readAttachmentPart(sent.body);
+    parts.push(part);
+    const done = parts.reduce((total, item) => total + item.bytes.length, 0) === bytes.length;
+    return reply({ v: 1, result: done ? { path: "/uploads/clip.mov", name: "clip.mov" } : null });
+  });
+  relay.transport.hostCaps = async () => ["bin", "raw-parts"];
+  const client = createClient(relayHost, fetch, 30000, relay.runtime);
+  assert.deepEqual(await client.upload("/repo", "clip.mov", base64), { path: "/uploads/clip.mov", name: "clip.mov" });
+  assert.equal(most, 2);
+  assert.equal(parts[0]?.meta.offset, 0);
+  assert.equal(parts[0]?.meta.base64, undefined);
+  const joined = new Uint8Array(bytes.length);
+  for (const part of parts) joined.set(part.bytes, part.meta.offset as number);
+  assert.deepEqual(joined, bytes);
+  assert.ok(relay.sent.reduce((total, sent) => total + (sent.body?.length ?? 0), 0) < bytes.length + 4096);
+});
+
+test("a computer that predates raw parts gets base64 JSON one part at a time", async () => {
+  const base64 = Buffer.alloc(1024 * 1024, 7).toString("base64");
+  let open = 0;
+  let most = 0;
+  let sentParts = 0;
+  const relay = fakeRelay(async (sent) => {
+    open++;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    assert.equal(sent.headers["Content-Type"], "application/json");
+    const part = JSON.parse(String(sent.body));
+    sentParts++;
+    return reply({ v: 1, result: part.offset + (part.base64.length / 4) * 3 >= part.totalBytes ? { path: "/uploads/a.bin", name: "a.bin" } : null });
+  });
+  const client = createClient(relayHost, fetch, 30000, relay.runtime);
+  assert.deepEqual(await client.upload("/repo", "a.bin", base64), { path: "/uploads/a.bin", name: "a.bin" });
+  assert.equal(most, 1);
+  assert.equal(sentParts, 3);
 });

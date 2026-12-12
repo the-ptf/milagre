@@ -1,24 +1,96 @@
-import { useEffect, useState } from "react";
-import { AppState, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import type { AccountsSnapshot, ModelProvider, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
-import { TERMINAL_SIGN_IN, accountStatus, accountTitle, isCliLogin, planLabel, terminalRows } from "@milagre/shared/account-list";
+import { TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel, terminalRows } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { TONE_INK, useClientUsage, type AccountAction } from "./accounts-data";
 import { AccountProjects } from "./account-projects";
 import { AccountSignInCode } from "./account-sign-in-code";
 import type { Client } from "./client";
 import { ProviderLogo } from "./icons";
-import { InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
+import { Cancel01Icon } from "./icon-data";
+import { IconButton, InlineError, PillButton, SectionLabel, Tag, useStyles } from "./ui";
 import { WindowRow } from "./usage-section";
 import { useUsageDisplay } from "./usage-display-setting";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { fonts, useTheme } from "./theme";
 
-function AccountHeader({ provider, title, status }: { provider: ModelProvider; title: string; status: { label: string; tone: keyof typeof TONE_INK } }) {
+type Rename = { name: string; placeholder?: string; busy: boolean; save: (label: string) => void };
+
+function EditableName({ provider, rename }: { provider: ModelProvider; rename: Rename }) {
+  const { colors } = useTheme();
+  const [draft, setDraft] = useState<string | null>(null);
+  const finished = useRef(false);
+  const title = { color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" as const };
+  const finish = (action: "save" | "cancel") => {
+    if (draft === null || finished.current) return;
+    finished.current = true;
+    setDraft(null);
+    if (action === "cancel") return;
+    const next = draft.trim();
+    if (next !== rename.name && (next || rename.placeholder !== undefined)) rename.save(next);
+  };
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Text style={title}>{providerName(provider)} · </Text>
+      {draft === null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={rename.name}
+          accessibilityHint="Renames this account"
+          disabled={rename.busy}
+          onPress={() => {
+            finished.current = false;
+            setDraft(rename.name);
+          }}
+          style={{ flexShrink: 1 }}
+        >
+          <Text numberOfLines={1} style={title}>
+            {rename.name}
+          </Text>
+        </Pressable>
+      ) : (
+        <>
+          <TextInput
+            autoFocus
+            selectTextOnFocus
+            value={draft}
+            maxLength={80}
+            placeholder={rename.placeholder}
+            placeholderTextColor={colors.ink3}
+            returnKeyType="done"
+            accessibilityLabel="Account name"
+            onChangeText={setDraft}
+            onSubmitEditing={() => finish("save")}
+            onBlur={() => finish("save")}
+            onAccessibilityEscape={() => finish("cancel")}
+            onKeyPress={({ nativeEvent }) => {
+              if (nativeEvent.key === "Escape") finish("cancel");
+            }}
+            style={[title, { flex: 1, padding: 0, borderBottomWidth: 1, borderBottomColor: colors.lineStrong }]}
+          />
+          <IconButton label="Cancel rename" icon={Cancel01Icon} size={32} onPress={() => finish("cancel")} />
+        </>
+      )}
+    </View>
+  );
+}
+
+function AccountHeader({
+  provider,
+  title,
+  status,
+  rename,
+}: {
+  provider: ModelProvider;
+  title: string;
+  status: { label: string; tone: keyof typeof TONE_INK };
+  rename?: Rename;
+}) {
   const { colors } = useTheme();
   return (
-    <View accessible accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
+    <View accessible={!rename} accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
       <View
         style={{
           width: 40,
@@ -33,7 +105,11 @@ function AccountHeader({ provider, title, status }: { provider: ModelProvider; t
         <ProviderLogo provider={provider} size={24} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>{title}</Text>
+        {rename ? (
+          <EditableName provider={provider} rename={rename} />
+        ) : (
+          <Text style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600" }}>{title}</Text>
+        )}
         <Text style={{ color: colors[TONE_INK[status.tone]], fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{status.label}</Text>
       </View>
     </View>
@@ -149,6 +225,7 @@ export function AccountDetail({
   error,
   computerName,
   act,
+  rename,
   onSnapshot,
 }: {
   client: Client | null;
@@ -160,6 +237,7 @@ export function AccountDetail({
   error: string;
   computerName: string;
   act: (action: AccountAction, provider: ModelProvider, value: string) => Promise<AccountsSnapshot | null>;
+  rename: (provider: ModelProvider, id: string, label: string) => Promise<AccountsSnapshot | null>;
   onSnapshot: (next: AccountsSnapshot) => void;
 }) {
   const styles = useStyles();
@@ -172,9 +250,15 @@ export function AccountDetail({
   const status = accountStatus(provider, account, installed);
   const where = account.email ? (cli ? `${account.email}, the login your terminal's ${provider} uses` : account.email) : account.message || status.label;
   const run = (action: AccountAction) => void act(action, provider, account.id);
+  const naming: Rename = {
+    name: accountName(provider, account),
+    placeholder: account.renamed ? accountName(provider, { ...account, renamed: undefined }) : undefined,
+    busy,
+    save: (label) => void rename(provider, account.id, label),
+  };
   return (
     <View style={{ gap: 24 }}>
-      <AccountHeader provider={provider} title={accountTitle(provider, account)} status={status} />
+      <AccountHeader provider={provider} title={accountTitle(provider, account)} status={status} rename={naming} />
       <InlineError message={error} />
       {!installed ? (
         <View style={styles.card}>

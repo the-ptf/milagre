@@ -134,7 +134,8 @@ export function phoneHello({ phone, host, token, random, name, kind, caps }) {
   return { message, ephemeral };
 }
 
-export function hostAccept({ host, hello, isKnown, canPair = false, fleetAccess, token, random }) {
+/** `caps` lists what this computer takes from the device (`"bin"`: binary request frames); the device reads them in phoneFinish. */
+export function hostAccept({ host, hello, isKnown, canPair = false, fleetAccess, token, random, caps }) {
   if (!(hello instanceof Uint8Array) || hello[0] !== HELLO || hello.length < 89 + nacl.box.overheadLength) throw new RelayAuthError("bad-hello", "Not a hello");
   const eph = hello.slice(1, 33),
     phoneKey = hello.slice(33, 65),
@@ -160,7 +161,9 @@ export function hostAccept({ host, hello, isKnown, canPair = false, fleetAccess,
   withRandom(random);
   const mine = nacl.box.keyPair();
   const replyNonce = random(24);
-  const box = nacl.box(json({ eph: b64url(mine.publicKey), peer: b64url(eph) }), replyNonce, phoneKey, host.secretKey);
+  const accept = { eph: b64url(mine.publicKey), peer: b64url(eph) };
+  if (Array.isArray(caps) && caps.length) accept.caps = caps.filter((cap) => typeof cap === "string").slice(0, MAX_CAPS);
+  const box = nacl.box(json(accept), replyNonce, phoneKey, host.secretKey);
   const reply = new Uint8Array(1 + 32 + 24 + box.length);
   reply[0] = ACCEPT;
   reply.set(mine.publicKey, 1);
@@ -186,5 +189,6 @@ export function phoneFinish({ ephemeral, phone, host, reply }) {
   if (!plain) throw new Error("The reply is not from the paired computer");
   const inner = parse(plain);
   if (inner.eph !== b64url(eph) || inner.peer !== b64url(ephemeral.publicKey)) throw new Error("The reply was altered");
-  return channel(nacl.box.before(eph, ephemeral.secretKey), PHONE_TO_HOST);
+  const caps = Array.isArray(inner.caps) ? inner.caps.filter((cap) => typeof cap === "string" && cap.length <= MAX_CAP).slice(0, MAX_CAPS) : [];
+  return { ...channel(nacl.box.before(eph, ephemeral.secretKey), PHONE_TO_HOST), caps };
 }
