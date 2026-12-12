@@ -1,3 +1,5 @@
+import { chrome } from "./design-tokens.ts";
+
 export type WidthClass = "compact" | "regular" | "wide";
 
 /** Below this (an iPhone, iPad Split View or Slide Over, a narrow Stage Manager window) the app is the phone stack. */
@@ -40,6 +42,17 @@ export function barsInSideColumn({ left, right }: { left: number; right: number 
  */
 export function barInTopStrip(top: number, headerHeight: number) {
   return headerHeight > 0 && headerHeight <= top;
+}
+
+/**
+ * Where the Chat's bar ends, for the content, fade and toasts under it: the bottom of the top strip where the bar stands
+ * in it; where its buttons stand in the side column, the bar iOS lays across the top for the title, which is taller than
+ * a phone's; a bar's height below the status bar elsewhere.
+ */
+export function chatBarBottom({ top, header, column, strip }: { top: number; header: number; column: boolean; strip: boolean }) {
+  if (strip) return top;
+  if (column) return Math.max(header, top + chrome.header);
+  return top + chrome.header;
 }
 
 export function rightDocks(width: number) {

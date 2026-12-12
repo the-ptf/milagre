@@ -14,7 +14,7 @@ import { useSession } from "./session";
 import { useFrame, useSideColumn } from "./safe-frame";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
-import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, clampPanelWidth } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, chatBarBottom, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
@@ -32,14 +32,15 @@ const HEADER_TITLE_MAX = 230;
 const STRIP_BUTTON_PITCH = 52;
 const STRIP_STATUS = 140;
 /**
- * The room the header's buttons take each side of the title: none where they stand in the window's side column, and
- * none on the left where Back joins them in the top strip.
+ * The room the header's buttons take each side of the title: none where they stand in the window's side column. In the
+ * top strip Back keeps the left edge, as in a bar, and the actions stand beside the clock and battery.
  */
 function headerButtonRoom(actionCount: number, rail: Rail) {
   if (rail === "column") return { left: HEADER_EDGE, right: HEADER_EDGE };
-  if (rail === "strip") return { left: HEADER_EDGE, right: (actionCount + 1) * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
+  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
+  if (rail === "strip") return { left, right: actionCount * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
   return {
-    left: HEADER_EDGE + HEADER_BUTTON + HEADER_GAP,
+    left,
     right: HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP,
   };
 }
@@ -79,10 +80,12 @@ function useBarInTopStrip() {
   return Platform.OS === "ios" && barInTopStrip(top, header);
 }
 
-/** The window's safe-area insets and the top the Chat's content clears: none where the bar stands in the top strip. */
+/** The window's safe-area insets and where the Chat's bar ends, which its content, fade and toasts clear. */
 export function useChatInsets() {
   const insets = useSafeAreaInsets();
-  return { ...insets, barTop: useBarInTopStrip() ? 0 : insets.top };
+  const header = useContext(HeaderHeightContext) ?? 0;
+  const column = useSideColumn();
+  return { ...insets, barBottom: chatBarBottom({ top: insets.top, header, column: Platform.OS === "ios" && column, strip: useBarInTopStrip() }) };
 }
 
 /** The Chat's own width: the window less the right panel docked beside it. */
@@ -187,11 +190,11 @@ function ChatToolbar({
   shape: string;
   toolbar?: ChatToolbarModel;
   onSelect?: (id: string) => void;
-  /** Back joins the actions' group where they stand in a side column or the top strip, so the rail holds one group, not two. */
+  /** Back joins the actions' group where they stand in a side column, so the column holds one group, not two. */
   back?: boolean;
   children: ReactNode;
 }) {
-  const grouped = useRail() !== null && back;
+  const grouped = useRail() === "column" && back;
   const slot = useHeaderSlot(children);
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
@@ -337,7 +340,8 @@ export function chatHeaderTitle({
 
 /**
  * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
- * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column or the top strip.
+ * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column; in the top strip Back
+ * stays on the left, as in a bar.
  */
 export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
   if (back === "angelo")
@@ -364,7 +368,7 @@ function BackToolbar({ grouped }: { grouped: boolean }) {
       ),
     [],
   );
-  if (grouped && rail) return null;
+  if (grouped && rail === "column") return null;
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 

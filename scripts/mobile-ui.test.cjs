@@ -391,7 +391,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return require(id);
       if (relative === "display-clock" && !(id in modules)) return load("display-clock.ts", modules, "", cache);
       // The type, radius and spacing scale (design-tokens.ts) is plain numbers: tests get the real one.
-      if (relative === "design-tokens" && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
+      if ((relative === "design-tokens" || relative === "design-tokens.ts") && !(id in modules)) return load("design-tokens.ts", modules, "", cache);
       // The diff's +N −M counts and status boxes draw from the test's own react-native.
       if (relative === "diff-ui" && !(id in modules) && !(`./${relative}` in modules)) return load("diff-ui.tsx", modules, "", cache);
       if (relative === "activity-source" && !(id in modules)) return { ActivitySources: "ActivitySources", ActivityIcon: "ActivityIcon" };

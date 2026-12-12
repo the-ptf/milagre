@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barInTopStrip, barsInSideColumn, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
+import { barInTopStrip, barsInSideColumn, chatBarBottom, cardBottom, cardTop, clampPanelWidth, rightDocks, widthClass } from "./split-width.ts";
 
 test("phones and narrow iPad windows keep the phone stack", () => {
   assert.equal(widthClass(402), "compact", "iPhone");
@@ -35,6 +35,13 @@ test("only the iPhone Duo's upright inner panel stands the navigation bar in the
   assert.equal(barInTopStrip(62, 116), false, "iPhone, bar below the status bar");
   assert.equal(barInTopStrip(82, 0), false, "hidden header");
   assert.equal(barInTopStrip(0, 52), false, "no top safe area");
+});
+
+test("the Chat's content clears the bar wherever iOS stands it", () => {
+  assert.equal(chatBarBottom({ top: 62, header: 116, column: false, strip: false }), 114, "iPhone, a bar under the status bar");
+  assert.equal(chatBarBottom({ top: 82, header: 82, column: false, strip: true }), 82, "iPhone Duo upright inner panel, bar in the top strip");
+  assert.equal(chatBarBottom({ top: 0, header: 82, column: true, strip: false }), 82, "iPhone Duo cover or landscape inner panel, title bar over the content");
+  assert.equal(chatBarBottom({ top: 0, header: 0, column: true, strip: false }), 52, "side column before the header is measured");
 });
 
 test("a card reaches the top as it reaches the bottom, clear of a window's controls", () => {
