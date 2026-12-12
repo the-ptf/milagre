@@ -601,19 +601,6 @@
       }
     },
     {
-      "files": ["apps/mobile/src/client.ts"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 267,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["apps/mobile/src/designs-sheet.tsx"],
       "rules": {
         "max-lines-per-function": [
