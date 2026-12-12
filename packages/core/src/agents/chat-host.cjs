@@ -1,6 +1,7 @@
 const {
   duplicateSend,
   withLimitFields,
+  withoutLimitResume,
   withoutDraft,
   sentMessage,
   withoutQueued,
@@ -1397,13 +1398,8 @@ class ChatHost {
         )
           return latest;
         if (expectedSendId) this.invalidateLimitResume(projectPath, sessionId);
-        if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return latest;
-        const { limitResume: _pending, ...rest } = session;
-        return withLimitFields(latest, sessionId, {
-          ...rest,
-          limitResume: undefined,
-          ...(session.limitTurn ? { limitTurn: { ...session.limitTurn, automatic: false } } : {}),
-        });
+        const next = withoutLimitResume(session);
+        return next === session ? latest : { ...latest, sessions: { ...latest.sessions, [sessionId]: next } };
       },
       { chats: [] },
     );

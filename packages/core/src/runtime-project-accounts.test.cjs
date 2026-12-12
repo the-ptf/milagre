@@ -283,6 +283,63 @@ test("an account change waits for continuation cleanup to reach disk, including 
   assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).sessions[sessionId].limitResume, undefined);
 });
 
+test("account cleanup preserves a re-armed continuation and respects the Project owner", async (t) => {
+  const { make, projects, ids, created, events, send } = await fixture(t);
+  const runtime = make();
+  const opened = await runtime.openProject(projects[1]);
+  const sessionId = Object.values(opened.state.sessions)[0].id;
+  const chat = [opened.path, sessionId];
+  await send(runtime, ...chat);
+  await until(() => created[0]?.turnActive);
+  created[0].limit(new Date(Date.now() + 120_000).toISOString());
+  const pending = () =>
+    events.findLast((event) => event.channel === "project:state" && event.payload.state.sessions[sessionId]?.limitResume)?.payload.state.sessions[sessionId]
+      .limitResume;
+  await until(pending);
+  await runtime.flush();
+  const original = pending();
+  const { ProjectStates } = require("./project-states.cjs");
+  const get = ProjectStates.prototype.get;
+  const snapshot = t.mock.method(ProjectStates.prototype, "get", async function (key) {
+    const observed = await get.call(this, key);
+    if (key === opened.path) {
+      snapshot.mock.restore();
+      await runtime.invoke("chat:limit-resume:cancel", [...chat, original.sendId]);
+      await runtime.invoke("chat:limit-resume", [...chat, original.sourceMessageId]);
+    }
+    return observed;
+  });
+  const assign = (host, id) => host.invoke("accounts:assign", [opened.path, "claude", id]);
+  await assign(runtime, null);
+  const current = (await runtime.invoke("project:snapshot", [opened.path])).state.sessions[sessionId].limitResume;
+  assert.equal(current?.mode, "manual");
+  assert.notEqual(current.sendId, original.sendId);
+  await runtime.close();
+
+  const restored = make();
+  const { acquireOwnership } = require("./ownership.cjs");
+  const lockPath = path.join(opened.path, ".milagre", "runtime.lock");
+  const foreign = acquireOwnership(lockPath);
+  try {
+    await restored.invoke("accounts:scope", [opened.path, true]);
+    await assert.rejects(assign(restored, ids.shared), /already owned/);
+    const scope = await restored.invoke("accounts:scope", [opened.path]);
+    assert.equal(scope.providers.find((entry) => entry.provider === "claude").accountId, null);
+  } finally {
+    foreign.release();
+  }
+  await assign(restored, ids.shared);
+  await restored.close();
+  const historical = make();
+  const held = acquireOwnership(lockPath);
+  try {
+    const group = (await assign(historical, null)).providers.find((entry) => entry.provider === "claude");
+    assert.equal(group.accountId, null);
+  } finally {
+    held.release();
+  }
+});
+
 test("Stop cancels a pending usage-limit continuation and it stays cancelled after restart", async (t) => {
   const { make, projects, created, events, send } = await fixture(t);
   let clock = Date.now();
