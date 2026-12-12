@@ -117,7 +117,7 @@ export function chatHeaderActions({
 /** The phone title's second line: the Project and the computer it runs on. */
 export function ChatHeaderPlace({ project, computer }: { project: string; computer: string | undefined }) {
   const { colors } = useTheme();
-  const text = { color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1, flexShrink: 1 } as const;
+  const text = { color: colors.ink, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "500", flexShrink: 1 } as const;
   return (
     <View
       accessible

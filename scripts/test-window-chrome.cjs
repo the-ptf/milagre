@@ -21,6 +21,8 @@ import "/src/styles.css";
 const designDocument = createExampleDesign();
 const artifact = { id: "chrome", title: "Window controls", format: "design", version: 1, latest: 1, versions: 1, width: designDocument.width, height: designDocument.height, document: designDocument, html: designHtml(designDocument) };
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listRecentProjects: async () => [], listProjects: async () => [], listNamedLinks: async () => [],
   getProjectImage: async () => null, listEditors: async () => [],
   onAgentEvent: () => () => {},

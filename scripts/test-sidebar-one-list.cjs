@@ -28,6 +28,8 @@ const states = {
   "/work/api": state([session(4, "API chat", 30, { unread: true })]),
 };
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listRecentProjects: async () => [
     { path: "/work/atlas", name: "atlas" },
     { path: "/work/shop", name: "shop" },

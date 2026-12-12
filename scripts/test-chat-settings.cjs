@@ -13,6 +13,8 @@ import '/src/styles.css';
 let contextSettings = {buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: 'now'};
 window.readHostSettings = () => contextSettings;
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   readContextSettings: async () => contextSettings,
   saveContextSettings: async (patch) => (contextSettings = {...contextSettings, ...patch}),
   listEditors: async () => [],

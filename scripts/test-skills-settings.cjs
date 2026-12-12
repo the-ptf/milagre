@@ -14,6 +14,8 @@ import '/src/styles.css';
 const skill = (name, scope, provider, description, path) => ({ name, scope, provider, description, path });
 window.calls = { list: 0, read: [], open: [], reveal: [] };
 window.milagre = {
+  fleetSetting: async () => false,
+  onFleetSetting: () => () => {},
   listEditors: async () => [{ id: 'cursor', name: 'Cursor' }],
   listSkills: async root => { window.calls.list++; return {
     skills: [

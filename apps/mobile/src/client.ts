@@ -1,3 +1,4 @@
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { carriesSecretValue } from "@milagre/shared/secrets";
 import { uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -346,6 +347,10 @@ async function readAnswer(response: Answer, body: unknown, through: boolean) {
   return value;
 }
 
+const CACHED_ROUTES = 200;
+
+const CHAT_LISTS = "/chat-lists?";
+
 type UploadedPart = { path: string; name: string; id?: string };
 
 function chunkedUpload(send: (part: AttachmentUploadRequest, live: () => boolean) => Promise<UploadedPart | null>, createId?: () => string) {
@@ -374,8 +379,6 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
   if (access && !url.startsWith("https:")) throw new Error("A Cloudflare access token needs an HTTPS address.");
   const token = host.token.trim();
   const cached = new Map<string, { etag: string; value: unknown }>();
-  const CACHED_ROUTES = 200;
-  const CHAT_LISTS = "/chat-lists?";
   function remember(route: string, entry: { etag: string; value: unknown }) {
     if (route.startsWith(CHAT_LISTS)) for (const known of cached.keys()) if (known !== route && known.startsWith(CHAT_LISTS)) cached.delete(known);
     cached.delete(route);
@@ -503,6 +506,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
 
   return {
     url,
+    fleet: token === FLEET_CHANNEL_TOKEN,
     retire() {
       retired = true;
       transport.close();

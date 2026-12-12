@@ -16,11 +16,10 @@ import { Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions } from
 import { Redirect, Stack, router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { openFamilyRoute } from "../family-navigation";
 import type { NavigationProp } from "expo-router/react-navigation";
-import { sessionForWorktree } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { compactButtonState } from "@milagre/shared/chat-display";
 import { useCompactButtonDisplay, useShowContextSize } from "../chat-display-setting";
-import type { ChatMessage, LinkIssueResult, PullRequestActionContext } from "@milagre/shared/model";
+import { sessionForWorktree, type ChatMessage, type LinkIssueResult, type PullRequestActionContext } from "@milagre/shared/model";
 import { BtwDock, messageForkAction } from "../chat-branch-actions";
 import { CHAT_COMMANDS, STORAGE_COMMANDS, NO_CHECKPOINTS, composerCommandHandler, readComposerDraft } from "../chat-commands";
 import { useBtw } from "../use-btw";
@@ -161,6 +160,7 @@ import { promptRename } from "../chat-actions";
 import { useVisibleRunChatKeys } from "../visible-run-chats";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
+import { useHeaderAutoHide } from "../use-header-autohide";
 import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
 import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
@@ -387,7 +387,7 @@ function ChatPane({
   const [historyState, setHistoryState] = useState({ key: scrollKey, loading: false, error: "" });
   const [jumpState, setJumpState] = useState({ key: scrollKey, visible: false });
   const showJumpToBottom = jumpState.key === scrollKey && jumpState.visible;
-  const [underHeader, setUnderHeader] = useState(false);
+  const headerAutoHide = useHeaderAutoHide(isPhoneHeader(split.widthClass, paired), columnActions, insets, scrollKey);
   const [placedKey, setPlacedKey] = useState<string | null>(null);
   const placed = placedKey === scrollKey;
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1818,6 +1818,7 @@ function ChatPane({
               actions: headerActions,
               toolbar: headerToolbar,
               onSelect,
+              hidden: headerAutoHide.hidden,
             })}
             <View style={{ flex: 1 }}>
               <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
@@ -1848,10 +1849,9 @@ function ChatPane({
                   onScroll={({ nativeEvent: e }) => {
                     const previous = scrollOffset.current;
                     scrollOffset.current = e.contentOffset.y;
-                    const under = e.contentOffset.y > 4;
-                    setUnderHeader((current) => (current === under ? current : under));
                     const distance = e.contentSize.height + (e.contentInset?.bottom ?? 0) - e.contentOffset.y - e.layoutMeasurement.height;
                     if (!placed && distance <= 1) setPlacedKey(scrollKey);
+                    headerAutoHide.onScroll({ offset: e.contentOffset.y, previous, distance, user: dragging.current });
                     // Native scroll events can arrive before the jump catches up with image layout.
                     const step = nextFollow(
                       {
@@ -2042,8 +2042,8 @@ function ChatPane({
                   {error ? <ErrorNotice message={error} /> : null}
                   {session.error && !offline ? <ErrorNotice message={session.error} retry={() => router.dismissTo("/")} /> : null}
                 </KeyboardChatScrollView>
-                {/* Solid behind the title and Project line; drawn here because iOS's own soft edge only follows a view's first child. */}
-                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid ramp={topRamp} />}
+                {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
+                {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
                 {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (

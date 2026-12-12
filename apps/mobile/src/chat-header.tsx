@@ -128,22 +128,22 @@ function ChatTitleFrame({ children }: { children: ReactNode }) {
   return <View style={over ? { alignItems: "flex-start", paddingRight: over } : undefined}>{children}</View>;
 }
 
-function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore) {
+function chatScreenOptions(title: string, starting: boolean, slot: HeaderSlotStore, hidden: boolean) {
   return {
     title: starting ? "" : title,
     headerTitle: () => (starting ? null : <HeaderSlot slot={slot} />),
-    headerShown: true,
+    headerShown: !hidden,
     headerBackVisible: false,
   };
 }
-function ChatStackOptions({ title, starting, header }: { title: string; starting: boolean; header: ReactNode }) {
+function ChatStackOptions({ title, starting, header, hidden }: { title: string; starting: boolean; header: ReactNode; hidden: boolean }) {
   const rail = useRail();
   const slot = useHeaderSlot(
     <RailContext value={rail}>
       <ChatTitleFrame>{header}</ChatTitleFrame>
     </RailContext>,
   );
-  const options = useMemo(() => chatScreenOptions(title, starting, slot), [title, starting, slot]);
+  const options = useMemo(() => chatScreenOptions(title, starting, slot, hidden), [title, starting, slot, hidden]);
   return <Stack.Screen options={options} />;
 }
 
@@ -163,6 +163,7 @@ export function chatStackHeader({
   actions,
   toolbar,
   onSelect,
+  hidden = false,
 }: {
   pane: "single" | "primary" | "secondary";
   title: string;
@@ -175,16 +176,22 @@ export function chatStackHeader({
   /** The same actions as native bar buttons and menu, which iOS draws in place of `actions` when there is no side rail. */
   toolbar: ChatToolbarModel;
   onSelect: (id: string) => void;
+  /**
+   * The phone hides its bar while the transcript scrolls down (`useHeaderAutoHide`). iOS's toolbar items put
+   * `headerShown: true` back over the screen's options, so the hidden bar is a `Stack.Header` mounted after them.
+   */
+  hidden?: boolean;
 }) {
   if (pane === "secondary") return null;
   if (pane === "primary") return <HiddenHeaderOptions title={title} />;
   return (
     <>
-      <ChatStackOptions title={title} starting={starting} header={header} />
+      <ChatStackOptions title={title} starting={starting} header={header} hidden={hidden} />
       {!closeToAngelo && sidebar}
       <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
         {actions}
       </ChatToolbar>
+      {hidden && <Stack.Header hidden />}
     </>
   );
 }

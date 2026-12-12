@@ -55,6 +55,7 @@ const LOCAL_ONLY_PREFIXES = [
   "canvas:",
   "computers:",
   "devices:",
+  "fleet:",
   "editor:",
   "image:",
   "floating-inbox:",
@@ -90,30 +91,13 @@ function simulatorBridge(invoke) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "simulators" | "baguette">}
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats" | "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
  */
-function simulatorBridges(invoke) {
-  return { simulators: simulatorBridge(invoke), baguette: { status: () => invoke("baguette:status") } };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats">}
- */
-function chatSearchBridge(invoke) {
+function chatActionsBridge(invoke, listen) {
   return {
     searchChats: (scope, query, options) => invoke("chat:search", scope, query, options),
     searchAllChats: (query, options) => invoke("chats:search", query, options),
-  };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
- */
-function makeSideQuestionBridge(invoke, listen) {
-  return {
     deleteChat: (projectPath, sessionId) => invoke("chat:delete", projectPath, sessionId),
     forkChat: (projectPath, sessionId, options) => invoke("chat:fork", projectPath, sessionId, options),
 
@@ -193,10 +177,14 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
+    fleetSetting: (enabled) => invoke("fleet:setting", enabled),
+    onFleetSetting: (callback) => listen("fleet:setting", callback),
+    fleetCommand: (action) => invoke("fleet:command", action),
+    fleetConnect: (id) => invoke("fleet:connect", id),
     readBabysitSettings: () => invoke("babysit:settings:read"),
     saveBabysitSettings: (patch) => invoke("babysit:settings:save", patch),
     onBabysitSettings: (callback) => listen("babysit:settings", callback),
@@ -410,7 +398,6 @@ function computerUseBridge(invoke, listen) {
  */
 function makeBridge(invoke, listen, send) {
   return {
-    ...simulatorBridges(invoke),
     chatDocuments: chatDocumentsBridge(invoke, listen),
     computerUse: computerUseBridge(invoke, listen),
     simlock: {
@@ -662,7 +649,7 @@ function makeBridge(invoke, listen, send) {
     patchChat: (projectPath, sessionId, patch) => invoke("chat:patch", projectPath, sessionId, patch),
 
     detachChat: (projectPath, sessionId) => invoke("chat:detach", projectPath, sessionId),
-    ...makeSideQuestionBridge(invoke, listen),
+    ...chatActionsBridge(invoke, listen),
     archiveSubagent: (projectPath, sessionId, id, archived) => invoke("chat:archive-subagent", projectPath, sessionId, id, archived),
     archiveFinishedSubagents: (projectPath, sessionId) => invoke("chat:archive-finished-subagents", projectPath, sessionId),
     addGitNote: (chatId, body) => invoke("chat:git-note", chatId, body),
@@ -671,7 +658,6 @@ function makeBridge(invoke, listen, send) {
     getMessage: (scope, id) => invoke("chat:message", scope, id),
     readState: (scope) => invoke("state:read", scope),
     readChatMessages: (scope, chatId, options) => invoke("chat:messages", scope, chatId, options),
-    ...chatSearchBridge(invoke),
     readSubagent: (scope, chatId, agentId) => invoke("chat:subagent", scope, chatId, agentId),
     readTaskOutput: (chatId, taskId) => invoke("chat:task-output", chatId, taskId),
     listAccountScopes: () => invoke("accounts:scopes"),
@@ -954,10 +940,12 @@ contextBridge.exposeInMainWorld("milagrePreferences", {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette">}
  */
 function utilityBridge(invoke) {
   return {
+    simulators: simulatorBridge(invoke),
+    baguette: { status: () => invoke("baguette:status") },
     validation: validationBridge(invoke),
     dictationCorrections: (cwd) => invoke("dictation:corrections", cwd),
     setDictationCorrection: (cwd, heard, spelling) => invoke("dictation:correct", cwd, heard, spelling),

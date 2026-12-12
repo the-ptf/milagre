@@ -331,9 +331,30 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (id === "@milagre/shared/fleet" && !(id in modules)) return require(id);
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "fleet-setting" && !(id in modules))
+        return load(
+          "fleet-setting.ts",
+          { ...modules, "./device-setting": { deviceSetting: () => Object.assign(() => [false, () => {}], { get: () => false }) } },
+          "",
+          cache,
+        );
+      if (["browser-back", "save-computer"].includes(base) && !(id in modules)) return load(base + ".ts", modules, "", cache);
+      if (base === "use-saved-hosts" && !(id in modules))
+        return load(
+          "use-saved-hosts.ts",
+          {
+            ...modules,
+            react: { ...modules.react, useEffectEvent: (callback) => callback },
+            "./relay-native": { ...modules["./relay-native"], pauseFleetTransports() {} },
+            "./fleet-native": { useRefreshFleet() {} },
+          },
+          "",
+          cache,
+        );
       if (CHAT_BRANCH_PARTS.has(base) && !(id in modules)) return loadChatBranchPart(base, modules, load, cache);
       // The phone's own pins (chat-pins-store.ts): none saved unless a test gives its own store.
       if (["render-values", "navigation-chat-menu"].includes(base) && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
@@ -550,8 +571,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           ProviderUpdatePane: ({ children }) => children,
           useUpdatePanelRoom: () => undefined,
         };
-      // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
-      if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
+      // The Chat header's slots and menus (chat-header-slots.ts), the page ids they rank (artifact-pages.ts) and when it hides on scroll
+      // (header-autohide.ts) are plain logic.
+      if (["chat-header-slots", "artifact-pages", "header-autohide"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules)) return { useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
       if ((base === "split-width" || base === "navigation-commands") && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
@@ -583,6 +605,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-transcript-rows",
           "chat-transcript-data",
           "chat-follow",
+          "use-header-autohide",
           "chat-composer-dock",
           "new-chat-tray",
           "issue-pickers",
@@ -4535,6 +4558,89 @@ test("/btw with an unsent quote never adds a message to the main Chat", async ()
   assert.equal(chat.calls.find(({ method }) => method === "chat:btw").args[0].prompt, "Why?");
   assert.equal(chat.session.drafts["/p#7"], "");
   assert.equal(chat.session.quotes["/p#7"][0].text, "Keep this draft quote");
+});
+
+test("a dismissed /btw stays hidden after leaving and reopening the Chat, on desktop and phone, and a new one still shows", async () => {
+  const { createBtw } = require("../packages/core/src/btw.cjs");
+  const listeners = new Set();
+  const host = createBtw({
+    contextFor: async () => ({ provider: "codex", model: "m" }),
+    launch: async ({ emit }) => ({
+      async startTurn({ prompt }) {
+        emit({ type: "text-delta", text: `Answer to ${prompt}` });
+        emit({ type: "turn-completed" });
+      },
+      interrupt: async () => {},
+      close: async () => {},
+    }),
+    emit: (_channel, payload) => listeners.forEach((listener) => listener(payload)),
+  });
+  const chatId = "/p#7";
+  const phoneClient = {
+    call: async (method, args) => (method === "chat:btw" ? host.ask(args[0]) : method === "chat:btw-read" ? host.read(args[0]) : host.stop(args[0], args[1])),
+    live: (_project, { onSignal }) => {
+      const listener = () => onSignal("btw");
+      listeners.add(listener);
+      return { close: () => listeners.delete(listener) };
+    },
+  };
+  const bridge = {
+    askBtw: (request) => host.ask(request),
+    stopBtw: (id, options) => host.stop(id, options),
+    readBtw: (id) => host.read(id),
+    onBtwEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const mounts = {
+    phone: () => {
+      const react = hookHost({ effects: true });
+      const { useBtw } = load("use-btw.ts", { react, "./client": {} });
+      return { react, render: () => (react.begin(), useBtw(phoneClient, chatId, false)) };
+    },
+    desktop: () => {
+      const react = hookHost({ effects: true });
+      const { useBtw } = load(
+        "../../desktop/app/src/lib/use-btw.ts",
+        {
+          react,
+          "./computer-bridge": { bridgeForKey: () => bridge },
+          "./stable": load("../../desktop/app/src/lib/stable.ts", { react }),
+        },
+        "\nconst crypto = { randomUUID: () => 'pending' };",
+      );
+      return { react, render: () => (react.begin(), useBtw(chatId)) };
+    },
+  };
+  for (const [surface, mount] of Object.entries(mounts)) {
+    let chat = mount();
+    chat.render();
+    await chat.render().ask({ prompt: "Why?" });
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to Why?", surface);
+    chat.render().dismiss();
+    await settle();
+    assert.equal(chat.render().state, null, `${surface} hides the dismissed answer`);
+    chat.react.unmount();
+    chat = mount();
+    chat.render();
+    await settle();
+    assert.equal(chat.render().state, null, `${surface} keeps the dismissed answer hidden when the Chat reopens`);
+    assert.equal(host.read(chatId), null, `${surface} dismissal clears the answer on the host`);
+    await chat.render().ask({ prompt: "And now?" });
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to And now?", `${surface} shows a new /btw after a dismissal`);
+    chat.react.unmount();
+    chat = mount();
+    chat.render();
+    await settle();
+    assert.equal(chat.render().state?.text, "Answer to And now?", `${surface} keeps an undismissed answer across a reopen`);
+    chat.render().dismiss();
+    await settle();
+    chat.react.unmount();
+  }
+  await host.close();
 });
 
 test("a saved phone Chat offers /undo, not a ⋯ item, which opens the list in the composer's place, and an undo line's Redo previews", async () => {
@@ -10699,7 +10805,7 @@ test("mobile browser requests an authenticated proxy off the LAN and releases it
   h.cleanup();
   await settle();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    ["browser:page-url", [{ url: props.url }]],
+    ["browser:page-url", [{ url: props.url, chatId: props.chatId }]],
     ["browser:release-page-url", [{ id: "lease" }]],
   ]);
 });
