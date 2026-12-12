@@ -280,6 +280,12 @@ test("a recovered reply that fails before dispatch cannot block earlier or later
       ["old", "failed"],
     ],
   );
+  const savedFailure = storage.saved().items.find((item) => item.id === "old");
+  assert.equal(savedFailure.phase, "creating");
+  assert.equal(savedFailure.request.sessionId, 9);
+  assert.equal(canCancelOutbox(savedFailure), true);
+  assert.match(savedFailure.error, /Update Milagre/);
+  assert.equal(box.getSnapshot().items.find((item) => item.id === "old").phase, "ready");
   const restored = createOutbox(options);
   await restored.enqueue(replacement("later"));
   const firstInSavedChat = storage.saved().items.find((item) => item.conversation === "chat:9" && item.status !== "sent");
@@ -288,8 +294,10 @@ test("a recovered reply that fails before dispatch cannot block earlier or later
   assert.deepEqual(attempts.at(-1), ["later", 9]);
   const failed = restored.getSnapshot().items.find((item) => item.id === "old");
   assert.equal(failed.status, "failed");
+  assert.equal(failed.phase, "ready");
+  assert.equal(failed.conversation, "chat:9");
   assert.equal(canCancelOutbox(failed), true);
-  assert.match(failed.error, /Missing attachment/);
+  assert.equal(failed.error, "Missing attachment");
   missing = false;
   await restored.enqueue(replacement("before-retry"));
   await restored.retry("old");

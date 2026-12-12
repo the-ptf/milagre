@@ -22,10 +22,22 @@ export function taskRecoveryTarget(item, computerId, owner, chat) {
 
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const failedRedirect = (item) => item.redirected === true && item.status === "failed" && item.phase === "ready";
-function withDeliveryQueue(item) {
-  if (!item.redirected || item.request.sessionId == null) return item;
-  const conversation = failedRedirect(item) ? `failed:${item.id}` : `chat:${item.request.sessionId}`;
-  return item.conversation === conversation ? item : { ...item, conversation };
+function storeForVersionOne(item) {
+  if (!failedRedirect(item)) return item;
+  return {
+    ...item,
+    conversation: `failed:${item.id}`,
+    phase: "creating",
+    redirectError: item.error,
+    error: "Update Milagre to retry this reply, or cancel it here.",
+  };
+}
+function restoreDeliveryQueue(item) {
+  if (item.redirected !== true || item.request.sessionId == null || item.conversation !== `failed:${item.id}`) return item;
+  const conversation = `chat:${item.request.sessionId}`;
+  if (item.status !== "failed" || item.phase !== "creating" || typeof item.redirectError !== "string") return { ...item, conversation };
+  const { redirectError, ...reply } = item;
+  return { ...reply, conversation, phase: "ready", error: redirectError };
 }
 const validItem = (item) =>
   item &&
@@ -54,10 +66,9 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
     serial = result.catch(() => {});
     return result;
   };
-  async function save(next) {
+  async function save(items) {
     try {
-      const items = next.map(withDeliveryQueue);
-      await storage.write({ version: 1, revision: revision + 1, items }, revision);
+      await storage.write({ version: 1, revision: revision + 1, items: items.map(storeForVersionOne) }, revision);
       revision++;
       publish({ loaded: true, items, error: "" });
     } catch (error) {
@@ -89,7 +100,7 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
                 item.phase === "creating" ? "Worktree creation may have finished. Check that computer, then recover this message to the correct Chat." : "",
             },
       );
-      publish({ loaded: true, items: items.map(withDeliveryQueue), error: "" });
+      publish({ loaded: true, items: items.map(restoreDeliveryQueue), error: "" });
     } catch (error) {
       publish({ ...snapshot, error: `Could not read queued messages: ${ipcErrorMessage(error)}. The saved queue has been kept.` });
       throw error;
