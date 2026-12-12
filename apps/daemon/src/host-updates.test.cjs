@@ -1,4 +1,5 @@
 const test = require("node:test");
+const { createDaemonMethods } = require("./daemon-methods.cjs");
 const assert = require("node:assert/strict");
 const { createDesktopCommands } = require("./desktop-commands.cjs");
 const { createHostUpdates } = require("./host-updates.cjs");
@@ -89,4 +90,26 @@ test("an active CLI installer blocks a restart on the destination even after the
   await assert.rejects(updates.invoke("app-update:install-version", ["0.233.0"]), /CLI update is still running/);
   await assert.rejects(updates.invoke("app-update:install"), /CLI update is still running/);
   assert.ok(!sent.some((method) => method.startsWith("update:install")));
+});
+
+test("a CLI install accepted during staging prevents the update from stopping the host", async () => {
+  let busy = false;
+  let closes = 0;
+  const desktop = {
+    async invoke(method) {
+      if (method === "update:state") return { status: "downloaded", version: "1.2.3" };
+      if (method === "app:version") return "1.2.2";
+      assert.equal(method, "update:install-version");
+    },
+  };
+  const hostUpdates = createHostUpdates(desktop, () => busy);
+  const { handle } = createDaemonMethods({ hostUpdates, runtime: { close: async () => closes++ } });
+  const stop = () => handle({ method: "daemon:stop", args: [{ forUpdate: true }] }, {});
+  assert.equal((await hostUpdates.invoke("app-update:install-version", ["1.2.3"])).status, "installing");
+  busy = true;
+  await assert.rejects(stop(), /CLI update is still running/);
+  assert.equal(closes, 0);
+  busy = false;
+  assert.deepEqual(await stop(), { stopping: true });
+  assert.equal(closes, 1);
 });

@@ -36,7 +36,7 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshRef.current = refreshProviders;
   }, [refreshProviders]);
-  const fleet = usePhoneUpdates(session);
+  const { fleet, onStatus } = usePhoneUpdates(session);
   const transport = useMemo<ProviderUpdateTransport | null>(
     () =>
       client
@@ -61,14 +61,15 @@ export function ProviderUpdatesProvider({ children }: { children: ReactNode }) {
                   if (signal === "provider-updates") changed();
                 },
                 onStatus: (connected) => {
-                  if (connected) changed();
+                  onStatus(client, connected);
+                  if (connected) listener();
                 },
               });
               return () => live.close();
             },
           }
         : null,
-    [client, fleet],
+    [client, fleet, onStatus],
   );
   const all = useProviderUpdates(transport);
   const updates = useMemo(() => ({ ...all, items: all.items.filter((item) => !client || !fleet.isSnoozed(client.url, item.provider)) }), [all, client, fleet]);

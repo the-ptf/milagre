@@ -18,6 +18,7 @@ function createHostUpdates(desktop, cliUpdatesPending = () => false) {
     desktop.invoke(method, []).catch(() => {});
   };
   return {
+    requireIdle,
     invoke(method, args = []) {
       if (method === "app-update:state") return read();
       if (method === "app-update:check") {

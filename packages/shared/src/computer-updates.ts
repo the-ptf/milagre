@@ -15,7 +15,7 @@ export type UpdateTarget = {
   app(): Promise<HostUpdate>;
   check(): Promise<HostUpdate>;
   restart(version: string): Promise<unknown>;
-  install(provider: Exclude<Tool, "milagre">, version: string): Promise<{ ok: boolean; version?: string; error?: string }>;
+  install(provider: Exclude<Tool, "milagre">, version: string): Promise<{ ok: boolean; delivery?: "unknown"; version?: string; error?: string }>;
 };
 export type Offer = {
   host: string;
@@ -136,7 +136,7 @@ export class ComputerUpdates {
       for (const [key, run] of this.runs) {
         if (run.row.host !== previous.id) continue;
         if (!same) this.runs.delete(key);
-        else if (running(run.row) && !run.restarting) run.until = next.offline ? this.now() + RESTART_GIVE_UP_MS : undefined;
+        else if (running(run.row) && !run.restarting && !run.unconfirmed) run.until = next.offline ? this.now() + RESTART_GIVE_UP_MS : undefined;
       }
     }
     this.targets = targets;
@@ -240,8 +240,13 @@ export class ComputerUpdates {
         for (const [key, run] of this.runs) {
           const { row } = run;
           if (row.host !== id) continue;
+          if (run.unconfirmed && row.tool !== "milagre" && freshProviders) {
+            this.observeCli(run, data.providers);
+            continue;
+          }
           if (run.restarting && freshApp && data.app?.current === row.version) this.finish(row);
-          else if (run.unconfirmed && freshApp && data.app?.status === "installing" && data.app.version === row.version) run.unconfirmed = false;
+          else if (run.restarting && run.unconfirmed && freshApp && data.app?.status === "installing" && data.app.version === row.version)
+            run.unconfirmed = false;
           else if (run.restarting && freshApp && data.app?.error) this.fail(row, data.app.error);
           else if (
             row.status === "failed" &&
@@ -255,6 +260,13 @@ export class ComputerUpdates {
     );
     this.reads.set(id, { app: readApp, providers: readProviders, promise: read });
     return read;
+  }
+  private observeCli(run: Run, providers: ProviderUpdate[]) {
+    const { row } = run;
+    const offer = providers.find((item) => item.provider === row.tool);
+    if (offer?.queueState === "queued" || offer?.queueState === "updating" || offer?.progress) run.until = this.now() + RESTART_GIVE_UP_MS;
+    else if (offer?.version === row.version) this.fail(row, offer.error || "The installation could not be confirmed. Try again.");
+    else this.runs.delete(offerId(row));
   }
   private finish(row: Offer, installedVersion = row.version) {
     const data = this.snapshots.get(row.host);
@@ -305,6 +317,15 @@ export class ComputerUpdates {
       if (row.tool !== "milagre") {
         const result = await target.install(row.tool, row.version);
         if (!current()) return;
+        if (result.delivery === "unknown") {
+          this.reads.delete(target.id);
+          run.unconfirmed = true;
+          run.until = this.now() + RESTART_GIVE_UP_MS;
+          this.publish();
+          void this.refresh(target, true);
+          while (current()) await this.changed();
+          return;
+        }
         if (!result.ok) throw new Error(result.error || "Update failed. Try again.");
         this.reads.delete(target.id);
         this.finish(row, result.version);

@@ -73,6 +73,7 @@ function openMessage(channel, bytes) {
 }
 function lostResponse(request, error) {
   if (request.id && request.method === "app-update:install-version") request.resolve({ delivery: "unknown" });
+  else if (request.id && request.method === "agent:install-offer") request.resolve({ ok: false, delivery: "unknown" });
   else request.reject(error);
 }
 const defaultRandom = (n) => new Uint8Array(randomBytes(n));

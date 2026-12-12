@@ -199,7 +199,20 @@ function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignI
   };
 }
 
-function hostMethods({ runtime, computers, patchClients, readState, windowFocused, sentNumber, formOf, leanResult, prepareResult, eventSeq, epoch }) {
+function hostMethods({
+  runtime,
+  hostUpdates,
+  computers,
+  patchClients,
+  readState,
+  windowFocused,
+  sentNumber,
+  formOf,
+  leanResult,
+  prepareResult,
+  eventSeq,
+  epoch,
+}) {
   return {
     "daemon:snapshot": async (request, { key, capturePages }) => {
       const whole = { ...runtime.snapshot(), eventSeq: eventSeq() };
@@ -231,7 +244,8 @@ function hostMethods({ runtime, computers, patchClients, readState, windowFocuse
       await runtime.chatOpened(view.chatId);
       return undefined;
     },
-    "daemon:stop": async () => {
+    "daemon:stop": async (request) => {
+      if (request.args[0]?.forUpdate) hostUpdates.requireIdle();
       await runtime.close();
       return { stopping: true };
     },

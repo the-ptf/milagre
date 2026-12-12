@@ -587,3 +587,36 @@ test("a retry keeps its original download deadline while disconnected and during
     store.stop();
   }
 });
+
+test("a lost CLI reply keeps the quit hold and queued restart until the destination reports an idle queue", async (t) => {
+  const { store, rows } = setup(t);
+  const local = computer("local", []);
+  const host = computer("studio", [claude], ready);
+  const events: string[] = [];
+  local.holdQuit = (hold) => {
+    events.push(hold ? "hold" : "release");
+    return true;
+  };
+  host.restart = async () => events.push("restart");
+  host.install = async () => ({ ok: false, delivery: "unknown" });
+  store.setTargets([local, host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const checking = Promise.withResolvers<void>();
+  host.providers = async () => {
+    checking.resolve();
+    return [{ ...claude, queueState: "updating" }];
+  };
+  const update = store.update(rows());
+  await checking.promise;
+  await store.refreshAll();
+  assert.deepEqual(events, ["hold"]);
+  assert.equal(rows().find((row) => row.tool === "claude")?.status, "updating");
+  store.setTargets([local, { ...host, offline: true }]);
+  assert.deepEqual(events, ["hold"]);
+  host.providers = async () => [{ ...claude, queueState: "failed", error: "Installer failed" }];
+  store.setTargets([local, host]);
+  await store.refreshAll();
+  await update;
+  assert.deepEqual(events, ["hold", "restart", "release"]);
+  assert.equal(rows().find((row) => row.tool === "claude")?.error, "Installer failed");
+});

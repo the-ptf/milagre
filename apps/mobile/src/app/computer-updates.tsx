@@ -98,10 +98,10 @@ export default function ComputerUpdatesScreen() {
               <Text numberOfLines={1} style={{ flex: 1, fontSize: type.callout, fontWeight: "600", color: colors.ink }}>
                 {target.name}
               </Text>
-              {!items.some(running) && <Actions rows={items.filter(actionable)} name={target.name} disabled={false} />}
+              {!items.some(running) && <Actions rows={items.filter(actionable)} name={target.name} disabled={!!target.offline} />}
             </View>
             {items.map((row) => (
-              <ToolRow key={offerId(row)} row={row} disabled={items.some(blocksInstall)} />
+              <ToolRow key={offerId(row)} row={row} disabled={!!target.offline || items.some(blocksInstall)} />
             ))}
           </Animated.View>
         ))}
