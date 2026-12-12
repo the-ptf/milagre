@@ -1328,16 +1328,8 @@ function ChatPane({
       const link = project.link;
       const clientMessageId = preview.message.clientMessageId!;
       const prompt = prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(sent, media.files);
-      const request = {
-        projectPath: sendingProjectPath,
-        clientMessageId,
-        ...target,
-        body: sent,
-        ...media,
-        prompt,
-        ...options,
-        ...issueSendFields(issue, draft),
-      };
+      const message = { clientMessageId, body: sent, ...media, prompt, ...options, ...issueSendFields(issue, draft) };
+      const request = { projectPath: sendingProjectPath, ...target, ...message };
       unsent = unsentOutboxItem({
         computerId: client.url,
         computerName,
@@ -1347,7 +1339,9 @@ function ChatPane({
       const result = await retryDelivery(
         () =>
           link
-            ? client.call<{ sessionId: number }>("link:send", [{ ...request, linkId: link.link.id, operationId, sentFrom: SENT_FROM }])
+            ? client.call<{ sessionId: number }>("link:send", [
+                { ...message, linkId: link.link.id, sessionId: target.sessionId, operationId, sentFrom: SENT_FROM },
+              ])
             : client.call<{ sessionId: number }>("chat:send", [{ ...request, sentFrom: SENT_FROM }]),
         { status: () => client.call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, clientMessageId]) },
       );
