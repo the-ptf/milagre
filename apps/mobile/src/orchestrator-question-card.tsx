@@ -96,7 +96,7 @@ function heading(item: BoardItem) {
   if (item.kind === "failed") return `Couldn't start ${item.task.title}`;
   if (item.ask?.kind === "question") return item.ask.request.questions[0]?.question ?? item.detail;
   if (item.ask?.kind === "approval") return null;
-  if (item.designsToPick.length) return "Pick a design";
+  if (item.designPick) return "Pick a design";
   return item.detail;
 }
 
@@ -171,15 +171,13 @@ function Body({
         <PillButton title="Dismiss" size="small" variant="plain" disabled={busy} onPress={() => act(() => store.act("orchestrator:task:dismiss", [task.id]))} />
       </View>
     );
-  if (item.designsToPick.length)
+  if (item.designPick)
     return (
       <View style={{ gap: space.sm, paddingHorizontal: space.xxs }}>
-        <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-          {item.designsToPick.length} options are waiting for your choice. The task goes on from the one you choose.
-        </Text>
+        <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.designPick.note}</Text>
         <TaskDesigns
           task={task}
-          offered={item.designsToPick}
+          offered={item.designPick.options}
           chips
           onOpen={(design) => void openTaskChat(task, session, home.hostId, { design }).catch((failure: Error) => onError(failure.message))}
         />

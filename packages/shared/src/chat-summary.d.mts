@@ -1,3 +1,4 @@
+import type { DesignOption } from "./design-choice.d.mts";
 import type { AgentSession, ChatMessage } from "./model.ts";
 
 export interface ChatSummary {
@@ -15,8 +16,8 @@ export interface ChatSummary {
   titleImages?: number;
   lastOutcome?: "completed" | "failed" | "cancelled";
   pullRequests?: string[];
-  /** The titles of the designs the Chat offered as options and the user hasn't picked from yet; absent when none waits. */
-  designsToPick?: string[];
+  /** The designs the Chat offered as options and the user hasn't picked from yet; absent when none waits. */
+  designOptions?: DesignOption[];
   lastModel?: string;
   openHandoff?: number;
   /** The clientMessageId of the Chat's last few sends, so a window without messages finds the Chat its preview became. */

@@ -10,6 +10,7 @@ export { ErrorNotice } from "./primitives/error-notice";
 export { InlineError } from "./primitives/inline-error";
 export { EmptyState } from "./primitives/empty-state";
 export { ProgressBar } from "./primitives/progress-bar";
+export { ProgressRing } from "./primitives/progress-ring";
 export { Segmented } from "./primitives/segmented";
 export { ListRow } from "./primitives/list-row";
 export { IconButton } from "./primitives/icon-button";

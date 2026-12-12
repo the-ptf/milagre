@@ -21,7 +21,7 @@ export function kindIcon(card: TaskCard): IconSvgElement {
   if (card.kind === "pick-project") return Folder01Icon;
   if (card.ask?.kind === "approval") return ShieldAlertIcon;
   if (card.kind === "answer" || card.ask?.kind === "question") return BubbleChatQuestionIcon;
-  if (card.designsToPick.length) return PaintBoardIcon;
+  if (card.designPick) return PaintBoardIcon;
   return Alert02Icon;
 }
 
@@ -116,11 +116,11 @@ export function CardBody({ card, projects, busy, act }: { card: TaskCard; projec
         onAnswer={(decision) => act(() => bridgeForKey(key).respondToPermission(key, ask.request.requestId, decision))}
       />
     );
-  if (card.designsToPick.length)
+  if (card.designPick)
     return (
       <div data-orchestrator-design-pick className="grid gap-0.5">
         <h2 className="text-15 font-semibold text-ink">Pick a design</h2>
-        <p className="text-13 text-ink-2">{card.designsToPick.length} options are waiting for your choice. The task goes on from the one you choose.</p>
+        <p className="text-13 text-ink-2">{card.designPick.note}</p>
       </div>
     );
   return <p className="text-13 text-ink-2">{card.detail}</p>;

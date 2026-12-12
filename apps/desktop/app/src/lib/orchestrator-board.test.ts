@@ -314,28 +314,29 @@ test("the board uses verified PR state and explains unmet outcomes", () => {
 });
 
 test("a finished task whose Chat offered designs asks for a pick instead of a missing PR, whatever its outcome", () => {
-  const offered = (summary: object) => ({ "/p/app": { sessions: { 1: { id: 1, summary: { lastOutcome: "completed", count: 4, ...summary } } } } });
-  const picking = offered({ designsToPick: ["Compact list", "Grouped rows"] });
+  const offered = (summary: object, session: object = {}) => ({
+    "/p/app": { sessions: { 1: { id: 1, ...session, summary: { lastOutcome: "completed", count: 4, ...summary } } } },
+  });
+  const options = [
+    { id: "list-a", title: "Compact list" },
+    { id: "list-b", title: "Grouped rows" },
+  ];
+  const picking = offered({ designOptions: options });
   const card = boardCards([task("t1")], picking, {}, NOW)[0]!;
   assert.equal(card.column, "needs");
   assert.equal(card.detail, "Pick a design to continue: 2 options are waiting (Compact list or Grouped rows).");
-  assert.deepEqual(card.designsToPick, ["Compact list", "Grouped rows"]);
+  assert.deepEqual(card.designPick, { options, note: "2 options are waiting for your choice. The task goes on from the one you choose." });
   const reply = boardCards([task("t1", { outcome: "reply" })], picking, {}, NOW)[0]!;
-  assert.deepEqual([reply.column, reply.designsToPick.length], ["needs", 2], "a reply-only task waits on the pick too");
+  assert.deepEqual([reply.column, reply.designPick?.options.length], ["needs", 2], "a reply-only task waits on the pick too");
   const working = boardCards([task("t1")], picking, { "/p/app#1": run() } as AgentRuns, NOW)[0]!;
-  assert.deepEqual([working.column, working.designsToPick], ["running", []]);
+  assert.deepEqual([working.column, working.designPick], ["running", null]);
   assert.match(boardCards([task("t1")], offered({}), {}, NOW)[0]!.detail, /no PR verified/);
-  const blocked = boardCards([task("t1")], offered({ designsToPick: ["A", "B"] }), {}, NOW)[0]!;
-  assert.equal(blocked.designsToPick.length, 2);
-  const said = {
-    "/p/app": {
-      sessions: {
-        1: { id: 1, orchestrator: { blocked: { reason: "Pick A or B." } }, summary: { lastOutcome: "completed", count: 4, designsToPick: ["A", "B"] } },
-      },
-    },
-  };
-  const card2 = boardCards([task("t1")], said, {}, NOW)[0]!;
-  assert.deepEqual([card2.detail, card2.designsToPick], ["Blocked: Pick A or B.", ["A", "B"]], "the agent's block keeps its words and the options");
+  const said = boardCards([task("t1")], offered({ designOptions: options }, { orchestrator: { blocked: { reason: "Pick A or B." } } }), {}, NOW)[0]!;
+  assert.deepEqual(
+    [said.detail, said.designPick],
+    ["Blocked: Pick A or B.", { options, note: "Blocked: Pick A or B." }],
+    "the agent's block keeps its words on the board and on the pick card, beside the options",
+  );
 });
 
 test("a task's PR reads from its Project's snapshot and meets the recorded outcome", () => {

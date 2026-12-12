@@ -1,3 +1,5 @@
+import type { DesignOption } from "./design-choice.d.mts";
+export type { DesignOption };
 import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
@@ -336,15 +338,21 @@ export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRe
 /** What a task whose Chat offered designs asks: pick one, and which; null when none waits. */
 export function designPickText(titles: readonly string[] | null | undefined): string | null;
 /** The designs a task's Chat offered and the owner hasn't picked from, as its Chat's summary keeps them. */
-export function designsOffered(session: { summary?: { designsToPick?: string[] } } | null | undefined): readonly string[];
+export function designsOffered(session: { summary?: { designOptions?: DesignOption[] } } | null | undefined): readonly DesignOption[];
+/** The pick a task waits on: the options and the line that explains it, the agent's block reason when it gave one. */
+export interface DesignPick {
+  options: readonly DesignOption[];
+  note: string;
+}
 /**
  * A task in Needs you for its outcome or its agent's block, not a question, whose Chat offered designs: the pick it
- * waits on, which designs and why. `waiting`: it asks something else first.
+ * waits on, which designs and why. `waiting`: it asks something else first. `blocked`: the agent's own reason, which
+ * the card shows beside the options instead of the generic line.
  */
 export function taskDesignPick(
-  offered: readonly string[],
-  input: { column: BoardColumn; pullRequest: BoardPullRequest; waiting: boolean },
-): { designs: readonly string[]; text: string | null };
+  offered: readonly DesignOption[],
+  input: { column: BoardColumn; pullRequest: BoardPullRequest; waiting: boolean; blocked?: string | null },
+): { text: string | null; pick: DesignPick | null };
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
 export const START_DELAY_MAX_SECONDS: number;

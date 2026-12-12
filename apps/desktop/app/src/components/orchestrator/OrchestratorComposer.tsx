@@ -77,7 +77,7 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
       ) : (
         <CardBody card={card} projects={env.projects} busy={queue.busy} act={queue.act} />
       )}
-      {card.designsToPick.length > 0 && (
+      {card.designPick && (
         <TaskDesignStrip
           card={card}
           onOpenDesign={(design) => {
