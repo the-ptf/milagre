@@ -12,9 +12,9 @@ import {
   pcm16,
   speakReply,
   replyTimeout,
-  hushThinking,
+  callPlayback,
+  voiceTiming,
   CONTINUATION_MS,
-  THINKING_CUE,
   spokenRequest,
   waveLevel,
   type CallRefs,
@@ -30,6 +30,8 @@ export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" 
 
 const REPLY_WAIT_MS = 90_000;
 const FINISHED = 0.6;
+
+type Line = Awaited<ReturnType<typeof speakLine>>;
 
 type Mic = { stream: MediaStream; audio: AudioContext; node: AudioWorkletNode };
 
@@ -126,7 +128,7 @@ export function useVoiceCall(
   const { dictationModel } = useSettings();
   const whisper = speechModelFor("desktop", dictationModel);
   const [phase, setPhase] = useState<CallPhase>("off");
-  const [error, setError] = useState<{ text: string; at: number } | null>(null);
+  const [error, setError] = useState<{ text: string; at: number; checkChat: boolean } | null>(null);
   const [callId, setCallId] = useState<string | null>(null);
   const setup = useSetupProgress(phase);
   const live = useRef<CallPhase>("off");
@@ -155,7 +157,7 @@ export function useVoiceCall(
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
   const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback, cue }), []);
-  const fail = useCallback((text: string) => setError({ text, at: Date.now() }), [setError]);
+  const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), [setError]);
 
   const move = useCallback(
     (next: CallPhase) => {
@@ -172,6 +174,7 @@ export function useVoiceCall(
     playback.current = null;
     if (!current) return;
     current.stop();
+    level.current = 0;
     if (cancel) void window.milagre.cancelSpeech().catch(() => {});
   }, []);
 
@@ -190,65 +193,50 @@ export function useVoiceCall(
     move("listening");
   }, [move]);
 
-  /** The speaker for the reply on its way, made on its first words: it calls the turn spoken once it has played. */
-  const speaker = useCallback(() => {
-    if (playback.current && !playback.current.stopped) return playback.current;
-    const made = createSpeaker({
-      synthesize: (line) =>
-        speakLine(line, config.current.voices).catch((cause: unknown) => {
-          fail(`Couldn't play the reply: ${cause instanceof Error ? cause.message : String(cause)}`);
-          throw cause;
-        }),
-      level,
-      onStart: () => {
-        const hushed = hushThinking(refs);
-        if (live.current === "thinking") move("speaking");
-        return hushed ? THINKING_CUE.fadeSeconds : 0;
-      },
-      onIdle: () => {
-        if (playback.current === made && live.current === "speaking" && waiting.current) move("thinking");
-      },
-      onDone: () => {
-        if (playback.current !== made) return;
-        stopSpeaking(false);
-        level.current = 0;
-        if (live.current === "speaking" || live.current === "thinking") listen();
-      },
-    });
-    playback.current = made;
-    return made;
-  }, [fail, listen, move, refs, stopSpeaking]);
+  const timing = useRef<ReturnType<typeof voiceTiming> | null>(null);
+  const notice = useRef<{ text: string; line?: Line } | null>(null);
+  const response = useCallback(
+    () =>
+      callPlayback<Line, Speaker>({
+        refs,
+        playback,
+        timing,
+        notice,
+        listen,
+        move,
+        stop: stopSpeaking,
+        fail: (text) => fail(text, true),
+        create: (options) => createSpeaker({ ...options, level }),
+        synthesize: (line) => speakLine(line, config.current.voices),
+      }),
+    [refs, listen, move, stopSpeaking, fail],
+  );
 
   /** What you said, written down and sent; a noise or a filler word is dropped, and an interrupted reply carries on. */
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
       tracker.current.reset();
       const interrupted = Boolean(playback.current?.paused);
+      const turn = voiceTiming("desktop", tracker.current.lastVoiceAt);
       const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
         fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
         return "";
       });
-      const ended = request.current.end(text, interrupted || !audio.length ? 0 : undefined);
+      const ready = text.then((value) => {
+        turn.transcribed();
+        return value;
+      });
+      const ended = request.current.end(ready, interrupted || !audio.length ? 0 : undefined, interrupted ? resumeSpeaking : undefined);
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!resumeSpeaking()) listen();
+        if (!resumeSpeaking() && live.current === "listening") listen();
         return;
       }
-      stopSpeaking();
-      move("thinking");
-      waiting.current = { after: new Set(known.current.map((message) => message.id)), spoken: "" };
-      spokenText.current = "";
-      config.current.send(heard, callRef.current).then(
-        () => setError(null),
-        (cause: unknown) => {
-          fail(cause instanceof Error ? cause.message : String(cause));
-          waiting.current = null;
-          listen();
-        },
-      );
+      setError(null);
+      response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, move, resumeSpeaking, setError, stopSpeaking, transcribe],
+    [fail, listen, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
@@ -258,6 +246,7 @@ export function useVoiceCall(
       if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void window.milagre.warmOrchestratorCall({ voices: config.current.voices }).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
+        request.current.clear();
         playback.current.paused = true;
         void playback.current.audio.suspend();
         move("listening");
@@ -308,11 +297,11 @@ export function useVoiceCall(
     });
   }, [fail, onTurn]);
 
-  useEffect(() => speakReply(messages, refs, speaker), [messages, refs, speaker]);
+  useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
 
   useEffect(() => {
-    if (phase === "thinking") return replyTimeout(refs, { listen, cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
-  }, [phase, refs, listen]);
+    if (phase === "thinking") return replyTimeout(refs, { onTimeout: () => response().report("timeout"), cue: thinkingChime, giveUpMs: REPLY_WAIT_MS });
+  }, [phase, refs, response]);
 
   const end = useCallback(() => {
     if (live.current !== "off" && live.current !== "setup") callChime("end");
@@ -350,22 +339,28 @@ export function useVoiceCall(
       fail(cause instanceof Error ? cause.message : String(cause));
       return end();
     }
+    response().prepare(config.current.voices.language);
     callChime("start");
     listen();
-  }, [end, fail, listen, move, openMic, setCallId, setError]);
+  }, [end, fail, listen, move, openMic, response, setCallId, setError]);
 
   const toggleMute = useCallback(() => {
     if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
     request.current.clear();
-    if (live.current === "muted") return move("listening");
+    if (live.current === "muted") {
+      if (!resumeSpeaking()) move("listening");
+      return;
+    }
     level.current = 0;
     move("muted");
-  }, [move]);
+  }, [move, resumeSpeaking]);
 
   /** Cuts the reply short and listens: Space, or a click on the mascot. */
   const interrupt = useCallback(() => {
     if (live.current !== "speaking" && !playback.current?.paused) return;
+    waiting.current = null;
+    request.current.clear();
     stopSpeaking();
     level.current = 0;
     listen();
@@ -377,6 +372,7 @@ export function useVoiceCall(
   useEffect(
     () => () => {
       live.current = "off";
+      request.current.clear();
       stopSpeaking();
       closeMicrophone(mic.current);
       mic.current = null;

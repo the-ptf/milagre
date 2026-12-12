@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   FRAME,
+  checkInterruption,
   createEchoGate,
+  type SpeakerOptions,
+  micWatchdog,
+  voiceTiming,
+  callPlayback,
   createTurnTracker,
   earlyTranscript,
   heardOwnVoice,
@@ -185,7 +190,7 @@ test("replyTimeout stops waiting and listens again when no answer comes", (t) =>
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const refs = call("thinking", { after: new Set(), spoken: "" });
   let listened = 0;
-  const stop = replyTimeout(refs, { listen: () => (listened += 1), giveUpMs: 5000 });
+  const stop = replyTimeout(refs, { onTimeout: () => (listened += 1), giveUpMs: 5000 });
   t.mock.timers.tick(4999);
   assert.equal(listened, 0);
   t.mock.timers.tick(1);
@@ -314,7 +319,7 @@ test("a thinking turn starts one loop after the delay and releases it before the
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const refs = call("thinking", { after: new Set(), spoken: "" });
   const signals: AbortSignal[] = [];
-  const wait = () => replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  const wait = () => replyTimeout(refs, { onTimeout: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
   const quick = wait();
   t.mock.timers.tick(THINKING_CUE.delayMs - 1);
   quick();
@@ -333,7 +338,7 @@ test("a fast reply hushes the pending cue so it never starts under the voice", (
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const refs = call("thinking", { after: new Set(), spoken: "" });
   const signals: AbortSignal[] = [];
-  const stop = replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  const stop = replyTimeout(refs, { onTimeout: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
   t.mock.timers.tick(THINKING_CUE.delayMs - 1);
   assert.equal(hushThinking(refs), false);
   t.mock.timers.tick(THINKING_CUE.delayMs);
@@ -345,7 +350,7 @@ test("a slow reply plays the cue while thinking and hushes it before the first w
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const refs = call("thinking", { after: new Set(), spoken: "" });
   const signals: AbortSignal[] = [];
-  const stop = replyTimeout(refs, { listen: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
+  const stop = replyTimeout(refs, { onTimeout: () => {}, giveUpMs: 90_000, cue: (signal) => signals.push(signal) });
   t.mock.timers.tick(THINKING_CUE.delayMs);
   assert.equal(signals.length, 1);
   assert.equal(signals[0]?.aborted, false);
@@ -389,4 +394,200 @@ test("a call that pauses mid-question still sends the whole question, not only '
   speak(21, 0.1);
   await Promise.all(ended);
   assert.deepEqual(sent, ["Which PRs were merged in the last 24 hours?"]);
+});
+
+test("each microphone outage gets one reopen, only a frame rearms it, and cleanup stops it", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 100 });
+  const events: string[] = [];
+  const watchdog = micWatchdog();
+  const watch = () =>
+    watchdog.watch(
+      () => events.push("open"),
+      () => events.push("dead"),
+    );
+  const stop = watch();
+  t.mock.timers.tick(2500);
+  watchdog.frame();
+  t.mock.timers.tick(2500);
+  assert.deepEqual(events, ["open", "open"]);
+  t.mock.timers.tick(2500);
+  t.mock.timers.tick(2500);
+  assert.deepEqual(events, ["open", "open", "dead"]);
+  stop();
+  watch()();
+  t.mock.timers.tick(5000);
+  assert.equal(events.length, 3);
+});
+
+test("only the first playback logs stage durations, including the phone player's elapsed time", (t) => {
+  const log = t.mock.method(console, "info", () => {});
+  let at = 1350;
+  const turn = voiceTiming("phone", 1000, () => at);
+  turn.transcribed();
+  at += 100;
+  turn.sent();
+  at += 650;
+  turn.requested();
+  at += 50;
+  turn.requested();
+  at += 150;
+  turn.received();
+  at += 75;
+  turn.playing(-60);
+  turn.playing();
+  assert.deepEqual(
+    log.mock.calls.map((entry) => entry.arguments),
+    [
+      [
+        "[voice-turn]",
+        {
+          platform: "phone",
+          transcriptMs: 350,
+          holdMs: 100,
+          routerMs: 650,
+          synthesisMs: 200,
+          playbackMs: 15,
+          totalMs: 1315,
+        },
+      ],
+    ],
+  );
+});
+
+test("a fading interruption ends early while a normal desktop pause still waits for Smart Turn", () => {
+  for (const interrupt of [true, false]) {
+    const tracker = createTurnTracker();
+    tracker.setStrict(interrupt);
+    for (let i = 0; i < 16; i++) tracker.feed(frame(0.1), 0.9);
+    tracker.setStrict(false);
+    for (let i = 0; i < 38; i++) tracker.feed(frame(0), 0);
+    assert.equal(tracker.speaking, !interrupt);
+  }
+});
+
+test("a stalled interruption lets playback resume once, unless speech resumed or the call ended", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const request = spokenRequest({ holdMs: 0 });
+  let resumed = 0;
+  const delayed = Promise.withResolvers<string>();
+  const end = () => request.end(delayed.promise, 0, () => resumed++);
+  end();
+  request.resume();
+  t.mock.timers.tick(1500);
+  end();
+  request.clear();
+  t.mock.timers.tick(1500);
+  assert.equal(resumed, 0);
+  const last = end();
+  t.mock.timers.tick(1000);
+  assert.equal(resumed, 1);
+  delayed.resolve("actually stop");
+  assert.equal(await last.text, "actually stop");
+  assert.equal(request.settle(last.id), true);
+});
+
+function callWithVoice() {
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const spoken: string[] = [];
+  const errors: string[] = [];
+  const synthesized: string[] = [];
+  const line = { audio: "pcm", sampleRate: 24000 };
+  type Speaker = { stopped: boolean; add: (text: string) => void; finish: () => void };
+  const playback = { current: null as Speaker | null };
+  const speakers: SpeakerOptions<typeof line>[] = [];
+  const response = callPlayback<typeof line, Speaker>({
+    refs,
+    playback,
+    timing: { current: null },
+    notice: { current: null },
+    create: (options) => {
+      speakers.push(options);
+      return { stopped: false, add: (text) => spoken.push(text), finish: () => {} };
+    },
+    synthesize: async (text) => {
+      synthesized.push(text);
+      return line;
+    },
+    fail: (text) => errors.push(text),
+    stop: () => {
+      if (playback.current) playback.current.stopped = true;
+      playback.current = null;
+    },
+    listen: () => {
+      refs.live.current = "listening";
+    },
+    move: (phase) => {
+      refs.live.current = phase;
+    },
+  });
+  return { refs, response, spoken, errors, synthesized, speakers, line };
+}
+
+test("a timeout speaks the cached notice once, ignores late speech and resumes listening", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { refs, response, spoken, errors, synthesized, speakers, line } = callWithVoice();
+  response.prepare("en");
+  await Promise.resolve();
+  const old = response.speaker();
+  const stop = replyTimeout(refs, { giveUpMs: 90000, onTimeout: () => response.report("timeout") });
+  t.mock.timers.tick(90000);
+  assert.equal(old.stopped, true);
+  assert.equal(refs.waiting.current, null);
+  assert.match(errors[0]!, /longer/);
+  assert.deepEqual(spoken, ["Please check the chat."]);
+  assert.equal(await speakers[1]!.synthesize(spoken[0]!), line);
+  assert.deepEqual(synthesized, spoken);
+  speakers[1]!.onStart();
+  speakers[0]!.onDone();
+  assert.equal(refs.live.current, "speaking");
+  speakers[1]!.onDone();
+  assert.equal(refs.live.current, "listening");
+  stop();
+});
+
+test("multiple skipped lines give one notice in the call language and a failed notice never recurses", async () => {
+  const { response, refs, spoken, speakers, errors } = callWithVoice();
+  response.prepare("pt");
+  await Promise.resolve();
+  response.speaker();
+  speakers[0]!.onSkipped();
+  speakers[0]!.onSkipped();
+  speakers[0]!.onDone();
+  assert.deepEqual(spoken, ["Confira a conversa."]);
+  speakers[1]!.onSkipped();
+  speakers[1]!.onDone();
+  assert.equal(errors.length, 1);
+  assert.equal(speakers.length, 2);
+  assert.equal(refs.live.current, "listening");
+});
+
+test("a send failure without cached audio still surfaces an error and a late failure cannot interrupt the next turn", async () => {
+  const { response, refs, errors, spoken } = callWithVoice();
+  const first = Promise.withResolvers<void>();
+  response.send("first", voiceTiming("phone", 0), [], () => first.promise);
+  response.send("second", voiceTiming("phone", 0), [], () => Promise.resolve());
+  first.reject(new Error("offline"));
+  await Promise.resolve();
+  assert.equal(errors.length, 0);
+  assert.equal(refs.live.current, "thinking");
+  response.send("third", voiceTiming("phone", 0), [], () => Promise.reject(new Error("offline")));
+  await Promise.resolve();
+  assert.equal(refs.live.current, "listening");
+  assert.equal(errors.length, 1);
+  assert.deepEqual(spoken, []);
+});
+
+test("speaker leakage and bumps fail the phone interruption check, sustained speech passes", () => {
+  const gate = createEchoGate();
+  for (let i = 0; i < 60; i++) gate(0.01, 0.15);
+  for (const [power, chance, expected] of [
+    [0.01, 0.9, false],
+    [0.1, 0.1, false],
+    [0.1, 0.9, true],
+  ] as const) {
+    const check = checkInterruption();
+    const feed = () => check(gate(power, 0.15) ? chance : 0);
+    for (let i = 0; i < 11; i++) assert.equal(feed(), null);
+    assert.equal(feed(), expected);
+  }
 });
