@@ -1,3 +1,4 @@
+import { useFleetSetting } from "../../../fleet-setting";
 import { Alert, Linking, Platform, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import {
@@ -91,6 +92,7 @@ export function SettingsView({
   const push = usePush();
   const updates = useAppUpdates();
   const session = useSession();
+  const [fleet] = useFleetSetting();
   const [internalBrowser] = useInternalBrowser();
   const [chatList] = useChatList();
   const archived = useArchivedCount();
@@ -169,6 +171,7 @@ export function SettingsView({
       ) : null}
       <Group title="Computers & devices">
         <Row title="Computers" icon={ComputerIcon} value={computersValue} selected={selected === "computers"} onPress={() => onOpen("computers")} />
+        {fleet ? <Row title="Fleet" icon={ComputerIcon} selected={selected === "fleet"} onPress={() => onOpen("fleet")} /> : null}
         {client ? <Row title="Phone & sharing" icon={SmartphoneIcon} selected={selected === "phone-sharing"} onPress={() => onOpen("phone-sharing")} /> : null}
         {client ? <Row title="This computer" icon={LaptopIcon} selected={selected === "this-mac"} onPress={() => onOpen("this-mac")} /> : null}
       </Group>

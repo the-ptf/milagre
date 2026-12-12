@@ -56,6 +56,7 @@ const LOCAL_ONLY_PREFIXES = [
   "canvas:",
   "computers:",
   "devices:",
+  "fleet:",
   "editor:",
   "image:",
   "floating-inbox:",
@@ -87,14 +88,6 @@ function simulatorBridge(invoke) {
     repair: (request) => invoke("simulator:repair", request),
     close: (request) => invoke("simulator:close", request),
   };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "simulators" | "baguette">}
- */
-function simulatorBridges(invoke) {
-  return { simulators: simulatorBridge(invoke), baguette: { status: () => invoke("baguette:status") } };
 }
 
 /**
@@ -192,10 +185,14 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
+    fleetSetting: (enabled) => invoke("fleet:setting", enabled),
+    onFleetSetting: (callback) => listen("fleet:setting", callback),
+    fleetCommand: (action) => invoke("fleet:command", action),
+    fleetConnect: (id) => invoke("fleet:connect", id),
     readBabysitSettings: () => invoke("babysit:settings:read"),
     saveBabysitSettings: (patch) => invoke("babysit:settings:save", patch),
     onBabysitSettings: (callback) => listen("babysit:settings", callback),
@@ -409,7 +406,6 @@ function computerUseBridge(invoke, listen) {
  */
 function makeBridge(invoke, listen, send) {
   return {
-    ...simulatorBridges(invoke),
     chatDocuments: chatDocumentsBridge(invoke, listen),
     computerUse: computerUseBridge(invoke, listen),
     simlock: {
@@ -952,10 +948,12 @@ contextBridge.exposeInMainWorld("milagrePreferences", {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette">}
  */
 function utilityBridge(invoke) {
   return {
+    simulators: simulatorBridge(invoke),
+    baguette: { status: () => invoke("baguette:status") },
     validation: validationBridge(invoke),
     dictationCorrections: (cwd) => invoke("dictation:corrections", cwd),
     setDictationCorrection: (cwd, heard, spelling) => invoke("dictation:correct", cwd, heard, spelling),

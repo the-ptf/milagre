@@ -1,7 +1,11 @@
 import { createRoom, type Room as RoomLogic } from "./room.mjs";
 import { createHookDirectory, createHookRoom, handleHookRequest, hookResponse, sqlHookStorage, unpackHookRequest, NOT_FOUND, type HookRoom } from "./hooks.mjs";
 
+import { fleetCommand } from "./fleet.mjs";
+import { fleetId } from "@milagre/shared/fleet";
+
 export interface Env {
+  FLEETS: DurableObjectNamespace;
   ROOMS: DurableObjectNamespace;
   HOOKS: DurableObjectNamespace;
   DIAG?: AnalyticsEngineDataset;
@@ -22,6 +26,10 @@ async function lookupRoom(env: Env, hookId: string): Promise<string | null> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (/^\/v1\/fleet\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      return env.FLEETS.get(env.FLEETS.idFromName(url.pathname)).fetch(request);
+    }
     if (url.pathname === "/health") return new Response("ok");
     if (url.pathname.startsWith("/hook/"))
       return handleHookRequest(request, {
@@ -318,4 +326,49 @@ function frameKind(message: string | ArrayBuffer): string {
   if (bytes.byteLength < 9) return "short";
   const conn0 = bytes.subarray(1, 9).every((byte) => byte === 0);
   return `${conn0 ? "c0-" : ""}${bytes[0]}`;
+}
+
+export class FleetDirectory implements DurableObject {
+  constructor(private readonly state: DurableObjectState) {}
+  async fetch(request: Request): Promise<Response> {
+    const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+    const match = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("authorization") ?? "");
+    if (!match?.[1]) return reply({ error: "Missing Fleet credential." }, 401);
+    const reader = request.body?.getReader();
+    if (!reader) return reply({ error: "Missing Fleet request." }, 400);
+    try {
+      let size = 0;
+      const decoder = new TextDecoder();
+      let text = "";
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > 16384) {
+          await reader.cancel();
+          return reply({ error: "Request too large." }, 413);
+        }
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      const command = JSON.parse(text + decoder.decode());
+      const kv = this.state.storage.kv;
+      const previous = kv.get("directory");
+      const { state, result, heartbeat } = fleetCommand({
+        fleet: new URL(request.url).pathname.slice(10),
+        actor: fleetId(match[1]),
+        command,
+        state: previous,
+        now: Date.now(),
+      });
+      if (command.op !== "read" || heartbeat) kv.put("directory", state);
+      return reply(result);
+    } catch (error) {
+      return reply(
+        {
+          error: error instanceof Error ? error.message : "Invalid Fleet request.",
+        },
+        (error as { status?: number }).status ?? 400,
+      );
+    }
+  }
 }
