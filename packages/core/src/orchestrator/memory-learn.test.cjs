@@ -155,3 +155,31 @@ test("chat learning checks additions against disabled and newly stored notes wit
     ],
   );
 });
+
+test("duplicate checks respect Project scope before and after the model answers", async () => {
+  const existing = { ...NOTES[0], project: "/a" };
+  const projects = [
+    { path: "/a", name: "A" },
+    { path: "/b", name: "B" },
+  ];
+  const add = ["/a", "/b", null].map((project) => ({ project, text: existing.text.toUpperCase() }));
+  const call = async () => JSON.stringify({ add });
+  const changes = await learnFrom({ call, message: "Use this in both projects", notes: [existing], projects });
+  assert.deepEqual(
+    changes.add.map((item) => item.project),
+    ["/b", null],
+  );
+  const current = [
+    { ...existing, enabled: false },
+    { ...NOTES[0], enabled: false },
+  ];
+  const result = applyLearned(current, { add, update: [], forget: [] });
+  assert.deepEqual(
+    result.map(({ project, enabled }) => [project, enabled]),
+    [
+      ["/a", false],
+      [undefined, false],
+      ["/b", true],
+    ],
+  );
+});

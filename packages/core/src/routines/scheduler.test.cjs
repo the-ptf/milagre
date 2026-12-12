@@ -2173,3 +2173,37 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
     }
   }
 });
+
+test("runner setup failures preserve the claimed change until delivery, including across a pause", async () => {
+  for (const pause of [false, true]) {
+    const attempts = [];
+    const ctx = triggers({
+      chatOptions: {
+        ...onFeature,
+        angeloPlan: () => ({ prompt: "" }),
+        angeloRunner: async (routine, run) => {
+          attempts.push(run.event);
+          if (attempts.length === 1) {
+            if (pause) ctx.store.update(routine.id, { enabled: false });
+            throw new Error("could not save the runner");
+          }
+          return { chatId: "angelo" };
+        },
+      },
+    });
+    const routine = createBabysit(ctx);
+    ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
+    await ctx.scheduler.tick();
+    assert.deepEqual(ctx.store.runs(routine.id), []);
+    assert.equal(ctx.store.hasPending(routine.id), true);
+    assert.equal(ctx.calls.send.length, 0);
+    if (pause) ctx.store.update(routine.id, { enabled: true });
+    ctx.clock.t = ctx.calls.defer[0].notBefore;
+    await ctx.scheduler.tick();
+    assert.deepEqual(attempts, [prEvent(1), prEvent(1)]);
+    assert.deepEqual(
+      ctx.calls.send.map((send) => send.chatId),
+      ["angelo"],
+    );
+  }
+});

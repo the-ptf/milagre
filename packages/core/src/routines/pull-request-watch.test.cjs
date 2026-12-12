@@ -183,6 +183,7 @@ const THREADS = {
     repository: {
       pullRequest: {
         reviewThreads: {
+          pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [
             { id: "T_1", isResolved: false, comments: { nodes: [{ id: "RC_1", body: "inline", author: { login: "carol" } }] } },
             { id: "T_2", isResolved: true, comments: { nodes: [{ id: "RC_2", body: "done", author: null }] } },
@@ -199,7 +200,7 @@ function fakeExec(overrides = {}) {
     calls.push({ command, args, options });
     assert.equal(command, "gh");
     if (args[0] === "pr") return { stdout: JSON.stringify({ ...VIEW, ...overrides.view }), stderr: "" };
-    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(THREADS), stderr: "" };
+    if (args[0] === "api" && args[1] === "graphql") return { stdout: JSON.stringify(overrides.threads?.(args) ?? THREADS), stderr: "" };
     if (args[0] === "api") {
       if (overrides.compareError) throw overrides.compareError;
       return { stdout: `${overrides.behindBy ?? 0}\n`, stderr: "" };
@@ -312,4 +313,32 @@ test("merge uses the watched repository and GitHub's SHA check and requires a me
   };
   await mergeWatchedPullRequest(pr, { exec });
   await assert.rejects(mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false}' }) }), /did not merge/);
+});
+
+test("readiness includes unresolved threads and comments past the first hundred", async () => {
+  const { isGreen } = require("./pull-request-watch.cjs");
+  const { exec, calls } = fakeExec({
+    view: { isDraft: false, reviewDecision: "APPROVED", statusCheckRollup: [] },
+    threads(args) {
+      const last = args.includes("after=next");
+      const nodes = last
+        ? [{ id: "pending", isResolved: false, comments: { nodes: [{ id: "late", body: "Please fix" }] } }]
+        : Array.from({ length: 100 }, (_, index) => ({ id: String(index), isResolved: true }));
+      const reviewThreads = { nodes, pageInfo: { hasNextPage: !last, endCursor: last ? null : "next" } };
+      return { data: { repository: { pullRequest: { reviewThreads } } } };
+    },
+  });
+  const result = await readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec });
+  assert.equal(calls.filter((call) => call.args[1] === "graphql").length, 2);
+  assert.deepEqual(result.unresolvedThreads, ["pending"]);
+  assert.ok(result.comments.some((comment) => comment.id === "late"));
+  assert.equal(isGreen(result), false);
+  assert.equal(isGreen({ ...result, unresolvedThreads: [] }), true);
+});
+
+test("missing or repeating review thread pages cannot authorize a merge", async () => {
+  for (const pageInfo of [undefined, { hasNextPage: true }, { hasNextPage: true, endCursor: "same" }]) {
+    const { exec } = fakeExec({ threads: () => ({ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo } } } } }) });
+    await assert.rejects(readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec }), /review threads/);
+  }
 });

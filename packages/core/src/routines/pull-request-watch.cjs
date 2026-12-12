@@ -5,9 +5,9 @@ const { defaultExec, ghMessage, ghOptions, retryTransient } = require("../pull-r
 const BABYSIT_MARKER = "<!-- milagre-babysit -->";
 
 const VIEW_FIELDS = "state,isDraft,reviewDecision,mergeStateStatus,mergeable,statusCheckRollup,headRefName,headRefOid,baseRefName,comments,reviews";
-const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!){
+const THREADS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:String){
   repository(owner:$owner,name:$name){pullRequest(number:$number){
-    reviewThreads(first:100){nodes{id isResolved comments(first:50){nodes{id body author{login}}}}}
+    reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:50){nodes{id body author{login}}}}}
   }}
 }`;
 
@@ -56,6 +56,29 @@ function classifyChecks(rollup) {
   return { failingChecks: [...failing].filter(Boolean), pendingChecks: pending, totalChecks: names.size };
 }
 
+async function readThreads(gh, { host, owner, name, number }) {
+  const args = ["api", "graphql", "--hostname", host, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${THREADS_QUERY}`];
+  const threads = [];
+  const seen = new Set();
+  let after;
+  for (;;) {
+    const reply = JSON.parse(await gh(after ? [...args, "-f", `after=${after}`] : args));
+    if (reply?.errors?.length) throw new Error(text(reply.errors[0]?.message) || "GitHub didn't answer.");
+    const page = reply?.data?.repository?.pullRequest?.reviewThreads;
+    if (
+      !Array.isArray(page?.nodes) ||
+      typeof page.pageInfo?.hasNextPage !== "boolean" ||
+      page.nodes.some((thread) => !text(thread?.id) || typeof thread.isResolved !== "boolean")
+    )
+      throw new Error("GitHub returned incomplete review threads.");
+    threads.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) return threads;
+    after = text(page.pageInfo.endCursor);
+    if (!after || seen.has(after)) throw new Error("GitHub could not finish listing review threads.");
+    seen.add(after);
+  }
+}
+
 async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, env = process.env, settings, retry } = {}) {
   const { host, owner, name } = splitRepo(repo);
   const options = ghOptions(undefined, env);
@@ -68,10 +91,7 @@ async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, e
   }
 
   const view = JSON.parse(await gh(["pr", "view", String(number), "-R", repo, "--json", VIEW_FIELDS]));
-  const threadsReply = JSON.parse(
-    await gh(["api", "graphql", "--hostname", host, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${THREADS_QUERY}`]),
-  );
-  if (threadsReply?.errors?.length) throw new Error(text(threadsReply.errors[0]?.message) || "GitHub didn't answer.");
+  const threads = await readThreads(gh, { host, owner, name, number });
 
   const comments = new Map();
   const add = (id, body, author, threadId, review = false) => {
@@ -80,7 +100,7 @@ async function readPullRequestSnapshot({ repo, number }, { exec = defaultExec, e
   for (const node of view.comments ?? []) add(text(node?.id), text(node?.body), login(node?.author), null);
   for (const node of view.reviews ?? []) if (text(node?.body).trim()) add(text(node?.id), text(node.body), login(node?.author), null, true);
   const unresolvedThreads = [];
-  for (const thread of threadsReply?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? []) {
+  for (const thread of threads) {
     const threadId = text(thread?.id);
     if (thread?.isResolved === false && threadId) unresolvedThreads.push(threadId);
     for (const node of thread?.comments?.nodes ?? []) add(text(node?.id), text(node?.body), login(node?.author), threadId);

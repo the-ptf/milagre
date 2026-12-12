@@ -67,8 +67,13 @@ function load(file) {
 function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${randomUUID()}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(data));
-  fs.renameSync(temp, file);
+  try {
+    fs.writeFileSync(temp, JSON.stringify(data));
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 /** The first approval or question Angelo's own Chat is waiting on the owner for. */
@@ -179,6 +184,34 @@ function modeFor({ chatId, onBoard, babysitOn }, angelo) {
   if (!babysitOn) return null;
   if (!angelo?.enabled || !angelo.babysitSidebarChats || isLinkScopeKey(projectOfKey(chatId))) return "chat";
   return angelo.babysitTakeOver === "ask" ? "ask" : "angelo";
+}
+
+function runnerHolds(save) {
+  const stopping = new WeakMap();
+  return {
+    resume(entry) {
+      const pending = stopping.get(entry);
+      if (pending) pending.resume = true;
+      else entry.held = false;
+    },
+    async handBack(entry, stop) {
+      if (entry.held) return;
+      const pending = { resume: false };
+      stopping.set(entry, pending);
+      entry.held = true;
+      try {
+        save();
+        await stop();
+        entry.held = !pending.resume;
+      } catch (error) {
+        entry.held = false;
+        save();
+        throw error;
+      } finally {
+        stopping.delete(entry);
+      }
+    },
+  };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -292,6 +325,8 @@ function createAngeloBabysit({
   const session = (chatId) => cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
 
   const save = () => where && writeAtomic(where, data);
+  const holds = runnerHolds(save);
+  const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
@@ -378,18 +413,23 @@ function createAngeloBabysit({
     const entry = entryOf(routine.id);
     const origin = routine.target.chatId;
     if (!session(origin)) await openState(projectOfKey(origin), sessionIdFromKey(origin));
-    learnReviews(run, origin);
     const current = entry.runner ? session(entry.runner) : null;
-    if (current && !current.archived) return runnerTarget(entry.runner, origin, chats, turnSettings);
-    const projectPath = projectOfKey(origin);
-    const sessionId = await chats.emptyChat(projectPath, session(origin)?.worktree_id ?? 0, {
-      origin: { routineId: routine.id, runId: run.id },
-      generatedTitle: `Angelo · PR #${routine.trigger.number}`,
-      fresh: true,
-    });
-    entry.runner = chatKey(projectPath, sessionId);
-    save();
-    touch(origin);
+    if (!current || current.archived) {
+      const projectPath = projectOfKey(origin);
+      const sessionId = await chats.emptyChat(projectPath, session(origin)?.worktree_id ?? 0, {
+        origin: { routineId: routine.id, runId: run.id },
+        generatedTitle: `Angelo · PR #${routine.trigger.number}`,
+        fresh: true,
+      });
+      entry.runner = chatKey(projectPath, sessionId);
+      unsaved.add(entry);
+    }
+    if (unsaved.has(entry)) {
+      save();
+      unsaved.delete(entry);
+      touch(origin);
+    }
+    learnReviews(run, origin);
     return runnerTarget(entry.runner, origin, chats, turnSettings);
   }
 
@@ -425,7 +465,7 @@ function createAngeloBabysit({
         touch(entry.origin);
       } else if (entry.origin === chatId) {
         if (entry.held && isTurnEnd(event)) {
-          entry.held = false;
+          holds.resume(entry);
           save();
           readyNotice(chatId);
         }
@@ -459,17 +499,11 @@ function createAngeloBabysit({
     const { routine, entry } = found;
     if (action === "accept") entry.accepted = true;
     else if (action === "decline") entry.mode = "chat";
-    else if (action === "hand-back") {
-      entry.held = true;
-      save();
-      try {
+    else if (action === "hand-back")
+      await holds.handBack(entry, async () => {
         if (entry.runner && (needsYou(entry.runner) || chats.isBusy?.(entry.runner))) await port.stop(entry.runner);
-      } catch (error) {
-        entry.held = false;
-        save();
-        throw error;
-      }
-    } else if (action === "resume") entry.held = false;
+      });
+    else if (action === "resume") holds.resume(entry);
     else if (action === "dismiss") entry.dismissed = true;
     else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
     else if (action === "merge") await mergeReady(routine, entry, input, snapshotChanged);

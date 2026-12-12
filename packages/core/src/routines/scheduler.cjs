@@ -154,7 +154,16 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
   if (!canStart()) return;
   const plan = chats.angeloPlan?.(routine);
   const prepare = plan && !plan.hold && (plan.whileBusy || (!pending.has(chatId) && !chats.busy(chatId)));
-  const runner = prepare ? await chats.angeloRunner(routine, run) : null;
+  let runner = null;
+  if (prepare) {
+    try {
+      runner = await chats.angeloRunner(routine, run);
+    } catch (error) {
+      if (canStart()) store.deferRun(run.id, now() + COMMENT_RETRY_MS);
+      console.warn("[routines] couldn't prepare the PR runner", error);
+      return;
+    }
+  }
   const worktree = await Promise.resolve()
     .then(() => chats.pullRequestWorktree?.(chatId, url))
     .catch(() => null);

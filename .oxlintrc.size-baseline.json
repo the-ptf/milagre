@@ -1081,12 +1081,6 @@
       }
     },
     {
-      "files": ["packages/core/src/routines/pull-request-watch.cjs"],
-      "rules": {
-        "complexity": ["error", 48]
-      }
-    },
-    {
       "files": ["packages/core/src/routines/runtime-adapter.cjs"],
       "rules": {
         "max-lines": [

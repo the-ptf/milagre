@@ -26,6 +26,7 @@ function harness({
   runs = {},
   snapshot = null,
   busy = false,
+  stopping,
   accepted = true,
   saved = null,
   merge = async () => {},
@@ -77,6 +78,7 @@ function harness({
     learn: (text) => learned.push(text),
     stop: async (chatId) => {
       stopped.push(chatId);
+      await stopping;
       delete runs[chatId];
     },
     answer: async (chatId, requestId, answers, images, summary) => {
@@ -373,4 +375,45 @@ test("a failed ownership write leaves no invisible watch to block creation", asy
   await assert.rejects(open(), { code: "EEXIST" });
   assert.equal(routines.size, 0);
   assert.equal(babysit.status(ORIGIN), null);
+});
+
+test("resume and origin completion cannot start a successor before hand-back finishes", async () => {
+  for (const resume of [true, false]) {
+    const stop = Promise.withResolvers();
+    const { babysit, open, stopped } = harness({ busy: true, stopping: stop.promise });
+    const routine = await open();
+    const input = { routineId: routine.id };
+    const runner = await babysit.runner(routine, { id: "run1" });
+    const handBack = babysit.act(ORIGIN, "hand-back", input);
+    assert.deepEqual(stopped, [runner.chatId]);
+    babysit.observe(runner.chatId, { type: "turn-completed" });
+    if (resume) await babysit.act(ORIGIN, "resume", input);
+    else babysit.observe(ORIGIN, { type: "turn-completed" });
+    assert.deepEqual(babysit.plan(routine), { hold: true });
+    assert.equal(babysit.status(ORIGIN).state, "held");
+    stop.resolve();
+    await handBack;
+    assert.ok(babysit.plan(routine).prompt);
+  }
+});
+
+test("a failed runner association is saved again before the same runner can receive a retry", async (t) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "angelo-save-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "routines.json");
+  const sidecar = path.join(dir, "babysit-angelo.json");
+  const routines = new Map();
+  const { open, babysit, sessions } = harness({ routines, file });
+  const routine = await open();
+  fs.unlinkSync(sidecar);
+  fs.mkdirSync(sidecar);
+  await assert.rejects(babysit.runner(routine, { id: "run1" }));
+  assert.deepEqual(fs.readdirSync(dir), ["babysit-angelo.json"]);
+  sessions[3] = { worktree_id: 1 };
+  fs.rmdirSync(sidecar);
+  const runner = await babysit.runner(routine, { id: "run2" });
+  assert.equal(runner.chatId, "/project#3");
+  assert.equal(harness({ routines, file }).babysit.status(ORIGIN).runnerChatId, runner.chatId);
 });
