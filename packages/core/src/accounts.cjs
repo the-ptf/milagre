@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
+const { withCancellations, readCancellations } = require("./account-continuations.cjs");
 const { spawnCommand, execCommand } = require("./agents/command.cjs");
 const { CodexRpc } = require("./agents/codex-rpc.cjs");
 const { killTree } = require("./agents/process-tree.cjs");
@@ -207,6 +208,28 @@ async function sendSignInCode(entry, entered) {
   await Promise.race([entry.done, new Promise((resolve) => setTimeout(resolve, CODE_WAIT_MS).unref?.())]);
 }
 
+function withAssignment(saved, scope, provider, id) {
+  const choices = { ...saved.scopes[scope] };
+  if (id === null) delete choices[provider];
+  else choices[provider] = id;
+  const scopes = { ...saved.scopes };
+  if (Object.keys(choices).length) scopes[scope] = choices;
+  else delete scopes[scope];
+  return { ...saved, scopes };
+}
+
+function writeAccounts(file, next) {
+  preparePrivateDirectory(path.dirname(file));
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flush: true });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
 function readSaved(file) {
   try {
     const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
@@ -230,6 +253,7 @@ function readSaved(file) {
     }
     return {
       scopes,
+      cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
     };
@@ -309,10 +333,7 @@ function createAccounts({
     return next;
   }
   function persist(next) {
-    preparePrivateDirectory(root);
-    const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAccounts(file, next);
     saved = next;
   }
   function snapshot() {
@@ -411,15 +432,9 @@ function createAccounts({
       if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
     }
   }
-  function assign(scope, provider, id) {
+  function assign(scope, provider, id, targets = []) {
     validateAssignment(scope, provider, id);
-    const choices = { ...saved.scopes[scope] };
-    if (id === null) delete choices[provider];
-    else choices[provider] = id;
-    const scopes = { ...saved.scopes };
-    if (Object.keys(choices).length) scopes[scope] = choices;
-    else delete scopes[scope];
-    persist({ ...saved, scopes });
+    persist(withCancellations(withAssignment(saved, scope, provider, id), scope, targets));
     changed(provider);
     return scopeSnapshot(scope);
   }
@@ -600,6 +615,11 @@ function createAccounts({
     selected,
     scope,
     validateAssignment,
+    cancellations: () => saved.cancellations ?? {},
+    acknowledgeCancellations(scope) {
+      const { [scope]: _completed, ...cancellations } = saved.cancellations;
+      persist({ ...saved, cancellations });
+    },
     assign,
     close() {
       closed = true;

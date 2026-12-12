@@ -13,7 +13,7 @@ Rejected: keeping the renderer as the writer and opening several Projects at onc
 ### Locks
 
 - Each runtime takes an atomic directory lock on its data directory and on each Project it opens. Real paths decide ownership, so a symlink can't bypass it, and the lock lives in the common Git directory so linked checkouts are covered too.
-- Worktree mutations take ownership before running git. Changing a Project’s Account also needs ownership when pending Chat continuations must be canceled. Make that change on the owning host, or close that runtime before retrying on another host.
+- Worktree mutations take ownership before running git. Changing a Project’s Account also needs ownership when pending Chat continuations must be canceled. The host saves the Account choice and the affected continuation IDs in the same account-file write. If saving the Chat state fails or the process stops, the usage-limit scheduler retries that cleanup before delivering those continuations. An assignment with no affected Chat skips the Project save.
 - A lock survives an unclean exit. Recovery is explicit and checks that the recorded owner has exited (PID plus process start time on Windows); the host never guesses whether another process is alive and never steals a lock. There is no live state transfer between hosts.
 - Releases older than the daemon don't honor these locks. Close a Project there before the daemon opens it.
 

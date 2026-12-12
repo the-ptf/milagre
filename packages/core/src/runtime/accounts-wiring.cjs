@@ -1,5 +1,5 @@
 const path = require("node:path");
-const { withoutLimitResume } = require("../agents/chat-session-state.cjs");
+const { cancellationTargets, applyCancellations } = require("../account-continuations.cjs");
 const { createAccountRouting } = require("../account-routing.cjs");
 const { createLimitSwitch } = require("../limit-switch.cjs");
 const { createLimitResume } = require("../limit-resume.cjs");
@@ -18,7 +18,7 @@ const { createLinear } = require("../linear/index.cjs");
 const { createLinearIssues } = require("../linear/issues.cjs");
 const { createLinearTools } = require("../linear/tools.cjs");
 const { createConnectorsWiring } = require("./connectors-wiring.cjs");
-const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { resolveProject } = require("../project-identity.cjs");
 
 function createAccountsWiring({ options, dataDir, emit, commands, version, environmentReady, readProject }) {
@@ -193,51 +193,30 @@ function registerAccountScopes({
   const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
   commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
   const readAccountState = (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key));
-  async function clearAccountContinuations(key, provider, observed, preserveChat) {
-    const targets = Object.values(observed?.sessions ?? {}).filter(
-      (session) =>
-        chatKey(key, session.id) !== preserveChat &&
-        (session.limitResume?.provider === provider || (session.limitTurn?.provider === provider && session.limitTurn.automatic !== false)),
-    );
-    let update;
-    if (targets.length) {
-      update = await scopeStates.update(
-        key,
-        (latest) => {
-          const sessions = { ...latest.sessions };
-          let changed = false;
-          for (const target of targets) {
-            const current = sessions[target.id];
-            if (
-              !current ||
-              current.limitResume?.sendId !== target.limitResume?.sendId ||
-              current.limitTurn?.sourceMessageId !== target.limitTurn?.sourceMessageId
-            )
-              continue;
-            const next = withoutLimitResume(current);
-            if (next === current) continue;
-            sessions[target.id] = next;
-            changed = true;
-          }
-          return changed ? { ...latest, sessions } : latest;
-        },
-        { chats: [] },
-      );
+  async function finishCancellations(key) {
+    const targets = accounts.cancellations()[key];
+    if (!targets?.length) return;
+    try {
+      const update = await scopeStates.update(key, (latest) => applyCancellations(latest, targets), { chats: [] });
+      if (update.changed) chats.broadcast(key, update.state);
+      await scopeStates.flush(key);
+      accounts.acknowledgeCancellations(key);
+    } catch (error) {
+      console.warn("Milagre will retry saving canceled account continuations:", key, error.message);
     }
-    await scopeStates.flush(key);
-    if (update?.changed) chats.broadcast(key, await scopeStates.get(key));
   }
   function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
     return queueAccountMutation(async () => {
       const validated = await validateAccountScope(key);
-      const state = await readAccountState(validated);
-      if (canAssign && !canAssign()) return null;
       accounts.validateAssignment(validated, provider, id);
+      const targets = cancellationTargets(await readAccountState(key), key, provider, preserveChat);
+      if (targets.length && !scopeStates.has(key)) await scopeStates.get(key);
+      if (canAssign && !canAssign()) return null;
+      const snapshot = accounts.assign(validated, provider, id, targets);
       for (const chatId of chats.limitResumeGenerations.keys())
         if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
-      await clearAccountContinuations(key, provider, state, preserveChat);
-      if (canAssign && !canAssign()) return null;
-      return accounts.assign(validated, provider, id);
+      if (targets.length) await finishCancellations(key);
+      return snapshot;
     });
   }
   const limitSwitch = createLimitSwitch({
@@ -274,8 +253,12 @@ function registerAccountScopes({
       ];
     },
     readState: readAccountState,
-    prepareScope: async (key) => {
+    beforeSweep: async () => {
+      for (const key of Object.keys(accounts.cancellations())) await queueAccountMutation(() => finishCancellations(key));
+    },
+    prepareScope: async (key, sessionId, pending) => {
       await environmentReady;
+      if (accounts.cancellations()[key]?.some((target) => target.sessionId === sessionId && target.sendId === pending.sendId)) return false;
       if (!isLinkScopeKey(key)) await ownProject(key);
       await scopeStates.get(key);
     },

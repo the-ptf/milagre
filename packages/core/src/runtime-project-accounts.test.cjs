@@ -252,35 +252,83 @@ test("a persisted usage-limit continuation resumes its unopened Project once on 
   await assert.rejects(restored.invoke("chat:limit-resume:cancel", [opened.path, -1, pending.sendId]), /Open this Chat/);
 });
 
-test("an account change waits for continuation cleanup to reach disk, including on retry", async (t) => {
-  const { make, projects, ids, send, created, events } = await fixture(t);
-  const runtime = make();
-  const opened = await runtime.openProject(projects[1]);
+test("account selection commits with its cancellations and recovers them before a due Chat can resume", async (t) => {
+  const { make, projects, ids, send, created, events, dataDir } = await fixture(t);
+  let clock = Date.now();
+  const limits = { now: () => clock, timers: { setInterval: () => ({ unref() {} }), clearInterval() {} } };
+  const initial = make({ limitResume: limits });
+  const opened = await initial.openProject(projects[1]);
   const sessionId = Object.values(opened.state.sessions)[0].id;
-  await send(runtime, opened.path, sessionId);
+  await send(initial, opened.path, sessionId);
   await until(() => created[0]?.turnActive);
-  created[0].limit(new Date(Date.now() + 120_000).toISOString());
+  created[0].limit(new Date(clock + 120_000).toISOString());
   await until(() => events.some((event) => event.channel === "project:state" && event.payload.state.sessions[sessionId]?.limitResume));
-  await runtime.flush();
+  await initial.close();
   const stateFile = require("./project-store.cjs").stateFile(opened.path);
+  const accountFile = path.join(dataDir, "accounts", "accounts.json");
+  const before = await fs.readFile(stateFile);
+  const pending = JSON.parse(before).sessions[sessionId].limitResume;
+  const host = make({ limitResume: limits });
+  const assign = () => host.invoke("accounts:assign", [opened.path, "claude", null]);
+  const fsSync = require("node:fs");
+  const renameSync = fsSync.renameSync;
+  const accountFailure = t.mock.method(fsSync, "renameSync", (from, to) => {
+    if (to === accountFile) throw Error("Cannot save account");
+    return renameSync(from, to);
+  });
+  try {
+    await assert.rejects(assign(), /Cannot save account/);
+    assert.equal(JSON.parse(await fs.readFile(accountFile)).scopes[opened.path].claude, ids.personal);
+    assert.deepEqual((await host.invoke("project:snapshot", [opened.path])).state.sessions[sessionId].limitResume, pending);
+  } finally {
+    accountFailure.mock.restore();
+  }
   const rename = fs.rename;
-  const blocked = t.mock.method(fs, "rename", async (from, to) => {
-    if (to === stateFile) throw Error("Cannot save continuation cleanup");
+  const chatFailure = t.mock.method(fs, "rename", async (from, to) => {
+    if (to === stateFile) throw Error("Cannot save Chat");
     return rename(from, to);
   });
-  const useDefault = () => runtime.invoke("accounts:assign", [opened.path, "claude", null]);
+  let committed;
+  let interruptedState;
   try {
-    await assert.rejects(useDefault(), /Cannot save continuation cleanup/);
-    await assert.rejects(useDefault(), /Cannot save continuation cleanup/);
-    const scope = await runtime.invoke("accounts:scope", [opened.path]);
-    assert.equal(scope.providers.find((group) => group.provider === "claude").accountId, ids.personal);
+    const group = (await assign()).providers.find((entry) => entry.provider === "claude");
+    assert.equal(group.accountId, null);
+    assert.equal(group.effectiveId, ids.personal);
+    committed = await fs.readFile(accountFile);
+    interruptedState = await fs.readFile(stateFile);
+    assert.equal(JSON.parse(committed).cancellations[opened.path][0].sendId, pending.sendId);
+    assert.equal(JSON.parse(interruptedState).sessions[sessionId].limitResume.sendId, pending.sendId);
+  } finally {
+    chatFailure.mock.restore();
+  }
+  await host.close();
+  await fs.writeFile(stateFile, interruptedState);
+  await fs.writeFile(accountFile, committed);
+  clock += 180_000;
+  const readsBefore = created.length;
+  const recovered = make({ limitResume: limits });
+  await until(() => !JSON.parse(fsSync.readFileSync(accountFile)).cancellations?.[opened.path]);
+  await recovered.close();
+  assert.equal(created.length, readsBefore);
+  assert.equal(JSON.parse(await fs.readFile(stateFile)).sessions[sessionId].limitResume, undefined);
+});
+
+test("an account change with no affected continuations skips Chat storage even when it cannot flush", async (t) => {
+  const { make, projects } = await fixture(t);
+  const runtime = make();
+  const opened = await runtime.openProject(projects[0]);
+  await runtime.flush();
+  const { ProjectStates } = require("./project-states.cjs");
+  const blocked = t.mock.method(ProjectStates.prototype, "flush", async () => {
+    throw Error("Unrelated Chat write failed");
+  });
+  try {
+    const group = (await runtime.invoke("accounts:assign", [opened.path, "claude", null])).providers.find((entry) => entry.provider === "claude");
+    assert.equal(group.accountId, null);
+    assert.equal(blocked.mock.callCount(), 0);
   } finally {
     blocked.mock.restore();
   }
-  const group = (await useDefault()).providers.find((entry) => entry.provider === "claude");
-  assert.equal(group.accountId, null);
-  assert.equal(group.effectiveId, ids.personal);
-  assert.equal(JSON.parse(await fs.readFile(stateFile, "utf8")).sessions[sessionId].limitResume, undefined);
 });
 
 test("account cleanup preserves a re-armed continuation and respects the Project owner", async (t) => {
