@@ -65,7 +65,7 @@ export function withAway(item: BoardItem, away: TaskAway | null, now: number): B
   return { ...item, away, mark: null, opening: null, ask: null, designPick: null, mergeTarget: null, countdown: null, detail: awayDetail(away, now) };
 }
 
-export function awayDetail(away: TaskAway, now: number): string {
+function awayDetail(away: TaskAway, now: number): string {
   if (away.reason === "unpaired") return `${away.computer} isn't paired with this phone`;
   return [`${away.computer} offline`, seenAgo(away.seen, now)].filter(Boolean).join(" · ");
 }
