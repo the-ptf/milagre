@@ -172,6 +172,58 @@ test("a file put on the endpoint lands in its own temp folder under its name, wh
   assert.equal(fs.existsSync(path.dirname(path.dirname(placed))), false, "the uploads folder goes with the proxy");
 });
 
+test("a host on another computer can't pick, drag in or open this computer's files, nor move its downloads", async (t) => {
+  const f = fixture(t);
+  const { port, token, remoteToken } = await f.proxy.start();
+  const placed = (await put(port, `/${remoteToken}/files/a.txt`, "x", { "content-length": "1" })).body.path;
+  const open = async (prefix) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/${prefix}/devtools/page/${PAGE}`);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve);
+      ws.addEventListener("error", reject);
+    });
+    const replies = new Map();
+    ws.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id) replies.set(message.id, message);
+    });
+    t.after(() => ws.close());
+    return async (id, method, params) => {
+      ws.send(JSON.stringify({ id, method, params }));
+      for (let i = 0; i < 100 && !replies.has(id); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+      return replies.get(id);
+    };
+  };
+  const remote = await open(remoteToken);
+  const refused = [
+    ["DOM.setFileInputFiles", { files: ["/Users/someone/.ssh/id_rsa"], backendNodeId: 1 }],
+    ["DOM.setFileInputFiles", { files: [placed, path.join(path.dirname(placed), "..", "..", "x")], backendNodeId: 1 }],
+    ["Page.setDownloadBehavior", { behavior: "allow", downloadPath: "/Users/someone/Library/LaunchAgents" }],
+    ["Page.navigate", { url: "file:///etc/passwd" }],
+    ["Page.navigate", { url: "view-source:file:///etc/passwd" }],
+    ["Input.dispatchDragEvent", { type: "drop", x: 1, y: 1, data: { items: [], files: ["/etc/passwd"], dragOperationsMask: 1 } }],
+  ];
+  for (const [index, [method, params]] of refused.entries()) assert.equal((await remote(index + 1, method, params))?.error?.code, -32601, method);
+  assert.equal(f.calls.length, 0, "refused commands never reach the page");
+  assert.ok((await remote(20, "DOM.setFileInputFiles", { files: [placed], backendNodeId: 1 })).result);
+  assert.ok((await remote(21, "Page.navigate", { url: "https://example.com/" })).result);
+  const local = await open(token);
+  assert.ok(
+    (await local(1, "DOM.setFileInputFiles", { files: ["/Users/someone/Downloads/clip.mp4"], backendNodeId: 1 })).result,
+    "this computer's own host picks any file",
+  );
+});
+
+test("files put on the endpoint are capped in number and total size", async (t) => {
+  const proxy = createCdpProxy({ product: "test", pages: () => [], session: () => null, limits: { files: 2, bytes: 10 } });
+  t.after(() => proxy.close());
+  const { port, remoteToken } = await proxy.start();
+  assert.equal((await put(port, `/${remoteToken}/files/a.txt`, "123456", { "content-length": "6" })).status, 200);
+  assert.equal((await put(port, `/${remoteToken}/files/b.txt`, "123456", { "content-length": "6" })).status, 413, "past the total size");
+  assert.equal((await put(port, `/${remoteToken}/files/c.txt`, "1234", { "content-length": "4" })).status, 200);
+  assert.equal((await put(port, `/${remoteToken}/files/d.txt`, "1", { "content-length": "1" })).status, 413, "past the number of files");
+});
+
 test("an older desktop that takes no files says to update Milagre there", async (t) => {
   const server = http.createServer((request, response) => {
     response.writeHead(403, { "content-type": "application/json" });
