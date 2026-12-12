@@ -38,7 +38,7 @@ export function TaskStrip({ taskId, offline, top, hostId, computer }: { taskId: 
             style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 32 }, pressStyle({ pressed })]}
           >
             <Text style={label}>Angelo task</Text>
-            <Icon icon={ArrowDown01Icon} size={14} tone="ink2" />
+            <Icon icon={ArrowDown01Icon} size={16} tone="ink2" />
           </Pressable>
           {offline && (
             <Pressable accessibilityRole="button" hitSlop={6} onPress={() => void allComputers.refreshHosts([hostId])}>

@@ -604,6 +604,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-phone-header",
           "chat-transcript-rows",
           "chat-transcript-data",
+          "chat-transcript-notices",
+          "orchestrator-task-strip",
           "chat-follow",
           "use-header-autohide",
           "chat-composer-dock",
@@ -3886,6 +3888,8 @@ function familyPullDown(title) {
 // The Chat's composer dock and New Chat tray (chat-composer-dock.tsx, new-chat-tray.tsx) draw in place, as React would, so a
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
+  "ChatTranscriptNotices",
+  "TaskStrip",
   "ChatComposerDock",
   "ComposerTray",
   "DockChips",
@@ -21514,10 +21518,13 @@ for (const source of ["assistant", "task"]) {
     const { openAssistantChat, openTaskChat } = load("orchestrator-actions.ts", {
       react: {},
       "expo-router": { router: screen.router },
-      "./all-computers": { allComputers: { views: () => [] } },
+      "./all-computers": { allComputers: { views: () => [], viewOf: () => undefined } },
+      "./chat-pages": {},
+      "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
       "./beside-session": {},
     });
-    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1 };
+    const taskId = source === "assistant" ? require("@milagre/shared/orchestrator").ASSISTANT_TASK_ID : "task-7";
+    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId } };
     if (source === "assistant") await openAssistantChat({ client: { call: async () => target }, hostId: client.url }, screen.session);
     else await openTaskChat(target, screen.session, client.url);
     assert.equal(screen.router.pushed.length, 1);
@@ -21525,6 +21532,14 @@ for (const source of ["assistant", "task"]) {
     assert.equal(route.pathname, "/chat");
     Object.assign(screen.params, route.params);
     const tree = screen.render();
+    const details = find(tree, (node) => node.props?.accessibilityLabel === "Angelo task details");
+    if (source === "task") {
+      details.props.onPress();
+      const sheet = screen.router.pushed.at(-1);
+      assert.equal(sheet.pathname, "/orchestrator-task");
+      assert.equal(sheet.params.id, taskId);
+      assert.equal(sheet.params.from, "chat");
+    } else assert.equal(details, undefined);
     const group = find(tree, (node) => node.type?.name === "HeaderActionGroup");
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction");
     assert.deepEqual(
