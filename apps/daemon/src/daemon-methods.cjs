@@ -4,6 +4,7 @@ const { transportDiagnostics } = require("./relay-host.cjs");
 const { peerPolicy } = require("./peer-policy.cjs");
 const { listDirs } = require("./remote-files.cjs");
 const { readMedia, scopeRootsVia } = require("./media-access.cjs");
+const { createAttachmentCheck } = require("./remote-reach.cjs");
 const { APP_UPDATE_METHODS } = require("./host-updates.cjs");
 const { BROWSER_SIGN_IN_METHODS } = require("./host-browser-sign-ins.cjs");
 
@@ -280,6 +281,7 @@ function runtimeArgs(request, policy) {
 function createDaemonMethods(deps) {
   const table = Object.assign(Object.create(null), hostMethods(deps), serviceMethods(deps), phoneMethods(deps));
   table["daemon:status"] = (request, connection) => daemonStatus(request, connection, deps);
+  const peerAttachments = createAttachmentCheck({ dataDir: deps.dataDir, call: (method, args) => deps.runtime.invoke(method, args) });
   async function handle(request, connection) {
     if (request.method === "daemon:status") return table["daemon:status"](request, connection);
     if (request.method.startsWith("computers:")) {
@@ -289,6 +291,7 @@ function createDaemonMethods(deps) {
       });
     }
     if (request.method.startsWith("desktop:")) return desktopMethod(request, connection, deps);
+    if (connection.policy === peerPolicy) await peerAttachments(request.method, request.args);
     const own = table[request.method];
     const result = own ? await own(request, connection) : TO_RUNTIME;
     if (result !== TO_RUNTIME) return result;

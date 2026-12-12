@@ -69,11 +69,36 @@ test("partial uploads count against the confined computer's quota and close remo
   const first = { projectPath: "/p", name: "x", transferId: randomUUID(), offset: 0, totalBytes: 6, base64: "YWJj", quota: 4 };
   await transfers.receive(first);
   await assert.rejects(transfers.receive({ ...first, transferId: randomUUID() }), /full/);
+  const staged = async () => (await fs.readdir(dataDir)).filter((name) => name.startsWith("attachment-transfer-"));
+  assert.equal((await staged()).length, 1, "a transfer refused for the quota leaves nothing on disk");
   await transfers.close();
   assert.deepEqual(
     (await fs.readdir(dataDir)).filter((name) => name.startsWith("attachment-transfer-")),
     [],
   );
+});
+
+test("uploads under way are capped per device and in all, and a finished one frees its place", async (t) => {
+  const dataDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "attachment-transfers-")));
+  const uploads = createMobileUploads({ dataDir });
+  const transfers = createAttachmentTransfers({
+    dataDir,
+    upload: (request, staged) => uploads.upload(request, staged),
+    limits: { transfers: 3, perDevice: 2 },
+  });
+  t.after(async () => {
+    await transfers.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const part = (offset, text) => ({ projectPath: "/p", name: "x", offset, totalBytes: 6, base64: Buffer.from(text).toString("base64") });
+  const started = [randomUUID(), randomUUID()];
+  for (const transferId of started) assert.equal(await transfers.receive({ ...part(0, "abc"), transferId }, "phone"), null);
+  await assert.rejects(transfers.receive({ ...part(0, "abc"), transferId: randomUUID() }, "phone"), { status: 429 });
+  assert.equal(await transfers.receive({ ...part(0, "abc"), transferId: randomUUID() }, "laptop"), null, "another device has its own place");
+  await assert.rejects(transfers.receive({ ...part(0, "abc"), transferId: randomUUID() }, "studio"), { status: 429 });
+  assert.equal((await fs.readdir(dataDir)).filter((name) => name.startsWith("attachment-transfer-")).length, 3);
+  assert.ok(await transfers.receive({ ...part(3, "def"), transferId: started[0] }, "phone"));
+  assert.equal(await transfers.receive({ ...part(0, "abc"), transferId: randomUUID() }, "phone"), null);
 });
 
 test("cleanup removes stale crash leftovers while preserving unrelated files", async (t) => {
