@@ -140,9 +140,10 @@ function createBtw({ contextFor, launch, emit = () => {}, now = Date.now }) {
       return publicState(entry);
     });
   }
-  async function stopNow(chatId, { clear = false } = {}) {
+  async function stopNow(chatId, { clear = false, requestId } = {}) {
     const entry = entries.get(chatId);
     if (!entry) return null;
+    if (requestId !== undefined && entry.requestId !== requestId) return publicState(entry);
     const running = entry.status === "running";
     if (running) {
       entry.status = "cancelled";

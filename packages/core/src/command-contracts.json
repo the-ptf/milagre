@@ -5699,6 +5699,9 @@
       "properties": {
         "clear": {
           "enum": [false, true]
+        },
+        "requestId": {
+          "type": "string"
         }
       },
       "additionalProperties": false

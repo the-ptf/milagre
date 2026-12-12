@@ -109,3 +109,21 @@ for (const provider of ["claude", "codex"]) {
     assert.equal(f.sessions[0].turns[0].prompt, request.prompt);
   });
 }
+
+test("a dismissal clears only the answer it was shown, never a newer one from another device", async (t) => {
+  const { btw, sessions } = fixture(t);
+  const shown = await btw.ask(request);
+  await waitUntil(() => sessions[0]?.turns.length);
+  sessions[0].options.emit({ type: "text-delta", text: "First answer" });
+  sessions[0].options.emit({ type: "turn-completed" });
+  const newer = await btw.ask({ ...request, prompt: "Asked on the phone" });
+  await waitUntil(() => sessions[1]?.turns.length);
+  sessions[1].options.emit({ type: "text-delta", text: "Newer answer" });
+  sessions[1].options.emit({ type: "turn-completed" });
+  const stale = await btw.stop(request.chatId, { clear: true, requestId: shown.requestId });
+  assert.equal(stale.requestId, newer.requestId);
+  assert.equal(btw.read(request.chatId).text, "Newer answer");
+  assert.equal(btw.read(request.chatId).status, "completed");
+  assert.equal(await btw.stop(request.chatId, { clear: true, requestId: newer.requestId }), null);
+  assert.equal(btw.read(request.chatId), null);
+});

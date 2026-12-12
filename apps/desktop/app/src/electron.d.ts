@@ -867,7 +867,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** "Detach from parent": a subchat lists on its own again, and its open Delegations stop reporting back. */
   detachChat: (projectPath: string, sessionId: number) => Promise<string>;
   askBtw: (request: import("@milagre/shared/model").BtwRequest) => Promise<import("@milagre/shared/model").BtwState>;
-  stopBtw: (chatId: string, options?: { clear?: boolean }) => Promise<import("@milagre/shared/model").BtwState | null>;
+  stopBtw: (chatId: string, options?: { clear?: boolean; requestId?: string }) => Promise<import("@milagre/shared/model").BtwState | null>;
   readBtw: (chatId: string) => Promise<import("@milagre/shared/model").BtwState | null>;
   onBtwEvent: (callback: (payload: { chatId: string; btw: import("@milagre/shared/model").BtwState | null }) => void) => () => void;
   /** Archives one of a chat's subagents, or brings it back; the provider carries on either way. */
