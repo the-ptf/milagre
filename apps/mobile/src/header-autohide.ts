@@ -3,9 +3,9 @@
  * when the transcript reaches its top or its very end. Only a scroll the user drives counts: following a streaming
  * reply or jumping to the end never hides it.
  */
-export const HIDE_AFTER = 24;
-export const SHOW_AFTER = 12;
-export const EDGE_ZONE = 8;
+const HIDE_AFTER = 24;
+const SHOW_AFTER = 12;
+const EDGE_ZONE = 8;
 
 export type AutoHide = { hidden: boolean; travel: number };
 export const SHOWN: AutoHide = { hidden: false, travel: 0 };
