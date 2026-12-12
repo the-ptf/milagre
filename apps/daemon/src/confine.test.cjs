@@ -696,6 +696,15 @@ test("a confined phone reads the Babysit PRs settings but can't change them", as
   await assert.rejects(confine.checkCall("done:settings:save", [{ retentionHours: 1 }]), { status: 403, message: REFUSED });
 });
 
+test("a confined phone can read babysitting status only in its Project and cannot act on a PR", async () => {
+  const root = await fs.realpath(os.tmpdir());
+  const confine = createConfinement({ allowedRoot: root });
+  const chatId = `${root}#1`;
+  await confine.checkCall("babysit:status", [chatId]);
+  await assert.rejects(confine.checkCall("babysit:status", [`${path.dirname(root)}#1`]), { status: 403, message: REFUSED });
+  await assert.rejects(confine.checkCall("babysit:act", [chatId, "accept", {}]), { status: 403, message: REFUSED });
+});
+
 // keybindings.json names no folder, but a confined phone has no business rebinding the Mac's keys.
 test("a confined phone reads the keybindings but can't change or reset them", async () => {
   const confine = createConfinement({ allowedRoot: os.tmpdir() });

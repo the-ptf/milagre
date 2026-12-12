@@ -46,7 +46,7 @@ const BODY_MAX = 320;
 const ENTER = Easing.bezier(...easing.enter);
 
 /** Angelo's babysitting of the PR this Chat opened, read again on each "routines" signal; null when it isn't Angelo's. */
-export function useBabysitStatus(client: Client | null, chatId: string) {
+function useBabysitStatus(client: Client | null, chatId: string) {
   const [read, setRead] = useState<{ client: Client; chatId: string; status: AngeloBabysitStatus | null } | null>(null);
   const refresh = useCallback(() => {
     if (!client) return;
@@ -239,7 +239,7 @@ function NowCard({
     >
       <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-start" }}>
         <View style={{ paddingTop: 2 }}>
-          <Icon icon={icon} tone="ink3" size={14} />
+          <Icon icon={icon} tone="ink3" size={16} />
         </View>
         <Text style={[styles.text, { flex: 1, fontSize: type.subheadline, fontWeight: "600" }]}>{title}</Text>
       </View>
@@ -269,7 +269,7 @@ function Chevron({ open, angle, scale }: { open: boolean; angle: number; scale: 
   }));
   return (
     <Animated.View style={turn}>
-      <Icon icon={angle === 90 ? ArrowRight01Icon : ArrowUp01Icon} tone="ink3" size={14} />
+      <Icon icon={angle === 90 ? ArrowRight01Icon : ArrowUp01Icon} tone="ink3" size={16} />
     </Animated.View>
   );
 }

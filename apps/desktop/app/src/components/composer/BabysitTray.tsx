@@ -57,7 +57,7 @@ function Sep() {
 
 function Chip({ icon, children }: { icon: IconSvgElement; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-[6px] bg-field px-1.5 py-0.5 text-11 text-ink-2">
+    <span className="inline-flex items-center gap-1 rounded-chip bg-field px-1.5 py-0.5 text-11 text-ink-2">
       <Icon icon={icon} size={12} />
       {children}
     </span>
@@ -329,7 +329,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
         >
           <strong className="font-medium">{look.name}</strong>
           <Sep />
-          {badge && <span className={`mr-1.5 shrink-0 rounded-[6px] px-1.5 text-10 leading-[14px] font-semibold ${badge[1]}`}>{badge[0]}</span>}
+          {badge && <span className={`mr-1.5 shrink-0 rounded-chip px-1.5 text-10 leading-[14px] font-semibold ${badge[1]}`}>{badge[0]}</span>}
           <span className="truncate">{row.text}</span>
           {row.detail && (
             <>
@@ -351,7 +351,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
           onClick={() => setOpen(!open)}
           animate={{ rotate: open ? 180 : 0 }}
           transition={{ duration: DURATION.slow * speed, ease: EASE_OUT }}
-          className="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-hover"
+          className="flex size-6 shrink-0 items-center justify-center rounded-chip text-ink-3 hover:bg-hover"
         >
           <Icon icon={ArrowUp01Icon} size={14} />
         </motion.button>

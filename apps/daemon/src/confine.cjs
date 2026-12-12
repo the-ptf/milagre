@@ -177,6 +177,8 @@ const PATHS = Object.freeze({
   "context:settings:save": denied,
   "babysit:settings:read": none,
   "babysit:settings:save": denied,
+  "babysit:status": ([chatId]) => [chatProject(chatId)],
+  "babysit:act": denied,
   "done:settings:read": none,
   "done:settings:save": denied,
   "orchestrator:read": none,
