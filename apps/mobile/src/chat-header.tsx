@@ -14,11 +14,12 @@ import { useSession } from "./session";
 import { useFrame, useSideColumn } from "./safe-frame";
 import { HeaderAction, HeaderActionGroup } from "./primitives/header-action-group";
 import { backToList } from "./tab-navigation";
-import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, clampPanelWidth } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, barInTopStrip, chatBarBottom, clampPanelWidth } from "./split-width";
 import { usePanelWidth } from "./panel-width";
 import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
+import { useColumnFoot } from "./column-foot";
 import { HeaderSlot, useHeaderSlot, type HeaderSlotStore } from "./header-slot";
 import type { ChatToolbarModel } from "./chat-phone-header";
 import { toolbarMenuSections } from "./toolbar-menu";
@@ -32,14 +33,15 @@ const HEADER_TITLE_MAX = 230;
 const STRIP_BUTTON_PITCH = 52;
 const STRIP_STATUS = 140;
 /**
- * The room the header's buttons take each side of the title: none where they stand in the window's side column, and
- * none on the left where Back joins them in the top strip.
+ * The room the header's buttons take each side of the title: none where they stand in the window's side column. In the
+ * top strip Back keeps the left edge, as in a bar, and the actions stand beside the clock and battery.
  */
 function headerButtonRoom(actionCount: number, rail: Rail) {
   if (rail === "column") return { left: HEADER_EDGE, right: HEADER_EDGE };
-  if (rail === "strip") return { left: HEADER_EDGE, right: (actionCount + 1) * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
+  const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
+  if (rail === "strip") return { left, right: actionCount * STRIP_BUTTON_PITCH + HEADER_GAP + STRIP_STATUS };
   return {
-    left: HEADER_EDGE + HEADER_BUTTON + HEADER_GAP,
+    left,
     right: HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP,
   };
 }
@@ -79,10 +81,21 @@ function useBarInTopStrip() {
   return Platform.OS === "ios" && barInTopStrip(top, header);
 }
 
-/** The window's safe-area insets and the top the Chat's content clears: none where the bar stands in the top strip. */
+/** The window's safe-area insets and where the Chat's bar ends, which its content, fade and toasts clear. */
 export function useChatInsets() {
   const insets = useSafeAreaInsets();
-  return { ...insets, barTop: useBarInTopStrip() ? 0 : insets.top };
+  const header = useContext(HeaderHeightContext) ?? 0;
+  const column = useSideColumn();
+  return { ...insets, barBottom: chatBarBottom({ top: insets.top, header, column: Platform.OS === "ios" && column, strip: useBarInTopStrip() }) };
+}
+
+/**
+ * Whether a Chat's actions stand in the side column (a paired pane draws its own header across the pane instead), and
+ * whether they end with Close to Angelo: in the column, Close stays at its head and the actions go to its foot.
+ */
+export function useColumnActions(paired: boolean, back: unknown) {
+  const column = useSideColumn() && !paired;
+  return { column, closeToAngelo: !paired && back === "angelo" && !column };
 }
 
 /** The Chat's own width: the window less the right panel docked beside it. */
@@ -169,29 +182,34 @@ export function chatStackHeader({
     <>
       <ChatStackOptions title={title} starting={starting} header={header} />
       {!closeToAngelo && sidebar}
-      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect} back={!closeToAngelo}>
+      <ChatToolbar shape={shape} toolbar={toolbar} onSelect={onSelect}>
         {actions}
       </ChatToolbar>
     </>
   );
 }
 
-/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere. */
+function ColumnFoot({ children }: { children: ReactNode }) {
+  useColumnFoot(children);
+  return null;
+}
+
+/** The Chat's actions: native bar buttons on iOS, React ones in the header elsewhere, and down the side column's foot. */
 function ChatToolbar({
   shape,
   toolbar,
   onSelect,
-  back = false,
+  head = false,
   children,
 }: {
   shape: string;
   toolbar?: ChatToolbarModel;
   onSelect?: (id: string) => void;
-  /** Back joins the actions' group where they stand in a side column or the top strip, so the rail holds one group, not two. */
-  back?: boolean;
+  /** Stays at the side column's head with Back, as Close does, instead of joining the actions at its foot. */
+  head?: boolean;
   children: ReactNode;
 }) {
-  const grouped = useRail() !== null && back;
+  const column = useRail() === "column" && !head;
   const slot = useHeaderSlot(children);
   const latest = useRef(onSelect);
   useLayoutEffect(() => {
@@ -203,14 +221,15 @@ function ChatToolbar({
     () =>
       native ? (
         // oxlint-disable-next-line react/refs -- `select` reads the ref only when a button is pressed, never during render
-        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select, grouped)
+        nativeToolbarItems(JSON.parse(native) as ChatToolbarModel, select)
       ) : (
         <Stack.Toolbar.View key={shape} hidesSharedBackground>
           <HeaderSlot slot={slot} />
         </Stack.Toolbar.View>
       ),
-    [native, shape, slot, select, grouped],
+    [native, shape, slot, select],
   );
+  if (column) return <ColumnFoot>{children}</ColumnFoot>;
   return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
@@ -219,10 +238,9 @@ const MAX_COUNT_SYMBOL = 50;
 
 const countSymbol = (count: number) => (count >= 1 && count <= MAX_COUNT_SYMBOL ? `${count}.square` : "square.on.square");
 
-function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void, back: boolean) {
+function nativeToolbarItems(model: ChatToolbarModel, select: (id: string) => void) {
   if (Platform.OS !== "ios") return [];
   return [
-    ...(back ? [<Stack.Toolbar.Button key="back" icon="chevron.left" accessibilityLabel="Back" onPress={backToList} />] : []),
     ...model.buttons.map((button) => (
       <Stack.Toolbar.Button
         key={button.id}
@@ -337,22 +355,20 @@ export function chatHeaderTitle({
 
 /**
  * A Chat opened from the Orchestrator closes back to it; any other Chat goes back to the page under it, the Chats list.
- * `grouped`: the actions' toolbar draws Back in their group where they stand in a side column or the top strip.
  */
-export function ChatLeftToolbar({ back, grouped = false }: { back?: string; grouped?: boolean }) {
+export function ChatLeftToolbar({ back }: { back?: string }) {
   if (back === "angelo")
     return (
-      <ChatToolbar shape="close">
+      <ChatToolbar shape="close" head>
         <HeaderActionGroup>
           <HeaderAction label="Close Chat" icon={Cancel01Icon} onPress={() => router.back()} />
         </HeaderActionGroup>
       </ChatToolbar>
     );
-  return <BackToolbar grouped={grouped} />;
+  return <BackToolbar />;
 }
 
-function BackToolbar({ grouped }: { grouped: boolean }) {
-  const rail = useRail();
+function BackToolbar() {
   const items = useMemo(
     () =>
       Platform.OS === "ios" ? (
@@ -364,7 +380,6 @@ function BackToolbar({ grouped }: { grouped: boolean }) {
       ),
     [],
   );
-  if (grouped && rail) return null;
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }
 

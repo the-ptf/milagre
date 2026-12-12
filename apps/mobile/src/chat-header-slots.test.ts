@@ -37,6 +37,17 @@ test("off the phone, Tabs, Browser and the PR each keep their button", () => {
   assert.deepEqual(slots, { shown: [OPEN_TABS, OPEN_BROWSER, "pr"], overflow: [] });
 });
 
+test("in a side column every action keeps a button, Designs and the Artifact too, even on the phone", () => {
+  const slots = chatHeaderSlots({ ...phone, column: true, pr: true, pages: [designs, artifact], browser: true });
+  assert.deepEqual(slots, { shown: [OPEN_BROWSER, "pr", OPEN_PARADISE, OPEN_ARTIFACT], overflow: [] });
+  assert.deepEqual(chatHeaderSlots({ ...phone, phone: false, column: true, pages: [designs, artifact] }).shown, [OPEN_PARADISE, OPEN_ARTIFACT]);
+  const menu = [{ items: [{ id: "changes", title: "View changes" }, designs, artifact] }];
+  assert.deepEqual(
+    phoneMenu(menu, slots, { pr: 1, tabs: 0 })[0]?.items.map((item) => item.id),
+    ["changes"],
+  );
+});
+
 test("the menu drops pages that have a button and lists the overflowed actions first", () => {
   const menu = [{ items: [{ id: "changes", title: "View changes" }, designs, artifact] }, { items: [{ id: "rename", title: "Rename" }] }];
   const slots = chatHeaderSlots({ ...phone, pr: true, pages: [designs, artifact], browser: true, tabs: true, tabCount: 3 });
