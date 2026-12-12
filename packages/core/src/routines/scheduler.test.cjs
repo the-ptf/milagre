@@ -2126,12 +2126,16 @@ test("an Orchestrator that refuses a Run fails it, and three failures in a row p
 });
 
 test("Angelo rechecks the Routine, hand-back and the origin after runner setup", async () => {
-  for (const change of ["pause", "remove", "hold", "idle", "now", "level", "branch"]) {
+  for (const change of ["pause", "remove", "hold", "idle", "now", "level", "branch", "permission"]) {
     let branch = "feature";
+    let authorized = true;
     const plan = { whileBusy: change === "now", prompt: "" };
     const ctx = triggers({
       chatOptions: {
-        pullRequestWorktree: async () => ({ branch }),
+        pullRequestWorktree: async () => {
+          if (change === "permission") authorized = false;
+          return { branch };
+        },
         angeloPlan: () => plan,
         angeloRunner: async (routine) => {
           if (change === "pause") ctx.store.update(routine.id, { enabled: false });
@@ -2139,8 +2143,8 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
           else if (change === "hold") plan.hold = true;
           else if (change === "branch") branch = "main";
           else if (change === "level") ctx.store.update(routine.id, { trigger: { ...routine.trigger, settings: { level: 1 } } });
-          else ctx.state.busy.add("c1");
-          return { chatId: "angelo" };
+          else if (change !== "permission") ctx.state.busy.add("c1");
+          return { chatId: "angelo", authorized: () => authorized };
         },
       },
     });
@@ -2152,12 +2156,20 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
     if (sent) {
       assert.equal(ctx.calls.send[0].context.babysit.level, 1);
       assert.equal(ctx.calls.send[0].canDeliver(), true);
+      authorized = false;
+      assert.equal(ctx.calls.send[0].canDeliver(), false);
+      authorized = true;
       ctx.store.update(routine.id, { trigger: { ...routine.trigger, settings: { level: 2 } } });
       assert.equal(ctx.calls.send[0].canDeliver(), false);
       ctx.scheduler.observe("angelo", { type: "turn-cancelled", limitResumeAborted: true });
       assert.equal(ctx.calls.defer.length, 1);
       assert.deepEqual(ctx.store.runs(routine.id), []);
     }
-    if (change === "idle" || change === "hold") assert.equal(ctx.calls.defer.length, 1);
+    if (["idle", "hold", "permission", "pause"].includes(change)) assert.equal(ctx.calls.defer.length, 1);
+    if (change === "pause") {
+      assert.deepEqual(ctx.store.runs(routine.id), []);
+      ctx.store.update(routine.id, { enabled: true });
+      assert.deepEqual(ctx.store.claimQueued(ctx.clock.t)[0].run.event, prEvent(1));
+    }
   }
 });

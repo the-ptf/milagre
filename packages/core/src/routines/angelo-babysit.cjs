@@ -174,6 +174,30 @@ function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, 
   };
 }
 
+function modeFor({ chatId, onBoard, babysitOn }, angelo) {
+  if (onBoard) return babysitOn || angelo?.babysitTasks !== false ? "chat" : null;
+  if (!babysitOn) return null;
+  if (!angelo?.enabled || !angelo.babysitSidebarChats || isLinkScopeKey(projectOfKey(chatId))) return "chat";
+  return angelo.babysitTakeOver === "ask" ? "ask" : "angelo";
+}
+
+function runnerTarget(chatId, origin, chats, turnSettings) {
+  const settings = turnSettings(origin);
+  const revision = chats.writeMode?.revision(origin);
+  const authorized = () =>
+    !chats.writeMode?.pending(origin) && chats.writeMode?.revision(origin) === revision && turnSettings(origin)?.permissionMode === settings?.permissionMode;
+  return { chatId, settings, authorized };
+}
+
+function restoreWatches(where, store) {
+  const data = load(where);
+  for (const routine of store.list()) {
+    if (!routine.angelo || routine.trigger.kind !== "pull-request" || routine.target.kind !== "chat") continue;
+    data.routines[routine.id] ??= { origin: routine.target.chatId, mode: "ask", items: [] };
+  }
+  return data;
+}
+
 function trayActions({ data, store, chats, refreshed, settings, port, cachedState, session, needsYou, read, merge, now }) {
   function completedTrays() {
     return Object.entries(data.routines)
@@ -260,7 +284,7 @@ function createAngeloBabysit({
   now = Date.now,
 }) {
   const where = file ? path.join(path.dirname(file), "babysit-angelo.json") : null;
-  const data = load(where);
+  const data = restoreWatches(where, store);
   const refreshed = new Map();
   let port = null;
   const settings = () => port?.settings?.() ?? null;
@@ -270,16 +294,8 @@ function createAngeloBabysit({
   const save = () => where && writeAtomic(where, data);
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
-  function modeFor({ chatId, onBoard, babysitOn }) {
-    const angelo = settings();
-    if (onBoard) return babysitOn || angelo?.babysitTasks !== false ? "chat" : null;
-    if (!babysitOn) return null;
-    if (!angelo?.enabled || !angelo.babysitSidebarChats || isLinkScopeKey(projectOfKey(chatId))) return "chat";
-    return angelo.babysitTakeOver === "ask" ? "ask" : "angelo";
-  }
-
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
-    const mode = modeFor({ chatId, onBoard, babysitOn });
+    const mode = modeFor({ chatId, onBoard, babysitOn }, settings());
     if (!mode) return null;
     const target = await checkTarget({ kind: "chat", chatId });
     const days = babysit.stopAfterDays?.on ? babysit.stopAfterDays.days : BABYSIT_DEFAULT_DAYS;
@@ -295,7 +311,13 @@ function createAngeloBabysit({
     });
     if (mode !== "chat") {
       data.routines[routine.id] = { origin: target.chatId, mode, items: [] };
-      save();
+      try {
+        save();
+      } catch (error) {
+        delete data.routines[routine.id];
+        store.remove(routine.id);
+        throw error;
+      }
     }
     changed();
     await keepTarget(routine);
@@ -358,7 +380,7 @@ function createAngeloBabysit({
     if (!session(origin)) await openState(projectOfKey(origin), sessionIdFromKey(origin));
     learnReviews(run, origin);
     const current = entry.runner ? session(entry.runner) : null;
-    if (current && !current.archived) return { chatId: entry.runner, settings: turnSettings(origin) };
+    if (current && !current.archived) return runnerTarget(entry.runner, origin, chats, turnSettings);
     const projectPath = projectOfKey(origin);
     const sessionId = await chats.emptyChat(projectPath, session(origin)?.worktree_id ?? 0, {
       origin: { routineId: routine.id, runId: run.id },
@@ -368,7 +390,7 @@ function createAngeloBabysit({
     entry.runner = chatKey(projectPath, sessionId);
     save();
     touch(origin);
-    return { chatId: entry.runner, settings: turnSettings(origin) };
+    return runnerTarget(entry.runner, origin, chats, turnSettings);
   }
 
   function turnSettings(origin) {

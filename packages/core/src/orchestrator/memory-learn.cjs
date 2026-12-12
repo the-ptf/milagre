@@ -117,15 +117,17 @@ async function learnFrom({ call, message, conversation = [], notes = [], project
 
 /** The notes with the changes applied: forgotten ones dropped, updated ones rewritten, new ones added as learned from the conversation. */
 function applyLearned(notes, changes, now = Date.now()) {
-  const added = changes.add.map((entry) => ({
-    id: randomUUID(),
-    text: entry.text,
-    group: entry.group,
-    source: SOURCE,
-    project: entry.project ?? null,
-    enabled: true,
-    createdAt: now,
-  }));
+  const added = changes.add
+    .filter((entry) => !notes.some((note) => note.text.toLowerCase() === entry.text.toLowerCase()))
+    .map((entry) => ({
+      id: randomUUID(),
+      text: entry.text,
+      group: entry.group,
+      source: SOURCE,
+      project: entry.project ?? null,
+      enabled: true,
+      createdAt: now,
+    }));
   return [
     ...notes
       .filter((note) => !changes.forget.includes(note.id))
@@ -174,7 +176,7 @@ function createLearning({ store, settings, call, conversationLines, projectList 
     store.update((current) => {
       const notes = current.memory.notes;
       const add = changes.add
-        .filter((item) => !notes.some((note) => note.project === project && note.text === item.text))
+        .filter((item) => !notes.some((note) => note.project === project && note.text.toLowerCase() === item.text.toLowerCase()))
         .map((item) => ({ ...item, project }));
       const added = applyLearned([], { add, update: [], forget: [] }, now());
       if (review)

@@ -1194,6 +1194,22 @@ test("switching back resumes the parked session with a catch-up of what happened
   codex.emit({ type: "turn-completed" });
   await waitUntil(() => saved.get(ALPHA)?.messages.length === 5);
 
+  const cancelled = await host.send(
+    message(ALPHA, "cancelled pass", {
+      sessionId,
+      context: babysitContext,
+      canStart: () => briefs.length < 2,
+    }),
+  );
+  assert.equal((await cancelled.started).cancelled, true);
+  await host.states.flush();
+  const reverted = saved.get(ALPHA);
+  assert.equal(host.turnSettings(`${ALPHA}#${sessionId}`).provider, "codex");
+  assert.equal(reverted.sessions[sessionId].provider, "codex");
+  assert.equal(reverted.sessions[sessionId].native_session_id, "codex-1");
+  assert.deepEqual(reverted.sessions[sessionId].native_sessions, { claude: "claude-1" });
+  assert.equal(dividers(reverted, sessionId).length, 1);
+  assert.equal(reverted.messages.length, 5);
   await host.send(message(ALPHA, "three", { sessionId }));
   const backOf = () => created.findLast((item) => item.provider === "claude");
   await waitUntil(() => backOf()?.options.resumeId === "claude-1" && backOf().turns.length);

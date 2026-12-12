@@ -17,6 +17,9 @@ const ANGELO = {
 const green = { headOid: "a".repeat(40), state: "OPEN", failingChecks: [], pendingChecks: 0, unresolvedThreads: [], reviewDecision: null, totalChecks: 4 };
 
 function harness({
+  file = null,
+  routines = new Map(),
+  writeMode,
   read = async () => green,
   angelo = ANGELO,
   reply = "",
@@ -27,7 +30,6 @@ function harness({
   saved = null,
   merge = async () => {},
 } = {}) {
-  const routines = new Map();
   const sessions = { 2: { worktree_id: 1, workspacePath: "/wt" } };
   const answered = [];
   const learned = [];
@@ -35,6 +37,8 @@ function harness({
   const stopped = [];
   let made = 3;
   const store = {
+    list: () => [...routines.values()],
+    remove: (id) => routines.delete(id),
     create: (routine) => {
       const created = { ...routine, id: `r${routines.size + 1}`, enabled: true, createdAt: 1 };
       routines.set(created.id, created);
@@ -45,13 +49,14 @@ function harness({
     prSnapshot: () => (snapshot ? { snapshot } : null),
   };
   const chats = {
+    writeMode,
     runs,
     emptyChat: async () => made++,
     turnSettings: () => (saved ? null : { provider: "claude", model: "opus" }),
     isBusy: () => busy,
   };
   const babysit = createAngeloBabysit({
-    file: null,
+    file,
     read,
     merge,
     chatSettings: () => saved,
@@ -323,4 +328,49 @@ test("the stop rule preserves the runner's last reply", async () => {
   babysit.observe(runner.chatId, { type: "turn-completed" });
   assert.equal(babysit.status(ORIGIN).stopReason, "own-rule");
   assert.equal(babysit.status(ORIGIN).items[0].sha, "aabbccd");
+});
+
+test("missing ownership state requires a new decision from the origin Chat", async () => {
+  const routines = new Map();
+  const routine = await harness({ routines }).open();
+  const { babysit } = harness({ routines });
+  assert.equal(babysit.status(ORIGIN).state, "asking");
+  assert.deepEqual(babysit.plan(routine), { hold: true });
+  await babysit.act(ORIGIN, "accept", { routineId: routine.id });
+  assert.equal(babysit.status(ORIGIN).state, "waiting");
+  assert.ok(babysit.plan(routine).prompt);
+});
+
+test("runner launch requires the same permission mode and revision with no pending change", async () => {
+  const writeMode = require("../agents/mode-writes.cjs").createModeWrites();
+  const { open, babysit, sessions } = harness({ writeMode });
+  sessions[2].permissionMode = "full";
+  const routine = await open();
+  const runner = await babysit.runner(routine, { id: "run1" });
+  assert.equal(runner.authorized(), true);
+  sessions[2].permissionMode = "ask";
+  assert.equal(runner.authorized(), false);
+  sessions[2].permissionMode = "full";
+  const wait = Promise.withResolvers();
+  const writing = writeMode(ORIGIN, "ask", { live: () => wait.promise, note: async () => {} });
+  assert.equal(runner.authorized(), false);
+  const during = await babysit.runner(routine, { id: "run2" });
+  assert.equal(during.authorized(), false);
+  wait.resolve();
+  await writing;
+  assert.equal(runner.authorized(), false);
+});
+
+test("a failed ownership write leaves no invisible watch to block creation", async (t) => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "angelo-store-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const blocked = path.join(dir, "blocked");
+  fs.writeFileSync(blocked, "");
+  const routines = new Map();
+  const { open, babysit } = harness({ routines, file: path.join(blocked, "routines.json") });
+  await assert.rejects(open(), { code: "EEXIST" });
+  assert.equal(routines.size, 0);
+  assert.equal(babysit.status(ORIGIN), null);
 });

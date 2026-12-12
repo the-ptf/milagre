@@ -2630,3 +2630,29 @@ test("retryRun keeps the failed attempt on the Run, which runs on and finishes a
   // A finished Run has nothing to retry.
   assert.equal(store.retryRun(run.id, { error: "late", fallback: OPUS }), null);
 });
+
+test("a downgrade export ends only Angelo watches and preserves the source and unrelated work", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { store, dir, file, options } = setup();
+  const scheduled = store.upsertHeartbeat({ ...base, chatId: "other" });
+  const owned = store.create({ ...prSpec, angelo: true });
+  const ordinary = store.create({ ...prSpec, trigger: { ...PR_TRIGGER, number: 8, url: "https://github.com/acme/app/pull/8" } });
+  const event = { kind: "pull-request", key: "comment:12", summary: "Please review", branch: "feature", changes: [] };
+  store.enqueue(owned.id, event, START);
+  store.enqueue(ordinary.id, event, START);
+  const before = bytes(file);
+  const copy = path.join(dir, "older.json");
+  assert.deepEqual(exportRoutines(file, copy), [owned.id]);
+  assert.throws(() => exportRoutines(file, copy), { code: "EEXIST" });
+  assert.equal(bytes(file), before);
+  assert.equal(JSON.parse(bytes(copy)).version, 1);
+  const previous = createRoutineStore({ ...options, file: copy });
+  assert.deepEqual(previous.get(scheduled.id), scheduled);
+  assert.deepEqual(previous.get(ordinary.id), ordinary);
+  assert.equal(previous.get(owned.id).completedReason, "downgrade");
+  assert.equal(previous.hasPending(owned.id), false);
+  assert.deepEqual(
+    previous.claimQueued(START).map(({ routine }) => routine.id),
+    [ordinary.id],
+  );
+});

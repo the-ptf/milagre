@@ -93,11 +93,11 @@ const sameModel = (a, b) => a.provider === b.provider && a.model === b.model;
 
 function canStartPass({ stopped, store, run, routine, now, chatGone, finish }) {
   const { chatId } = routine.target;
-  if (stopped) {
+  const current = store.get(routine.id);
+  if (stopped || (current && !current.enabled && !current.completedAt)) {
     store.deferRun(run.id, now());
     return false;
   }
-  const current = store.get(routine.id);
   if (current?.enabled && !current.completedAt && !chatGone(chatId) && current.target.chatId === chatId && current.trigger.url === routine.trigger.url)
     return true;
   finish(run, undefined, { status: "skipped-busy", error: "Routine was turned off" });
@@ -109,7 +109,7 @@ function babysitRoute(chats, pending, routine, runner) {
   const plan = chats.angeloPlan?.(routine) ?? null;
   const busy = pending.has(origin) || chats.busy(origin);
   if (plan?.hold || (busy && !plan?.whileBusy) || Boolean(plan) !== Boolean(runner)) return null;
-  if (runner && (pending.has(runner.chatId) || chats.busy(runner.chatId))) return null;
+  if (runner && (runner.authorized?.() === false || pending.has(runner.chatId) || chats.busy(runner.chatId))) return null;
   const settings = routine.trigger.settings;
   return {
     to: runner?.chatId ?? origin,
@@ -173,7 +173,7 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
     if (!isDeepStrictEqual(current.trigger, routine.trigger)) return false;
     const latest = chats.angeloPlan?.(current);
     if (!runner) return !latest;
-    if (!latest || latest.hold) return false;
+    if (!latest || latest.hold || runner.authorized?.() === false) return false;
     return (!pending.has(chatId) && !chats.busy(chatId)) || (latest.whileBusy && message.context.babysit.level === 1);
   };
   const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };

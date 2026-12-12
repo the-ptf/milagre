@@ -70,12 +70,9 @@ function applySwitch(session, from, to) {
   return withNativeSessions({ ...session, provider: to }, resumeId, parked);
 }
 
-function revertSwitch(session, from, to) {
-  const parked = { ...session.native_sessions };
-  if (session.native_session_id) parked[to] = session.native_session_id;
-  const resumeId = parked[from];
-  delete parked[from];
-  return withNativeSessions({ ...session, provider: from }, resumeId, parked);
+function prepareSwitch(dividerId, sessionId, from, to, catchUp, previousTurn) {
+  const { promise: done, resolve: settle } = Promise.withResolvers();
+  return { controller: new AbortController(), done, settle, dividerId, catchUp, from, to, sessionId, previousTurn };
 }
 
 function compactionProvider(session) {
@@ -88,7 +85,7 @@ function failHandoff(latest, divider, sessionId, from, to) {
   const session = latest.sessions[sessionId];
   return {
     ...latest,
-    sessions: session && from !== to && session.provider === to ? { ...latest.sessions, [sessionId]: revertSwitch(session, from, to) } : latest.sessions,
+    sessions: session && from !== to && session.provider === to ? { ...latest.sessions, [sessionId]: applySwitch(session, to, from) } : latest.sessions,
     messages: latest.messages.map((item) => (item === divider ? { ...item, context: { ...item.context, status: "failed" } } : item)),
   };
 }
@@ -988,9 +985,7 @@ class ChatHost {
           },
         };
         if (handoff) {
-          let settle;
-          const done = new Promise((resolve) => (settle = resolve));
-          preparation = { controller: new AbortController(), done, settle, dividerId, catchUp, from: handoffFrom, to: provider, sessionId: session.id };
+          preparation = prepareSwitch(dividerId, session.id, handoffFrom, provider, catchUp, this.turns.get(chatId));
           this.preparing.set(chatId, preparation);
         }
         if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard });
@@ -1106,7 +1101,7 @@ class ChatHost {
       .then(async (handoffBrief) => {
         if (handoffBrief === null) return null;
         if (request.canStart && !request.canStart()) {
-          if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry);
+          if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
           return babysit ? { cancelled: true, turnId: null, steered: false } : null;
         }
         const prompt = withLead(framedBrief(handoffBrief), turn.prompt);
@@ -1124,7 +1119,7 @@ class ChatHost {
           messageId: pendingId,
           ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId } : {}),
         });
-        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry);
+        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry, preparation);
         return result;
       })
       .catch((error) => {
@@ -1515,7 +1510,7 @@ class ChatHost {
     }
   }
 
-  async cancelLimitStart(chatId, turn, messageId, queueEntry) {
+  async cancelLimitStart(chatId, turn, messageId, queueEntry, preparation) {
     const projectPath = projectOfKey(chatId);
     let event;
     const { state, changed } = await this.states.update(
@@ -1536,16 +1531,21 @@ class ChatHost {
                 sessions: { ...latest.sessions, [source.session_id]: { ...session, queueHeld: true, queued: [queueEntry, ...(session.queued ?? [])] } },
               }
             : latest;
-        return { ...restored, messages: latest.messages.filter((message) => message.id !== source.id) };
+        const divider = preparation && latest.messages.find((message) => message.id === preparation.dividerId);
+        const prior = isHandoff(divider) ? failHandoff(restored, divider, source.session_id, preparation.from, preparation.to) : restored;
+        return { ...prior, messages: prior.messages.filter((message) => message.id !== source.id && message.id !== divider?.id) };
       },
       { chats: [sessionIdFromKey(chatId)] },
     );
     if (changed) {
+      if (preparation && this.turns.get(chatId) === turn) {
+        if (preparation.previousTurn) this.turns.set(chatId, preparation.previousTurn);
+        else this.turns.delete(chatId);
+      }
       this.publish(chatId, event, state, ++this.seq);
-      const queued = state.sessions[sessionIdFromKey(chatId)]?.queued?.[0];
       const session = state.sessions[sessionIdFromKey(chatId)];
-      if (queued && !this.quitting && !session.archived && !session.queueHeld && this.limitResumeReasons.get(chatId) === "send")
-        await this.startQueued(chatId, queued.id, this.limitResumeToken(projectPath, sessionIdFromKey(chatId)));
+      if (session?.queued?.length && !this.quitting && !session.archived && !session.queueHeld && this.limitResumeReasons.get(chatId) === "send")
+        await this.startQueued(chatId, session.queued[0].id, this.limitResumeToken(projectPath, sessionIdFromKey(chatId)));
     }
   }
 

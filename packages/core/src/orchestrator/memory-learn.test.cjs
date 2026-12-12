@@ -120,3 +120,38 @@ test("PR learning adds only local notes, keeps review suggestions disabled and c
   await learning.fromBabysitting("New comment", "/app", "review");
   assert.equal(data.memory.notes.length, 1);
 });
+
+test("chat learning checks additions against disabled and newly stored notes without prompting with them", async () => {
+  const { createLearning } = require("./memory-learn.cjs");
+  const disabled = { ...NOTES[0], enabled: false };
+  let data = { messages: [], memory: { notes: [disabled] } };
+  const saved = Promise.withResolvers();
+  let prompt;
+  const learning = createLearning({
+    store: {
+      read: () => data,
+      update: (fn) => {
+        data = fn(data);
+        saved.resolve();
+      },
+    },
+    settings: () => ({ learnFromChat: true }),
+    conversationLines: () => [],
+    call: () => async (input) => {
+      prompt = input.prompt;
+      data.memory.notes.push(NOTES[1]);
+      return JSON.stringify({ add: [disabled.text.toUpperCase(), NOTES[1].text, "Use pnpm"] });
+    },
+  });
+  await learning.after(Promise.resolve(), { text: "New message" });
+  await saved.promise;
+  assert.ok(!prompt.includes(disabled.text));
+  assert.deepEqual(
+    data.memory.notes.map(({ text, enabled }) => [text, enabled]),
+    [
+      [disabled.text, false],
+      [NOTES[1].text, true],
+      ["Use pnpm", true],
+    ],
+  );
+});
