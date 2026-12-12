@@ -23,12 +23,13 @@ function target(id: string, name: string, onInstalled: () => void): UpdateTarget
     name,
     local,
     connection: bridge,
+    holdQuit: local ? window.milagre.holdUpdateQuit : undefined,
     app: local ? current : bridge.readHostUpdate,
     providers: async () => (await bridge.getProviderUpdates?.()) ?? [],
     restart: local ? bridge.installUpdate : bridge.installHostUpdate,
     check: local ? async () => ({ ...(await bridge.checkForUpdates()), current: await bridge.getAppVersion() }) : bridge.checkHostUpdate,
     install: async (provider, version) => {
-      const result = await bridge.updateCli(provider, version);
+      const result = await bridge.installProviderOffer(provider, version);
       if (result.ok && local) onInstalled();
       return result;
     },

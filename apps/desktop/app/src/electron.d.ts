@@ -454,7 +454,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   /** Starts a check there and answers at once with the check begun; readHostUpdate follows it. */
   checkHostUpdate: () => Promise<HostUpdate>;
   /** Restarts Milagre there to install a downloaded update; rejects when none is ready. Running Chats resume after the restart. */
-  installHostUpdate: (version?: string) => Promise<HostUpdate>;
+  installHostUpdate: { (): Promise<HostUpdate>; (version: string): Promise<HostUpdate | { delivery: "unknown" }> };
   /** Settings › This Mac: this computer's memory and disk and how much Milagre takes (a paired computer's bridge reads that computer's). */
   readComputerResources: (options?: { fresh?: boolean }) => Promise<ComputerResources>;
   /** Clean up worktrees: the worktrees Milagre made there that no Chat has used for 30 days or more, oldest first. */
@@ -904,6 +904,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   getCliStatus: (scopeKey?: string) => Promise<AgentCliStatus>;
   /** Runs update for the specified CLI agent and refreshes status. */
   getProviderUpdates: () => Promise<import("@milagre/shared/model").ProviderUpdate[]>;
+  installProviderOffer: (provider: "claude" | "antigravity", version: string) => Promise<{ ok: boolean; version?: string; error?: string }>;
   updateCli: (provider: ModelProvider, targetVersion?: string) => Promise<{ ok: boolean; version?: string; error?: string; log?: string; status?: CliStatus }>;
   stopSubagent: (chatId: string, id: string, stopSession?: boolean) => Promise<{ stopped: boolean; requiresSessionStop: boolean }>;
   stopAdvisor: (chatId: string, id: string) => Promise<Subagent>;
@@ -1052,6 +1053,7 @@ declare global {
     milagreBrowserPanel?: BrowserPanelBridge;
     milagre: MilagreBridge & {
       /** The same calls on a paired computer, carried there by main; this Mac's own actions refuse with "Not available on a remote computer". */
+      holdUpdateQuit?: (pending: boolean) => boolean;
       on: (computerId: string) => MilagreBridge;
       computers: ComputersApi;
       onComputersChanged: (callback: (snapshot: ComputersSnapshot) => void) => () => void;

@@ -234,6 +234,7 @@ test("slow Worktree and page-sharing calls get the desktop deadline instead of t
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const [method, args, deadline] of [
     ["agent:update-cli", ["codex", "1.2.3"], 1_200_000],
+    ["agent:install-offer", ["claude", "1.2.3"], 1_200_000],
     ["worktree:create", [{ projectPath: "/p", baseBranch: "main", prompt: "Preview" }], 330000],
     ["worktree:remove", ["/wt/x", { force: false }], 330000],
     ["artifact:share-page", [{ chatId: "/p#1", title: "Designs", acknowledgePublic: true }], 420000],

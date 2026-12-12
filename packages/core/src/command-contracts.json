@@ -350,6 +350,24 @@
     "agent:provider-updates": {
       "parameters": []
     },
+    "agent:install-offer": {
+      "parameters": [
+        {
+          "name": "provider",
+          "optional": false,
+          "schema": {
+            "enum": ["claude", "antigravity"]
+          }
+        },
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "agent:update-cli": {
       "parameters": [
         {

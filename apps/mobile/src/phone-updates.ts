@@ -22,7 +22,7 @@ function target(client: Client, name: string, refresh: () => void): UpdateTarget
     check: () => client.call<HostUpdate>("app-update:check"),
     restart: (version) => client.call("app-update:install-version", [version]),
     install: async (provider, version) => {
-      const result = await client.call<{ ok: boolean; error?: string }>("agent:update-cli", [provider, version]);
+      const result = await client.call<{ ok: boolean; version?: string; error?: string }>("agent:install-offer", [provider, version]);
       if (result.ok) refresh();
       return result;
     },

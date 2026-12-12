@@ -223,7 +223,7 @@ function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | unde
 }
 
 function rpcDeadline(method: string, timeoutMs: number) {
-  if (method === "agent:update-cli") return Math.max(timeoutMs, 1_200_000);
+  if (method === "agent:update-cli" || method === "agent:install-offer") return Math.max(timeoutMs, 1_200_000);
   if (method === "link:delete") return Math.max(timeoutMs, LINK_DELETE_MS);
   if (method === "browser:page-url") return Math.max(timeoutMs, PAGE_URL_MS);
   if (LONG_CALLS.has(method)) return Math.max(timeoutMs, 330_000);

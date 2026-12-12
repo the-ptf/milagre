@@ -54,12 +54,28 @@ function createProviderUpdates({
   };
 }
 
-function createCliUpdateQueue({ install, progress, changed }) {
+function createCliUpdateQueue({ install, progress, changed, providerUpdates }) {
   const pending = new Map();
   const failures = new Map();
   let offers = new Map();
   let tail = Promise.resolve();
-  function add(provider, version) {
+  let checkingOffers = 0;
+  async function addOffer(provider, version) {
+    if (!["claude", "antigravity"].includes(provider) || !releaseVersion(version)) throw new Error("Select a CLI update offered by this computer.");
+    const validate = async () => {
+      const offers = await providerUpdates();
+      if (!offers.some((offer) => offer.provider === provider && offer.version === version))
+        throw new Error("The selected CLI update is no longer available. Check for updates again.");
+    };
+    checkingOffers++;
+    try {
+      await validate();
+      return add(provider, version, validate);
+    } finally {
+      checkingOffers--;
+    }
+  }
+  function add(provider, version, validate) {
     const key = `${provider}:${version ?? ""}`;
     const existing = pending.get(key);
     if (existing) return existing.result;
@@ -74,6 +90,7 @@ function createCliUpdateQueue({ install, progress, changed }) {
     };
     entry.result = tail.then(async () => {
       try {
+        if (validate) await validate();
         report({ phase: "install" });
         const result = await install(provider, version, report);
         if (!result.ok) failures.set(provider, { version, error: result.error, log: result.log });
@@ -111,7 +128,7 @@ function createCliUpdateQueue({ install, progress, changed }) {
     }
     return [...rows.values()];
   }
-  return { add, snapshot };
+  return { add, addOffer, snapshot, busy: () => checkingOffers > 0 || pending.size > 0 };
 }
 
 module.exports = { createProviderUpdates, createCliUpdateQueue, releaseVersion };

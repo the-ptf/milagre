@@ -10,11 +10,12 @@ export type UpdateTarget = {
   local?: boolean;
   connection?: object | string;
   offline?: boolean;
+  holdQuit?(pending: boolean): boolean;
   providers(): Promise<ProviderUpdate[]>;
   app(): Promise<HostUpdate>;
   check(): Promise<HostUpdate>;
   restart(version: string): Promise<unknown>;
-  install(provider: Exclude<Tool, "milagre">, version: string): Promise<{ ok: boolean; error?: string }>;
+  install(provider: Exclude<Tool, "milagre">, version: string): Promise<{ ok: boolean; version?: string; error?: string }>;
 };
 export type Offer = {
   host: string;
@@ -37,6 +38,11 @@ export function updateAction(rows: Offer[]) {
   const retry = pending.length > 0 && pending.every((row) => row.status === "failed");
   const label = busy || !pending.length ? (rows.every((row) => row.status === "done") ? "Updated" : "Updating…") : retry ? "Retry Failed" : "Update All";
   return { pending, busy, retry, label };
+}
+export function groupUpdateAction(groups: UpdateGroup[]) {
+  const online = groups.filter(({ target }) => !target.offline).flatMap(({ rows }) => rows);
+  if (!online.length) return { pending: [], busy: true, retry: false, label: "Waiting for connection…" };
+  return updateAction(online);
 }
 export const offerId = (row: Offer) => JSON.stringify([row.host, row.tool, row.version]);
 export const snoozeKey = (host: string, tool?: string) => JSON.stringify([host, tool]);
@@ -85,7 +91,7 @@ export function readSnoozes(value: string | null, now: number): Record<string, n
   }
 }
 
-type Run = { row: Offer; until?: number; restarting?: boolean; sending?: boolean };
+type Run = { row: Offer; until?: number; restarting?: boolean; unconfirmed?: boolean; sending?: boolean };
 type Read = { app: boolean; providers: boolean; promise: Promise<void>; followup?: Promise<void> };
 type Snapshot = { app: HostUpdate; providers: ProviderUpdate[] };
 export class ComputerUpdates {
@@ -99,6 +105,7 @@ export class ComputerUpdates {
   private groups: UpdateGroup[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private loading?: Promise<void>;
+  private quitHold?: UpdateTarget["holdQuit"];
   private writes = Promise.resolve();
   private storage: { load(): Promise<string | null>; save(value: string): Promise<void> };
   private now: () => number;
@@ -151,6 +158,12 @@ export class ComputerUpdates {
     this.writes = this.writes.then(() => this.storage.save(value)).catch(() => {});
     this.publish();
   };
+  private pendingDispatch() {
+    const localId = this.targets.find((target) => target.local)?.id;
+    return [...this.runs.values()].some(
+      ({ row, restarting, unconfirmed }) => running(row) && (!restarting || unconfirmed) && (row.host !== localId || row.tool !== "milagre"),
+    );
+  }
   private publish() {
     if (!this.ready) return;
     clearTimeout(this.timer);
@@ -168,15 +181,20 @@ export class ComputerUpdates {
         this.fail(run.row, run.restarting ? restartLost(name) : `Lost connection to ${name}. Check for updates when it reconnects.`);
       } else this.runs.delete(id);
     }
+    if (this.quitHold && !this.pendingDispatch()) {
+      this.quitHold(false);
+      this.quitHold = undefined;
+    }
     if (next < Infinity && this.targets.length) this.timer = setTimeout(() => this.publish(), next - now);
     this.groups = this.targets.flatMap((target) => {
       const data = this.snapshots.get(target.id);
       const rows = offers(target.id, data?.app ?? null, data?.providers ?? []);
-      for (const { row } of this.runs.values()) {
+      for (const [key, { row }] of this.runs) {
         if (row.host !== target.id) continue;
         const i = rows.findIndex((r) => r.tool === row.tool);
         const current = rows[i];
         if (!current) rows.push(row);
+        else if (row.status === "done" && (offerId(current) === key || current.version === row.version)) rows[i] = row;
         else if (running(row) && current.version !== row.version) rows[i] = row;
         else if (current.version === row.version && !(row.status === "failed" && running(current))) {
           rows[i] = { ...row, status: row.status === "queued" && current.status === "updating" ? "updating" : row.status, percent: current.percent };
@@ -223,6 +241,7 @@ export class ComputerUpdates {
           const { row } = run;
           if (row.host !== id) continue;
           if (run.restarting && freshApp && data.app?.current === row.version) this.finish(row);
+          else if (run.unconfirmed && freshApp && data.app?.status === "installing" && data.app.version === row.version) run.unconfirmed = false;
           else if (run.restarting && freshApp && data.app?.error) this.fail(row, data.app.error);
           else if (
             row.status === "failed" &&
@@ -237,10 +256,10 @@ export class ComputerUpdates {
     this.reads.set(id, { app: readApp, providers: readProviders, promise: read });
     return read;
   }
-  private finish(row: Offer) {
+  private finish(row: Offer, installedVersion = row.version) {
     const data = this.snapshots.get(row.host);
     if (data && row.tool !== "milagre") data.providers = data.providers.filter((p) => p.provider !== row.tool || p.version !== row.version);
-    this.runs.set(offerId(row), { row: { ...row, status: "done", error: undefined }, until: this.now() + 1200 });
+    this.runs.set(offerId(row), { row: { ...row, version: installedVersion || row.version, status: "done", error: undefined }, until: this.now() + 1200 });
   }
   private fail(row: Offer, error: string) {
     this.runs.set(offerId(row), { row: { ...row, status: "failed", error } });
@@ -256,15 +275,20 @@ export class ComputerUpdates {
   private offline(target: UpdateTarget) {
     return this.targets.find((item) => item.id === target.id)?.offline;
   }
-  private async retryDownload(target: UpdateTarget, row: Offer, current: () => boolean) {
-    let state = await target.check();
-    const deadline = this.now() + RESTART_GIVE_UP_MS;
-    while (state?.status === "checking" || state?.status === "downloading") {
+  private async retryDownload(target: UpdateTarget, row: Offer, current: () => boolean, deadline: number) {
+    const checkDeadline = () => {
       if (this.now() >= deadline) throw new Error("Download is taking longer than expected. Check again later.");
+    };
+    checkDeadline();
+    let state = await target.check();
+    checkDeadline();
+    while (state?.status === "checking" || state?.status === "downloading") {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       while (current() && this.offline(target)) await this.changed();
       if (!current()) throw new Error("Computer disconnected.");
+      checkDeadline();
       state = await target.app();
+      checkDeadline();
       if (state?.version && state.version !== row.version) throw new Error("A newer version is available. Check again.");
     }
     return state;
@@ -283,7 +307,7 @@ export class ComputerUpdates {
         if (!current()) return;
         if (!result.ok) throw new Error(result.error || "Update failed. Try again.");
         this.reads.delete(target.id);
-        this.finish(row);
+        this.finish(row, result.version);
         for (const next of this.runs.values()) {
           if (next.row.host === row.host && next.row.tool !== "milagre" && next.row.status === "queued") next.row = { ...next.row, status: "updating" };
         }
@@ -298,6 +322,7 @@ export class ComputerUpdates {
   }
   private async applyApp(target: UpdateTarget, run: Run, current: () => boolean) {
     const { row } = run;
+    const deadline = this.now() + RESTART_GIVE_UP_MS;
     let retry = row.retryDownload;
     while (current()) {
       if (this.offline(target)) {
@@ -306,7 +331,7 @@ export class ComputerUpdates {
       }
       let state: HostUpdate;
       try {
-        state = await (retry ? this.retryDownload(target, row, current) : target.app());
+        state = await (retry ? this.retryDownload(target, row, current, deadline) : target.app());
       } catch (error) {
         if (this.offline(target)) continue;
         throw error;
@@ -317,20 +342,16 @@ export class ComputerUpdates {
       if (state?.status !== "downloaded" || state.version !== row.version)
         throw new Error(state?.error || "Update is no longer ready. Check for updates again.");
       if (target.local) {
-        const pending = () => [...this.runs.values()].some((other) => other !== run && running(other.row) && !other.restarting);
-        while (current() && pending()) await this.changed();
+        while (current() && this.pendingDispatch()) await this.changed();
         if (!current()) return;
       }
       run.sending = true;
       if (target.local) this.publish();
-      try {
-        await target.restart(row.version);
-      } catch (error) {
-        if (!this.offline(target)) throw error;
-      }
+      const result = await target.restart(row.version);
       if (!current()) return;
+      const unconfirmed = typeof result === "object" && result !== null && "delivery" in result && result.delivery === "unknown";
       this.reads.delete(target.id);
-      this.runs.set(offerId(row), { row, restarting: true, until: this.now() + RESTART_GIVE_UP_MS });
+      this.runs.set(offerId(row), { row, restarting: true, unconfirmed, until: this.now() + RESTART_GIVE_UP_MS });
       return;
     }
   }
@@ -346,10 +367,15 @@ export class ComputerUpdates {
       const selected = rows.filter((r) => ids.has(offerId(r)) && actionable(r));
       if (!selected.length) return [];
       const runs = selected.map((row): Run => ({ row: { ...row, status: "queued", error: undefined } }));
-      for (const run of runs) this.runs.set(offerId(run.row), run);
       return [{ target, runs }];
     });
     if (!batches.length) return;
+    const hold = this.targets.find((target) => target.local)?.holdQuit;
+    if (hold && batches.some(({ target, runs }) => !target.local || runs.some(({ row }) => row.tool !== "milagre"))) {
+      if (!hold(true)) return;
+      this.quitHold = hold;
+    }
+    for (const { runs } of batches) for (const run of runs) this.runs.set(offerId(run.row), run);
     this.publish();
     await Promise.all(
       batches.map(async ({ target, runs }) => {

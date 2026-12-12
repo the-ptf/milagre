@@ -18,7 +18,7 @@ import {
   offerId,
   running,
   tools,
-  updateAction,
+  groupUpdateAction,
   type ComputerUpdates,
   type Offer,
   type UpdateGroup,
@@ -149,10 +149,8 @@ function UpdatesPopover({ store, groups }: { store: ComputerUpdates; groups: Upd
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const bounds = useAnchoredPopover({ opened, setOpened, trigger, panel, width: 380, height: 560 });
-  const rows = groups.flatMap((group) => group.rows);
   const restarting = store.restartingLocally();
-  const { pending: offers, busy, retry, label } = updateAction(rows);
-  const pending = offers.filter((row) => !groups.find((group) => group.target.id === row.host)?.target.offline);
+  const { pending, busy, retry, label } = groupUpdateAction(groups);
   return (
     <>
       <IconButton
@@ -202,7 +200,7 @@ function UpdatesPopover({ store, groups }: { store: ComputerUpdates; groups: Upd
               </AnimatePresence>
             </ScrollArea>
             <div className="shrink-0 border-t border-line px-4 py-3">
-              <Button className="w-full" disabled={busy || !pending.length} onClick={() => void store.update(pending)}>
+              <Button className="w-full" disabled={restarting || busy || !pending.length} onClick={() => void store.update(pending)}>
                 {!busy && pending.length > 0 && <Icon icon={retry ? RefreshCwIcon : Download04Icon} />}
                 {label}
               </Button>

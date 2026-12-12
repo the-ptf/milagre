@@ -293,6 +293,7 @@ const PATHS = Object.freeze({
   "agent:models": (args) => (args[0] == null ? [] : [args[0]]),
   "agent:provider-updates": () => [],
   "agent:update-cli": denied,
+  "agent:install-offer": denied,
   "agent:cli-status": (args) => (args[0] == null ? [] : [args[0]]),
   "scope:retry-save": ([scope]) => [scope],
   "chat:patch": ([projectPath]) => [projectPath],

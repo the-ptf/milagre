@@ -132,7 +132,7 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
       }
       if (!blip) throw new Error(`${computer.name} is offline.`);
     }
-    if (method === "agent:update-cli") {
+    if (method === "agent:install-offer") {
       const [provider, version] = bare;
       if (!computer || bare.length !== 2 || !["claude", "antigravity"].includes(provider) || typeof version !== "string" || !version)
         throw new Error("Select a CLI update offered by this computer.");

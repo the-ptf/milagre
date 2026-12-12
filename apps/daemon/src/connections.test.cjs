@@ -243,6 +243,7 @@ test("a paired desktop reads, checks and installs this Mac's desktop app update,
     "app-update:install-version",
     "agent:provider-updates",
     "agent:update-cli",
+    "agent:install-offer",
   ]) {
     assert.ok(status.methods.includes(method), method);
     assert.equal(peerPolicy.denies(method), false, method);

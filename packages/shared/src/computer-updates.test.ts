@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RESTART_GIVE_UP_MS, type HostUpdate } from "./app-update.ts";
-import { ComputerUpdates, offers, SNOOZE_MS, updateAction, type UpdateTarget } from "./computer-updates.ts";
+import { ComputerUpdates, groupUpdateAction, offers, SNOOZE_MS, updateAction, type UpdateTarget } from "./computer-updates.ts";
 import type { ProviderUpdate } from "./provider-update-view.ts";
 
 const claude: ProviderUpdate = { provider: "claude", installedVersion: "2.1.3", version: "2.1.4" };
@@ -335,6 +335,11 @@ test("a snoozed offer started elsewhere becomes visible for progress polling", a
 test("a separate local restart waits until previously accepted remote work is dispatched", async (t) => {
   const { store, rows } = setup(t);
   const local = computer("local", [], ready);
+  const holds: boolean[] = [];
+  local.holdQuit = (pending) => {
+    holds.push(pending);
+    return true;
+  };
   const remote = computer("studio", [claude], ready);
   const cli = Promise.withResolvers<void>();
   const sent = Promise.withResolvers<void>();
@@ -362,10 +367,12 @@ test("a separate local restart waits until previously accepted remote work is di
   await checked.promise;
   cli.resolve();
   await sent.promise;
+  assert.deepEqual(holds, [true]);
   assert.deepEqual(calls, ["studio"]);
   accepted.resolve();
   await Promise.all([first, second]);
   assert.deepEqual(calls, ["studio", "local"]);
+  assert.deepEqual(holds, [true, false]);
 });
 
 test("a queued restart waits for a transient disconnect and verifies the same pairing when it returns", async (t) => {
@@ -464,4 +471,119 @@ test("a download retry with numeric progress reserves only its own computer for 
   gate.resolve(ready);
   await retry;
   assert.deepEqual(calls, ["laptop", "restart"]);
+});
+
+test("offline work stays visible without disabling Update All for online computers", async (t) => {
+  const { store, rows } = setup(t);
+  const remote = computer("studio", [claude]);
+  const other = computer("laptop", [antigravity]);
+  const gate = Promise.withResolvers<{ ok: boolean }>();
+  remote.install = () => gate.promise;
+  store.setTargets([remote, other]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  const active = store.update(rows().slice(0, 1));
+  store.setTargets([{ ...remote, offline: true }, other]);
+  assert.equal(rows()[0]?.status, "updating");
+  const action = groupUpdateAction(store.snapshot());
+  assert.equal(action.busy, false);
+  assert.equal(action.label, "Update All");
+  assert.deepEqual(
+    action.pending.map((row) => row.host),
+    ["laptop"],
+  );
+  gate.resolve({ ok: true });
+  await active;
+});
+
+test("the completion displays the installed version and retires the selected offer", async (t) => {
+  const { store, rows, advance } = setup(t);
+  const host = computer("studio", [claude]);
+  host.install = async () => ({ ok: true, version: "2.1.5" });
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  await store.update(rows());
+  assert.deepEqual(
+    rows().map(({ from, version, status }) => [from, version, status]),
+    [["2.1.3", "2.1.5", "done"]],
+  );
+  advance(1201);
+  assert.deepEqual(rows(), []);
+});
+
+test("a known unsent restart becomes retryable when its computer reconnects", async (t) => {
+  const { store, rows } = setup(t);
+  const host = computer("studio", [], ready);
+  let sent = 0;
+  host.restart = async () => {
+    if (!sent++) {
+      store.setTargets([{ ...host, offline: true }]);
+      throw new Error("The command was not sent.");
+    }
+  };
+  store.setTargets([host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  await store.update(rows());
+  store.setTargets([host]);
+  await store.refreshAll();
+  assert.equal(rows()[0]?.status, "failed");
+  assert.match(rows()[0]?.error ?? "", /not sent/);
+  await store.update(rows());
+  assert.equal(sent, 2);
+  assert.equal(rows()[0]?.status, "updating");
+});
+
+test("a lost acknowledgement keeps the quit hold until the restart is observed", async (t) => {
+  const { store, rows } = setup(t);
+  const local = computer("local", []);
+  const host = computer("studio", [], ready);
+  const holds: boolean[] = [];
+  local.holdQuit = (pending) => {
+    holds.push(pending);
+    return true;
+  };
+  host.restart = async () => ({ delivery: "unknown" });
+  store.setTargets([local, host]);
+  await Promise.all([store.load(), store.refreshAll()]);
+  await store.update(rows());
+  assert.equal(rows()[0]?.status, "updating");
+  assert.deepEqual(holds, [true]);
+  host.app = async () => ({ ...ready, current: "1.0.1", status: "up-to-date", version: null });
+  await store.refreshAll();
+  assert.equal(rows()[0]?.status, "done");
+  assert.deepEqual(holds, [true, false]);
+});
+
+test("a retry keeps its original download deadline while disconnected and during the final read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const expiry of ["offline", "reading", "on time"]) {
+    const { store, rows, advance } = setup(t);
+    const host = computer("studio", [], { ...ready, status: "error", error: "Interrupted" });
+    let restarts = 0;
+    const checking = Promise.withResolvers<void>();
+    host.check = async () => {
+      checking.resolve();
+      return { ...ready, status: "downloading" };
+    };
+    host.restart = async () => restarts++;
+    store.setTargets([host]);
+    await Promise.all([store.load(), store.refreshAll()]);
+    const request = store.update(rows());
+    await checking.promise;
+    await Promise.resolve();
+    advance(1000);
+    store.setTargets([{ ...host, offline: true }]);
+    t.mock.timers.tick(2000);
+    await Promise.resolve();
+    advance(RESTART_GIVE_UP_MS - (expiry === "offline" ? 1000 : 1001));
+    const read = Promise.withResolvers<HostUpdate>();
+    host.app = () => read.promise;
+    store.setTargets([host]);
+    await Promise.resolve();
+    if (expiry === "reading") advance(1);
+    read.resolve(ready);
+    await request;
+    assert.equal(restarts, expiry === "on time" ? 1 : 0, expiry);
+    if (expiry !== "on time") assert.match(rows()[0]?.error ?? "", /longer than expected/);
+    store.stop();
+  }
 });

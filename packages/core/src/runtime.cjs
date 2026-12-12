@@ -991,6 +991,7 @@ function createRuntime(options) {
     archiveDoneChat,
     readOpenChat,
     agentCliStatus,
+    cliUpdatesPending,
   } = registerChatLifecycle({
     options,
     emit,
@@ -1547,7 +1548,6 @@ function createRuntime(options) {
     { heldState, executionScopeForChat: localMcp.executionScopeForChat },
   );
   autopilot = orchestratorAutopilot;
-  const close = () => shutdown.run();
 
   return {
     methods: commands.methods(),
@@ -1574,7 +1574,6 @@ function createRuntime(options) {
       sweepRunChats: (projectPath, state) => routines.sweepRunChats(projectPath, state),
     },
     snapshot: () => {
-      const home = chatsHome.path;
       return {
         links: linkStore
           .ids()
@@ -1582,7 +1581,7 @@ function createRuntime(options) {
           .filter((link) => !link.state?.deletedAt),
         projects: states.projects().map((projectPath) => {
           const project = { path: projectPath, name: projectName(projectPath), state: states.states.get(projectPath) };
-          if (projectPath === home) project.kind = "chats";
+          if (projectPath === chatsHome.path) project.kind = "chats";
           return project;
         }),
         runs: chats.snapshot(),
@@ -1609,7 +1608,8 @@ function createRuntime(options) {
       await scopeStates.flush();
       await usage.usageStore.idle();
     },
-    close,
+    cliUpdatesPending,
+    close: () => shutdown.run(),
   };
 }
 

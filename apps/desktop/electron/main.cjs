@@ -267,7 +267,7 @@ async function startDesktop() {
     enabled: app.isPackaged,
     prepare: () => prepareUpdater(updater.loaded(), releaseChannel.get()),
     stage: () => (process.platform === "darwin" ? stageNativeUpdate(updater.loaded(), require("electron").autoUpdater) : Promise.resolve()),
-    stopHost: () => runtime.close({ stopHost: true }),
+    stopHost: () => stopForUpdate(),
     resumeHost: () => runtime.reopen(),
     prepareQuit: () => prepareQuit(),
     relaunch: () => {
@@ -698,7 +698,7 @@ async function startDesktop() {
     else void updates.check();
   });
 
-  const { prepareQuit, confirmQuit } = registerQuitFlow({
+  const { prepareQuit, confirmQuit, stopForUpdate } = registerQuitFlow({
     app,
     dialog,
     BrowserWindow,

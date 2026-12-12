@@ -95,3 +95,53 @@ test("a computer without Git can Skip, create isolated Chat folders, relaunch an
   });
   assert.equal(result.status, 0, result.stderr || result.error?.message);
 });
+
+test("Computers only installs a release still offered when its queue entry starts", async (t) => {
+  const root = temporary(t);
+  const calls = [];
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let version = "1.2.3";
+  const runtime = createRuntime({
+    dataDir: root,
+    cwd: root,
+    chatsHome: path.join(root, "chats"),
+    environmentReady: Promise.resolve(),
+    titleModels: {},
+    providerUpdates: async () => [{ provider: "claude", version, installedVersion: "1.2.1" }],
+    agentCliStatus: async () => ({}),
+    runCliUpdate: async (provider, options) => {
+      calls.push([provider, options.targetVersion]);
+      if (provider === "codex") {
+        started.resolve();
+        await gate.promise;
+      }
+      return { ok: true, version: options.targetVersion };
+    },
+  });
+  open.set(t, runtime);
+  const offer = (provider, requested) => runtime.invoke("agent:install-offer", [provider, requested]);
+  await assert.rejects(offer("codex", "1.2.3"), /Select a CLI update/);
+  await assert.rejects(offer("claude", undefined), /Select a CLI update/);
+  await assert.rejects(offer("claude", "1.2.2"), /no longer available/);
+  const blocking = runtime.invoke("agent:update-cli", ["codex", "1.2.2"]);
+  await started.promise;
+  assert.equal(runtime.cliUpdatesPending(), true);
+  const queued = offer("claude", "1.2.3");
+  try {
+    await new Promise(setImmediate);
+    const rows = await runtime.invoke("agent:provider-updates");
+    assert.equal(rows.find((row) => row.provider === "claude").queueState, "queued");
+    version = "1.2.4";
+  } finally {
+    gate.resolve();
+  }
+  await blocking;
+  assert.equal((await queued).ok, false);
+  assert.equal(runtime.cliUpdatesPending(), false);
+  assert.equal((await offer("claude", "1.2.4")).ok, true);
+  assert.deepEqual(calls, [
+    ["codex", "1.2.2"],
+    ["claude", "1.2.4"],
+  ]);
+});

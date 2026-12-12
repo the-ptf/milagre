@@ -82,3 +82,11 @@ test("a versioned restart fails closed on a desktop without version checks", asy
   await assert.rejects(updates.invoke("app-update:install-version", ["0.233.0"]), { code: "CAPABILITY_UNAVAILABLE" });
   assert.ok(!sent.includes("update:install"));
 });
+
+test("an active CLI installer blocks a restart on the destination even after the caller disconnects", async (t) => {
+  const { port, sent } = desktopWith(t, { status: "downloaded", version: "0.233.0", progress: 100 });
+  const updates = createHostUpdates(port, () => true);
+  await assert.rejects(updates.invoke("app-update:install-version", ["0.233.0"]), /CLI update is still running/);
+  await assert.rejects(updates.invoke("app-update:install"), /CLI update is still running/);
+  assert.ok(!sent.some((method) => method.startsWith("update:install")));
+});

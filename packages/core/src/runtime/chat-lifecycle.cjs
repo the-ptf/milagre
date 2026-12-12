@@ -618,6 +618,7 @@ function registerChatStatus({
   const providerUpdates = options.providerUpdates ?? createProviderUpdates({ ready: () => environmentReady, antigravity });
   let progressSignal = null;
   const queue = createCliUpdateQueue({
+    providerUpdates,
     changed: () => {
       progressSignal ??= setTimeout(() => {
         progressSignal = null;
@@ -642,11 +643,13 @@ function registerChatStatus({
     return queue.add(provider, targetVersion);
   });
 
+  commands.handle("agent:install-offer", (_event, provider, version) => queue.addOffer(provider, version));
+
   commands.handle("agent:models", async (_event, scope) => {
     scope = await validateAccountScope(scope, true);
     return options.agentModels ? options.agentModels() : routing.services(scope).models();
   });
-  return { readOpenChat, agentCliStatus };
+  return { readOpenChat, agentCliStatus, cliUpdatesPending: queue.busy };
 }
 
 function registerChatLifecycle({
@@ -774,7 +777,7 @@ function registerChatLifecycle({
     retirement,
     chatDocuments,
   });
-  const { readOpenChat, agentCliStatus } = registerChatStatus({
+  const status = registerChatStatus({
     options,
     emit,
     commands,
@@ -809,8 +812,7 @@ function registerChatLifecycle({
     patchChat,
     wakeSnoozedChat,
     archiveDoneChat,
-    readOpenChat,
-    agentCliStatus,
+    ...status,
   };
 }
 

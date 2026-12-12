@@ -2,7 +2,7 @@ import { useContext, useEffect, useSyncExternalStore } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from "react-native-reanimated";
 import { router } from "expo-router";
-import { actionable, blocksInstall, offerId, running, tools, updateAction, type Offer } from "@milagre/shared/computer-updates";
+import { actionable, blocksInstall, offerId, running, tools, groupUpdateAction, type Offer } from "@milagre/shared/computer-updates";
 import { PhoneUpdates } from "../phone-updates";
 import { Alert02Icon, Cancel01Icon, Clock01Icon, ComputerIcon, Download04Icon, RefreshIcon, Tick02Icon } from "../icon-data";
 import { Icon, ProviderLogo, SpinnerRing } from "../icons";
@@ -81,8 +81,7 @@ export default function ComputerUpdatesScreen() {
   const styles = useStyles();
   const { colors } = useTheme();
   const bottom = useSheetBottomInset();
-  const rows = groups.flatMap((g) => g.rows);
-  const { pending, busy, label } = updateAction(rows);
+  const { pending, busy, label } = groupUpdateAction(groups);
   useEffect(() => {
     if (!groups.length) router.back();
   }, [groups.length]);
