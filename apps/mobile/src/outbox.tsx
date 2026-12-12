@@ -3,7 +3,8 @@ import { AppState } from "react-native";
 import { Directory, File, Paths } from "expo-file-system";
 import { createOutbox, type OutboxData } from "@milagre/shared/outbox";
 import { deliverOutbox } from "@milagre/shared/outbox-delivery";
-import { createClient, type Client, type OpenProject } from "./client";
+import { createClient, type Client } from "./client";
+import { phoneOutboxTransport } from "./outbox-transport";
 import { relayRuntime } from "./relay-native";
 import { useSession } from "./session";
 import { SENT_FROM } from "./sent-from";
@@ -41,18 +42,10 @@ export const outbox = createOutbox({
     const identity = JSON.stringify(host);
     let entry = clients.get(host.id);
     if (!entry || entry.identity !== identity) {
-      entry = { identity, client: createClient(host, fetch, 10000, relayRuntime) };
+      entry = { identity, client: createClient(host, fetch, undefined, relayRuntime) };
       clients.set(host.id, entry);
     }
-    const client = entry.client;
-    return deliverOutbox(item, update, {
-      open: async () => (await client.open(item.owner)).project.state,
-      receipt: (id) => client.call("chat:send-status", [item.owner, id]),
-      create: (request) => client.call<{ project: OpenProject; worktreeId: number }>("worktree:create", [request]),
-      upload: (name, base64) => client.upload(item.owner, name, base64),
-      send: (request) => client.call("chat:send", [{ ...request, sentFrom: SENT_FROM }]),
-      sendLink: (request) => client.call("link:send", [{ ...request, sentFrom: SENT_FROM }]),
-    });
+    return deliverOutbox(item, update, phoneOutboxTransport(entry.client, item, SENT_FROM));
   },
 });
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);

@@ -16,7 +16,7 @@ const OFFLINE_AFTER_MS = 30_000;
 const CHECK_EVERY_MS = 60_000;
 const NETWORK_MS = 5_000;
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
-const OFFLINE_BACKOFF_MS = [60_000, 120_000, 300_000];
+const OFFLINE_BACKOFF_MS = [60_000];
 const SWITCH_WAIT_MS = 10_000;
 const RECONNECT_WAIT_MS = 15_000;
 const LAN_WAIT_MS = 500;
@@ -169,6 +169,14 @@ async function pauseFleet({ ready, store, entries, live, changed }) {
   changed();
 }
 
+function checkRoutes(entries) {
+  for (const entry of entries.values()) if (!entry.stopped && !entry.refused) void entry.supervisor.check().catch(() => {});
+}
+
+function redialOffline(entries) {
+  for (const entry of entries.values()) if (entry.state === "offline" && !entry.stopped && !entry.refused) entry.wake?.();
+}
+
 async function redialFor(entry, reconnectWaitMs) {
   if (entry.state === "offline" && entry.wake) {
     entry.wake();
@@ -223,6 +231,7 @@ async function stop(entry) {
  * `setEnabled(true)` (Settings › Phone & sharing › Other computers), gets one runtime (daemon-runtime.cjs) whose connections
  * are paired-desktop channels (peer-client.cjs) on the route the shared supervisor picks: a LAN address the computer
  * gave (peer:routes) when it answers, the relay otherwise; checked on every connect, every 60 s and when this Mac's
+ * network changes. One the relay calls offline is dialed every minute, and at once when the window gains focus or this Mac's
  * network changes. A refusal retrying can't fix (removed, reset, denied) stops it until it is paired again.
  * @param {{
  *   dataDir: string; safeStorage?: any; credentials?: any; name?: () => string; onChange?: (computers: any[]) => void;
@@ -583,17 +592,15 @@ function createComputers({
     return entry.starting;
   }
 
-  function checkRoutes() {
-    for (const entry of entries.values()) if (!entry.stopped && !entry.refused) void entry.supervisor.check().catch(() => {});
-  }
   function watch() {
     let network = networkSignature();
-    checkTimer = setInterval(checkRoutes, checkEveryMs);
+    checkTimer = setInterval(() => checkRoutes(entries), checkEveryMs);
     networkTimer = setInterval(() => {
       const next = networkSignature();
       if (next === network) return;
       network = next;
-      checkRoutes();
+      checkRoutes(entries);
+      redialOffline(entries);
     }, networkMs);
     checkTimer.unref?.();
     networkTimer.unref?.();
@@ -754,6 +761,7 @@ function createComputers({
       if (focused === (value === true)) return;
       focused = value === true;
       for (const entry of entries.values()) void entry.runtime?.setFocused(focused).catch(() => {});
+      if (focused) redialOffline(entries);
     },
     async setEnabled(on) {
       await ready;

@@ -2,7 +2,8 @@ import type { ChatSendRequest, CoordinatorState, LinkSendRequest, WorktreeReques
 import type { OutboxItem } from "./outbox.mjs";
 
 export type OutboxTransport = {
-  open(): Promise<{ sessions: Record<string, { archived?: boolean; readOnlyReason?: string }>; worktrees?: CoordinatorState["worktrees"] }>;
+  open(): Promise<void>;
+  chats(): Promise<{ sessions: Record<string, { archived?: boolean; readOnlyReason?: string }>; worktrees?: CoordinatorState["worktrees"] }>;
   receipt(id: string): Promise<{ sessionId: number } | null>;
   create(request: WorktreeRequest): Promise<{ worktreeId: number; project: { state: CoordinatorState } }>;
   upload(name: string, base64: string): Promise<{ path: string }>;
@@ -12,9 +13,10 @@ export type OutboxTransport = {
 
 export async function deliverOutbox(original: OutboxItem, update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>, transport: OutboxTransport) {
   let item = original;
-  const state = await transport.open();
+  await transport.open();
   const receipt = await transport.receipt(item.id);
   if (receipt) return receipt;
+  const state = await transport.chats();
   if (item.request.sessionId != null) {
     const chat = state.sessions[item.request.sessionId];
     if (chat?.readOnlyReason) throw new Error("This Chat is read-only. Your message is still saved on this device. Recover it to a writable Chat.");
