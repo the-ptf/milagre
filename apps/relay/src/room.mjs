@@ -65,8 +65,8 @@ function toBytes(data, max) {
  * null, because a closing socket can still be listed for a while and must not come back as live.
  *   { role: 'pending', challenge, address, since }      a socket still proving it holds the Mac's key
  *   { role: 'host', next: '<decimal>' }                 the proven Mac and the last conn handed out
- *   { role: 'phone', conn, address?, since? }           a phone and its connection number; address and since
- *                                                       only until the Mac first answers it
+ *   { role: 'phone', conn, address?, since?, spoke? }   a phone and its connection number; address, since and
+ *                                                       spoke (its one frame is used) only until the Mac answers it
  *   { role: 'parked', code, reason }                    a socket the room is done with and has not closed
  *
  * Parking: a Durable Object can't hibernate, and is billed, while a close it started waits on a peer that is already
@@ -134,18 +134,21 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
   const toHost = (data) => {
     if (host && !sent(host, data)) hostGone();
   };
-  const expirePendings = () => {
+  const roomFull = () => pendings.size >= MAX_PENDING_HOSTS;
+  const addressFull = (address) => countFrom(pendings.values(), address) >= PENDING_PER_ADDRESS;
+  const reclaimPendings = (address) => {
     const at = now();
     for (const [socket, waiting] of pendings) {
-      if (at - waiting.since < PROOF_MS) continue;
+      const ownOnly = addressFull(address);
+      if (!ownOnly && !roomFull()) return;
+      if (at - waiting.since < PROOF_MS || (ownOnly && waiting.address !== address)) continue;
       pendings.delete(socket);
       park(socket, 4408, "no-proof");
     }
   };
   const hostRefusal = (address = "") => {
-    expirePendings();
-    if (pendings.size >= MAX_PENDING_HOSTS || countFrom(pendings.values(), address) >= PENDING_PER_ADDRESS) return TOO_MANY_PENDING;
-    return null;
+    reclaimPendings(address);
+    return roomFull() || addressFull(address) ? TOO_MANY_PENDING : null;
   };
   const forgetPhone = (conn, socket) => {
     phones.delete(conn);
@@ -275,6 +278,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
       if (waiting) {
         if (waiting.spoke || bytes.byteLength > HELLO_MAX) return shut(conn, socket, 1008, "hello-first");
         waiting.spoke = true;
+        note(socket, { role: "phone", conn: conn.toString(), address: waiting.address, since: waiting.since, spoke: true });
       }
       toHost(frame(DATA, conn, bytes));
     },
@@ -321,7 +325,7 @@ export function createRoom({ id, nonce = () => crypto.getRandomValues(new Uint8A
         }
         phones.set(conn, socket);
         connOf.set(socket, conn);
-        if (state.since !== undefined) unanswered.set(conn, { ...attempt(state, now), spoke: false });
+        if (state.since !== undefined) unanswered.set(conn, { ...attempt(state, now), spoke: state.spoke === true });
         if (conn > next) next = conn;
       }
       if (next !== kept.next) noteHost();
