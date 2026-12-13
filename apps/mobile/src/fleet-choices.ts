@@ -1,4 +1,4 @@
-import { FLEET_LEASE_MS, type FleetState } from "@milagre/shared/fleet";
+import { FLEET_LEASE_MS, canReach, type FleetState } from "@milagre/shared/fleet";
 import type { SavedHost } from "./hosts-store";
 
 export type FleetChoice = { name?: string; hidden?: boolean; forgotten?: boolean };
@@ -83,4 +83,17 @@ export type FleetMembership = "none" | "member" | "checking";
 export function fleetMembership(enabled: boolean, state: Pick<FleetState, "fleet" | "snapshot" | "checked">, now = Date.now()): FleetMembership {
   if (!enabled || !state.fleet || !state.snapshot || !("members" in state.snapshot)) return "none";
   return now < state.checked || now - state.checked >= FLEET_LEASE_MS ? "checking" : "member";
+}
+
+export type FleetEmpty = "no-computers" | "not-sharing" | "out-of-scope";
+
+export function fleetEmptyReason(enabled: boolean, state: Pick<FleetState, "fleet" | "snapshot" | "checked">, now = Date.now()): FleetEmpty | null {
+  if (fleetMembership(enabled, state, now) !== "member" || !state.snapshot || !("members" in state.snapshot)) return null;
+  const { me: id, members } = state.snapshot;
+  const me = members.find((member) => member.id === id);
+  const computers = members.filter((member) => member.kind === "computer" && member.id !== id);
+  if (!me || !computers.length) return "no-computers";
+  const sharing = computers.filter((member) => member.host);
+  if (!sharing.length) return "not-sharing";
+  return sharing.some((member) => canReach(me, member)) ? null : "out-of-scope";
 }

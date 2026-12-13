@@ -3162,6 +3162,35 @@ for (const reactCompiler of [false, true])
     assert.equal(requests.length, 3);
   });
 
+test("a Fleet computer that shares no Project says so in its detail on both platforms", async () => {
+  const key = "k".repeat(43);
+  const member = (id, name, kind, host) => ({ id, name, kind, key, host, role: "admin", access: "full", scope: "all" });
+  const snapshot = {
+    me: "p",
+    revision: 1,
+    requests: [],
+    members: [member("p", "Phone", "phone", null), member("c1", "Studio", "computer", null), member("c2", "Lab", "computer", { hostId: "h" })],
+  };
+  const host = hookHost({ effects: true });
+  const { useFleet } = load("../../../packages/shared/src/use-fleet.ts", { react: host, "./fleet.mjs": require("../packages/shared/src/fleet.mjs") });
+  const render = () => {
+    host.begin();
+    return useFleet({ command: async () => ({ fleet: "f", snapshot, checked: Date.now() }), connect: async () => {} });
+  };
+  try {
+    render();
+    await new Promise((resolve) => setImmediate(resolve));
+    const detail = (id) => {
+      render().select(id);
+      return render().sections.find((section) => section.title === snapshot.members.find((m) => m.id === id).name)?.detail;
+    };
+    assert.match(detail("c1"), /Not sharing Projects yet/);
+    assert.doesNotMatch(detail("c2"), /Not sharing Projects yet/);
+  } finally {
+    host.unmount();
+  }
+});
+
 test("Join fleet scans when the invitation is empty, joins a deep-linked invite at once and clears the error on new text", async () => {
   const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -10024,6 +10053,7 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     },
     "../session": { useSession: () => session },
     "../push": { usePush: () => ({}) },
+    "../fleet-native": { useFleetEmpty: () => null },
     "../computer-actions": { forgetComputer() {}, renameComputer() {}, pingComputer: async () => "online", isDesktopComputer: () => false },
     "../routes-native": routesNative(),
     "../icons": { Icon: "Icon" },

@@ -16,11 +16,28 @@ import { useTheme } from "../theme";
 import { radius } from "../design-tokens";
 import { presenceTone } from "@milagre/shared/chat-scopes";
 import { UpdateSettingsBadge, updatePending, useAppUpdates } from "../update-sheet";
+import type { FleetEmpty } from "../fleet-choices";
+import { useFleetEmpty } from "../fleet-native";
 import { OnboardingIntro } from "../onboarding-intro";
 import { useFirstLaunchIntro } from "../onboarding-intro-seen";
 import { PairWalkthrough } from "../pair-walkthrough";
 
 const DEMO = process.env.EXPO_PUBLIC_DEMO === "1";
+
+const FLEET_EMPTY: Record<FleetEmpty, { title: string; body: string }> = {
+  "not-sharing": {
+    title: "No computer shares Projects yet",
+    body: "Computers in your Fleet appear here once they share a Project. On a computer, open Settings › Fleet and choose Projects to share.",
+  },
+  "no-computers": {
+    title: "No computers in your Fleet yet",
+    body: "Add a computer to your Fleet from its Settings › Fleet.",
+  },
+  "out-of-scope": {
+    title: "No computers shared with this device",
+    body: "Ask a Fleet admin to give this device access to a computer.",
+  },
+};
 
 export default function ComputersScreen() {
   const updates = useAppUpdates();
@@ -28,6 +45,7 @@ export default function ComputersScreen() {
   const { colors } = useTheme();
   const styles = useStyles();
   const session = useSession();
+  const fleetEmpty = useFleetEmpty();
   const { loadHosts } = session;
   const push = usePush();
   const insets = useSafeAreaInsets();
@@ -219,9 +237,15 @@ export default function ComputersScreen() {
           ) : session.fleet === "checking" ? (
             <EmptyState icon={ComputerIcon} title="Finding your Fleet computers…" />
           ) : session.fleet === "member" ? (
-            <EmptyState icon={ComputerIcon} title="No Fleet computers to show" action={{ title: "Open Fleet", onPress: () => router.push("/fleet") }}>
-              Computers your Fleet shares with this phone appear here. Open Fleet to connect to one.
-            </EmptyState>
+            <View style={{ justifyContent: "center", paddingVertical: 48 }}>
+              <EmptyState
+                title={FLEET_EMPTY[fleetEmpty ?? "not-sharing"].title}
+                preview={{ icons: [ComputerIcon, LaptopIcon, ComputerIcon], tone: "ink3" }}
+                action={{ title: "Open Fleet", icon: ComputerIcon, variant: "primary", onPress: () => router.push("/fleet") }}
+              >
+                {FLEET_EMPTY[fleetEmpty ?? "not-sharing"].body}
+              </EmptyState>
+            </View>
           ) : (
             <EmptyState icon={LaptopIcon} title="Pair your computer">
               Open Settings › Phone & sharing in Milagre on your computer, then scan its pairing code. Your Projects and Chats will appear here.
