@@ -473,9 +473,11 @@ function createRoutines({
   const purgedEarly = [];
   let angelo;
   const forgetPurged = (ids) => {
-    angelo?.forget(ids);
     if (!webhooksReady) return void purgedEarly.push(...ids);
-    for (const routineId of ids) webhooks.forget(routineId);
+    for (const id of ids) {
+      trackSweep(angelo.retire(id));
+      webhooks.forget(id);
+    }
   };
   const store = createRoutineStore({
     file,
@@ -586,7 +588,7 @@ function createRoutines({
     store,
     scheduler,
     checkTarget,
-    remove: (routineId, by) => removeRoutine(routineId, by),
+    remove: removeRoutine,
     keepChat: (chatId) => keepRunChat(chatId),
     chatSettings,
     defaultTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -598,15 +600,16 @@ function createRoutines({
   webhooksReady = true;
   forgetPurged(purgedEarly.splice(0));
   function removeRoutine(routineId, { byChat } = {}) {
-    const before = store.get(routineId);
-    const removed = store.remove(routineId);
-    if (removed) webhooks.forget(routineId);
-    if (removed && before && !before.completedAt) {
-      const ownRule = byChat !== undefined && before.target?.kind === "chat" && byChat === before.target.chatId && before.trigger.settings?.ownRule === true;
-      angelo.noteStopped(before, ownRule ? "own-rule" : "deleted");
-    }
-    if (removed) angelo.forget([routineId]);
-    return removed;
+    return angelo.retire(routineId, () => {
+      const before = store.get(routineId);
+      const removed = store.remove(routineId);
+      if (removed) webhooks.forget(routineId);
+      if (removed && before && !before.completedAt) {
+        const ownRule = byChat !== undefined && before.target?.kind === "chat" && byChat === before.target.chatId && before.trigger.settings?.ownRule === true;
+        angelo.noteStopped(before, ownRule ? "own-rule" : "deleted");
+      }
+      return removed;
+    });
   }
 
   async function keepRunChat(chatId) {
@@ -689,29 +692,19 @@ function createRoutines({
     return decided;
   }
 
+  function sweepCached(projectPath) {
+    const state = cachedState(projectPath);
+    if (state) return sweepRunChats(projectPath, state);
+  }
+
   function runsDropped(dropped) {
     const projectPaths = new Set(dropped.map((run) => projectOfKey(run.chatId)).filter(Boolean));
-    trackSweep(
-      Promise.resolve().then(() =>
-        Promise.all(
-          [...projectPaths].map((projectPath) => {
-            const state = cachedState(projectPath);
-            return state ? sweepRunChats(projectPath, state) : undefined;
-          }),
-        ),
-      ),
-    );
+    trackSweep(Promise.resolve().then(() => Promise.all([...projectPaths].map(sweepCached))));
   }
 
   function sweepAfterTurn(chatId) {
     busyRunChats.delete(chatId);
-    trackSweep(
-      new Promise((resolve) => setImmediate(resolve)).then(() => {
-        const projectPath = projectOfKey(chatId);
-        const state = cachedState(projectPath);
-        return state ? sweepRunChats(projectPath, state) : undefined;
-      }),
-    );
+    trackSweep(new Promise((resolve) => setImmediate(resolve)).then(() => sweepCached(projectOfKey(chatId))));
   }
 
   return {
@@ -772,9 +765,9 @@ function createRoutines({
       await keepTarget(routine);
       return routine;
     },
-    remove(id) {
+    async remove(id) {
       if (typeof id !== "string" || !id) throw new Error("Choose a Routine.");
-      const removed = removeRoutine(id);
+      const removed = await removeRoutine(id);
       if (removed) changed();
       return { removed };
     },

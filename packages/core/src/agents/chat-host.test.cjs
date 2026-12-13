@@ -196,6 +196,32 @@ test("Cancel fences delayed automatic scheduling but allows a new manual schedul
   assert.equal(await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" }), true);
 });
 
+test("retiring a runner cancels reset and account-switch recovery even after a failed save", async (t) => {
+  let saved;
+  let fail = false;
+  const h = harness({
+    save: async (_project, state) => {
+      if (fail) throw new Error("Could not save");
+      saved = state;
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h);
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const token = h.host.limitResumeToken(ALPHA, sessionId);
+  const retire = () => h.host.cancelLimitResume(ALPHA, sessionId, undefined, "retire");
+  fail = true;
+  await assert.rejects(retire(), /Could not save/);
+  assert.ok(saved.sessions[sessionId].limitResume);
+  assert.equal(token.valid(), false);
+  fail = false;
+  await retire();
+  assert.equal(saved.sessions[sessionId].limitResume, undefined);
+  assert.equal(saved.sessions[sessionId].limitTurn, undefined);
+  assert.equal(await h.host.continueAfterLimit(ALPHA, sessionId, "claude", "other"), false);
+  assert.equal(await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" }), false);
+});
+
 test("limit schedules reject unknown times, other accounts, queues and archived Chats; manual weekly schedules survive", async (t) => {
   const h = harness();
   t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));

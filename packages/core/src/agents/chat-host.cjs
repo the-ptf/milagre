@@ -1373,6 +1373,7 @@ class ChatHost {
   }
 
   async cancelLimitResume(projectPath, sessionId, expectedSendId, reason = "cancel") {
+    const retiring = reason === "retire";
     if (!expectedSendId) this.invalidateLimitResume(projectPath, sessionId, reason);
     const { state, changed } = await this.states.update(
       projectPath,
@@ -1385,20 +1386,18 @@ class ChatHost {
         )
           return latest;
         if (expectedSendId) this.invalidateLimitResume(projectPath, sessionId);
-        if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return latest;
-        const { limitResume: _pending, ...rest } = session;
+        if (retiring) this.turns.delete(chatKey(projectPath, sessionId));
+        if (!session?.limitResume && !session?.limitTurn) return latest;
+        if (!retiring && !session.limitResume && session.limitTurn.automatic === false) return latest;
         return withLimitFields(latest, sessionId, {
-          ...rest,
           limitResume: undefined,
-          ...(session.limitTurn ? { limitTurn: { ...session.limitTurn, automatic: false } } : {}),
+          limitTurn: !retiring && session.limitTurn ? { ...session.limitTurn, automatic: false } : undefined,
         });
       },
       { chats: [] },
     );
-    if (changed) {
-      await this.states.flush(projectPath);
-      this.broadcast(projectPath, state);
-    }
+    if (changed || retiring) await this.states.flush(projectPath);
+    if (changed) this.broadcast(projectPath, state);
     return changed;
   }
 

@@ -357,7 +357,7 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
-          remove(id, { byChat: chatId });
+          await remove(id, { byChat: chatId });
           return `Deleted "${routine.name}".`;
         },
       },

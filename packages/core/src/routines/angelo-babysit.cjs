@@ -239,8 +239,10 @@ function runnerHolds(save) {
   }
 }
 
-function runnerAccess(data, chats, settings, port, touch, needsYou) {
+function runnerAccess({ data, chats, settings, port, touch, needsYou, save, refreshed }) {
   const stops = new Map();
+  const retiring = new WeakSet();
+  const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
   function stopRunner(chatId) {
     if (stops.has(chatId)) return stops.get(chatId);
     const stopped = Promise.resolve(port().stop(chatId)).finally(() => stops.delete(chatId));
@@ -248,18 +250,40 @@ function runnerAccess(data, chats, settings, port, touch, needsYou) {
     return stopped;
   }
 
+  async function stopAndWait(runner) {
+    if (!stops.has(runner) && !active(runner) && !needsYou(runner)) return;
+    await stopRunner(runner);
+    await waitFor(() => !active(runner) && !needsYou(runner), 30_000, "The PR runner hasn't stopped yet. Try again once it has.");
+  }
+
   async function beforeChatSend(chatId) {
-    const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
     for (const entry of Object.values(data.routines)) {
       if (!entry.runner) continue;
-      if (entry.runner === chatId && (entry.held || active(entry.origin)))
+      if (entry.runner === chatId && (retiring.has(entry) || entry.held || active(entry.origin)))
         throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
-      if (entry.origin !== chatId) continue;
+      if (entry.origin === chatId) await stopAndWait(entry.runner);
+    }
+  }
+
+  async function retire(id, remove) {
+    const entry = data.routines[id];
+    if (!entry) return remove?.();
+    if (retiring.has(entry)) throw new Error("This PR watch is already being removed.");
+    retiring.add(entry);
+    try {
       const runner = entry.runner;
-      if (stops.has(runner) || active(runner) || needsYou(runner)) {
-        await stopRunner(runner);
-        await waitFor(() => !active(runner) && !needsYou(runner), 30_000, "The PR runner hasn't stopped yet. Try again once it has.");
+      if (runner) {
+        await stopAndWait(runner);
+        await chats.cancelLimitResume(projectOfKey(runner), sessionIdFromKey(runner), undefined, "retire");
       }
+      const removed = remove?.();
+      refreshed.delete(id);
+      delete data.routines[id];
+      save();
+      touch(entry.origin);
+      return removed;
+    } finally {
+      retiring.delete(entry);
     }
   }
 
@@ -267,7 +291,7 @@ function runnerAccess(data, chats, settings, port, touch, needsYou) {
   function plan(routine) {
     const entry = data.routines[routine.id];
     if (!entry) return routine.angelo ? { hold: true } : null;
-    if (entry.origin !== routine.target.chatId || !["chat", "ask", "angelo"].includes(entry.mode)) return { hold: true };
+    if (retiring.has(entry) || entry.origin !== routine.target.chatId || !["chat", "ask", "angelo"].includes(entry.mode)) return { hold: true };
     if (entry.mode === "chat") return null;
     if ((entry.mode === "ask" && !entry.accepted) || entry.held || chats.turnHolds?.sending(entry.origin)) return { hold: true };
     const memory = settings()?.babysitMemory === false ? "" : (port()?.memory?.(projectOfKey(entry.origin)) ?? "");
@@ -278,7 +302,7 @@ function runnerAccess(data, chats, settings, port, touch, needsYou) {
     };
   }
 
-  return { beforeChatSend, stopRunner, plan };
+  return { beforeChatSend, stopRunner, retire, plan };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -396,7 +420,7 @@ function createAngeloBabysit({
   const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
-  const { beforeChatSend, stopRunner, plan } = runnerAccess(data, chats, settings, () => port, touch, needsYou);
+  const { beforeChatSend, stopRunner, retire, plan } = runnerAccess({ data, chats, settings, port: () => port, touch, needsYou, save, refreshed });
 
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
     const mode = modeFor({ chatId, onBoard, babysitOn }, settings());
@@ -573,18 +597,6 @@ function createAngeloBabysit({
     return status(chatId);
   }
 
-  function forget(routineIds) {
-    let any = false;
-    for (const id of routineIds)
-      if (data.routines[id]) {
-        touch(data.routines[id].origin);
-        refreshed.delete(id);
-        delete data.routines[id];
-        any = true;
-      }
-    if (any) save();
-  }
-
   function snapshotChanged(routine, snapshot, ending) {
     const entry = entryOf(routine.id);
     if (!entry || entry.mode === "chat" || entry.dismissed || (entry.end && entry.end.reason !== "green")) return;
@@ -618,7 +630,7 @@ function createAngeloBabysit({
     observe,
     status,
     act,
-    forget,
+    retire,
     snapshotChanged,
     use(next) {
       port = next;
