@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { chatInProject, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { scopeFromKey, validLinkId } = require("@milagre/shared/chat-scopes");
@@ -40,17 +41,40 @@ function accountChats(project, link) {
   }
 }
 
-function verifyAccountRetries(dataDir) {
+function savedScopes(dataDir, accounts, routines) {
+  const keys = new Set([...Object.keys(accounts.scopes), ...Object.keys(accounts.assignmentIds ?? {})]);
+  const read = (name, fallback) => {
+    const file = path.join(dataDir, name);
+    return fs.lstatSync(file, { throwIfNoEntry: false }) ? JSON.parse(fs.readFileSync(file, "utf8")) : fallback;
+  };
+  const registry = read("project-registry.json", { projects: [] });
+  const recent = read("recent-projects.json", []);
+  if (!Array.isArray(registry.projects) || !Array.isArray(recent)) throw new Error("Cannot verify saved Projects.");
+  for (const project of [...registry.projects, ...recent]) keys.add(project.path);
+  const home = process.env.MILAGRE_CHATS_HOME || path.join(require("node:os").homedir(), ".milagre", "chats");
+  if (fs.lstatSync(home, { throwIfNoEntry: false })) keys.add(home);
+  const links = path.join(dataDir, "links");
+  if (fs.lstatSync(links, { throwIfNoEntry: false })) {
+    for (const id of fs.readdirSync(links)) if (validLinkId(id)) keys.add(`milagre-link:${id}`);
+  }
+  for (const { target } of routines ?? read("routines.json", { routines: [] }).routines) {
+    if (target?.kind === "chat" && target.chatId?.includes("#")) keys.add(projectOfKey(target.chatId));
+  }
+  return keys;
+}
+
+function verifyAccountRetries(dataDir, routines) {
   if (!dataDir || !fs.statSync(dataDir).isDirectory()) throw new Error("Provide the host's data directory.");
-  const { assignmentIds } = readSavedAccounts(path.join(dataDir, "accounts", "accounts.json"));
-  for (const [key, ids] of Object.entries(assignmentIds ?? {})) {
+  const accounts = readSavedAccounts(path.join(dataDir, "accounts", "accounts.json"));
+  for (const key of savedScopes(dataDir, accounts, routines)) {
+    const ids = accounts.assignmentIds?.[key];
     const scope = scopeFromKey(key);
     if (scope.kind === "link" ? !validLinkId(scope.linkId) : !path.isAbsolute(key)) throw new Error(`Cannot verify Account assignments for ${key}.`);
     const project = scope.kind === "link" ? path.join(dataDir, "links", scope.linkId) : key;
     for (const session of Object.values(accountChats(project, scope.kind === "link"))) {
       const pending = session.limitResume;
-      if (!pending) continue;
-      const current = ids[pending.provider];
+      if (!pending || (!ids && pending.assignmentId == null)) continue;
+      const current = ids?.[pending.provider];
       if (!pending.provider || current !== pending.assignmentId)
         throw new Error(
           `Chat ${session.id} in ${key} has a retry from a previous Account assignment. Cancel it and save in the current host before downgrading.`,
@@ -104,6 +128,23 @@ function verifyRunners(source, state) {
   }
   if (Object.entries(bindings).some(([id, entry]) => entry.runner && !watches.some((watch) => watch.id === id)))
     throw new Error("Cannot verify a runner without its Angelo watch. Restore the matching Routine store.");
+  return bindings;
+}
+
+function publishCopy(destination, state) {
+  const temporary = path.join(path.dirname(destination), `.routines-${randomUUID()}.tmp`);
+  const fd = fs.openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, JSON.stringify(state));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.linkSync(temporary, destination);
+  } finally {
+    fs.unlinkSync(temporary);
+  }
 }
 
 function exportRoutines(source, destination) {
@@ -111,14 +152,14 @@ function exportRoutines(source, destination) {
   const state = JSON.parse(fs.readFileSync(source, "utf8"));
   if (state.version !== 2 || !Array.isArray(state.routines) || !state.runs) throw new Error("Expected a version 2 Routine store.");
   if (Object.values(state.runs).some((runs) => runs.some((run) => run.status === "running"))) throw new Error("Finish active Runs before exporting.");
-  verifyRunners(source, state);
-  verifyAccountRetries(path.dirname(source));
+  const bindings = verifyRunners(source, state);
+  verifyAccountRetries(path.dirname(source), state.routines);
   const stopped = [];
   for (const routine of state.routines) {
     if (!routine.angelo) continue;
     if (routine.trigger.kind !== "pull-request") throw new Error("Unexpected Angelo Routine.");
     delete routine.angelo;
-    if (routine.completedAt) continue;
+    if (routine.completedAt || bindings[routine.id].mode === "chat") continue;
     routine.enabled = false;
     routine.completedAt = Date.now();
     routine.completedReason = "downgrade";
@@ -130,7 +171,7 @@ function exportRoutines(source, destination) {
     stopped.push(routine.id);
   }
   state.version = 1;
-  fs.writeFileSync(destination, JSON.stringify(state), { flag: "wx", mode: 0o600 });
+  publishCopy(destination, state);
   return stopped;
 }
 

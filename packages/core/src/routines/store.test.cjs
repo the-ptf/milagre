@@ -2734,6 +2734,64 @@ test("downgrade checks ordinary Project and Link retries against their saved Acc
   assert.equal(exportRoutines(file, copy).length, 1);
 });
 
+test("both downgrade checks find assignment-bound retries without an Account file", () => {
+  const { exportRoutines, verifyAccountRetries } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const project = path.join(dir, "project");
+  const recent = path.join(dir, "recent");
+  const link = path.join(dir, "links", "11111111-1111-4111-8111-111111111111");
+  verifyAccountRetries(dir);
+  fs.writeFileSync(path.join(dir, "project-registry.json"), JSON.stringify({ projects: [{ path: project }] }));
+  fs.writeFileSync(path.join(dir, "recent-projects.json"), JSON.stringify([{ path: recent }]));
+  for (const scope of [project, recent, link]) fs.mkdirSync(path.join(scope, ".milagre"), { recursive: true });
+  for (const scope of [project, recent, link, dir]) {
+    const saved = path.join(scope, ".milagre", "coordination.json");
+    const limitResume = { provider: "claude", accountId: "default", assignmentId: "previous" };
+    fs.writeFileSync(saved, JSON.stringify({ sessions: { 1: { id: 1, limitResume } } }));
+    assert.throws(() => verifyAccountRetries(dir), /previous Account assignment/);
+    assert.throws(() => exportRoutines(file, copy), /previous Account assignment/);
+    assert.equal(fs.existsSync(copy), false);
+    fs.writeFileSync(saved, JSON.stringify({ sessions: {} }));
+  }
+  assert.equal(exportRoutines(file, copy).length, 1);
+});
+
+test("a handed-back PR keeps its ordinary Chat queue in the downgrade copy", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned, store, bindings, options } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: { origin: owned.target.chatId, mode: "chat" } } }));
+  const event = { kind: "pull-request", key: "comment:12", summary: "Please review", branch: "feature", changes: [] };
+  store.enqueue(owned.id, event, START);
+  assert.deepEqual(exportRoutines(file, copy), []);
+  const older = createRoutineStore({ ...options, file: copy });
+  assert.equal(older.get(owned.id).angelo, undefined);
+  assert.equal(older.get(owned.id).enabled, true);
+  assert.deepEqual(older.claimQueued(START)[0].run.event, event);
+  assert.equal(store.get(owned.id).angelo, true);
+  assert.equal(store.hasPending(owned.id), true);
+});
+
+test("a failed downgrade write cleans up partial data and leaves the destination available for retry", (t) => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const before = fs.readdirSync(dir);
+  const write = fs.writeFileSync;
+  const partial = t.mock.method(fs, "writeFileSync", (fd, text) => {
+    write(fd, text.slice(0, 8));
+    throw new Error("Disk full");
+  });
+  assert.throws(() => exportRoutines(file, copy), /Disk full/);
+  partial.mock.restore();
+  assert.deepEqual(fs.readdirSync(dir), before);
+  assert.deepEqual(exportRoutines(file, copy), [owned.id]);
+  const complete = bytes(copy);
+  assert.throws(() => exportRoutines(file, copy), { code: "EEXIST" });
+  assert.equal(bytes(copy), complete);
+});
+
 test("downgrade refuses saved runner work after a terminal Run, including a completed watch", () => {
   const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
   const { store, dir, file, owned, saveBinding, saveChats, coordination } = downgradeFixture();

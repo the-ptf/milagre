@@ -222,6 +222,19 @@ test("retiring a runner cancels reset and account-switch recovery even after a f
   assert.equal(await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" }), false);
 });
 
+test("retiring an idle runner keeps its ordinary queue held through startup recovery", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const sessionId = await h.host.emptyChat(ALPHA, 1, { fresh: true });
+  const queued = [{ id: "queued", body: "later" }];
+  await h.states.update(ALPHA, (s) => ({ ...s, sessions: { ...s.sessions, [sessionId]: { ...s.sessions[sessionId], queued } } }));
+  await h.host.cancelLimitResume(ALPHA, sessionId, undefined, "retire");
+  const session = (await h.states.get(ALPHA)).sessions[sessionId];
+  assert.deepEqual(session.queued, queued);
+  assert.equal(h.host.startsQueue(session), false);
+  assert.equal(session.queueHeld, true);
+});
+
 test("limit schedules reject unknown times, other accounts, queues and archived Chats; manual weekly schedules survive", async (t) => {
   const h = harness();
   t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));

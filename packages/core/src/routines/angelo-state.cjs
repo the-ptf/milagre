@@ -60,18 +60,20 @@ function watchState(file, store) {
       }
     }
   }
-  for (const routine of store.list()) {
+  for (const routine of store.list({ includeCompleted: true })) {
     if (!routine.angelo || routine.trigger.kind !== "pull-request" || routine.target.kind !== "chat") continue;
-    const entry = data.routines[routine.id];
-    if (entry?.origin === routine.target.chatId) {
-      if (!routine.completedAt) {
-        delete entry.dismissed;
-        delete entry.end;
-      }
-      continue;
+    let entry = data.routines[routine.id];
+    if (entry?.origin !== routine.target.chatId) {
+      if (entry) backup = original;
+      entry = { origin: routine.target.chatId, mode: "ask", items: [] };
+      data.routines[routine.id] = entry;
     }
-    if (entry) backup = original;
-    data.routines[routine.id] = { origin: routine.target.chatId, mode: "ask", items: [] };
+    if (routine.completedAt) {
+      entry.end ??= { reason: routine.completedReason || "ended", at: routine.completedAt };
+    } else {
+      delete entry.dismissed;
+      delete entry.end;
+    }
   }
   function assertWritable() {
     if (fault) throw fault;

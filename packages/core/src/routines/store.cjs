@@ -595,9 +595,9 @@ function createRoutineStore({
     return routine ? { routine, run } : null;
   }
 
-  function list() {
+  function list({ includeCompleted = false } = {}) {
     return data.routines
-      .filter((routine) => !routine.completedAt)
+      .filter((routine) => includeCompleted || !routine.completedAt)
       .toSorted((a, b) => b.createdAt - a.createdAt)
       .map(copy);
   }

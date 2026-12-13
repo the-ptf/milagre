@@ -27,6 +27,10 @@ const green = {
 
 function harness({
   file = null,
+  changed = () => {},
+  emit,
+  emptyChat,
+  cancelLimitResume,
   routines = new Map(),
   writeMode,
   read = async () => green,
@@ -65,7 +69,8 @@ function harness({
     turns,
     writeMode,
     runs,
-    emptyChat: async () => made++,
+    emptyChat: emptyChat ?? (async () => made++),
+    cancelLimitResume,
     turnSettings: () => (saved ? null : { provider: "claude", model: "opus" }),
     turnHolds,
     isBusy: (id) => (typeof busy === "function" ? busy(id) : busy),
@@ -81,7 +86,8 @@ function harness({
     checkTarget: async (target) => target,
     keepTarget: async () => {},
     track: () => {},
-    changed: () => {},
+    changed,
+    emit,
     cachedState: () => ({ sessions, worktrees: { 1: { path: "/wt" } } }),
     notifyWaiting: (notice) => notices.push(notice),
     now: () => 1000,
@@ -347,6 +353,18 @@ test("the final green snapshot binds Merge to the watched repo and head and the 
   await assert.rejects(action({}), /PR changed/);
 });
 
+test("a new unresolved thread at confirmation blocks Merge even on the same head", async () => {
+  const { babysit, open } = harness({
+    snapshot: green,
+    read: async () => ({ ...green, unresolvedThreads: ["new-thread"] }),
+    merge: async () => assert.fail("review changed"),
+  });
+  await open();
+  const { pr, routineId } = babysit.status(ORIGIN);
+  await assert.rejects(babysit.act(ORIGIN, "merge", { routineId, ...pr }), /PR changed/);
+  assert.equal(babysit.status(ORIGIN).state, "waiting");
+});
+
 test("a runner awaiting an image wins over a newer closed PR and records a masked summary", async () => {
   const questions = [
     { id: "pic", question: "Show me" },
@@ -430,18 +448,110 @@ test("runner launch requires the same permission mode and revision with no pendi
   assert.equal(runner.authorized(), false);
 });
 
+test("Stop watching fences pending runner commits and retires one that just committed", async () => {
+  for (const committed of [false, true]) {
+    const gate = Promise.withResolvers();
+    const cancelled = [];
+    const routines = new Map();
+    const { babysit, open, sessions } = harness({
+      routines,
+      emptyChat: async (_project, _worktree, { assertActive, origin }) => {
+        if (!committed) await gate.promise;
+        assertActive();
+        if (committed) await gate.promise;
+        sessions[3] = { id: 3, routine: origin };
+        return 3;
+      },
+      cancelLimitResume: async (...args) => cancelled.push(args),
+    });
+    const routine = await open();
+    const starting = babysit.runner(routine, { id: "run" });
+    const stopping = babysit.retire(routine.id, () => routines.delete(routine.id));
+    gate.resolve();
+    await assert.rejects(starting, /watch stopped/);
+    assert.equal(await stopping, true);
+    assert.equal(Boolean(sessions[3]), committed);
+    assert.deepEqual(cancelled, committed ? [["/project", 3, undefined, "retire"]] : []);
+    assert.equal(babysit.status(ORIGIN), null);
+  }
+});
+
+test("a busy sibling runner holds passes and retries in its Worktree only", async () => {
+  const active = new Set();
+  const { babysit, open, sessions } = harness({ busy: (id) => active.has(id) });
+  const first = await open();
+  const second = await open({ number: 43 });
+  const a = await babysit.runner(first, { id: "one" });
+  const b = await babysit.runner(second, { id: "two" });
+  active.add(a.chatId);
+  assert.deepEqual(babysit.plan(second), { hold: true });
+  await assert.rejects(babysit.beforeChatSend(b.chatId), { busy: true });
+  sessions[4] = { id: 4, workspacePath: "/another" };
+  assert.ok(babysit.plan(second).prompt);
+  sessions[4].workspacePath = "/wt";
+  active.clear();
+  assert.ok(babysit.plan(second).prompt);
+});
+
 test("a failed ownership write leaves no invisible watch to block creation", async (t) => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "angelo-store-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const blocked = path.join(dir, "blocked");
-  fs.writeFileSync(blocked, "");
-  const routines = new Map();
-  const { open, babysit } = harness({ routines, file: path.join(blocked, "routines.json") });
-  await assert.rejects(open(), /Cannot read babysit-angelo/);
+  const fixture = savedWatches(t);
+  const { fs, sidecar, routines } = fixture;
+  const { open, babysit } = harness(fixture);
+  fs.mkdirSync(sidecar);
+  await assert.rejects(open(), (error) => error.syscall === "rename");
   assert.equal(routines.size, 0);
   assert.equal(babysit.status(ORIGIN), null);
+  fs.rmdirSync(sidecar);
+  const watch = await open();
+  assert.equal(routines.size, 1);
+  assert.equal(babysit.status(ORIGIN).routineId, watch.id);
+});
+
+test("a missing sidecar restores terminal watches but requires fresh consent and readiness for green", async (t) => {
+  for (const reason of ["closed", "merged", "expired", "green"]) {
+    const fixture = savedWatches(t);
+    const routine = await harness(fixture).open();
+    Object.assign(routine, { completedAt: 123, enabled: false, completedReason: reason });
+    fixture.fs.unlinkSync(fixture.sidecar);
+    const { babysit } = harness(fixture);
+    const status = babysit.status(ORIGIN);
+    assert.equal(status.endedAt, 123);
+    if (reason === "green") {
+      assert.equal(status.state, "asking");
+      assert.deepEqual(babysit.completedTrays(), [routine]);
+      babysit.snapshotChanged(routine, green, true);
+      assert.equal((await babysit.act(ORIGIN, "accept", status)).state, "ready");
+    } else {
+      assert.equal(status.state, reason === "expired" ? "ended" : reason);
+      assert.equal(await babysit.act(ORIGIN, "dismiss", status), null);
+    }
+  }
+});
+
+test("a failed local merge save refreshes both clients and polling retries only the save", async (t) => {
+  const fixture = savedWatches(t);
+  const { fs, sidecar } = fixture;
+  const events = [];
+  let merges = 0;
+  const { open, babysit } = harness({ ...fixture, merge: async () => merges++, changed: () => events.push("changed"), emit: (name) => events.push(name) });
+  const routine = await open();
+  Object.assign(routine, { completedAt: 123, enabled: false, completedReason: "green" });
+  babysit.snapshotChanged(routine, green, true);
+  const { pr, routineId } = babysit.status(ORIGIN);
+  const merge = () => babysit.act(ORIGIN, "merge", { routineId, ...pr });
+  fs.renameSync(sidecar, sidecar + ".saved");
+  fs.mkdirSync(sidecar);
+  events.length = 0;
+  await assert.rejects(merge(), /GitHub merged the PR/);
+  assert.deepEqual(events, ["changed", "babysit:changed"]);
+  assert.equal(babysit.status(ORIGIN).state, "merged");
+  await assert.rejects(merge(), /PR changed/);
+  assert.deepEqual(babysit.completedTrays(), [routine]);
+  fs.rmdirSync(sidecar);
+  babysit.snapshotChanged(routine, green, true);
+  assert.deepEqual(babysit.completedTrays(), []);
+  assert.equal(harness(fixture).babysit.status(ORIGIN).state, "merged");
+  assert.equal(merges, 1);
 });
 
 test("resume and origin completion cannot start a successor before hand-back finishes", async () => {

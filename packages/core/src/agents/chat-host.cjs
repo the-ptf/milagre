@@ -1,4 +1,5 @@
 const {
+  cancelledLimitState,
   waitsForTurn,
   duplicateSend,
   withLimitFields,
@@ -1381,12 +1382,7 @@ class ChatHost {
           return latest;
         if (expectedSendId) this.invalidateLimitResume(projectPath, sessionId);
         if (retiring) this.turns.delete(chatKey(projectPath, sessionId));
-        if (!session?.limitResume && !session?.limitTurn) return latest;
-        if (!retiring && !session.limitResume && session.limitTurn.automatic === false) return latest;
-        return withLimitFields(latest, sessionId, {
-          limitResume: undefined,
-          limitTurn: !retiring && session.limitTurn ? { ...session.limitTurn, automatic: false } : undefined,
-        });
+        return cancelledLimitState(latest, sessionId, retiring);
       },
       { chats: [] },
     );

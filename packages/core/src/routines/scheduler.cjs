@@ -181,7 +181,8 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
   if (!canStart()) return;
   routine = store.get(routine.id);
   const route = babysitRoute(chats, pending, routine, runner);
-  if (!route) {
+  const workspace = chats.cwd?.(runner?.chatId ?? chatId) ?? chats.cwd?.(chatId) ?? chatId;
+  if (!route || [...pending.values()].some((item) => item.prWorkspace === workspace)) {
     store.deferRun(run.id, now() + COMMENT_RETRY_MS);
     return;
   }
@@ -196,7 +197,7 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
     if (!latest || latest.hold || runner.authorized?.() === false) return false;
     return !pending.has(chatId) && !chats.busy(chatId);
   };
-  const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
+  const entry = { runId: run.id, sent: false, turnStarted: false, comment: true, prWorkspace: workspace };
   if (run.preparingRunner && !store.attachChat(run.id, { chatId: route.to })) return;
   pending.set(route.to, entry);
   await deliver(route.to, entry, message);

@@ -29,6 +29,18 @@ function withLimitFields(state, sessionId, fields) {
   }
   return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
 }
+function cancelledLimitState(state, sessionId, retiring) {
+  const session = state.sessions[sessionId];
+  const hold = retiring && session?.queued?.length && !session.queueHeld;
+  if (!hold && !session?.limitResume && !session?.limitTurn) return state;
+  if (!retiring && !session.limitResume && session.limitTurn.automatic === false) return state;
+  return withLimitFields(state, sessionId, {
+    limitResume: undefined,
+    limitTurn: !retiring && session.limitTurn ? { ...session.limitTurn, automatic: false } : undefined,
+    ...(hold ? { queueHeld: true } : {}),
+  });
+}
+
 function duplicateSend(message) {
   return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
 }
@@ -174,6 +186,7 @@ function waitsForTurn(request, session, provider, { compaction, compacting, guar
 }
 
 module.exports = {
+  cancelledLimitState,
   waitsForTurn,
   duplicateSend,
   withLimitFields,

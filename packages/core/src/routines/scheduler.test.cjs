@@ -1792,6 +1792,47 @@ test("a PR Angelo took over runs in its own Chat only while the owner stays idle
   assert.equal(sent.pinned, true);
 });
 
+test("PR runners reserve a shared Worktree until turn end, including after send returns", async () => {
+  const ctx = triggers({
+    chatOptions: {
+      ...onFeature,
+      cwd: (id) => (id === "runner-9" ? "/other" : "/shared"),
+      angeloPlan: () => ({ prompt: "" }),
+      angeloRunner: async (routine) => ({ chatId: `runner-${routine.trigger.number}` }),
+    },
+  });
+  const watch = (number) =>
+    createBabysit(
+      ctx,
+      {},
+      {
+        angelo: true,
+        target: { kind: "chat", chatId: `origin-${number}` },
+        trigger: { kind: "pull-request", url: `https://github.com/acme/app/pull/${number}`, repo: "github.com/acme/app", number, settings: {} },
+      },
+    );
+  const first = watch(7);
+  const second = watch(8);
+  ctx.scheduler.enqueueEvent(first.id, prEvent(1));
+  await ctx.scheduler.tick();
+  ctx.scheduler.observe("runner-7", { type: "turn-started", turnId: "t" });
+  ctx.scheduler.enqueueEvent(second.id, prEvent(2));
+  ctx.scheduler.enqueueEvent(watch(9).id, prEvent(3));
+  await ctx.scheduler.tick();
+  assert.deepEqual(
+    ctx.calls.send.map((s) => s.chatId),
+    ["runner-7", "runner-9"],
+  );
+  assert.equal(ctx.store.hasPending(second.id), true);
+  ctx.scheduler.observe("runner-7", { type: "turn-completed", turnId: "t" });
+  ctx.clock.t = ctx.calls.defer[0].notBefore;
+  await ctx.scheduler.tick();
+  assert.deepEqual(
+    ctx.calls.send.map((s) => s.chatId),
+    ["runner-7", "runner-9", "runner-8"],
+  );
+});
+
 test("a PR held for its owner, or whose Angelo Chat is busy, waits", async () => {
   let plan = { hold: true };
   const ctx = triggers({ chatOptions: { ...onFeature, angeloPlan: () => plan, angeloRunner: async () => ({ chatId: "angelo", settings: null }) } });
