@@ -1044,6 +1044,19 @@ test("a key keeps the kind it asked as after its request ends, until its owner d
   assert.equal(await asComputer.verdict, "denied");
 });
 
+test("a redial that queued while the first Allow saved is dropped once the phone is saved", async (t) => {
+  const { phone, ask, relays } = await asking(t);
+  const first = ask("keyA", "Ana's iPhone", { kind: "phone" });
+  phone.allowDevice("keyA");
+  assert.equal(await first.verdict, "allowed");
+  const saving = relays[0].options.phones.add("keyA", { kind: "phone", name: "Ana's iPhone" });
+  const redial = ask("keyA", "Ana's iPhone", { kind: "phone" });
+  assert.equal(redial.waited, true);
+  await saving;
+  assert.deepEqual(phone.pendingDevices(), [], "nothing is left to allow after a removal");
+  assert.equal(await redial.verdict, "dropped");
+});
+
 test("waiting phones don't take the places a new computer needs", async (t) => {
   const { phone, ask } = await asking(t);
   for (const key of ["phoneA", "phoneB", "phoneC", "phoneD"]) ask(key, null, { kind: "phone" });

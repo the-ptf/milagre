@@ -121,7 +121,6 @@ function createDevices(dataDir, { now = Date.now } = {}) {
         await writePrivate(file, saved(added(devices), kept(removed)));
         if (resets !== started) throw new Error("The device list was reset while this device was being saved.");
         if (removals.get(key) !== removedBefore) throw new Error("This device was removed while it was being saved.");
-        removals.delete(key);
         devices = added(devices);
         removed = kept(removed);
         claims.delete(key);

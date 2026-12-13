@@ -157,6 +157,23 @@ test("a device removed while a second Allow is being saved stays removed, and a 
   assert.equal(devices.isKnown("phoneA"), true);
 });
 
+test("two Allows saving after a removal both land, and a removal during the second still wins", async () => {
+  const dir = await tmp("devices-overlapping-adds");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  await devices.remove("phoneA");
+  await Promise.all([devices.add("phoneA"), devices.add("phoneA")]);
+  assert.equal(devices.isKnown("phoneA"), true, "a save is rejected only by a removal after it began");
+  await devices.remove("phoneA");
+  const first = devices.add("phoneA");
+  const second = assert.rejects(devices.add("phoneA"), /removed/);
+  await first;
+  assert.equal(await devices.remove("phoneA"), true);
+  await second;
+  assert.equal(devices.isKnown("phoneA"), false);
+});
+
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
   const devices = createDevices(dir);
