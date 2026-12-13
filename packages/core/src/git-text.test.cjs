@@ -261,7 +261,7 @@ test("generateGitText fails with the note when neither agent answers", async () 
   assert.equal(GENERATION_FAILED, "Couldn't write a message. Type one to continue.");
 });
 
-test("claudeModel makes one Haiku 4.5 turn with no tools, settings or saved session", async () => {
+test("claudeModel makes one Haiku 4.5 turn with no tools, MCP servers, settings or saved session", async () => {
   const calls = [];
   const loadSdk = async () => ({
     query: (request) => {
@@ -280,6 +280,7 @@ test("claudeModel makes one Haiku 4.5 turn with no tools, settings or saved sess
   assert.equal(options.model, "claude-haiku-4-5");
   assert.equal(options.systemPrompt, "SYSTEM");
   assert.deepEqual(options.tools, []);
+  assert.equal(options.strictMcpConfig, true);
   assert.equal(options.maxTurns, 1);
   assert.deepEqual(options.settingSources, []);
   assert.equal(options.persistSession, false);
@@ -581,6 +582,7 @@ test("claudeModel.prepare claims a prewarmed process, and falls back to a fresh 
   assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
   assert.equal(queries.length, 0);
   assert.equal(spares[0].options.systemPrompt, "SYSTEM");
+  assert.equal(spares[0].options.strictMcpConfig, true);
   assert.equal(spares[0].claims[0].prompt, "PROMPT");
   assert.equal(spares[0].claims[0].options.model, "claude-haiku-5-5");
 

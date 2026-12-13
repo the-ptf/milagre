@@ -203,7 +203,7 @@ async function generateGitText(input, { provider = "claude", models = {}, timeou
   return { ok: false, message: GENERATION_FAILED };
 }
 
-/** One Haiku 4.5 turn through the Agent SDK, with no tools, settings or saved session (as #37's naming call). */
+/** One Haiku 4.5 turn through the Agent SDK, with no tools, MCP servers, settings or saved session (as #37's naming call). */
 /** A prompt with images goes to the SDK as one streamed user message: images first, then the text. */
 async function* withImages(prompt, images) {
   const content = decodeImages(images).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.base64 } }));
@@ -238,6 +238,7 @@ function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-
     model,
     systemPrompt: system,
     tools: [],
+    strictMcpConfig: true,
     maxTurns: 1,
     settingSources: [],
     persistSession: false,
