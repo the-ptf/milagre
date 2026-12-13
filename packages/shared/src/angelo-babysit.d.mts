@@ -1,5 +1,7 @@
 import type { AgentQuestion, QuestionAnswers, QuestionImages } from "./model.ts";
 
+export const SIDEBAR_BABYSIT_DESCRIPTION: string;
+
 export type AngeloBabysitState = "asking" | "needs-you" | "held" | "ready" | "ended" | "paused" | "working" | "waiting" | "merged" | "closed";
 
 export type AngeloBabysitItem = { kind: "fixed" | "answered" | "left"; text: string; sha?: string; at: number };

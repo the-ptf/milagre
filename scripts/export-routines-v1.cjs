@@ -55,6 +55,10 @@ function verifyAccountRetries(dataDir) {
         throw new Error(
           `Chat ${session.id} in ${key} has a retry from a previous Account assignment. Cancel it and save in the current host before downgrading.`,
         );
+      if (current)
+        throw new Error(
+          `Chat ${session.id} in ${key} has a pending retry tied to its Account assignment. An older host can lose that assignment ID. Let the retry finish or cancel it and save before downgrading.`,
+        );
     }
   }
 }
@@ -123,7 +127,7 @@ function exportRoutines(source, destination) {
 
 if (require.main === module && process.argv[2] === "--check-accounts") {
   verifyAccountRetries(process.argv[3]);
-  console.log("No saved retries from previous Account assignments found.");
+  console.log("No saved retries depend on Account assignment IDs.");
 } else if (require.main === module) {
   const stopped = exportRoutines(process.argv[2], process.argv[3]);
   console.log(`Exported version 1. Ended ${stopped.length} Angelo watches in the copy.`);

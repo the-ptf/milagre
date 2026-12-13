@@ -2720,9 +2720,17 @@ test("downgrade checks ordinary Project and Link retries against their saved Acc
   save(linked, "older");
   assert.throws(() => exportRoutines(file, copy), /previous Account assignment/);
   save(coordination, assignmentId);
-  assert.throws(() => verifyAccountRetries(dir), /milagre-link/);
-  assert.equal(fs.existsSync(copy), false);
+  const pending = bytes(coordination);
+  assert.throws(() => verifyAccountRetries(dir), /pending retry tied to its Account assignment/);
+  assert.throws(() => exportRoutines(file, copy), /pending retry tied to its Account assignment/);
+  assert.equal(bytes(coordination), pending);
+  fs.writeFileSync(coordination, JSON.stringify({ sessions: { 1: { id: 1, limitResume: { provider: "codex" } } } }));
+  assert.throws(() => verifyAccountRetries(dir), /milagre-link.*previous Account assignment/);
   save(linked, assignmentId);
+  assert.throws(() => exportRoutines(file, copy), /milagre-link.*pending retry/);
+  assert.equal(fs.existsSync(copy), false);
+  fs.writeFileSync(linked, JSON.stringify({ sessions: { 1: { id: 1 } } }));
+  verifyAccountRetries(dir);
   assert.equal(exportRoutines(file, copy).length, 1);
 });
 

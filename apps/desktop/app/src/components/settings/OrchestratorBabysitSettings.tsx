@@ -1,3 +1,4 @@
+import { SIDEBAR_BABYSIT_DESCRIPTION } from "@milagre/shared/angelo-babysit";
 import type { BabysitTakeOver, OrchestratorSettings } from "@milagre/shared/orchestrator";
 import { useBabysitSettings } from "../../lib/babysit-settings";
 import { SettingCheckbox } from "../primitives/Checkbox";
@@ -19,11 +20,7 @@ export function BabysitSidebarRows({ settings, save }: { settings: OrchestratorS
     <>
       <Row
         label="Babysit PRs from sidebar Chats"
-        description={
-          babysit?.enabled === false
-            ? "Needs Babysit PRs on."
-            : "Angelo babysits the PRs your Chats open in a Chat of its own and reports above the composer, so the Chat stays quiet."
-        }
+        description={babysit?.enabled === false ? `Needs Babysit PRs on. ${SIDEBAR_BABYSIT_DESCRIPTION}` : SIDEBAR_BABYSIT_DESCRIPTION}
       >
         <SettingCheckbox
           label="Babysit PRs from sidebar Chats"

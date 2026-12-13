@@ -156,6 +156,23 @@ test("with the sidebar switch off, a task Chat on the board or Babysit PRs off, 
   assert.equal(await babysitOff.open({ babysitOn: false }), null);
 });
 
+test("turning off sidebar enrollment leaves existing watches and retries under their own controls", async () => {
+  const angelo = { ...ANGELO };
+  const { babysit, open, sessions } = harness({ angelo });
+  const watch = await open();
+  const { chatId } = await babysit.runner(watch, { id: "run1" });
+  sessions[3] = { routine: { routineId: watch.id } };
+  angelo.babysitSidebarChats = false;
+  assert.match(babysit.plan(watch).prompt, /prefers squash merges/);
+  const retry = babysit.resumePolicy(chatId);
+  assert.equal(retry.allowed(), true);
+  angelo.babysitMemory = false;
+  assert.doesNotMatch(babysit.plan(watch).prompt, /prefers squash merges/);
+  watch.enabled = false;
+  assert.equal(retry.allowed(), false);
+  assert.equal(babysit.status(ORIGIN).state, "paused");
+});
+
 test("Ask once per PR holds passes until the owner lets Angelo babysit it, and Not now gives it back to the Chat", async () => {
   const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
   const routine = await open();

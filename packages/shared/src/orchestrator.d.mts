@@ -55,7 +55,7 @@ export interface OrchestratorSettings {
   learnFromChat: boolean;
   /** Babysit the PRs Angelo's own task Chats open, even with Babysit PRs off. */
   babysitTasks: boolean;
-  /** Hand the PRs a sidebar Chat opens to Angelo, who works on them in a Chat of its own and reports above the composer. Needs Babysit PRs on. */
+  /** Hand new sidebar Chat PRs to Angelo when Babysit PRs is on. Turning this off leaves existing watches and retries in place. Pause or stop each watch separately. */
   babysitSidebarChats: boolean;
   /** When Angelo takes a sidebar Chat's PR: once the Chat is idle, after asking in the Chat, or right away (reporting only while the Chat works). */
   babysitTakeOver: BabysitTakeOver;

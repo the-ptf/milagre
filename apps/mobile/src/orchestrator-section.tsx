@@ -1,3 +1,4 @@
+import { SIDEBAR_BABYSIT_DESCRIPTION } from "@milagre/shared/angelo-babysit";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ArrowDown01Icon } from "./icon-data";
@@ -252,9 +253,7 @@ export function OrchestratorSection({
               selected={settings.babysitSidebarChats}
               onPress={() => save({ babysitSidebarChats: !settings.babysitSidebarChats })}
             />
-            <Text style={styles.caption}>
-              Angelo babysits the PRs your Chats open in a Chat of its own and reports above the composer, so the Chat stays quiet. Needs Babysit PRs on.
-            </Text>
+            <Text style={styles.caption}>Needs Babysit PRs on. {SIDEBAR_BABYSIT_DESCRIPTION}</Text>
           </View>
           <View pointerEvents={settings.babysitSidebarChats ? "auto" : "none"} style={dimmed(settings.babysitSidebarChats)}>
             <MenuRow

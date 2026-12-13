@@ -6309,7 +6309,7 @@
         },
         "babysitSidebarChats": {
           "enum": [false, true],
-          "description": "Hand the PRs a sidebar Chat opens to Angelo, who works on them in a Chat of its own and reports above the composer. Needs Babysit PRs on."
+          "description": "Hand new sidebar Chat PRs to Angelo when Babysit PRs is on. Turning this off leaves existing watches and retries in place. Pause or stop each watch separately."
         },
         "babysitTakeOver": {
           "enum": ["ask", "idle", "now"],
