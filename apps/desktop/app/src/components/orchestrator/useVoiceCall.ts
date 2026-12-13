@@ -283,8 +283,7 @@ export function useVoiceCall(
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
         pauseReply(playback.current);
         move("listening");
-      }
-      else if (now !== "listening" && now !== "speaking") return;
+      } else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void window.milagre.warmOrchestratorCall({ voices: config.current.voices }).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
         request.current.clear();

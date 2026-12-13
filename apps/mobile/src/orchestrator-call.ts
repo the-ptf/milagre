@@ -311,8 +311,7 @@ export function useOrchestratorCall(
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
         playback.current?.pause();
         move("listening");
-      }
-      else if (now !== "listening" && now !== "speaking") return;
+      } else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void config.current.client?.call("orchestrator:call:warm", [{ voices: config.current.voices }]).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
         request.current.clear();
