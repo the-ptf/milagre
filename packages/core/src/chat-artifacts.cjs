@@ -98,6 +98,14 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
   }
   const designFolder = (folder, id) => path.join(folder, checkId(id));
   const liveDesigns = createLiveDesigns({ readKit, kitOwner, implementation: designImplementation });
+  const layerEntry = (document, fields) => ({
+    ...fields,
+    ...kitFields(document, liveDesigns.fingerprint),
+    width: document.width,
+    height: document.height,
+    format: "design",
+    createdAt: Date.now(),
+  });
   const commentStore = createCommentStore({ chat, serial, load, formatOf, checkFormat });
   const htmlFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.html`);
   const documentFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.design.json`);
@@ -392,6 +400,7 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           throw Error("This file is no longer on the page.");
         return assetFile(folder, current.id, request.hash);
       }),
+    pinKits: ({ chatId, ...request }) => chat(chatId).then(() => liveDesigns.pinKits(chatId, request)),
     validateDesign: async ({ chatId, document }) => {
       await chat(chatId);
       await liveDesigns.verify(chatId, document);
@@ -442,6 +451,7 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           return summary(artifact, entry);
         }
         if (request.edits !== undefined) throw Error("This design is made of layers: change the copy with operations. edits are for interactive designs.");
+        request = { ...request, ...(await liveDesigns.pinKits(request.chatId, request)) };
         const prior = existing ? (await readVersion(folder, existing)).document : undefined;
         const document = source
           ? request.operations?.length
@@ -453,16 +463,11 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
             });
         await liveDesigns.verify(request.chatId, document, source, prior);
         designImplementation().validateDesignConsistency(document);
-        const entry = {
+        const entry = layerEntry(document, {
           version: (previous.at(-1)?.version ?? 0) + 1,
           title: request.title.trim().slice(0, 120),
           ...(group ? { group } : {}),
-          ...kitFields(document, liveDesigns.fingerprint),
-          width: document.width,
-          height: document.height,
-          format: "design",
-          createdAt: Date.now(),
-        };
+        });
         await designImplementation().loadDesignFonts(document);
         const artifact = await writeVersion(folder, id, previous, entry, designImplementation().designHtml(document), document, assertActive);
         return summary(artifact, entry);
@@ -494,19 +499,11 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
           return { ...summary(artifact, entry), latest: entry.version, html };
         }
         if (request.edits !== undefined) throw Error("This design is made of layers: change it with operations. edits are for interactive designs.");
-        const document = designImplementation().applyDesignOperations(current.document, request.operations, request.intent);
+        const { operations } = await liveDesigns.pinKits(request.chatId, request);
+        const document = designImplementation().applyDesignOperations(current.document, operations, request.intent);
         await liveDesigns.verify(request.chatId, document, current);
         designImplementation().validateDesignConsistency(document);
-        const entry = {
-          version: current.version + 1,
-          title: current.title,
-          ...(current.group ? { group: current.group } : {}),
-          ...kitFields(document, liveDesigns.fingerprint),
-          width: document.width,
-          height: document.height,
-          format: "design",
-          createdAt: Date.now(),
-        };
+        const entry = layerEntry(document, { version: current.version + 1, title: current.title, ...(current.group ? { group: current.group } : {}) });
         await designImplementation().loadDesignFonts(document);
         const html = designImplementation().designHtml(document);
         const artifact = await writeVersion(folder, existing.id, existing.versions, entry, html, document, assertActive);
@@ -672,7 +669,7 @@ function artifactToolDefinitions(
             screenshot,
           });
         const document =
-          args.from || (!args.document.consistency && design.consistency)
+          args.from || args.document.kit || (!args.document.consistency && design.consistency)
             ? (await api.get({ chatId, id: design.id, version: design.version, format: "design" })).document
             : designImplementation().validateDesignDocument(args.document);
         return designFeedback(design, document, { ...feedback, mode });
@@ -714,7 +711,7 @@ function artifactToolDefinitions(
       description:
         "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying) and the resulting document. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
       input: {
-        document: designDocumentInputSchema.optional(),
+        document: z.looseObject({}).optional().describe("A layer design document, shaped as design_show's document."),
         html: z.string().min(1).max(MAX_HTML).optional(),
         width: z.number().int().min(DESIGN_MIN_SCREEN).max(3840).optional(),
         height: z.number().int().min(DESIGN_MIN_SCREEN).max(3840).optional(),
@@ -733,15 +730,16 @@ function artifactToolDefinitions(
         }
         let document;
         try {
+          const pinned = api.pinKits ? await api.pinKits({ chatId, document: args.document, operations: args.operations }) : args;
           if (args.document !== undefined) {
             if (args.id || args.operations || args.expectedVersion || args.intent) throw Error("Send document OR id, expectedVersion and operations.");
-            document = designImplementation().validateDesignDocument(args.document);
+            document = designImplementation().validateDesignDocument(pinned.document);
           } else {
             if (!args.id || !args.expectedVersion || !args.operations) throw Error("Send document OR id, expectedVersion and operations.");
             const current = await api.get({ chatId, id: args.id, format: "design" });
             if (current.version !== args.expectedVersion)
               throw Error(`Design version conflict: expected ${args.expectedVersion}, latest ${current.version}. Read again.`);
-            document = designImplementation().applyDesignOperations(current.document, args.operations, args.intent);
+            document = designImplementation().applyDesignOperations(current.document, pinned.operations, args.intent);
           }
           await api.validateDesign?.({ chatId, document });
           await designImplementation().loadDesignFonts(document);
