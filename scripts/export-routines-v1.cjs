@@ -1,10 +1,50 @@
 const fs = require("node:fs");
+const path = require("node:path");
+const { chatInProject, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { stateFile } = require("../packages/core/src/project-store.cjs");
+
+function verifyRunners(source, state) {
+  const watches = state.routines.filter((routine) => routine.angelo);
+  const file = path.join(path.dirname(source), "babysit-angelo.json");
+  const bindings = JSON.parse(fs.readFileSync(file, "utf8")).routines;
+  const projects = new Map();
+  for (const watch of watches) {
+    const entry = bindings?.[watch.id];
+    const origin = watch.target?.chatId;
+    if (!origin || entry?.origin !== origin) throw new Error(`Cannot verify the runner for ${watch.name}. Restore its matching babysit-angelo.json.`);
+    const project = projectOfKey(origin);
+    if (!path.isAbsolute(project) || !chatInProject(project, origin)) throw new Error(`Invalid origin for ${watch.name}.`);
+    if (!projects.has(project)) {
+      const { sessions } = JSON.parse(fs.readFileSync(stateFile(project), "utf8"));
+      if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) throw new Error(`Cannot verify saved Chats in ${project}.`);
+      projects.set(project, sessions);
+    }
+    const sessions = projects.get(project);
+    if (entry.runner != null && (entry.runner === origin || !sessions[sessionIdFromKey(entry.runner)]))
+      throw new Error(`Cannot verify the saved runner for ${watch.name}.`);
+    const runners = new Set();
+    for (const id of [entry.runner, ...(state.runs[watch.id] ?? []).map((run) => run.chatId)]) {
+      if (id == null || id === origin) continue;
+      if (!chatInProject(project, id)) throw new Error(`Invalid runner for ${watch.name}.`);
+      runners.add(sessionIdFromKey(id));
+    }
+    for (const [id, session] of Object.entries(sessions)) {
+      if (!runners.has(Number(id)) && session.routine?.routineId !== watch.id) continue;
+      if (session.id !== Number(id)) throw new Error(`Cannot verify the saved runner for ${watch.name}.`);
+      if (session.limitResume || session.limitTurn || session.resumeTurn || session.queued?.length)
+        throw new Error(`Remove ${watch.name} in the current host before exporting. Its runner still has saved work.`);
+    }
+  }
+  if (Object.entries(bindings).some(([id, entry]) => entry.runner && !watches.some((watch) => watch.id === id)))
+    throw new Error("Cannot verify a runner without its Angelo watch. Restore the matching Routine store.");
+}
 
 function exportRoutines(source, destination) {
   if (!source || !destination) throw new Error("Provide the current routines.json and a new output path.");
   const state = JSON.parse(fs.readFileSync(source, "utf8"));
   if (state.version !== 2 || !Array.isArray(state.routines) || !state.runs) throw new Error("Expected a version 2 Routine store.");
   if (Object.values(state.runs).some((runs) => runs.some((run) => run.status === "running"))) throw new Error("Finish active Runs before exporting.");
+  verifyRunners(source, state);
   const stopped = [];
   for (const routine of state.routines) {
     if (!routine.angelo) continue;

@@ -2671,11 +2671,68 @@ test("retryRun keeps the failed attempt on the Run, which runs on and finishes a
   assert.equal(store.retryRun(run.id, { error: "late", fallback: OPUS }), null);
 });
 
+function downgradeFixture() {
+  const fixture = setup();
+  const { store, dir } = fixture;
+  const origin = `${dir}#1`;
+  const owned = store.create({ ...prSpec, target: { kind: "chat", chatId: origin }, angelo: true });
+  const bindings = path.join(dir, "babysit-angelo.json");
+  const coordination = path.join(dir, ".milagre", "coordination.json");
+  const saveBinding = (runner) => fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: { origin, runner } } }));
+  const saveChats = (fields) => fs.writeFileSync(coordination, JSON.stringify({ sessions: { 1: { id: 1, limitResume: {} }, 2: { id: 2, ...fields } } }));
+  fs.mkdirSync(path.dirname(coordination));
+  saveBinding();
+  saveChats();
+  return { ...fixture, owned, bindings, coordination, saveBinding, saveChats };
+}
+
+test("downgrade refuses saved runner work after a terminal Run, including a completed watch", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { store, dir, file, owned, saveBinding, saveChats, coordination } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const runner = `${dir}#2`;
+  saveBinding(runner);
+  const { run } = store.startRun(owned.id, START);
+  store.attachChat(run.id, { chatId: runner });
+  assert.throws(() => exportRoutines(file, copy), /Finish active Runs/);
+  store.finishRun(run.id, { status: "failed", error: "usage limited" });
+  saveChats({ limitResume: { sendId: "pending" } });
+  const before = bytes(coordination);
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  assert.equal(bytes(coordination), before);
+  store.complete(owned.id, "closed");
+  saveBinding();
+  for (const fields of [{ limitTurn: {} }, { resumeTurn: {} }, { queued: [{ id: "next" }] }]) {
+    saveChats(fields);
+    assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  }
+  assert.equal(fs.existsSync(copy), false);
+  saveChats();
+  assert.deepEqual(exportRoutines(file, copy), []);
+});
+
+test("downgrade checks saved runner ownership even when the Run has fallen out of history", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, owned, saveBinding, saveChats, bindings } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  saveChats({ routine: { routineId: owned.id, hidden: true }, limitResume: {} });
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  saveBinding(`${dir}#2`);
+  saveChats({ limitResume: {} });
+  assert.throws(() => exportRoutines(file, copy), /runner still has saved work/);
+  saveBinding(`${dir}#3`);
+  assert.throws(() => exportRoutines(file, copy), /Cannot verify the saved runner/);
+  saveBinding("/other#2");
+  assert.throws(() => exportRoutines(file, copy), /Invalid runner/);
+  fs.unlinkSync(bindings);
+  assert.throws(() => exportRoutines(file, copy), /babysit-angelo.json/);
+  assert.equal(fs.existsSync(copy), false);
+});
+
 test("a downgrade export ends only Angelo watches and preserves the source and unrelated work", () => {
   const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
-  const { store, dir, file, options } = setup();
+  const { store, dir, file, options, owned } = downgradeFixture();
   const scheduled = store.upsertHeartbeat({ ...base, chatId: "other" });
-  const owned = store.create({ ...prSpec, angelo: true });
   const ordinary = store.create({ ...prSpec, trigger: { ...PR_TRIGGER, number: 8, url: "https://github.com/acme/app/pull/8" } });
   const event = { kind: "pull-request", key: "comment:12", summary: "Please review", branch: "feature", changes: [] };
   store.enqueue(owned.id, event, START);
