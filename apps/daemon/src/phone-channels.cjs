@@ -19,7 +19,7 @@ const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 const MAX_QUEUE_WAIT = 20_000;
 const MAX_UPLOAD = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT = 340_000;
-const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
 
 const { HEADER: FLEET_HEADER } = require("./fleet-policy.cjs");
 const BLOCKED_HEADERS = new Set([
@@ -33,6 +33,7 @@ const BLOCKED_HEADERS = new Set([
   "cookie",
   FLEET_HEADER,
   SEALED_HEADER,
+  PHONE_HEADER,
 ]);
 const FORWARDED_HEADERS = ["content-type", "etag"];
 const encoder = new TextEncoder();
@@ -368,7 +369,7 @@ function createPhoneChannels({
   async function forward(current, conn, record, { id, method, path, headers: phoneHeaders }, body) {
     record.inflight += 1;
     try {
-      const headers = { [SEALED_HEADER]: SEALED_VALUE };
+      const headers = { [SEALED_HEADER]: SEALED_VALUE, ...(record.key ? { [PHONE_HEADER]: record.key } : {}) };
       for (const [name, value] of Object.entries(phoneHeaders ?? {})) {
         if (typeof value === "string" && !BLOCKED_HEADERS.has(name.toLowerCase())) headers[name] = value;
       }

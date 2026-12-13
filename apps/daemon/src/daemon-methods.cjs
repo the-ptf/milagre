@@ -291,7 +291,7 @@ function createDaemonMethods(deps) {
       });
     }
     if (request.method.startsWith("desktop:")) return desktopMethod(request, connection, deps);
-    if (connection.policy === peerPolicy) await peerAttachments(request.method, request.args);
+    if (connection.policy === peerPolicy) request = { ...request, args: await peerAttachments(request.method, request.args) };
     const own = table[request.method];
     const result = own ? await own(request, connection) : TO_RUNTIME;
     if (result !== TO_RUNTIME) return result;

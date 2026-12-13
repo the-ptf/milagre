@@ -338,6 +338,7 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
     body: JSON.stringify({ projectPath: owner, name: "notes.txt", base64: Buffer.from("Shared draft attachment").toString("base64") }),
   });
   assert.equal(uploaded.status, 200, "A Link draft can attach files before allocating Worktrees");
+  const draft = (await uploaded.json()).result;
   const socket = new WebSocket(bridge.url.replace("http:", "ws:") + "/live?projectPath=" + encodeURIComponent(owner), {
     headers: { authorization: `Bearer ${token}` },
   });
@@ -348,7 +349,16 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
   });
   const signals = [];
   socket.on("message", (raw) => signals.push(JSON.parse(String(raw)).type));
-  const sent = { linkId: link.id, sessionId: null, operationId: randomUUID(), body: "hello", provider: "codex", model: "test", permissionMode: "auto" };
+  const sent = {
+    linkId: link.id,
+    sessionId: null,
+    operationId: randomUUID(),
+    body: "hello",
+    files: [draft.path],
+    provider: "codex",
+    model: "test",
+    permissionMode: "auto",
+  };
   const answer = await rpc("link:send", [sent]);
   assert.equal(answer.status, 200);
   const id = (await answer.json()).result.sessionId;
@@ -380,6 +390,11 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
   await fs.symlink(outside, alias);
   assert.equal((await media(outside)).status, 403);
   assert.equal((await media(alias)).status, 403, "An owned Worktree symlink cannot share an unrelated file");
+  for (const files of [[outside], [alias]]) {
+    const planted = await rpc("link:send", [{ ...sent, sessionId: id, operationId: randomUUID(), files }]);
+    assert.equal(planted.status, 403, "a Link Chat attaches only files in its Worktrees or uploads");
+  }
+  assert.deepEqual(saved.link.state.messages.find((message) => message.role === "user").files, [draft.path], "an upload still attaches to a Link Chat");
   assert.equal(saved.link.state.messages.filter((message) => message.role === "user").length, 1);
   assert.ok(saved.link.state.messages.some((message) => message.role === "assistant"));
   for (let i = 0; i < 40 && !signals.includes("project"); i++) await delay(50);
@@ -2144,6 +2159,34 @@ test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use i
     },
   ]);
   assert.equal(forged.status, 403);
+  await fs.writeFile(path.join(project, "notes.txt"), "notes");
+  await fs.symlink(path.join(project, "notes.txt"), path.join(project, "alias.txt"));
+  const aliased = await rpc("chat:send", [
+    { projectPath: project, worktreeId: 1, body: "Read the alias", files: [path.join(project, "alias.txt")], provider: "claude", model: "test" },
+  ]);
+  assert.equal(aliased.status, 200, await aliased.text());
+  const state = (await (await request("/snapshot?projectPath=" + encodeURIComponent(project))).json()).result.project.state;
+  assert.deepEqual(
+    state.messages.find((message) => message.body === "Read the alias").files,
+    [path.join(project, "notes.txt")],
+    "the Chat keeps the file that passed the check, not a link that can be pointed elsewhere later",
+  );
+});
+
+test("each phone on the sealed channel has its own share of unfinished uploads", async (t) => {
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const start = (headers) =>
+    request("/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ projectPath: project, name: "clip.mov", transferId: randomUUID(), offset: 0, totalBytes: 64, base64: "AAAA" }),
+    });
+  const phone = (key) => ({ [SEALED_HEADER]: SEALED_VALUE, [PHONE_HEADER]: key });
+  for (let i = 0; i < 16; i++) assert.equal((await start(phone("first-phone"))).status, 200);
+  assert.equal((await start(phone("first-phone"))).status, 429, "one phone's stalled uploads stop at its own share");
+  assert.equal((await start(phone("second-phone"))).status, 200, "and leave room for another phone");
 });
 
 test("raw attachment parts, two at a time, land byte for byte, and a malformed part is refused", async (t) => {

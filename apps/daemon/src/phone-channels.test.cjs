@@ -339,8 +339,8 @@ test("diagnostics count a scripted sequence by message type, mark and anomaly, w
   assert.deepEqual(fresh.out.marks, { pending: 0, error: 0 });
 });
 
-test("requests through the channel carry this process's sealed marker, and a phone can't send its own", async () => {
-  const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+test("requests through the channel carry this process's sealed marker and the phone's key, and a phone can't send its own", async () => {
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
   const forwarded = [];
   const h = harness({
     fetch: async (url, init) => {
@@ -353,9 +353,18 @@ test("requests through the channel carry this process's sealed marker, and a pho
   h.open(conn);
   phone.hello(conn);
   phone.finish();
-  phone.send(conn, { t: "req", id: 1, method: "POST", path: "/rpc", headers: { [SEALED_HEADER]: "forged" }, chunk: "", more: false });
+  phone.send(conn, {
+    t: "req",
+    id: 1,
+    method: "POST",
+    path: "/rpc",
+    headers: { [SEALED_HEADER]: "forged", [PHONE_HEADER]: "another-phone" },
+    chunk: "",
+    more: false,
+  });
   await until(() => forwarded.length === 1, "the forwarded request");
   assert.equal(forwarded[0][SEALED_HEADER], SEALED_VALUE);
+  assert.equal(forwarded[0][PHONE_HEADER], b64url(phone.key.publicKey));
 });
 
 test("the accept says the computer takes binary requests and raw attachment parts, and binary request parts reach the bridge whole", async () => {
