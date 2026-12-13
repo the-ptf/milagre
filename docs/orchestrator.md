@@ -163,7 +163,9 @@ The working line has Stop on desktop and phone (`orchestrator:message:stop`, `st
 settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup the Chat is
 still queued is taken out of the Chat queue (`assistant.stop`). One the Chat already took has its turn interrupted, unless
 a newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
-too, so the turn runs on and only the stopped lookup's answer is dropped. A newer lookup still queued behind the turn, or
+too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while the newest
+message in that Chat is the lookup's own, so a turn the owner started in a Project's Chat is never cut short.
+A newer lookup still queued behind the turn, or
 still waiting for it to end (a provider that can't steer yet), doesn't keep it running. The interrupted turn's end is not read as the next
 lookup's, and the stopped lookup is never asked again. A call's next message, which waits for the one before to be
 decided, goes at once.
@@ -236,8 +238,9 @@ A real question goes out, and `abandonWait` hands the host the message the call 
 stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. On the phone a
 message still on its way shows under a temporary `sending-` id the host doesn't know; the call keeps the stop
 (`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). The phone sends its temporary
-id as `sentAs` and the host keeps it on the saved message, so two sends with the same words are told apart. An older host
-ignores the field, and such a stop is dropped once the temporary message is gone. Tapping the mascot
+id as `sentAs` and the host keeps it on the saved message, so two sends with the same words are told apart. A send that failed on
+the phone may still have been saved, so the stop waits for its message until the call ends; an older host ignores the
+field, and such a stop is never sent. Tapping the mascot
 while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
 thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
 

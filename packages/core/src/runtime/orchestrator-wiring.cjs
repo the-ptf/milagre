@@ -165,8 +165,24 @@ async function queuedId(states, key, clientMessageId) {
 }
 
 /** A lookup in its Chat's queue, found by the message id Angelo sent it under; removed only when it hasn't started. */
-function lookupQueue(states, commands) {
+function lookupQueue(states, commands, chats = null) {
   return {
+    turnOwner: async (key) => {
+      if (!chats?.activeTurn(key)) return undefined;
+      const projectPath = projectOfKey(key);
+      const sessionId = sessionIdFromKey(key);
+      let owner = null;
+      await states.update(
+        projectPath,
+        (state) => {
+          const said = state.messages.findLast((message) => message.session_id === sessionId && message.role === "user");
+          owner = said?.clientMessageId ?? null;
+          return state;
+        },
+        { chats: [sessionId] },
+      );
+      return owner;
+    },
     queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
     removeQueued: async (key, clientMessageId) => {
       const id = await queuedId(states, key, clientMessageId);
@@ -307,7 +323,7 @@ function registerOrchestrator(
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
       stop: (key) => stopChat(key),
-      ...lookupQueue(states, commands),
+      ...lookupQueue(states, commands, chats),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),

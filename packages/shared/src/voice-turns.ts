@@ -543,8 +543,8 @@ const answered = (messages: readonly CallMessage[], id: string) =>
 
 /**
  * The messages the caller moved on from before the host had them, now that the host saved them under their own id (it
- * keeps the temporary one as `sentAs`): the host stops them. One that never reached the host is forgotten once its
- * temporary id is gone.
+ * keeps the temporary one as `sentAs`): the host stops them. A send that failed on the phone may still have been
+ * saved, so its stop waits for the saved message until the call ends.
  */
 export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, "unstopped">): string[] {
   const pending = refs.unstopped?.current;
@@ -553,7 +553,7 @@ export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, 
   refs.unstopped!.current = pending.filter((id) => {
     const saved = messages.find((message) => message.sentAs === id && !temporary(message.id));
     if (saved && !answered(messages, saved.id)) due.push(saved.id);
-    return !saved && messages.some((message) => message.id === id);
+    return !saved;
   });
   return due;
 }

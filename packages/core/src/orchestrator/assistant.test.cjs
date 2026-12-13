@@ -236,6 +236,7 @@ function steeringChat(t) {
       replyAfter: async (_chat, messageId) => replyAfter(transcript, 7, messageId),
       stop: async (key) => void halted.stopped.push(key),
       queued: async (_key, messageId) => halted.queued.has(messageId) || halted.behind.has(messageId),
+      turnOwner: async () => halted.owner,
       removeQueued: async (key, messageId) => {
         if (!halted.queued.has(messageId)) return false;
         halted.removed.push([key, messageId]);
@@ -393,4 +394,17 @@ test("stopping a lookup interrupts its turn while the newer question's send stil
   await angelo.stop(pr.id);
   assert.deepEqual(halted.stopped, [`${HOME}#7`]);
   release();
+});
+
+test("stopping a lookup never interrupts a turn the owner started in the same Chat", async (t) => {
+  const { angelo, halted, message, ask } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  halted.owner = "owner-message";
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [], "the running turn is the owner's");
+  assert.equal(message(pr.id).pending, false, "the lookup still stops waiting");
+  const tasks = await ask("what tasks are running?");
+  halted.owner = tasks.id;
+  await angelo.stop(tasks.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
 });

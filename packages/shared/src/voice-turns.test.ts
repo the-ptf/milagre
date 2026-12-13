@@ -735,9 +735,10 @@ test("a stop the caller makes once the host already saved the message goes at on
   assert.deepEqual(stopped, ["u1"]);
 });
 
-test("a message that never reached the host is forgotten, and a later one with the same words isn't stopped", () => {
+test("a stop outlives its temporary row, since a send that failed on the phone may still have been saved", () => {
   const refs = { ...call("thinking", { after: new Set(), spoken: "" }), unstopped: { current: [] as string[] } };
-  abandonWait([{ id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" }], refs);
-  assert.deepEqual(dueStops([], refs), []);
-  assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), []);
+  abandonWait([{ id: "sending-a.1-1", role: "user", text: "how is the PR?", call: "call-1" }], refs);
+  assert.deepEqual(dueStops([], refs), [], "the phone dropped the row when the send failed");
+  assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), [], "same words, another send");
+  assert.deepEqual(dueStops([{ id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-a.1-1" }], refs), ["u1"]);
 });

@@ -175,3 +175,23 @@ test("a stopped lookup that left its Chat's queue as it was removed counts as no
   ]);
   assert.equal(await queue.queued("/home#7", "m1"), true);
 });
+
+test("the running turn's owner is the message that started it, and nothing while no turn runs", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  let active = true;
+  const state = {
+    sessions: { 7: {} },
+    messages: [
+      { session_id: 7, role: "user", clientMessageId: "m1" },
+      { session_id: 7, role: "assistant" },
+      { session_id: 8, role: "user", clientMessageId: "other" },
+    ],
+  };
+  const states = { update: async (_path, change) => change(state) };
+  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active });
+  assert.equal(await queue.turnOwner("/home#7"), "m1");
+  state.messages.push({ session_id: 7, role: "user", body: "typed by the owner" });
+  assert.equal(await queue.turnOwner("/home#7"), null);
+  active = false;
+  assert.equal(await queue.turnOwner("/home#7"), undefined);
+});
