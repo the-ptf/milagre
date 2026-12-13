@@ -28,6 +28,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
   const studioNotes = [];
   const delivered = [];
   const approvals = [];
+  const approvalOptions = [];
   const reports = [];
   const made = [];
   const finished = [];
@@ -100,8 +101,9 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
       note: async (key, note) => deskNotes.push({ key, ...note }),
       permissionMode: () => mode,
       deliveryMode: () => mode,
-      approve: async (_key, request) => {
+      approve: async (_key, request, options) => {
         approvals.push(request);
+        approvalOptions.push(options);
         return decision;
       },
       changed: () => {},
@@ -115,7 +117,7 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
     },
   });
   const finish = (key, turnId = "t1") => studio.observe(key, { type: "turn-started", turnId }).then(() => studio.observe(key, { type: "turn-completed" }));
-  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, reports, made, finish, finished };
+  return { net, desk, studio, studioStore, deskNotes, studioNotes, delivered, approvals, approvalOptions, reports, made, finish, finished };
 }
 
 async function waitFor(check, timeoutMs = 5000) {
@@ -249,6 +251,7 @@ test("the first Delegation from a Chat to another computer asks the user, in any
     assert.equal(denied.approvals[0].title, "Send a Delegation to web / main / a new Chat on studio?");
     assert.equal(denied.approvals[0].allowForChat, true);
     assert.equal(denied.approvals[0].delegation.computer, "studio");
+    assert.deepEqual(denied.approvalOptions[0], { everyMode: true }, "Full permission doesn't answer it for the user");
     assert.equal(denied.delivered.length, 0, "nothing ran on studio");
     assert.deepEqual(denied.net.calls, ["delegation:prepare"]);
   }

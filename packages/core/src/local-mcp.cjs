@@ -139,6 +139,7 @@ function createLocalMcp({
         reachProject: (projectPath) => this.reachProject(chatId, projectPath),
         linkProjects: async () => agentScope(chatId).projects?.projectPaths ?? [],
         callerMode: () => host.callerMode(chatId),
+        chatMode: (target) => host.callerMode(target),
         confirm: (request) => host.confirm(chatId, request),
       };
     },

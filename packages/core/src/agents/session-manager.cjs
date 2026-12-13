@@ -252,9 +252,9 @@ class SessionManager {
     return true;
   }
 
-  askApproval(chatId, request) {
+  askApproval(chatId, request, { everyMode = false } = {}) {
     const permissions = this.sessions.get(chatId)?.session.permissions;
-    return permissions ? new Promise((resolve) => permissions.add(request, resolve)) : Promise.resolve("cancelled");
+    return permissions ? new Promise((resolve) => permissions.add(request, resolve, { everyMode })) : Promise.resolve("cancelled");
   }
 
   escalationDenial(chatId, call) {

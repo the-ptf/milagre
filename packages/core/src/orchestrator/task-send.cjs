@@ -19,8 +19,16 @@ async function runDirectMessage({ direct, prompt, images, videos, options, ports
   return chat;
 }
 
+function replyProjects(task) {
+  if (!task.remoteComputerId) return task.projectPath ? [task.projectPath] : [];
+  return task.executionGrant?.projectPaths ?? null;
+}
+
 function assertReplyGrant(task, grant) {
-  if (grant && (raisesMode(task.permissionMode, grant.permissionMode) || (task.projectPath && outsideGrant(grant, task.projectPath))))
+  if (!grant) return;
+  const projects = replyProjects(task);
+  const outside = projects === null || (projects === "*" ? grant.projectPaths !== "*" : projects.some((projectPath) => outsideGrant(grant, projectPath)));
+  if (outside || raisesMode(task.permissionMode, grant.permissionMode))
     throw new Error("That task runs beyond this Chat's Projects or permission mode, so only the owner can reply to it.");
 }
 

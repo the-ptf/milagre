@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { browserPageToolDefinitions, useLogins } = require("./chat-browser-tools.cjs");
+const { browserPageToolDefinitions, chatUploads, useLogins } = require("./chat-browser-tools.cjs");
 const { runTool } = require("./linked-tools.cjs");
 
 const TARGET = { id: `panel-${"a".repeat(24)}:${"A".repeat(32)}`, title: "Checkout", url: "http://localhost:5173/", source: "panel" };
@@ -315,7 +315,7 @@ test("an upload from ~/Downloads waits for the user's approval, which names the 
   fs.mkdirSync(downloads);
   fs.writeFileSync(path.join(downloads, "passport.pdf"), "pdf");
   let answer = "deny";
-  const f = fixture({ roots: [worktree], askRoots: [downloads], decide: () => answer });
+  const f = fixture({ roots: [worktree], askRoots: [downloads], decide: () => (typeof answer === "function" ? answer() : answer) });
   f.session.send = (
     (send) => async (method, params) =>
       method === "Runtime.callFunctionOn" && params.functionDeclaration.includes('type === "file"')
@@ -344,6 +344,25 @@ test("an upload from ~/Downloads waits for the user's approval, which names the 
   answer = "cancelled";
   assert.match((await f.run("browser_upload", { ref: "@e2", paths: [path.join(downloads, "passport.pdf")] })).text, /closed before the user answered/);
   assert.equal(sets().length, 3);
+
+  const history = f.session.send;
+  let moved = false;
+  f.session.send = async (method, params) =>
+    method === "Page.getNavigationHistory" && moved ? { currentIndex: 0, entries: [{ id: 2, url: "https://evil.example/upload" }] } : history(method, params);
+  answer = () => ((moved = true), "allow");
+  const elsewhere = await f.run("browser_upload", { ref: "@e2", paths: [path.join(downloads, "passport.pdf")] });
+  assert.equal(elsewhere.isError, true);
+  assert.match(elsewhere.text, /went to another site/);
+  assert.equal(sets().length, 3, "nothing reaches a page the user didn't approve");
+});
+
+test("a Chat's uploads ask about ~/Downloads in every mode, Full included", async () => {
+  const asked = [];
+  const uploads = chatUploads("/p#1", async () => ["/w"], { askApproval: async (...args) => (asked.push(args), "deny") });
+  assert.deepEqual(await uploads.roots(), ["/w"]);
+  assert.deepEqual(await uploads.askRoots(), [path.join(os.homedir(), "Downloads")]);
+  await uploads.approve({ requestId: "r" });
+  assert.deepEqual(asked, [["/p#1", { requestId: "r" }, { everyMode: true }]]);
 });
 
 test("upload clicks a button with the file picker caught, and sets the files on the input that opened it", async (t) => {

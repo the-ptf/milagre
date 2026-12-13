@@ -19,13 +19,13 @@ function executionMode(mode, grant) {
   return grant && raisesMode(mode, grant.permissionMode) ? callerMode(grant.permissionMode) : mode;
 }
 
-/** The grant an agent-made Angelo Routine's Runs carry: the Projects and mode of the Chat that set it up, never more than it had then. */
-function routineGrant({ createdBy, permissionMode }, scopeForChat) {
+/** The grant an agent-made Angelo Routine's Runs carry: the Projects and mode of the Chat that set it up (its saved mode when it has no live one), never more than the Routine's own mode. */
+function routineGrant({ createdBy, permissionMode }, scopeForChat, savedModeOf) {
   if (createdBy?.kind !== "agent") return null;
   const fallback = { projectPaths: [projectOfKey(createdBy.chatId)], permissionMode: "ask" };
   let scope;
   try {
-    scope = scopeForChat?.(createdBy.chatId, permissionMode) ?? fallback;
+    scope = scopeForChat?.(createdBy.chatId, savedModeOf?.(createdBy.chatId) ?? "ask") ?? fallback;
   } catch {
     scope = fallback;
   }

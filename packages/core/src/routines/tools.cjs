@@ -34,15 +34,19 @@ const OUTSIDE_REFUSED = "Routines in other Projects are unavailable here.";
 const APPROVAL_UNAVAILABLE = "This Routine needs the user's approval, which this Chat can't ask for. Change it in Milagre instead.";
 const MODE_NAMES = { auto: "Auto mode", full: "Full permission" };
 
-const runMode = (routine) => (["ask", "auto", "full"].includes(routine.permissionMode) ? routine.permissionMode : "auto");
+const knownMode = (mode) => (["ask", "auto", "full"].includes(mode) ? mode : null);
 
-function guardReasons(routine, caller) {
+function guardReasons(routine, caller, chatMode) {
   const { raisesMode } = require("../agents/permissions.cjs");
+  const stored = knownMode(routine.permissionMode) ?? "auto";
+  const runsIn = routine.target?.kind === "chat" && raisesMode(knownMode(chatMode) ?? "ask", stored) ? chatMode : stored;
   return [
     ...(routine.createdBy?.kind === "user" ? ["The user set up this Routine."] : []),
-    ...(raisesMode(runMode(routine), caller) ? [`Its Runs work in ${MODE_NAMES[runMode(routine)]}, more than this Chat's agent has.`] : []),
+    ...(raisesMode(runsIn, caller) ? [`Its Runs work in ${MODE_NAMES[runsIn]}, more than this Chat's agent has.`] : []),
   ];
 }
+
+const runShape = (routine) => JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model]);
 
 const togglesOnly = (patch) => Object.keys(patch).length === 1 && typeof patch.enabled === "boolean";
 
@@ -164,6 +168,7 @@ function createRoutineTools({
       },
       linkProjects = async () => [],
       callerMode = async () => "ask",
+      chatMode = async () => null,
       confirm = async () => {
         throw new Error(APPROVAL_UNAVAILABLE);
       },
@@ -193,7 +198,7 @@ function createRoutineTools({
       return routine;
     };
     const approved = async (routine, action, detail) => {
-      const reasons = guardReasons(routine, await callerMode());
+      const reasons = guardReasons(routine, await callerMode(), routine.target?.kind === "chat" ? await chatMode(routine.target.chatId) : null);
       if (!reasons.length) return;
       await confirm({ title: `${action} "${routine.name}"?`, description: reasons.join(" "), detail: JSON.stringify(detail, null, 2) });
     };
@@ -375,6 +380,8 @@ function createRoutineTools({
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
           await approved(routine, "Run the Routine", { prompt: routine.prompt });
+          if (runShape(store.get(id)) !== runShape(routine))
+            throw new Error(`"${routine.name}" changed while waiting for the user, so it didn't run. Run it again to ask about what it does now.`);
           const run = await scheduler.runNow(id);
           const detail = run?.error ?? run?.summary;
           return `Ran "${routine.name}": ${run?.status ?? "unknown"}.${detail ? ` ${detail}` : ""}`;

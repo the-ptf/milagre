@@ -218,23 +218,35 @@ async function approveUpload(uploads, files, target) {
     throw new Error("The user declined this upload from ~/Downloads. Don't try again unless they ask; copy the file into the Worktree if they want it sent.");
 }
 
-async function chosenFiles(paths, uploads, target) {
+async function stillOnApprovedSite(session, target) {
+  const { currentIndex, entries } = await session.send("Page.getNavigationHistory");
+  if (pageOrigin(entries?.[currentIndex]?.url ?? "") !== pageOrigin(target.url))
+    throw new Error("The page went to another site while the user decided, so nothing was uploaded. Ask again on the page they approved.");
+}
+
+async function chosenFiles(paths, uploads, target, session) {
   const chosen = await uploadable(paths, await uploads.roots(), (await uploads.askRoots?.()) ?? []);
   const asked = chosen.filter((file) => file.asks);
-  if (asked.length) await approveUpload(uploads, asked, target);
-  return chosen;
+  if (!asked.length) return { chosen, guard: async () => {} };
+  await approveUpload(uploads, asked, target);
+  return { chosen, guard: () => stillOnApprovedSite(session, target) };
+}
+
+async function setFiles(session, params, guard) {
+  await guard();
+  await session.send("DOM.setFileInputFiles", params, 60000);
 }
 
 /**
  * @param {string} chatId
  * @param {(chatId: string) => Promise<string[]>} worktreePaths
- * @param {{ askApproval(chatId: string, request: object): Promise<string> }} agents
+ * @param {{ askApproval(chatId: string, request: object, options?: { everyMode?: boolean }): Promise<string> }} agents
  */
 function chatUploads(chatId, worktreePaths, agents) {
   return {
     roots: () => worktreePaths(chatId),
     askRoots: async () => [path.join(require("node:os").homedir(), "Downloads")],
-    approve: (request) => agents.askApproval(chatId, request),
+    approve: (request) => agents.askApproval(chatId, request, { everyMode: true }),
   };
 }
 
@@ -427,7 +439,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
       run: async (input) => {
         if (!input.ref === !input.selector) throw new Error("Pass a ref or a selector.");
         const { target, session, state, files } = await on(input);
-        const chosen = await chosenFiles(input.paths, uploads, target);
+        const { chosen, guard } = await chosenFiles(input.paths, uploads, target, session);
         const summary = chosen.map((file) => `${file.name} (${megabytes(file.size)})`).join(", ");
         const placed = files ? await files(chosen.map((file) => file.path)) : chosen.map((file) => file.path);
         let node;
@@ -445,7 +457,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
         );
         if (field) {
           if (!field.multiple && placed.length > 1) throw new Error("That file field takes one file.");
-          await session.send("DOM.setFileInputFiles", { files: placed, backendNodeId: node }, 60000);
+          await setFiles(session, { files: placed, backendNodeId: node }, guard);
           await settle();
           return done(target, `Attached ${summary}.`);
         }
@@ -470,7 +482,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
             throw new Error(`Clicking ${input.ref} opened no file picker. Take a snapshot and pass the button that opens it, or the file input's selector.`);
           if (chooser.mode === "selectSingle" && placed.length > 1) throw new Error("That file field takes one file.");
           if (!chooser.backendNodeId) throw new Error("The file picker that opened has no field to set files on.");
-          await session.send("DOM.setFileInputFiles", { files: placed, backendNodeId: chooser.backendNodeId }, 60000);
+          await setFiles(session, { files: placed, backendNodeId: chooser.backendNodeId }, guard);
         } finally {
           off();
           await session.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});

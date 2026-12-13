@@ -499,13 +499,16 @@ class Delegations {
   }
 
   remoteApproval(fromChat, computer, delegation) {
-    return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation });
+    return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation }, true);
   }
 
-  async askOnce(fromChat, grant, card) {
+  ask(fromChat, request, everyMode = false) {
+    return this.ports.approve(fromChat, { requestId: this.id(), kind: "delegation", tool: "Delegation", ...request }, { everyMode });
+  }
+
+  async askOnce(fromChat, grant, card, everyMode = false) {
     if (this.data.grants.includes(grant)) return "allow";
-    const title = `Send a Delegation to ${card.delegation.target}?`;
-    const decision = await this.ports.approve(fromChat, { requestId: this.id(), kind: "delegation", tool: "Delegation", title, allowForChat: true, ...card });
+    const decision = await this.ask(fromChat, { title: `Send a Delegation to ${card.delegation.target}?`, allowForChat: true, ...card }, everyMode);
     if (decision !== "allow-for-chat") return decision;
     this.data.grants.push(grant);
     await this.persist();
@@ -519,10 +522,7 @@ class Delegations {
 
   raiseApproval(fromChat, mode, delegation) {
     const modeName = mode === "full" ? "Full permission" : "Auto mode";
-    return this.ports.approve(fromChat, {
-      requestId: this.id(),
-      kind: "delegation",
-      tool: "Delegation",
+    return this.ask(fromChat, {
       title: delegation.negotiation
         ? `Open a Negotiation with ${delegation.target} in ${modeName}?`
         : `Send a Delegation to ${delegation.target} in ${modeName}?`,

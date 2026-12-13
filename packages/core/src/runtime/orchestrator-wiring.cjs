@@ -187,6 +187,11 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
+function routineRunsTo(orchestrator, executionScopeForChat, heldState) {
+  const savedModeOf = (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.permissionMode;
+  return (prompt, run) => orchestrator.sendFromRoutine(prompt, { ...run, executionGrant: routineGrant(run, executionScopeForChat, savedModeOf) });
+}
+
 function registerOrchestrator(
   { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
   {
@@ -342,7 +347,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, { ...run, executionGrant: routineGrant(run, executionScopeForChat) }));
+  routines?.useOrchestrator?.(routineRunsTo(orchestrator, executionScopeForChat, heldState));
   commands.handle("orchestrator:read", () => orchestrator.snapshot());
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());

@@ -926,6 +926,25 @@ test("a reply to a task's message goes to that task: it answers its question or 
   assert.equal(store.read().tasks.length, 1, "no new task");
 });
 
+test("a Chat replies to its own task after it moved to another computer, but not to a task beyond its Projects or mode", async (t) => {
+  const { orchestrator, store } = setup(t, { reply: BRIEFED });
+  const grant = { projectPaths: ["/p/rdfood"], permissionMode: "ask" };
+  const task = await orchestrator.send("dark mode on bankline settings", {}, grant);
+  await until(() => store.task(task.id)?.state === "waiting");
+  store.updateTask(task.id, () => ({ projectPath: "/other/rdfood", remoteComputerId: "studio", remoteTaskId: "t9" }));
+  const brief = store.read().messages.find((message) => message.kind === "brief");
+  const refused = /only the owner can reply/;
+  const reply = (text, from) =>
+    orchestrator.send(text, { replyTo: brief.id }, from).then(
+      () => null,
+      (error) => error.message,
+    );
+  assert.doesNotMatch((await reply("only light and dark please", grant)) ?? "", refused);
+  assert.match((await reply("and ship it", { projectPaths: ["/p/gym"], permissionMode: "ask" })) ?? "", refused);
+  store.updateTask(task.id, () => ({ executionGrant: null }));
+  assert.match((await reply("and ship it", grant)) ?? "", refused, "a moved task with no grant of its own can't be matched to this Chat's Projects");
+});
+
 test("a follow-up the router sends to a task that hasn't started joins its prompt instead of failing", async (t) => {
   let reply = BRIEFED;
   const { orchestrator, store, ports } = setup(t, { reply: null });
@@ -1630,6 +1649,13 @@ test("an Angelo Routine an agent set up runs within that Chat's Projects and mod
     }),
     { projectPaths: ["/p/gym"], permissionMode: "ask" },
   );
+  const liveless = (_chatId, savedMode) => ({ projectPaths: ["/p/gym"], permissionMode: savedMode });
+  assert.equal(
+    routineGrant({ createdBy, permissionMode: "full" }, liveless, () => "ask").permissionMode,
+    "ask",
+    "with no live mode the Chat's saved mode counts, not the Routine's",
+  );
+  assert.equal(routineGrant({ createdBy, permissionMode: "full" }, liveless, () => undefined).permissionMode, "ask");
   const task = await orchestrator.sendFromRoutine("triage the rdfood inbox", { ...RUN, permissionMode: "auto", executionGrant: grant });
   assert.equal(store.task(task.id).permissionMode, "auto");
   assert.deepEqual(store.task(task.id).executionGrant, grant);
