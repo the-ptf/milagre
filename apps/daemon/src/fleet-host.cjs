@@ -21,6 +21,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   let refreshing = false;
   let closed = false;
   let expiry;
+  let shared = [];
   const client = createFleetClient({
     random: randomBytes,
     now,
@@ -43,7 +44,29 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       host: null,
     }),
     changed: track,
+    shared: () => shared,
   });
+  async function refreshShared() {
+    const excluded = new Set(client.view().excluded);
+    const next = (await projects()).map((p) => p.path).filter((project) => !excluded.has(project));
+    const changed = JSON.stringify(next) !== JSON.stringify(shared);
+    shared = next;
+    if (changed) track();
+  }
+  async function publishRoute() {
+    await refreshShared();
+    if (shared.length && !phone.status().enabled) {
+      await phone.setEnabled(true, { pairing: false });
+      await phone.settled();
+    }
+    return shared.length ? await phone.fleetRoute() : null;
+  }
+  async function announce(snapshot) {
+    const me = snapshot?.members?.find((m) => m.id === snapshot.me);
+    if (!me) return;
+    const route = await publishRoute();
+    if (JSON.stringify(route) !== JSON.stringify(me.host)) await client.command({ op: "host", host: route });
+  }
   function track() {
     if (closed || !enabled) return;
     const snapshot = client.view().snapshot;
@@ -71,21 +94,16 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   }
   async function command(input) {
     if (!input || typeof input.op !== "string") throw new Error("Choose a Fleet action.");
-    if (input.op === "projects") {
+    if (input.op === "exclude") {
       const current = await client.command({ op: "local" });
       if (!current.snapshot?.members) throw new Error("Join a fleet first.");
-      const known = new Set((await projects()).map((p) => p.path));
-      if (!Array.isArray(input.projects) || !input.projects.every((p) => known.has(p))) throw new Error("Choose local Projects.");
-      if (input.projects.length && !phone.status().enabled) {
-        await phone.setEnabled(true, { pairing: false });
-        await phone.settled();
-      }
-      const host = input.projects.length ? await phone.fleetRoute() : null;
-      if (input.projects.length && !host) throw new Error("Turn on Phone & sharing before sharing Projects.");
+      if (!Array.isArray(input.excluded) || !input.excluded.every((p) => typeof p === "string")) throw new Error("Choose local Projects.");
       await client.command(input);
+      const host = await publishRoute();
+      if (shared.length && !host) throw new Error("Turn on Phone & sharing before sharing Projects.");
       return client.command({ op: "host", host });
     }
-    if (input.op === "host") throw new Error("Choose the Projects to share on this computer.");
+    if (input.op === "host") throw new Error("Choose the Projects to keep on this computer only.");
     if (input.op === "migrate") {
       const state = await client.command({ op: "local" });
       const keys = input.keys ?? [input.key];
@@ -100,8 +118,12 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       for (const key of keys) await phone.removeDevice(key);
       return client.view();
     }
-    const state = await client.command(input);
-    if (input.op !== "local") await syncComputers(state);
+    let state = await client.command(input);
+    if (input.op !== "local") {
+      await announce(state.snapshot).catch(() => {});
+      state = state.link ? { ...client.view(), link: state.link, until: state.until } : client.view();
+      await syncComputers(state);
+    }
     return state;
   }
   let operations = Promise.resolve();
@@ -118,13 +140,10 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
         if (closed || !enabled) return;
         const state = await client.command({ op: "local" });
         if (state.fleet) {
+          await refreshShared();
           try {
             const current = await client.command({ op: "read" });
-            const me = current.snapshot?.members?.find((m) => m.id === current.snapshot.me);
-            if (me) {
-              const route = current.projects.length ? await phone.fleetRoute() : null;
-              if (JSON.stringify(route) !== JSON.stringify(me.host)) await client.command({ op: "host", host: route });
-            }
+            await announce(current.snapshot);
           } finally {
             if (!closed) await syncComputers(client.view());
           }
@@ -154,6 +173,7 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
     onSetting?.(enabled);
     if (enabled) {
       await client.command({ op: "local" });
+      await refreshShared().catch(() => {});
       track();
       startRefresh();
     } else {
