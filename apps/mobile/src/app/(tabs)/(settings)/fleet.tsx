@@ -65,7 +65,7 @@ function FleetPage() {
       command: fleetCommand,
       connect,
       initialLink,
-      joinInitialLink: params.scanned === "1",
+      scanToken: params.scanned,
       scanInvite: () => router.push({ pathname: "/add-computer", params: { fleet: "1" } }),
     }),
     map = ui.map;

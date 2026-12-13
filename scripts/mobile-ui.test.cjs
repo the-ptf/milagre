@@ -3174,9 +3174,9 @@ test("Join fleet scans when the invitation is empty, joins a deep-linked invite 
       return { fleet: false, snapshot: null };
     };
     const { useFleet } = load("../../../packages/shared/src/use-fleet.ts", { react: host, "./fleet.mjs": require("../packages/shared/src/fleet.mjs") });
-    const render = () => {
+    const render = (extra) => {
       host.begin();
-      return useFleet({ command, connect: async () => {}, ...options });
+      return useFleet({ command, connect: async () => {}, ...options, ...extra });
     };
     const join = (ui) => ui.sections.flatMap((section) => section.actions).find((item) => item.label === "Join fleet");
     return { host, commands, render, join };
@@ -3213,7 +3213,7 @@ test("Join fleet scans when the invitation is empty, joins a deep-linked invite 
   } finally {
     desktop.host.unmount();
   }
-  const prefilled = setup({ initialLink: link, joinInitialLink: false });
+  const prefilled = setup({ initialLink: link, scanToken: undefined });
   try {
     prefilled.render();
     await settle();
@@ -3228,7 +3228,7 @@ test("Join fleet scans when the invitation is empty, joins a deep-linked invite 
   } finally {
     prefilled.host.unmount();
   }
-  const linked = setup({ initialLink: link, joinInitialLink: true });
+  const linked = setup({ initialLink: link, scanToken: "1" });
   try {
     linked.render();
     await settle();
@@ -3237,6 +3237,14 @@ test("Join fleet scans when the invitation is empty, joins a deep-linked invite 
       [{ op: "join", link }],
     );
     assert.equal(linked.render().link, link);
+    linked.render().setLink("");
+    assert.equal(linked.render().link, "");
+    linked.render();
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 1, "the same token does not join twice");
+    linked.render({ scanToken: "2" });
+    await settle();
+    assert.equal(linked.render({ scanToken: "2" }).link, link);
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 2, "a new scan of the same invite joins once more");
   } finally {
     linked.host.unmount();
   }
