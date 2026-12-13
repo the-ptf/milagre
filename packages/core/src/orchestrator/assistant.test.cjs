@@ -211,3 +211,103 @@ test("only the assistant Chat gets the show and recall tools, recall searches th
   ]);
   assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
 });
+
+function steeringChat(t) {
+  const { replyAfter } = require("../linked-tools.cjs");
+  const { store } = setup(t);
+  const transcript = [];
+  const sends = [];
+  const angelo = createAssistant({
+    store,
+    settings: () => store.read().settings,
+    now: () => 1000,
+    ports: {
+      chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
+      chatsHome: async () => HOME,
+      projectWorktree: async () => "main",
+      chatExists: async () => true,
+      emptyChat: async () => 7,
+      send: async (request) => {
+        sends.push(request);
+        transcript.push({ session_id: 7, role: "user", body: request.body, clientMessageId: request.clientMessageId });
+      },
+      replyAfter: async (_chat, messageId) => replyAfter(transcript, 7, messageId),
+    },
+  });
+  const message = (id) => store.read().messages.find((item) => item.id === id);
+  return {
+    store,
+    angelo,
+    sends,
+    reply: (body, outcome = null) => transcript.push({ session_id: 7, role: "assistant", body, ...(outcome ? { outcome } : {}) }),
+    answerTo: (id) => store.read().messages.find((item) => item.answers === id)?.text,
+    message,
+    ask: async (text, extra = {}) => {
+      const said = store.addMessage({ role: "user", text, pending: true, ...extra });
+      void angelo.ask({ messageId: said.id, text, permissionMode: "auto", spoken: extra.call ? "en" : null });
+      await settled();
+      return said;
+    },
+    endTurn: async (type = "turn-completed") => {
+      angelo.observe(`${HOME}#7`, { type });
+      await settled();
+      await settled();
+    },
+  };
+}
+
+test("a question asked while a lookup runs steers the Chat, and the interrupted question is asked again and answered", async (t) => {
+  const { sends, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const model = await ask("which model are you using?", { call: "call-1" });
+  reply("Checking the routing settings.");
+  const calendar = await ask("what's on my calendar today?", { call: "call-1" });
+
+  assert.equal(sends[1].delivery, "now", "the new message steers the running turn");
+  assert.match(sends[1].prompt, /which model are you using\?/, "the steered turn knows the earlier question is still open");
+  assert.equal(message(model.id).status, "Coming back to this after your newer message…");
+
+  reply("Two meetings today, the first at 10.", "completed");
+  await endTurn();
+  assert.equal(answerTo(calendar.id), "Two meetings today, the first at 10.");
+  assert.equal(answerTo(model.id), undefined, "the earlier question isn't answered with the calendar");
+  assert.equal(message(model.id).pending, true, "the earlier question stays open");
+
+  const again = sends[2];
+  assert.equal(again.body, "which model are you using?", "nobody had to repeat it");
+  assert.equal(again.clientMessageId, `${model.id}:again-1`);
+  assert.equal(again.delivery, "now");
+  assert.match(again.prompt, /^A later message interrupted you/);
+
+  reply("I'm routing on Codex and answering lookups on Claude Sonnet.", "completed");
+  await endTurn();
+  assert.equal(answerTo(model.id), "I'm routing on Codex and answering lookups on Claude Sonnet.");
+  assert.equal(message(model.id).pending, false);
+  assert.equal(sends.length, 3);
+});
+
+test("when the steered reply already answered the interrupted question, asking it again adds no second answer", async (t) => {
+  const { store, sends, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const model = await ask("which model are you using?");
+  reply("Checking the routing settings.");
+  const readme = await ask("what does the README say?");
+  reply("You're on Claude Sonnet. The README says it's a scratch project.", "completed");
+  await endTurn();
+  assert.equal(answerTo(readme.id), "You're on Claude Sonnet. The README says it's a scratch project.");
+  assert.match(sends[2].prompt, /reply with only ANSWERED_ABOVE/);
+
+  reply("ANSWERED_ABOVE.", "completed");
+  await endTurn();
+  assert.equal(answerTo(model.id), undefined);
+  assert.equal(message(model.id).pending, false, "the question no longer waits");
+  assert.equal(store.read().messages.filter((item) => item.role === "bot").length, 1);
+});
+
+test("a stopped turn doesn't ask the interrupted question again", async (t) => {
+  const { sends, reply, answerTo, ask, endTurn } = steeringChat(t);
+  const first = await ask("which model are you using?");
+  await ask("and the calendar?");
+  reply("", "cancelled");
+  await endTurn("turn-cancelled");
+  assert.equal(sends.length, 2);
+  assert.match(answerTo(first.id), /it was stopped/);
+});
