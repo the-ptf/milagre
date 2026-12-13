@@ -166,8 +166,8 @@ async function queuedId(states, key, clientMessageId) {
 
 /**
  * A lookup in its Chat's queue, found by the message id Angelo sent it under; removed only when it hasn't started.
- * `interruptTurn` interrupts the Chat only while its running turn is still the one that message started, deciding
- * and interrupting inside the Project's state update so no message the owner sends can land in between. A turn still
+ * `interruptTurn` interrupts the Chat only while its running turn is the one that message started (`starter`) and no
+ * newer message steered it, deciding and interrupting inside the Project's state update so no message the owner sends can land in between. A turn still
  * waiting for a provider handoff's brief has the handoff cancelled instead, as Stop does.
  */
 function lookupQueue(states, commands, chats = null, agents = null) {
@@ -178,7 +178,7 @@ function lookupQueue(states, commands, chats = null, agents = null) {
       await states.update(
         projectOfKey(key),
         (state) => {
-          if (!chats?.activeTurn(key)) return state;
+          if (chats?.activeTurn(key)?.starter !== clientMessageId) return state;
           const said = state.messages.findLast((message) => message.session_id === sessionId && message.role === "user");
           if (said?.clientMessageId !== clientMessageId) return state;
           interrupted = true;

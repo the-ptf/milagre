@@ -179,7 +179,7 @@ test("a stopped lookup that left its Chat's queue as it was removed counts as no
 test("a lookup's turn is interrupted only while it still runs and is still that lookup's, decided in the same state update", async () => {
   const { lookupQueue } = require("./orchestrator-wiring.cjs");
   const log = [];
-  let active = true;
+  let active = "m1";
   const state = {
     sessions: { 7: {} },
     messages: [
@@ -191,7 +191,7 @@ test("a lookup's turn is interrupted only while it still runs and is still that 
   let tail = Promise.resolve();
   const states = { update: (_path, change) => (tail = tail.then(() => ({ state: change(state) }))) };
   const agents = { interrupt: async (key) => void log.push(`interrupt ${key}`) };
-  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active }, agents);
+  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active && { starter: active } }, agents);
   const ownerSays = () =>
     states.update(
       "/home",
@@ -206,7 +206,9 @@ test("a lookup's turn is interrupted only while it still runs and is still that 
 
   log.length = 0;
   assert.equal(await queue.interruptTurn("/home#7", "m1"), false, "the running turn is the owner's now");
+  active = "owner-2";
   state.messages.push({ session_id: 7, role: "user", clientMessageId: "m2" });
+  assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "a lookup that steered the owner's turn doesn't own it");
   active = false;
   assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "no turn runs");
   assert.deepEqual(log, []);
@@ -218,7 +220,7 @@ test("stopping a lookup whose turn waits for a provider handoff cancels the hand
   const state = { sessions: { 7: {} }, messages: [{ session_id: 7, role: "user", clientMessageId: "m1" }] };
   const states = { update: async (_path, change) => ({ state: change(state) }) };
   const chats = {
-    activeTurn: () => ({}),
+    activeTurn: () => ({ starter: "m1" }),
     preparing: new Map([["/home#7", {}]]),
     cancelHandoff: async (key) => void log.push(`cancel handoff ${key}`),
   };
