@@ -9,27 +9,31 @@ import { radius } from "./design-tokens";
 import { tap } from "./primitives/tap";
 import { useTheme } from "./theme";
 
-const HEIGHT = 32;
-const HANDLE = 4;
-const INSET = 12;
+const HEIGHT = 44;
+const BALL = 36;
+const INSET = HEIGHT / 2;
+const STOP = 6;
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6, reduceMotion: ReduceMotion.System };
 
-/** The model sheet's thinking-effort slider: one stop per level, a bar handle that springs between them, drag anywhere
- * or tap a stop. Each new level ticks a selection haptic; VoiceOver steps it with swipe up and down. */
+/** The model sheet's thinking-effort slider: a filled capsule with one dot per level and a ball that springs between them,
+ * drag anywhere or tap a stop. Ultra fills purple. Each new level ticks a selection haptic; VoiceOver steps it with swipe
+ * up and down. */
 export function EffortSlider({
   index,
   count,
   label,
   valueText,
+  ultra = false,
   onChange,
 }: {
   index: number;
   count: number;
   label: string;
   valueText: string;
+  ultra?: boolean;
   onChange: (index: number) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const scale = useMotionScale();
   const [width, setWidth] = useState(0);
   const span = Math.max(1, width - INSET * 2);
@@ -46,9 +50,10 @@ export function EffortSlider({
     tap();
     onChange(next);
   };
-  const gesture = sliderGesture({ x, last, span, steps, pick, scale });
-  const fill = useAnimatedStyle(() => ({ width: x.get() + HANDLE }));
-  const handle = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() - HANDLE / 2 }] }));
+  const dragging = useSharedValue(0);
+  const gesture = sliderGesture({ x, last, span, steps, pick, scale, dragging });
+  const fill = useAnimatedStyle(() => ({ width: x.get() + INSET }));
+  const ball = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() - BALL / 2 }, { scale: 1 + dragging.get() * 0.08 }] }));
 
   return (
     <GestureDetector gesture={gesture}>
@@ -65,29 +70,54 @@ export function EffortSlider({
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         style={{
           height: HEIGHT,
-          borderRadius: radius.control,
+          borderRadius: radius.full,
           borderCurve: "continuous",
           backgroundColor: colors.field,
           overflow: "hidden",
           justifyContent: "center",
         }}
       >
-        <Animated.View style={[{ position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: withAlpha(colors.ink, 0.12) }, fill]} />
+        <Animated.View
+          style={[
+            {
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              borderRadius: radius.full,
+              backgroundColor: ultra ? withAlpha(colors.purple, 0.45) : withAlpha(colors.ink, 0.15),
+            },
+            fill,
+          ]}
+        />
         {width > 0 &&
           Array.from({ length: count }, (_, stop) => (
             <View
               key={stop}
               style={{
                 position: "absolute",
-                left: INSET + (span * stop) / steps - 2,
-                width: 4,
-                height: 4,
+                left: INSET + (span * stop) / steps - STOP / 2,
+                width: STOP,
+                height: STOP,
                 borderRadius: radius.full,
-                backgroundColor: colors.ink4,
+                backgroundColor: stop <= index ? colors.ink3 : colors.ink4,
               }}
             />
           ))}
-        <Animated.View style={[{ position: "absolute", left: 0, width: HANDLE, height: 20, borderRadius: radius.full, backgroundColor: colors.ink }, handle]} />
+        <Animated.View
+          style={[
+            {
+              position: "absolute",
+              left: 0,
+              width: BALL,
+              height: BALL,
+              borderRadius: radius.full,
+              backgroundColor: scheme === "dark" ? colors.ink : colors.surface,
+              boxShadow: colors.shadowCard,
+            },
+            ball,
+          ]}
+        />
       </View>
     </GestureDetector>
   );
@@ -100,8 +130,10 @@ function sliderGesture({
   steps,
   pick,
   scale,
+  dragging,
 }: {
   x: SharedValue<number>;
+  dragging: SharedValue<number>;
   last: SharedValue<number>;
   span: number;
   steps: number;
@@ -123,6 +155,12 @@ function sliderGesture({
   return Gesture.Race(
     Gesture.Pan()
       .minDistance(2)
+      .onBegin(() => {
+        dragging.set(springTo(1, SPRING, scale));
+      })
+      .onFinalize(() => {
+        dragging.set(springTo(0, SPRING, scale));
+      })
       .onUpdate((event) => {
         x.set(Math.min(INSET + span, Math.max(INSET, event.x)));
         land(event.x);
