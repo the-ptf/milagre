@@ -6,7 +6,7 @@ const path = require("node:path");
 const { b64url, boxKeyPair, fromB64url } = require("@milagre/shared/relay-crypto");
 const { startDaemon } = require("./server.cjs");
 const { connect } = require("./client.cjs");
-const { connectPhone, random, until } = require("./relay-test-kit.cjs");
+const { allowPendingDevices, connectPhone, random, until } = require("./relay-test-kit.cjs");
 
 // Nothing may dial relay.milagre.cloud.
 const startRelay = () => ({ status: () => "online", close: async () => {} });
@@ -40,13 +40,7 @@ test("a phone learns the LAN route over the bridge, is allowed on its first LAN 
   });
   client = await connect({ dataDir });
   const asked = [];
-  client.on("event", ({ channel, payload }) => {
-    if (channel !== "devices:pending") return;
-    for (const request of payload?.requests ?? []) {
-      asked.push(request.kind);
-      void client.call("devices:allow", [request.code]).catch(() => {});
-    }
-  });
+  allowPendingDevices(client, (request) => asked.push(request.kind));
 
   await client.call("phone:set-enabled", [true]);
   // Turning it on returns while the bridge and the LAN listener are still starting.
