@@ -221,6 +221,7 @@ const PATHS = Object.freeze({
   "linear:issues": none,
   "linear:worktree-issues": ([projectPath]) => [projectPath],
   "github:issues": ([value]) => [value?.projectPath],
+  "chat:task-target": ([projectPath]) => [projectPath],
   "chat:send-status": ([projectPath]) => [projectPath],
   "checkpoint:list": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:preview": ([value]) => [chatProject(value?.chatId)],

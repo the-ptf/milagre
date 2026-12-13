@@ -2,7 +2,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { Directory, File, Paths } from "expo-file-system";
 import { createOutbox, type OutboxData } from "@milagre/shared/outbox";
-import type { OrchestratorSnapshot } from "@milagre/shared/orchestrator";
 import { deliverOutbox } from "@milagre/shared/outbox-delivery";
 import { createClient, type Client } from "./client";
 import { phoneOutboxTransport } from "./outbox-transport";
@@ -48,7 +47,7 @@ export const outbox = createOutbox({
     },
   },
   available: (item) => AppState.currentState === "active" && hosts.some((host) => host.id === item.computerId),
-  readTasks: async (item) => (await clientFor(item.computerId).call<OrchestratorSnapshot>("orchestrator:read", [])).tasks,
+  isTaskChat: (item, sessionId, taskId) => clientFor(item.computerId).call<boolean>("chat:task-target", [item.owner, sessionId, taskId]),
   deliver: (item, update) => deliverOutbox(item, update, phoneOutboxTransport(clientFor(item.computerId), item, SENT_FROM)),
 });
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);

@@ -5,6 +5,7 @@ export const SEND_RETRY_BUDGET = 10 * 60 * 1000;
 export const READ_RETRY_BUDGET = 60 * 1000;
 /** Ends an error's message when the computer never received the call, so the words survive any hop that keeps only the message. */
 export const NOT_SENT = "Your command was not sent.";
+export const TASK_CHAT_CHANGED = "This Chat is no longer the current Chat for this task.";
 
 const RELAY_LOST = new Set(["lost", "host-offline"]);
 
@@ -68,7 +69,7 @@ export async function retryDelivery(attempt, { status, ...options }) {
   } catch (error) {
     const known = await receipt();
     if (known) return known;
-    if (uncertain && retryKind(error) === "unsent") throw uncertain;
+    if (uncertain && (retryKind(error) === "unsent" || ipcErrorMessage(error).endsWith(TASK_CHAT_CHANGED))) throw uncertain;
     throw error;
   }
 }

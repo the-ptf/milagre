@@ -46,7 +46,7 @@ export const outbox = createOutbox({
       });
     },
   },
-  readTasks: async (item) => (await bridgeForKey(item.owner).readOrchestrator()).tasks,
+  isTaskChat: (item, sessionId, taskId) => bridgeForKey(item.owner).isTaskChat(item.owner, sessionId, taskId),
   available: (item) =>
     item.computerId === LOCAL_COMPUTER || computersSnapshot().computers.some((computer) => computer.id === item.computerId && computer.state === "online"),
   deliver: (item, update) => {

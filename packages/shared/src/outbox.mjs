@@ -1,6 +1,5 @@
 import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
-import { unqualifyKey } from "./chat-scopes.mjs";
-import { retryKind } from "./send-retry.mjs";
+import { retryKind, TASK_CHAT_CHANGED } from "./send-retry.mjs";
 import { ipcErrorMessage } from "./result.mjs";
 
 export const canCancelOutbox = (item) => item.status !== "sending" && item.phase !== "dispatching";
@@ -24,17 +23,26 @@ export function taskRecoveryTarget(item, computerId, owner, chat) {
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const failedRedirect = (item) => item.redirected === true && item.status === "failed" && item.phase === "ready";
 function storeForVersionOne(item) {
-  if (!failedRedirect(item)) return item;
+  const pending = item.redirected && item.taskId && (item.status === "queued" || item.status === "sending");
+  if (!pending && !failedRedirect(item)) return item;
   return {
     ...item,
-    conversation: `failed:${item.id}`,
-    phase: "creating",
+    conversation: pending ? item.conversation : `failed:${item.id}`,
+    status: "failed",
+    phase: item.phase === "dispatching" ? "dispatching" : "creating",
+    ...(pending ? { redirectQueued: true } : {}),
     redirectError: item.error,
-    error: "Update Milagre to retry this reply, or cancel it here.",
+    error: item.phase === "dispatching" ? "Update Milagre to check delivery of this reply." : "Update Milagre to retry this reply, or cancel it here.",
   };
 }
 function restoreDeliveryQueue(item) {
-  if (item.redirected !== true || item.request.sessionId == null || item.conversation !== `failed:${item.id}`) return item;
+  if (item.redirected !== true || item.request.sessionId == null) return item;
+  if (item.taskId) item = { ...item, request: { ...item.request, expectedTaskId: item.taskId } };
+  if (item.redirectQueued === true && item.status === "failed" && typeof item.redirectError === "string") {
+    const { redirectQueued: _queued, redirectError, ...reply } = item;
+    return { ...reply, status: "queued", phase: item.phase === "dispatching" ? "dispatching" : "ready", error: redirectError };
+  }
+  if (item.conversation !== `failed:${item.id}`) return item;
   const conversation = `chat:${item.request.sessionId}`;
   if (item.status !== "failed" || item.phase !== "creating" || typeof item.redirectError !== "string") return { ...item, conversation };
   const { redirectError, ...reply } = item;
@@ -64,7 +72,7 @@ export function unsentOutboxItem({ computerId, computerName, request, link, chat
 }
 
 /** One durable outbox per device. Writes commit before the composer clears or any remote mutation starts. */
-export function createOutbox({ storage, deliver, available, readTasks, now = Date.now }) {
+export function createOutbox({ storage, deliver, available, isTaskChat, now = Date.now }) {
   let snapshot = { loaded: false, items: [], error: "" };
   let revision = 0;
   let serial = Promise.resolve();
@@ -121,17 +129,7 @@ export function createOutbox({ storage, deliver, available, readTasks, now = Dat
   });
   void ready.catch(() => {});
   async function requireTaskChat(item, sessionId) {
-    if (!item.taskId) return;
-    const tasks = await readTasks?.(item);
-    const task = tasks?.find((entry) => entry.id === item.taskId);
-    if (
-      !task ||
-      task.remoteTaskId ||
-      task.remoteComputerId ||
-      (task.state !== "started" && task.state !== "failed") ||
-      (task.projectPath !== item.owner && task.projectPath !== unqualifyKey(item.owner)) ||
-      task.sessionId !== sessionId
-    )
+    if (item.taskId && (await isTaskChat?.(item, sessionId, item.taskId)) !== true)
       throw new Error("Angelo hasn't confirmed this as the task's current Chat. Your reply is still saved.");
   }
   async function update(id, patch) {
@@ -194,7 +192,8 @@ export function createOutbox({ storage, deliver, available, readTasks, now = Dat
       const current = snapshot.items.find((entry) => entry.id === item.id);
       if (current && !snapshot.error) {
         const retry = retryKind(error);
-        const phase = retry === "unsent" && item.phase !== "dispatching" ? "ready" : current.phase;
+        const rejectedTarget = item.redirected && item.taskId && ipcErrorMessage(error).endsWith(TASK_CHAT_CHANGED);
+        const phase = (retry === "unsent" || rejectedTarget) && item.phase !== "dispatching" ? "ready" : current.phase;
         const unknownSetup = phase === "creating";
         await update(item.id, {
           status: retry && !unknownSetup ? "queued" : "failed",
@@ -274,7 +273,7 @@ export function createOutbox({ storage, deliver, available, readTasks, now = Dat
           phase: "ready",
           createWorktree: undefined,
           conversation: `chat:${target.sessionId}`,
-          request: { ...item.request, ...target },
+          request: { ...item.request, ...target, ...(item.taskId ? { expectedTaskId: item.taskId } : {}) },
         };
         await requeue(recovered, lane(item) !== lane(recovered) || failedRedirect(item));
       });
