@@ -30,6 +30,7 @@ function harness({
   changed = () => {},
   emit,
   emptyChat,
+  archiveRunChat,
   cancelLimitResume,
   routines = new Map(),
   writeMode,
@@ -79,6 +80,7 @@ function harness({
     file,
     read,
     merge,
+    archiveRunChat,
     chatSettings: () => saved,
     store,
     chats,
@@ -448,30 +450,49 @@ test("runner launch requires the same permission mode and revision with no pendi
   assert.equal(runner.authorized(), false);
 });
 
-test("Stop watching fences pending runner commits and retires one that just committed", async () => {
-  for (const committed of [false, true]) {
+test("Stop watching fences pending runner commits and archives only a newly committed hidden runner", async () => {
+  for (const phase of ["pending", "hidden", "kept", "retry"]) {
+    const committed = phase !== "pending";
     const gate = Promise.withResolvers();
-    const cancelled = [];
+    let cancellations = 0;
     const routines = new Map();
     const { babysit, open, sessions } = harness({
       routines,
       emptyChat: async (_project, _worktree, { assertActive, origin }) => {
         if (!committed) await gate.promise;
         assertActive();
-        if (committed) await gate.promise;
-        sessions[3] = { id: 3, routine: origin };
+        sessions[3] = { id: 3, routine: { ...origin, hidden: true } };
+        await gate.promise;
         return 3;
       },
-      cancelLimitResume: async (...args) => cancelled.push(args),
+      cancelLimitResume: async (...args) => {
+        assert.deepEqual(args, ["/project", 3, undefined, "retire"]);
+        cancellations++;
+        if (phase === "kept") sessions[3].routine.hidden = false;
+      },
+      archiveRunChat: async (chatId, runId) => {
+        assert.equal(chatId, "/project#3");
+        assert.equal(runId, "run");
+        assert.equal(routines.has(routine.id), true);
+        if (phase === "retry" && cancellations === 1) throw new Error("Archive failed");
+        assert.equal(cancellations, phase === "retry" ? 2 : 1);
+        sessions[3].archived = true;
+      },
     });
     const routine = await open();
     const starting = babysit.runner(routine, { id: "run" });
-    const stopping = babysit.retire(routine.id, () => routines.delete(routine.id));
+    const stop = () => babysit.retire(routine.id, () => routines.delete(routine.id));
+    const stopping = stop();
     gate.resolve();
     await assert.rejects(starting, /watch stopped/);
-    assert.equal(await stopping, true);
-    assert.equal(Boolean(sessions[3]), committed);
-    assert.deepEqual(cancelled, committed ? [["/project", 3, undefined, "retire"]] : []);
+    if (phase === "retry") {
+      await assert.rejects(stopping, /Archive failed/);
+      assert.equal(routines.has(routine.id), true);
+      assert.equal(await stop(), true);
+    } else assert.equal(await stopping, true);
+    if (committed) assert.equal(Boolean(sessions[3].archived), phase !== "kept");
+    else assert.equal(sessions[3], undefined);
+    assert.equal(cancellations, phase === "retry" ? 2 : Number(committed));
     assert.equal(babysit.status(ORIGIN), null);
   }
 });

@@ -469,9 +469,8 @@ function createRoutines({
   async function sweepsIdle() {
     while (sweeps.size) await Promise.allSettled(sweeps);
   }
-  let webhooks;
+  let webhooks, angelo;
   const purgedEarly = [];
-  let angelo;
   const forgetPurged = (ids) => {
     if (!webhooks) return void purgedEarly.push(...ids);
     for (const id of ids) {
@@ -534,6 +533,7 @@ function createRoutines({
     file,
     store,
     chats,
+    archiveRunChat,
     chatSettings,
     openState,
     replyText: (chatId) => routineChatsView.replyText(chatId),

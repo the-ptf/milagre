@@ -222,6 +222,7 @@ function runnerAccess({
   assertWritable,
   store,
   chats,
+  archiveRunChat,
   settings,
   port,
   touch,
@@ -236,6 +237,7 @@ function runnerAccess({
   const stops = new Map();
   const retiring = new WeakSet();
   const creating = new WeakMap();
+  const unused = new WeakMap();
   const pendingCleanup = new Set();
   const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
   function workspace(entry) {
@@ -266,7 +268,12 @@ function runnerAccess({
     creating.set(entry, pending);
     try {
       const id = await pending;
-      if (retiring.has(entry)) throw new Error("The PR watch stopped during runner creation.");
+      if (retiring.has(entry)) {
+        const abandoned = unused.get(entry) ?? new Map();
+        abandoned.set(chatKey(project, id), run.id);
+        unused.set(entry, abandoned);
+        throw new Error("The PR watch stopped during runner creation.");
+      }
       return chatKey(project, id);
     } finally {
       creating.delete(entry);
@@ -372,6 +379,9 @@ function runnerAccess({
       for (const runner of runners) {
         await stopAndWait(runner);
         await chats.cancelLimitResume(projectOfKey(runner), sessionIdFromKey(runner), undefined, "retire");
+        const runId = unused.get(entry)?.get(runner);
+        const owner = session(runner)?.routine;
+        if (runId && owner?.hidden === true && owner.routineId === id && owner.runId === runId) await archiveRunChat(runner, runId);
       }
       const removed = remove?.();
       refreshed.delete(id);
@@ -540,6 +550,7 @@ function createAngeloBabysit({
   file,
   store,
   chats,
+  archiveRunChat,
   replyText,
   checkTarget,
   chatSettings,
@@ -571,6 +582,7 @@ function createAngeloBabysit({
     assertWritable,
     store,
     chats,
+    archiveRunChat,
     settings,
     port: () => port,
     touch,
