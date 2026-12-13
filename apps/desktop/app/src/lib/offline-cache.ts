@@ -35,7 +35,7 @@ export function rememberChat(scope: string, chatId: number, chat: { messages: un
     remember(scope, { kind: "chat", scope, chatId, window: { messages: chat.messages, hasMore: chat.hasMore, total: chat.total } }),
   );
 }
-export function noteComputer(scope: string, line: string) {
+function noteComputer(scope: string, line: string) {
   if (!isRemoteKey(scope)) return;
   void Promise.resolve(window.milagre.computers?.note?.(computerOfKey(scope), line)).catch(() => {});
 }
