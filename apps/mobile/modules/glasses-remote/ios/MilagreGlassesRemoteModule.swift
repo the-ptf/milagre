@@ -1,0 +1,129 @@
+import AVFoundation
+import ExpoModulesCore
+import MediaPlayer
+
+public final class MilagreGlassesRemoteModule: Module {
+  private var player: AVAudioPlayer?
+  private var playTarget: Any?
+  private var pauseTarget: Any?
+  private var toggleTarget: Any?
+
+  public func definition() -> ModuleDefinition {
+    Name("MilagreGlassesRemote")
+    Events("remoteToggle")
+
+    AsyncFunction("startSessionAsync") { (title: String, artist: String) in
+      try await MainActor.run {
+        try self.configureAudio()
+        self.startKeepAlive()
+        self.bindCommands()
+        self.updateNowPlaying(title: title, artist: artist, rate: 0)
+      }
+    }
+
+    AsyncFunction("updateNowPlayingAsync") { (title: String, artist: String, rate: Double) in
+      await MainActor.run { self.updateNowPlaying(title: title, artist: artist, rate: rate) }
+    }
+
+    AsyncFunction("stopSessionAsync") {
+      await MainActor.run { self.teardown() }
+    }
+
+    OnDestroy {
+      DispatchQueue.main.async { self.teardown() }
+    }
+  }
+
+  private func configureAudio() throws {
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+    try session.setActive(true)
+  }
+
+  private func startKeepAlive() {
+    guard player == nil else { return }
+    let rate = 8000.0
+    let frames = Int(rate * 0.25)
+    let pcm = Data(count: frames * 2)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("milagre-glasses-silence.wav")
+    try? writeSilentWav(pcm: pcm, sampleRate: Int(rate), to: url)
+    player = try? AVAudioPlayer(contentsOf: url)
+    player?.numberOfLoops = -1
+    player?.volume = 0.01
+    player?.prepareToPlay()
+    player?.play()
+  }
+
+  private func bindCommands() {
+    let center = MPRemoteCommandCenter.shared()
+    playTarget = center.playCommand.addTarget { [weak self] _ in
+      self?.sendEvent("remoteToggle", [:])
+      return .success
+    }
+    pauseTarget = center.pauseCommand.addTarget { [weak self] _ in
+      self?.sendEvent("remoteToggle", [:])
+      return .success
+    }
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    if #available(iOS 9.1, *) {
+      toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        self?.sendEvent("remoteToggle", [:])
+        return .success
+      }
+      center.togglePlayPauseCommand.isEnabled = true
+    }
+  }
+
+  private func updateNowPlaying(title: String, artist: String, rate: Double) {
+    var info: [String: Any] = [:]
+    info[MPMediaItemPropertyTitle] = title
+    info[MPMediaItemPropertyArtist] = artist
+    info[MPNowPlayingInfoPropertyPlaybackRate] = rate
+    info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = 0
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+  }
+
+  private func teardown() {
+    let center = MPRemoteCommandCenter.shared()
+    if let playTarget { center.playCommand.removeTarget(playTarget) }
+    if let pauseTarget { center.pauseCommand.removeTarget(pauseTarget) }
+    if #available(iOS 9.1, *), let toggleTarget { center.togglePlayPauseCommand.removeTarget(toggleTarget) }
+    playTarget = nil
+    pauseTarget = nil
+    toggleTarget = nil
+    player?.stop()
+    player = nil
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  private func writeSilentWav(pcm: Data, sampleRate: Int, to url: URL) throws {
+    var header = Data()
+    header.append(contentsOf: "RIFF".utf8)
+    var size = UInt32(36 + pcm.count).littleEndian
+    header.append(Data(bytes: &size, count: 4))
+    header.append(contentsOf: "WAVEfmt ".utf8)
+    var chunk = UInt32(16).littleEndian
+    header.append(Data(bytes: &chunk, count: 4))
+    var audio = UInt16(1).littleEndian
+    header.append(Data(bytes: &audio, count: 2))
+    var channels = UInt16(1).littleEndian
+    header.append(Data(bytes: &channels, count: 2))
+    var rate = UInt32(sampleRate).littleEndian
+    header.append(Data(bytes: &rate, count: 4))
+    var byteRate = UInt32(sampleRate * 2).littleEndian
+    header.append(Data(bytes: &byteRate, count: 4))
+    var align = UInt16(2).littleEndian
+    header.append(Data(bytes: &align, count: 2))
+    var bits = UInt16(16).littleEndian
+    header.append(Data(bytes: &bits, count: 2))
+    header.append(contentsOf: "data".utf8)
+    var dataSize = UInt32(pcm.count).littleEndian
+    header.append(Data(bytes: &dataSize, count: 4))
+    var file = Data()
+    file.append(header)
+    file.append(pcm)
+    try file.write(to: url, options: .atomic)
+  }
+}
