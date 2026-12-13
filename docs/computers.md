@@ -6,7 +6,7 @@ The Chat's computer always owns the Project, Worktrees, transcript and pages. Th
 
 ## Fleet membership
 
-Fleet is an opt-in experiment. Turn on Settings › Church › Fleet on each participating device. Turning it off pauses Fleet access on that device and keeps its membership for later. Independently paired devices keep their own access.
+Fleet is an opt-in experiment. Turn on Settings › Church › Fleet on each participating device. Turning it off pauses Fleet access on that device and keeps its membership for later. Independently paired devices keep their own access. Forgetting a direct pairing on a phone leaves that computer's Fleet access, so it stays listed through the Fleet. A phone opens on pairing only when it has no direct pairing and no Fleet membership with Fleet on.
 
 A Fleet invitation pairs a device once. Settings on desktop, iPad and phone show one card per member and one line per permission. A computer shares only the Projects selected on that computer. A phone can reach Studio while the Mac that approved it sleeps. The destination computer owns the encrypted connection and checks the device's transport public key.
 

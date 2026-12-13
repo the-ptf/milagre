@@ -113,7 +113,7 @@ export default function ComputersScreen() {
   }
   const dot = (state?: Reachability) => colors[presenceTone(state)];
   const label = (state?: Reachability) => (state === "online" ? "Online" : state === "offline" ? "Offline" : "Checking…");
-  const unpaired = session.booted && session.hosts.length === 0 && !DEMO;
+  const unpaired = session.booted && session.hosts.length === 0 && session.fleet === "none" && !DEMO;
   const intro = useFirstLaunchIntro(unpaired);
   return (
     <View style={styles.screen}>
@@ -216,6 +216,12 @@ export default function ComputersScreen() {
                 />
               ))}
             </Group>
+          ) : session.fleet === "checking" ? (
+            <EmptyState icon={ComputerIcon} title="Finding your Fleet computers…" />
+          ) : session.fleet === "member" ? (
+            <EmptyState icon={ComputerIcon} title="No Fleet computers to show" action={{ title: "Open Fleet", onPress: () => router.push("/fleet") }}>
+              Computers your Fleet shares with this phone appear here. Open Fleet to connect to one.
+            </EmptyState>
           ) : (
             <EmptyState icon={LaptopIcon} title="Pair your computer">
               Open Settings › Phone & sharing in Milagre on your computer, then scan its pairing code. Your Projects and Chats will appear here.
