@@ -160,14 +160,14 @@ quit before Angelo received the removal notification. If the work was abandoned,
 owner can ask again. Angelo removes the recovery record after saving the reply.
 
 The working line has Stop on desktop and phone (`orchestrator:message:stop`, `stopMessage` in `task-flow.cjs`). It
-settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup the Chat is
-still queued is taken out of the Chat queue (`assistant.stop`). One the Chat already took has its turn interrupted,
-unless a newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the
-newer one too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while
-the newest message in that Chat is the lookup's own, so a turn the owner started in a Project's Chat is never cut short.
-A newer lookup still queued behind the turn, or still waiting for it to end (a provider that can't steer yet), doesn't
-keep it running. The interrupted turn's end is not read as the next lookup's, and the stopped lookup is never asked
-again. A call's next message, which waits for the one before to be decided, goes at once.
+settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup still in
+the Chat's queue is taken out of it (`assistant.stop`). One the Chat already took has its turn interrupted, unless a
+newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
+too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while the newest
+message in that Chat is the lookup's own, so a turn the owner started in a Project's Chat is never cut short. A newer
+lookup still queued behind the turn, or still waiting for it to end (a provider that can't steer yet), doesn't keep it
+running. The interrupted turn's end is not read as the next lookup's, and the stopped lookup is never asked again. A
+call's next message, which waits for the one before to be decided, goes at once.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
