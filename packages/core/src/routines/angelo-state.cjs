@@ -63,7 +63,13 @@ function watchState(file, store) {
   for (const routine of store.list()) {
     if (!routine.angelo || routine.trigger.kind !== "pull-request" || routine.target.kind !== "chat") continue;
     const entry = data.routines[routine.id];
-    if (entry?.origin === routine.target.chatId) continue;
+    if (entry?.origin === routine.target.chatId) {
+      if (!routine.completedAt) {
+        delete entry.dismissed;
+        delete entry.end;
+      }
+      continue;
+    }
     if (entry) backup = original;
     data.routines[routine.id] = { origin: routine.target.chatId, mode: "ask", items: [] };
   }

@@ -7,6 +7,7 @@ import {
   babysitGroups,
   babysitMergeTarget,
   babysitRow,
+  babysitWatchAction,
   type AngeloBabysitAction,
   type AngeloBabysitGroup,
   type AngeloBabysitStatus,
@@ -376,7 +377,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
     <PillButton title={confirming ? "Confirm merge" : "Merge"} icon={GitMergeIcon} size="small" disabled={busy || !status.pr.head} onPress={merge} />
   );
   const row = babysitRow(status);
-  const live = !["merged", "closed", "ended"].includes(status.state);
+  const watchAction = babysitWatchAction(status.state);
   const rowAction =
     status.state === "ready" && !open ? (
       mergeButton
@@ -390,7 +391,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
         disabled={busy}
         onPress={() => act(() => client.call("routines:update", [status.routineId, { enabled: true }]))}
       />
-    ) : !live ? (
+    ) : watchAction === "dismiss" ? (
       <PillButton
         title="Dismiss"
         size="small"
@@ -400,7 +401,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
       />
     ) : null;
   const footAction =
-    status.state === "ready" || status.state === "paused" ? (
+    watchAction === "stop" ? (
       <PillButton
         title="Stop watching"
         size="small"
@@ -408,7 +409,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
         disabled={busy}
         onPress={() => act(() => client.call("routines:delete", [status.routineId]))}
       />
-    ) : live && status.state !== "asking" ? (
+    ) : watchAction === "pause" ? (
       <PillButton
         title="Pause"
         size="small"

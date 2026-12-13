@@ -2,6 +2,7 @@ const { watchState } = require("./angelo-state.cjs");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { babysitStoppedText } = require("@milagre/shared/babysit");
+const { babysitWatchAction } = require("@milagre/shared/angelo-babysit");
 const { waitFor } = require("../agents/turn-holds.cjs");
 const { validAnswers } = require("../agents/questions.cjs");
 const { isGreen, mergeStateReady, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
@@ -70,17 +71,17 @@ function attentionIn(run) {
   return null;
 }
 
-function stateOf(entry, { attention, enabled, ready, busy }) {
+function stateOf({ entry, routine, snapshot }, chats, attention = attentionIn(chats.runs?.[entry.runner])) {
   const end = entry.end?.reason;
   if (end === "merged" || end === "closed") return end;
   if (end && end !== "green") return "ended";
   if (entry.mode === "ask" && !entry.accepted) return "asking";
   if (entry.held) return "held";
   if (attention) return "needs-you";
-  if (busy) return "working";
-  if (ready) return "ready";
+  if (entry.runner && chats.isBusy?.(entry.runner)) return "working";
+  if (readyToMerge(snapshot)) return "ready";
   if (end) return "ended";
-  return enabled ? "waiting" : "paused";
+  return routine.enabled ? "waiting" : "paused";
 }
 
 async function answerRunner(entry, input, request, port, learn) {
@@ -138,23 +139,18 @@ function readyToMerge(snapshot) {
   return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
 }
 
-function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, cachedState, session) {
+function trayStatus(found, store, chats, settings, port, cachedState, session) {
+  const { routine, entry, snapshot } = found;
   const chatId = entry.origin;
   const attention = attentionIn(chats.runs?.[entry.runner]);
   const runs = store.runs(routine.id);
   const passes = runs.filter((run) => run.status !== "running" && run.status !== "missed");
   const working = runs.find((run) => run.status === "running" && run.chatId && run.chatId === entry.runner);
   const projectPath = projectOfKey(chatId);
-  const state = stateOf(entry, {
-    attention,
-    enabled: routine.enabled,
-    ready: readyToMerge(snapshot),
-    busy: Boolean(entry.runner && chats.isBusy?.(entry.runner)),
-  });
   return {
     routineId: routine.id,
     pr: { number: routine.trigger.number, url: routine.trigger.url, repo: routine.trigger.repo, head: snapshot?.headOid ?? null },
-    state,
+    state: stateOf(found, chats, attention),
     runnerChatId: entry.runner ?? null,
     since: routine.createdAt,
     endedAt: entry.end?.at ?? null,
@@ -676,8 +672,10 @@ function createAngeloBabysit({
     else if (action === "decline") entry.mode = "chat";
     else if (action === "hand-back") await holds.handBack(entry, () => entry.runner && stopAndWait(entry.runner));
     else if (action === "resume") holds.resume(entry);
-    else if (action === "dismiss") entry.dismissed = true;
-    else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
+    else if (action === "dismiss") {
+      if (!routine.completedAt || babysitWatchAction(stateOf(found, chats)) !== "dismiss") throw new Error("Only a finished watch can be dismissed.");
+      entry.dismissed = true;
+    } else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
     else if (action === "merge") await mergeReady(routine, entry, input, snapshotChanged);
     else throw new Error("That isn't something Angelo does with a PR.");
     save();

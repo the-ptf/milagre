@@ -177,6 +177,7 @@ test("Ask once per PR holds passes until the owner lets Angelo babysit it, and N
   const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
   const routine = await open();
   assert.deepEqual(babysit.plan(routine), { hold: true });
+  await assert.rejects(babysit.act(ORIGIN, "dismiss", { routineId: routine.id }), /finished watch/);
   assert.equal(babysit.status(ORIGIN).state, "asking");
   await babysit.act(ORIGIN, "accept", { routineId: routine.id });
   assert.ok(babysit.plan(routine).prompt);
@@ -228,8 +229,10 @@ test("a green stop leaves the tray ready to merge, tells the owner once, and Dis
   const { babysit, open, notices } = harness();
   const routine = await open();
   babysit.snapshotChanged(routine, green, true);
+  Object.assign(routine, { enabled: false, completedAt: 1000, completedReason: "green" });
   babysit.noteStopped(routine, "green");
   babysit.noteStopped(routine, "green");
+  await assert.rejects(babysit.act(ORIGIN, "dismiss", { routineId: routine.id }), /finished watch/);
   assert.equal(babysit.status(ORIGIN).state, "ready");
   assert.equal(notices.length, 1);
   assert.equal(notices[0].title, "PR #42 is ready to merge");
@@ -605,6 +608,19 @@ test("malformed maps and bindings require consent and are backed up before repla
   }
 });
 
+test("a saved dismissal cannot hide a live watch or its pause controls after restart", async (t) => {
+  const fixture = savedWatches(t);
+  const routine = await harness(fixture).open();
+  const entry = { origin: ORIGIN, mode: "angelo", dismissed: true, end: { reason: "closed", at: 42 } };
+  fixture.fs.writeFileSync(fixture.sidecar, JSON.stringify({ routines: { [routine.id]: entry } }));
+  const { babysit } = harness(fixture);
+  for (const enabled of [true, false]) {
+    routine.enabled = enabled;
+    await assert.rejects(babysit.act(ORIGIN, "dismiss", { routineId: routine.id }), /finished watch/);
+    assert.equal(babysit.status(ORIGIN).state, enabled ? "waiting" : "paused");
+  }
+});
+
 test("a broken entry leaves valid runner history and its pending reset intact", async (t) => {
   const fixture = savedWatches(t);
   const { fs, sidecar } = fixture;
@@ -613,8 +629,11 @@ test("a broken entry leaves valid runner history and its pending reset intact", 
   fs.writeFileSync(sidecar, JSON.stringify({ routines: { [routine.id]: entry, orphan: null } }));
   const { babysit } = harness(fixture);
   assert.equal(babysit.status(ORIGIN).items[0].text, "Saved");
+  Object.assign(routine, { enabled: false, completedAt: 1000, completedReason: "closed" });
+  babysit.noteStopped(routine, "closed");
   await babysit.act(ORIGIN, "dismiss", { routineId: routine.id });
-  assert.deepEqual(JSON.parse(fs.readFileSync(sidecar, "utf8")).routines[routine.id], { ...entry, dismissed: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(sidecar, "utf8")).routines[routine.id], { ...entry, end: { reason: "closed", at: 1000 }, dismissed: true });
+  assert.equal(harness(fixture).babysit.status(ORIGIN), null);
 });
 
 test("a transient read or parse failure cannot overwrite a restored binding", async (t) => {

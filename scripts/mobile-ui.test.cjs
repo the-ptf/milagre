@@ -2142,13 +2142,13 @@ const enterAnimation = {
 };
 const reanimatedStub = { default: { View: "AnimatedView" }, FadeInDown: enterAnimation, Easing: { bezier() {} }, ReduceMotion: { System: "system" } };
 
-test("the phone tray confirms only the current PR and ignores an older status arriving late", async () => {
+test("the phone tray confirms only the current PR, ignores stale status and can stop before consent", async () => {
   const react = hookHost({ effects: true });
   const { BabysitTray } = load("babysit-tray.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
-    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation },
+    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation, FadeIn: { delay: () => enterAnimation } },
     "./questions": { Questions: "Questions" },
     "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
     "@milagre/shared/babysit": require("@milagre/shared/babysit"),
@@ -2162,6 +2162,7 @@ test("the phone tray confirms only the current PR and ignores an older status ar
   });
   const reads = [];
   const merges = [];
+  const removed = [];
   let signal;
   const client = {
     live: (_, handlers) => {
@@ -2170,6 +2171,7 @@ test("the phone tray confirms only the current PR and ignores an older status ar
     },
     call: async (method, args) => {
       if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
+      if (method === "routines:delete") return removed.push(...args);
       assert.equal(method, "babysit:status");
       const read = deferred();
       reads.push(read);
@@ -2203,6 +2205,14 @@ test("the phone tray confirms only the current PR and ignores an older status ar
   button().onPress();
   button().onPress();
   assert.deepEqual(merges, [[2, "second"]]);
+  signal("routines");
+  reads[4].resolve({ ...ready(3), state: "asking" });
+  await new Promise(setImmediate);
+  button();
+  const stop = button();
+  assert.equal(stop.title, "Stop watching");
+  stop.onPress();
+  assert.deepEqual(removed, ["3"]);
   react.unmount();
 });
 

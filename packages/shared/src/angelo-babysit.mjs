@@ -1,6 +1,12 @@
 export const SIDEBAR_BABYSIT_DESCRIPTION =
   "Angelo watches new PRs in a separate Chat. Turning this off leaves existing watches and retries in place. Use Pause or Stop watching above the composer.";
 
+export function babysitWatchAction(state) {
+  if (state === "merged" || state === "closed" || state === "ended") return "dismiss";
+  if (state === "asking" || state === "ready" || state === "paused") return "stop";
+  return "pause";
+}
+
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 const GROUPS = [

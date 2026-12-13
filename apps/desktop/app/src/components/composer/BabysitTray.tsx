@@ -22,6 +22,7 @@ import {
   babysitGroups,
   babysitMergeTarget,
   babysitRow,
+  babysitWatchAction,
   type AngeloBabysitGroup,
   type AngeloBabysitStatus,
 } from "@milagre/shared/angelo-babysit";
@@ -278,7 +279,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
   };
   const row = babysitRow(status);
   const badge = row.badge ? BADGES[row.badge] : null;
-  const live = !["merged", "closed", "ended"].includes(status.state);
+  const watchAction = babysitWatchAction(status.state);
   const mergeButton = (
     <Button size={28} disabled={busy || !status.pr.head} onClick={merge}>
       {open && <Icon icon={GitMergeIcon} size={14} />}
@@ -296,17 +297,17 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
       <Button size={28} variant="secondary" disabled={busy} onClick={() => act(() => bridge.updateRoutine(status.routineId, { enabled: true }))}>
         Resume
       </Button>
-    ) : !live ? (
+    ) : watchAction === "dismiss" ? (
       <Button size={28} variant="quiet" disabled={busy} onClick={() => act(() => bridge.babysitAct(chatId, "dismiss", { routineId: status.routineId }))}>
         Dismiss
       </Button>
     ) : null;
   const footAction =
-    status.state === "ready" || status.state === "paused" ? (
+    watchAction === "stop" ? (
       <Button size={24} variant="quiet" disabled={busy} onClick={() => act(() => bridge.deleteRoutine(status.routineId))}>
         Stop watching
       </Button>
-    ) : live && status.state !== "asking" ? (
+    ) : watchAction === "pause" ? (
       <Button size={24} variant="quiet" disabled={busy} onClick={() => act(() => bridge.updateRoutine(status.routineId, { enabled: false }))}>
         Pause
       </Button>

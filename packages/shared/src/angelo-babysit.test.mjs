@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { babysitFoot, babysitGroups, babysitRow, babysitTally } from "./angelo-babysit.mjs";
+import { babysitFoot, babysitGroups, babysitRow, babysitTally, babysitWatchAction } from "./angelo-babysit.mjs";
+
+test("the tray can stop a watch before consent and dismiss only an ended watch", () => {
+  for (const state of ["asking", "paused", "ready"]) assert.equal(babysitWatchAction(state), "stop");
+  for (const state of ["working", "waiting", "held", "needs-you"]) assert.equal(babysitWatchAction(state), "pause");
+  for (const state of ["merged", "closed", "ended"]) assert.equal(babysitWatchAction(state), "dismiss");
+});
 
 const status = (over = {}) => ({
   routineId: "r1",
