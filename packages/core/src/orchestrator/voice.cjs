@@ -10,6 +10,8 @@ const IDLE_RELEASE_MS = 5 * 60 * 1000;
 const AHEAD_MS = 60_000;
 const AHEAD_KEPT = 16;
 const PUNCTUATION = /([.,;:!?…]+)/;
+/** Kokoro's first run after loading takes about two seconds longer than the rest, so a call pays it on a throwaway line. */
+const WARM_UP = "Hello.";
 
 /**
  * The Orchestrator's spoken voice: Kokoro, run on this computer. The model downloads once into `dataDir/voice`, loads on
@@ -28,15 +30,17 @@ function createVoice({ dataDir, onChange = () => {}, load = loadKokoro, now = ()
   let idle = null;
   let tail = Promise.resolve();
   let generation = 0;
+  let warmed = false;
 
   const downloaded = () => fs.existsSync(path.join(cacheDir, MODEL, "onnx", MODEL_FILE));
   const state = () => ({ ready: ready || (received === null && downloaded()), received, size: MODEL_SIZE });
   const announce = () => onChange(state());
 
-  function prepare() {
+  function loadModel() {
     if (idle) clearTimeout(idle);
     idle = setTimeout(() => {
       model = null;
+      warmed = false;
     }, IDLE_RELEASE_MS);
     idle.unref?.();
     if (!model) {
@@ -65,6 +69,18 @@ function createVoice({ dataDir, onChange = () => {}, load = loadKokoro, now = ()
       );
     }
     return model.then(() => undefined);
+  }
+
+  /** Loads the model for a call and runs it once, so the call's first reply isn't the model's first run. */
+  function prepare() {
+    const loading = loadModel();
+    if (!warmed) {
+      warmed = true;
+      make(WARM_UP, { language: "en" }).catch(() => {
+        warmed = false;
+      });
+    }
+    return loading;
   }
 
   /** Lines started before an app asked for them, by line and voice. */
@@ -106,7 +122,7 @@ function createVoice({ dataDir, onChange = () => {}, load = loadKokoro, now = ()
     const asked = generation;
     const run = tail.then(async () => {
       if (asked !== generation) return { audio: new Float32Array(0), sampleRate: 24_000 };
-      await prepare();
+      await loadModel();
       const tts = await model;
       const portuguese = (voices.language ?? spokenLanguage(line)) === "pt";
       const voice = portuguese ? (voices.pt ?? VOICE_DEFAULTS.pt) : (voices.en ?? VOICE_DEFAULTS.en);

@@ -99,7 +99,7 @@ function messageIntent(messages, options, words) {
   return { requested, selection };
 }
 
-function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
+function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings = null }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
   const handoffs = new Map();
@@ -193,6 +193,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     access.bind(taskId, handoff.requestAccess);
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
+    if (call && message) callTimings?.begin(message.id, message.at);
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);

@@ -289,40 +289,29 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
   };
 }
 
-export const THINKING_CUE = { delayMs: 2000, seconds: 20, rate: 24_000, fadeSeconds: 0.03 } as const;
+export const THINKING_CUE = { delayMs: 2000, seconds: 1.5, rate: 24_000, fadeSeconds: 0.03 } as const;
 
-/** A loop of felt-key notes. Each note's decay and room reflection can carry across the loop boundary. */
+/**
+ * One period of the thinking cue: a soft pulse and a quieter echo of it on one pitch, then quiet, so the loop reads as
+ * a working indicator rather than a tune. Each tap glides a little down, like a drop, and has decayed before the wrap.
+ */
 export function thinkingCueSamples(rate: number = THINKING_CUE.rate): Float32Array<ArrayBuffer> {
-  const notes = [
-    { at: 0, hz: 293.665, gain: 0.065 },
-    { at: 1.24, hz: 220, gain: 0.045 },
-    { at: 3.06, hz: 329.628, gain: 0.056 },
-    { at: 4.78, hz: 369.994, gain: 0.044 },
-    { at: 6.62, hz: 293.665, gain: 0.051 },
-    { at: 8.48, hz: 246.942, gain: 0.043 },
-    { at: 9.9, hz: 329.628, gain: 0.05 },
-    { at: 11.96, hz: 293.665, gain: 0.043 },
-    { at: 13.75, hz: 220, gain: 0.05 },
-    { at: 15.32, hz: 293.665, gain: 0.046 },
-    { at: 17.05, hz: 369.994, gain: 0.047 },
-    { at: 18.54, hz: 329.628, gain: 0.04 },
+  const taps = [
+    { at: 0, gain: 0.05 },
+    { at: 0.24, gain: 0.028 },
   ];
   const out = new Float32Array(Math.round(rate * THINKING_CUE.seconds));
-  const decay = Math.round(rate * 2.3);
-  const reflection = Math.round(rate * 0.091);
-  for (const { at, hz, gain } of notes) {
+  const length = Math.round(rate * 0.5);
+  for (const { at, gain } of taps) {
     const onset = Math.round(rate * at);
-    for (let index = 0; index < decay; index++) {
+    let phase = 0;
+    for (let index = 0; index < length && onset + index < out.length; index++) {
       const t = index / rate;
-      const phase = 2 * Math.PI * hz * t;
-      const attack = 1 - Math.exp(-t / 0.042);
-      const release = Math.min(1, (decay - index) / (rate * 0.16));
-      const body = Math.sin(phase) + 0.18 * Math.sin(phase * 1.003) + 0.23 * Math.sin(2 * phase) * Math.exp(-3 * t);
-      const sample = gain * attack * release * Math.exp(-2.05 * t) * body;
-      const direct = (onset + index) % out.length;
-      const echo = (direct + reflection) % out.length;
-      out[direct] = (out[direct] ?? 0) + sample;
-      out[echo] = (out[echo] ?? 0) + 0.14 * sample;
+      phase += (2 * Math.PI * (520 + 70 * Math.exp(-t / 0.035))) / rate;
+      const attack = 1 - Math.exp(-t / 0.008);
+      const release = Math.min(1, (length - index) / (rate * 0.05));
+      const body = Math.sin(phase) + 0.12 * Math.sin(2 * phase) * Math.exp(-t / 0.03);
+      out[onset + index] = (out[onset + index] ?? 0) + gain * attack * release * Math.exp(-t / 0.075) * body;
     }
   }
   return out;
