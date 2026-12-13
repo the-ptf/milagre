@@ -24,10 +24,11 @@ import { PairWalkthrough } from "../pair-walkthrough";
 
 const DEMO = process.env.EXPO_PUBLIC_DEMO === "1";
 
+const FLEET_HIDDEN = { title: "No computers to show", body: "Computers your Fleet shares with this device appear here." };
 const FLEET_EMPTY: Record<FleetEmpty, { title: string; body: string }> = {
   "not-sharing": {
     title: "No computer shares Projects yet",
-    body: "Computers in your Fleet appear here once they share a Project. On a computer, open Settings › Fleet and choose Projects to share.",
+    body: "Computers in your Fleet appear here once they share a Project. Update Milagre on them: it shares every Project by default.",
   },
   "no-computers": {
     title: "No computers in your Fleet yet",
@@ -170,11 +171,11 @@ export default function ComputersScreen() {
       ) : fleetOnly ? (
         <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
           <EmptyState
-            title={FLEET_EMPTY[fleetEmpty ?? "not-sharing"].title}
+            title={(fleetEmpty ? FLEET_EMPTY[fleetEmpty] : FLEET_HIDDEN).title}
             preview={{ icons: [ComputerIcon, LaptopIcon, ComputerIcon], tone: "ink3" }}
             action={{ title: "Open Fleet", icon: ComputerIcon, variant: "primary", onPress: () => router.push("/fleet") }}
           >
-            {FLEET_EMPTY[fleetEmpty ?? "not-sharing"].body}
+            {(fleetEmpty ? FLEET_EMPTY[fleetEmpty] : FLEET_HIDDEN).body}
           </EmptyState>
           {error ? <ErrorNotice message={error} /> : null}
         </View>

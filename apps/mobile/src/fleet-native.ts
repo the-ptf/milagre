@@ -85,7 +85,7 @@ export async function fleetStatus() {
   const state = await client.command({ op: "local" });
   return fleetMembership(useFleetSetting.get(), state);
 }
-export async function fleetEmpty() {
+async function fleetEmpty() {
   if (!(await useFleetSetting.load())) return null;
   const state = await client.command({ op: "local" });
   return fleetEmptyReason(useFleetSetting.get(), state);
