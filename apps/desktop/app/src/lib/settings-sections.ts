@@ -34,7 +34,7 @@ export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   appearance: "theme dark light mode font size colors look plan usage limits",
   chat: "messages transcript reasoning tool calls follow-up queue steer",
   voice: "dictation speech whisper microphone language transcribe",
-  models: "default model permission mode compact context replies tldr concise",
+  models: "default model permission mode compact context replies concise",
   keybindings: "shortcuts keyboard keys hotkeys",
   browser: "links web sign-ins cookies",
   secrets: "secrets keys api keys tokens passwords credentials env environment variables vault milagre-secrets",

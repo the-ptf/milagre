@@ -71,7 +71,6 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
     choice("claudeReplies", "normal", "Claude replies: Normal", "responses"),
     ...(
       [
-        ["tldrEnabled", "TLDR writing", "replies responses"],
         ["notifyOnCompletion", "Notify when finished", "notifications completion"],
         ["notifyWhenWaiting", "Notify when waiting", "notifications approval questions"],
         ["showDockBadge", "Dock badge", "unread count"],

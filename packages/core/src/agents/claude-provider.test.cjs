@@ -276,7 +276,6 @@ function claude(
   {
     script = scripts.reply,
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     env = process.env,
@@ -291,7 +290,6 @@ function claude(
   const session = new ClaudeSession({
     cwd: "/repo",
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     env,
@@ -1325,17 +1323,6 @@ test("a login failure on a later turn keeps the chat's id, and only a fresh logg
     false,
   );
   assert.deepEqual(events.at(-1), failedWith(loginMessage("claude"), { login: true }));
-});
-
-test("TLDR can be disabled when starting or resuming Claude", async (t) => {
-  for (const resumeId of [undefined, "session-existing"]) {
-    const { session, events, calls } = claude(t, { tldrEnabled: false, resumeId });
-    await session.startTurn(TURN);
-    await ended(events);
-    assert.ok(!calls.options.systemPrompt.append.includes("# tldr eval"));
-    assert.match(calls.options.systemPrompt.append, /TLDR.*disabled/);
-    assert.equal(calls.options.resume, resumeId);
-  }
 });
 
 test("only the read, plan, own-canvas and self-gated Milagre tools skip Claude's approval; the rest follow the Chat's mode", async (t) => {

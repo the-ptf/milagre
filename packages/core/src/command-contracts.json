@@ -10174,10 +10174,6 @@
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
         },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
-        },
         "prAction": {
           "$ref": "#/$defs/T241",
           "description": "A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent."
@@ -10447,10 +10443,6 @@
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
         },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
-        },
         "prAction": {
           "$ref": "#/$defs/T241",
           "description": "A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent."
@@ -10554,10 +10546,6 @@
         "replies": {
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
-        },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "sentFrom": {
           "enum": ["phone", "tablet", "computer"],

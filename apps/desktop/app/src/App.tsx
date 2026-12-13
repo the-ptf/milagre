@@ -1776,7 +1776,6 @@ function App() {
         permissionMode,
         effort: effortFor(capabilityFor(model, capabilities), effort),
         replies: getSettings().claudeReplies,
-        tldrEnabled: getSettings().tldrEnabled,
         compact: true,
       });
     } catch (error) {
@@ -1985,7 +1984,6 @@ function App() {
       permissionMode: getSettings().defaultPermissionMode,
       effort: effortFor(capabilityFor(model, capabilities), effort),
       replies: getSettings().claudeReplies,
-      tldrEnabled: getSettings().tldrEnabled,
     });
     void openCanvasChat(scopeKey, sessionId);
   });
