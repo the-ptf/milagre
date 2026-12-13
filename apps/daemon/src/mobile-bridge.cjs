@@ -224,13 +224,7 @@ async function startMobileBridge({
 }) {
   if (!/^[a-f0-9]{64}$/.test(token ?? "")) throw new Error("Bridge token must be 32 random bytes encoded as hex");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid bridge port");
-  const confine =
-    allowedRoot === undefined
-      ? null
-      : createConfinement({
-          allowedRoot,
-          uploadsDir: path.join(dataDir, "mobile-attachments"),
-        });
+  const confine = allowedRoot === undefined ? null : createConfinement({ allowedRoot, uploadsDir: path.join(dataDir, "mobile-attachments") });
   if (!Number.isSafeInteger(attachmentQuota) || attachmentQuota < 0) throw new Error("Invalid attachment quota");
   await confine?.root();
   const expected = Buffer.from(`Bearer ${token}`);
@@ -471,6 +465,7 @@ async function startMobileBridge({
     attachmentQuota,
     phoneRoutes,
     serveMedia,
+    dataDir,
   });
   const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000, maxHeaderSize: 8192 }, (req, res) => {
     const reply = bridgeReply(req, res, compressAbove);

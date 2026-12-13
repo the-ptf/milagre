@@ -4,8 +4,10 @@ export type RelayRequest = {
   method: "GET" | "POST";
   path: string;
   headers: Record<string, string>;
-  /** Base64 of this slice of the request body; '' when there is none. Every part repeats id, method, path and headers. */
-  chunk: string;
+  /** Base64 of this slice of the request body when bytes is absent; '' when there is none. Every part repeats id, method, path and headers. */
+  chunk?: string;
+  /** This slice as raw bytes: only to a computer whose accept listed "bin", which sends it as encodeBinary(header, bytes). */
+  bytes?: Uint8Array;
   more: boolean;
 };
 export type RelayResponsePart = {
@@ -36,6 +38,11 @@ export type ResponseAssembler = {
 
 export const CHUNK: number;
 export const MAX_RESPONSE: number;
+/** First byte of a plaintext that is a JSON header (its length as uint32) followed by raw bytes, instead of JSON. */
+export const BINARY: number;
+export function encodeBinary(header: object, bytes: Uint8Array): Uint8Array;
+/** A sealed message's plaintext: JSON, or a binary frame whose bytes come back as `bytes`. */
+export function decodeFrame(plain: Uint8Array): RelayMessage;
 export function toBase64(bytes: Uint8Array): string;
 export function fromBase64(text: string): Uint8Array;
 export function splitBody(bytes: Uint8Array, size?: number): string[];

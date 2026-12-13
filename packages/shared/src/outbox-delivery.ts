@@ -11,7 +11,12 @@ export type OutboxTransport = {
   sendLink(request: LinkSendRequest): Promise<{ sessionId: number }>;
 };
 
-export async function deliverOutbox(original: OutboxItem, update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>, transport: OutboxTransport) {
+export async function deliverOutbox(
+  original: OutboxItem,
+  update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>,
+  transport: OutboxTransport,
+  checkTask?: () => Promise<void>,
+) {
   let item = original;
   await transport.open();
   const receipt = await transport.receipt(item.id);
@@ -32,6 +37,10 @@ export async function deliverOutbox(original: OutboxItem, update: (patch: Partia
     );
     if (!chat) throw new Error("The new Worktree has no Chat.");
     item = await update({ phase: "ready", createWorktree: undefined, request: { ...item.request, sessionId: chat.id, worktreeId: created.worktreeId } });
+  }
+  if (item.taskId && item.attachments.some((file) => file.base64 !== undefined)) {
+    if (!checkTask) throw new Error("Cannot verify the task before uploading attachments.");
+    await checkTask();
   }
   const images = [...item.request.images];
   const files = [...item.request.files];

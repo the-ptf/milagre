@@ -315,7 +315,7 @@ async function startDesktop() {
           .invoke("computers:browser-pages", [
             {
               port: request.port,
-              prefix: request.prefix,
+              prefix: request.remotePrefix,
               pages: remote.map((page) => ({ id: page.id, chatKey: page.chatId, title: page.title, url: page.url })),
             },
           ])

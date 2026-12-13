@@ -2125,6 +2125,46 @@ test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use i
     },
   ]);
   assert.equal(sent.status, 200, await sent.text());
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-outside-"));
+  t.after(() => fs.rm(outside, { recursive: true, force: true }));
+  await fs.writeFile(path.join(outside, "id_rsa"), "private");
+  await fs.symlink(path.join(outside, "id_rsa"), path.join(project, "escape"));
+  for (const files of [[path.join(outside, "id_rsa")], [path.join(project, "escape")]]) {
+    const planted = await rpc("chat:send", [{ projectPath: project, worktreeId: 1, body: "Read this", files, provider: "claude", model: "test" }]);
+    assert.equal(planted.status, 403, "a phone attaches only files in the Chat's Worktrees or its uploads");
+  }
+  const forged = await rpc("chat:send", [
+    {
+      projectPath: project,
+      worktreeId: 1,
+      body: "Look",
+      images: [{ id: "x", name: "k.png", path: path.join(outside, "id_rsa") }],
+      provider: "claude",
+      model: "test",
+    },
+  ]);
+  assert.equal(forged.status, 403);
+});
+
+test("raw attachment parts, two at a time, land byte for byte, and a malformed part is refused", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const { uploadAttachment, attachmentPartBody, ATTACHMENT_PART_TYPE } = require("@milagre/shared/attachment-upload");
+  const bytes = Buffer.from(Array.from({ length: 2 * 1024 * 1024 + 5 }, (_, i) => (i * 7) % 256));
+  const raw = (body) => request("/attachments", { method: "POST", headers: { "content-type": ATTACHMENT_PART_TYPE }, body });
+  const file = await uploadAttachment(
+    async (part) => {
+      const response = await raw(attachmentPartBody(part));
+      assert.equal(response.status, 200);
+      return (await response.json()).result;
+    },
+    { projectPath: project, name: "clip.mov", base64: bytes.toString("base64") },
+    undefined,
+    undefined,
+    2,
+  );
+  assert.deepEqual(await fs.readFile(file.path), bytes);
+  assert.equal((await raw(new Uint8Array([0, 0, 0, 200, 1]))).status, 400);
 });
 
 test("the host's PR poll finding a change tells live phones to read their PR rows again", async (t) => {

@@ -12,6 +12,17 @@ import { SENT_FROM } from "./sent-from";
 const folder = new Directory(Paths.document, "outbox-v1");
 let hosts: ReturnType<typeof useSession>["hosts"] = [];
 const clients = new Map<string, { identity: string; client: Client }>();
+function clientFor(computerId: string) {
+  const host = hosts.find((host) => host.id === computerId);
+  if (!host) throw new Error("This computer is no longer paired. Your message is still saved on this device.");
+  const identity = JSON.stringify(host);
+  let entry = clients.get(host.id);
+  if (!entry || entry.identity !== identity) {
+    entry = { identity, client: createClient(host, fetch, undefined, relayRuntime) };
+    clients.set(host.id, entry);
+  }
+  return entry.client;
+}
 export const outbox = createOutbox({
   storage: {
     async read() {
@@ -36,17 +47,8 @@ export const outbox = createOutbox({
     },
   },
   available: (item) => AppState.currentState === "active" && hosts.some((host) => host.id === item.computerId),
-  deliver: (item, update) => {
-    const host = hosts.find((host) => host.id === item.computerId);
-    if (!host) throw new Error("This computer is no longer paired. Your message is still saved on this device.");
-    const identity = JSON.stringify(host);
-    let entry = clients.get(host.id);
-    if (!entry || entry.identity !== identity) {
-      entry = { identity, client: createClient(host, fetch, undefined, relayRuntime) };
-      clients.set(host.id, entry);
-    }
-    return deliverOutbox(item, update, phoneOutboxTransport(entry.client, item, SENT_FROM));
-  },
+  isTaskChat: (item, sessionId, taskId) => clientFor(item.computerId).call<boolean>("chat:task-target", [item.owner, sessionId, taskId]),
+  deliver: (item, update, checkTask) => deliverOutbox(item, update, phoneOutboxTransport(clientFor(item.computerId), item, SENT_FROM), checkTask),
 });
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
 export const hasQueuedChat = (computerId: string, owner: string, sessionId: number | null) =>

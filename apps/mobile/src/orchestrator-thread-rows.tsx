@@ -149,7 +149,7 @@ export const ThreadRowView = memo(
             <AskedQuestion host={context.host} task={task} answer={context.answer} />
           </View>
         ))}
-        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} /> : null}
+        {row.type === "message" ? <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} onOpen={context.openTask} /> : null}
       </>
     );
   },

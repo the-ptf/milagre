@@ -843,6 +843,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     stop: (request: { chatId: string; runId: string }) => Promise<boolean>;
     log: (request: { chatId: string; runId: string; index: number }) => Promise<{ text: string }>;
   };
+  isTaskChat: (projectPath: string, sessionId: number, taskId: string) => Promise<boolean>;
   sendStatus: (owner: string, id: string) => Promise<{ sessionId: number } | null>;
   sendMessage: (request: ChatSendRequest) => Promise<{ sessionId: number }>;
   editMessage: (request: ChatEditRequest) => Promise<{ sessionId: number }>;
@@ -981,6 +982,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     value: string,
   ) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   submitAccountCode: (provider: ModelProvider, accountId: string, code: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** An empty name puts the default account back on its built-in one; other accounts need 1 to 80 characters. */
+  renameAccount: (provider: ModelProvider, accountId: string, label: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   onAccountsChanged: (callback: () => void) => () => void;
   onUsageChanged: (callback: (payload: { scopeKey?: string }) => void) => () => void;
   readUsage: (scopeKey?: string) => Promise<UsageSnapshot>;

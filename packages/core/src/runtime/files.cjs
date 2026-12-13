@@ -30,13 +30,13 @@ function createFiles({
   const mobileUploads = require("../mobile-uploads.cjs").createMobileUploads({ dataDir: realpathSync(dataDir) });
   const attachmentTransfers = require("../attachment-transfers.cjs").createAttachmentTransfers({
     dataDir: realpathSync(dataDir),
-    upload: (request) => mobileUploads.upload(request),
+    upload: (request, staged) => mobileUploads.upload(request, staged),
   });
-  commands.handle("attachment:upload", async (_event, request) => {
+  commands.handle("attachment:upload", async (context, request) => {
     if (request?.projectPath !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(request?.projectPath))
       throw new Error("Open the Project or Link before uploading files.");
     try {
-      return { file: await attachmentTransfers.receive(request) };
+      return { file: await attachmentTransfers.receive(request, context?.peerKey ?? context?.clientId) };
     } catch (error) {
       if (error.status) return { error: { status: error.status, message: error.message } };
       throw error;

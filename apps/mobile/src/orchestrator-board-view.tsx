@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack } from "expo-router";
 import type { AgentModels } from "@milagre/shared/model";
 import type { BoardColumn, OrchestratorRole, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
-import { accountName, useAccountNames } from "./orchestrator-actions";
+import { accountName, openBoardItem, useAccountNames } from "./orchestrator-actions";
 import { BOARD_TABS, columnItems, type BoardItem } from "./orchestrator-board";
 import { DecidingCard, TaskCard, type Projects } from "./orchestrator-cards";
 import { useTicker } from "./orchestrator-thread";
@@ -161,7 +161,7 @@ export function OrchestratorBoardScreen() {
             now={now}
             accountOf={(task) => accountName(accounts, task)}
             onLanded={landed}
-            onOpen={(item) => router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } })}
+            onOpen={(item) => openBoardItem(item, item.task.id, session, home.hostId)}
           />
         ) : null}
       </PageScroll>

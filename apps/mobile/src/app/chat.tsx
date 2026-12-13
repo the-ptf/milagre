@@ -5,8 +5,9 @@ import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
+import { queuedChat, unsentOutboxItem } from "@milagre/shared/outbox";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
-import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
+import { isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chatHistory } from "@milagre/shared/chat-history";
@@ -46,7 +47,7 @@ import { useTaskEffort } from "../use-orchestrator";
 import { ChatsTrayLabel, LinkTray, NewChatTray } from "../new-chat-tray";
 import { pendingOnScreen, pendingOrigin } from "../pending-chats";
 import { composerPlaceholder } from "../composer-placeholder";
-import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
+import { READ_RETRY_BUDGET, retryDelivery, retryKind, retrySend } from "@milagre/shared/send-retry";
 import { pickAttachments, preparePastedImage, discardPastedImage, type PastedImage } from "../attachment-picker";
 import { chatMentionChoices, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import {
@@ -66,7 +67,7 @@ import { NewTabPage, terminalRequested, useTabCount, useWorkspaceTabSync, Worksp
 import { tabsAt } from "../workspace-tabs-kinds";
 import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
-import { onPullRequestRequest, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
+import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
 import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
 import { useBrowserShortcut } from "../browser";
@@ -94,7 +95,7 @@ import type { CheckpointApi } from "@milagre/shared/checkpoints";
 import { type UndoIntent } from "../undo-panel";
 import { isBabysitStopped } from "@milagre/shared/babysit";
 import { RoutineRunDivider } from "../routine-run-divider";
-import { chatBranchLabel, RUN_WORKTREE_REMOVED_NOTE, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
+import { chatBranchLabel, chatRoutine, clock, groupQuietRuns, isRoutineRun } from "@milagre/shared/routines";
 import { isHandoff } from "@milagre/shared/handoff";
 import { CompactionDivider } from "../compaction-divider";
 import { isAccountSwitch, isLimitReset } from "@milagre/shared/usage-limit";
@@ -110,7 +111,8 @@ import { Icon } from "../icons";
 import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
-import { LoadingLogo } from "../loading-logo";
+import { ChatTranscriptNotices } from "../chat-transcript-notices";
+import { TaskStrip, chatTopLayout } from "../orchestrator-task-strip";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
@@ -163,7 +165,7 @@ import { openLinearIssue } from "../issue-card";
 import { useHeaderAutoHide } from "../use-header-autohide";
 import { chatStackHeader, chatHeaderTitle, HeaderTitleBox, ChatLeftToolbar, chatPaneMenu, PaneHeader, useChatInsets, useColumnActions } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useTranscriptActions } from "../chat-transcript-rows";
-import { useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
+import { openSavedPr, useChatPrs, useChatTranscriptData } from "../chat-transcript-data";
 import { nextFollow, useTranscriptFollow } from "../chat-follow";
 
 const PAGE = 40;
@@ -172,7 +174,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back", string>>;
+type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back" | "angeloHome", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -349,7 +351,6 @@ function ChatPane({
   const targetHost = params.hostId || session.client?.url || "";
   const bookmark =
     !secondary && params.id && session.snapshot ? chatBookmark(session.snapshot.project.state.sessions, `${session.snapshot.project.path}#${params.id}`) : null;
-  const topClear = insets.barBottom + (bookmark ? 48 : 32);
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
@@ -513,7 +514,7 @@ function ChatPane({
       setPendingChats((current) => (current[pendingKey] ? { ...current, [pendingKey]: { ...current[pendingKey], promoted: true } } : current));
     }, [acceptedSessionId, pending?.promoted, pendingKey, setPendingChats, adoptChat]),
   );
-  const { lean, media, historyPage, messages } = useChatTranscriptData({
+  const { lean, media, historyPage, retryChat, messages, hasSavedMessages } = useChatTranscriptData({
     session,
     connected,
     projectPath,
@@ -802,7 +803,9 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const run = chat ? liveRun : undefined;
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
+  const activeRun = chat ? liveRun : undefined;
+  const run = strip?.offline ? undefined : activeRun;
   const phase =
     pending && !run
       ? sendStatusLabel({
@@ -819,7 +822,7 @@ function ChatPane({
   const ownHeartbeat = ownRoutine?.target.kind === "chat";
   const openRoutine = () => ownRoutine && router.push({ pathname: "/routine", params: { id: ownRoutine.id } });
   const undoHighlight = (undo.view === "list" ? undo.tasks[0] : undo.view === "preview" ? undo.preview : null)?.messageId;
-  const activity = chat ? chatActivity(chat, run) : undefined;
+  const activity = chat && !strip?.offline ? chatActivity(chat, run) : undefined;
   const background = chat ? backgroundItems(chat, ports) : [];
   const designsMoved = history.designActivity + (run?.designActivity ?? 0);
   const contextUsage = run?.contextUsage ?? chat?.contextUsage;
@@ -830,6 +833,7 @@ function ChatPane({
   const ultracodeOn = model.ultracode && !!preferences.ultracode;
   const previewRecovery = (id: string, intent: UndoIntent) => void (setUndoIntent(intent), undo.inspect(id));
   function openPr(number = pr?.number, page?: "threads", memberCwd?: string) {
+    if (strip?.offline) return openSavedPr(savedPrUrl(rowPrs, number, memberCwd, placeOf), setError);
     if (!number || !worktree) return false;
     const cwd = project.link ? (memberCwd ?? prChoices.find((choice) => choice.number === number)?.cwd) : undefined;
     if (project.link && !cwd) return false;
@@ -921,6 +925,7 @@ function ChatPane({
   const hostName = onSeveralComputers ? "" : (newChatProjects.find((item) => item.hostId === client.url)?.hostName ?? session.hostName);
   const computerName = projectCopies.find(isOpenCopy)?.hostName ?? session.hostName;
   const trayTarget = {
+    chat,
     computerId: client.url,
     owner: project.path,
     sessionId: params.id ? Number(params.id) : null,
@@ -1159,7 +1164,7 @@ function ChatPane({
     const { draft, quotes, attachments } = heldDraft();
     const outgoing = quotedMessage(quotes, draft);
     const body = typedBody ?? outgoing;
-    const messageDelivery = run && !prAction && !issue ? delivery : undefined;
+    const messageDelivery = activeRun && !prAction && !issue ? delivery : undefined;
     const own = !prAction && body === outgoing;
     const typed = own ? draft : body;
     const sentQuotes = own ? quotes : NO_QUOTES;
@@ -1169,7 +1174,7 @@ function ChatPane({
     };
     if (command(typed, withAttachments && !sentQuotes.length, sendOptions(model, preferences))) return false;
     const issueKey = issueChoiceId(issue);
-    const steered = Boolean(run) && messageDelivery !== "queue" && canSteer;
+    const steered = Boolean(activeRun) && messageDelivery !== "queue" && canSteer;
     const stayDraft = stay ? randomUUID() : undefined;
     const origin = stayDraft ? pendingOrigin(project.path, undefined, String(worktreeId), stayDraft) : originChatId;
     const key = `${client.url}|${origin}`;
@@ -1191,10 +1196,8 @@ function ChatPane({
         const picked = withAttachments ? [...attachments, ...mentioned] : extra;
         await outbox.enqueue({
           id,
-          computerId: client.url,
+          ...queuedChat(client.url, project.path, chat, id, trayTarget.sessionId),
           computerName: computerName || "Computer",
-          owner: project.path,
-          conversation: params.id ? `chat:${params.id}` : id,
           request: {
             projectPath: project.path,
             sessionId: params.id ? Number(params.id) : null,
@@ -1295,6 +1298,7 @@ function ChatPane({
     const retried = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) !== null });
     const retriedUnsent = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) === "unsent" });
     let accepted = false;
+    let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
     try {
       const media = await prepareAttachments(client, sendingProjectPath, sending, retried);
       let target = { sessionId: params.id ? Number(params.id) : (null as number | null), worktreeId };
@@ -1324,44 +1328,26 @@ function ChatPane({
         current[key] ? { ...current, [key]: { ...current[key], preview: { ...current[key].preview, targetSessionId: target.sessionId } } } : current,
       );
       const link = project.link;
+      const clientMessageId = preview.message.clientMessageId!;
       const prompt = prAction ? pullRequestActionPrompt(prAction) : attachmentPrompt(sent, media.files);
-      const result = await retriedUnsent(() =>
-        link
-          ? client.call<{ sessionId: number }>("link:send", [
-              {
-                linkId: link.link.id,
-                sessionId: params.id ? Number(params.id) : null,
-                operationId,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ])
-          : client.call<{ sessionId: number }>("chat:send", [
-              {
-                projectPath: sendingProjectPath,
-                ...target,
-                clientMessageId: preview.message.clientMessageId,
-                body: sent,
-                ...media,
-                prompt,
-                ...options,
-                sentFrom: SENT_FROM,
-                ...issueSendFields(issue, draft),
-              },
-            ]),
-      ).catch(async (error) => {
-        if (retryKind(error) !== "unknown") throw error;
-        const receipt = await client
-          .call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, preview.message.clientMessageId])
-          .catch(() => null);
-        if (receipt) return receipt;
-        throw error;
+      const message = { clientMessageId, body: sent, ...media, prompt, ...options, ...issueSendFields(issue, draft) };
+      const request = { projectPath: sendingProjectPath, ...target, ...message };
+      unsent = unsentOutboxItem({
+        computerId: client.url,
+        computerName,
+        request,
+        chat,
+        link: link && operationId ? { linkId: link.link.id, operationId } : undefined,
       });
+      const result = await retryDelivery(
+        () =>
+          link
+            ? client.call<{ sessionId: number }>("link:send", [
+                { ...message, linkId: link.link.id, sessionId: target.sessionId, operationId, sentFrom: SENT_FROM },
+              ])
+            : client.call<{ sessionId: number }>("chat:send", [{ ...request, sentFrom: SENT_FROM }]),
+        { status: () => client.call<{ sessionId: number } | null>("chat:send-status", [sendingProjectPath, clientMessageId]) },
+      );
       accepted = true;
       failedSends.current.forget(key);
       if (operationId) composer.linkOperations.accepted(key, operationId);
@@ -1418,13 +1404,15 @@ function ChatPane({
       void session.refresh().catch(() => {});
       return true;
     } catch (e) {
+      const queued = !accepted && (await outbox.queueUnsent(e, unsent));
       if (!accepted) {
-        failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
+        if (!queued) failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
         pendingStore.setPendingChats((current) => {
           const next = { ...current };
           delete next[key];
           return next;
         });
+        if (queued) return true;
         if (clearsDraft) composer.setDrafts((current) => ({ ...current, [chatId]: [draft, current[chatId]].filter(Boolean).join("\n\n") }));
         if (sentQuotes.length)
           composer.setQuotes((held) => ({
@@ -1452,7 +1440,7 @@ function ChatPane({
     else if (id === "linear" && linearIssue) openLinearIssue(linearIssue.url);
     else if (id === "link-issue") linkIssue();
     else if (id === "unlink-issue") void unlinkWorktreeIssue();
-    else if (id === "pr" && pr) openPr(pr.number);
+    else if (id === "pr" && pr) openPr(pr.number, undefined, prChoices[0]?.cwd);
     else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
     else if (id === "rename" && chat) void promptRename(title, (value) => action(() => client.call("chat:patch", [project.path, chat.id, { title: value }])));
@@ -1555,7 +1543,7 @@ function ChatPane({
           onFamily: selectFamilyItem,
         })}
         {phone ? (
-          <ChatHeaderPlace project={projectName} computer={computerName} />
+          <ChatHeaderPlace project={projectName} computer={computerName} offline={strip?.offline} />
         ) : (
           <ChatHeaderSubtitle
             paired={paired}
@@ -1570,7 +1558,7 @@ function ChatPane({
             worktreeShown={!!worktree}
             diff={diff}
             pr={pr}
-            onPr={(number) => openPr(number)}
+            onPr={(number) => openPr(number, undefined, prChoices[0]?.cwd)}
           />
         )}
       </HeaderTitleBox>
@@ -1885,44 +1873,21 @@ function ChatPane({
                     <Text style={styles.caption}>Demo agent. Send tools, approval, question, or slow to try the controls.</Text>
                   )}
                   {session.providerError ? <Text style={styles.caption}>{session.providerError}</Text> : null}
-                  {chat?.readOnlyReason ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{chat.readOnlyReason}</Text>
-                    </View>
-                  ) : chat?.formerWorktree ? (
-                    <View style={styles.card}>
-                      <Text style={styles.muted}>{RUN_WORKTREE_REMOVED_NOTE}</Text>
-                    </View>
-                  ) : (
-                    chat?.archived && (
-                      <View style={styles.card}>
-                        <Text style={styles.muted}>This Chat is archived. Restore it to send a message.</Text>
-                        <PillButton
-                          title="Restore Chat"
-                          disabled={busy}
-                          onPress={() => void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
-                          style={{ alignSelf: "flex-start" }}
-                        />
-                      </View>
-                    )
-                  )}
-                  {!messages.length && !run && !pageLoading && !historyPage.error && !startingChat && (
-                    <View style={{ paddingVertical: 48, alignItems: "center", gap: 8 }}>
-                      <Text style={styles.subtitle}>What are we working on?</Text>
-                      <Text style={[styles.muted, { textAlign: "center" }]}>
-                        {project.link
-                          ? LINK_CHAT_WORKTREES_TEXT
-                          : newWorktree
-                            ? `Your agent starts in a new worktree from ${base || "the selected branch"} on your computer.`
-                            : `Your agent runs in ${worktree?.name || "this Worktree"} on your computer.`}
-                      </Text>
-                    </View>
-                  )}
-                  {newWorktree && branches?.error && !base ? <ErrorNotice message={branches.error} /> : null}
-                  {pageLoading ? <LoadingLogo /> : null}
-                  {lean && historyPage.error ? (
-                    <ErrorNotice message={`Could not load this Chat: ${historyPage.error}`} retry={() => void historyPage.retry()} />
-                  ) : null}
+                  <ChatTranscriptNotices
+                    chat={chat}
+                    busy={busy}
+                    restore={() => chat && void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]))}
+                    empty={!messages.length && !run && !startingChat}
+                    loading={pageLoading}
+                    offline={strip?.offline}
+                    pageError={lean ? historyPage.error : undefined}
+                    retry={historyPage.retry}
+                    branchError={branches?.error}
+                    linked={!!project.link}
+                    newWorktree={newWorktree}
+                    base={base}
+                    worktreeName={worktree?.name}
+                  />
                   {historyState.key === scrollKey && historyState.error ? <ErrorNotice message={historyState.error} retry={() => void showEarlier()} /> : null}
                   {messages.length + remote > visible && (
                     <PillButton
@@ -2045,6 +2010,7 @@ function ChatPane({
                 {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
                 {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
+                {strip && !headerAutoHide.hidden && <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} />}
                 {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View

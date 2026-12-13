@@ -1,6 +1,6 @@
 import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { carriesSecretValue } from "@milagre/shared/secrets";
-import { uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
+import { ATTACHMENT_PART_TYPE, RAW_PARTS, attachmentPartBody, uploadAttachment, type AttachmentUploadRequest } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
 import type { ChatMessage, CoordinatorState, NamedProjectLink, OpenLink } from "@milagre/shared/model";
 import { isLinkScopeKey, scopeKey } from "@milagre/shared/chat-scopes";
@@ -138,6 +138,8 @@ const PAGE_URL_MS = 75000;
 const MCP_CALLS = new Set(["mcp:accounts", "mcp:check", "mcp:definition", "mcp:saveUrl", "mcp:remove", "mcp:toggle"]);
 const DESIGN_SHARE_CALLS = new Set(["artifact:share-page", "artifact:set-page-share-paused", "artifact:revoke-page-share", "artifact:revoke-saved-page-share"]);
 
+type RawBody = { headers: Record<string, string>; body: Uint8Array } | null;
+
 function overRelay(
   through: Promise<RelayTransport>,
   method: "GET" | "POST",
@@ -145,11 +147,13 @@ function overRelay(
   headers: Record<string, string>,
   body: string | undefined,
   signal: AbortSignal,
+  raw?: (relayed: RelayTransport) => Promise<RawBody>,
 ) {
   const deadline = new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(lost()), { once: true }));
-  const answer = through.then((relayed) => {
+  const answer = through.then(async (relayed) => {
     if (signal.aborted) throw lost();
-    return relayed.request(method, route, headers, body).catch((error) => {
+    const taken = raw ? await raw(relayed).catch(() => null) : null;
+    return relayed.request(method, route, taken?.headers ?? headers, taken?.body ?? body).catch((error) => {
       throw (error as Error)?.name === "RelayTransportError" ? error : lost();
     });
   });
@@ -328,14 +332,50 @@ const CHAT_LISTS = "/chat-lists?";
 
 type UploadedPart = { path: string; name: string; id?: string };
 
-function chunkedUpload(send: (part: AttachmentUploadRequest, live: () => boolean) => Promise<UploadedPart | null>, createId?: () => string) {
-  return (projectPath: string, name: string, base64: string, onProgress?: (sentBytes: number, totalBytes: number) => void, live = () => true) =>
+class AttachmentPart {
+  readonly request: AttachmentUploadRequest;
+  constructor(request: AttachmentUploadRequest) {
+    this.request = request;
+  }
+  toJSON() {
+    return this.request;
+  }
+}
+
+const takes = (relayed: RelayTransport, cap: string) => (relayed.hostCaps?.() ?? Promise.resolve([])).then((caps) => caps.includes(cap));
+
+function rawPart(body: unknown, headers: Record<string, string>) {
+  if (!(body instanceof AttachmentPart)) return undefined;
+  return async (relayed: RelayTransport): Promise<RawBody> =>
+    (await takes(relayed, RAW_PARTS)) ? { headers: { ...headers, "Content-Type": ATTACHMENT_PART_TYPE }, body: attachmentPartBody(body.request) } : null;
+}
+
+async function carrierTakes(carrier: () => Promise<RelayTransport> | null, cap: string) {
+  try {
+    const through = carrier();
+    return through ? await takes(await through, cap) : false;
+  } catch {
+    return false;
+  }
+}
+
+type PartRequest = (
+  route: string,
+  body: AttachmentPart,
+  deadlineMs?: number,
+  extraHeaders?: Record<string, string>,
+  opening?: undefined,
+  live?: () => boolean,
+) => Promise<UploadedPart | null>;
+
+function chunkedUpload(request: PartRequest, carrier: () => Promise<RelayTransport> | null, createId?: () => string) {
+  return async (projectPath: string, name: string, base64: string, onProgress?: (sentBytes: number, totalBytes: number) => void, live = () => true) =>
     uploadAttachment(
       (part) => {
         return retrySend(
           () => {
             if (!live()) throw new Error(UPLOAD_CANCELLED);
-            return send(part, live);
+            return request("/attachments", new AttachmentPart(part), undefined, undefined, undefined, live);
           },
           { retryable: (error) => live() && retryKind(error) !== null },
         );
@@ -343,6 +383,7 @@ function chunkedUpload(send: (part: AttachmentUploadRequest, live: () => boolean
       { projectPath, name, base64 },
       createId,
       onProgress,
+      (await carrierTakes(carrier, RAW_PARTS)) ? 2 : 1,
     );
 }
 
@@ -414,7 +455,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     const through = carrier();
     if (!through && route === "/rpc" && refusesPlain(body, url)) throw new Error(PLAIN_SECRET);
     if (through) {
-      const relayed = await overRelay(through, sent === undefined ? "GET" : "POST", route, headers, sent, signal);
+      const relayed = await overRelay(through, sent === undefined ? "GET" : "POST", route, headers, sent, signal, rawPart(body, headers));
       response = {
         status: relayed.status,
         ok: relayed.status >= 200 && relayed.status < 300,
@@ -549,7 +590,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
         ),
       );
     },
-    upload: chunkedUpload((part, live) => request<UploadedPart | null>("/attachments", part, undefined, undefined, undefined, live), runtime?.randomUUID),
+    upload: chunkedUpload(request, carrier, runtime?.randomUUID),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
       return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));

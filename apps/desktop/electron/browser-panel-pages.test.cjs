@@ -76,6 +76,8 @@ test("the window's own webviews are sent to the host with their Chats; a page th
   const sent = f.published.at(-1);
   assert.equal(typeof sent.port, "number");
   assert.match(sent.prefix, /^\/[a-f0-9]{48}$/);
+  assert.match(sent.remotePrefix, /^\/[a-f0-9]{48}$/);
+  assert.notEqual(sent.remotePrefix, sent.prefix, "hosts on other computers get their own endpoint");
   assert.deepEqual(
     sent.pages.map(({ chatId, title, url }) => [chatId, title, url]),
     [

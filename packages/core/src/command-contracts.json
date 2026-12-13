@@ -491,6 +491,31 @@
         }
       ]
     },
+    "accounts:rename": {
+      "parameters": [
+        {
+          "name": "provider",
+          "optional": false,
+          "schema": {
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
+          }
+        },
+        {
+          "name": "accountId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "secrets:status": {
       "parameters": []
     },
@@ -5194,6 +5219,31 @@
     },
     "browser-panel:imported-sites": {
       "parameters": []
+    },
+    "chat:task-target": {
+      "parameters": [
+        {
+          "name": "projectPath",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sessionId",
+          "optional": false,
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
     },
     "baguette:status": {
       "parameters": []
@@ -10197,6 +10247,9 @@
         "clientMessageId": {
           "type": "string"
         },
+        "expectedTaskId": {
+          "type": "string"
+        },
         "sessionId": {
           "anyOf": [
             {
@@ -10427,6 +10480,9 @@
         "clientMessageId": {
           "type": "string"
         },
+        "expectedTaskId": {
+          "type": "string"
+        },
         "sessionId": {
           "anyOf": [
             {
@@ -10557,6 +10613,9 @@
           "type": "number"
         },
         "clientMessageId": {
+          "type": "string"
+        },
+        "expectedTaskId": {
           "type": "string"
         },
         "body": {
