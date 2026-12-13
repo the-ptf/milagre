@@ -352,7 +352,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             ...modules,
             react: { ...modules.react, useEffectEvent: (callback) => callback },
             "./relay-native": { ...modules["./relay-native"], pauseFleetTransports() {} },
-            "./fleet-native": { useRefreshFleet() {} },
+            "./fleet-native": { useRefreshFleet() {}, fleetStatus: async () => "none" },
           },
           "",
           cache,

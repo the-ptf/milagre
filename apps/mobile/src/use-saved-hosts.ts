@@ -29,10 +29,11 @@ export function useSavedHosts() {
   const [booted, setBooted] = useState(false);
   const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
   const loadHosts = useCallback(async () => {
-    const [list, membership] = await Promise.all([savedHosts.list(), fleetStatus().catch((): FleetMembership => "none")]);
+    const membership = fleetStatus().catch((): FleetMembership => "none");
+    const list = await savedHosts.list();
     setHosts(list);
-    setFleet(membership);
     for (const saved of list) if (saved.routes || saved.token !== FLEET_CHANNEL_TOKEN) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
+    setFleet(await membership);
     return list;
   }, []);
   useRefreshFleet(loadHosts);
