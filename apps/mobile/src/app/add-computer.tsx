@@ -20,7 +20,8 @@ export default function AddComputer() {
   const { colors } = useTheme();
   const styles = useStyles();
   const [permission, requestPermission] = useCameraPermissions();
-  const params = useLocalSearchParams<{ manual?: string }>();
+  const params = useLocalSearchParams<{ manual?: string; fleet?: string }>();
+  const inviteOnly = params.fleet === "1";
   const [manual, setManual] = useState(params.manual === "1");
   const [address, setAddress] = useState("https://");
   const [token, setToken] = useState("");
@@ -42,11 +43,13 @@ export default function AddComputer() {
   }
   function fromLink(text: string) {
     try {
-      if (text.trim().startsWith("milagre://fleet?")) {
+      if (inviteOnly || text.trim().startsWith("milagre://fleet?")) {
         if (!fleet) throw new Error("Turn on Fleet in Settings › Church on this device.");
-        if (privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
+        if (inviteOnly && !text.trim().startsWith("milagre://fleet?"))
+          throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
+        if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
         const { fleet: id, invite } = parseFleetInvite(text);
-        router.push({ pathname: "/fleet", params: { id, invite } });
+        router.dismissTo({ pathname: "/fleet", params: { id, invite, scanned: String(Date.now()) } });
         return;
       }
       pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
@@ -57,7 +60,7 @@ export default function AddComputer() {
   }
   const header = (
     <SheetHeader
-      title={manual ? "Enter manually" : "Add computer"}
+      title={manual ? "Enter manually" : inviteOnly ? "Join fleet" : "Add computer"}
       leading={
         manual ? (
           <CircleButton
@@ -154,7 +157,7 @@ export default function AddComputer() {
               </View>
               {permission?.granted ? (
                 <Text style={{ color: colors.onMedia2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-                  Point at the QR code on your computer
+                  {inviteOnly ? "Scan the fleet invite" : "Point at the QR code on your computer"}
                 </Text>
               ) : (
                 <PillButton
@@ -164,23 +167,26 @@ export default function AddComputer() {
                 />
               )}
             </View>
-            {fleet && (
+            {inviteOnly && <Text style={styles.caption}>A fleet admin shows it in Settings › Fleet on their computer.</Text>}
+            {fleet && !inviteOnly && (
               <Group>
                 <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
               </Group>
             )}
-            <Group>
-              <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
-            </Group>
+            {!inviteOnly && (
+              <Group>
+                <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
+              </Group>
+            )}
             <Group>
               {[
                 {
                   icon: ClipboardPasteIcon,
-                  title: "Paste pairing link",
+                  title: inviteOnly ? "Paste invitation link" : "Paste pairing link",
                   onPress: () =>
                     void Clipboard.getStringAsync()
                       .then(fromLink)
-                      .catch(() => setError("Could not read the clipboard. Copy the pairing link again.")),
+                      .catch(() => setError("Could not read the clipboard. Copy the link again.")),
                 },
                 {
                   icon: KeyboardIcon,
@@ -194,9 +200,11 @@ export default function AddComputer() {
                     setError("");
                   },
                 },
-              ].map((row) => (
-                <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
-              ))}
+              ]
+                .filter((row) => !inviteOnly || row.title !== "Enter address and token")
+                .map((row) => (
+                  <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
+                ))}
             </Group>
           </>
         )}

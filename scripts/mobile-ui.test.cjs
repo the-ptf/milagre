@@ -3162,6 +3162,94 @@ for (const reactCompiler of [false, true])
     assert.equal(requests.length, 3);
   });
 
+test("Join fleet scans when the invitation is empty, joins a deep-linked invite at once and clears the error on new text", async () => {
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const setup = (options) => {
+    const host = hookHost({ effects: true });
+    const commands = [];
+    const command = async (input) => {
+      commands.push(input);
+      if (input.op === "join" && !input.link.trim()) throw new Error("Paste a Fleet invitation from Milagre.");
+      return { fleet: false, snapshot: null };
+    };
+    const { useFleet } = load("../../../packages/shared/src/use-fleet.ts", { react: host, "./fleet.mjs": require("../packages/shared/src/fleet.mjs") });
+    const render = (extra) => {
+      host.begin();
+      return useFleet({ command, connect: async () => {}, ...options, ...extra });
+    };
+    const join = (ui) => ui.sections.flatMap((section) => section.actions).find((item) => item.label === "Join fleet");
+    return { host, commands, render, join };
+  };
+  let scans = 0;
+  const phone = setup({ scanInvite: () => scans++ });
+  try {
+    phone.render();
+    await settle();
+    phone.join(phone.render()).run();
+    assert.equal(scans, 1);
+    assert.equal(
+      phone.commands.some((input) => input.op === "join"),
+      false,
+    );
+    phone.render().setLink(link);
+    phone.join(phone.render()).run();
+    await settle();
+    assert.deepEqual({ ...phone.commands.at(-1) }, { op: "join", link });
+    assert.equal(scans, 1);
+  } finally {
+    phone.host.unmount();
+  }
+  const desktop = setup({});
+  try {
+    desktop.render();
+    await settle();
+    desktop.join(desktop.render()).run();
+    await settle();
+    assert.deepEqual({ ...desktop.commands.at(-1) }, { op: "join", link: "" });
+    assert.equal(desktop.render().error, "Paste a Fleet invitation from Milagre.");
+    desktop.render().setLink("x");
+    assert.equal(desktop.render().error, "");
+  } finally {
+    desktop.host.unmount();
+  }
+  const prefilled = setup({ initialLink: link, scanToken: undefined });
+  try {
+    prefilled.render();
+    await settle();
+    assert.equal(prefilled.render().link, link);
+    assert.equal(
+      prefilled.commands.some((input) => input.op === "join"),
+      false,
+    );
+    prefilled.join(prefilled.render()).run();
+    await settle();
+    assert.equal(prefilled.commands.filter((input) => input.op === "join").length, 1);
+  } finally {
+    prefilled.host.unmount();
+  }
+  const linked = setup({ initialLink: link, scanToken: "1" });
+  try {
+    linked.render();
+    await settle();
+    assert.deepEqual(
+      linked.commands.filter((input) => input.op === "join").map((input) => ({ ...input })),
+      [{ op: "join", link }],
+    );
+    assert.equal(linked.render().link, link);
+    linked.render().setLink("");
+    assert.equal(linked.render().link, "");
+    linked.render();
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 1, "the same token does not join twice");
+    linked.render({ scanToken: "2" });
+    await settle();
+    assert.equal(linked.render({ scanToken: "2" }).link, link);
+    assert.equal(linked.commands.filter((input) => input.op === "join").length, 2, "a new scan of the same invite joins once more");
+  } finally {
+    linked.host.unmount();
+  }
+});
+
 for (const reactCompiler of [false, true])
   test(`account usage source changes isolate pending reads and close the old connection (compiler: ${reactCompiler})`, async () => {
     const host = hookHost({ effects: true });
