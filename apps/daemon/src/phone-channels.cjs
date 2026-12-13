@@ -218,8 +218,8 @@ function markProven(record, phones) {
   if (record.seenName !== undefined) void Promise.resolve(phones.seen?.(record.key, { name: record.seenName })).catch(() => {});
 }
 
-async function waitForAllow(current, conn, record, accepted, { identity, kind, allowComputer, diagnostics, sendFrame, pendingRepeatMs }) {
-  if (!allowComputer) return "expired";
+async function waitForAllow(current, conn, record, accepted, { identity, kind, awaitAllow, diagnostics, sendFrame, pendingRepeatMs }) {
+  if (!awaitAllow) return "expired";
   record.state = "pending";
   clearTimeout(record.helloTimer);
   const abort = new AbortController();
@@ -230,7 +230,7 @@ async function waitForAllow(current, conn, record, accepted, { identity, kind, a
     sendFrame(current, DATA, conn, PENDING_NOTICE);
   };
   try {
-    return await allowComputer({
+    return await awaitAllow({
       key: accepted.phoneKey,
       name: accepted.name,
       kind,
@@ -266,7 +266,7 @@ function createPhoneChannels({
   random,
   helloMs,
   openPeer,
-  allowComputer,
+  awaitAllow,
   pendingRepeatMs = PENDING_REPEAT_MS,
   idleMs = IDLE_MS,
   queueWaitMs = MAX_QUEUE_WAIT,
@@ -336,19 +336,10 @@ function createPhoneChannels({
     const stored = accepted.firstPairing || accepted.fleet ? null : phones.kindOf(accepted.phoneKey);
     if (stored && stored !== kind) return refuse(current, conn, "bad-hello", { reason: "kind" });
     record.key = accepted.phoneKey;
-    if (accepted.firstPairing && kind === "computer") {
-      const verdict = await waitForAllow(current, conn, record, accepted, {
-        identity,
-        kind,
-        allowComputer,
-        diagnostics,
-        sendFrame,
-        pendingRepeatMs,
-      });
+    if (accepted.firstPairing) {
+      const verdict = await waitForAllow(current, conn, record, accepted, { identity, kind, awaitAllow, diagnostics, sendFrame, pendingRepeatMs });
       if (current.conns.get(conn) !== record) return;
       if (verdict !== "allowed") return refuse(current, conn, "unknown-phone", NOT_ALLOWED[verdict]);
-    }
-    if (accepted.firstPairing) {
       try {
         await phones.add(accepted.phoneKey, { kind, name: accepted.name });
       } catch {
