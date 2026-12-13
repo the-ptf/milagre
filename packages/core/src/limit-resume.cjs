@@ -1,5 +1,5 @@
 const { queuedImages } = require("./chat-images.cjs");
-const { limitResetText } = require("@milagre/shared/usage-limit");
+const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 
 const { withLimitFields } = require("./agents/chat-session-state.cjs");
@@ -7,6 +7,9 @@ const { withLimitFields } = require("./agents/chat-session-state.cjs");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESET_ALLOWANCE_MS = 60 * 1000;
 const CHECK_MS = 30 * 1000;
+const LIMIT_PROMPT =
+  "Your last turn stopped because the account hit its plan's usage limit, and Milagre switched this chat to another account. Continue where you left off; if the last request has no answer yet, answer it now. Check what is already done before repeating any of it.";
+
 const RESET_PROMPT =
   "Your last turn stopped because the account hit its plan's usage limit. The limit has reset. Continue where you left off; check what is already done before repeating any of it.";
 
@@ -49,6 +52,12 @@ function limitResumeFlight(session, token, policy) {
       if (!token.valid()) return false;
       if (!policy.allowed()) deferred = true;
       return !deferred;
+    },
+    claimStart() {
+      if (deferred) return false;
+      if (policy.claim(limitResume.sendId)) return true;
+      deferred = policy.unclaimed(limitResume.sendId);
+      return false;
     },
     deferred: () => deferred,
     restore(state, source) {
@@ -102,9 +111,34 @@ async function settleStage(host, projectPath, id, sendId, recover) {
   );
   if (changed) {
     await host.states.flush(projectPath);
-    host.broadcast(projectPath, state);
+    const current = await host.states.get(projectPath);
+    host.broadcast(projectPath, current);
+    return current;
   }
   return state;
+}
+
+function continuationPolicy(host, chatId, session, turn) {
+  return host.resumePolicy?.(chatId, session, turn) ?? { allowed: () => !turn.guard?.runner };
+}
+
+function accountSwitchRequest(host, chatId, session, turn, provider, label, token) {
+  const policy = continuationPolicy(host, chatId, session, turn);
+  const canStart = () => (!token || token.valid()) && policy.allowed();
+  if (!canStart()) return null;
+  const context = { kind: "account-switch", provider, label };
+  return {
+    ...turn,
+    projectPath: projectOfKey(chatId),
+    sessionId: session.id,
+    body: accountSwitchText(context),
+    ...(policy.permissionMode ? { permissionMode: policy.permissionMode } : {}),
+    ...(token || policy.permissionMode ? { canStart, limitSwitchToken: true } : {}),
+    context,
+    prompt: session.native_session_id ? LIMIT_PROMPT : turn.prompt,
+    images: [],
+    files: [],
+  };
 }
 
 async function sendLimitResume(host, projectPath, state, session, policy, flight) {
@@ -128,7 +162,7 @@ async function sendLimitResume(host, projectPath, state, session, policy, flight
     limitResumeId: pending.sendId,
     expectedAccountId: pending.accountId,
     canStart: flight.canStart,
-    claimStart: policy.claim && (() => policy.claim(pending.sendId)),
+    claimStart: policy.claim && flight.claimStart,
   });
 }
 
@@ -138,7 +172,7 @@ async function runLimitResume(host, projectPath, sessionId, { accountId, token =
   if (host.limitResumeFlights.has(key) || !token.valid()) return false;
   const current = state.sessions[sessionId];
   if (!current?.limitResume || current.limitResume.sendId !== sendId) return false;
-  const policy = host.resumePolicy?.(key, current) ?? { allowed: () => !current.limitResume.turn.guard?.runner };
+  const policy = continuationPolicy(host, key, current, current.limitResume.turn);
   if (current.limitResume.staged) state = await settleStage(host, projectPath, sessionId, sendId, policy.unclaimed?.(sendId) === true);
   const session = state.sessions[sessionId];
   const pending = session?.limitResume;
@@ -282,4 +316,4 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   };
 }
 
-module.exports = { runLimitResume, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };
+module.exports = { accountSwitchRequest, runLimitResume, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };

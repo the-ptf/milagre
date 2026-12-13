@@ -75,7 +75,7 @@ const { createHookStore } = require("./routines/hook-store.cjs");
 const { idleWorktrees, assertIdleWorktree } = require("./storage-worktrees.cjs");
 const { createDoneSweep } = require("./done-sweep.cjs");
 const { createSnoozeSweep } = require("./snooze-sweep.cjs");
-const { wakesSnoozed } = require("@milagre/shared/snooze");
+const { createAttention } = require("./runtime/snooze-wake.cjs");
 const { createBabysitWatch } = require("./babysit-watch.cjs");
 const HOOK_RELAY_URL = "wss://relay.milagre.cloud";
 const { chatTitle, isHiddenRunChat, isHiddenTaskChat } = require("@milagre/shared/chats");
@@ -104,9 +104,7 @@ function createRuntime(options) {
   const slowActive = new Set();
   const starting = new Set();
   const background = new Set();
-  const needsUserAt = new Map();
-  let needsUserCount = 0;
-  const NEEDS_USER_CHATS = 500;
+  const attention = createAttention((project, id) => track(() => wakeSnoozedChat(project, id), background));
   let closing = false;
   let btw;
   let advisors, advisorStore;
@@ -440,7 +438,8 @@ function createRuntime(options) {
       emit("agent:event", { chatId, event, ...(state ? { state: scopeStates.withPersistence(projectOfKey(chatId), state) } : {}), ...(seq ? { seq } : {}) });
       return;
     }
-    for (const watcher of [routines, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
+    const origin = routines?.observe(chatId, event);
+    for (const watcher of [babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
@@ -457,14 +456,7 @@ function createRuntime(options) {
         console.warn("Milagre couldn't continue after a usage limit:", error.message),
       );
     }
-    if (wakesSnoozed(event)) {
-      needsUserAt.delete(chatId);
-      needsUserAt.set(chatId, ++needsUserCount);
-      if (needsUserAt.size > NEEDS_USER_CHATS) needsUserAt.delete(needsUserAt.keys().next().value);
-      void track(() => wakeSnoozedChat(projectOfKey(chatId), sessionIdFromKey(chatId)), background).catch((error) =>
-        console.warn("Milagre couldn't wake a snoozed Chat:", error.message),
-      );
-    }
+    attention.observe(chatId, event, origin);
     void notifyIfWaiting(chatId, event).catch(() => {});
     diffs.observe(chatId, event);
     if (pullRequests.watching && isTurnEnd(event)) diffs.eachWorktree(chatId, pullRequests.poke);
@@ -1008,7 +1000,7 @@ function createRuntime(options) {
     linearIssues,
     linkStore,
     mobileUploads,
-    needsUserAt,
+    needsUserAt: attention.needsUserAt,
     projectName,
     readLinearIssue,
     routing,
@@ -1033,7 +1025,7 @@ function createRuntime(options) {
     chatDocuments: () => turnContext.documents,
     linkRuntime: () => linkRuntime,
     linked: () => linked,
-    needsUserCount: () => needsUserCount,
+    needsUserCount: attention.count,
     routines: () => routines,
     subchatEscalation: () => subchatEscalation,
     validateAccountScope: (...args) => validateAccountScope(...args),

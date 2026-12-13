@@ -710,13 +710,13 @@ function createRoutines({
     definitions: (chatId, reach) =>
       tools.definitions(chatId, reach).map((tool) => ({ ...tool, run: (input) => tool.run(input).finally(tool.readOnly ? undefined : changed) })),
     observe(chatId, event) {
+      if (busyRunChats.has(chatId) && isTurnEnd(event)) sweepAfterTurn(chatId);
       try {
         scheduler.observe(chatId, event);
-        angelo.observe(chatId, event);
+        return angelo.observe(chatId, event);
       } catch (error) {
         console.warn("[routines] observe failed", error);
       }
-      if (busyRunChats.has(chatId) && isTurnEnd(event)) sweepAfterTurn(chatId);
     },
     sweepRunChats,
     chatArchived: (chatId) => scheduler.chatArchived(chatId),

@@ -261,11 +261,11 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
     return !retiring.has(entry) && !entry.held && !active(entry.origin) && (watch?.enabled === true || (manual && watch?.completedAt != null));
   }
 
-  function resumePolicy(chatId, current = session(chatId)) {
+  function resumePolicy(chatId, current = session(chatId), turn = current?.limitResume?.turn) {
     const owner = current?.routine?.routineId;
     const entry = data.routines[owner];
     const bound = Object.values(data.routines).some((item) => item.runner === chatId);
-    if (!bound && !entry && !current?.limitResume?.turn.guard?.runner) return { allowed: () => true };
+    if (!bound && !entry && !turn?.guard?.runner) return { allowed: () => true };
     if (
       !entry ||
       entry.runner !== chatId ||
@@ -298,7 +298,8 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
           save();
         } catch (error) {
           entry.pendingReset = sendId;
-          throw error;
+          console.warn("[babysit] could not claim a reset", error.message);
+          return false;
         }
         return true;
       },
@@ -437,6 +438,13 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
   }
 
   return { completedTrays, routineFor, status, mergeReady };
+}
+
+function collectPass(entry, replyText, now, save) {
+  const items = passOutcomes(replyText(entry.runner), now());
+  if (!items.length) return;
+  entry.items = [...items, ...(entry.items ?? [])].slice(0, ITEMS_MAX);
+  save();
 }
 
 /**
@@ -603,18 +611,15 @@ function createAngeloBabysit({
       if (REVIEW_LINE.test(line.trim())) learn(`A code review comment on the developer's PR. ${line.trim()}`, origin, "review");
   }
 
-  function collect(routineId, entry) {
-    const items = passOutcomes(replyText(entry.runner), now());
-    if (!items.length) return;
-    entry.items = [...items, ...(entry.items ?? [])].slice(0, ITEMS_MAX);
-    save();
-  }
-
   function observe(chatId, event) {
     if (!SIGNALS.has(event?.type)) return;
-    for (const [routineId, entry] of Object.entries(data.routines)) {
+    let origin;
+    for (const entry of Object.values(data.routines)) {
       if (entry.runner === chatId) {
-        if (event.type === "turn-completed" && !event.limitResumeAborted) collect(routineId, entry);
+        if (chats.turns?.get(chatId)?.guard?.runner) {
+          origin = entry.origin;
+          if (event.type === "turn-completed" && !event.limitResumeAborted) collectPass(entry, replyText, now, save);
+        }
         readyNotice(entry.origin);
         touch(entry.origin);
       } else if (entry.origin === chatId) {
@@ -626,6 +631,7 @@ function createAngeloBabysit({
         touch(chatId);
       }
     }
+    return origin;
   }
 
   function needsYou(runnerChatId) {

@@ -40,8 +40,7 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
-const { accountSwitchText } = require("@milagre/shared/usage-limit");
-const { assertLimitResume, eligibleLimitTurn, runLimitResume, DAY_MS, RESET_ALLOWANCE_MS } = require("../limit-resume.cjs");
+const { assertLimitResume, eligibleLimitTurn, accountSwitchRequest, runLimitResume, DAY_MS, RESET_ALLOWANCE_MS } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
@@ -60,9 +59,6 @@ const resumePrompt = (questions = []) =>
   questions.length
     ? `${RESUME_PROMPT} You were waiting for the user's answer to ${questions.map((question) => `"${question}"`).join(" and ")}. That question is gone: ask it again with your question tool.`
     : RESUME_PROMPT;
-
-const LIMIT_PROMPT =
-  "Your last turn stopped because the account hit its plan's usage limit, and Milagre switched this chat to another account. Continue where you left off; if the last request has no answer yet, answer it now. Check what is already done before repeating any of it.";
 
 function applySwitch(session, from, to) {
   const parked = { ...session.native_sessions };
@@ -1488,20 +1484,10 @@ class ChatHost {
     const chatId = chatKey(projectPath, sessionId);
     const session = (await this.states.get(projectPath)).sessions[sessionId];
     const turn = this.turns.get(chatId) ?? session?.limitTurn?.turn;
-    if (!session || !this.limitTurnIdle(projectPath, sessionId) || !turn || (token && !token.valid())) return false;
-    const { prompt, ...options } = turn;
-    const context = { kind: "account-switch", provider, label };
-    await this.send({
-      ...options,
-      projectPath,
-      sessionId,
-      body: accountSwitchText(context),
-      ...(token ? { canStart: token.valid, limitSwitchToken: true } : {}),
-      context,
-      prompt: session.native_session_id ? LIMIT_PROMPT : prompt,
-      images: [],
-      files: [],
-    });
+    if (!session || !this.limitTurnIdle(projectPath, sessionId) || !turn) return false;
+    const request = accountSwitchRequest(this, chatId, session, turn, provider, label, token);
+    if (!request) return false;
+    await this.send(request);
     return true;
   }
 

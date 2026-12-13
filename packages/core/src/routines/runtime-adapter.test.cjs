@@ -2148,6 +2148,20 @@ test("a lost or mismatched runner binding blocks recovery and removal cancels th
   }
 });
 
+test("a failed write leaves a runner reset unclaimed and retryable", (t) => {
+  const { routines, runner, dir } = watchedRunner(t);
+  const policy = routines.resumePolicy(runner);
+  policy.stage("reset");
+  const file = path.join(dir, "babysit-angelo.json");
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  assert.equal(policy.claim("reset"), false);
+  assert.equal(policy.unclaimed("reset"), true);
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  assert.equal(policy.claim("reset"), true);
+});
+
 test("a reset takes the origin mode and can only be claimed while that mode and owner still match", (t) => {
   const { routines, state, chats, runner, binding } = watchedRunner(t);
   let revision = 1;

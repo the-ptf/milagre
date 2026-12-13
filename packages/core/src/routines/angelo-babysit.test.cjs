@@ -51,7 +51,9 @@ function harness({
     runs: () => history,
     prSnapshot: () => (snapshot ? { snapshot } : null),
   };
+  const turns = new Map([["/project#3", { guard: { runner: true } }]]);
   const chats = {
+    turns,
     writeMode,
     runs,
     emptyChat: async () => made++,
@@ -91,7 +93,7 @@ function harness({
   });
   const open = (options = {}) =>
     babysit.createBabysit({ chatId: ORIGIN, url: URL, repo: "github.com/the-ptf/milagre-ade", number: 42, settings: { level: 3 }, ...options });
-  return { babysit, open, answered, learned, notices, sessions, stopped };
+  return { babysit, open, answered, learned, notices, sessions, stopped, turns };
 }
 
 test("a pass's reply ends in Fixed, Answered and Left alone lines, read with their commit", () => {
@@ -332,13 +334,18 @@ test("a green stop waits for acceptance and a fresh check before Merge, then rec
 });
 
 test("the stop rule preserves the runner's last reply", async () => {
-  const { babysit, open } = harness({ reply: "Fixed: final issue (aabbccd)" });
+  const { babysit, open, turns } = harness({ reply: "Fixed: final issue (aabbccd)" });
   const routine = await open();
   const runner = await babysit.runner(routine, { id: "run1" });
   babysit.noteStopped(routine, "own-rule");
   babysit.observe(runner.chatId, { type: "turn-completed" });
   assert.equal(babysit.status(ORIGIN).stopReason, "own-rule");
   assert.equal(babysit.status(ORIGIN).items[0].sha, "aabbccd");
+  assert.equal(babysit.observe(runner.chatId, { type: "question-request" }), ORIGIN);
+  turns.set(runner.chatId, { prompt: "Manual follow-up" });
+  assert.equal(babysit.observe(runner.chatId, { type: "question-request" }), undefined);
+  babysit.observe(runner.chatId, { type: "turn-completed" });
+  assert.equal(babysit.status(ORIGIN).items.length, 1);
 });
 
 test("missing ownership state requires a new decision from the origin Chat", async () => {

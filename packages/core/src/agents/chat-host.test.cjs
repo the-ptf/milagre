@@ -394,6 +394,70 @@ test("restart recovers a paused runner's staged reset only before provider dispa
   assert.equal(dispatched.created.length, 0);
 });
 
+test("a failed reset claim rolls back staging and cleanup broadcasts the latest state", async (t) => {
+  let clock = NOW;
+  let writable = false;
+  const h = harness({
+    now: () => clock,
+    hooks: { resumePolicy: () => ({ allowed: () => true, permissionMode: "ask", stage: () => {}, unclaimed: () => !writable, claim: () => writable }) },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h, { guard: { runner: true, level: 5 } });
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const pending = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+  clock += 180_000;
+  const resume = async () => {
+    await h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    await waitUntil(() => !h.host.limitResumeFlights.size);
+  };
+  h.host.startTurn = async ({ canStart, claimStart }) => {
+    if (!canStart() || !claimStart()) return { cancelled: true };
+    const flush = h.states.flush.bind(h.states);
+    h.states.flush = async (project) => {
+      h.states.flush = flush;
+      await flush(project);
+      await h.states.update(project, (state) => ({ ...state, sessions: { ...state.sessions, 99: { id: 99, unread: true } } }), { chats: [] });
+    };
+    return { turnId: "started" };
+  };
+  await resume();
+  const parked = await h.states.get(ALPHA);
+  assert.deepEqual(parked.sessions[sessionId].limitResume, pending);
+  assert.equal(
+    parked.messages.some((item) => item.context?.kind === "limit-reset"),
+    false,
+  );
+  writable = true;
+  await resume();
+  assert.equal(h.broadcasts.at(-1).state.sessions[99].unread, true);
+  assert.equal(h.broadcasts.at(-1).state.sessions[sessionId].limitResume, undefined);
+});
+
+test("runner account switches require current origin permissions and a live watch and token", async (t) => {
+  let allowed = false;
+  let valid = true;
+  const h = harness({ hooks: { resumePolicy: () => ({ allowed: () => allowed, permissionMode: "ask" }) } });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h, { guard: { runner: true, level: 5 }, permissionMode: "full" });
+  const retry = () => h.host.continueAfterLimit(ALPHA, sessionId, "claude", "work", { valid: () => valid });
+  assert.equal(await retry(), false);
+  allowed = true;
+  const ready = Promise.withResolvers();
+  h.host.startTurn = async (request) => {
+    ready.resolve(request);
+    return { cancelled: true };
+  };
+  assert.equal(await retry(), true);
+  const request = await ready.promise;
+  assert.equal(request.permissionMode, "ask");
+  assert.equal(request.canStart(), true);
+  allowed = false;
+  assert.equal(request.canStart(), false);
+  allowed = true;
+  valid = false;
+  assert.equal(request.canStart(), false);
+});
+
 test("Stop during a deferred launch prevents Resume from restoring the cancelled reset", async (t) => {
   let clock = NOW;
   let paused = false;
