@@ -1,9 +1,29 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
+const { isTaskChat, signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
 const { createAccounts } = require("../orchestrator/limits.cjs");
 const { isHiddenTaskChat, isListedChat } = require("@milagre/shared/chats");
 const { applyStatePatch, diffState } = require("@milagre/shared/state-patch");
+
+test("only the executing computer's current writable Chat can receive a redirected task reply", () => {
+  const task = { id: "task", projectPath: "/p", sessionId: 9, state: "started" };
+  const session = { id: 9, orchestrator: { taskId: "task" } };
+  const matches = (current, chat = session) => isTaskChat({ task: (id) => (current?.id === id ? current : null) }, "/p", chat, "task");
+  assert.equal(matches(task), true);
+  assert.equal(matches({ ...task, state: "failed" }), true);
+  assert.equal(matches(null), false);
+  for (const change of [
+    { state: "routing" },
+    { sessionId: 4 },
+    { id: "other" },
+    { projectPath: "/other" },
+    { remoteTaskId: "mirror" },
+    { remoteComputerId: "studio" },
+  ])
+    assert.equal(matches({ ...task, ...change }), false);
+  for (const change of [{ archived: true }, { readOnlyReason: "Closed" }, { orchestrator: { taskId: "other" } }])
+    assert.equal(matches(task, { ...session, ...change }), false);
+});
 
 test("a task Chat keeps its Orchestrator mark, so the sidebar hides it until it is moved there", () => {
   const state = { sessions: { 7: { id: 7, title: "Fix the rest timer", summary: { count: 2 } } } };

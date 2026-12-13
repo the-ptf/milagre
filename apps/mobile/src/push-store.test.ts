@@ -91,3 +91,14 @@ test("a phone's schedule survives restart and anytime clears it", async () => {
   await restarted.update({ schedule: null });
   assert.equal((await createPushStore(storage, () => "unused").read()).schedule, null);
 });
+
+test("settings saved by an earlier build are written back once so they take the current keychain options", async () => {
+  const storage = driver();
+  await createPushStore(storage, () => deviceId).read();
+  const writes: string[] = [];
+  const later = { ...storage, setItemAsync: async (key: string, value: string) => void writes.push(key, value) };
+  const store = createPushStore(later, () => "unused");
+  assert.equal((await store.read()).deviceId, deviceId);
+  await store.read();
+  assert.deepEqual(writes, ["milagre.push.v1", storage.values.get("milagre.push.v1")]);
+});

@@ -14,7 +14,8 @@ import {
 } from "@hugeicons/core-free-icons";
 import { activeRoles, roleById, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { bridgeForKey } from "../../lib/computer-bridge";
-import { taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
+import { useComputers } from "../../lib/computers";
+import { offlineTaskComputer, taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
 import { useScopeStates } from "../../lib/sidebar-scopes";
 import { useOrchestratorNames } from "../../lib/orchestrator-names";
 import { deleteTask, followTask, rerouteTask, showTaskInSidebar, useOrchestrator } from "../../lib/orchestrator-store";
@@ -153,6 +154,7 @@ export function OrchestratorTaskHeader({
   const { settings } = useOrchestrator();
   const { projectName, accountLabel } = useOrchestratorNames();
   const [why, setWhy] = useState(false);
+  const offline = offlineTaskComputer(task, useComputers().computers);
   const scope = taskScope(task);
   const { states } = useScopeStates(scope !== null, scope ? [scope] : []);
   const session = taskSession(task, states);
@@ -183,10 +185,14 @@ export function OrchestratorTaskHeader({
           </span>
         </button>
         <span className="flex-1" />
-        <TaskMenu task={task} chatKey={chatKey} running={running} inSidebar={inSidebar} onClose={onClose} />
+        {offline ? (
+          <span className="truncate text-12 text-ink-2">{offline} disconnected</span>
+        ) : (
+          <TaskMenu task={task} chatKey={chatKey} running={running} inSidebar={inSidebar} onClose={onClose} />
+        )}
         <IconButton label="Close" shortcut="Esc" icon={Cancel01Icon} side="bottom" data-run-chat-close onClick={onClose} />
       </div>
-      {why && <TaskRouteDetails task={task} role={role} project={project} account={account} mascotColor={settings.mascotColor} />}
+      {why && <TaskRouteDetails offline={!!offline} task={task} role={role} project={project} account={account} mascotColor={settings.mascotColor} />}
     </header>
   );
 }

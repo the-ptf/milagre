@@ -22,6 +22,7 @@ import { MODEL_CATALOG } from "@milagre/shared/model-options";
 import { effortCopy } from "@milagre/shared/model-copy";
 import { pendingAsk, subchatState, type PendingAsk } from "@milagre/shared/subchat-states";
 import { chatMark, type ChatMark } from "./indicators.ts";
+import { seenAgo } from "./seen-ago.ts";
 
 export const BOARD_TABS: { id: BoardColumn; label: string }[] = [
   { id: "running", label: "Running" },
@@ -53,7 +54,56 @@ export type BoardItem = {
   mergeTarget: (BoardMergeTarget & { hostId: string }) | null;
   /** What its agent is doing after it started, until it writes. */
   opening: string | null;
+  /** The computer its Chat runs on, when this phone can't reach it; null while it can. */
+  away?: TaskAway | null;
 };
+
+export type TaskAway = { computer: string; reason: "offline" | "unpaired"; seen: number };
+
+export function withAway(item: BoardItem, away: TaskAway | null, now: number): BoardItem {
+  if (!away || !hasTaskChat(item.task)) return item;
+  return { ...item, away, mark: null, opening: null, ask: null, designPick: null, mergeTarget: null, countdown: null, detail: awayDetail(away, now) };
+}
+
+function awayDetail(away: TaskAway, now: number): string {
+  if (away.reason === "unpaired") return `${away.computer} isn't paired with this phone`;
+  return [`${away.computer} offline`, seenAgo(away.seen, now)].filter(Boolean).join(" · ");
+}
+
+export function awayCopy({ computer, reason }: TaskAway, saved: boolean, inChat: boolean) {
+  if (reason === "unpaired")
+    return {
+      title: `${computer} isn't paired with this phone`,
+      body: `You can read the task and its routing details here. Pair ${computer} in Settings › Computers to open the Chat.`,
+    };
+  return {
+    title: `${computer} isn't connected`,
+    body: !saved
+      ? `This phone has no saved messages for this Chat. You can read the task and its routing details while you wait for ${computer} to reconnect.`
+      : inChat
+        ? `You're reading a saved copy. Queued replies stay with this Chat. If Angelo replaces it, review unsent replies in the new Chat before sending them there.`
+        : `Open the saved copy to read messages or queue a reply while you wait for ${computer} to reconnect.`,
+  };
+}
+
+export function hasTaskChat(task: OrchestratorTask): boolean {
+  return (task.state === "started" || task.state === "failed") && !!task.projectPath && task.sessionId !== null;
+}
+
+export function opensChat({ task, away }: BoardItem, target: "task" | "chat" = "task"): boolean {
+  return hasTaskChat(task) && (target === "chat" || task.state === "started") && away?.reason !== "unpaired";
+}
+
+export function hasSavedTaskMessages(
+  copy: { previewOnly?: boolean; project: { state: { messagesInChats?: boolean; messages?: readonly Pick<ChatMessage, "session_id">[] } } } | undefined,
+  sessionId: number,
+  pageLength = 0,
+): boolean {
+  if (!copy) return false;
+  const { state } = copy.project;
+  if (copy.previewOnly || state.messagesInChats) return pageLength > 0;
+  return !!state.messages?.some((message) => message.session_id === sessionId);
+}
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
 

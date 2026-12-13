@@ -61,6 +61,7 @@ test("an unknown phone's transport is refused with the unknown-phone error", asy
 test("a phone that names itself over the LAN shows that name on the Mac", async (t) => {
   const { transport, phones, dir } = await lanPair(t, { known: true, name: "Victor's iPhone" });
   await transport.ready();
+  await transport.request("POST", "/rpc", { "content-type": "application/json" }, '{"v":1,"method":"daemon:status","args":[]}');
   await until(() => phones.list()[0]?.name === "Victor's iPhone", "the name from the hello");
   // The hello does not wait for the write, so wait for the file before the test's cleanup removes the directory.
   await until(

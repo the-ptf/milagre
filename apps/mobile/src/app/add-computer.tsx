@@ -8,7 +8,8 @@ import { ArrowLeft01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Ic
 import { parsePairing, type Pairing } from "../pairing";
 import { parseFleetInvite } from "@milagre/shared/fleet";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
-import { useSession } from "../session";
+import { usePairingCode } from "../pairing-approval";
+import { PairingStepView, usePairingSteps } from "../pairing-steps";
 import { Icon } from "../icons";
 import { CircleButton, ErrorNotice, Field, Group, ListRow, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { lineHeight, radius, type } from "../design-tokens";
@@ -18,31 +19,26 @@ export default function AddComputer() {
   const [fleet] = useFleetSetting();
   const { colors } = useTheme();
   const styles = useStyles();
-  const session = useSession();
   const [permission, requestPermission] = useCameraPermissions();
   const params = useLocalSearchParams<{ manual?: string }>();
   const [manual, setManual] = useState(params.manual === "1");
   const [address, setAddress] = useState("https://");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [privateOnly, setPrivateOnly] = useState(false);
-  async function pair(pairing: Pairing) {
+  const steps = usePairingSteps(() => {
+    router.dismissAll();
+    router.replace("/projects");
+  });
+  const { step } = steps;
+  const busy = step.kind === "connecting";
+  const waitingCode = usePairingCode(step.kind === "connecting" ? step.pairing.relay?.hostId : null);
+  const showSteps = step.kind === "confirm" || step.kind === "failed" || (busy && waitingCode !== null);
+  function pair(pairing: Pairing) {
     if (busy) return;
-    setBusy(true);
     setError("");
-    try {
-      if (await session.connect(pairing)) {
-        router.dismissAll();
-        router.replace("/projects");
-      }
-    } catch (e) {
-      setError((e as Error).message);
-      setScanned(false);
-    } finally {
-      setBusy(false);
-    }
+    steps.start(pairing, false);
   }
   function fromLink(text: string) {
     try {
@@ -53,7 +49,7 @@ export default function AddComputer() {
         router.push({ pathname: "/fleet", params: { id, invite } });
         return;
       }
-      void pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
+      pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
     } catch (e) {
       setError((e as Error).message);
       setScanned(false);
@@ -82,7 +78,7 @@ export default function AddComputer() {
             filled
             onPress={() => {
               try {
-                void pair({ address: address.trim(), token: token.trim(), name: "" });
+                pair({ address: address.trim(), token: token.trim(), name: "" });
               } catch (e) {
                 setError((e as Error).message);
               }
@@ -96,7 +92,9 @@ export default function AddComputer() {
     <PageScroll style={[styles.screen, { flex: 0, flexShrink: 1 }]} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
-        {manual ? (
+        {showSteps ? (
+          <PairingStepView steps={steps} onLeave={() => setScanned(false)} />
+        ) : manual ? (
           <>
             <Field label="Computer address" value={address} onChangeText={setAddress} keyboardType="url" autoFocus />
             <Field
@@ -202,7 +200,7 @@ export default function AddComputer() {
             </Group>
           </>
         )}
-        {busy && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
+        {busy && !showSteps && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
         {error ? <ErrorNotice message={error} /> : null}
       </View>
     </PageScroll>

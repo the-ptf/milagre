@@ -93,7 +93,7 @@ npm install --global milagre
 milagre serve
 ```
 
-The server uses `~/.milagre/server` and prints a pairing link and a terminal QR code. Paste the link into another desktop's Settings > Phone & sharing > Add computer, then run `milagre devices pending` and `milagre devices allow KEY` on the server to approve it. Phones scan the QR in Milagre. Agent CLIs and their sign-ins belong on the server computer. No desktop UI is needed there.
+The server uses `~/.milagre/server` and prints a pairing link and a terminal QR code. Paste the link into another desktop's Settings > Phone & sharing > Add computer, then run `milagre devices pending` and `milagre devices allow CODE` on the server to approve it, after checking the desktop shows the same code. Phones scan the QR in Milagre. Agent CLIs and their sign-ins belong on the server computer. No desktop UI is needed there.
 
 `milagre pair` reopens the 10-minute pairing window. `milagre status`, `milagre devices list` and `milagre stop` manage the running server. `--project /path/to/project` opens a Project on startup; repeat it for several. `MILAGRE_DATA_DIR` or `--data-dir /absolute/profile` selects another profile; use the same profile for every command.
 
