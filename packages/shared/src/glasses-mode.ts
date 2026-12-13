@@ -26,36 +26,9 @@ export function isGlassesStatusQuery(text: string): boolean {
   return STATUS_PATTERNS.some((pattern) => pattern.test(said));
 }
 
-const YES = new Set([
-  "sim",
-  "confirmo",
-  "confirmar",
-  "pode",
-  "ok",
-  "okay",
-  "yes",
-  "yep",
-  "approve",
-  "allow",
-  "autorizo",
-  "autoriza",
-  "manda",
-  "vai",
-]);
+const YES = new Set(["sim", "confirmo", "confirmar", "pode", "ok", "okay", "yes", "yep", "approve", "allow", "autorizo", "autoriza", "manda", "vai"]);
 
-const NO = new Set([
-  "nao",
-  "negativo",
-  "cancela",
-  "cancelar",
-  "no",
-  "nope",
-  "deny",
-  "recusa",
-  "recusar",
-  "para",
-  "stop",
-]);
+const NO = new Set(["nao", "negativo", "cancela", "cancelar", "no", "nope", "deny", "recusa", "recusar", "para", "stop"]);
 
 export function isGlassesAffirmative(text: string): boolean {
   const said = normalizeGlassesSpeech(text);
@@ -94,10 +67,7 @@ export type GlassesDialogState =
   | { step: "answer"; prompt: GlassesPrompt }
   | { step: "confirm"; prompt: GlassesPrompt; decision: PermissionDecision };
 
-export type GlassesDialogAction =
-  | { type: "open"; prompt: GlassesPrompt }
-  | { type: "heard"; text: string }
-  | { type: "cancel" };
+export type GlassesDialogAction = { type: "open"; prompt: GlassesPrompt } | { type: "heard"; text: string } | { type: "cancel" };
 
 export type GlassesDialogEffect =
   | { type: "speak"; line: string }
@@ -105,10 +75,7 @@ export type GlassesDialogEffect =
   | { type: "approve"; decision: PermissionDecision }
   | { type: "deny"; decision: PermissionDecision };
 
-export function glassesDialogReduce(
-  state: GlassesDialogState,
-  action: GlassesDialogAction,
-): { state: GlassesDialogState; effects: GlassesDialogEffect[] } {
+export function glassesDialogReduce(state: GlassesDialogState, action: GlassesDialogAction): { state: GlassesDialogState; effects: GlassesDialogEffect[] } {
   if (action.type === "cancel") return { state: { step: "idle" }, effects: [] };
   if (action.type === "open") return { state: { step: "answer", prompt: action.prompt }, effects: [] };
   if (action.type !== "heard" || state.step === "idle") return { state, effects: [] };
@@ -153,7 +120,14 @@ export function spokenGlassesStatusSummary({
   if (running === 0) parts.push("Nada está rodando agora");
   else if (running === 1) parts.push(runningDetail ? `Uma tarefa rodando: ${shortLabel(runningDetail, 120)}` : "Uma tarefa está rodando");
   else parts.push(`${running} tarefas estão rodando`);
-  if (waiting > 0) parts.push(waiting === 1 ? (waitingDetail ? `Precisa de você: ${shortLabel(waitingDetail, 100)}` : "Uma coisa precisa de você") : `${waiting} coisas precisam de você`);
+  if (waiting > 0)
+    parts.push(
+      waiting === 1
+        ? waitingDetail
+          ? `Precisa de você: ${shortLabel(waitingDetail, 100)}`
+          : "Uma coisa precisa de você"
+        : `${waiting} coisas precisam de você`,
+    );
   else parts.push("Nada esperando sua resposta");
   return parts.join(". ");
 }
@@ -176,7 +150,10 @@ export function spokenGlassesListening(): string {
 
 function shortLabel(value: string, max: number): string {
   // oxlint-disable-next-line no-control-regex -- strip controls from spoken summaries.
-  const trimmed = value.replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
+  const trimmed = value
+    .replace(/[\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
 }
@@ -208,11 +185,6 @@ function overlapScore(a: string, b: string): number {
   return shared / Math.max(left.size, right.size);
 }
 
-export function glassesPromptFromNeeds(item: {
-  key: string;
-  title: string;
-  kind: GlassesPromptKind;
-  text: string;
-}): GlassesPrompt {
+export function glassesPromptFromNeeds(item: { key: string; title: string; kind: GlassesPromptKind; text: string }): GlassesPrompt {
   return { key: item.key, kind: item.kind, title: item.title, text: item.text };
 }

@@ -64,7 +64,10 @@ test("misheard approval never confirms without sim", () => {
   let state = { step: "idle" as const };
   ({ state } = glassesDialogReduce(state, { type: "open", prompt }));
   const jump = glassesDialogReduce(state, { type: "heard", text: "sim" });
-  assert.equal(jump.effects.some((effect) => effect.type === "approve"), false);
+  assert.equal(
+    jump.effects.some((effect) => effect.type === "approve"),
+    false,
+  );
 });
 
 test("question answers pass through on first reply", () => {

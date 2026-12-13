@@ -27,24 +27,22 @@ export function useGlassesAnnouncements(
   }, [announcePrompt, needs, promptRows]);
 }
 
-export function useGlassesRemoteSession(
-  input: {
-    enabled: boolean;
-    orchestratorOn: boolean;
-    client: { call: (method: string, args: unknown[]) => Promise<unknown> } | null;
-    voices: Voices | null;
-    togglePtt: () => void;
-    stopMic: () => Promise<void>;
-    stopSpeaker: () => void;
-    onReady: () => void;
-    onError: (message: string) => void;
-    onBusy: (busy: boolean) => void;
-    bindSpeechModel: (model: string) => void;
-    bindSilero: (silero: Awaited<ReturnType<typeof createPhoneSilero>> | null) => void;
-    setLiveEnabled: (enabled: boolean) => void;
-    releaseSilero: () => void;
-  },
-) {
+export function useGlassesRemoteSession(input: {
+  enabled: boolean;
+  orchestratorOn: boolean;
+  client: { call: (method: string, args: unknown[]) => Promise<unknown> } | null;
+  voices: Voices | null;
+  togglePtt: () => void;
+  stopMic: () => Promise<void>;
+  stopSpeaker: () => void;
+  onReady: () => void;
+  onError: (message: string) => void;
+  onBusy: (busy: boolean) => void;
+  bindSpeechModel: (model: string) => void;
+  bindSilero: (silero: Awaited<ReturnType<typeof createPhoneSilero>> | null) => void;
+  setLiveEnabled: (enabled: boolean) => void;
+  releaseSilero: () => void;
+}) {
   const {
     enabled,
     orchestratorOn,

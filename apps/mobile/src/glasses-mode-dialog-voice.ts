@@ -61,7 +61,9 @@ export function useGlassesDialogVoice(input: {
         const picked = question.options?.length ? matchGlassesOption(text, labels) : null;
         const answersPayload = picked ? { [question.id]: [picked] } : { [question.id]: [text.trim()] };
         const task = item.task;
-        await taskClient(task, session, home).call("agent:answer-question", [{ chatId, requestId: request.requestId, answers: answersPayload, summary: text.trim() }]);
+        await taskClient(task, session, home).call("agent:answer-question", [
+          { chatId, requestId: request.requestId, answers: answersPayload, summary: text.trim() },
+        ]);
       });
       dialog.current = { step: "idle" };
       active.current = null;
@@ -77,9 +79,7 @@ export function useGlassesDialogVoice(input: {
       const chatId = taskChatKey(current.item.task);
       if (!chatId) return;
       await sentAnswers.send(key, () =>
-        taskClient(current.item.task, session, home).call("agent:respond-permission", [
-          { chatId, requestId: current.item.ask!.request.requestId, decision },
-        ]),
+        taskClient(current.item.task, session, home).call("agent:respond-permission", [{ chatId, requestId: current.item.ask!.request.requestId, decision }]),
       );
       dialog.current = { step: "idle" };
       active.current = null;
