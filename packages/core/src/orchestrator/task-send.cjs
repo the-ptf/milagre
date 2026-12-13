@@ -99,7 +99,10 @@ function messageIntent(messages, options, words) {
   return { requested, selection };
 }
 
-function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }) {
+/** An id an app sent along, such as its call or the temporary id it showed the message under. */
+const shortId = (value) => (typeof value === "string" && value ? value.slice(0, 64) : null);
+
+function createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings = null }) {
   const { say, routeAndStart } = flow;
   const callTurns = new Map();
   const handoffs = new Map();
@@ -191,8 +194,20 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
       { execution, executionGrant, handoff: handoff.key, videos, scopeQuestion: attached ? null : selection.originalScope },
     );
     access.bind(taskId, handoff.requestAccess);
-    const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
-    const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
+    const call = shortId(options?.call);
+    const sentAs = shortId(options?.sentAs);
+    const message = say({
+      role: "user",
+      text: prompt.trim(),
+      taskId,
+      images: images.length,
+      videos,
+      pending: true,
+      replyTo,
+      call,
+      ...(sentAs && { sentAs }),
+    });
+    if (call && message) callTimings?.begin(message.id, message.at);
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);

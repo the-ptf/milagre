@@ -186,7 +186,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -228,6 +228,7 @@ function hostSettingsBridge(invoke, listen) {
     changeOrchestratorTaskChecks: (taskId, change) => invoke("orchestrator:task:checks", taskId, change),
     messageOrchestratorTask: (taskId, text) => invoke("orchestrator:task:message", taskId, text),
     readOrchestratorMessageImages: (messageId) => invoke("orchestrator:message:images", messageId),
+    stopOrchestratorMessage: (messageId) => invoke("orchestrator:message:stop", messageId),
     importOrchestratorMemory: () => invoke("orchestrator:memory:import"),
     saveOrchestratorMemory: (notes) => invoke("orchestrator:memory:save", notes),
     forgetOrchestratorMemory: () => invoke("orchestrator:memory:forget"),

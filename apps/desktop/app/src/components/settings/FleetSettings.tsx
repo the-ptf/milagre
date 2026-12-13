@@ -55,6 +55,7 @@ export function FleetSettings() {
                 </button>
               )}
             </div>
+            <p className="mb-3 text-ink-2">This computer shares all its Projects with your Fleet. Choose which in Settings › Fleet.</p>
             <div className="relative" style={{ height: map.rows * 56 }}>
               <svg aria-hidden className="absolute inset-0 size-full" viewBox={`0 0 100 ${map.rows * 56}`} preserveAspectRatio="none">
                 {map.lines.map(({ from, to, highlight, dashed }) => (
@@ -131,17 +132,18 @@ export function FleetSettings() {
         ))}
         {ui.me && (
           <section className="grid gap-1.5">
-            <h3 className="font-medium">Projects shared by this computer</h3>
+            <h3 className="font-medium">Shared with your Fleet</h3>
+            <p className="text-ink-2">All Projects are shared, including new ones. Untick a Project to keep it on this computer only.</p>
             {!projects.length && <p className="text-ink-3">Open a Project on this computer to share it.</p>}
             {projects.map((p) => (
               <label className="flex items-center gap-2" key={p.path}>
                 <SettingCheckbox
                   label={p.name}
-                  checked={ui.state!.projects.includes(p.path)}
+                  checked={!ui.state!.excluded.includes(p.path)}
                   onChange={(on) =>
                     ui.run({
-                      op: "projects",
-                      projects: projects.map((project) => project.path).filter((path) => (path === p.path ? on : ui.state!.projects.includes(path))),
+                      op: "exclude",
+                      excluded: on ? ui.state!.excluded.filter((path) => path !== p.path) : [...ui.state!.excluded, p.path],
                     })
                   }
                 />

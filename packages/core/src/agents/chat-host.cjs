@@ -610,7 +610,7 @@ class ChatHost {
           if (result.changed && event.type === "turn-failed" && event.limit?.accountId && turn) {
             const session = recorded.sessions[sessionId];
             const source = next.messages.findLast((message) => message.session_id === sessionId);
-            const { prompt, ...options } = turn;
+            const { prompt, starter: _starter, ...options } = turn;
             if (source?.context?.kind === "limit")
               recorded = withLimitFields(recorded, sessionId, {
                 limitTurn: {
@@ -825,9 +825,7 @@ class ChatHost {
     let waitFor = null;
     let newTask = false;
     let admitted;
-    let pendingId;
-    let originalSession;
-    let stagedSession;
+    let pendingId, originalSession, stagedSession;
     let queuedEntry = null;
     let duplicate = null;
     let recoveryToken;
@@ -972,7 +970,7 @@ class ChatHost {
           preparation = prepareSwitch(dividerId, session.id, handoffFrom, provider, catchUp, this.turns.get(chatId));
           this.preparing.set(chatId, preparation);
         }
-        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard });
+        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard, starter: clientMessageId });
         return {
           ...withSession,
           next_id: message.id + 1,
@@ -1032,6 +1030,7 @@ class ChatHost {
       model: runModel,
       ...turnOptions(request),
       ...(guard ? { guard } : {}),
+      starter: newTask ? clientMessageId : (this.activeTurn(target.chatId)?.starter ?? null),
       prompt: turnPrompt(brief, request.prompt || body, !newTask),
     };
     let seq;
@@ -1292,7 +1291,7 @@ class ChatHost {
             projectPath,
             (latest) => {
               let sessions = latest.sessions;
-              for (const [sessionId, { prompt, openQuestions, ...turn }] of chats) {
+              for (const [sessionId, { prompt, openQuestions, starter: _starter, ...turn }] of chats) {
                 const session = sessions[sessionId];
                 if (!session) continue;
                 if (sessions === latest.sessions) sessions = { ...latest.sessions };

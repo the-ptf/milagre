@@ -157,3 +157,74 @@ test("a router whose selected account is signed out rechecks the accounts at mos
   assert.deepEqual(lists, [true, true]);
   assert.deepEqual(used, []);
 });
+
+test("a stopped lookup that left its Chat's queue as it was removed counts as not removed, so its turn gets interrupted", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const states = { get: async () => ({ sessions: { 7: { queued: [{ id: "q1", clientMessageId: "m1" }] } } }) };
+  let started = false;
+  const removals = [];
+  const commands = { get: () => async (_event, key, id) => (removals.push([key, id]), !started) };
+  const queue = lookupQueue(states, commands);
+  assert.equal(await queue.removeQueued("/home#7", "m1"), true);
+  started = true;
+  assert.equal(await queue.removeQueued("/home#7", "m1"), false, "the Chat started it between the read and the removal");
+  assert.equal(await queue.removeQueued("/home#7", "missing"), false);
+  assert.deepEqual(removals, [
+    ["/home#7", "q1"],
+    ["/home#7", "q1"],
+  ]);
+  assert.equal(await queue.queued("/home#7", "m1"), true);
+});
+
+test("a lookup's turn is interrupted only while it still runs and is still that lookup's, decided in the same state update", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const log = [];
+  let active = "m1";
+  const state = {
+    sessions: { 7: {} },
+    messages: [
+      { session_id: 7, role: "user", clientMessageId: "m1" },
+      { session_id: 7, role: "assistant" },
+      { session_id: 8, role: "user", clientMessageId: "other" },
+    ],
+  };
+  let tail = Promise.resolve();
+  const states = { update: (_path, change) => (tail = tail.then(() => ({ state: change(state) }))) };
+  const agents = { interrupt: async (key) => void log.push(`interrupt ${key}`) };
+  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active && { starter: active } }, agents);
+  const ownerSays = () =>
+    states.update(
+      "/home",
+      (current) => (log.push("owner steers"), current.messages.push({ session_id: 7, role: "user", body: "typed by the owner" }), current),
+    );
+
+  const stopping = queue.interruptTurn("/home#7", "m1");
+  const steering = ownerSays();
+  assert.equal(await stopping, true);
+  await steering;
+  assert.deepEqual(log, ["interrupt /home#7", "owner steers"], "the interrupt goes out before the owner's message lands");
+
+  log.length = 0;
+  assert.equal(await queue.interruptTurn("/home#7", "m1"), false, "the running turn is the owner's now");
+  active = "owner-2";
+  state.messages.push({ session_id: 7, role: "user", clientMessageId: "m2" });
+  assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "a lookup that steered the owner's turn doesn't own it");
+  active = false;
+  assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "no turn runs");
+  assert.deepEqual(log, []);
+});
+
+test("stopping a lookup whose turn waits for a provider handoff cancels the handoff instead of interrupting", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const log = [];
+  const state = { sessions: { 7: {} }, messages: [{ session_id: 7, role: "user", clientMessageId: "m1" }] };
+  const states = { update: async (_path, change) => ({ state: change(state) }) };
+  const chats = {
+    activeTurn: () => ({ starter: "m1" }),
+    preparing: new Map([["/home#7", {}]]),
+    cancelHandoff: async (key) => void log.push(`cancel handoff ${key}`),
+  };
+  const queue = lookupQueue(states, { get: () => async () => true }, chats, { interrupt: async (key) => void log.push(`interrupt ${key}`) });
+  assert.equal(await queue.interruptTurn("/home#7", "m1"), true);
+  assert.deepEqual(log, ["cancel handoff /home#7"]);
+});

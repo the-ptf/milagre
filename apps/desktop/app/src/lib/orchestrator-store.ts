@@ -131,6 +131,9 @@ export async function sendOrchestratorTask(
   return task;
 }
 
+/** Stops what Angelo is doing for a message of the owner's: no late reply to it lands. */
+export const stopOrchestratorMessage = (messageId: string) => window.milagre.stopOrchestratorMessage(messageId);
+
 export const wasSentHere = (taskId: string) => sentHere.has(taskId);
 
 export async function pickTaskProject(taskId: string, projectPath: string) {

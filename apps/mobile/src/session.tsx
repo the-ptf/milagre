@@ -135,6 +135,10 @@ function openForChat(client: Client, path: string, chatId?: number) {
   return opened;
 }
 
+function watchAppActive(listener: (active: boolean) => void) {
+  const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
+  return () => subscription.remove();
+}
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -164,7 +168,7 @@ function useSessionState() {
   const [models, setModels] = useState<AgentModels | null>(null);
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
   const [providerError, setProviderError] = useState("");
-  const { hosts, booted, lastLocation, setLastLocation, loadHosts } = useSavedHosts();
+  const { hosts, fleet, booted, lastLocation, setLastLocation, loadHosts } = useSavedHosts();
   const [hostName, setHostName] = useState("");
   const unconfirmed = useRef<UnconfirmedProject | null>(null);
   const busyUntil = useRef(0);
@@ -663,10 +667,7 @@ function useSessionState() {
       library: () => designLibraryChanged(client),
       onError: (error) => setError(error.message),
       active: () => AppState.currentState === "active",
-      watchActive: (listener) => {
-        const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
-        return () => subscription.remove();
-      },
+      watchActive: watchAppActive,
       // Live turns refresh every second; an idle Project only needs a slower check for changes made elsewhere.
       pollDelay: () => {
         const shown = latest.current;
@@ -708,6 +709,7 @@ function useSessionState() {
     },
     opening,
     hosts,
+    fleet,
     loadHosts,
     hostName,
     expectActivity,

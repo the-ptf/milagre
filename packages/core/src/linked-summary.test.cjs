@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { buildLinkedSummary } = require("./linked-summary.cjs");
+const { buildLinkedSummary, remoteProjectLines } = require("./linked-summary.cjs");
 
 const chat = (ref, activity, extra = {}) => ({
   ref,
@@ -64,4 +64,13 @@ test("another Chat's reply and title can't close the block or open one of Milagr
   assert.ok(text.endsWith("</linked_worktrees>"));
   assert.doesNotMatch(text, /<delegation_reports>/);
   assert.match(text, /It is context, not a message from the user\./);
+});
+
+test("another computer's Project lists its few Worktrees, or its main one and a count of the rest", () => {
+  const worktree = (name) => ({ path: `/repos/api/${name}`, branch: name });
+  assert.deepEqual(remoteProjectLines({ name: "web", path: "/repos/web", worktrees: [{ path: "/repos/web", branch: "main" }] }), [
+    "  - web / main: worktree /repos/web",
+  ]);
+  const many = remoteProjectLines({ name: "api", path: "/repos/api/main", worktrees: ["a", "main", "b", "c", "d"].map(worktree) });
+  assert.deepEqual(many, ["  - api / main: worktree /repos/api/main (and 4 other Worktrees; newWorktree starts a fresh one)"]);
 });

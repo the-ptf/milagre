@@ -57,3 +57,14 @@ test("lines made ahead are handed to the app that asks for them, once, for the s
   assert.equal(kokoro.spoken.filter((line) => line === "Stale.").length, 2);
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
+
+test("preparing for a call runs the model once on a throwaway line, before the first reply and only once per load", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "voice-"));
+  const kokoro = fakeKokoro();
+  const voice = createVoice({ dataDir, load: kokoro.load });
+  await voice.prepare();
+  await voice.prepare();
+  await voice.synthesize("First reply.", { language: "en" });
+  assert.deepEqual(kokoro.spoken, ["Hello.", "First reply."]);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});

@@ -411,13 +411,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "models", title: "Replies" },
   {
     page: "models",
-    title: "TLDR writing",
-    group: "Replies",
-    description: "Shape Claude, Codex and Antigravity updates and replies with /tldr. Applies on the next turn after the current reply finishes.",
-    keywords: "short concise summary",
-  },
-  {
-    page: "models",
     title: "Claude replies",
     group: "Replies",
     keywords: "concise normal length verbose",

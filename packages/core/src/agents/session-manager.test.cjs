@@ -495,26 +495,6 @@ test("a question is sent right after the text before it", async (t) => {
   );
 });
 
-test("TLDR changes resume the same chat with new instructions between turns", async (t) => {
-  const { manager, created } = harness();
-  t.after(() => manager.closeAll());
-  await manager.startTurn(request("1"));
-  assert.equal(created[0].options.tldrEnabled, true);
-  created[0].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: false, resumeId: "thread-stale" }));
-  assert.equal(created.length, 2);
-  assert.equal(created[0].closed, true);
-  assert.equal(created[1].options.resumeId, "thread-current");
-  assert.equal(created[1].options.tldrEnabled, false);
-  await manager.startTurn(request("1", { tldrEnabled: false }));
-  assert.equal(created.length, 2);
-  created[1].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: true }));
-  assert.equal(created.length, 3);
-  assert.equal(created[2].options.resumeId, "thread-current");
-  assert.equal(created[2].options.tldrEnabled, true);
-});
-
 test("a change to the ambient secrets a turn may hold starts a fresh process that resumes the chat", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
@@ -550,19 +530,20 @@ test("an unattended turn never runs in a busy process holding secrets it may not
   assert.equal(created.length, 2, "an idle process restarts with the narrower secrets instead");
 });
 
-test("TLDR changes leave a running turn alone and apply once it finishes", async (t) => {
+test("an account change leaves a running turn alone and resumes the chat once it finishes", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
   await manager.startTurn(request("1"));
   created[0].turnActive = true;
   created[0].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: false }));
+  await manager.startTurn(request("1", { accountId: "work" }));
   assert.equal(created.length, 1);
   assert.equal(created[0].closed, false);
   created[0].turnActive = false;
-  await manager.startTurn(request("1", { tldrEnabled: false }));
+  await manager.startTurn(request("1", { accountId: "work" }));
   assert.equal(created.length, 2);
-  assert.equal(created[1].options.tldrEnabled, false);
+  assert.equal(created[1].options.accountId, "work");
+  assert.equal(created[1].options.resumeId, "thread-current");
 });
 
 test("background children prevent idle eviction after the parent finishes", async (t) => {

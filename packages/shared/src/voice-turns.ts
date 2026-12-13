@@ -289,40 +289,29 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
   };
 }
 
-export const THINKING_CUE = { delayMs: 2000, seconds: 20, rate: 24_000, fadeSeconds: 0.03 } as const;
+export const THINKING_CUE = { delayMs: 2000, seconds: 1.5, rate: 24_000, fadeSeconds: 0.03 } as const;
 
-/** A loop of felt-key notes. Each note's decay and room reflection can carry across the loop boundary. */
+/**
+ * One period of the thinking cue: a soft pulse and a quieter echo of it on one pitch, then quiet, so the loop reads as
+ * a working indicator rather than a tune. Each tap glides a little down, like a drop, and has decayed before the wrap.
+ */
 export function thinkingCueSamples(rate: number = THINKING_CUE.rate): Float32Array<ArrayBuffer> {
-  const notes = [
-    { at: 0, hz: 293.665, gain: 0.065 },
-    { at: 1.24, hz: 220, gain: 0.045 },
-    { at: 3.06, hz: 329.628, gain: 0.056 },
-    { at: 4.78, hz: 369.994, gain: 0.044 },
-    { at: 6.62, hz: 293.665, gain: 0.051 },
-    { at: 8.48, hz: 246.942, gain: 0.043 },
-    { at: 9.9, hz: 329.628, gain: 0.05 },
-    { at: 11.96, hz: 293.665, gain: 0.043 },
-    { at: 13.75, hz: 220, gain: 0.05 },
-    { at: 15.32, hz: 293.665, gain: 0.046 },
-    { at: 17.05, hz: 369.994, gain: 0.047 },
-    { at: 18.54, hz: 329.628, gain: 0.04 },
+  const taps = [
+    { at: 0, gain: 0.05 },
+    { at: 0.24, gain: 0.028 },
   ];
   const out = new Float32Array(Math.round(rate * THINKING_CUE.seconds));
-  const decay = Math.round(rate * 2.3);
-  const reflection = Math.round(rate * 0.091);
-  for (const { at, hz, gain } of notes) {
+  const length = Math.round(rate * 0.5);
+  for (const { at, gain } of taps) {
     const onset = Math.round(rate * at);
-    for (let index = 0; index < decay; index++) {
+    let phase = 0;
+    for (let index = 0; index < length && onset + index < out.length; index++) {
       const t = index / rate;
-      const phase = 2 * Math.PI * hz * t;
-      const attack = 1 - Math.exp(-t / 0.042);
-      const release = Math.min(1, (decay - index) / (rate * 0.16));
-      const body = Math.sin(phase) + 0.18 * Math.sin(phase * 1.003) + 0.23 * Math.sin(2 * phase) * Math.exp(-3 * t);
-      const sample = gain * attack * release * Math.exp(-2.05 * t) * body;
-      const direct = (onset + index) % out.length;
-      const echo = (direct + reflection) % out.length;
-      out[direct] = (out[direct] ?? 0) + sample;
-      out[echo] = (out[echo] ?? 0) + 0.14 * sample;
+      phase += (2 * Math.PI * (520 + 70 * Math.exp(-t / 0.035))) / rate;
+      const attack = 1 - Math.exp(-t / 0.008);
+      const release = Math.min(1, (length - index) / (rate * 0.05));
+      const body = Math.sin(phase) + 0.12 * Math.sin(2 * phase) * Math.exp(-t / 0.03);
+      out[onset + index] = (out[onset + index] ?? 0) + gain * attack * release * Math.exp(-t / 0.075) * body;
     }
   }
   return out;
@@ -412,7 +401,16 @@ export function createLoudnessSpeech() {
 
 type Ref<T> = { current: T };
 type ReplySpeaker = { add: (text: string) => void; finish: () => void };
-type CallMessage = { id: string; role: string; text: string; kind?: string | null; call?: string | null; replyDraft?: string | null; answers?: string | null };
+type CallMessage = {
+  id: string;
+  role: string;
+  text: string;
+  kind?: string | null;
+  call?: string | null;
+  replyDraft?: string | null;
+  answers?: string | null;
+  sentAs?: string | null;
+};
 
 /** What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said. */
 export type CallWaiting = { after: Set<string>; spoken: string };
@@ -421,11 +419,23 @@ export type CallWaiting = { after: Set<string>; spoken: string };
 export type CallRefs = {
   live: Ref<string>;
   waiting: Ref<CallWaiting | null>;
+  /** The wait the caller talked over while the call thought: back to `waiting` if it was only a noise. */
+  held: Ref<CallWaiting | null>;
   callRef: Ref<string>;
   spokenText: Ref<string>;
   playback: Ref<unknown>;
   cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
+  /** Messages the caller moved on from while they had only a temporary id, so the host couldn't stop them yet. */
+  unstopped?: Ref<string[]>;
 };
+
+/** A message still on its way to the host shows under a temporary id the host doesn't know. */
+const temporary = (id: string) => id.startsWith("sending-");
+
+/** The caller's message a wait is for: the last thing said in this call since it began. */
+function awaited(messages: readonly CallMessage[], refs: Pick<CallRefs, "callRef">, wait: CallWaiting) {
+  return messages.findLast((message) => message.role === "user" && message.call === refs.callRef.current && !wait.after.has(message.id));
+}
 
 /**
  * Speaks the answer to the last thing said in this call as it is written: the finished sentences of its draft, then
@@ -433,11 +443,10 @@ export type CallRefs = {
  * paused the reply to talk, so a noise that resumes it still hears the whole answer.
  */
 export function speakReply(messages: readonly CallMessage[], refs: CallRefs, speaker: () => ReplySpeaker) {
-  const { waiting, live, callRef, spokenText } = refs;
+  const { waiting, live, spokenText } = refs;
   let wait = waiting.current;
   if (!wait || live.current === "off" || live.current === "setup") return;
-  const { after } = wait;
-  const said = messages.findLast((message) => message.role === "user" && message.call === callRef.current && !after.has(message.id));
+  const said = awaited(messages, refs, wait);
   if (!said) return;
   const draft = said.replyDraft ?? "";
   if (draft.length > wait.spoken.length && draft.startsWith(wait.spoken)) {
@@ -489,6 +498,89 @@ export function hushThinking(refs: Pick<CallRefs, "cue">): boolean {
   refs.cue.current = null;
   armed.controller.abort();
   return armed.sounding;
+}
+
+/**
+ * The caller started talking while the call thinks: the music stops and the answer it waits for is put aside, so
+ * nothing of it plays over them. True when there was one to put aside.
+ */
+export function holdThinking(refs: CallRefs): boolean {
+  if (refs.live.current !== "thinking" || !(refs.waiting.current || refs.playback.current)) return false;
+  hushThinking(refs);
+  if (refs.waiting.current) refs.held.current = refs.waiting.current;
+  refs.waiting.current = null;
+  return true;
+}
+
+/** What the caller said over the thinking was only a noise: wait for the answer put aside again. */
+export function resumeThinking(refs: Pick<CallRefs, "held" | "waiting">): boolean {
+  const held = refs.held.current;
+  if (!held) return false;
+  refs.held.current = null;
+  refs.waiting.current = held;
+  return true;
+}
+
+/**
+ * The caller moved on (a new question, or they cut the call's thinking short): the call stops waiting, and the message
+ * it waited on, still being looked up, is returned for the host to stop so its answer never takes over.
+ */
+export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): string | null {
+  const wait = refs.held.current ?? refs.waiting.current;
+  refs.held.current = null;
+  refs.waiting.current = null;
+  hushThinking(refs);
+  if (!wait) return null;
+  const said = awaited(messages, refs, wait);
+  if (!said || answered(messages, said.id)) return null;
+  if (!temporary(said.id)) return said.id;
+  refs.unstopped?.current.push(said.id);
+  return null;
+}
+
+const answered = (messages: readonly CallMessage[], id: string) =>
+  messages.some((message) => message.answers === id && (message.role === "bot" || message.kind === "failed"));
+
+/**
+ * The messages the caller moved on from before the host had them, now that the host saved them under their own id (it
+ * keeps the temporary one as `sentAs`): the host stops them. A send that failed on the phone may still have been
+ * saved, so its stop waits for the saved message until the call ends.
+ */
+export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, "unstopped">): string[] {
+  const pending = refs.unstopped?.current;
+  if (!pending?.length) return [];
+  const due: string[] = [];
+  refs.unstopped!.current = pending.filter((id) => {
+    const saved = messages.find((message) => message.sentAs === id && !temporary(message.id));
+    if (saved && !answered(messages, saved.id)) due.push(saved.id);
+    return !saved;
+  });
+  return due;
+}
+
+/** Carries on everything the caller talked over: the wait for the answer, then the reply that had started to play. */
+export function resumeAll(carryOn: { speaking: () => boolean; waiting: () => boolean }): boolean {
+  const waited = carryOn.waiting();
+  return carryOn.speaking() || waited;
+}
+
+/**
+ * The caller's microphone off or on, at any point of the call: a reply being thought or spoken carries on either way,
+ * and only a call that was just listening shows as muted. `carryOn` resumes a paused reply or the wait the caller had
+ * talked over. Returns whether the microphone is off now, or null before the call is up.
+ */
+export function toggleMicrophone(
+  call: { live: Ref<string>; micOff: Ref<boolean> },
+  move: (phase: "listening" | "muted") => void,
+  carryOn: { speaking: () => boolean; waiting: () => boolean },
+): boolean | null {
+  const now = call.live.current;
+  if (now === "off" || now === "setup") return null;
+  call.micOff.current = !call.micOff.current;
+  if (!call.micOff.current) {
+    if (now === "muted" && !resumeAll(carryOn)) move("listening");
+  } else if (now === "listening" && !resumeAll(carryOn)) move("muted");
+  return call.micOff.current;
 }
 
 /** One attempt per microphone outage. Only a new frame proves that the microphone recovered. */
@@ -584,6 +676,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   listen: () => void;
   stop: (cancel: boolean) => void;
   fail: (text: string) => void;
+  /** Stops the host's work on a message the caller moved on from. */
+  stopMessage: (messageId: string) => void;
 }) {
   const { refs, playback, timing, create, synthesize, move, listen, stop, fail } = options;
 
@@ -636,6 +730,15 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     return made;
   }
 
+  const speaker = () => (playback.current && !playback.current.stopped ? playback.current : make());
+
+  /** The caller moved on: the call stops waiting, and the host stops the lookup it waited on. */
+  function abandon(messages: readonly CallMessage[]) {
+    const before = abandonWait(messages, refs);
+    if (before) options.stopMessage(before);
+    for (const id of dueStops(messages, refs)) options.stopMessage(id);
+  }
+
   return {
     prepare(language: "en" | "pt") {
       const text = language === "pt" ? "Confira a conversa." : "Please check the chat.";
@@ -651,6 +754,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     },
     send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>) {
       stop(true);
+      abandon(messages);
       move("thinking");
       refs.waiting.current = { after: new Set(messages.map((message) => message.id)), spoken: "" };
       refs.spokenText.current = "";
@@ -660,7 +764,15 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
         if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
       });
     },
-    speaker: () => (playback.current && !playback.current.stopped ? playback.current : make()),
+    speaker,
     report,
+    abandon,
+    /** What the caller said over the thinking was only a noise: the call waits again and says what of the answer came. */
+    resume(messages: readonly CallMessage[]) {
+      if (!resumeThinking(refs)) return false;
+      move("thinking");
+      speakReply(messages, refs, speaker);
+      return true;
+    },
   };
 }

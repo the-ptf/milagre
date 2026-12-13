@@ -6,6 +6,7 @@ const test = require("node:test");
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createAssistant, plainAnswer } = require("./assistant.cjs");
+const { createCallTimings } = require("./call-timings.cjs");
 
 const HOME = "/home/chats";
 
@@ -212,15 +213,17 @@ test("only the assistant Chat gets the show and recall tools, recall searches th
   assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
 });
 
-function steeringChat(t) {
+function steeringChat(t, { callTimings = null } = {}) {
   const { replyAfter } = require("../linked-tools.cjs");
   const { store } = setup(t);
   const transcript = [];
   const sends = [];
+  const halted = { stopped: [], removed: [], queued: new Set(), behind: new Set(), slow: new Map() };
   const angelo = createAssistant({
     store,
     settings: () => store.read().settings,
     now: () => 1000,
+    callTimings,
     ports: {
       chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
       chatsHome: async () => HOME,
@@ -229,9 +232,21 @@ function steeringChat(t) {
       emptyChat: async () => 7,
       send: async (request) => {
         sends.push(request);
+        await halted.slow.get(request.body);
         transcript.push({ session_id: 7, role: "user", body: request.body, clientMessageId: request.clientMessageId });
       },
       replyAfter: async (_chat, messageId) => replyAfter(transcript, 7, messageId),
+      interruptTurn: async (key, messageId) => {
+        if (halted.idle || (halted.owner ?? messageId) !== messageId) return false;
+        halted.stopped.push(key);
+        return true;
+      },
+      queued: async (_key, messageId) => halted.queued.has(messageId) || halted.behind.has(messageId),
+      removeQueued: async (key, messageId) => {
+        if (!halted.queued.has(messageId)) return false;
+        halted.removed.push([key, messageId]);
+        return true;
+      },
     },
   });
   const message = (id) => store.read().messages.find((item) => item.id === id);
@@ -239,6 +254,7 @@ function steeringChat(t) {
     store,
     angelo,
     sends,
+    halted,
     reply: (body, outcome = null) => transcript.push({ session_id: 7, role: "assistant", body, ...(outcome ? { outcome } : {}) }),
     answerTo: (id) => store.read().messages.find((item) => item.answers === id)?.text,
     message,
@@ -286,10 +302,14 @@ test("a question asked while a lookup runs steers the Chat, and the interrupted 
 });
 
 test("when the steered reply already answered the interrupted question, asking it again adds no second answer", async (t) => {
-  const { store, sends, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const lines = [];
+  const callTimings = createCallTimings({ now: () => 1000, log: (line) => lines.push(line) });
+  const { store, sends, reply, answerTo, message, ask, endTurn } = steeringChat(t, { callTimings });
   const model = await ask("which model are you using?");
+  callTimings.begin(model.id);
   reply("Checking the routing settings.");
   const readme = await ask("what does the README say?");
+  callTimings.begin(readme.id);
   reply("You're on Claude Sonnet. The README says it's a scratch project.", "completed");
   await endTurn();
   assert.equal(answerTo(readme.id), "You're on Claude Sonnet. The README says it's a scratch project.");
@@ -299,6 +319,7 @@ test("when the steered reply already answered the interrupted question, asking i
   await endTurn();
   assert.equal(answerTo(model.id), undefined);
   assert.equal(message(model.id).pending, false, "the question no longer waits");
+  assert.equal(lines.length, 2, "the question answered above still closes its call timing");
   assert.equal(store.read().messages.filter((item) => item.role === "bot").length, 1);
 });
 
@@ -310,4 +331,104 @@ test("a stopped turn doesn't ask the interrupted question again", async (t) => {
   await endTurn("turn-cancelled");
   assert.equal(sends.length, 2);
   assert.match(answerTo(first.id), /it was stopped/);
+});
+
+test("stopping a lone lookup interrupts its Chat, its late answer never lands and the next question is answered", async (t) => {
+  const { angelo, sends, halted, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const pr = await ask("how is PR 12?", { call: "call-1" });
+  assert.equal(await angelo.stop(pr.id), true);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
+  assert.equal(message(pr.id).pending, false);
+
+  const tasks = await ask("what tasks are running?", { call: "call-1" });
+  reply("The PR merged.");
+  await endTurn("turn-cancelled");
+  assert.equal(answerTo(pr.id), undefined, "the stopped lookup's late answer never lands");
+  assert.equal(message(tasks.id).pending, true, "the stopped turn's end isn't the next question's");
+
+  reply("Two tasks are running.", "completed");
+  await endTurn();
+  assert.equal(answerTo(tasks.id), "Two tasks are running.");
+  assert.equal(sends.length, 2);
+  assert.equal(await angelo.stop(pr.id), false);
+});
+
+test("stopping a lookup a newer question steered past leaves the turn to the newer one and never asks it again", async (t) => {
+  const { angelo, sends, halted, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  reply("Checking the PR.");
+  const tasks = await ask("what tasks are running?");
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [], "the newer question still needs the turn");
+  assert.equal(message(pr.id).pending, false);
+
+  reply("Two tasks are running.", "completed");
+  await endTurn();
+  assert.equal(answerTo(tasks.id), "Two tasks are running.");
+  assert.equal(answerTo(pr.id), undefined);
+  assert.equal(sends.length, 2, "the stopped question isn't asked again");
+});
+
+test("stopping a lookup still in its Chat's queue only takes it out of the queue", async (t) => {
+  const { angelo, halted, message, ask } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  halted.queued.add(pr.id);
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.removed, [[`${HOME}#7`, pr.id]]);
+  assert.deepEqual(halted.stopped, []);
+  assert.equal(message(pr.id).pending, false);
+});
+
+test("stopping a lookup interrupts its turn when the newer question only waits behind it, and the newer one is answered", async (t) => {
+  const { angelo, halted, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  const tasks = await ask("what tasks are running?");
+  halted.behind.add(tasks.id);
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`], "nothing joined the stopped turn, so it doesn't run on");
+
+  await endTurn("turn-cancelled");
+  assert.equal(message(tasks.id).pending, true);
+  reply("Two tasks are running.", "completed");
+  await endTurn();
+  assert.equal(answerTo(tasks.id), "Two tasks are running.");
+  assert.equal(answerTo(pr.id), undefined);
+});
+
+test("stopping a lookup interrupts its turn while the newer question's send still waits for that turn to end", async (t) => {
+  const { angelo, halted, ask } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  let release;
+  halted.slow.set("what tasks are running?", new Promise((resolve) => (release = resolve)));
+  await ask("what tasks are running?");
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
+  release();
+});
+
+test("stopping a lookup never interrupts a turn the owner started in the same Chat", async (t) => {
+  const { angelo, halted, message, ask } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  halted.owner = "owner-message";
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [], "the running turn is the owner's");
+  assert.equal(message(pr.id).pending, false, "the lookup still stops waiting");
+  const tasks = await ask("what tasks are running?");
+  halted.owner = tasks.id;
+  await angelo.stop(tasks.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
+});
+
+test("stopping a lookup with no turn running interrupts nothing, and the next turn's end still answers the next question", async (t) => {
+  const { angelo, halted, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  halted.idle = true;
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, []);
+  assert.equal(message(pr.id).pending, false);
+  halted.idle = false;
+  const tasks = await ask("what tasks are running?");
+  reply("Two tasks are running.", "completed");
+  await endTurn();
+  assert.equal(answerTo(tasks.id), "Two tasks are running.");
 });

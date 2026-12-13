@@ -87,7 +87,6 @@ export function useComposerEdit(options: Options) {
         ultracode: options.capability.ultracode && options.ultracode,
         fastMode: options.capability.fastMode && options.fastMode,
         replies: getSettings().claudeReplies,
-        tldrEnabled: getSettings().tldrEnabled,
       });
       aside.current = null;
       flow.cancel();

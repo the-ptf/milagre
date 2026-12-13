@@ -1869,7 +1869,6 @@ test("a quit saves each running chat to resume and preserves its partial reply",
     ultracode: undefined,
     fastMode: undefined,
     replies: undefined,
-    tldrEnabled: undefined,
   });
   assert.deepEqual(chatMessages(alpha, running.sessionId).at(-1), {
     role: "assistant",
@@ -1980,6 +1979,20 @@ test("answering one runner request keeps the guard for the rest of the pass", as
   await host.receive(chatId, { type: "turn-started", turnId: "t1" });
   host.liftBabysitGuard(chatId);
   assert.deepEqual(host.activeTurn(chatId).guard, { level: 1, resolveThreads: false, runner: true });
+});
+
+test("a turn keeps the message that started it as its starter when another message steers in", async (t) => {
+  const { host, manager, session } = harness();
+  t.after(() => manager.closeAll());
+  const run = await host.send(message(ALPHA, "build it", { clientMessageId: "owner-1" }));
+  await run.started;
+  const chatId = `${ALPHA}#${run.sessionId}`;
+  await host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  assert.equal(host.activeTurn(chatId).starter, "owner-1");
+  await host.send(message(ALPHA, "how is PR 12?", { sessionId: run.sessionId, clientMessageId: "lookup-1" }));
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  assert.equal(host.activeTurn(chatId).starter, "owner-1", "the steering lookup doesn't own the turn");
 });
 
 test("once a person answers in a Babysit Run, the turn is theirs: its guard is gone and their message steers in", async (t) => {

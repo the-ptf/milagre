@@ -1038,7 +1038,8 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     tasks.slice(-20).map((task) => task.id),
   );
 
-  const task = await orchestrator.send("what needs me?", { call: "call-1" });
+  const task = await orchestrator.send("what needs me?", { call: "call-1", sentAs: "sending-3" });
+  assert.equal(store.read().messages.find((message) => message.text === "what needs me?")?.sentAs, "sending-3", "the phone finds its message again");
   await settled(orchestrator, task.id);
   assert.deepEqual(readsAtRoute, { projects: 1, statuses: 20 }, "the route used what warming read");
   assert.ok(store.read().messages.some((message) => message.text === "Two need you."));
