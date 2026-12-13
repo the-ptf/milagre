@@ -32,7 +32,7 @@ async function approval(pairing: Pairing) {
 
 function abandon(pairing: Pairing) {
   const hostId = pairing.relay?.hostId;
-  if (!hostId || pairingApprovals.get(hostId) === null) return;
+  if (!hostId) return;
   relayRuntime.forget(hostId);
   pairingApprovals.set(hostId, null);
 }
@@ -62,9 +62,9 @@ export function usePairingSteps(onPaired: () => void, initial: PairingStep = { k
     try {
       await approval(pairing);
       if (mine !== attempt.current) return;
+      waiting.current = null;
       const connected = await session.connect(pairing);
       if (mine !== attempt.current) return;
-      waiting.current = null;
       if (connected) onPaired();
       else setStep({ kind: "confirm", pairing });
     } catch (error) {

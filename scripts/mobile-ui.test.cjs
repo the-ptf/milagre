@@ -21258,6 +21258,20 @@ test("a pairing link asks first, shows the code while the computer holds it, and
   await tick();
   assert.deepEqual([left.seen.connected, left.seen.routes], [[], []], "an Allow after leaving neither connects nor navigates");
 
+  const early = pairingLinkScreen({ params });
+  early.button("Pair").props.onPress();
+  await tick();
+  early.unmount();
+  assert.deepEqual(early.seen.forgotten, [hostId], "leaving before the computer answers closes the connection too");
+
+  const late = pairingLinkScreen({ params });
+  late.button("Pair").props.onPress();
+  await tick();
+  late.seen.ready.resolve();
+  await tick();
+  late.unmount();
+  assert.deepEqual(late.seen.forgotten, [], "leaving once allowed keeps the connection the Chat list uses");
+
   const superseded = pairingLinkScreen({ params, connects: false });
   superseded.button("Pair").props.onPress();
   await tick();
