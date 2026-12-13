@@ -1,3 +1,4 @@
+import { minTarget } from "./design-tokens.ts";
 import { isSnoozed } from "@milagre/shared/snooze";
 import { chatOf, foldTabbedChats, strongestMark, tabId, tabWorktree, workspaceKey, type TabSet } from "@milagre/shared/workspace-tabs";
 
@@ -5,6 +6,17 @@ import { chatOf, foldTabbedChats, strongestMark, tabId, tabWorktree, workspaceKe
 export const PHONE_PAGES = "pages";
 export const PHONE_TERMINALS = "terminals";
 export const TAB_SWITCH = "tab";
+
+export function tabStripGeometry(room: number, count: number, front: number) {
+  const width = Math.max(144, room / Math.max(1, count));
+  const first = front - Math.floor(room / width / 2);
+  return { width, offset: Math.max(0, Math.min(width * count - room, first * width)) };
+}
+
+export function phoneTabLayout(phone: boolean, where: ReturnType<typeof tabsAt>, count: number, top: number) {
+  const phoneTabs = phone && count > 1 ? where : null;
+  return { phoneTabs, barBottom: top + (phoneTabs ? minTarget : 0) };
+}
 
 /** A Link's Chats share one tab set: phone snapshots give each Link Chat a Worktree of its own, so tabs key the Link instead. */
 export const LINK_TABS = "link";

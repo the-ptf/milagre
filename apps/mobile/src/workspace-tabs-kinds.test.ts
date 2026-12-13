@@ -1,7 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openTab } from "@milagre/shared/workspace-tabs";
-import { foldTabRows, frontChat, inScope, LINK_TABS, rowChat, scopeKey, scopeWorktree, tabsAt, tabScope } from "./workspace-tabs-kinds.ts";
+import {
+  foldTabRows,
+  frontChat,
+  inScope,
+  LINK_TABS,
+  phoneTabLayout,
+  tabStripGeometry,
+  rowChat,
+  scopeKey,
+  scopeWorktree,
+  tabsAt,
+  tabScope,
+} from "./workspace-tabs-kinds.ts";
 
 const sessions = { "4": { worktree_id: 2 }, "5": { worktree_id: 3 }, "6": { worktree_id: 1 } };
 const worktrees = { "1": { id: 1, path: "/repo" }, "2": { id: 2, path: "/wt/repo/chat-ab" } };
@@ -108,4 +120,24 @@ test("a folded row opens its Worktree's front Chat on this device, a plain row i
   assert.equal(rowChat(read, "host", path, 5, { scope: 2, chats: [7] }), 5);
   assert.equal(rowChat(read, "host", path, 5, undefined), 5);
   assert.deepEqual(keys, ["host|/repo#wt:2", "host|/repo#wt:2"]);
+});
+
+test("only a phone with multiple visible workspace tabs reserves a strip below the header", () => {
+  const where = tabsAt("host", { path, state: { sessions, worktrees } }, 4, undefined);
+  assert.deepEqual(phoneTabLayout(true, where, 2, 104), { phoneTabs: where, barBottom: 148 });
+  const hidden = { phoneTabs: null, barBottom: 104 };
+  assert.deepEqual(phoneTabLayout(true, where, 1, 104), hidden);
+  assert.deepEqual(phoneTabLayout(true, null, 2, 104), hidden);
+  assert.deepEqual(phoneTabLayout(false, where, 2, 104), hidden);
+});
+
+test("phone tabs fill the strip, then scroll the selected tab into view without overshooting either end", () => {
+  assert.deepEqual(tabStripGeometry(360, 2, 1), { width: 180, offset: 0 });
+  for (const room of [280, 335, 362, 390]) {
+    for (const front of [0, 1, 4, 8, 9]) {
+      const { width, offset } = tabStripGeometry(room, 10, front);
+      assert.ok(offset >= 0 && offset + room <= width * 10);
+      assert.ok(front * width >= offset && (front + 1) * width <= offset + room);
+    }
+  }
 });
