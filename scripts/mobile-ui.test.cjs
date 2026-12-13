@@ -856,6 +856,23 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             bar: tools,
           }),
         };
+      // A phone's Designs viewer (compact-viewer-bar.tsx) stands its title row in the screen's own bar; a test reads which row and
+      // its slots, and where the canvas starts under it.
+      if (base === "compact-viewer-bar" && !(id in modules))
+        return {
+          isCompactViewer: (docked) => !docked,
+          useCompactCanvasTop: (compact) => (compact ? 64 : 0),
+          ViewerActionsTrigger: "ViewerActionsTrigger",
+          ViewerHeader: function ViewerHeader({ compact, title, subtitle, center, close, chrome }) {
+            return compact
+              ? jsx("CompactViewerBar", {
+                  title,
+                  subtitle,
+                  children: [jsx("HeaderAction", { label: "Close artifact", onPress: close }), center, chrome.trailing],
+                })
+              : jsx("SheetHeader", { title, subtitle, center, leading: chrome.leading, trailing: chrome.trailing });
+          },
+        };
       if (base === "area-draw" && !(id in modules))
         return {
           AreaDraw: function AreaDraw({ children }) {
@@ -1056,7 +1073,7 @@ const primitive = (name, file) => {
   return fn;
 };
 const jsx = (type, props, key) => {
-  if (typeof type === "function" && type.name === "ComposerMicrophone") return type(props);
+  if (typeof type === "function" && ["ComposerMicrophone", "ViewerHeader"].includes(type.name)) return type(props);
   if (type === messageActionsStub) return messageActionsStub(props);
   // A primitive drawing a sibling (Group's SectionLabel, CheckRow's CheckboxBox) reads as that sibling's name.
   type = realPrimitives.get(type) ?? type;
@@ -23337,9 +23354,15 @@ test("the Artifact's page menu switches between Canvas and the HTML page in plac
   tree = await d.open(canvasProps);
   await settle();
   tree = d.render("DesignsSheet", canvasProps);
-  const header = find(tree, (node) => node.type === "SheetHeader");
-  title = header.props.center;
-  assert.equal(title.type.name, "ArtifactPageTitle");
+  const header = find(tree, (node) => node.type === "CompactViewerBar");
+  assert.equal(
+    find(tree, (node) => node.type === "SheetHeader"),
+    undefined,
+    "a phone's canvas stands its title row in the screen's bar",
+  );
+  assert.equal(d.commands().find((command) => command.t === "set").pad.top, 64, "the canvas fits its designs below that bar");
+  title = find(header, (node) => node.type?.name === "ArtifactPageTitle");
+  assert.equal(title.props.compact, true);
   assert.deepEqual(
     JSON.parse(JSON.stringify(title.props.sections.flatMap((section) => section.items.map((item) => [item.id, !!item.checked])))),
     [
