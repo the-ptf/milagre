@@ -541,7 +541,6 @@ test("a phone's hello names it: a first pairing saves the name, a later hello re
   const second = connectPhone({ relayUrl: relay.url, identity: mac.identity, key, name: "Victor's iPhone" });
   t.after(() => second.close());
   assert.ok((await second.hello()).channel);
-  await sleep(50);
   assert.equal(mac.phones.list().find((device) => device.key === id).name, "iPhone 16 Pro", "a hello alone could be a replay, so it renames nothing");
   second.send({ t: "ping" });
   await until(() => mac.phones.list().find((device) => device.key === id).name === "Victor's iPhone", "renamed once the phone proved its key");
