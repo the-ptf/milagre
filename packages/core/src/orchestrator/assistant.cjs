@@ -99,10 +99,16 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [], look
  */
 function lookupStops({ waiting, ports, settle }) {
   const stopping = new Set();
-  /** Out of the Chat's queue when it hasn't started, else its turn interrupted, unless another lookup steered into it. */
+  const asked = (entry) => entry.chatMessageId ?? entry.messageId;
+  /**
+   * Out of the Chat's queue when it hasn't started, else its turn interrupted, unless another lookup the Chat took
+   * joined that turn. One still queued behind it, or still waiting for it to end, goes next once it is interrupted.
+   */
   async function halt(entry) {
-    if (await ports.removeQueued(entry.chat, entry.chatMessageId ?? entry.messageId)) return;
-    if (waiting.some((item) => item.chat === entry.chat && item.sent)) return;
+    if (await ports.removeQueued(entry.chat, asked(entry))) return;
+    for (const other of waiting.filter((item) => item.chat === entry.chat && item.accepted)) {
+      if (!(await ports.queued(other.chat, asked(other)))) return;
+    }
     stopping.add(entry.chat);
     await ports.stop(entry.chat);
   }

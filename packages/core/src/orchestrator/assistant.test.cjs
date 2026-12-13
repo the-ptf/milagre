@@ -217,7 +217,7 @@ function steeringChat(t) {
   const { store } = setup(t);
   const transcript = [];
   const sends = [];
-  const halted = { stopped: [], removed: [], queued: new Set() };
+  const halted = { stopped: [], removed: [], queued: new Set(), behind: new Set(), slow: new Map() };
   const angelo = createAssistant({
     store,
     settings: () => store.read().settings,
@@ -230,10 +230,12 @@ function steeringChat(t) {
       emptyChat: async () => 7,
       send: async (request) => {
         sends.push(request);
+        await halted.slow.get(request.body);
         transcript.push({ session_id: 7, role: "user", body: request.body, clientMessageId: request.clientMessageId });
       },
       replyAfter: async (_chat, messageId) => replyAfter(transcript, 7, messageId),
       stop: async (key) => void halted.stopped.push(key),
+      queued: async (_key, messageId) => halted.queued.has(messageId) || halted.behind.has(messageId),
       removeQueued: async (key, messageId) => {
         if (!halted.queued.has(messageId)) return false;
         halted.removed.push([key, messageId]);
@@ -364,4 +366,31 @@ test("stopping a lookup still in its Chat's queue only takes it out of the queue
   assert.deepEqual(halted.removed, [[`${HOME}#7`, pr.id]]);
   assert.deepEqual(halted.stopped, []);
   assert.equal(message(pr.id).pending, false);
+});
+
+test("stopping a lookup interrupts its turn when the newer question only waits behind it, and the newer one is answered", async (t) => {
+  const { angelo, halted, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  const tasks = await ask("what tasks are running?");
+  halted.behind.add(tasks.id);
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`], "nothing joined the stopped turn, so it doesn't run on");
+
+  await endTurn("turn-cancelled");
+  assert.equal(message(tasks.id).pending, true);
+  reply("Two tasks are running.", "completed");
+  await endTurn();
+  assert.equal(answerTo(tasks.id), "Two tasks are running.");
+  assert.equal(answerTo(pr.id), undefined);
+});
+
+test("stopping a lookup interrupts its turn while the newer question's send still waits for that turn to end", async (t) => {
+  const { angelo, halted, ask } = steeringChat(t);
+  const pr = await ask("how is PR 12?");
+  let release;
+  halted.slow.set("what tasks are running?", new Promise((resolve) => (release = resolve)));
+  await ask("what tasks are running?");
+  await angelo.stop(pr.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
+  release();
 });

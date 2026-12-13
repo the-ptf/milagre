@@ -296,6 +296,7 @@ function registerOrchestrator(
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
       stop: (key) => stopChat(key),
+      queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
       removeQueued: async (key, clientMessageId) => {
         const id = await queuedId(states, key, clientMessageId);
         if (!id) return false;
