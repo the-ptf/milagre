@@ -45,7 +45,18 @@ function liveSockets() {
  * createPhoneChannels on a fake carrier: `sent` keeps every frame the channels hand the carrier, `store` the paired
  * devices (key -> kind). The bridge never answers unless `fetch` says otherwise.
  */
-function harness({ allowComputer, openPeer, add, seen, fetch, diagnostics, helloMs = 60_000, pendingRepeatMs = 60_000, idleMs, queueWaitMs = 60_000 } = {}) {
+function harness({
+  awaitAllow = async () => "allowed",
+  openPeer,
+  add,
+  seen,
+  fetch,
+  diagnostics,
+  helloMs = 60_000,
+  pendingRepeatMs = 60_000,
+  idleMs,
+  queueWaitMs = 60_000,
+} = {}) {
   const host = { box: boxKeyPair(random) };
   const store = new Map();
   const phones = {
@@ -66,7 +77,7 @@ function harness({ allowComputer, openPeer, add, seen, fetch, diagnostics, hello
     random,
     helloMs,
     openPeer,
-    allowComputer,
+    awaitAllow,
     pendingRepeatMs,
     idleMs,
     queueWaitMs,
@@ -157,7 +168,7 @@ test("a duplicate OPEN for a connection still in its hello frees the old hello t
 
 test("a duplicate OPEN while a computer waits for Allow aborts the old request and stops its notices", async (t) => {
   const held = [];
-  const allowComputer = (request) =>
+  const awaitAllow = (request) =>
     new Promise((resolve) => {
       held.push({ signal: request.signal, resolve });
       request.signal.addEventListener("abort", () => resolve("dropped"));
@@ -167,7 +178,7 @@ test("a duplicate OPEN while a computer waits for Allow aborts the old request a
   t.after(() => {
     for (const request of held) request.resolve("denied");
   });
-  const h = harness({ allowComputer, openPeer: fakePeerDaemon().openPeer, pendingRepeatMs: 10 });
+  const h = harness({ awaitAllow, openPeer: fakePeerDaemon().openPeer, pendingRepeatMs: 10 });
   h.open(6n);
   h.device({ kind: "desktop" }).hello(6n);
   await until(() => h.framesFor(DATA, 6n).length >= 2, "the first record's notices");
@@ -191,7 +202,7 @@ test("a superseded record's failed save cannot close the record that replaced it
   const h = harness({ add });
   h.open(7n);
   h.device({ kind: "phone" }).hello(7n); // a first pairing: waits on add
-  assert.equal(typeof fail, "function");
+  await until(() => typeof fail === "function", "the save to start");
   h.open(7n);
   const replacement = h.session.conns.get(7n);
   fail();
@@ -272,7 +283,7 @@ test("once a connection is dropped, nothing it started keeps sending for its con
 test("diagnostics count a scripted sequence by message type, mark and anomaly, with no ids or payloads", async (t) => {
   const diagnostics = createTransportDiagnostics();
   const held = [];
-  const allowComputer = (request) =>
+  const awaitAllow = (request) =>
     new Promise((resolve) => {
       held.push(resolve);
       request.signal.addEventListener("abort", () => resolve("dropped"));
@@ -281,7 +292,7 @@ test("diagnostics count a scripted sequence by message type, mark and anomaly, w
   t.after(() => {
     for (const resolve of held) resolve("denied");
   });
-  const h = harness({ diagnostics: diagnostics.attach("phone"), fetch: answerOk, allowComputer, openPeer: fakePeerDaemon().openPeer });
+  const h = harness({ diagnostics: diagnostics.attach("phone"), fetch: answerOk, awaitAllow, openPeer: fakePeerDaemon().openPeer });
   const conn = 123456789012345n;
   const stray = 987654321098765n;
   const phone = h.device({ kind: "phone", known: true });
@@ -504,7 +515,7 @@ test("computer bytes waiting for deflate count toward the peer budget", async ()
 
 test("a computer waiting for Allow is held with its kind and the code its own screen derives", async (t) => {
   const held = [];
-  const allowComputer = (request) =>
+  const awaitAllow = (request) =>
     new Promise((resolve) => {
       held.push({ ...request, resolve });
       request.waiting();
@@ -512,7 +523,7 @@ test("a computer waiting for Allow is held with its kind and the code its own sc
   t.after(() => {
     for (const request of held) request.resolve("denied");
   });
-  const h = harness({ allowComputer, openPeer: fakePeerDaemon().openPeer });
+  const h = harness({ awaitAllow, openPeer: fakePeerDaemon().openPeer });
   const desktop = h.device({ kind: "desktop" });
   h.open(8n);
   desktop.hello(8n);
@@ -523,6 +534,48 @@ test("a computer waiting for Allow is held with its kind and the code its own sc
   await until(() => h.framesFor(CLOSE, 8n).length === 1, "the refusal");
   const refusal = h.framesFor(DATA, 8n).find((bytes) => bytes[9] === 0x04);
   assert.deepEqual(JSON.parse(decoder.decode(refusal.subarray(10))), { t: "error", code: "unknown-phone", reason: "expired" });
+});
+
+test("a new phone is held for Allow like a computer and saved only once allowed, while a known phone opens at once", async (t) => {
+  const held = [];
+  const awaitAllow = (request) =>
+    new Promise((resolve) => {
+      held.push({ ...request, resolve });
+      request.waiting();
+    });
+  t.after(() => {
+    for (const request of held) request.resolve("denied");
+  });
+  const h = harness({ awaitAllow });
+  const known = h.device({ known: true });
+  h.open(11n);
+  known.hello(11n);
+  assert.ok(known.finish());
+  assert.equal(held.length, 0, "a phone paired before is not asked again");
+  const fresh = h.device();
+  h.open(12n);
+  fresh.hello(12n);
+  await until(() => held.length === 1, "the request");
+  assert.equal(held[0].kind, "phone");
+  assert.equal(held[0].code, phonePairingCode({ phone: fresh.key, host: h.host.box.publicKey }));
+  assert.ok(
+    h.framesFor(DATA, 12n).some((bytes) => bytes[9] === 0x05),
+    "the phone hears that it is held",
+  );
+  assert.equal(h.store.has(b64url(fresh.key.publicKey)), false, "nothing is saved while it waits");
+  held[0].resolve("allowed");
+  await until(() => h.framesFor(DATA, 12n).some((bytes) => bytes[9] !== 0x05), "the accept");
+  assert.equal(h.store.get(b64url(fresh.key.publicKey)), "phone");
+  assert.ok(fresh.finish());
+  const turnedAway = h.device();
+  h.open(13n);
+  turnedAway.hello(13n);
+  await until(() => held.length === 2, "the second request");
+  held[1].resolve("denied");
+  await until(() => h.framesFor(CLOSE, 13n).length === 1, "the refusal");
+  assert.equal(h.store.has(b64url(turnedAway.key.publicKey)), false);
+  h.close(11n);
+  h.close(12n);
 });
 
 test("a known phone's hello alone could be a replay: it is neither seen nor connected until one of its frames opens", async () => {

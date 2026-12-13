@@ -762,7 +762,7 @@ test("the LAN host closes before the bridge when phone access turns off", async 
   assert.ok(log.indexOf("lan:close") < log.indexOf("bridge:close:0"));
 });
 
-test("routes registers the phone's key without announcing a pairing, and lists the LAN endpoints", async (t) => {
+test("routes lists the LAN endpoints and registers nothing: a key gets in only through an allowed hello", async (t) => {
   const paired = [];
   const { phone, dataDir } = await fixture(t, { onPaired: (info) => paired.push(info) });
   await phone.setEnabled(true);
@@ -775,7 +775,7 @@ test("routes registers the phone's key without announcing a pairing, and lists t
   assert.deepEqual(paired, []);
   const phones = createDevices(dataDir);
   await phones.load();
-  assert.equal(phones.isKnown(phoneKey), true);
+  assert.equal(phones.isKnown(phoneKey), false);
   await phone.setLan(false);
   assert.deepEqual((await phone.routes(phoneKey)).lan, []);
   await assert.rejects(phone.routes("short"), /key/);
@@ -882,19 +882,19 @@ test("a computer's first pairing is announced with its kind", async (t) => {
   assert.equal(relays[0].options.phones.kindOf("deskA"), "computer");
 });
 
-test("the relay and LAN hosts get openPeer and allowComputer, and a confined phone never hosts a desktop", async (t) => {
+test("the relay and LAN hosts get openPeer and awaitAllow, and a confined phone never hosts a desktop but still asks", async (t) => {
   const openPeer = () => ({ receive() {}, invalid() {}, close() {} });
   const open = await fixture(t, { phoneOptions: { openPeer } });
   await open.phone.setEnabled(true);
   await open.phone.settled();
   assert.equal(open.relays[0].options.openPeer, openPeer);
-  assert.equal(typeof open.relays[0].options.allowComputer, "function");
+  assert.equal(typeof open.relays[0].options.awaitAllow, "function");
   assert.equal(open.lans[0].options.openPeer, openPeer);
   const confined = await fixture(t, { phoneOptions: { openPeer, allowedRoot: "/tmp/milagre-demo" } });
   await confined.phone.setEnabled(true);
   await confined.phone.settled();
   assert.equal(confined.relays[0].options.openPeer, undefined);
-  assert.equal(confined.relays[0].options.allowComputer, undefined);
+  assert.equal(typeof confined.relays[0].options.awaitAllow, "function");
   assert.equal(confined.lans.length, 0);
 });
 
@@ -916,7 +916,7 @@ async function asking(t, options = {}) {
   const ask = (key, name = null, extra = {}) => {
     const abort = new AbortController();
     const request = { waited: false, abort };
-    request.verdict = fixed.relays[0].options.allowComputer({
+    request.verdict = fixed.relays[0].options.awaitAllow({
       key,
       name,
       ...extra,
@@ -1014,7 +1014,7 @@ test("a computer's second hello replaces its first request, and a fifth computer
 
 test("a request that can't be told to wait is dropped, not left listed", async (t) => {
   const { phone, announced, relays } = await asking(t);
-  const verdict = await relays[0].options.allowComputer({
+  const verdict = await relays[0].options.awaitAllow({
     key: "deskA",
     name: "studio",
     signal: new AbortController().signal,
@@ -1029,7 +1029,7 @@ test("a request that can't be told to wait is dropped, not left listed", async (
     "it was never announced as waiting",
   );
   // And its slot is free again.
-  const next = relays[0].options.allowComputer({ key: "deskB", signal: new AbortController().signal, waiting() {} });
+  const next = relays[0].options.awaitAllow({ key: "deskB", signal: new AbortController().signal, waiting() {} });
   phone.denyDevice("deskB");
   assert.equal(await next, "denied");
 });
