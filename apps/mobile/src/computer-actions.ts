@@ -3,6 +3,8 @@ import { outbox } from "./outbox";
 import { createClient } from "./client";
 import { nativeActivity } from "./live-activity-native";
 import { savedHosts } from "./hosts-native";
+import { fleetHosts } from "./fleet-native";
+import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { confirmSheet } from "./confirm-store";
 import { relayRuntime } from "./relay-native";
 import { lanRoutes } from "./routes-native";
@@ -48,31 +50,41 @@ export function forgetComputer(
   const discarded = waiting.length
     ? ` ${waiting.length === 1 ? "1 message" : `${waiting.length} messages`} waiting on this device for it will be discarded.`
     : "";
-  confirmSheet(`Forget ${host.name}?`, `You will need to scan its code again to reconnect.${discarded}`, [
-    { text: "Cancel", style: "cancel" },
-    {
-      text: "Forget",
-      style: "destructive",
-      onPress: () => {
-        session.cancelNavigation();
-        if (session.client?.url === host.address) session.disconnect();
-        const forget = async () => {
-          try {
-            await push.forget(host);
-            await nativeActivity?.endAsync(host.id);
-            await savedHosts.forget(host.id);
-            if (host.relay) relayRuntime.forget(host.relay.hostId);
-            lanRoutes.forget(host.id);
-            await Promise.allSettled(waiting.map((item) => outbox.remove(item.id)));
-            await onForgotten?.();
-          } catch (e) {
-            onError((e as Error).message);
-          }
-        };
-        void forget();
-      },
-    },
-  ]);
+  const hostIds = new Set([host.relay?.hostId, host.routes?.lan?.hostId].filter(Boolean));
+  void fleetHosts()
+    .catch(() => [])
+    .then((fleet) => host.token !== FLEET_CHANNEL_TOKEN && fleet.some((shared) => shared.relay && hostIds.has(shared.relay.hostId)))
+    .then((kept) =>
+      confirmSheet(
+        `Forget ${host.name}?`,
+        `${kept ? "Your Fleet still reaches it, so it stays listed through the Fleet." : "You will need to scan its code again to reconnect."}${discarded}`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Forget",
+            style: "destructive",
+            onPress: () => {
+              session.cancelNavigation();
+              if (session.client?.url === host.address) session.disconnect();
+              const forget = async () => {
+                try {
+                  await push.forget(host);
+                  await nativeActivity?.endAsync(host.id);
+                  await savedHosts.forget(host.id);
+                  if (host.relay) relayRuntime.forget(host.relay.hostId);
+                  lanRoutes.forget(host.id);
+                  await Promise.allSettled(waiting.map((item) => outbox.remove(item.id)));
+                  await onForgotten?.();
+                } catch (e) {
+                  onError((e as Error).message);
+                }
+              };
+              void forget();
+            },
+          },
+        ],
+      ),
+    );
 }
 
 export function renameComputer(host: SavedHost, { onRenamed, onError }: { onRenamed?: () => unknown; onError: (message: string) => void }) {
