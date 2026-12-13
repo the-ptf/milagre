@@ -727,6 +727,9 @@ test("chat_edit into a Chat above the caller's mode asks for that mode, and an o
     ['Edit a message in "Target"?'],
   );
   assert.deepEqual(edits(same), ["ask"]);
+  const { modeGuard } = same.calls.find(([kind]) => kind === "chat:edit")[1];
+  assert.doesNotThrow(() => modeGuard("ask"));
+  assert.throws(() => modeGuard("full"), /permission mode changed/, "the send refuses a mode that moved after the check");
 
   const outside = steeringHost(t, { messages, turn: { permissionMode: "full" } });
   await assert.rejects(

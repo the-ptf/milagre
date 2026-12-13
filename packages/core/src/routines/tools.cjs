@@ -47,7 +47,7 @@ function guardReasons(routine, caller, chatMode) {
 }
 
 const runShape = (routine) =>
-  JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model, routine?.createdBy]);
+  JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model, routine?.createdBy, routine?.flow?.revision]);
 
 function assertUnchanged(checked, latest, outcome) {
   if (runShape(latest) !== runShape(checked))
@@ -386,7 +386,11 @@ function createRoutineTools({
         readOnly: false,
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
-          await approved(routine, "Run the Routine", { prompt: routine.prompt });
+          await approved(
+            routine,
+            "Run the Routine",
+            routine.flow ? { flowRevision: routine.flow.revision, steps: routine.flow.steps } : { prompt: routine.prompt },
+          );
           assertUnchanged(routine, store.get(id), "it didn't run");
           const run = await scheduler.runNow(id);
           const detail = run?.error ?? run?.summary;

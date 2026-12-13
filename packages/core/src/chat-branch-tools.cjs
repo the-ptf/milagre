@@ -42,6 +42,8 @@ function createChatBranchTools({ host, chatInput, read, act, mutate, caller, gra
   ];
 }
 
+const MODE_CHANGED = "A permission mode changed while the user decided, so nothing was edited. Call chat_edit again to ask about the current modes.";
+
 function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, confirm, checkMode, assertStillAllowed, chats, scopeStates }) {
   const modesHeld = async (chatId, projectPath, mode, readCallerMode, fromCaller) =>
     (chats.turnSettings(chatId)?.permissionMode ?? (await chat(projectPath, chatId)).session.permissionMode ?? "ask") === mode &&
@@ -66,8 +68,7 @@ function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, conf
           description: `${removed ? `The ${removed} ${removed === 1 ? "message" : "messages"} after it are removed${undoFiles ? " and the files they changed go back" : ""}, then` : "Then"} the Chat runs again from the edited message.`,
           detail: prompt,
         });
-      if (asked && !(await modesHeld(chatId, projectPath, mode, () => callerMode(caller, granted?.()), fromCaller)))
-        throw Error("A permission mode changed while the user decided, so nothing was edited. Call chat_edit again to ask about the current modes.");
+      if (asked && !(await modesHeld(chatId, projectPath, mode, () => callerMode(caller, granted?.()), fromCaller))) throw Error(MODE_CHANGED);
       assertStillAllowed(caller, mode, granted, assertActive);
       const model = latest.model || message.model || lastUserModel({ ...state, messages }, session.id);
       if (!model) throw Error("Choose a model for this Chat before editing it");
@@ -86,6 +87,9 @@ function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, conf
           provider: session.provider ?? latest.provider ?? "claude",
           model,
           permissionMode: mode,
+          modeGuard: (current) => {
+            if (current !== mode) throw Error(MODE_CHANGED);
+          },
           undoFiles: undoFiles ? {} : null,
         },
       ]);

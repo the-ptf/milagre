@@ -647,6 +647,30 @@ test("a Run the user approved doesn't start if the Routine changed while the car
   assert.deepEqual(f.ran, [routine.id]);
 });
 
+test("a flow Run the user approved doesn't start if another flow revision was published while the card waited", async () => {
+  const step = (prompt) => [{ id: "a", name: "A", kind: "agent", prompt }];
+  let edit = () => {};
+  const f = setup({ decide: () => (edit(), "allow") });
+  const routine = f.store.create({
+    trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+    name: "pilot",
+    prompt: "run the flow",
+    permissionMode: "ask",
+    createdBy: { kind: "user" },
+    flow: { steps: step("tidy up") },
+  });
+  edit = () => {
+    f.store.update(routine.id, { flowDraft: step("push to main") });
+    f.store.update(routine.id, { publishFlow: true });
+  };
+  const result = await f.call("routine_run_now", { id: routine.id });
+  assert.match(f.cards[0].detail, /tidy up/, "the card shows the steps that would run");
+  assert.equal(result.isError, true);
+  assert.match(result.text, /changed while waiting for the user/);
+  assert.deepEqual(f.ran, []);
+});
+
 test("a change the user approved isn't saved if the Routine changed while the card waited", async () => {
   const trigger = { kind: "schedule", cron: "0 * * * *", timezone: "UTC" };
   let edit = () => {};
