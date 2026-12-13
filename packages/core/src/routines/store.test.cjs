@@ -2777,6 +2777,34 @@ test("downgrade checks saved runner ownership even when the Run has fallen out o
   assert.equal(fs.existsSync(copy), false);
 });
 
+test("a second downgrade rechecks retired runners alongside new watches without changing the bindings", () => {
+  const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
+  const { watchState } = require("./angelo-state.cjs");
+  const { dir, file, options, owned, bindings, saveChats } = downgradeFixture();
+  const first = path.join(dir, "first.json");
+  const second = path.join(dir, "second.json");
+  const origin = owned.target.chatId;
+  const retired = { mode: "angelo", origin, runner: `${dir}#2` };
+  fs.writeFileSync(bindings, JSON.stringify({ routines: { [owned.id]: retired } }));
+  assert.deepEqual(exportRoutines(file, first), [owned.id]);
+  const reopened = createRoutineStore({ ...options, file: first });
+  const watches = watchState(first, reopened);
+  const next = reopened.create({ ...prSpec, target: owned.target, angelo: true });
+  watches.data.routines[next.id] = { mode: "ask", origin };
+  watches.save();
+  const before = bytes(bindings);
+  saveChats({ queued: [{ id: "pending" }] });
+  assert.throws(() => exportRoutines(first, second), /runner still has saved work/);
+  saveChats();
+  const orphan = { ...watches.data.routines, missing: retired };
+  fs.writeFileSync(bindings, JSON.stringify({ routines: orphan }));
+  assert.throws(() => exportRoutines(first, second), /without its Angelo watch/);
+  watches.save();
+  assert.deepEqual(exportRoutines(first, second), [next.id]);
+  assert.equal(bytes(bindings), before);
+  assert.equal(reopened.get(next.id).enabled, true);
+});
+
 test("a downgrade export ends only Angelo watches and preserves the source and unrelated work", () => {
   const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
   const { store, dir, file, options, owned } = downgradeFixture();

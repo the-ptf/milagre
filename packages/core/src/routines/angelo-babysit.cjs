@@ -383,7 +383,7 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
     return Object.entries(data.routines)
       .filter(([, entry]) => entry.mode !== "chat" && !entry.dismissed && (!entry.end || entry.end.reason === "green"))
       .map(([id]) => store.get(id))
-      .filter((routine) => routine?.completedReason === "green");
+      .filter((routine) => routine?.angelo && routine.completedReason === "green");
   }
 
   function routineFor(chatId) {
@@ -391,7 +391,7 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
     for (const [id, entry] of Object.entries(data.routines).toReversed()) {
       if (entry.origin !== chatId || entry.mode === "chat" || entry.dismissed) continue;
       const routine = store.get(id);
-      if (!routine) continue;
+      if (!routine?.angelo) continue;
       const snapshot = refreshed.has(id) ? refreshed.get(id) : store.prSnapshot(id)?.snapshot;
       const live = !entry.end && !routine.completedAt;
       const actionable = live || (entry.end?.reason === "green" && readyToMerge(snapshot));

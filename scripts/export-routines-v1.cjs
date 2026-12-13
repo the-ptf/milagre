@@ -64,9 +64,18 @@ function verifyAccountRetries(dataDir) {
 }
 
 function verifyRunners(source, state) {
-  const watches = state.routines.filter((routine) => routine.angelo);
   const file = path.join(path.dirname(source), "babysit-angelo.json");
   const bindings = JSON.parse(fs.readFileSync(file, "utf8")).routines;
+  const watches = state.routines.filter(
+    (routine) =>
+      routine.angelo ||
+      (routine.enabled === false &&
+        Number.isFinite(routine.completedAt) &&
+        routine.completedAt > 0 &&
+        routine.trigger?.kind === "pull-request" &&
+        routine.target?.kind === "chat" &&
+        bindings?.[routine.id]?.runner != null),
+  );
   const projects = new Map();
   for (const watch of watches) {
     const entry = bindings?.[watch.id];

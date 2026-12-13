@@ -625,6 +625,19 @@ test("malformed maps and bindings require consent and are backed up before repla
   }
 });
 
+test("a runner binding retained after downgrade cannot reopen a retired tray on upgrade", async (t) => {
+  const fixture = savedWatches(t);
+  const { babysit, open } = harness(fixture);
+  const routine = await open();
+  await babysit.runner(routine, { id: "run1" });
+  Object.assign(routine, { enabled: false, completedAt: 1000, completedReason: "green" });
+  babysit.noteStopped(routine, "green");
+  delete routine.angelo;
+  const reopened = harness({ ...fixture, snapshot: green }).babysit;
+  assert.equal(reopened.status(ORIGIN), null);
+  assert.deepEqual(reopened.completedTrays(), []);
+});
+
 test("a saved dismissal cannot hide a live watch or its pause controls after restart", async (t) => {
   const fixture = savedWatches(t);
   const routine = await harness(fixture).open();
