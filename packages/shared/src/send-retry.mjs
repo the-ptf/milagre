@@ -49,7 +49,7 @@ export async function retrySend(attempt, { retryable, delays = SEND_RETRY_DELAYS
  * have reached the computer, `status` is asked before every resend and before giving up; a receipt it returns is the answer.
  */
 export async function retryDelivery(attempt, { status, ...options }) {
-  let uncertain = false;
+  let uncertain = null;
   const receipt = () => (uncertain ? status().catch(() => null) : null);
   try {
     return await retrySend(
@@ -59,7 +59,7 @@ export async function retryDelivery(attempt, { status, ...options }) {
         try {
           return await attempt();
         } catch (error) {
-          if (retryKind(error) === "unknown") uncertain = true;
+          if (retryKind(error) === "unknown") uncertain = error;
           throw error;
         }
       },
@@ -68,6 +68,7 @@ export async function retryDelivery(attempt, { status, ...options }) {
   } catch (error) {
     const known = await receipt();
     if (known) return known;
+    if (uncertain && retryKind(error) === "unsent") throw uncertain;
     throw error;
   }
 }

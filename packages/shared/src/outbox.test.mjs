@@ -23,6 +23,8 @@ function disk(initial = null) {
   };
 }
 const lost = () => Object.assign(new Error("Reply lost"), { retry: "unknown" });
+const replacementTask = { id: "task", projectPath: "/p", sessionId: 9, state: "started" };
+const readTasks = async () => [replacementTask];
 
 test("enqueue is acknowledged only after persistence; failure keeps the queue unchanged", async () => {
   const storage = disk();
@@ -254,6 +256,7 @@ test("a recovered reply that fails before dispatch cannot block earlier or later
   const replacement = (id) => input(id, { conversation: "chat:9", request: { ...input(id).request, sessionId: 9 } });
   let missing = true;
   const options = {
+    readTasks,
     storage,
     available: () => true,
     deliver: async (item) => {
@@ -314,6 +317,7 @@ test("an upload timeout keeps a redirected reply ahead of later messages during 
   const attempts = [];
   let timeout = true;
   const options = {
+    readTasks,
     storage,
     available: () => true,
     deliver: async (item) => {
@@ -344,6 +348,7 @@ test("an unsent redirect can be recovered again after retirement unless an earli
     const storage = disk();
     let attempts = 0;
     const options = {
+      readTasks,
       storage,
       available: () => true,
       deliver: async (item, update) => {
@@ -375,6 +380,7 @@ test("an unsent redirect can be recovered again after retirement unless an earli
 test("ordinary failures and uncertain redirected deliveries still hold later replies", async () => {
   const attempts = [];
   const box = createOutbox({
+    readTasks,
     storage: disk(),
     available: () => true,
     deliver: async (item, update) => {
@@ -400,10 +406,80 @@ test("ordinary failures and uncertain redirected deliveries still hold later rep
   assert.equal(attempts.includes("later"), false);
 });
 
+test("a task redirect checks the executing computer before moving a reply and again before dispatch", async () => {
+  const storage = disk();
+  let current = replacementTask;
+  let online = true;
+  const sent = [];
+  const options = {
+    storage,
+    available: () => online,
+    readTasks: async (item) => {
+      assert.equal(item.computerId, "studio");
+      return [current];
+    },
+    deliver: async (item, update) => {
+      if (item.request.sessionId === 4) throw new Error("Missing attachment");
+      await update({ phase: "dispatching" });
+      sent.push(item.request.sessionId);
+      return { sessionId: item.request.sessionId };
+    },
+  };
+  const box = createOutbox(options);
+  await box.enqueue(input("reply", { owner: "studio|/p", taskId: "task" }));
+  await box.flush();
+  const target = { sessionId: 9, worktreeId: 8 };
+  for (const change of [{ state: "routing" }, { sessionId: 4 }, { id: "other" }, { projectPath: "/other" }, { remoteTaskId: "mirror" }]) {
+    current = { ...replacementTask, ...change };
+    await assert.rejects(box.recover("reply", target), /current Chat/);
+    assert.equal(storage.saved().items[0].request.sessionId, 4);
+  }
+  current = replacementTask;
+  online = false;
+  await box.recover("reply", target);
+  assert.equal(storage.saved().items[0].request.sessionId, 9);
+  current = { ...replacementTask, sessionId: 10 };
+  online = true;
+  const restored = createOutbox(options);
+  await restored.flush();
+  assert.deepEqual(sent, []);
+  const [failed] = restored.getSnapshot().items;
+  assert.equal(failed.phase, "ready");
+  assert.equal(failed.status, "failed");
+  await restored.recover("reply", { ...target, sessionId: 10 });
+  assert.deepEqual(sent, [10]);
+});
+
+test("cancelling during a task lookup prevents recovery from restoring the reply", async () => {
+  const storage = disk();
+  const checking = Promise.withResolvers();
+  const snapshot = Promise.withResolvers();
+  const box = createOutbox({
+    storage,
+    available: () => true,
+    readTasks: () => {
+      checking.resolve();
+      return snapshot.promise;
+    },
+    deliver: async () => {
+      throw new Error("Archived");
+    },
+  });
+  await box.enqueue(input("reply", { taskId: "task" }));
+  await box.flush();
+  const redirect = box.recover("reply", { sessionId: 9, worktreeId: 8 });
+  await checking.promise;
+  await box.remove("reply");
+  snapshot.resolve([replacementTask]);
+  await assert.rejects(redirect, /message changed/);
+  assert.deepEqual(storage.saved().items, []);
+});
+
 test("a failed task reply survives restart and only moves to its replacement Chat on explicit recovery", async () => {
   const storage = disk();
   const delivered = [];
   const options = {
+    readTasks,
     storage,
     available: () => true,
     deliver: async (item) => {

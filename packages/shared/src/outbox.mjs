@@ -1,4 +1,5 @@
 import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
+import { unqualifyKey } from "./chat-scopes.mjs";
 import { retryKind } from "./send-retry.mjs";
 import { ipcErrorMessage } from "./result.mjs";
 
@@ -63,7 +64,7 @@ export function unsentOutboxItem({ computerId, computerName, request, link, chat
 }
 
 /** One durable outbox per device. Writes commit before the composer clears or any remote mutation starts. */
-export function createOutbox({ storage, deliver, available, now = Date.now }) {
+export function createOutbox({ storage, deliver, available, readTasks, now = Date.now }) {
   let snapshot = { loaded: false, items: [], error: "" };
   let revision = 0;
   let serial = Promise.resolve();
@@ -119,6 +120,20 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
     }
   });
   void ready.catch(() => {});
+  async function requireTaskChat(item, sessionId) {
+    if (!item.taskId) return;
+    const tasks = await readTasks?.(item);
+    const task = tasks?.find((entry) => entry.id === item.taskId);
+    if (
+      !task ||
+      task.remoteTaskId ||
+      task.remoteComputerId ||
+      (task.state !== "started" && task.state !== "failed") ||
+      (task.projectPath !== item.owner && task.projectPath !== unqualifyKey(item.owner)) ||
+      task.sessionId !== sessionId
+    )
+      throw new Error("Angelo hasn't confirmed this as the task's current Chat. Your reply is still saved.");
+  }
   async function update(id, patch) {
     return ordered(async () => {
       const item = snapshot.items.find((entry) => entry.id === id);
@@ -148,7 +163,10 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
       });
       if (!claimed) return;
       item = claimed;
-      const receipt = await deliver(item, (patch) => update(item.id, patch));
+      const receipt = await deliver(item, async (patch) => {
+        if (item.redirected && patch.phase === "dispatching") await requireTaskChat(item, item.request.sessionId);
+        return update(item.id, patch);
+      });
       await ordered(() =>
         save(
           snapshot.items.map((entry) => {
@@ -243,10 +261,13 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
     },
     async recover(id, target) {
       await ready;
+      if (snapshot.error) throw new Error(snapshot.error);
+      const item = snapshot.items.find((entry) => entry.id === id);
+      if (!item || item.status !== "failed" || !canCancelOutbox(item)) throw new Error("Check delivery before recovering this message.");
+      await requireTaskChat(item, target.sessionId);
       await ordered(async () => {
         if (snapshot.error) throw new Error(snapshot.error);
-        const item = snapshot.items.find((entry) => entry.id === id);
-        if (!item || item.status !== "failed" || !canCancelOutbox(item)) throw new Error("Check delivery before recovering this message.");
+        if (!snapshot.items.includes(item)) throw new Error("This message changed while checking the destination. Check the queue again.");
         const recovered = {
           ...item,
           redirected: item.redirected || (item.request.sessionId != null && item.request.sessionId !== target.sessionId),

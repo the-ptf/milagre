@@ -1,4 +1,5 @@
 import type { AgentSession, ChatSendRequest, WorktreeRequest } from "./model.ts";
+import type { OrchestratorTask } from "./orchestrator.mjs";
 export type OutboxAttachment = { name: string; base64?: string; path?: string; imageId?: string };
 export type OutboxInput = {
   id: string;
@@ -43,6 +44,7 @@ export function unsentOutboxItem(send: {
 }): OutboxInput;
 export function createOutbox(options: {
   storage: OutboxStorage;
+  readTasks?(item: OutboxItem): Promise<readonly OrchestratorTask[]>;
   available(item: OutboxItem): boolean;
   deliver(item: OutboxItem, update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>): Promise<{ sessionId: number; worktreeId?: number }>;
   now?: () => number;

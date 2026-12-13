@@ -239,8 +239,10 @@ sheet opened before the task started. The phone may already have saved the page 
 Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
 session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
 failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
-started, check delivery in the original Chat. Only the owner can choose Send to this Chat. The reply
-goes behind messages already queued in the replacement Chat.
+started, check delivery in the original Chat. Only the owner can choose Send to this Chat. During a
+handoff two Chats can share a task ID until the original agent stops. Before moving the reply and
+again before dispatch, check the executing computer's task record for the current Project and Chat.
+The reply goes behind messages already queued in the replacement Chat.
 
 An upload timeout can leave the reply queued for automatic retry. It keeps its place and holds later
 messages while Milagre retries. Only a redirected reply marked failed before dispatch lets later messages
