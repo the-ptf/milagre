@@ -63,9 +63,7 @@ import {
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { NewTabPage, terminalRequested, useTabCount, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
-import { tabsAt } from "../workspace-tabs-kinds";
-import { useWorkspaceTabs } from "../workspace-tabs-store";
+import { NewTabPage, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { openPrPage, openPullRequest } from "../pr-nav";
 import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
@@ -388,7 +386,8 @@ function ChatPane({
   const [historyState, setHistoryState] = useState({ key: scrollKey, loading: false, error: "" });
   const [jumpState, setJumpState] = useState({ key: scrollKey, visible: false });
   const showJumpToBottom = jumpState.key === scrollKey && jumpState.visible;
-  const headerAutoHide = useHeaderAutoHide(isPhoneHeader(split.widthClass, paired), columnActions, insets, scrollKey);
+  const phone = isPhoneHeader(split.widthClass, paired);
+  const headerAutoHide = useHeaderAutoHide(phone, columnActions, insets, scrollKey);
   const [placedKey, setPlacedKey] = useState<string | null>(null);
   const placed = placedKey === scrollKey;
   const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -610,11 +609,8 @@ function ChatPane({
   useFocusEffect(useCallback(() => void (canRemember && rememberChat(Number(params.id))), [canRemember, params.id, rememberChat]));
   const savedChatKey = targetMatches && projectPath && params.id ? `${projectPath}#${params.id}` : undefined;
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
-  const [workspaceTabsOn] = useWorkspaceTabs();
-  const tabsProject = targetMatches ? session.snapshot?.project : undefined;
-  const tabsWhere = workspaceTabsOn && !secondary ? tabsAt(targetHost, tabsProject, params.id ? Number(params.id) : undefined, params.worktreeId) : null;
-  const shownTabs = useWorkspaceTabSync(workspaceTabsOn, tabsWhere, tabsProject?.state.sessions, params.id ? Number(params.id) : undefined);
-  const tabCount = useTabCount(shownTabs);
+  const tabsProject = targetMatches && !secondary ? session.snapshot?.project : undefined;
+  const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, tabsProject, params, phone);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     chatKey: savedChatKey,
@@ -1507,7 +1503,6 @@ function ChatPane({
     panel: headerAction,
     beside: { browser: browserBeside, terminal: terminalFor === chatId },
   };
-  const phone = isPhoneHeader(split.widthClass, paired);
   const tabs = !!shownTabs && !tabsInHeader;
   const slots = chatHeaderSlots({ phone, column: columnActions, pr: !!pr, pages, browser: !!browserShortcut, tabs, tabCount, close: closeToAngelo });
   const branch = chatBranchLabel(chat, worktree?.name) ?? "";

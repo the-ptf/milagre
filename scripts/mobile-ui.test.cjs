@@ -484,8 +484,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           WorkspaceTabsView: "WorkspaceTabsView",
           terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
-          useWorkspaceTabSync() {},
-          useTabCount: () => 0,
+          useWorkspaceTabSync: () => ({ tabsWhere: null, shownTabs: null, tabCount: 0 }),
         };
       if (id === "@milagre/shared/workspace-tabs" && !(id in modules)) return require("../packages/shared/src/workspace-tabs.ts");
       if (id === "@milagre/shared/browser" && !(id in modules)) return require("../packages/shared/src/browser.ts");
@@ -25503,4 +25502,130 @@ test("the phone's Documents pill hides with no Documents and shows the count wit
   assert.equal(pill.type, "StatusPill");
   assert.equal(pill.props.count, 1);
   assert.equal(pill.props.accessibilityLabel, "Documents, 1 attached");
+});
+
+test("the phone overview opens Chats and Changes and selects only the front card", () => {
+  const { PhoneTabGrid } = load("phone-workspace-tabs.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text" },
+    "./status-indicators": { ChatMarkIcon: "ChatMarkIcon" },
+    "./chat-pages": { peekChatPage: () => undefined },
+    "./theme": themeHooks,
+    "./ui": { IconButton: "IconButton", PullDown: "PullDown", tap() {} },
+  });
+  const opened = [];
+  const closed = [];
+  const tabs = {
+    set: { tabs: [{ kind: "chat", chatId: 4 }, { kind: "diff" }, { kind: "chat", chatId: 7 }] },
+    front: "chat:4",
+    describe: (tab) => ({ title: tab.kind === "diff" ? "Changes" : tab.chatId === 4 ? "Map" : "Journal" }),
+    menu: () => [],
+    open: (tab) => opened.push(tab),
+    close: (id) => closed.push(id),
+  };
+  const grid = (changesSelected) => PhoneTabGrid({ tabs, where: { hostId: "host", projectPath: "/repo", worktreeId: 3 }, changesSelected });
+  const targets = (tree) => findAll(tree, (n) => n.type?.name === "TabTarget").map((n) => n.type(n.props).props);
+  const labels = (tree) => targets(tree).map((target) => target.label);
+  assert.deepEqual(labels(grid(false)), ["Map, Selected", "Changes", "Journal"]);
+  targets(grid(false))[1].onPress();
+  assert.deepEqual(labels(grid(true)), ["Map", "Changes, Selected", "Journal"]);
+  targets(grid(true))[2].onPress();
+  tabs.front = "chat:7";
+  assert.deepEqual(labels(grid(false)), ["Map", "Changes", "Journal, Selected"]);
+  find(grid(false), (n) => n.props?.label === "Close Changes").props.onPress();
+  assert.deepEqual(opened, [{ kind: "diff" }, { kind: "chat", chatId: 7 }]);
+  assert.deepEqual(closed, ["diff"]);
+  tabs.set.tabs.splice(1, 1);
+  assert.deepEqual(labels(grid(true)), ["Map", "Journal, Selected"]);
+});
+
+function phoneTabStore(disk, read = () => Promise.resolve(disk.raw)) {
+  class Directory {
+    exists = true;
+  }
+  class File {
+    exists = true;
+    text = read;
+    write(text) {
+      disk.raw = text;
+    }
+  }
+  return load("workspace-tabs-store.ts", {
+    react: {},
+    "./device-setting": { deviceSetting: () => ({ get: () => true }) },
+    "expo-file-system": { Directory, File, Paths: { document: "/document" } },
+  });
+}
+
+test("phone tab sync waits for disk and an explicit Changes open wins over a saved dismissal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openTab } = require("../packages/shared/src/workspace-tabs.ts");
+  const { withChangesTab } = require("../apps/mobile/src/workspace-tabs-kinds.ts");
+  const closed = { tabs: [], active: null, changesClosed: true, at: 1 };
+  const disk = { raw: JSON.stringify({ a: closed, b: closed }) };
+  const read = deferred();
+  const store = phoneTabStore(disk, () => read.promise);
+  for (const key of ["a", "b"]) {
+    store.updateTabSet(key, (set) => {
+      const next = openTab(set, { kind: "chat", chatId: 7 });
+      return set.changesClosed ? next : withChangesTab(next);
+    });
+  }
+  store.updateTabSet("b", withChangesTab);
+  const original = disk.raw;
+  t.mock.timers.runAll();
+  assert.equal(disk.raw, original);
+  read.resolve(original);
+  await new Promise(setImmediate);
+  assert.equal(store.tabSet("a").tabs.length, 1);
+  assert.equal(store.tabSet("b").tabs[1].kind, "diff");
+  t.mock.timers.runAll();
+  assert.equal(JSON.parse(disk.raw).a.changesClosed, true);
+  assert.equal(JSON.parse(disk.raw).b.changesClosed, undefined);
+});
+
+test("closing the last Changes tab survives restart within the phone's 40-workspace limit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100 });
+  const { closeOtherTabs, closeTab, openTab, parseTabSets, tabId } = require("../packages/shared/src/workspace-tabs.ts");
+  const { withChangesTab } = require("../apps/mobile/src/workspace-tabs-kinds.ts");
+  const disk = { raw: JSON.stringify(Object.fromEntries(Array.from({ length: 40 }, (_, at) => [at, { tabs: [{ kind: "chat", chatId: at }], at }]))) };
+  const first = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  first.updateTabSet("work", withChangesTab);
+  first.updateTabSet("work", (set) => closeOtherTabs(set, "diff"));
+  first.updateTabSet("work", (set) => closeTab(set, "diff"));
+  t.mock.timers.runAll();
+  const saved = JSON.parse(disk.raw);
+  assert.equal(Object.keys(saved).length, 40);
+  assert.equal(saved.work.changesClosed, true);
+  assert.equal(saved[0], undefined);
+  const second = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  assert.equal(second.tabSet("work").changesClosed, true);
+  second.updateTabSet("work", withChangesTab);
+  second.updateTabSet("work", (set) => openTab(set, { kind: "chat", chatId: 8 }));
+  t.mock.timers.runAll();
+  assert.equal(JSON.parse(disk.raw).work.changesClosed, undefined);
+  assert.deepEqual(parseTabSets(disk.raw).work.tabs.map(tabId), ["chat:8"]);
+  const third = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  assert.deepEqual(Array.from(third.tabSet("work").tabs, tabId), ["diff", "chat:8"]);
+  assert.equal(third.tabSet("work").active, "chat:8");
+});
+
+test("phone storage migrates an active Changes tab without leaving an unusable row for older clients", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { openTab, parseTabSets, tabId } = require("../packages/shared/src/workspace-tabs.ts");
+  const disk = { raw: JSON.stringify({ work: { tabs: [{ kind: "chat", chatId: 4 }, { kind: "diff" }], active: "diff", at: 1 } }) };
+  const store = phoneTabStore(disk);
+  await new Promise(setImmediate);
+  store.updateTabSet("work", (set) => openTab(set, { kind: "chat", chatId: 7 }, { focus: false }));
+  t.mock.timers.runAll();
+  const legacy = parseTabSets(disk.raw).work;
+  assert.deepEqual(legacy.tabs.map(tabId), ["chat:4", "chat:7"]);
+  assert.equal(legacy.active, "chat:4");
+  const restored = phoneTabStore(disk).tabSet;
+  await new Promise(setImmediate);
+  assert.deepEqual(Array.from(restored("work").tabs, tabId), ["chat:4", "diff", "chat:7"]);
+  assert.equal(restored("work").active, "diff");
 });
