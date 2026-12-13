@@ -1528,13 +1528,12 @@ function createRuntime(options) {
     dataOwner.release();
   });
   const taskRuntime = registerOrchestrator(
-    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+    { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
     {
       projectRegistry,
       projectName,
       updateProject,
       defaultProjectBase,
-      stopChat,
       archiveChat,
       patchChat,
       respondPermission,

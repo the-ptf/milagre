@@ -164,6 +164,40 @@ async function queuedId(states, key, clientMessageId) {
   return session?.queued?.find((entry) => entry.clientMessageId === clientMessageId)?.id ?? null;
 }
 
+/**
+ * A lookup in its Chat's queue, found by the message id Angelo sent it under; removed only when it hasn't started.
+ * `interruptTurn` interrupts the Chat only while its running turn is the one that message started (`starter`) and no
+ * newer message steered it, deciding and interrupting inside the Project's state update so no message the owner sends can land in between. A turn still
+ * waiting for a provider handoff's brief has the handoff cancelled instead, as Stop does.
+ */
+function lookupQueue(states, commands, chats = null, agents = null) {
+  return {
+    interruptTurn: async (key, clientMessageId) => {
+      const sessionId = sessionIdFromKey(key);
+      let interrupted = false;
+      await states.update(
+        projectOfKey(key),
+        (state) => {
+          if (chats?.activeTurn(key)?.starter !== clientMessageId) return state;
+          const said = state.messages.findLast((message) => message.session_id === sessionId && message.role === "user");
+          if (said?.clientMessageId !== clientMessageId) return state;
+          interrupted = true;
+          const stopping = chats.preparing?.has(key) ? chats.cancelHandoff(key) : agents?.interrupt(key);
+          void stopping?.catch((error) => console.warn("Milagre couldn't stop a lookup's turn:", error.message));
+          return state;
+        },
+        { chats: [sessionId] },
+      );
+      return interrupted;
+    },
+    queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
+    removeQueued: async (key, clientMessageId) => {
+      const id = await queuedId(states, key, clientMessageId);
+      return Boolean(id) && (await commands.get("chat:queue-remove")({}, key, id)) === true;
+    },
+  };
+}
+
 async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
   let result;
   await states.update(
@@ -207,21 +241,8 @@ function isTaskChat(store, projectPath, session, taskId) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
-  {
-    projectRegistry,
-    projectName,
-    updateProject,
-    defaultProjectBase,
-    stopChat,
-    archiveChat,
-    patchChat,
-    respondPermission,
-    answerQuestion,
-    remote,
-    git,
-    routines,
-  },
+  { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+  { projectRegistry, projectName, updateProject, defaultProjectBase, archiveChat, patchChat, respondPermission, answerQuestion, remote, git, routines },
   { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
@@ -295,14 +316,7 @@ function registerOrchestrator(
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
-      stop: (key) => stopChat(key),
-      queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
-      removeQueued: async (key, clientMessageId) => {
-        const id = await queuedId(states, key, clientMessageId);
-        if (!id) return false;
-        await commands.get("chat:queue-remove")({}, key, id);
-        return true;
-      },
+      ...lookupQueue(states, commands, chats, agents),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
@@ -446,7 +460,7 @@ function registerOrchestrator(
   };
 }
 
-module.exports = { isTaskChat, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = { isTaskChat, lookupQueue, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {

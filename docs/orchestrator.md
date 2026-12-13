@@ -160,13 +160,17 @@ quit before Angelo received the removal notification. If the work was abandoned,
 owner can ask again. Angelo removes the recovery record after saving the reply.
 
 The working line has Stop on desktop and phone (`orchestrator:message:stop`, `stopMessage` in `task-flow.cjs`). It
-settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup the Chat is
-still queued is taken out of the Chat queue (`assistant.stop`). One the Chat already took has its turn interrupted, unless
-a newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
-too, so the turn runs on and only the stopped lookup's answer is dropped. A newer lookup still queued behind the turn, or
-still waiting for it to end (a provider that can't steer yet), doesn't keep it running. The interrupted turn's end is not read as the next
-lookup's, and the stopped lookup is never asked again. A call's next message, which waits for the one before to be
-decided, goes at once.
+settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup still in
+the Chat's queue is taken out of it (`assistant.stop`). One the Chat already took has its turn interrupted, unless a
+newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
+too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while the lookup's message started it (the turn's `starter`, which a message steering in
+doesn't change) and is still the newest in that Chat (`interruptTurn` in `orchestrator-wiring.cjs`). That check and
+the interrupt happen inside one Project state update, so a message the owner sends or steers with can't land between
+them. A turn the owner started in a Project's Chat is never cut short, even when a lookup steered into it. A turn still waiting for a provider handoff's
+brief has the handoff cancelled instead, as Stop does. A newer
+lookup still queued behind the turn, or still waiting for it to end (a provider that can't steer yet), doesn't keep it
+running. The interrupted turn's end is not read as the next lookup's, and the stopped lookup is never asked again. A
+call's next message, which waits for the one before to be decided, goes at once.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
@@ -230,9 +234,15 @@ reopen attempt per outage.
 
 While the call thinks, speech is heard as over a reply (`setStrict`): a voice over the thinking music stops the music
 and puts the wait aside (`holdThinking`). If it was only a noise, the call waits again and says what of the answer came
-(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`).
+(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`);
+so does a final answer that arrived but hasn't started playing, which leaves no wait to hold.
 A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
-stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. Tapping the mascot
+stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. On the phone a
+message still on its way shows under a temporary `sending-` id the host doesn't know; the call keeps the stop
+(`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). The phone sends its temporary
+id as `sentAs` and the host keeps it on the saved message, so two sends with the same words are told apart. A send that failed on
+the phone may still have been saved, so the stop waits for its message until the call ends; an older host ignores the
+field, and such a stop is never sent. Tapping the mascot
 while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
 thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
 

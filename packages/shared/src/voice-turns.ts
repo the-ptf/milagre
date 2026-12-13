@@ -401,7 +401,16 @@ export function createLoudnessSpeech() {
 
 type Ref<T> = { current: T };
 type ReplySpeaker = { add: (text: string) => void; finish: () => void };
-type CallMessage = { id: string; role: string; text: string; kind?: string | null; call?: string | null; replyDraft?: string | null; answers?: string | null };
+type CallMessage = {
+  id: string;
+  role: string;
+  text: string;
+  kind?: string | null;
+  call?: string | null;
+  replyDraft?: string | null;
+  answers?: string | null;
+  sentAs?: string | null;
+};
 
 /** What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said. */
 export type CallWaiting = { after: Set<string>; spoken: string };
@@ -416,7 +425,12 @@ export type CallRefs = {
   spokenText: Ref<string>;
   playback: Ref<unknown>;
   cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
+  /** Messages the caller moved on from while they had only a temporary id, so the host couldn't stop them yet. */
+  unstopped?: Ref<string[]>;
 };
+
+/** A message still on its way to the host shows under a temporary id the host doesn't know. */
+const temporary = (id: string) => id.startsWith("sending-");
 
 /** The caller's message a wait is for: the last thing said in this call since it began. */
 function awaited(messages: readonly CallMessage[], refs: Pick<CallRefs, "callRef">, wait: CallWaiting) {
@@ -491,9 +505,9 @@ export function hushThinking(refs: Pick<CallRefs, "cue">): boolean {
  * nothing of it plays over them. True when there was one to put aside.
  */
 export function holdThinking(refs: CallRefs): boolean {
-  if (refs.live.current !== "thinking" || !refs.waiting.current) return false;
+  if (refs.live.current !== "thinking" || !(refs.waiting.current || refs.playback.current)) return false;
   hushThinking(refs);
-  refs.held.current = refs.waiting.current;
+  if (refs.waiting.current) refs.held.current = refs.waiting.current;
   refs.waiting.current = null;
   return true;
 }
@@ -518,8 +532,30 @@ export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): s
   hushThinking(refs);
   if (!wait) return null;
   const said = awaited(messages, refs, wait);
-  const answered = said && messages.some((message) => message.answers === said.id && (message.role === "bot" || message.kind === "failed"));
-  return said && !answered ? said.id : null;
+  if (!said || answered(messages, said.id)) return null;
+  if (!temporary(said.id)) return said.id;
+  refs.unstopped?.current.push(said.id);
+  return null;
+}
+
+const answered = (messages: readonly CallMessage[], id: string) =>
+  messages.some((message) => message.answers === id && (message.role === "bot" || message.kind === "failed"));
+
+/**
+ * The messages the caller moved on from before the host had them, now that the host saved them under their own id (it
+ * keeps the temporary one as `sentAs`): the host stops them. A send that failed on the phone may still have been
+ * saved, so its stop waits for the saved message until the call ends.
+ */
+export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, "unstopped">): string[] {
+  const pending = refs.unstopped?.current;
+  if (!pending?.length) return [];
+  const due: string[] = [];
+  refs.unstopped!.current = pending.filter((id) => {
+    const saved = messages.find((message) => message.sentAs === id && !temporary(message.id));
+    if (saved && !answered(messages, saved.id)) due.push(saved.id);
+    return !saved;
+  });
+  return due;
 }
 
 /** Carries on everything the caller talked over: the wait for the answer, then the reply that had started to play. */
@@ -700,6 +736,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   function abandon(messages: readonly CallMessage[]) {
     const before = abandonWait(messages, refs);
     if (before) options.stopMessage(before);
+    for (const id of dueStops(messages, refs)) options.stopMessage(id);
   }
 
   return {

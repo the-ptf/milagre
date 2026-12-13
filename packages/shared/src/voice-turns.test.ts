@@ -17,6 +17,8 @@ import {
   replyTimeout,
   hushThinking,
   holdThinking,
+  abandonWait,
+  dueStops,
   resumeThinking,
   toggleMicrophone,
   resumeAll,
@@ -695,4 +697,48 @@ test("a noise over the thinking, once a reply had started, carries on both the w
   assert.equal(resumeAll(carryOn), true);
   assert.deepEqual(order, ["waiting", "speaking"], "the reply resumes last, so the call shows as speaking");
   assert.equal(resumeAll({ speaking: () => false, waiting: () => false }), false);
+});
+
+test("talking while the final answer is still being synthesized holds it, without waiting on a lookup", () => {
+  const refs = call("thinking", null);
+  refs.playback.current = { paused: false };
+  assert.equal(holdThinking(refs), true);
+  assert.equal(refs.held.current, null, "nothing is looked up any more, so there is no wait to resume");
+  refs.playback.current = null;
+  assert.equal(holdThinking(refs), false);
+});
+
+test("a message the caller moved on from before the host saved it is stopped once the host has its own id", () => {
+  const refs = { ...call("thinking", { after: new Set(["earlier"]), spoken: "" }), unstopped: { current: [] as string[] } };
+  const sending = { id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" };
+  assert.equal(abandonWait([sending], refs), null, "the host doesn't know a temporary id");
+  assert.deepEqual(dueStops([sending], refs), []);
+  const saved = { ...sending, id: "u1", sentAs: "sending-1" };
+  assert.deepEqual(dueStops([sending, saved], refs), ["u1"]);
+  assert.deepEqual(dueStops([saved], refs), [], "it is stopped once");
+});
+
+test("two sends with the same words are each stopped under their own saved id", () => {
+  const refs = { ...call("thinking", null), unstopped: { current: ["sending-1", "sending-2"] } };
+  const first = { id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-1" };
+  const second = { id: "u2", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-2" };
+  assert.deepEqual(dueStops([first, second], refs), ["u1", "u2"]);
+});
+
+test("a stop the caller makes once the host already saved the message goes at once, without another update", () => {
+  const { refs, stopped, response } = callWithVoice();
+  refs.unstopped = { current: [] };
+  refs.waiting.current = { after: new Set(["earlier"]), spoken: "" };
+  const saved = { id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-1" };
+  const sending = { id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" };
+  response.abandon([saved, sending]);
+  assert.deepEqual(stopped, ["u1"]);
+});
+
+test("a stop outlives its temporary row, since a send that failed on the phone may still have been saved", () => {
+  const refs = { ...call("thinking", { after: new Set(), spoken: "" }), unstopped: { current: [] as string[] } };
+  abandonWait([{ id: "sending-a.1-1", role: "user", text: "how is the PR?", call: "call-1" }], refs);
+  assert.deepEqual(dueStops([], refs), [], "the phone dropped the row when the send failed");
+  assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), [], "same words, another send");
+  assert.deepEqual(dueStops([{ id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-a.1-1" }], refs), ["u1"]);
 });
