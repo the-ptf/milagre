@@ -296,13 +296,11 @@ function registerOrchestrator(
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
       stop: (key) => stopChat(key),
-      sendNow: async (key, clientMessageId) => {
-        const id = await queuedId(states, key, clientMessageId);
-        if (id) await commands.get("chat:queue-send")({}, key, id);
-      },
       removeQueued: async (key, clientMessageId) => {
         const id = await queuedId(states, key, clientMessageId);
-        if (id) await commands.get("chat:queue-remove")({}, key, id);
+        if (!id) return false;
+        await commands.get("chat:queue-remove")({}, key, id);
+        return true;
       },
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),

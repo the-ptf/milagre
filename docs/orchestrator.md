@@ -127,8 +127,25 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 `ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
-with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+with `clientMessageId` set to the owner's message id, and the end of the reply after that message
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it.
+
+Angelo's own Chats (this one and the Project runners below, any Chat whose `orchestrator.taskId` is `ASSISTANT_TASK_ID`)
+steer every message that arrives while they work, whatever Settings › Chat › Follow-ups says: the host ignores a Queue
+delivery there (`alwaysSteers` in `queued-messages.mjs`), and the desktop, canvas and phone composers say Send now, not
+Queue. Only an agent that can't steer, a compaction or a guarded turn still queues. A steered message must not cost the
+question it interrupted. When Angelo sends a question while an earlier one is still being looked up in the same Chat,
+the new prompt names the earlier question, asks the agent to answer it too when it already has what it needs and
+otherwise says it comes back next, and the earlier message's working line says
+"Coming back to this after your newer message…". When that turn ends, `replyAfter` reports the earlier message as
+`steered` (a later user message reached its turn before an outcome) with how the turn ended, and Angelo asks it again in
+the same Chat, so the agent reuses what it already found, under `<message id>:again-<n>` so the Chat doesn't
+dedupe it. The answer lands as the reply to the original message, without the owner restating it. Agents often finish
+the earlier answer in the steered turn anyway, so the re-ask lets the agent reply only `ANSWERED_ABOVE`, which settles
+the earlier message without a second, repeated reply. One message is asked
+again at a time per Chat, oldest first; a stopped turn reports "it was stopped" instead, and after two re-asks Angelo
+says newer messages kept interrupting it. The same applies when the owner steers Angelo's Chat directly. A call speaks
+only the reply to its latest message, so the earlier answer shows in the conversation and the router reads it there. If a retried lookup was already
 accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
 request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
 message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
@@ -144,10 +161,11 @@ owner can ask again. Angelo removes the recovery record after saving the reply.
 
 The working line has Stop on desktop and phone (`orchestrator:message:stop`, `stopMessage` in `task-flow.cjs`). It
 settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup the Chat is
-running is interrupted (`assistant.stop`); one still queued is taken out of the Chat queue. A cancelled turn holds a Chat's
-queue, so the next lookup there is sent with `chat:queue-send` instead of waiting behind the held queue, and the stopped
-turn's end is not read as the next lookup's. A call's next message, which waits for the one before to be decided, goes at
-once.
+still queued is taken out of the Chat queue (`assistant.stop`). One the Chat already took has its turn interrupted, unless
+a newer lookup steered into that turn or waits to be asked again after it: interrupting would end the newer one too, so
+the turn runs on and only the stopped lookup's answer is dropped. The interrupted turn's end is not read as the next
+lookup's, and the stopped lookup is never asked again. A call's next message, which waits for the one before to be
+decided, goes at once.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
@@ -211,7 +229,8 @@ reopen attempt per outage.
 
 While the call thinks, speech is heard as over a reply (`setStrict`): a voice over the thinking music stops the music
 and puts the wait aside (`holdThinking`). If it was only a noise, the call waits again and says what of the answer came
-(`resumeThinking`). A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
+(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`).
+A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
 stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. Tapping the mascot
 while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
 thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.

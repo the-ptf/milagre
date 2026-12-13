@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { queueStatus } from "./queued-messages.mjs";
+import { alwaysSteers, followUpSend, queueStatus } from "./queued-messages.mjs";
+import { ASSISTANT_TASK_ID } from "./orchestrator.mjs";
 import { pendingChatSessionId } from "./chats.mjs";
 
 test("the queue line says when queued messages go", () => {
@@ -17,4 +18,17 @@ test("a send preview finds its Chat once the message waits in that Chat's queue"
   };
   assert.equal(pendingChatSessionId(state, { message: { clientMessageId: "c-9" } }), 4);
   assert.equal(pendingChatSessionId(state, { message: { clientMessageId: "other" } }), null);
+});
+
+test("Queue holds a follow-up everywhere except in Angelo's own Chats, which always steer", () => {
+  assert.equal(alwaysSteers({ orchestrator: { taskId: ASSISTANT_TASK_ID } }), true);
+  assert.equal(alwaysSteers({ orchestrator: { taskId: "task-1" } }), false);
+  assert.deepEqual(followUpSend("queue", { provider: "claude" }), { delivery: "queue", queuesFollowUp: true });
+  assert.deepEqual(followUpSend("queue", { steers: true, provider: "claude" }), { delivery: undefined, queuesFollowUp: false });
+  assert.deepEqual(
+    followUpSend("now", { steers: true, provider: "kiro" }),
+    { delivery: undefined, queuesFollowUp: true },
+    "an agent that can't steer still queues",
+  );
+  assert.deepEqual(followUpSend("now", { compacting: true, provider: "claude" }), { delivery: undefined, queuesFollowUp: true });
 });
