@@ -843,6 +843,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     stop: (request: { chatId: string; runId: string }) => Promise<boolean>;
     log: (request: { chatId: string; runId: string; index: number }) => Promise<{ text: string }>;
   };
+  isTaskChat: (projectPath: string, sessionId: number, taskId: string) => Promise<boolean>;
   sendStatus: (owner: string, id: string) => Promise<{ sessionId: number } | null>;
   sendMessage: (request: ChatSendRequest) => Promise<{ sessionId: number }>;
   editMessage: (request: ChatEditRequest) => Promise<{ sessionId: number }>;

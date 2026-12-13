@@ -274,10 +274,10 @@ export function TaskRow({
           {task.title}
         </Text>
         <Text
-          numberOfLines={1}
+          numberOfLines={item.away ? 2 : 1}
           style={{ color: item.column === "needs" ? colors.orangeInk : colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}
         >
-          {task.projectPath ? `${project} · ${detail}` : detail}
+          {task.projectPath && !item.away ? `${project} · ${detail}` : detail}
         </Text>
       </View>
       {inList && item.mergeTarget ? <PullRequestAction item={item} /> : null}
