@@ -39,6 +39,10 @@ export function noteComputer(scope: string, line: string) {
   if (!isRemoteKey(scope)) return;
   void Promise.resolve(window.milagre.computers?.note?.(computerOfKey(scope), line)).catch(() => {});
 }
+export function noteMissingChat(scope: string, sessionId: number, source: string, state: { sessions?: Record<number, unknown> } | undefined) {
+  if (!state?.sessions || state.sessions[sessionId]) return;
+  noteComputer(scope, `${scope} opened Chat ${sessionId} from ${source}, which lacks it (${Object.keys(state.sessions).length} Chats)`);
+}
 let started = false;
 export function startOfflineCache() {
   if (started) return;

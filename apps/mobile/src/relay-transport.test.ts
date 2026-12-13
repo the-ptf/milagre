@@ -356,8 +356,31 @@ test("a transport closing when idle lets the requests under way finish first", a
   const quiet = relay();
   const idle = closingWhenIdle(transportFor(quiet).transport);
   await GET(idle);
-  idle.closeWhenIdle();
+  let closed = 0;
+  idle.closeWhenIdle(() => closed++);
   assert.equal(quiet.sockets[0]?.open, false, "an idle transport closes at once");
+  assert.equal(closed, 1);
+});
+
+test("a retired transport whose request never gets its answer closes after the limit, even while the computer answers pings", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
+  const { transport, timers, run } = transportFor(fake);
+  const retiring = closingWhenIdle(transport, timers, 330_000);
+  await GET(retiring);
+  const slow = retiring.request("GET", "/slow", {});
+  const failed = assert.rejects(slow, { message: LOST });
+  await settle();
+  const socket = fake.sockets[0]!;
+  socket.say({ t: "pong" });
+  await settle();
+  let closed = 0;
+  retiring.closeWhenIdle(() => closed++);
+  run(30_000);
+  assert.equal(socket.open, true, "frames still arrive, so the request's own timeout lets it wait");
+  run(330_000);
+  assert.equal(socket.open, false);
+  assert.equal(closed, 1);
+  await failed;
 });
 
 test("resume replaces a silent socket and holds requests until the winner is ready", async () => {

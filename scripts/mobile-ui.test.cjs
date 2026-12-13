@@ -21668,6 +21668,119 @@ test("a live phone send the computer never received moves to the outbox once its
   assert.equal(host.calls.filter((call) => call.method === "chat:send-status").length, 0, "a send that never left needs no receipt check");
 });
 
+function unsentBox() {
+  const { createOutbox } = require("@milagre/shared/outbox");
+  const saved = { items: [] };
+  const box = createOutbox({
+    storage: {
+      read: async () => null,
+      write: async (data) => {
+        saved.items = structuredClone(data.items);
+      },
+    },
+    available: () => false,
+    deliver: async () => assert.fail("offline delivery"),
+  });
+  return { box, saved };
+}
+
+async function untilQueued(t, saved, count) {
+  for (let tick = 0; tick < 30 && saved.items.length < count; tick++) {
+    t.mock.timers.tick(30_000);
+    await settle();
+  }
+  await settle();
+  assert.equal(saved.items.length, count);
+}
+
+test("a phone send handed to the outbox lets go of its resend id and its new Chat, so the next send is its own", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let sends = 0;
+  let created = 0;
+  const screen = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method === "project:branches") return ["main"];
+      if (method === "project-git:read") return { effective: { baseBranch: "" } };
+      if (method === "worktree:create") {
+        created++;
+        return { worktreeId: 8 + created, project: { state: { sessions: { [6 + created]: { id: 6 + created, worktree_id: 8 + created } } } } };
+      }
+      if (method !== "chat:send") return undefined;
+      sends++;
+      if (sends === 1) throw new Error("The agent could not start.");
+      if (saved.items.length === 0) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 8 };
+    },
+  });
+  screen.session.snapshot.project.state.worktrees = { 1: { id: 1, name: "main" } };
+  find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Choose isolation").props.onSelect("worktree");
+  await settle();
+  screen.send();
+  await settle();
+  assert.equal(screen.field().value, "first message", "a refused send goes back to the composer");
+  screen.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const chatSends = () => screen.calls.filter((call) => call.method === "chat:send").map((call) => call.args[0]);
+  const remembered = chatSends()[0].clientMessageId;
+  assert.equal(saved.items[0].id, remembered, "the retry kept the id the computer dedupes by");
+  assert.equal(saved.items[0].request.sessionId, 7);
+  screen.field().onChangeText("first message");
+  screen.send();
+  await settle();
+  await settle();
+  const last = chatSends().at(-1);
+  assert.notEqual(last.clientMessageId, remembered, "the same text sent again is a new message");
+  assert.equal(created, 2, "a New Chat submission after the handoff makes its own Chat");
+  assert.equal(last.sessionId, 8);
+});
+
+test("a Link send handed to the outbox lets go of its operation, so the same text sent again is a new message", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let online = false;
+  const chat = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method !== "link:send") return { sessionId: 42 };
+      if (!online) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 43 };
+    },
+  });
+  const id = "40996067-6cc2-4427-bc1e-9007c5f51875",
+    owner = `milagre-link:${id}`;
+  chat.session.snapshot = require("../apps/mobile/src/chat-scope.ts").phoneSnapshot({
+    link: {
+      link: { id, name: "Food", projectIds: ["api", "web"] },
+      projects: [
+        { id: "api", path: "/api", name: "API" },
+        { id: "web", path: "/web", name: "Web" },
+      ],
+      state: { next_id: 1, sessions: {}, messages: [], preparations: {} },
+    },
+    runs: { runs: {} },
+  });
+  chat.params.worktreeId = "0";
+  chat.session.drafts = { [`${owner}#new:0`]: "Update both Projects" };
+  chat.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const queuedOperation = saved.items[0].link.operationId;
+  online = true;
+  await box.remove(saved.items[0].id);
+  chat.field().onChangeText("Update both Projects");
+  chat.send();
+  await settle();
+  await settle();
+  const sends = chat.calls.filter((call) => call.method === "link:send").map((call) => call.args[0]);
+  assert.equal(sends[0].operationId, queuedOperation, "the outbox keeps the operation it retries with");
+  assert.notEqual(sends.at(-1).operationId, queuedOperation);
+});
+
 test("an offline queue storage failure keeps the phone draft and attachments", async () => {
   const box = {
     getSnapshot: () => ({ loaded: true }),

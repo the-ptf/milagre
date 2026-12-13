@@ -44,9 +44,12 @@ export async function retrySend(attempt, { retryable, delays = SEND_RETRY_DELAYS
   }
 }
 
+const MAY_HAVE_SENT = "The computer may have received this message but never confirmed it. Check the Chat before sending again.";
+
 /**
  * Delivers a message the computer dedupes by its id: retries both kinds of failure while the budget lasts. Once a try may
  * have reached the computer, `status` is asked before every resend and before giving up; a receipt it returns is the answer.
+ * Giving up after such a try fails as "unknown", even when the last try never left.
  */
 export async function retryDelivery(attempt, { status, ...options }) {
   let uncertain = false;
@@ -68,6 +71,7 @@ export async function retryDelivery(attempt, { status, ...options }) {
   } catch (error) {
     const known = await receipt();
     if (known) return known;
+    if (uncertain && retryKind(error) === "unsent") throw Object.assign(new Error(MAY_HAVE_SENT, { cause: error }), { retry: "unknown" });
     throw error;
   }
 }

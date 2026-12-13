@@ -188,3 +188,26 @@ test("a delivery the computer never received is resent without asking, and an an
   );
   assert.equal(tries, 1);
 });
+
+test("a delivery that gives up after a try that may have arrived fails as unknown, even when its last try never left", async () => {
+  const lost = Object.assign(new Error("Connection lost."), { retry: "unknown" });
+  const unsent = Object.assign(new Error("busy"), { status: 429 });
+  let sends = 0;
+  const failure = await retryDelivery(
+    async () => {
+      sends++;
+      throw sends === 1 ? lost : unsent;
+    },
+    {
+      status: async () => {
+        throw lost;
+      },
+      budget: 10_000,
+      ...clock(),
+    },
+  ).catch((error) => error);
+  assert.ok(sends > 1);
+  assert.equal(retryKind(failure), "unknown");
+  assert.equal(failure.cause, unsent);
+  assert.doesNotMatch(failure.message, /not sent/);
+});
