@@ -224,6 +224,8 @@ test("a persisted usage-limit continuation resumes its unopened Project once on 
   const first = make({ limitResume: limits });
   const opened = await first.openProject(projects[0]);
   const sessionId = Object.values(opened.state.sessions)[0].id;
+  await first.invoke("accounts:scope", [opened.path, true]);
+  await first.invoke("accounts:assign", [opened.path, "claude", ids.work]);
   await send(first, opened.path, sessionId);
   await until(() => created[0]?.turnActive);
   created[0].limit(new Date(clock + 120_000).toISOString());
@@ -232,6 +234,7 @@ test("a persisted usage-limit continuation resumes its unopened Project once on 
   await until(() => scheduled());
   const pending = scheduled().payload.state.sessions[sessionId].limitResume;
   assert.equal(pending.accountId, ids.work);
+  assert.ok(pending.assignmentId);
   assert.equal(pending.mode, "automatic");
   await first.flush();
   await first.close();

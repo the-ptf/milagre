@@ -237,6 +237,17 @@ function scrubClaudeSettings(configFile) {
   fs.writeFileSync(configFile, JSON.stringify(settings), { mode: 0o600 });
 }
 
+function withAssignment(saved, scope, provider, id) {
+  const choices = { ...saved.scopes[scope] };
+  if (id === null) delete choices[provider];
+  else choices[provider] = id;
+  const scopes = { ...saved.scopes };
+  if (Object.keys(choices).length) scopes[scope] = choices;
+  else delete scopes[scope];
+  const ids = { ...saved.assignmentIds?.[scope], [provider]: randomUUID() };
+  return { ...saved, scopes, assignmentIds: { ...saved.assignmentIds, [scope]: ids } };
+}
+
 function readSaved(file) {
   try {
     const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
@@ -258,11 +269,19 @@ function readSaved(file) {
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
+    const assignmentIds = parsed.assignmentIds ?? {};
+    if (typeof assignmentIds !== "object" || Array.isArray(assignmentIds)) throw new Error();
+    for (const [scope, ids] of Object.entries(assignmentIds)) {
+      validScope(scope);
+      if (!ids || typeof ids !== "object" || Array.isArray(ids)) throw new Error();
+      for (const [provider, id] of Object.entries(ids)) if (!PROVIDERS.includes(provider) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error();
+    }
     const labels = parsed.labels ?? {};
     if (!labels || typeof labels !== "object" || Array.isArray(labels)) throw new Error();
     for (const [provider, label] of Object.entries(labels)) if (!PROVIDERS.includes(provider) || !validLabel(label)) throw new Error();
     return {
       scopes,
+      assignmentIds,
       labels,
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
@@ -443,13 +462,7 @@ function createAccounts({
       if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
       if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
     }
-    const choices = { ...saved.scopes[scope] };
-    if (id === null) delete choices[provider];
-    else choices[provider] = id;
-    const scopes = { ...saved.scopes };
-    if (Object.keys(choices).length) scopes[scope] = choices;
-    else delete scopes[scope];
-    persist({ ...saved, scopes });
+    persist(withAssignment(saved, scope, provider, id));
     changed(provider);
     return scopeSnapshot(scope);
   }
@@ -623,6 +636,7 @@ function createAccounts({
     environment,
     directory,
     selected,
+    assignmentId: (scope, provider) => saved.assignmentIds?.[scope]?.[provider],
     scope,
     assign,
     close() {

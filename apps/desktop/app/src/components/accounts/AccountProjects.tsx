@@ -36,6 +36,7 @@ export function AccountProjects({
   onChanged: () => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
+  const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
   const defaultId = snapshot?.providers.find((group) => group.provider === provider)?.selectedId ?? "default";
@@ -74,7 +75,7 @@ export function AccountProjects({
               void bridgeForKey(choice.scope.key)
                 .assignProjectAccount(choice.scope.key, provider, target)
                 .then((value) => {
-                  setError(value.cleanupWarning ?? "");
+                  setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
                   return onChanged();
                 })
                 .catch((reason: unknown) => setError(ipcErrorMessage(reason)))
@@ -83,6 +84,14 @@ export function AccountProjects({
           />
         ))}
       </PickerPanel>
+      {scopes?.map(
+        (scope) =>
+          warnings[scope.key] && (
+            <InlineError key={scope.key} size={12} className="mt-2">
+              {scope.name} · {warnings[scope.key]}
+            </InlineError>
+          ),
+      )}
       <InlineError size={12} className="mt-2">
         {error}
       </InlineError>

@@ -17,7 +17,6 @@ const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { removeFromQueue } = require("./chat-queue-removal.cjs");
 const { createTurnHolds } = require("./turn-holds.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
-const { randomUUID } = require("node:crypto");
 const { ChatImages, queuedImages } = require("../chat-images.cjs");
 const { storeImages, withLoadedSubagent } = require("../project-content.cjs");
 const { ipcErrorMessage } = require("@milagre/shared/result");
@@ -40,7 +39,7 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
-const { assertLimitResume, eligibleLimitTurn, accountSwitchRequest, runLimitResume, DAY_MS, RESET_ALLOWANCE_MS } = require("../limit-resume.cjs");
+const { assertLimitResume, eligibleLimitTurn, accountSwitchRequest, runLimitResume, scheduledResume, DAY_MS } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
@@ -1399,7 +1398,7 @@ class ChatHost {
     return changed;
   }
 
-  async scheduleLimitResume(projectPath, sessionId, { mode, accountId, token = this.limitResumeToken(projectPath, sessionId) }) {
+  async scheduleLimitResume(projectPath, sessionId, { mode, accountId, assignmentId, token = this.limitResumeToken(projectPath, sessionId) }) {
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
@@ -1419,12 +1418,7 @@ class ChatHost {
           return latest;
         if (session.limitResume) return latest;
         return withLimitFields(latest, sessionId, {
-          limitResume: {
-            ...stopped,
-            mode,
-            sendId: randomUUID(),
-            expiresAt: at + RESET_ALLOWANCE_MS + DAY_MS,
-          },
+          limitResume: scheduledResume(stopped, mode, assignmentId, at),
         });
       },
       { chats: [sessionId] },

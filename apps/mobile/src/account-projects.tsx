@@ -35,6 +35,7 @@ export function AccountProjects({
   const { refreshProviders } = useSession();
   const { scopes, error, reload } = useAccountScopes(client);
   const [query, setQuery] = useState("");
+  const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [failure, setFailure] = useState("");
   const defaultId = snapshot.providers.find((group) => group.provider === provider)?.selectedId ?? "default";
@@ -46,7 +47,7 @@ export function AccountProjects({
     setFailure("");
     try {
       const value = await client.call<ProjectAccountsSnapshot>("accounts:assign", [choice.scope.key, provider, target]);
-      setFailure(value.cleanupWarning ?? "");
+      setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
       await reload();
       if (current) void refreshProviders();
     } catch (reason) {
@@ -94,6 +95,7 @@ export function AccountProjects({
             </View>
           </>
         ) : null}
+        {scopes?.map((scope) => warnings[scope.key] && <InlineError key={scope.key} warning message={`${scope.name} · ${warnings[scope.key]}`} />)}
         <InlineError message={failure} />
       </View>
     </View>

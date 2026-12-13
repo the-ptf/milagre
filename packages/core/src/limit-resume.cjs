@@ -1,3 +1,4 @@
+const { randomUUID } = require("node:crypto");
 const { queuedImages } = require("./chat-images.cjs");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
 const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -22,6 +23,10 @@ function eligibleLimitTurn(state, session, stopped) {
     source.context.provider === stopped.provider &&
     !messages.some((message) => message.id > source.id && message.role === "user")
   );
+}
+
+function scheduledResume(stopped, mode, assignmentId, at) {
+  return { ...stopped, assignmentId, mode, sendId: randomUUID(), expiresAt: at + RESET_ALLOWANCE_MS + DAY_MS };
 }
 
 function limitResumeInput(state, session) {
@@ -213,7 +218,18 @@ async function runLimitResume(host, projectPath, sessionId, { accountId, token =
   }
 }
 
-function createLimitResume({ chats, settings, scopes, readState, prepareScope, accountId, now = Date.now, timers = globalThis, onError = console.warn }) {
+function createLimitResume({
+  chats,
+  settings,
+  scopes,
+  readState,
+  prepareScope,
+  accountId,
+  assignmentId,
+  now = Date.now,
+  timers = globalThis,
+  onError = console.warn,
+}) {
   let stopped = false;
   let timer = null;
   let ticking = null;
@@ -236,7 +252,12 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
     const sessionId = sessionIdFromKey(chatId);
     const selected = await accountId(projectPath, event.limit.provider);
     if (stopped || !token.valid() || !settings.resumeAtReset()) return false;
-    return chats.scheduleLimitResume(projectPath, sessionId, { mode: "automatic", accountId: selected, token: fence(token) });
+    return chats.scheduleLimitResume(projectPath, sessionId, {
+      mode: "automatic",
+      accountId: selected,
+      assignmentId: assignmentId?.(projectPath, event.limit.provider),
+      token: fence(token),
+    });
   }
 
   async function schedule(projectPath, sessionId, sourceMessageId) {
@@ -246,7 +267,12 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
     const selected = await accountId(projectPath, session.limitTurn.provider);
     if (stopped || !token.valid()) return false;
     token.sourceMessageId = sourceMessageId;
-    return chats.scheduleLimitResume(projectPath, sessionId, { mode: "manual", accountId: selected, token: fence(token) });
+    return chats.scheduleLimitResume(projectPath, sessionId, {
+      mode: "manual",
+      accountId: selected,
+      assignmentId: assignmentId?.(projectPath, session.limitTurn.provider),
+      token: fence(token),
+    });
   }
 
   async function sweep() {
@@ -273,8 +299,8 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
           const token = chats.limitResumeToken(projectPath, session.id);
           if ((await prepareScope(projectPath)) === false) continue;
           if (stopped || !token.valid()) continue;
-          if (now() > pending.expiresAt) {
-            await chats.cancelLimitResume(projectPath, session.id);
+          if (now() > pending.expiresAt || pending.assignmentId !== assignmentId?.(projectPath, pending.provider)) {
+            await chats.cancelLimitResume(projectPath, session.id, pending.sendId);
             continue;
           }
           const selected = await accountId(projectPath, pending.provider);
@@ -316,4 +342,14 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   };
 }
 
-module.exports = { accountSwitchRequest, runLimitResume, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };
+module.exports = {
+  scheduledResume,
+  accountSwitchRequest,
+  runLimitResume,
+  assertLimitResume,
+  createLimitResume,
+  eligibleLimitTurn,
+  DAY_MS,
+  RESET_ALLOWANCE_MS,
+  RESET_PROMPT,
+};

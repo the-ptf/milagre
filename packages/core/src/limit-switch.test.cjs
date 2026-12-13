@@ -91,10 +91,11 @@ test("a runner losing permission before account assignment preserves the Project
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const changes = [];
   let cleanupFails = false;
+  let unsaved = false;
   let allowed = false;
   let onRead = () => {};
   const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
-  const { limitSwitch } = registerAccountScopes({
+  const { limitSwitch, assignAccount } = registerAccountScopes({
     dataDir: dir,
     options: {},
     commands: { handle() {} },
@@ -110,8 +111,14 @@ test("a runner losing permission before account assignment preserves the Project
     queueAccountMutation: (run) => run(),
     scopeStates: {
       has: () => true,
+      retry: async (key) => {
+        changes.push(["retry", key]);
+        if (cleanupFails) throw new Error("write failed");
+        unsaved = false;
+      },
       get: async () => {
         onRead();
+        if (unsaved) return { sessions: {}, persistence: { error: "write failed" } };
         return { sessions: { 3: { id: 3, limitTurn: { provider: "claude" } }, 4: { id: 4, limitResume: { provider: "claude" } } } };
       },
     },
@@ -153,6 +160,17 @@ test("a runner losing permission before account assignment preserves the Project
   assert.equal(result.snapshot.providers, snapshot.providers);
   assert.match(result.cleanupWarning, /Account changed/);
   assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4]]);
+  unsaved = true;
+  assert.equal((await assignAccount(PROJECT, "codex", null)).cleanupWarning, undefined);
+  assert.equal(
+    changes.some(([action]) => action === "retry"),
+    false,
+  );
+  assert.match((await assignAccount(PROJECT, "claude", "default")).cleanupWarning, /Account changed/);
+  assert.deepEqual(changes.at(-1), ["retry", PROJECT]);
+  cleanupFails = false;
+  assert.equal((await assignAccount(PROJECT, "claude", "work")).cleanupWarning, undefined);
+  assert.equal(unsaved, false);
 });
 
 test("auto-switch leaves a Project someone already moved to another account", async () => {

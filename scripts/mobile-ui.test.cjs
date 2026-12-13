@@ -11169,7 +11169,9 @@ test("mobile account Projects search, sort this account's first and move a Proje
   const client = {
     call: async (...args) => {
       calls.push(args);
-      return { cleanupWarning: args[1][2] ? "Check the affected Chats." : undefined };
+      const [, [key, , id]] = args;
+      scopes.find((scope) => scope.key === key).accounts.claude = id ?? "default";
+      return { cleanupWarning: id ? "Check the affected Chats." : undefined };
     },
   };
   const render = (accountId) => {
@@ -11189,16 +11191,24 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
     rows(tree)[1].props.onPress();
     await settle();
-    const notice = () => find(render("work"), (n) => n.type === "InlineError").props.message;
-    assert.equal(notice(), "Check the affected Chats.");
-    rows(render("work"))[0].props.onPress();
+    const notice = () => find(render("work"), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Alpha")
+      .props.onPress();
     await settle();
-    assert.equal(notice(), "");
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Beta")
+      .props.onPress();
+    await settle();
+    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
+      ["accounts:assign", ["/beta", "claude", null]],
     ]);
-    assert.equal(reloads, 2);
+    assert.equal(reloads, 3);
     find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
     assert.deepEqual(
       rows(render("work")).map((row) => row.props.accessibilityLabel),

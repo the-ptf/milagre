@@ -195,6 +195,7 @@ function registerAccountScopes({
   }
   const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
   commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
+  const failedCleanups = new Set();
   function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
     return queueAccountMutation(async () => {
       const validated = await validateAccountScope(key);
@@ -210,12 +211,22 @@ function registerAccountScopes({
           )
           .map(async (session) => chats.cancelLimitResume(key, session.id)),
       );
-      const failed = cleanup.filter((result) => result.status === "rejected");
-      if (failed.length) {
+      const cleanupKey = `${provider}:${key}`;
+      let failures = cleanup.filter((result) => result.status === "rejected").length;
+      if (!failures && failedCleanups.has(cleanupKey) && state?.persistence?.error) {
+        try {
+          await scopeStates.retry(key);
+        } catch {
+          failures++;
+        }
+      }
+      if (failures) {
+        failedCleanups.add(cleanupKey);
         const cleanupWarning = "The Account changed, but Milagre could not cancel all saved retries. Check the affected Chats before continuing.";
-        console.warn("[accounts]", cleanupWarning, failed.length);
+        console.warn("[accounts]", cleanupWarning, failures);
         return { ...snapshot, cleanupWarning };
       }
+      failedCleanups.delete(cleanupKey);
       return snapshot;
     });
   }
@@ -258,6 +269,7 @@ function registerAccountScopes({
       if (!isLinkScopeKey(key)) await ownProject(key);
       await scopeStates.get(key);
     },
+    assignmentId: accounts.assignmentId,
     accountId: async (key, provider) => {
       await environmentReady;
       return accounts.selected(provider, key);
