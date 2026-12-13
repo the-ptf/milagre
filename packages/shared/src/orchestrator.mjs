@@ -479,6 +479,7 @@ export function normalizeOrchestratorMessage(raw) {
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,
     call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
+    ...(typeof raw.sentAs === "string" && raw.sentAs ? { sentAs: raw.sentAs.slice(0, 64) } : {}),
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,

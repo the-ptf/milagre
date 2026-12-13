@@ -412,7 +412,16 @@ export function createLoudnessSpeech() {
 
 type Ref<T> = { current: T };
 type ReplySpeaker = { add: (text: string) => void; finish: () => void };
-type CallMessage = { id: string; role: string; text: string; kind?: string | null; call?: string | null; replyDraft?: string | null; answers?: string | null };
+type CallMessage = {
+  id: string;
+  role: string;
+  text: string;
+  kind?: string | null;
+  call?: string | null;
+  replyDraft?: string | null;
+  answers?: string | null;
+  sentAs?: string | null;
+};
 
 /** What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said. */
 export type CallWaiting = { after: Set<string>; spoken: string };
@@ -428,7 +437,7 @@ export type CallRefs = {
   playback: Ref<unknown>;
   cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
   /** Messages the caller moved on from while they had only a temporary id, so the host couldn't stop them yet. */
-  unstopped?: Ref<{ id: string; text: string; after: Set<string> }[]>;
+  unstopped?: Ref<string[]>;
 };
 
 /** A message still on its way to the host shows under a temporary id the host doesn't know. */
@@ -536,7 +545,7 @@ export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): s
   const said = awaited(messages, refs, wait);
   if (!said || answered(messages, said.id)) return null;
   if (!temporary(said.id)) return said.id;
-  refs.unstopped?.current.push({ id: said.id, text: said.text, after: wait.after });
+  refs.unstopped?.current.push(said.id);
   return null;
 }
 
@@ -544,20 +553,18 @@ const answered = (messages: readonly CallMessage[], id: string) =>
   messages.some((message) => message.answers === id && (message.role === "bot" || message.kind === "failed"));
 
 /**
- * The messages the caller moved on from before the host had them, now that the host has them under their own id: the
- * host stops them. One that never reached the host is forgotten once its temporary id is gone.
+ * The messages the caller moved on from before the host had them, now that the host saved them under their own id (it
+ * keeps the temporary one as `sentAs`): the host stops them. One that never reached the host is forgotten once its
+ * temporary id is gone.
  */
-export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, "callRef" | "unstopped">): string[] {
+export function dueStops(messages: readonly CallMessage[], refs: Pick<CallRefs, "unstopped">): string[] {
   const pending = refs.unstopped?.current;
   if (!pending?.length) return [];
   const due: string[] = [];
-  refs.unstopped!.current = pending.filter((item) => {
-    const saved = messages.find(
-      (message) =>
-        message.role === "user" && message.call === refs.callRef.current && !temporary(message.id) && !item.after.has(message.id) && message.text === item.text,
-    );
+  refs.unstopped!.current = pending.filter((id) => {
+    const saved = messages.find((message) => message.sentAs === id && !temporary(message.id));
     if (saved && !answered(messages, saved.id)) due.push(saved.id);
-    return !saved && messages.some((message) => message.id === item.id);
+    return !saved && messages.some((message) => message.id === id);
   });
   return due;
 }
@@ -740,6 +747,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   function abandon(messages: readonly CallMessage[]) {
     const before = abandonWait(messages, refs);
     if (before) options.stopMessage(before);
+    for (const id of dueStops(messages, refs)) options.stopMessage(id);
   }
 
   return {

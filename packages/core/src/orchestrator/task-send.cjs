@@ -192,7 +192,18 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     );
     access.bind(taskId, handoff.requestAccess);
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
-    const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, videos, pending: true, replyTo, call });
+    const sentAs = typeof options?.sentAs === "string" && options.sentAs ? options.sentAs.slice(0, 64) : null;
+    const message = say({
+      role: "user",
+      text: prompt.trim(),
+      taskId,
+      images: images.length,
+      videos,
+      pending: true,
+      replyTo,
+      call,
+      ...(sentAs ? { sentAs } : {}),
+    });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     const routed = learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return handoff.wait ? handOff(handoff, taskId, routed) : store.task(taskId);

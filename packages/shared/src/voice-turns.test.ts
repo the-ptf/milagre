@@ -702,17 +702,34 @@ test("talking while the final answer is still being synthesized holds it, withou
 });
 
 test("a message the caller moved on from before the host saved it is stopped once the host has its own id", () => {
-  const refs = { ...call("thinking", { after: new Set(["earlier"]), spoken: "" }), unstopped: { current: [] } };
+  const refs = { ...call("thinking", { after: new Set(["earlier"]), spoken: "" }), unstopped: { current: [] as string[] } };
   const sending = { id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" };
   assert.equal(abandonWait([sending], refs), null, "the host doesn't know a temporary id");
   assert.deepEqual(dueStops([sending], refs), []);
-  const saved = { ...sending, id: "u1" };
+  const saved = { ...sending, id: "u1", sentAs: "sending-1" };
   assert.deepEqual(dueStops([sending, saved], refs), ["u1"]);
   assert.deepEqual(dueStops([saved], refs), [], "it is stopped once");
 });
 
+test("two sends with the same words are each stopped under their own saved id", () => {
+  const refs = { ...call("thinking", null), unstopped: { current: ["sending-1", "sending-2"] } };
+  const first = { id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-1" };
+  const second = { id: "u2", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-2" };
+  assert.deepEqual(dueStops([first, second], refs), ["u1", "u2"]);
+});
+
+test("a stop the caller makes once the host already saved the message goes at once, without another update", () => {
+  const { refs, stopped, response } = callWithVoice();
+  refs.unstopped = { current: [] };
+  refs.waiting.current = { after: new Set(["earlier"]), spoken: "" };
+  const saved = { id: "u1", role: "user", text: "how is the PR?", call: "call-1", sentAs: "sending-1" };
+  const sending = { id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" };
+  response.abandon([saved, sending]);
+  assert.deepEqual(stopped, ["u1"]);
+});
+
 test("a message that never reached the host is forgotten, and a later one with the same words isn't stopped", () => {
-  const refs = { ...call("thinking", { after: new Set(), spoken: "" }), unstopped: { current: [] } };
+  const refs = { ...call("thinking", { after: new Set(), spoken: "" }), unstopped: { current: [] as string[] } };
   abandonWait([{ id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" }], refs);
   assert.deepEqual(dueStops([], refs), []);
   assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), []);

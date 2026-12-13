@@ -231,7 +231,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       emit();
       writes++;
       try {
-        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
+        const sending = { ...options, sentAs: entry.message.id, ...(quoted ? { replyTo: quoted.id } : {}) };
+        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, sending]);
         sent = sent.map((item) => (item === entry ? { ...item, task: task && "id" in task ? task : null, after: reads } : item));
         emit();
         return task;

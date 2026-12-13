@@ -6383,6 +6383,10 @@
         },
         "call": {
           "type": "string"
+        },
+        "sentAs": {
+          "type": "string",
+          "description": "The temporary id the app showed the message under while it was on its way, kept on the saved message."
         }
       },
       "additionalProperties": false

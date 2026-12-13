@@ -235,7 +235,9 @@ so does a final answer that arrived but hasn't started playing, which leaves no 
 A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
 stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. On the phone a
 message still on its way shows under a temporary `sending-` id the host doesn't know; the call keeps the stop
-(`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). Tapping the mascot
+(`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). The phone sends its temporary
+id as `sentAs` and the host keeps it on the saved message, so two sends with the same words are told apart. An older host
+ignores the field, and such a stop is dropped once the temporary message is gone. Tapping the mascot
 while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
 thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
 

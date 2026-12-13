@@ -155,7 +155,7 @@ test("a reply sends the quoted message's id and shows the quote on the sent mess
   await sending;
   assert.deepEqual(
     mac.calls.find(([method]) => method === "orchestrator:send"),
-    ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", replyTo: "m7" }]],
+    ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", sentAs: "sending-1", replyTo: "m7" }]],
   );
 });
 
@@ -187,7 +187,7 @@ test("analysis selection reaches the computer with a phone's request and permiss
   await store.send("review authentication", { analysis, permissionMode: "ask" });
   assert.deepEqual(
     mac.calls.find(([method]) => method === "orchestrator:send"),
-    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask" }]],
+    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask", sentAs: "sending-1" }]],
   );
 });
 
