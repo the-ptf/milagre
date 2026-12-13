@@ -203,7 +203,7 @@ function createMobileRoutes({
     }
     const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request), caller);
     let result;
-    const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
+    const call = fleet ? (given) => fleet.call(method, given, (name, values) => client.call(name, values)) : (given) => client.call(method, given);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
