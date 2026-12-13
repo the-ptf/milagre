@@ -49,11 +49,23 @@ function createAttachmentCheck({ dataDir, call }) {
     const operation = operationOf(method, request);
     return operation && `${caller}\0${operation}`;
   };
+  const targetOf = (method, request) => JSON.stringify([scopeOf(method, request), request?.sessionId ?? null]);
+  const fits = (sent, method, request) =>
+    sent.target === targetOf(method, request) &&
+    sent.files.length === (request?.files ?? []).length &&
+    sent.images.length === (request?.images ?? []).length &&
+    sent.images.every((file, index) => (file === null) === (request.images[index]?.path === undefined));
+  const replay = (sent, request) => {
+    const replayed = { ...request };
+    if (request.files) replayed.files = [...sent.files];
+    if (request.images) replayed.images = request.images.map((image, index) => (sent.images[index] === null ? image : { ...image, path: sent.images[index] }));
+    return replayed;
+  };
   async function check(method, args, caller = "") {
     if (!ATTACHED.has(method)) return args;
     const request = args?.[0];
     const sent = accepted.get(keyOf(method, request, caller));
-    if (sent) return [sent, ...args.slice(1)];
+    if (sent && fits(sent, method, request)) return [replay(sent, request), ...args.slice(1)];
     if ((request?.files != null && !Array.isArray(request.files)) || (request?.images != null && !Array.isArray(request.images))) throw refused(OUTSIDE);
     const files = request?.files ?? [];
     const images = request?.images ?? [];
@@ -75,8 +87,17 @@ function createAttachmentCheck({ dataDir, call }) {
     const key = keyOf(method, args?.[0], caller);
     if (!key || !ATTACHED.has(method) || !carriesFiles(args[0])) return;
     accepted.delete(key);
-    accepted.set(key, args[0]);
+    accepted.set(key, {
+      target: targetOf(method, args[0]),
+      files: [...(args[0].files ?? [])],
+      images: (args[0].images ?? []).map((image) => (image?.path === undefined ? null : image.path)),
+    });
     if (accepted.size > KEPT_OPERATIONS) accepted.delete(accepted.keys().next().value);
+  };
+  check.settled = async (method, args, caller = "") => {
+    const request = args?.[0];
+    if (method !== "chat:send" || !accepted.has(keyOf(method, request, caller))) return null;
+    return call("chat:send-status", [request.projectPath, request.clientMessageId]).catch(() => null);
   };
   return check;
 }
