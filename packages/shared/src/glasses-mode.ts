@@ -175,6 +175,7 @@ export function spokenGlassesListening(): string {
 }
 
 function shortLabel(value: string, max: number): string {
+  // oxlint-disable-next-line no-control-regex -- strip controls from spoken summaries.
   const trimmed = value.replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
