@@ -355,7 +355,10 @@ test("phone builds and OTA updates run only from main or a native release branch
   assert.match(publish, /umask 077/);
   assert.match(publish, /trap 'rm -f "\$key"' EXIT/);
   assert.match(publish, /--private-key-path/);
-  assert.ok(publish.indexOf("unset EXPO_UPDATES_PRIVATE_KEY") < publish.indexOf("eas-cli@latest update"), "eas update never sees the key in its environment");
+  assert.ok(
+    publish.startsWith("private_key=$EXPO_UPDATES_PRIVATE_KEY\nunset EXPO_UPDATES_PRIVATE_KEY\n"),
+    "no command in the step sees the key in its environment",
+  );
   assert.match(publish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
 });
 

@@ -97,6 +97,8 @@ jobs:
           MESSAGE: ${{ inputs.message }}
           EXPO_UPDATES_PRIVATE_KEY: ${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}
         run: |
+          private_key=$EXPO_UPDATES_PRIVATE_KEY
+          unset EXPO_UPDATES_PRIVATE_KEY
           EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD)
           export EXPO_PUBLIC_GIT_COMMIT
           if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code origin "refs/heads/$GITHUB_REF_NAME" > /dev/null; then
@@ -107,10 +109,10 @@ jobs:
           if [ -n "${CODE_SIGNING_CERTIFICATE:-}" ]; then
             key="$RUNNER_TEMP/expo-updates-private-key.pem"
             trap 'rm -f "$key"' EXIT
-            (umask 077 && printf '%s\n' "$EXPO_UPDATES_PRIVATE_KEY" > "$key")
+            (umask 077 && printf '%s\n' "$private_key" > "$key")
             signing=(--private-key-path "$key")
           fi
-          unset EXPO_UPDATES_PRIVATE_KEY
+          unset private_key
           npx eas-cli@latest update --channel testflight --environment production --platform "$PLATFORM" --message "$MESSAGE ($GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT)" "${signing[@]}" --non-interactive --json > "$RUNNER_TEMP/update.json"
           node -e '
             const [u] = JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP + "/update.json", "utf8"));
