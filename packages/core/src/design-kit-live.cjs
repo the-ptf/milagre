@@ -43,6 +43,7 @@ function createLiveDesigns({ readKit, kitOwner = async () => undefined, implemen
   }
   async function pin(chatId, kit) {
     if (!kit || typeof kit !== "object" || "colors" in kit || !readKit) return kit;
+    if (typeof kit.id !== "string" || !Number.isInteger(kit.version)) throw Error("A kit reference needs its id and version from design_kit_read.");
     const saved = await readKit({ chatId, id: kit.id, version: kit.version });
     if (!saved) throw Error(`This Project has no kit "${kit.id}". Read it with design_kit_read.`);
     return saved;

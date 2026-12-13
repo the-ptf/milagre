@@ -36,6 +36,7 @@ test("kits are shared by project, isolated between projects and immutable across
   await artifacts.showDesign({ chatId: "a#1", id: "screen", title: "Screen", document });
   await artifacts.showDesign({ chatId: "a#1", id: "by-ref", title: "Ref", document: { ...document, kit: { id: "project", version: 1 } } });
   assert.deepEqual((await artifacts.get({ chatId: "a#1", id: "by-ref" })).kitFollowed, { from: 1, to: 2 });
+  await assert.rejects(artifacts.showDesign({ chatId: "a#1", id: "no-ref", title: "Ref", document: { ...document, kit: {} } }), /id and version/);
   await assert.rejects(
     artifacts.showDesign({ chatId: "b#1", id: "by-ref", title: "Ref", document: { ...document, kit: { id: "project", version: 1 } } }),
     /no kit|does not exist/,
