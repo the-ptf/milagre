@@ -382,6 +382,42 @@ test("an unsent redirect can be recovered again after retirement unless an earli
   }
 });
 
+test("a task dispatch checkpoint keeps the receipt key and hides the send target from older clients", async () => {
+  for (const redirected of [false, true]) {
+    const storage = disk();
+    const options = {
+      storage,
+      available: () => true,
+      isTaskChat,
+      deliver: async (item, update) => {
+        await update({ phase: "dispatching" });
+        throw lost();
+      },
+    };
+    const box = createOutbox(options);
+    await box.enqueue(input("reply", { redirected, taskId: "task", conversation: "chat:9", request: { ...input("reply").request, sessionId: 9 } }));
+    await box.flush();
+    const [checkpoint] = storage.saved().items;
+    assert.equal(checkpoint.id, "reply");
+    assert.equal(checkpoint.sessionId, 9);
+    assert.equal(checkpoint.conversation, "chat:9");
+    assert.equal(checkpoint.request.sessionId, -1);
+    assert.equal(checkpoint.status, "failed");
+    assert.equal(canCancelOutbox(checkpoint), false);
+    const restored = createOutbox({ ...options, isTaskChat: async () => false });
+    await restored.flush();
+    const [blocked] = restored.getSnapshot().items;
+    assert.equal(blocked.request.sessionId, 9);
+    assert.equal(blocked.request.expectedTaskId, "task");
+    assert.equal(blocked.status, "failed");
+    assert.equal(canCancelOutbox(blocked), false);
+    assert.equal(storage.saved().items[0].request.sessionId, -1);
+    const reopened = createOutbox(options);
+    await reopened.ready;
+    assert.equal(reopened.getSnapshot().items[0].status, "failed");
+  }
+});
+
 test("ordinary failures and uncertain redirected deliveries still hold later replies", async () => {
   const attempts = [];
   const box = createOutbox({
@@ -580,8 +616,9 @@ test("a live send the computer never received moves to the outbox, keeping its i
   assert.equal(storage.saved().items[0].taskId, "task");
   assert.deepEqual(
     storage.saved().items.map((saved) => [saved.id, saved.status, saved.request.images[0].path]),
-    [["m1", "queued", "/up/a.png"]],
+    [["m1", "failed", "/up/a.png"]],
   );
+  assert.equal(box.getSnapshot().items[0].request.expectedTaskId, "task");
   online = true;
   await box.flush();
   assert.deepEqual(

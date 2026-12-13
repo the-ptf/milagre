@@ -45,7 +45,11 @@ export function createOutbox(options: {
   storage: OutboxStorage;
   isTaskChat?(item: OutboxItem, sessionId: number, taskId: string): Promise<boolean>;
   available(item: OutboxItem): boolean;
-  deliver(item: OutboxItem, update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>): Promise<{ sessionId: number; worktreeId?: number }>;
+  deliver(
+    item: OutboxItem,
+    update: (patch: Partial<OutboxItem>) => Promise<OutboxItem>,
+    checkTask: () => Promise<void>,
+  ): Promise<{ sessionId: number; worktreeId?: number }>;
   now?: () => number;
 }): {
   ready: Promise<void>;

@@ -240,8 +240,9 @@ Without it, show the task and routing details. With it, identify the saved copy.
 session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
 failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
 started, check delivery in the original Chat. Only the owner can choose Send to this Chat. During a
-handoff two Chats can share a task ID until the original agent stops. Before moving the reply and
-again before dispatch, ask the executing computer whether the task still owns the writable Chat.
+handoff two Chats can share a task ID until the original agent stops. For every queued task reply, including its first attempt in the original Chat, ask the executing
+computer whether the task still owns the writable Chat before uploading attachments and before dispatch.
+Check the destination before moving a reply too.
 Fleet allows this yes-or-no check only within a shared Project. It keeps the full Angelo snapshot private.
 The host checks the expected task ID again when accepting the message, after checking for duplicates.
 The reply goes behind messages already queued in the replacement Chat.

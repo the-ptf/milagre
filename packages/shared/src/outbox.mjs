@@ -22,31 +22,33 @@ export function taskRecoveryTarget(item, computerId, owner, chat) {
 
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const failedRedirect = (item) => item.redirected === true && item.status === "failed" && item.phase === "ready";
+const RECEIPT_ONLY = -1;
 function storeForVersionOne(item) {
-  const pending = item.redirected && item.taskId && (item.status === "queued" || item.status === "sending");
-  if (!pending && !failedRedirect(item)) return item;
+  const taskReply = item.taskId && item.request.sessionId != null && (item.phase === "ready" || item.phase === "dispatching");
+  if (!taskReply && !failedRedirect(item)) return item;
+  const uncertain = item.phase === "dispatching";
   return {
     ...item,
-    conversation: pending ? item.conversation : `failed:${item.id}`,
+    ...(uncertain ? { sessionId: item.request.sessionId, request: { ...item.request, sessionId: RECEIPT_ONLY } } : {}),
+    conversation: failedRedirect(item) ? `failed:${item.id}` : item.conversation,
     status: "failed",
-    phase: item.phase === "dispatching" ? "dispatching" : "creating",
-    ...(pending ? { redirectQueued: true } : {}),
+    phase: uncertain ? "dispatching" : "creating",
+    redirectQueued: item.status === "queued" || item.status === "sending",
     redirectError: item.error,
-    error: item.phase === "dispatching" ? "Update Milagre to check delivery of this reply." : "Update Milagre to retry this reply, or cancel it here.",
+    error: uncertain ? "Update Milagre to check delivery of this reply." : "Update Milagre to retry this reply, or cancel it here.",
   };
 }
 function restoreDeliveryQueue(item) {
-  if (item.redirected !== true || item.request.sessionId == null) return item;
-  if (item.taskId) item = { ...item, request: { ...item.request, expectedTaskId: item.taskId } };
-  if (item.redirectQueued === true && item.status === "failed" && typeof item.redirectError === "string") {
-    const { redirectQueued: _queued, redirectError, ...reply } = item;
-    return { ...reply, status: "queued", phase: item.phase === "dispatching" ? "dispatching" : "ready", error: redirectError };
+  if ((!item.taskId && !item.redirected) || item.request.sessionId == null || item.status === "sent") return item;
+  if (item.taskId && item.request.sessionId === RECEIPT_ONLY && item.phase === "dispatching" && item.sessionId > 0) {
+    const { sessionId, ...reply } = item;
+    item = { ...reply, request: { ...reply.request, sessionId } };
   }
-  if (item.conversation !== `failed:${item.id}`) return item;
-  const conversation = `chat:${item.request.sessionId}`;
-  if (item.status !== "failed" || item.phase !== "creating" || typeof item.redirectError !== "string") return { ...item, conversation };
-  const { redirectError, ...reply } = item;
-  return { ...reply, conversation, phase: "ready", error: redirectError };
+  if (item.taskId) item = { ...item, request: { ...item.request, expectedTaskId: item.taskId } };
+  if (item.redirected && item.conversation === `failed:${item.id}`) item = { ...item, conversation: `chat:${item.request.sessionId}` };
+  if (typeof item.redirectError !== "string") return item;
+  const { redirectQueued, redirectError, ...reply } = item;
+  return { ...reply, status: redirectQueued ? "queued" : "failed", phase: item.phase === "dispatching" ? "dispatching" : "ready", error: redirectError };
 }
 const validItem = (item) =>
   item &&
@@ -161,10 +163,15 @@ export function createOutbox({ storage, deliver, available, isTaskChat, now = Da
       });
       if (!claimed) return;
       item = claimed;
-      const receipt = await deliver(item, async (patch) => {
-        if (item.redirected && patch.phase === "dispatching") await requireTaskChat(item, item.request.sessionId);
-        return update(item.id, patch);
-      });
+      const checkTask = () => requireTaskChat(item, item.request.sessionId);
+      const receipt = await deliver(
+        item,
+        async (patch) => {
+          if (patch.phase === "dispatching") await checkTask();
+          return update(item.id, patch);
+        },
+        checkTask,
+      );
       await ordered(() =>
         save(
           snapshot.items.map((entry) => {
@@ -192,7 +199,7 @@ export function createOutbox({ storage, deliver, available, isTaskChat, now = Da
       const current = snapshot.items.find((entry) => entry.id === item.id);
       if (current && !snapshot.error) {
         const retry = retryKind(error);
-        const rejectedTarget = item.redirected && item.taskId && ipcErrorMessage(error).endsWith(TASK_CHAT_CHANGED);
+        const rejectedTarget = item.taskId && ipcErrorMessage(error).endsWith(TASK_CHAT_CHANGED);
         const phase = (retry === "unsent" || rejectedTarget) && item.phase !== "dispatching" ? "ready" : current.phase;
         const unknownSetup = phase === "creating";
         await update(item.id, {
@@ -224,6 +231,7 @@ export function createOutbox({ storage, deliver, available, isTaskChat, now = Da
         if (snapshot.error) throw new Error(snapshot.error);
         if (snapshot.items.some((item) => item.id === input.id)) throw new Error("Message is already queued.");
         const item = JSON.parse(JSON.stringify({ ...input, status: "queued", phase: "ready", createdAt: now(), error: "" }));
+        if (item.taskId) item.request.expectedTaskId = item.taskId;
         await save([...snapshot.items, item]);
         return item;
       });

@@ -48,7 +48,7 @@ export const outbox = createOutbox({
   },
   available: (item) => AppState.currentState === "active" && hosts.some((host) => host.id === item.computerId),
   isTaskChat: (item, sessionId, taskId) => clientFor(item.computerId).call<boolean>("chat:task-target", [item.owner, sessionId, taskId]),
-  deliver: (item, update) => deliverOutbox(item, update, phoneOutboxTransport(clientFor(item.computerId), item, SENT_FROM)),
+  deliver: (item, update, checkTask) => deliverOutbox(item, update, phoneOutboxTransport(clientFor(item.computerId), item, SENT_FROM), checkTask),
 });
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
 export const hasQueuedChat = (computerId: string, owner: string, sessionId: number | null) =>

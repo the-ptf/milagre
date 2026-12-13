@@ -136,6 +136,41 @@ test("Worktree creation is durably bracketed before upload, and its chosen Chat 
   assert.equal((f.requests.at(-1) as OutboxItem["request"]).sessionId, 9);
 });
 
+test("a saved task reply checks ownership before upload and dispatch, and binds the original task on acceptance", async () => {
+  const { createOutbox } = await import("./outbox.mjs");
+  for (const attachments of [[], item().attachments]) {
+    const f = fixture();
+    let saved: import("./outbox.mjs").OutboxData | null = null;
+    let current = false;
+    const open = () =>
+      createOutbox({
+        storage: {
+          read: async () => saved,
+          write: async (next) => {
+            saved = structuredClone(next);
+          },
+        },
+        available: () => true,
+        isTaskChat: async (queued, id, task) => current && queued.owner === "/p" && queued.computerId === "studio" && id === 4 && task === "task",
+        deliver: (queued, update, checkTask) => deliverOutbox(queued, update, f.transport, checkTask),
+      });
+    await open().enqueue({ ...item(), taskId: "task", attachments });
+    const restored = open();
+    await restored.flush();
+    assert.deepEqual(f.requests, []);
+    const [rejected] = restored.getSnapshot().items;
+    assert.equal(rejected.phase, "ready");
+    assert.equal(rejected.status, "failed");
+    assert.match(rejected.error, /current Chat/);
+    current = true;
+    await restored.retry(rejected.id);
+    const request = f.requests.at(-1) as OutboxItem["request"];
+    assert.equal(request.expectedTaskId, "task");
+    assert.equal(request.sessionId, 4);
+    assert.equal(request.clientMessageId, rejected.id);
+  }
+});
+
 test("offline message becomes Needs attention after adoption, preserves text, and rejects a read-only recovery target", async () => {
   const { createOutbox } = await import("./outbox.mjs");
   let saved: any = null;
