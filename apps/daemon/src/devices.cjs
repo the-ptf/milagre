@@ -108,16 +108,19 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       const previous = find(key);
       const phone = kind === "phone";
       const device = { key, kind, name: name ?? previous?.name ?? null, pairedAt: previous?.pairedAt ?? at, lastSeen: at, isNew: phone, announced: !phone };
-      devices = [...devices.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
+      const before = devices;
+      const next = [...devices.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
+      const removedAt = removed.get(key);
+      devices = next;
       removed.delete(key);
       claims.delete(key);
       writtenAt = at;
       try {
         await write();
       } catch (error) {
-        await load().catch(() => {
-          devices = devices.filter((item) => item.key !== key);
-        });
+        const pushedOut = before.filter((item) => item.key !== key && !next.includes(item));
+        devices = [...pushedOut, ...devices.filter((item) => item.key !== key), ...(previous ? [previous] : [])];
+        if (removedAt !== undefined) removed.set(key, removedAt);
         throw error;
       }
     },
