@@ -1,22 +1,19 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { tabId, type OpenTab } from "@milagre/shared/workspace-tabs";
 import { peekChatPage } from "./chat-pages";
 import { lineHeight, minTarget, radius, space, type } from "./design-tokens";
 import { BubbleChatIcon, Cancel01Icon, CornerDownRightIcon } from "./icon-data";
 import { Icon, ProviderLogo } from "./icons";
-import { GlassSurface } from "./primitives/glass-surface";
-import { useFrame } from "./safe-frame";
 import { ChatMarkIcon } from "./status-indicators";
 import { useTheme } from "./theme";
-import { IconButton, PullDown, pressStyle, tap } from "./ui";
-import { tabStripGeometry } from "./workspace-tabs-kinds";
+import { IconButton, PullDown, tap } from "./ui";
 import type { Where, WorkspaceTabs } from "./workspace-tabs-panel";
 
 type Description = ReturnType<WorkspaceTabs["describe"]>;
 type Item = { tabs: WorkspaceTabs; tab: OpenTab; index: number; shown: Description; active: boolean };
 
-function TabTarget({ tabs, tab, index, shown, active, strip = false, children }: Item & { children: ReactNode; strip?: boolean }) {
+function TabTarget({ tabs, tab, index, shown, active, children }: Item & { children: ReactNode }) {
   const label = [shown.title, shown.detail, active ? "Selected" : shown.unread ? "Unread" : null].filter(Boolean).join(", ");
   return (
     <PullDown
@@ -27,8 +24,6 @@ function TabTarget({ tabs, tab, index, shown, active, strip = false, children }:
         tap();
         tabs.open(tab);
       }}
-      fill={strip}
-      style={strip ? { flex: 1 } : undefined}
     >
       {children}
     </PullDown>
@@ -53,71 +48,6 @@ function TabCaption({ shown, active }: { shown: Description; active: boolean }) 
         {shown.title}
       </Text>
       {shown.unread && !active && <View style={{ width: 6, height: 6, borderRadius: radius.full, backgroundColor: colors.accent }} />}
-    </View>
-  );
-}
-
-export function PhoneTabStrip({ tabs, top }: { tabs: WorkspaceTabs; top: number }) {
-  const { colors } = useTheme();
-  const scroll = useRef<ScrollViewInstance>(null);
-  const items = tabs.set.tabs;
-  const front = items.findIndex((tab) => tabId(tab) === tabs.front);
-  const room = useFrame().width - 2 * (space.gutter + space.xs);
-  const { width, offset } = tabStripGeometry(room, items.length, front);
-  useEffect(() => {
-    scroll.current?.scrollTo({ x: offset, animated: false });
-  }, [offset]);
-  return (
-    <View style={{ position: "absolute", top, left: space.gutter, right: space.gutter, height: minTarget }}>
-      <GlassSurface />
-      <ScrollView
-        ref={scroll}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: space.xs, alignItems: "center" }}
-        style={styles.clip}
-      >
-        {items.map((tab, index) => {
-          const shown = tabs.describe(tab);
-          const active = index === front;
-          return (
-            <View key={tabId(tab)} style={{ width, height: minTarget, flexDirection: "row", alignItems: "center" }}>
-              {active ? (
-                <>
-                  <View style={[styles.selection, { backgroundColor: colors.ink }]} />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Close ${shown.title}`}
-                    onPress={() => {
-                      tap();
-                      void tabs.close(tabId(tab));
-                    }}
-                    style={({ pressed }) => [styles.close, pressStyle({ pressed })]}
-                  >
-                    <View style={{ backgroundColor: colors.onInk, padding: space.xxs, borderRadius: radius.full, borderCurve: "continuous" }}>
-                      <Icon icon={Cancel01Icon} size={12} tone="ink" strokeWidth={2.4} />
-                    </View>
-                  </Pressable>
-                </>
-              ) : index > 0 && index - 1 !== front ? (
-                <View style={{ position: "absolute", height: 20, width: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong }} />
-              ) : null}
-              <TabTarget strip tabs={tabs} tab={tab} index={index} shown={shown} active={active}>
-                <View style={{ height: minTarget, justifyContent: "center", paddingRight: space.lg, paddingLeft: active ? 0 : space.lg }}>
-                  {active ? (
-                    <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.title, { color: colors.onInk, fontWeight: "600" }]}>
-                      {shown.title}
-                    </Text>
-                  ) : (
-                    <TabCaption shown={shown} active={false} />
-                  )}
-                </View>
-              </TabTarget>
-            </View>
-          );
-        })}
-      </ScrollView>
     </View>
   );
 }
@@ -163,13 +93,14 @@ function TabPreview({ where, shown }: { where: Where; shown: Description }) {
   );
 }
 
-export function PhoneTabGrid({ tabs, where }: { tabs: WorkspaceTabs; where: Where }) {
+export function PhoneTabGrid({ tabs, where, changesSelected }: { tabs: WorkspaceTabs; where: Where; changesSelected?: boolean }) {
   const { colors } = useTheme();
+  const front = changesSelected && tabs.set.tabs.some((tab) => tab.kind === "diff") ? "diff" : tabs.front;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -space.sm, rowGap: space.xl }}>
       {tabs.set.tabs.map((tab, index) => {
         const shown = tabs.describe(tab);
-        const active = tabId(tab) === tabs.front;
+        const active = tabId(tab) === front;
         return (
           <View key={tabId(tab)} style={{ width: "50%", paddingHorizontal: space.sm }}>
             <TabTarget tabs={tabs} tab={tab} index={index} shown={shown} active={active}>
@@ -197,8 +128,6 @@ export function PhoneTabGrid({ tabs, where }: { tabs: WorkspaceTabs; where: Wher
 
 const styles = StyleSheet.create({
   close: { height: minTarget, width: minTarget, alignItems: "center", justifyContent: "center" },
-  clip: { borderRadius: radius.full, borderCurve: "continuous", overflow: "hidden" },
-  selection: { position: "absolute", left: 0, right: 0, top: space.xs, bottom: space.xs, borderRadius: radius.full, borderCurve: "continuous" },
   title: { flexShrink: 1, fontSize: type.footnote, lineHeight: lineHeight.footnote },
   preview: { fontSize: type.footnote, lineHeight: lineHeight.footnote, flexShrink: 1 },
   previewCard: {

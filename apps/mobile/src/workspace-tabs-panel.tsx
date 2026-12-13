@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
   BubbleChatIcon,
@@ -44,6 +44,7 @@ import { useArtifactShortcuts } from "./chat-artifact-shortcuts";
 import { closeTabIntoDone } from "./chat-done";
 import { useHeaderStripWidth } from "./chat-header";
 import type { ChatTab, DesignsTab } from "./panel-tabs";
+import { panelWorktree } from "./project-surfaces";
 import { rightDocks, widthClass } from "./split-width";
 import { useFrame } from "./safe-frame";
 import { confirm } from "./confirm-store";
@@ -54,9 +55,21 @@ import { chatMark } from "./indicators";
 import { useSession } from "./session";
 import { ChatMarkIcon } from "./status-indicators";
 import { useTheme } from "./theme";
-import { Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "./ui";
-import { TAB_SWITCH, inScope, LINK_TABS, PHONE_PAGES, PHONE_TERMINALS, scopeKey, scopeWorktree, tabsAt, tabScope, type TabScope } from "./workspace-tabs-kinds";
-import { PhoneTabGrid, PhoneTabStrip } from "./phone-workspace-tabs";
+import { GlassIconButton, Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "./ui";
+import {
+  TAB_SWITCH,
+  inScope,
+  LINK_TABS,
+  PHONE_PAGES,
+  PHONE_TERMINALS,
+  scopeKey,
+  scopeWorktree,
+  withChangesTab,
+  tabsAt,
+  tabScope,
+  type TabScope,
+} from "./workspace-tabs-kinds";
+import { PhoneTabGrid } from "./phone-workspace-tabs";
 import { tabSet, updateTabSet, useTabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 
 export type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
@@ -94,9 +107,9 @@ type Panels = { changes: boolean; pr?: number };
 
 const placeOf = (where: Where): TabPlace => (where.worktreeId === LINK_TABS ? "link" : "worktree");
 
-const phoneWorkspace = (where: Where) => `${where.hostId}|${scopeKey(where.projectPath, where.worktreeId)}`;
+export const phoneWorkspace = (where: Where) => `${where.hostId}|${scopeKey(where.projectPath, where.worktreeId)}`;
 
-export function useWorkspaceTabSync(host: string, project: OpenProject | undefined, params: { id?: string; worktreeId?: string }) {
+export function useWorkspaceTabSync(host: string, project: OpenProject | undefined, params: { id?: string; worktreeId?: string }, phone: boolean) {
   const [enabled] = useWorkspaceTabs();
   const chatId = params.id ? Number(params.id) : undefined;
   const where = enabled ? tabsAt(host, project, chatId, params.worktreeId) : null;
@@ -105,11 +118,13 @@ export function useWorkspaceTabSync(host: string, project: OpenProject | undefin
   const hostId = where?.hostId;
   const projectPath = where?.projectPath;
   const worktreeId = where?.worktreeId;
+  const canShowChanges = phone && panelWorktree(project, chatId === undefined ? undefined : sessions?.[chatId]?.worktree_id) !== undefined;
   const arrived = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!enabled || hostId === undefined || projectPath === undefined || worktreeId === undefined || !sessions) return;
     const parentOf = (id: number) => sessions[id]?.parent;
-    updateTabSet(phoneWorkspace({ hostId, projectPath, worktreeId }), (current) => {
+    const key = phoneWorkspace({ hostId, projectPath, worktreeId });
+    updateTabSet(key, (current) => {
       const members = Object.values(sessions).filter((session) => !session.archived && inScope(session, worktreeId));
       let next = keepListedChats(current, (id) => members.some((member) => member.id === id && (!member.done_at || id === chatId)));
       next = withLoneChatTabs(next, members, (id) => !isHiddenRunChat(sessions[id]!, false) && !isHiddenTaskChat(sessions[id]!));
@@ -120,12 +135,19 @@ export function useWorkspaceTabSync(host: string, project: OpenProject | undefin
         arrived.current = chatId;
         next = openTab(next, { kind: "chat", chatId }, { after, focus: justOpened, unread: false });
       }
-      return next;
+      return canShowChanges && !current.changesClosed ? withChangesTab(next) : next;
     });
-  }, [enabled, hostId, projectPath, worktreeId, sessions, chatId]);
+  }, [enabled, hostId, projectPath, worktreeId, sessions, chatId, canShowChanges]);
   const shownTabs = where && tabStripShown(set, chatId === undefined) ? where : null;
   return { tabsWhere: where, shownTabs, tabCount: shownTabs ? set.tabs.length : 0 };
 }
+
+const PAGES: Partial<Record<OpenTab["kind"], { title: string; icon: IconData }>> = {
+  diff: { title: "Changes", icon: FileDiffIcon },
+  browser: { title: "Browser", icon: Globe02Icon },
+  terminal: { title: "Terminal", icon: ComputerTerminal01Icon },
+  new: { title: NEW_TAB_LABEL, icon: GridViewIcon },
+};
 
 function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => void, artifactInPanel?: (target: DesignsTab) => void, actions?: TabActions) {
   const session = useSession();
@@ -158,6 +180,7 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     else toChat(chatId, "terminal");
   };
   const open = (tab: OpenTab) => {
+    if (tab.kind === "diff") return actions?.panel?.("changes");
     if (tab.kind === "new" || tab.kind === "chat") updateTabSet(workspace, (current) => selectTab(current, tabId(tab)));
     if (tab.kind === "new") return;
     onDone?.();
@@ -188,7 +211,7 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     const after = closeTab(tabSet(workspace), id);
     updateTabSet(workspace, () => after);
     if (id !== `chat:${activeChatId}`) return;
-    const next = after.tabs.find((tab) => tabId(tab) === after.active);
+    const next = after.tabs.find((tab) => (after.active === "diff" ? tab.kind === "chat" : tabId(tab) === after.active));
     if (next) open(next);
     else newChat();
   };
@@ -239,17 +262,20 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
       ],
     },
   ];
+  const worktreeId =
+    where.worktreeId === LINK_TABS && activeChatId !== undefined ? sessions?.[activeChatId]?.worktree_id : scopeWorktree(where.worktreeId, sessions);
+  const worktree = worktreeId === undefined ? undefined : session.snapshot?.project.state.worktrees[worktreeId];
   const describe = (tab: OpenTab) => {
     const chat = chatOf(tab);
     const owner = "chatId" in tab ? sessions?.[tab.chatId] : undefined;
-    const page = tab.kind === "browser" ? "Browser" : tab.kind === "terminal" ? "Terminal" : tab.kind === "new" ? NEW_TAB_LABEL : null;
-    const title = page ?? (chat ? chatTitle(chat) : "Chat");
+    const page = PAGES[tab.kind];
+    const title = page?.title ?? (chat ? chatTitle(chat) : "Chat");
     const mark = chat ? chatMark(chat, runs?.[`${where.projectPath}#${chat.id}`]) : "idle";
     return {
       title,
       chat,
-      detail: page && owner ? chatTitle(owner) : null,
-      icon: tab.kind === "browser" ? Globe02Icon : tab.kind === "terminal" ? ComputerTerminal01Icon : tab.kind === "new" ? GridViewIcon : null,
+      detail: tab.kind === "diff" ? worktree?.name : page && owner ? chatTitle(owner) : null,
+      icon: page?.icon,
       mark,
       subchat: chat?.parent !== undefined,
       unread: Boolean(tab.unread || chat?.unread),
@@ -268,7 +294,10 @@ function frontTab(set: { tabs: OpenTab[]; active: string | null }, activeChatId:
 }
 
 /** What + opens in a tab set, as the computer's New tab lists it: a New Chat, the open Chat's Terminal and Browser, and the panels this Chat has. */
-function launcher(place: TabPlace | null, can: { owner: boolean; changes?: boolean; pr?: number; pages?: MenuSection["items"] }): MenuSection[] {
+function launcher(
+  place: TabPlace | null,
+  can: { owner: boolean; phone?: boolean; changes?: boolean; pr?: number; pages?: MenuSection["items"] },
+): MenuSection[] {
   const open = [
     ...(place ? [{ id: "chat", title: newChatTabLabel(place), systemImage: "square.and.pencil" }] : []),
     ...(can.owner
@@ -279,7 +308,7 @@ function launcher(place: TabPlace | null, can: { owner: boolean; changes?: boole
       : []),
   ];
   const panels = [
-    ...(can.changes ? [{ id: "changes", title: "Diff", systemImage: "plus.forwardslash.minus" }] : []),
+    ...(can.changes ? [{ id: "changes", title: can.phone ? "Changes" : "Diff", systemImage: "plus.forwardslash.minus" }] : []),
     ...(can.pr !== undefined ? [{ id: "pr", title: `Pull request #${can.pr}`, systemImage: "arrow.triangle.pull" }] : []),
     ...(can.pages ?? []),
   ];
@@ -304,7 +333,11 @@ export function WorkspaceTabsView({
   onDone,
   onPanel,
   onArtifact,
+  phone = false,
+  changesSelected,
 }: {
+  phone?: boolean;
+  changesSelected?: boolean;
   screen: PanelScreen;
   onDone: () => void;
   onPanel: (tab: "changes" | "pr") => void;
@@ -324,6 +357,8 @@ export function WorkspaceTabsView({
         where={{ hostId: session.client.url, projectPath: project.path, worktreeId: scope }}
         activeChatId={screen.chatId}
         panels={panels}
+        phone={phone}
+        changesSelected={changesSelected}
         onDone={onDone}
         onPanel={onPanel}
         onArtifact={onArtifact}
@@ -334,7 +369,8 @@ export function WorkspaceTabsView({
       <Text style={{ flex: 1, paddingLeft: space.xs, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
         Tabs open once this Chat is sent
       </Text>
-      <NewTabButton sections={launcher(null, { owner: false, ...panels })} onSelect={(id) => onPanel(id as "changes" | "pr")} />
+      <NewTabButton sections={launcher(null, { owner: false, ...panels, phone })} onSelect={(id) => onPanel(id as "changes" | "pr")} />
+      {phone && <GlassIconButton label="Close Tabs" systemImage="xmark" icon={Cancel01Icon} onPress={onDone} />}
     </View>
   );
 }
@@ -346,7 +382,11 @@ function WorkspaceTabsList({
   onDone,
   onPanel,
   onArtifact,
+  phone,
+  changesSelected,
 }: {
+  phone: boolean;
+  changesSelected?: boolean;
   where: Where;
   activeChatId: number | undefined;
   panels: Panels;
@@ -357,18 +397,30 @@ function WorkspaceTabsList({
   const { colors } = useTheme();
   const { width } = useFrame();
   const docks = rightDocks(width);
-  const tabs = useTabs(where, activeChatId, onDone, docks && onArtifact ? (target) => onArtifact({ kind: "designs", target }) : undefined);
-  const phone = widthClass(width) === "compact" && !(Platform.OS === "ios" && Platform.isPad);
-  return (
-    <ScrollView contentContainerStyle={{ padding: space.gutter, gap: space.md }}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: space.xs }}>
-        <Text style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{`${tabs.set.tabs.length} open`}</Text>
-        <NewTabButton
-          sections={launcher(placeOf(where), { owner: activeChatId !== undefined, ...panels, pages: tabs.pages })}
-          onSelect={(id) => tabs.launch(id, onPanel)}
-        />
-      </View>
-      {phone ? <PhoneTabGrid tabs={tabs} where={where} /> : <TabRows tabs={tabs} activeChatId={activeChatId} />}
+  const tabs = useTabs(where, activeChatId, onDone, docks && onArtifact ? (target) => onArtifact({ kind: "designs", target }) : undefined, { panel: onPanel });
+
+  const header = (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: space.xs }}>
+      <Text style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{`${tabs.set.tabs.length} open`}</Text>
+      <NewTabButton
+        sections={launcher(placeOf(where), { owner: activeChatId !== undefined, ...panels, pages: tabs.pages, phone })}
+        onSelect={(id) => tabs.launch(id, onPanel)}
+      />
+      {phone && <GlassIconButton label="Close Tabs" systemImage="xmark" icon={Cancel01Icon} onPress={onDone} />}
+    </View>
+  );
+  const inset = { padding: space.gutter, gap: space.md };
+  return phone ? (
+    <View style={{ flex: 1, ...inset }}>
+      {header}
+      <ScrollView>
+        <PhoneTabGrid tabs={tabs} where={where} changesSelected={changesSelected} />
+      </ScrollView>
+    </View>
+  ) : (
+    <ScrollView contentContainerStyle={inset}>
+      {header}
+      <TabRows tabs={tabs} activeChatId={activeChatId} />
     </ScrollView>
   );
 }
@@ -694,8 +746,3 @@ export function TabCountAction({ where, onPress }: { where: Where; onPress: () =
 }
 
 export type WorkspaceTabs = ReturnType<typeof useTabs>;
-
-export function PhoneWorkspaceTabs({ where, activeChatId, top }: { where: Where; activeChatId?: number; top: number }) {
-  const tabs = useTabs(where, activeChatId);
-  return <PhoneTabStrip tabs={tabs} top={top} />;
-}

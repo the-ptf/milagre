@@ -17,8 +17,8 @@ test("without a PR, Designs and Browser take the two buttons", () => {
   assert.deepEqual(chatHeaderSlots({ ...phone, pages: [designs], browser: true }).shown, [OPEN_PARADISE, OPEN_BROWSER]);
 });
 
-test("the tab count is a button only from two tabs; one tab stays reachable from the menu", () => {
-  assert.deepEqual(chatHeaderSlots({ ...phone, tabs: true, tabCount: 1 }), { shown: [], overflow: [OPEN_TABS] });
+test("the phone keeps the Tabs button visible even after closing the other tabs", () => {
+  assert.deepEqual(chatHeaderSlots({ ...phone, tabs: true, tabCount: 1 }), { shown: [OPEN_TABS], overflow: [] });
   assert.deepEqual(chatHeaderSlots({ ...phone, tabs: true, tabCount: 2 }).shown, [OPEN_TABS]);
 });
 
@@ -51,8 +51,9 @@ test("in a side column every action keeps a button, Designs and the Artifact too
 test("the menu drops pages that have a button and lists the overflowed actions first", () => {
   const menu = [{ items: [{ id: "changes", title: "View changes" }, designs, artifact] }, { items: [{ id: "rename", title: "Rename" }] }];
   const slots = chatHeaderSlots({ ...phone, pr: true, pages: [designs, artifact], browser: true, tabs: true, tabCount: 3 });
+  assert.deepEqual(slots.shown, [OPEN_TABS, "pr"]);
   const ids = phoneMenu(menu, slots, { pr: 812, tabs: 3 }).map((section) => section.items.map((item) => item.id));
-  assert.deepEqual(ids, [[OPEN_BROWSER, OPEN_TABS, "changes", OPEN_ARTIFACT], ["rename"]]);
+  assert.deepEqual(ids, [[OPEN_BROWSER, "changes", OPEN_PARADISE, OPEN_ARTIFACT], ["rename"]]);
 });
 
 test("the phone title opens rename, the changes, the branch and the PR", () => {

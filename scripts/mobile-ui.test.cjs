@@ -25474,13 +25474,10 @@ test("the phone's Documents pill hides with no Documents and shows the count wit
   assert.equal(pill.props.accessibilityLabel, "Documents, 1 attached");
 });
 
-test("the phone workspace strip and preview grid open the tapped tab and mark only the current Chat selected", () => {
-  const react = hookHost();
-  const { PhoneTabGrid, PhoneTabStrip } = load("phone-workspace-tabs.tsx", {
-    react,
+test("the phone overview opens Chats and Changes and selects only the front card", () => {
+  const { PhoneTabGrid } = load("phone-workspace-tabs.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-    "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", Pressable: "Pressable" },
-    "./primitives/glass-surface": { GlassSurface: "GlassSurface" },
+    "react-native": { View: "View", Text: "Text" },
     "./status-indicators": { ChatMarkIcon: "ChatMarkIcon" },
     "./chat-pages": { peekChatPage: () => undefined },
     "./theme": themeHooks,
@@ -25489,36 +25486,25 @@ test("the phone workspace strip and preview grid open the tapped tab and mark on
   const opened = [];
   const closed = [];
   const tabs = {
-    set: {
-      tabs: [
-        { kind: "chat", chatId: 4 },
-        { kind: "chat", chatId: 7 },
-      ],
-    },
+    set: { tabs: [{ kind: "chat", chatId: 4 }, { kind: "diff" }, { kind: "chat", chatId: 7 }] },
     front: "chat:4",
-    describe: (tab) => ({ title: tab.chatId === 4 ? "Map" : "Journal" }),
+    describe: (tab) => ({ title: tab.kind === "diff" ? "Changes" : tab.chatId === 4 ? "Map" : "Journal" }),
     menu: () => [],
-    open: (tab) => opened.push(tab.chatId),
+    open: (tab) => opened.push(tab),
     close: (id) => closed.push(id),
   };
+  const grid = (changesSelected) => PhoneTabGrid({ tabs, where: { hostId: "host", projectPath: "/repo", worktreeId: 3 }, changesSelected });
   const targets = (tree) => findAll(tree, (n) => n.type?.name === "TabTarget").map((n) => n.type(n.props).props);
-  react.begin();
-  const strip = PhoneTabStrip({ tabs, top: 104 });
-  assert.deepEqual(
-    targets(strip).map((target) => target.label),
-    ["Map, Selected", "Journal"],
-  );
-  targets(strip)[1].onPress();
-  assert.deepEqual(opened, [7]);
+  const labels = (tree) => targets(tree).map((target) => target.label);
+  assert.deepEqual(labels(grid(false)), ["Map, Selected", "Changes", "Journal"]);
+  targets(grid(false))[1].onPress();
+  assert.deepEqual(labels(grid(true)), ["Map", "Changes, Selected", "Journal"]);
+  targets(grid(true))[2].onPress();
   tabs.front = "chat:7";
-  react.begin();
-  const grid = PhoneTabGrid({ tabs, where: { hostId: "host", projectPath: "/repo", worktreeId: 3 } });
-  assert.deepEqual(
-    targets(grid).map((target) => target.label),
-    ["Map", "Journal, Selected"],
-  );
-  targets(grid)[0].onPress();
-  find(grid, (n) => n.props?.label === "Close Journal").props.onPress();
-  assert.deepEqual(opened, [7, 4]);
-  assert.deepEqual(closed, ["chat:7"]);
+  assert.deepEqual(labels(grid(false)), ["Map", "Changes", "Journal, Selected"]);
+  find(grid(false), (n) => n.props?.label === "Close Changes").props.onPress();
+  assert.deepEqual(opened, [{ kind: "diff" }, { kind: "chat", chatId: 7 }]);
+  assert.deepEqual(closed, ["diff"]);
+  tabs.set.tabs.splice(1, 1);
+  assert.deepEqual(labels(grid(true)), ["Map", "Journal, Selected"]);
 });

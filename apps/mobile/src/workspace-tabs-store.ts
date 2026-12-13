@@ -25,12 +25,18 @@ export const useWorkspaceTabs = deviceSetting(
 );
 export const workspaceTabsEnabled = useWorkspaceTabs.get;
 
-let sets: StoredTabSets = {};
+type MobileSets = Record<string, StoredTabSets[string] & { changesClosed?: boolean }>;
+let sets: MobileSets = {};
 let touched = new Set<string>();
 void (async () => {
   try {
     if (!file.exists) return;
-    const saved = parseTabSets(await file.text());
+    const raw = await file.text();
+    const saved: MobileSets = parseTabSets(raw);
+    const metadata = JSON.parse(raw);
+    for (const [key, set] of Object.entries(saved)) {
+      if (metadata[key]?.changesClosed === true) set.changesClosed = true;
+    }
     sets = { ...saved, ...Object.fromEntries([...touched].map((key) => [key, sets[key]!])) };
     touched = new Set();
     notify();
@@ -50,15 +56,16 @@ function save() {
   }, 300);
 }
 
-export function tabSet(workspace: string): TabSet {
+export function tabSet(workspace: string): TabSet & { changesClosed?: boolean } {
   return sets[workspace] ?? EMPTY_TABS;
 }
 
-export function updateTabSet(workspace: string, change: (set: TabSet) => TabSet) {
+export function updateTabSet(workspace: string, change: (set: ReturnType<typeof tabSet>) => TabSet) {
   const current = tabSet(workspace);
   const next = change(current);
   if (next === current) return;
-  sets = { ...sets, [workspace]: { tabs: next.tabs, active: next.active, at: Date.now() } };
+  const changesClosed = !next.tabs.some((tab) => tab.kind === "diff") && (current.changesClosed || current.tabs.some((tab) => tab.kind === "diff"));
+  sets = { ...sets, [workspace]: { tabs: next.tabs, active: next.active, at: Date.now(), ...(changesClosed ? { changesClosed } : {}) } };
   touched.add(workspace);
   notify();
   save();

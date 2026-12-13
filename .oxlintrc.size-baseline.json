@@ -530,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2113,
+            "max": 2111,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -538,12 +538,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1869,
+            "max": 1868,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 456]
+        "complexity": ["error", 453]
       }
     },
     {
@@ -747,7 +747,7 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "complexity": ["error", 58]
+        "complexity": ["error", 57]
       }
     },
     {

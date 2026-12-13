@@ -63,8 +63,7 @@ import {
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { NewTabPage, terminalRequested, PhoneWorkspaceTabs, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
-import { phoneTabLayout } from "../workspace-tabs-kinds";
+import { NewTabPage, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { openPrPage, openPullRequest } from "../pr-nav";
 import { onPullRequestRequest, savedPrUrl, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
@@ -610,8 +609,8 @@ function ChatPane({
   useFocusEffect(useCallback(() => void (canRemember && rememberChat(Number(params.id))), [canRemember, params.id, rememberChat]));
   const savedChatKey = targetMatches && projectPath && params.id ? `${projectPath}#${params.id}` : undefined;
   const prChatKey = targetMatches && projectPath ? (savedChatKey ?? `${projectPath}#new:${params.worktreeId}`) : undefined;
-  const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, targetMatches && !secondary ? session.snapshot?.project : undefined, params);
-  const { phoneTabs, barBottom } = phoneTabLayout(phone, shownTabs, tabCount, insets.barBottom);
+  const tabsProject = targetMatches && !secondary ? session.snapshot?.project : undefined;
+  const { tabsWhere, shownTabs, tabCount } = useWorkspaceTabSync(targetHost, tabsProject, params, phone);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     chatKey: savedChatKey,
@@ -800,7 +799,7 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const { strip, topClear } = chatTopLayout(barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
   const activeRun = chat ? liveRun : undefined;
   const run = strip?.offline ? undefined : activeRun;
   const phase =
@@ -1497,7 +1496,7 @@ function ChatPane({
     openFamilyChat(id);
   }
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
-  const topRamp = tabsInHeader ? 20 : topClear - barBottom;
+  const topRamp = tabsInHeader ? 20 : topClear - insets.barBottom;
   const tabActions: TabActions = {
     openInPanel,
     terminal: () => setTerminalFor(chatId),
@@ -2001,9 +2000,8 @@ function ChatPane({
                 {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
                 {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
-                {phoneTabs && !headerAutoHide.hidden && <PhoneWorkspaceTabs where={phoneTabs} activeChatId={chat?.id} top={insets.barBottom} />}
                 {strip && !headerAutoHide.hidden && <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} />}
-                {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={barBottom + 8} onBack={onOpenFamilyChat} />}
+                {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View
                     pointerEvents="box-none"
@@ -2012,7 +2010,7 @@ function ChatPane({
                         position: "absolute",
                         left: 24,
                         right: 24,
-                        top: barBottom + 4,
+                        top: insets.barBottom + 4,
                         bottom: dockHeight,
                         alignItems: "center",
                         justifyContent: "center",
@@ -2094,8 +2092,8 @@ function ChatPane({
                     <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
-                {toast ? <TopToast top={barBottom + 12} text={toast.text} ms={3000} /> : null}
-                {historyToast && !secondary ? <TopToast key={historyToast.id} top={barBottom + 12} {...historyToast} /> : null}
+                {toast ? <TopToast top={insets.barBottom + 12} text={toast.text} ms={3000} /> : null}
+                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.barBottom + 12} {...historyToast} /> : null}
                 <KeyboardStickyView
                   enabled={!terminalTyping}
                   pointerEvents="box-none"
