@@ -11147,10 +11147,19 @@ test("mobile account Projects search, sort this account's first and move a Proje
     { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
     { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
   ];
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": {},
+      "@milagre/shared/use-account-usage": {},
+      "./all-computers": {},
+      "./session": {},
+    }),
+  );
   const { AccountProjects } = load(
     "account-projects.tsx",
     accountModules(react, {
-      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./accounts-data": data,
       "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
       "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
       "./theme": { useTheme: () => ({ colors: {} }) },
@@ -11169,9 +11178,18 @@ test("mobile account Projects search, sort this account's first and move a Proje
   const client = {
     call: async (...args) => {
       calls.push(args);
-      const [, [key, , id]] = args;
-      scopes.find((scope) => scope.key === key).accounts.claude = id ?? "default";
-      return { cleanupWarning: id ? "Check the affected Chats." : undefined };
+      if (args[0] === "accounts:scopes") {
+        if (reloads++ > 0) throw new Error("Computer offline");
+        return scopes.map((scope) => ({ ...scope, cleanupWarnings: scope.key === "/alpha" ? { claude: "Returned after leaving Settings." } : {} }));
+      }
+      const [, [key, provider, id]] = args;
+      const cleanupWarning = id ? "Check the affected Chats." : undefined;
+      return {
+        scopeKey: key,
+        providers: [{ provider, effectiveId: id ?? "default" }],
+        cleanupWarning,
+        cleanupWarnings: cleanupWarning ? { [provider]: cleanupWarning } : {},
+      };
     },
   };
   const render = (accountId) => {
@@ -11180,6 +11198,8 @@ test("mobile account Projects search, sort this account's first and move a Proje
   };
   const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
   try {
+    render("work");
+    await settle();
     let tree = render("work");
     assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
     assert.deepEqual(
@@ -11189,9 +11209,11 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    assert.equal(find(tree, (n) => n.type === "InlineError" && n.props.warning).props.message, "Alpha · Returned after leaving Settings.");
     rows(tree)[1].props.onPress();
     await settle();
     const notice = () => find(render("work"), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+    assert.equal(findAll(render("work"), (n) => n.type === "InlineError" && n.props.warning).length, 2);
     assert.equal(notice(), "Beta · Check the affected Chats.");
     rows(render("work"))
       .find((row) => row.props.accessibilityLabel === "Alpha")
@@ -11203,16 +11225,12 @@ test("mobile account Projects search, sort this account's first and move a Proje
       .props.onPress();
     await settle();
     assert.equal(notice(), undefined);
-    scopes[0].cleanupWarnings = { claude: "Returned after leaving Settings." };
-    assert.equal(notice(), "Beta · Returned after leaving Settings.");
-    scopes[0].cleanupWarnings = {};
-    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
       ["accounts:assign", ["/beta", "claude", null]],
     ]);
-    assert.equal(reloads, 3);
+    assert.equal(reloads, 4);
     find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
     assert.deepEqual(
       rows(render("work")).map((row) => row.props.accessibilityLabel),

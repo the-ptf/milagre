@@ -2686,7 +2686,7 @@ function downgradeFixture() {
   return { ...fixture, owned, bindings, coordination, saveBinding, saveChats };
 }
 
-test("downgrade checks ordinary Project and Link retries against their saved Account assignments", () => {
+test("downgrade checks ordinary Project and Link retries against their saved Account assignments", async () => {
   const { exportRoutines, verifyAccountRetries } = require("../../../../scripts/export-routines-v1.cjs");
   const { dir, file, coordination } = downgradeFixture();
   const copy = path.join(dir, "older.json");
@@ -2694,9 +2694,27 @@ test("downgrade checks ordinary Project and Link retries against their saved Acc
   const assignmentId = "22222222-2222-4222-8222-222222222222";
   const assignmentIds = { [dir]: { claude: assignmentId }, [`milagre-link:${link}`]: { claude: assignmentId } };
   fs.mkdirSync(path.join(dir, "accounts"));
-  fs.writeFileSync(path.join(dir, "accounts", "accounts.json"), JSON.stringify({ accounts: [], selected: {}, assignmentIds }));
-  const linked = path.join(dir, "links", link, ".milagre", "coordination.json");
-  fs.mkdirSync(path.dirname(linked), { recursive: true });
+  const linkDir = path.join(dir, "links", link);
+  const linked = path.join(linkDir, ".milagre", "coordination.json");
+  const empty = path.join(dir, "unused");
+  const accountFile = path.join(dir, "accounts", "accounts.json");
+  const saveAccounts = (ids) => fs.writeFileSync(accountFile, JSON.stringify({ accounts: [], selected: {}, assignmentIds: ids }));
+  const unused = { [empty]: { claude: assignmentId }, [`milagre-link:${link}`]: { claude: assignmentId } };
+  saveAccounts(unused);
+  assert.throws(() => verifyAccountRetries(dir), /Cannot verify saved Chats/);
+  fs.mkdirSync(empty);
+  verifyAccountRetries(dir);
+  const emptyCopy = path.join(dir, "empty.json");
+  assert.equal(exportRoutines(file, emptyCopy).length, 1);
+  const { dbFile, writeMessages } = require("../chat-db.cjs");
+  await writeMessages(empty, [], null);
+  verifyAccountRetries(dir);
+  await writeMessages(linkDir, [{ id: 1, session_id: 1, role: "user", body: "saved" }], null);
+  const original = fs.readFileSync(dbFile(linkDir));
+  assert.throws(() => verifyAccountRetries(dir), /coordination.json.*chats.db/);
+  assert.throws(() => exportRoutines(file, copy), /coordination.json.*chats.db/);
+  assert.deepEqual(fs.readFileSync(dbFile(linkDir)), original);
+  saveAccounts(assignmentIds);
   const save = (target, id) => fs.writeFileSync(target, JSON.stringify({ sessions: { 1: { id: 1, limitResume: { provider: "claude", assignmentId: id } } } }));
   save(coordination);
   save(linked, "older");

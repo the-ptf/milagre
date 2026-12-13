@@ -33,7 +33,7 @@ export function AccountProjects({
   const styles = useStyles();
   const { colors } = useTheme();
   const { refreshProviders } = useSession();
-  const { scopes, error, reload } = useAccountScopes(client);
+  const { scopes, error, afterAssignment } = useAccountScopes(client);
   const [query, setQuery] = useState("");
   const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
   const [pending, setPending] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function AccountProjects({
     try {
       const value = await client.call<ProjectAccountsSnapshot>("accounts:assign", [choice.scope.key, provider, target]);
       setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
-      await reload();
+      await afterAssignment({ key: choice.scope.key, provider, result: value });
       if (current) void refreshProviders();
     } catch (reason) {
       setFailure(reason instanceof Error ? reason.message : "Could not move this Project. Try again.");

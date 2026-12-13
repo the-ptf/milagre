@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BubbleChatIcon, Link04Icon } from "@hugeicons/core-free-icons";
-import { projectChoices, toggleTarget } from "@milagre/shared/account-list";
+import { type AccountAssignment, projectChoices, toggleTarget } from "@milagre/shared/account-list";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import { ipcErrorMessage } from "@milagre/shared/result";
@@ -33,7 +33,7 @@ export function AccountProjects({
   snapshot: AccountsSnapshot | null;
   scopes: ProjectAccountScope[] | null;
   scopesError: string;
-  onChanged: () => Promise<void>;
+  onChanged: (assignment: AccountAssignment) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [warnings, setWarnings] = useState<Record<string, string | undefined>>({});
@@ -76,7 +76,7 @@ export function AccountProjects({
                 .assignProjectAccount(choice.scope.key, provider, target)
                 .then((value) => {
                   setWarnings((previous) => ({ ...previous, [choice.scope.key]: value.cleanupWarning }));
-                  return onChanged();
+                  return onChanged({ key: choice.scope.key, provider, result: value });
                 })
                 .catch((reason: unknown) => setError(ipcErrorMessage(reason)))
                 .finally(() => setPending(null));

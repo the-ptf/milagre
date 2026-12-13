@@ -21,7 +21,7 @@ window.setClaudeDefault = (id) => {
 };
 window.terminalPlan = 'pro';
 window.scopes = [
-  { key: '/alpha', name: 'alpha', kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
+  { key: '/alpha', name: 'alpha', cleanupWarnings: {}, kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
   { key: 'milagre-link:1', name: 'Phone relay', kind: 'link', projects: [], accounts: { claude: 'business', codex: 'default', antigravity: 'default' } },
 ];
 window.cli = { state: 'missing' };
@@ -47,12 +47,18 @@ window.milagre = {
  },
  listRecentProjects: async () => [],
  onAccountsChanged: () => () => {},
- listAccountScopes: async () => structuredClone(window.scopes),
+ listAccountScopes: async () => {
+   if (window.disconnected) throw new Error('Computer offline');
+   return structuredClone(window.scopes);
+ },
  assignProjectAccount: async (scope, provider, id) => {
    window.calls.push({action:'assign', provider, value: scope + '=' + id});
    const entry = window.scopes.find(s => s.key === scope);
    entry.accounts[provider] = id ?? snapshot.providers.find(p => p.provider === provider).selectedId;
-   return { scopeKey: scope, providers: [], cleanupWarning: scope === '/alpha' && id ? 'Check the affected Chats.' : undefined };
+   window.disconnected = scope === '/alpha';
+   const cleanupWarning = scope === '/alpha' && id ? 'Check the affected Chats.' : undefined;
+   entry.cleanupWarnings = cleanupWarning ? { [provider]: cleanupWarning } : {};
+   return { scopeKey: scope, providers: [{ provider, effectiveId: entry.accounts[provider] }], cleanupWarning, cleanupWarnings: entry.cleanupWarnings };
  },
  readAccountUsage: async () => ({ providers: [] }),
  getCachedAccountUsage: async () => ({ providers: [] }),

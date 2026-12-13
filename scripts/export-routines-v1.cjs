@@ -3,12 +3,41 @@ const path = require("node:path");
 const { chatInProject, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { scopeFromKey, validLinkId } = require("@milagre/shared/chat-scopes");
 const { readSavedAccounts } = require("../packages/core/src/accounts.cjs");
+const { dbFile } = require("../packages/core/src/chat-db.cjs");
 const { stateFile } = require("../packages/core/src/project-store.cjs");
 
 function savedChats(project) {
   const { sessions } = JSON.parse(fs.readFileSync(stateFile(project), "utf8"));
   if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) throw new Error(`Cannot verify saved Chats in ${project}.`);
   return sessions;
+}
+
+function accountChats(project, link) {
+  const file = stateFile(project);
+  try {
+    if (fs.lstatSync(file, { throwIfNoEntry: false })) return savedChats(project);
+    if (link && !fs.lstatSync(project, { throwIfNoEntry: false })) return {};
+    if (!fs.statSync(project).isDirectory()) throw new Error("Project folder unavailable.");
+    const directory = path.dirname(file);
+    if (!fs.lstatSync(directory, { throwIfNoEntry: false })) return {};
+    const files = fs.readdirSync(directory);
+    if (files.some((name) => name.startsWith("coordination.json."))) throw new Error("A saved coordination file remains.");
+    if (!files.includes("chats.db")) {
+      if (files.some((name) => name.startsWith("chats.db-"))) throw new Error("Chat database files remain.");
+      return {};
+    }
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(dbFile(project), { readOnly: true });
+    try {
+      if (db.prepare("SELECT 1 FROM messages UNION ALL SELECT 1 FROM dropped_messages UNION ALL SELECT 1 FROM dropped_chats LIMIT 1").get())
+        throw new Error("chats.db still contains Chat data.");
+      return {};
+    } finally {
+      db.close();
+    }
+  } catch (cause) {
+    throw new Error(`Cannot verify saved Chats in ${project}. Check ${file} before downgrading. ${cause.message}`, { cause });
+  }
 }
 
 function verifyAccountRetries(dataDir) {
@@ -18,7 +47,7 @@ function verifyAccountRetries(dataDir) {
     const scope = scopeFromKey(key);
     if (scope.kind === "link" ? !validLinkId(scope.linkId) : !path.isAbsolute(key)) throw new Error(`Cannot verify Account assignments for ${key}.`);
     const project = scope.kind === "link" ? path.join(dataDir, "links", scope.linkId) : key;
-    for (const session of Object.values(savedChats(project))) {
+    for (const session of Object.values(accountChats(project, scope.kind === "link"))) {
       const pending = session.limitResume;
       if (!pending) continue;
       const current = ids[pending.provider];
