@@ -6,6 +6,7 @@ import { allowQuestion } from "../../lib/pending-devices";
 import { usePendingDevices } from "../../lib/use-pending-devices";
 import { Group } from "./SettingsGroup";
 import { Button } from "../primitives/Button";
+import { InlineError } from "../primitives/InlineError";
 import { Icon } from "./settings-parts";
 
 /** Phones and computers waiting for Allow, each with the code its own screen shows. Hidden while none waits. */
@@ -50,7 +51,9 @@ export function PendingDevicesGroup() {
           </span>
         </div>
       ))}
-      {error && <p className="break-words px-4 py-3 text-12 text-red-ink">{error}</p>}
+      <InlineError size={12} className="px-4 py-3">
+        {error}
+      </InlineError>
     </Group>
   );
 }
