@@ -12,7 +12,7 @@
     {
       "files": ["apps/daemon/src/command.cjs"],
       "rules": {
-        "complexity": ["error", 79]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -60,7 +60,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 351,
+            "max": 346,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -73,7 +73,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 635,
+            "max": 633,
             "skipBlankLines": true,
             "skipComments": true
           }

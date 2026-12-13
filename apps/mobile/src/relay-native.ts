@@ -9,6 +9,7 @@ import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import type { RelayRuntime } from "./client";
 import { lanRoutes } from "./routes-native";
+import { pairingApprovals } from "./pairing-approval";
 
 const open = new Map<string, { pairing: string; token: string; transport: ResumableRelayTransport }>();
 let backgrounded = AppState.currentState === "background";
@@ -61,6 +62,7 @@ export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
       identity,
       random: phoneRandom,
       name: phoneName,
+      onPending: (code) => pairingApprovals.set(relay.hostId, code),
     });
     open.set(relay.hostId, { pairing, token, transport });
     return transport;

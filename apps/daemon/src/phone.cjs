@@ -23,8 +23,18 @@ const DRAIN_MS = 25 * 60 * 60 * 1000;
 const TOKEN = /^[a-f0-9]{64}$/;
 const PHONE_KEY = /^[A-Za-z0-9_-]{43}$/;
 const MAX_PENDING_COMPUTERS = 4;
-const NOT_WAITING = "That computer is no longer waiting. Ask it to pair again.";
+const NOT_WAITING = "That device is no longer waiting. Ask it to pair again.";
+const SAME_CODE = "Two devices show that code. Use the key from milagre devices pending.";
 const message = (error) => (error instanceof Error ? error.message : String(error));
+
+function pendingEntry(pending, keyOrCode) {
+  const code = typeof keyOrCode === "string" ? keyOrCode.replace(/\s/g, "") : "";
+  const byCode = /^\d{6}$/.test(code) ? [...pending.values()].filter((item) => item.code === code) : [];
+  if (byCode.length > 1) throw new Error(SAME_CODE);
+  const entry = byCode[0] ?? pending.get(keyOrCode);
+  if (!entry) throw new Error(NOT_WAITING);
+  return entry;
+}
 
 async function cloudflareOrNull(dataDir) {
   try {
@@ -70,8 +80,9 @@ async function closeLive(old) {
  * is confined, since a desktop drives the daemon directly, past the bridge's confinement. `peerRoutes()` tells a paired
  * desktop where to reach this Mac.
  * A computer's first pairing waits for its owner: `allowComputer` (handed to the relay host with `openPeer`) holds the
- * request until `allowDevice` or `denyDevice`, the end of the pairing window it arrived in, or its channel closing.
- * `onPending(requests)` hears the list of waiting `{ key, name, at }` after each change; `pendingDevices()` reads it.
+ * request until `allowDevice` or `denyDevice` (by key, or by the six-digit `code` both screens show), the end of the
+ * pairing window it arrived in, or its channel closing. `onPending(requests)` hears the list of waiting
+ * `{ key, name, kind, code, at }` after each change; `pendingDevices()` reads it.
  * `hooks` ({ ids, receive, refused, owners }, see relay-host.cjs) are the Mac's webhook Routines: the relay host carries
  * them whenever phone access is on, and while it is off a relay host runs for them alone as long as `ids()` has any. Call
  * `syncHooks()` when they change. A retiring room (after a Reset) lets go of its hooks and hands over what it still held.
@@ -134,20 +145,20 @@ function createPhone({
     }
   };
   const pending = new Map();
-  const pendingList = () => [...pending.values()].map(({ key, name, at }) => ({ key, name, at }));
+  const pendingList = () => [...pending.values()].map(({ key, name, kind, code, at }) => ({ key, name, kind, code, at }));
   function pendingChanged() {
     try {
       onPending(pendingList());
     } catch {}
   }
-  function allowComputer({ key, name = null, signal, waiting }) {
+  function allowComputer({ key, name = null, kind = "computer", code = null, signal, waiting }) {
     return new Promise((resolve) => {
       if (signal?.aborted) return resolve("dropped");
       const left = pairingUntil - now();
       if (left <= 0) return resolve("expired");
       pending.get(key)?.settle("dropped");
       if (pending.size >= MAX_PENDING_COMPUTERS) return resolve("busy");
-      const entry = { key, name, at: now(), settle };
+      const entry = { key, name, kind, code, at: now(), settle };
       const timer = setTimeout(() => settle("expired"), left);
       const onAbort = () => settle("dropped");
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -169,10 +180,8 @@ function createPhone({
       pendingChanged();
     });
   }
-  function answerPending(key, verdict) {
-    const entry = pending.get(key);
-    if (!entry) throw new Error(NOT_WAITING);
-    entry.settle(verdict);
+  function answerPending(keyOrCode, verdict) {
+    pendingEntry(pending, keyOrCode).settle(verdict);
     return pendingList();
   }
   let queue = Promise.resolve();

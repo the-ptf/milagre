@@ -673,7 +673,7 @@ function createComputers({
     /**
      * @param {string} link
      * @param {{ name?: string }} [options]
-     * @param {{ onPending?: () => void }} [hooks]
+     * @param {{ onPending?: (code: string) => void }} [hooks]
      */
     async add(link, { name: label } = {}, { onPending } = {}) {
       await ready;

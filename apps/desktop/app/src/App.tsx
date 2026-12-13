@@ -8,7 +8,7 @@ import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
 import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
-import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
+import { DeviceAllowPrompt } from "./components/DeviceAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
 import { NewWorktreeBox, openNewWorktreeBox } from "./components/NewWorktreeBox";
@@ -2868,7 +2868,7 @@ export default function AppWithUpdates() {
   return (
     <UpdateShell>
       <App />
-      <ComputerAllowPrompt />
+      <DeviceAllowPrompt />
     </UpdateShell>
   );
 }

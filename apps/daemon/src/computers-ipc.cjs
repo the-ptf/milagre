@@ -78,8 +78,8 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         link,
         { name: typeof options?.name === "string" ? options.name : undefined },
         {
-          onPending: () => {
-            if (!event.sender.isDestroyed()) event.sender.send("computers:pending");
+          onPending: (code) => {
+            if (!event.sender.isDestroyed()) event.sender.send("computers:pending", { code });
           },
         },
       );
