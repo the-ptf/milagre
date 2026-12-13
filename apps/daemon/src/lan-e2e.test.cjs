@@ -12,7 +12,7 @@ const { connectPhone, random, until } = require("./relay-test-kit.cjs");
 const startRelay = () => ({ status: () => "online", close: async () => {} });
 
 // A throwaway daemon: its own data dir and ports picked by the OS (port 0). Never Victor's data dir or 8797/8798.
-test("a phone learns the LAN route over the bridge, then calls the daemon over the LAN socket", async (t) => {
+test("a phone learns the LAN route over the bridge, is allowed on its first LAN hello, then calls the daemon over the LAN socket", async (t) => {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "lan-e2e-")));
   const dataDir = path.join(directory, "profile");
   const project = path.join(directory, "project");
@@ -39,6 +39,14 @@ test("a phone learns the LAN route over the bridge, then calls the daemon over t
     phoneOptions: { localPort: 0, lanPort: 0, lanHostname: "127.0.0.1", addresses: () => ["127.0.0.1"], startRelay },
   });
   client = await connect({ dataDir });
+  const asked = [];
+  client.on("event", ({ channel, payload }) => {
+    if (channel !== "devices:pending") return;
+    for (const request of payload?.requests ?? []) {
+      asked.push(request.kind);
+      void client.call("devices:allow", [request.code]).catch(() => {});
+    }
+  });
 
   await client.call("phone:set-enabled", [true]);
   // Turning it on returns while the bridge and the LAN listener are still starting.
@@ -63,6 +71,8 @@ test("a phone learns the LAN route over the bridge, then calls the daemon over t
   const phone = connectPhone({ relayUrl: routes.result.lan[0], identity, key, token });
   phones.push(phone);
   assert.ok((await phone.hello()).channel);
+  assert.deepEqual(asked, ["phone"], "learning the routes registered nothing, so the LAN hello asked");
+  assert.ok(phone.notices.length >= 1, "the phone heard that it was held");
   phone.request(1, { method: "POST", path: "/rpc", headers: { "content-type": "application/json" }, body: '{"v":1,"method":"daemon:status","args":[]}' });
   const response = await phone.response(1);
   assert.equal(response.status, 200);

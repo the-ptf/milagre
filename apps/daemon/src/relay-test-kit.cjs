@@ -131,6 +131,7 @@ function connectPhone({ relayUrl, identity, token = TOKEN, key = boxKeyPair(rand
     nextRaw,
     rawFrames: 0,
     items: [],
+    notices: [],
     channel: null,
     opened: new Promise((resolve, reject) => {
       ws.on("open", resolve);
@@ -140,7 +141,11 @@ function connectPhone({ relayUrl, identity, token = TOKEN, key = boxKeyPair(rand
       await phone.opened;
       const { message, ephemeral } = phoneHello({ phone: key, host: identity.box.publicKey, token, random, name, kind, caps });
       ws.send(message);
-      const reply = await nextRaw();
+      let reply = await nextRaw();
+      while (reply[0] === 0x05) {
+        phone.notices.push(JSON.parse(new TextDecoder().decode(reply.subarray(1))));
+        reply = await nextRaw();
+      }
       if (reply[0] === 0x04) return { error: JSON.parse(new TextDecoder().decode(reply.subarray(1))) };
       phone.channel = phoneFinish({ ephemeral, phone: key, host: identity.box.publicKey, reply });
       return { channel: phone.channel };
