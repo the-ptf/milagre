@@ -595,6 +595,7 @@
     },
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
+    "./glasses-mode": "./src/glasses-mode.ts",
     "./call-mascot": "./src/call-mascot.ts",
     "./mascot-avatars": "./src/mascot-avatars.ts",
     "./project-origin": {

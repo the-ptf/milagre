@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SessionProvider, useSession } from "../session";
 import { ActivityProvider } from "../live-activity";
+import { GlassesModeProvider } from "../glasses-session";
 import { PushProvider } from "../push";
 import { StartupSplash } from "../startup-splash";
 import { useTheme } from "../theme";
@@ -83,7 +84,8 @@ export default function Layout() {
         <SessionProvider>
           <OutboxService />
           <PushProvider>
-            <ActivityProvider>
+            <GlassesModeProvider>
+              <ActivityProvider>
               <SidePanelsProvider>
                 <SplitProvider>
                   <ThemeProvider value={theme}>
@@ -228,7 +230,8 @@ export default function Layout() {
                   </ThemeProvider>
                 </SplitProvider>
               </SidePanelsProvider>
-            </ActivityProvider>
+              </ActivityProvider>
+            </GlassesModeProvider>
           </PushProvider>
         </SessionProvider>
       </KeyboardProvider>

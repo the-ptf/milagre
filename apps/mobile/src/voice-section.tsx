@@ -14,6 +14,7 @@ import {
 import { ChoiceCards, DictationPreview } from "./chat-display-choices";
 import { ListRow, PullDown, Toggle, useStyles } from "./ui";
 import { Findable } from "./settings-find";
+import { GlassesModeSection } from "./glasses-mode-section";
 import { radius, space } from "./design-tokens";
 
 export function VoiceSection() {
@@ -65,6 +66,7 @@ export function VoiceSection() {
         <Toggle title="Spoken symbols" selected={symbols} onPress={() => setSymbols(!symbols)} />
         <Toggle title="Fix names with AI" selected={fixUp} onPress={() => setFixUp(!fixUp)} />
       </View>
+      <GlassesModeSection />
       {fixUp && (
         <Findable title="Fix-up model">
           <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
