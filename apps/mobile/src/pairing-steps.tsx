@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { formatPairingCode } from "@milagre/shared/relay-crypto";
 import { validRelay } from "./client";
@@ -42,15 +42,35 @@ export function usePairingSteps(onPaired: () => void, initial: PairingStep = { k
   const session = useSession();
   const [step, setStep] = useState<PairingStep>(initial);
   const attempt = useRef(0);
+  const waiting = useRef<Pairing | null>(null);
+  const leave = () => {
+    attempt.current++;
+    if (waiting.current) abandon(waiting.current);
+    waiting.current = null;
+  };
+  useEffect(
+    () => () => {
+      attempt.current++;
+      if (waiting.current) abandon(waiting.current);
+    },
+    [],
+  );
   const connect = async (pairing: Pairing) => {
     const mine = ++attempt.current;
+    waiting.current = pairing;
     setStep({ kind: "connecting", pairing });
     try {
       await approval(pairing);
       if (mine !== attempt.current) return;
-      if ((await session.connect(pairing)) && mine === attempt.current) onPaired();
+      const connected = await session.connect(pairing);
+      if (mine !== attempt.current) return;
+      waiting.current = null;
+      if (connected) onPaired();
+      else setStep({ kind: "confirm", pairing });
     } catch (error) {
-      if (mine === attempt.current) setStep({ kind: "failed", pairing, message: (error as Error).message });
+      if (mine !== attempt.current) return;
+      waiting.current = null;
+      setStep({ kind: "failed", pairing, message: (error as Error).message });
     }
   };
   return {
@@ -61,8 +81,7 @@ export function usePairingSteps(onPaired: () => void, initial: PairingStep = { k
     },
     connect,
     cancel() {
-      attempt.current++;
-      if (step.kind === "connecting") abandon(step.pairing);
+      leave();
       setStep({ kind: "idle" });
     },
   };
@@ -100,10 +119,7 @@ export function PairingStepView({ steps, onLeave }: { steps: ReturnType<typeof u
     return code ? (
       <View style={{ alignItems: "center", gap: 16 }} accessibilityLiveRegion="polite">
         <Text style={[styles.subtitle, { textAlign: "center" }]}>Waiting for approval on {name}</Text>
-        <Text
-          accessibilityLabel={`Code ${code.split("").join(" ")}`}
-          style={[styles.title, { fontFamily: fonts.mono, fontVariant: ["tabular-nums"], letterSpacing: 4 }]}
-        >
+        <Text accessibilityLabel={`Code ${code.split("").join(" ")}`} style={[styles.title, { fontFamily: fonts.mono, fontVariant: ["tabular-nums"] }]}>
           {formatPairingCode(code)}
         </Text>
         <Text style={[styles.muted, { textAlign: "center" }]}>Check that {name} shows the same code, then allow this phone there.</Text>

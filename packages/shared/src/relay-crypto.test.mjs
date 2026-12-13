@@ -204,13 +204,13 @@ test("an accept may say what the computer takes, and one that says nothing reads
 });
 
 test("a device and its computer derive the same pairing code, and another device or computer gets another", () => {
-  const { host, phone } = pair();
+  const seeded = (seed) => boxKeyPair((n) => new Uint8Array(n).fill(seed));
+  const [host, phone, intruder, stranger] = [1, 2, 3, 4].map(seeded);
   const code = phonePairingCode({ phone, host: host.publicKey });
   assert.match(code, /^\d{6}$/);
   assert.equal(hostPairingCode({ host, phone: phone.publicKey }), code);
   assert.equal(phonePairingCode({ phone, host: host.publicKey }), code, "a redial shows the same code");
-  const intruder = boxKeyPair(random);
   assert.notEqual(hostPairingCode({ host, phone: intruder.publicKey }), code);
-  assert.notEqual(phonePairingCode({ phone, host: boxKeyPair(random).publicKey }), code);
+  assert.notEqual(phonePairingCode({ phone, host: stranger.publicKey }), code);
   assert.equal(formatPairingCode("042917"), "042 917");
 });

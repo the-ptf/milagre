@@ -21152,10 +21152,10 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.key, identity.key);
 });
 
-function pairingLinkScreen({ hosts = [], params }) {
+function pairingLinkScreen({ hosts = [], params, connects = true }) {
   const pairingLink = require("@milagre/shared/pairing-link");
   const { RelayTransportError } = require("../apps/mobile/src/relay-transport.ts");
-  const host = hookHost();
+  const host = hookHost({ effects: true });
   const seen = { connected: [], forgotten: [], routes: [], transports: 0, ready: null };
   const approvals = load("pairing-approval.ts", { react: host });
   const steps = load("pairing-steps.tsx", {
@@ -21182,7 +21182,7 @@ function pairingLinkScreen({ hosts = [], params }) {
         hosts,
         connect: async (pairing) => {
           seen.connected.push(pairing);
-          return true;
+          return connects;
         },
       }),
     },
@@ -21205,7 +21205,7 @@ function pairingLinkScreen({ hosts = [], params }) {
     return view.type(view.props);
   };
   const button = (title) => find(render(), (node) => node.type === "PillButton" && node.props.title === title);
-  return { seen, render, button, approvals: approvals.pairingApprovals, RelayTransportError };
+  return { seen, render, button, unmount: () => host.unmount(), approvals: approvals.pairingApprovals, RelayTransportError };
 }
 
 test("a pairing link asks first, shows the code while the computer holds it, and connects only once allowed", async () => {
@@ -21247,6 +21247,25 @@ test("a pairing link asks first, shows the code while the computer holds it, and
   assert.match(find(denied.render(), (node) => node.type === "ErrorNotice").props.message, /didn't allow this phone/);
   assert.deepEqual(denied.seen.forgotten, [hostId], "a refused pairing starts fresh on Try again");
   assert.ok(denied.button("Try again"));
+
+  const left = pairingLinkScreen({ params });
+  left.button("Pair").props.onPress();
+  await tick();
+  left.approvals.set(hostId, "042917");
+  left.unmount();
+  assert.deepEqual(left.seen.forgotten, [hostId], "leaving the screen while held drops the held connection");
+  left.seen.ready.resolve();
+  await tick();
+  assert.deepEqual([left.seen.connected, left.seen.routes], [[], []], "an Allow after leaving neither connects nor navigates");
+
+  const superseded = pairingLinkScreen({ params, connects: false });
+  superseded.button("Pair").props.onPress();
+  await tick();
+  superseded.seen.ready.resolve();
+  await tick();
+  assert.equal(superseded.seen.connected.length, 1);
+  assert.ok(superseded.button("Pair"), "a connect another one replaced goes back to asking, not a stuck spinner");
+  assert.deepEqual(superseded.seen.routes, []);
 });
 
 test("a pairing link for a saved computer with another key defaults to Cancel", () => {

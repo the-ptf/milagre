@@ -51,6 +51,8 @@ window.milagre = {
   onPhoneStatus: () => () => {},
   readComputerResources: async () => ({ memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, milagre: 1024 ** 3 }, disk: null }),
   listDevices: async () => [],
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   acknowledgeDevices: async () => {},
   listRecentProjects: async () => [],
   listProjects: async () => [],
