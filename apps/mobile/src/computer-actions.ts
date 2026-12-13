@@ -68,12 +68,12 @@ export function forgetComputer(
               if (session.client?.url === host.address) session.disconnect();
               const forget = async () => {
                 try {
+                  await Promise.all(waiting.map((item) => outbox.remove(item.id)));
                   await push.forget(host);
                   await nativeActivity?.endAsync(host.id);
                   await savedHosts.forget(host.id);
                   if (host.relay) relayRuntime.forget(host.relay.hostId);
                   lanRoutes.forget(host.id);
-                  await Promise.allSettled(waiting.map((item) => outbox.remove(item.id)));
                   await onForgotten?.();
                 } catch (e) {
                   onError((e as Error).message);
