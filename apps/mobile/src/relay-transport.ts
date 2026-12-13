@@ -1,4 +1,4 @@
-import { fromB64url, phoneFinish, phoneHello, type Channel, type KeyPair } from "@milagre/shared/relay-crypto";
+import { fromB64url, phoneFinish, phoneHello, phonePairingCode, type Channel, type KeyPair } from "@milagre/shared/relay-crypto";
 import { createAssembler, encodeBinary, splitBody, splitBodyBytes, type RelayMessage, type RelayRequest } from "@milagre/shared/relay-rpc";
 import { connectDeviceRoutes, PROBE_TIMEOUT } from "@milagre/shared/route-supervisor";
 import { inflateSync } from "fflate";
@@ -48,9 +48,15 @@ export type RelayTransportOptions = {
   timers?: RelayTimers;
   jitter?: () => number;
   onLost?: () => void;
+  /**
+   * The computer holds this phone's first pairing for its owner's Allow: `code` is the six digits it shows beside the
+   * request, null once the wait ends either way. With `waitForApproval: false` a held hello fails at once instead.
+   */
+  onPending?: (code: string | null) => void;
+  waitForApproval?: boolean;
 };
 
-export type RelayErrorCode = "host-offline" | "bad-token" | "host-reset" | "unknown-phone" | "bad-host" | "lost";
+export type RelayErrorCode = "host-offline" | "bad-token" | "host-reset" | "unknown-phone" | "denied" | "expired" | "bad-host" | "lost";
 export class RelayTransportError extends Error {
   code: RelayErrorCode;
   /** "unsent" when the request was never written to a socket, so retrying it cannot run it twice. */
@@ -66,6 +72,8 @@ const COPY: Record<RelayErrorCode, string> = {
   "bad-token": "This phone was paired with an older code. Scan the new one in Settings → Phone & sharing.",
   "host-reset": "This computer was reset. Scan its new pairing code in Settings → Phone & sharing.",
   "unknown-phone": "Pairing is closed on your computer. Open Settings → Phone & sharing on it and scan the code again.",
+  denied: "Your computer didn't allow this phone. Pair again to ask once more.",
+  expired: "Your computer didn't answer in time. Open Settings → Phone & sharing on it and scan the code again.",
   "bad-host": "This isn't the computer this phone was paired with. Scan the code again in Settings → Phone & sharing.",
   lost: "Connection lost. Reconnect to your computer. Check the Chat before sending again.",
 };
@@ -76,12 +84,14 @@ const notSent = (error: unknown) =>
     : error;
 
 const ACCEPT = 0x02,
-  REFUSED = 0x04;
+  REFUSED = 0x04,
+  PENDING = 0x05;
 const CLOSE_HOST_OFFLINE = 4404;
 const BACKOFF = [1000, 2000, 5000, 10000, 30000];
 const PING = 20_000;
 const SILENCE = 45_000;
 const HANDSHAKE = 15_000;
+const ALLOW_WAIT = 11 * 60_000;
 const REQUEST_TIMEOUT = 30_000;
 const RESUME_PING = 150;
 const ALIVE_WAIT = 1_500;
@@ -102,6 +112,14 @@ function toBytes(data: unknown): Uint8Array | null {
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
   if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   return null;
+}
+
+function refusalCode(refusal: { code?: unknown; reason?: unknown } | null, held: boolean): RelayErrorCode {
+  if (refusal?.code === "bad-token") return refusal.reason === "reset" ? "host-reset" : "bad-token";
+  if (refusal?.code !== "unknown-phone") return "lost";
+  if (refusal.reason === "denied") return "denied";
+  if (refusal.reason === "busy") return "lost";
+  return refusal.reason === "expired" || held ? "expired" : "unknown-phone";
 }
 
 function decodeMessage(channel: Channel, bytes: Uint8Array): RelayMessage {
@@ -228,10 +246,35 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
     let c: Conn | null = null;
     let over = false;
     let handshake: unknown;
+    let allowDeadline: unknown;
+    let code: string | null = null;
+    const settlePending = () => {
+      timers.clearTimeout(allowDeadline);
+      if (code === null) return;
+      code = null;
+      try {
+        options.onPending?.(null);
+      } catch {}
+    };
+    const holding = () => {
+      timers.clearTimeout(handshake);
+      handshake = timers.setTimeout(() => end(fail("lost")), SILENCE);
+      if (code !== null) return;
+      try {
+        code = phonePairingCode({ phone: options.identity, host });
+      } catch {
+        return end(fail("lost"));
+      }
+      allowDeadline = timers.setTimeout(() => end(fail("expired"), true), ALLOW_WAIT);
+      try {
+        options.onPending?.(code);
+      } catch {}
+    };
     const end = (error: RelayTransportError, refusal = false) => {
       if (over) return;
       over = true;
       timers.clearTimeout(handshake);
+      settlePending();
       track(end, false);
       try {
         socket.close();
@@ -278,17 +321,19 @@ function openRelayAt(endpoint: string, track: TrackEnd, hooks: OpenHooks): Promi
         }
         return;
       }
+      if (bytes[0] === PENDING) return options.waitForApproval === false ? end(fail("unknown-phone"), true) : holding();
       timers.clearTimeout(handshake);
       if (bytes[0] === REFUSED) {
         let refusal: { code?: unknown; reason?: unknown } | null = null;
         try {
           refusal = JSON.parse(decoder.decode(bytes.subarray(1)));
         } catch {}
-        const code = refusal?.code === "bad-token" && refusal.reason === "reset" ? "host-reset" : refusal?.code;
-        const final = code === "bad-token" || code === "host-reset" || code === "unknown-phone";
-        return end(final ? fail(code) : fail("lost"), final);
+        const reason = refusalCode(refusal, code !== null);
+        const final = reason !== "lost";
+        return end(fail(reason), final);
       }
       if (bytes[0] !== ACCEPT) return end(fail("lost"));
+      settlePending();
       let channel: ReturnType<typeof phoneFinish>;
       try {
         channel = phoneFinish({ ephemeral: hello.ephemeral, phone: options.identity, host, reply: bytes });

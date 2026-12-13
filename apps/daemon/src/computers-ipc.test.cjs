@@ -45,14 +45,14 @@ test("adding tells the asking window when the other Mac asks its owner, and a re
   const { call, windowSent } = setup({
     async add(link, options, { onPending }) {
       calls.push([link, options]);
-      onPending();
+      onPending("042917");
       if (link === "bad") throw Object.assign(new Error("studio didn't allow this Mac."), { code: "denied" });
       return studio;
     },
   });
   assert.deepEqual(await call("computers:add", "milagre://pair?x", { name: "Studio" }), { ok: true, computer: studio });
   assert.deepEqual(calls, [["milagre://pair?x", { name: "Studio" }]]);
-  assert.deepEqual(windowSent, [["computers:pending", undefined]]);
+  assert.deepEqual(windowSent, [["computers:pending", { code: "042917" }]]);
   assert.deepEqual(await call("computers:add", "bad", {}), { ok: false, code: "denied", message: "studio didn't allow this Mac." });
   assert.deepEqual(await call("computers:add", "plain", { name: 7 }), { ok: true, computer: studio });
   assert.deepEqual(calls.at(-1), ["plain", { name: undefined }], "a name that isn't text is left out");

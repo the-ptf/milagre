@@ -181,6 +181,26 @@ export function hostAccept({ host, hello, isKnown, canPair = false, fleetAccess,
   };
 }
 
+const CODE_CONTEXT = encoder.encode("milagre pairing code v1");
+function pairingCode(hostKey, phoneKey, shared) {
+  const input = new Uint8Array(CODE_CONTEXT.length + 96);
+  input.set(CODE_CONTEXT);
+  input.set(hostKey, CODE_CONTEXT.length);
+  input.set(phoneKey, CODE_CONTEXT.length + 32);
+  input.set(shared, CODE_CONTEXT.length + 64);
+  const digest = nacl.hash(input);
+  return String(new DataView(digest.buffer, digest.byteOffset).getUint32(0) % 1000000).padStart(6, "0");
+}
+
+/**
+ * The six digits a device waiting for its first Allow shows, and the computer shows beside its request. Both keys and
+ * the secret they share go in, so the relay, which sees only public keys, can neither compute a device's code nor
+ * forge a hello that matches it. The code stays the same across redials of one device to one computer.
+ */
+export const phonePairingCode = ({ phone, host }) => pairingCode(host, phone.publicKey, nacl.box.before(host, phone.secretKey));
+export const hostPairingCode = ({ host, phone }) => pairingCode(host.publicKey, phone, nacl.box.before(phone, host.secretKey));
+export const formatPairingCode = (code) => (/^\d{6}$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+
 export function phoneFinish({ ephemeral, phone, host, reply }) {
   if (reply[0] !== ACCEPT) throw new Error("Not an accept");
   const eph = reply.slice(1, 33),

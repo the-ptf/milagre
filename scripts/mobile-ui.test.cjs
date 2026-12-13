@@ -606,6 +606,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "chat-phone-header",
           "chat-transcript-rows",
           "chat-transcript-data",
+          "chat-transcript-notices",
+          "orchestrator-task-strip",
           "chat-follow",
           "use-header-autohide",
           "chat-composer-dock",
@@ -3888,6 +3890,8 @@ function familyPullDown(title) {
 // The Chat's composer dock and New Chat tray (chat-composer-dock.tsx, new-chat-tray.tsx) draw in place, as React would, so a
 // test reaches the field, its controls and the tray's menus in the pane's tree.
 const CHAT_PARTS = new Set([
+  "ChatTranscriptNotices",
+  "TaskStrip",
   "ChatComposerDock",
   "ComposerTray",
   "DockChips",
@@ -3923,6 +3927,7 @@ function findAll(node, predicate, found = []) {
   return found;
 }
 function chatHost({
+  openURL,
   pickAttachments = async () => [],
   preparePastedImage = async () => {},
   call,
@@ -4066,7 +4071,7 @@ function chatHost({
     Platform: { OS: platform },
     Keyboard: { dismiss() {} },
     Alert: { alert },
-    Linking: {},
+    Linking: { openURL },
     StyleSheet: { absoluteFill: {} },
     useColorScheme: () => "light",
     useWindowDimensions: () => ({ width: screenWidth, height: 874, right: sideColumn }),
@@ -9801,6 +9806,7 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   };
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
   const phoneRandom = (n) => new Uint8Array(n);
+  const approvals = load("pairing-approval.ts", { react: hookHost() });
   const { relayRuntime } = load("relay-native.ts", {
     "expo-crypto": { randomUUID: require("node:crypto").randomUUID },
     "react-native": { AppState: appState },
@@ -9832,9 +9838,14 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
     "./phone-identity": { phoneIdentity: async () => identity, phoneRandom },
     "./phone-name-native": { phoneName: "Victor's iPhone" },
     "./routes-native": routesNative(),
+    "./pairing-approval": approvals,
   });
   const link = (hostId, key = "K".repeat(43)) => ({ url: "wss://relay.milagre.cloud", hostId, key });
   const a = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) });
+  a.options.onPending("042917");
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), "042917", "a held pairing's code reaches the waiting screen for that computer");
+  a.options.onPending(null);
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), null);
   assert.equal(await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) }), a, "one transport per Mac");
   assert.equal(a.options.identity, identity);
   assert.equal(a.options.random, phoneRandom);
@@ -11160,6 +11171,29 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
   }
 }
 
+test("offline task follow-ups honor Queue without showing saved run activity", async () => {
+  const queued = [];
+  const screen = ongoingChatHost({
+    contextSettings: { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: "queue" },
+    localOutbox: { getSnapshot: () => ({ loaded: true, items: [] }), enqueue: async (item) => queued.push(item), flush: async () => {} },
+  });
+  Object.assign(screen.session.snapshot.project.state.sessions[7], { provider: "claude", orchestrator: { taskId: "task-7" } });
+  screen.session.snapshot.runs.runs["/p#7"] = { startedAt: Date.now(), questions: [], approvals: [], steps: [] };
+  screen.session.error = "Disconnected";
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "RunIndicator"),
+    undefined,
+  );
+  screen.send();
+  await settle();
+  assert.equal(queued[0].request.delivery, "queue");
+  assert.equal(
+    screen.calls.some((call) => call.method === "chat:send"),
+    false,
+  );
+});
+
 function transcriptMessages(screen) {
   const messages = [];
   find(screen.render(), (node) => {
@@ -11864,6 +11898,36 @@ test("a route handoff never reads the new Chat id from the previous computer or 
   screen.params.hostId = "other-computer";
   screen.render();
   assert.equal(reads.length, 0);
+});
+
+test("a Chat retry waits for its own read and reports a failure even with a prefetch in flight", async () => {
+  const react = hookHost();
+  const { useChatPage, prefetchChatPage } = load("chat-pages.ts", {
+    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
+  });
+  const first = deferred();
+  let reads = 0;
+  const client = {
+    url: "retry-race",
+    chatMessages: async () => {
+      if (++reads === 1) return first.promise;
+      if (reads === 2) throw new Error("Read timed out");
+      return { messages: [], hasMore: false, total: 0 };
+    },
+  };
+  const render = () => {
+    react.begin();
+    return useChatPage(client, "/p", 7);
+  };
+  prefetchChatPage(client, "/p", 7);
+  const retry = render().retry();
+  assert.equal(reads, 1);
+  first.resolve({ messages: [], hasMore: false, total: 0 });
+  assert.equal(await retry, "Read timed out");
+  assert.equal(render().error, "Read timed out");
+  assert.equal(await render().retry(), undefined);
+  assert.equal(render().error, undefined);
+  assert.equal(reads, 3);
 });
 
 test("a mobile tail refresh retains history loaded while it was in flight", async () => {
@@ -21107,14 +21171,11 @@ test("Add computer can remove the public fallback before pairing a pasted invita
     "@milagre/shared/site-links": require("@milagre/shared/site-links"),
     "@milagre/shared/pairing-link": pairing,
     "../pairing": pairing,
-    "../session": {
-      useSession: () => ({
-        connect: async (value) => {
-          connected.push(value);
-          return false;
-        },
-      }),
+    "../pairing-steps": {
+      PairingStepView: "PairingStepView",
+      usePairingSteps: () => ({ step: { kind: "idle" }, start: (value) => connected.push(value), connect() {}, cancel() {} }),
     },
+    "../pairing-approval": { usePairingCode: () => null },
     "../icons": { Icon: "Icon" },
     "../settings-list": { Group: "Group", Row: "Row" },
     "../ui": {
@@ -21147,6 +21208,155 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.url, direct[0]);
   assert.deepEqual(Array.from(connected[0].relay.direct), direct);
   assert.equal(connected[0].relay.key, identity.key);
+});
+
+function pairingLinkScreen({ hosts = [], params, connects = true }) {
+  const pairingLink = require("@milagre/shared/pairing-link");
+  const { RelayTransportError } = require("../apps/mobile/src/relay-transport.ts");
+  const host = hookHost({ effects: true });
+  const seen = { connected: [], forgotten: [], routes: [], transports: 0, ready: null };
+  const approvals = load("pairing-approval.ts", { react: host });
+  const steps = load("pairing-steps.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "@milagre/shared/relay-crypto": require("@milagre/shared/relay-crypto"),
+    "./client": { validRelay: pairingLink.validRelay },
+    "./hosts-store": { pairingConflict: require("../apps/mobile/src/hosts-store.ts").pairingConflict },
+    "./icons": { SpinnerRing: "SpinnerRing" },
+    "./pairing-approval": approvals,
+    "./relay-native": {
+      relayRuntime: {
+        async transport() {
+          seen.transports++;
+          return { ready: () => new Promise((resolve, reject) => (seen.ready = { resolve, reject })) };
+        },
+        forget: (id) => seen.forgotten.push(id),
+      },
+    },
+    "./relay-transport": { RelayTransportError },
+    "./session": {
+      useSession: () => ({
+        hosts,
+        connect: async (pairing) => {
+          seen.connected.push(pairing);
+          return connects;
+        },
+      }),
+    },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const { default: PairLink } = load("app/pair.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+    "expo-router": { Stack: { Screen: "Screen" }, router: { dismissAll() {}, replace: (to) => seen.routes.push(to) }, useLocalSearchParams: () => params },
+    "../pairing": pairingLink,
+    "../pairing-steps": steps,
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const render = () => {
+    host.begin();
+    const link = PairLink();
+    const view = find(link.type(link.props), (node) => node.type === steps.PairingStepView);
+    return view.type(view.props);
+  };
+  const button = (title) => find(render(), (node) => node.type === "PillButton" && node.props.title === title);
+  return { seen, render, button, unmount: () => host.unmount(), approvals: approvals.pairingApprovals, RelayTransportError };
+}
+
+test("a pairing link asks first, shows the code while the computer holds it, and connects only once allowed", async () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  const allowed = pairingLinkScreen({ params });
+  assert.equal(textOf(find(allowed.render(), (node) => node.type === "Text")), "Pair with Studio?");
+  assert.equal(allowed.button("Pair").props.secondary, undefined);
+  assert.equal(allowed.seen.transports, 0, "opening the link connects nothing before the user agrees");
+  allowed.button("Pair").props.onPress();
+  await tick();
+  allowed.approvals.set(hostId, "042917");
+  const waiting = allowed.render();
+  assert.ok(find(waiting, (node) => textOf(node) === "Waiting for approval on Studio"));
+  assert.ok(find(waiting, (node) => node.type === "Text" && node.props.children === "042 917"));
+  assert.deepEqual(allowed.seen.connected, [], "the Chat list waits for the computer's Allow");
+  allowed.approvals.set(hostId, null);
+  allowed.seen.ready.resolve();
+  await tick();
+  assert.equal(allowed.seen.connected.length, 1);
+  assert.deepEqual(allowed.seen.routes, ["/projects"]);
+
+  const cancelled = pairingLinkScreen({ params });
+  cancelled.button("Pair").props.onPress();
+  await tick();
+  cancelled.approvals.set(hostId, "042917");
+  cancelled.button("Cancel").props.onPress();
+  assert.deepEqual(cancelled.seen.forgotten, [hostId], "cancelling while held drops the held connection");
+  assert.equal(cancelled.approvals.get(hostId), null);
+  assert.deepEqual(cancelled.seen.routes, ["/"]);
+
+  const denied = pairingLinkScreen({ params });
+  denied.button("Pair").props.onPress();
+  await tick();
+  denied.seen.ready.reject(new denied.RelayTransportError("denied", "Your computer didn't allow this phone. Pair again to ask once more."));
+  await tick();
+  assert.match(find(denied.render(), (node) => node.type === "ErrorNotice").props.message, /didn't allow this phone/);
+  assert.deepEqual(denied.seen.forgotten, [hostId], "a refused pairing starts fresh on Try again");
+  assert.ok(denied.button("Try again"));
+
+  const left = pairingLinkScreen({ params });
+  left.button("Pair").props.onPress();
+  await tick();
+  left.approvals.set(hostId, "042917");
+  left.unmount();
+  assert.deepEqual(left.seen.forgotten, [hostId], "leaving the screen while held drops the held connection");
+  left.seen.ready.resolve();
+  await tick();
+  assert.deepEqual([left.seen.connected, left.seen.routes], [[], []], "an Allow after leaving neither connects nor navigates");
+
+  const early = pairingLinkScreen({ params });
+  early.button("Pair").props.onPress();
+  await tick();
+  early.unmount();
+  assert.deepEqual(early.seen.forgotten, [hostId], "leaving before the computer answers closes the connection too");
+
+  const late = pairingLinkScreen({ params });
+  late.button("Pair").props.onPress();
+  await tick();
+  late.seen.ready.resolve();
+  await tick();
+  late.unmount();
+  assert.deepEqual(late.seen.forgotten, [], "leaving once allowed keeps the connection the Chat list uses");
+
+  const superseded = pairingLinkScreen({ params, connects: false });
+  superseded.button("Pair").props.onPress();
+  await tick();
+  superseded.seen.ready.resolve();
+  await tick();
+  assert.equal(superseded.seen.connected.length, 1);
+  assert.ok(superseded.button("Pair"), "a connect another one replaced goes back to asking, not a stuck spinner");
+  assert.deepEqual(superseded.seen.routes, []);
+});
+
+test("a pairing link for a saved computer with another key defaults to Cancel", () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const hosts = [{ id: `relay://${hostId}`, name: "Studio", relay: { url: "wss://relay.milagre.cloud", hostId, key: "B".repeat(42) + "A" } }];
+  const screen = pairingLinkScreen({ hosts, params });
+  assert.equal(textOf(find(screen.render(), (node) => node.type === "Text")), "This isn't the computer you paired before");
+  const buttons = findAll(screen.render(), (node) => node.type === "PillButton");
+  assert.deepEqual(
+    buttons.map((node) => [node.props.title, Boolean(node.props.secondary), Boolean(node.props.destructive)]),
+    [
+      ["Cancel", false, false],
+      ["Pair anyway", true, true],
+    ],
+  );
+  screen.button("Cancel").props.onPress();
+  assert.equal(screen.seen.transports, 0);
+  assert.deepEqual(screen.seen.routes, ["/"]);
 });
 
 test("phone changes choose a comparison branch and keep its base when opening a diff; commit details expand", () => {
@@ -21522,6 +21732,151 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
+test("Try again on an offline task refreshes its computer, active session and failed Chat page", async (t) => {
+  const hosts = [];
+  const screen = chatHost({
+    computers: {
+      useNewChatProjects: () => [],
+      useNoProjectChoice: () => undefined,
+      useComputerViews: () => [],
+      allComputers: { viewOf: () => undefined, refreshHosts: async (ids) => hosts.push(...ids) },
+    },
+  });
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.messagesInChats = true;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  let attempts = 0;
+  const reconnect = deferred();
+  screen.session.refresh = async () => {
+    if (++attempts === 1) throw new Error("Offline");
+    if (attempts === 2) return reconnect.promise;
+    screen.session.error = "";
+  };
+  let reads = 0;
+  globalThis.chatPage = (client, path, id) =>
+    client && path === "/p" && id === 7
+      ? { messages: [], loading: false, total: 0, retry: async () => (++reads === 1 ? "Read timed out" : undefined) }
+      : undefined;
+  t.after(() => delete globalThis.chatPage);
+  const strip = () => find(screen.render(), (node) => node.type?.name === "TaskStrip");
+  const retry = () => find(strip(), (node) => node.type === "Pressable" && textOf(node) === "Try again");
+  await retry().props.onPress();
+  assert.match(textOf(strip()), /Couldn't reconnect/);
+  assert.equal(reads, 0);
+  const pending = retry().props.onPress();
+  assert.equal(reads, 0);
+  reconnect.resolve();
+  await pending;
+  assert.equal(reads, 1);
+  assert.match(textOf(strip()), /Couldn't load this Chat/);
+  await retry().props.onPress();
+  assert.equal(attempts, 3);
+  assert.equal(reads, 2);
+  assert.deepEqual(hosts, ["mac", "mac", "mac"]);
+  assert.equal(retry(), undefined);
+});
+
+test("a task Chat disconnected before its first read only claims a saved copy once it has messages", () => {
+  const screen = chatHost();
+  screen.params.id = "7";
+  const { state } = screen.session.snapshot.project;
+  state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  const strip = () => textOf(find(screen.render(), (node) => node.type?.name === "TaskStrip"));
+  assert.doesNotMatch(strip(), /Saved copy|No saved messages/);
+  screen.session.error = "Disconnected";
+  assert.match(strip(), /No saved messages/);
+  assert.doesNotMatch(strip(), /Saved copy/);
+  state.messages = [{ id: 1, session_id: 7, role: "user", body: "Hello" }];
+  assert.match(strip(), /Saved copy/);
+});
+
+test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
+  const screen = chatHost();
+  const react = hookHost();
+  const task = { id: "home-task", state: "started", projectPath: "/p", sessionId: 7, remoteComputerId: "peer", remoteTaskId: "peer-task", computer: "Studio" };
+  const item = { task, away: { reason: "offline", computer: "Studio" }, kind: "remote" };
+  const peer = (hostId, taskId) => {
+    const sessions = { 7: { id: 7, orchestrator: { taskId } } };
+    const copy = { project: { path: "/p", state: { sessions, messagesInChats: true } } };
+    return { hostId, name: "Studio", state: "offline", copies: new Map([["/p", copy]]) };
+  };
+  const views = [peer("wrong", "unrelated"), peer("right", "peer-task")];
+  const allComputers = { views: () => views, viewOf: (id) => views.find((view) => view.hostId === id), hostFor: (id) => ({ id }) };
+  const pages = new Map([["wrong|/p#7", { messages: [{}] }]]);
+  const opened = [];
+  const session = { client: { url: "home" }, navigationVersion: () => 0, openCachedChat: (...args) => opened.push(args) };
+  const modules = {
+    react,
+    "expo-router": { router: screen.router },
+    "./all-computers": { allComputers },
+    "./chat-pages": { recallChatPage: async () => {}, peekChatPage: (key) => pages.get(key) },
+    "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
+    "./beside-session": {},
+  };
+  const actions = load("orchestrator-actions.ts", modules);
+  await actions.openBoardItem(item, task.id, session, "home", { fromSheet: true });
+  assert.equal(opened.length, 0);
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(screen.router.pushed.at(-1).params.id, task.id);
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
+  const { OrchestratorTaskSheet } = load("orchestrator-task-sheet.tsx", {
+    ...modules,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text" },
+    "./orchestrator-actions": actions,
+    "./orchestrator-task-away": { TaskAwayNotice: "TaskAwayNotice" },
+    "./orchestrator-cards": { TaskMark: "TaskMark" },
+    "./orchestrator-task-actions": {},
+    "./confirm-store": {},
+    "./session": { useSession: () => session },
+    "./ui": { useSheetBottomInset: () => 0, PageScroll: "PageScroll", PillButton: "PillButton" },
+    "./use-orchestrator": { useOrchestrator: () => ({ snapshot: { tasks: [task], settings: {} }, store: {} }) },
+    "./use-orchestrator-client": { useOrchestratorClient: () => ({ hostId: "home" }) },
+    "./use-orchestrator-board": { useOrchestratorBoard: () => ({ items: [item] }) },
+    "./use-orchestrator-lists": { useOrchestratorProjects: () => [] },
+  });
+  const render = (props = {}) => {
+    react.begin();
+    return OrchestratorTaskSheet({ taskId: task.id, ...props });
+  };
+  const open = (tree) => find(tree, (node) => node.props?.title === "Open Chat");
+  const saved = (tree) => find(tree, (node) => node.type === "TaskAwayNotice").props.saved;
+  assert.equal(saved(render({ inChat: true })), false);
+  assert.equal(open(render()), undefined);
+  pages.set("right|/p#7", { messages: [{}] });
+  const tree = render();
+  assert.equal(saved(tree), true);
+  assert.equal(
+    find(tree, (node) => node.type?.name === "Actions"),
+    undefined,
+  );
+  assert.equal(open(render({ inChat: true })), undefined);
+  assert.match(textOf(render({ owner: "other", inChat: true })), /original board/);
+  await open(tree).props.onPress();
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][2].id, "right");
+  assert.equal(opened[0][4], "peer-task");
+  assert.equal(screen.router.pushed.at(-1).params.angeloHome, "home");
+  assert.equal(screen.router.pushed.at(-1).params.hostId, "right");
+  task.state = "failed";
+  item.kind = "failed";
+  assert.ok(open(render()));
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/chat");
+  assert.equal(opened.length, 2);
+  pages.clear();
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat", fromSheet: true });
+  assert.equal(screen.router.pushed.at(-1).pathname, "/orchestrator-task");
+  assert.equal(opened.length, 2);
+  views.pop();
+  assert.equal(actions.taskHost(task, "home", views), undefined);
+  await actions.openBoardItem(item, task.id, session, "home", { target: "chat" });
+  assert.equal(screen.router.pushed.at(-1).params.owner, "home");
+  assert.match(screen.router.pushed.at(-1).params.error, /Pair Studio/);
+});
+
 for (const source of ["assistant", "task"]) {
   test(`the ${source} Chat opened from Angelo closes from the button beside the phone Chat menu`, async () => {
     const screen = chatHost();
@@ -21530,10 +21885,13 @@ for (const source of ["assistant", "task"]) {
     const { openAssistantChat, openTaskChat } = load("orchestrator-actions.ts", {
       react: {},
       "expo-router": { router: screen.router },
-      "./all-computers": { allComputers: { views: () => [] } },
+      "./all-computers": { allComputers: { views: () => [], viewOf: () => undefined } },
+      "./chat-pages": {},
+      "./orchestrator-board": require("../apps/mobile/src/orchestrator-board.ts"),
       "./beside-session": {},
     });
-    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1 };
+    const taskId = source === "assistant" ? require("@milagre/shared/orchestrator").ASSISTANT_TASK_ID : "task-7";
+    screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId } };
     if (source === "assistant") await openAssistantChat({ client: { call: async () => target }, hostId: client.url }, screen.session);
     else await openTaskChat(target, screen.session, client.url);
     assert.equal(screen.router.pushed.length, 1);
@@ -21541,6 +21899,15 @@ for (const source of ["assistant", "task"]) {
     assert.equal(route.pathname, "/chat");
     Object.assign(screen.params, route.params);
     const tree = screen.render();
+    const details = find(tree, (node) => node.props?.accessibilityLabel === "Angelo task details");
+    if (source === "task") {
+      details.props.onPress();
+      const sheet = screen.router.pushed.at(-1);
+      assert.equal(sheet.pathname, "/orchestrator-task");
+      assert.equal(sheet.params.id, taskId);
+      assert.equal(sheet.params.from, "chat");
+      assert.equal(sheet.params.owner, client.url);
+    } else assert.equal(details, undefined);
     const group = find(tree, (node) => node.type?.name === "HeaderActionGroup");
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction");
     assert.deepEqual(
@@ -21552,6 +21919,65 @@ for (const source of ["assistant", "task"]) {
     assert.equal(screen.router.backs, 1);
   });
 }
+
+test("the replacement task Chat shows the failed reply and its attachment for manual recovery", () => {
+  const react = hookHost();
+  const recovered = [];
+  const item = {
+    id: "queued",
+    owner: "/p",
+    computerId: "mac",
+    taskId: "task",
+    status: "failed",
+    phase: "ready",
+    request: { sessionId: 7, body: "Check this" },
+    attachments: [{ name: "log.txt" }],
+  };
+  const { OfflineTray } = load("offline-tray.tsx", {
+    react,
+    "./outbox": { useOutbox: () => ({ items: [item] }), outbox: { recover: async (...args) => recovered.push(args) } },
+    "./theme": themeHooks,
+    "./primitives/icon-button": { IconButton: "IconButton" },
+    "./primitives/press-style": {},
+    "./primitives/tap": {},
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+  });
+  const chat = { id: 9, worktree_id: 2, orchestrator: { taskId: "task" } };
+  const tray = OfflineTray({ target: { computerId: "mac", owner: "/p", sessionId: 9, chat } });
+  const row = find(tray, (node) => node.type?.name === "Row");
+  const shown = row.type(row.props);
+  assert.match(textOf(shown), /Check this.*log.txt.*previous task Chat/);
+  assert.equal(recovered.length, 0);
+  find(shown, (node) => node.props?.label === "Send to this Chat").props.onPress();
+  assert.deepEqual(recovered, [["queued", { sessionId: 9, worktreeId: 2 }]]);
+});
+
+test("retrying an offline task PR clears the previous opening error", async (t) => {
+  const url = "https://github.com/o/r/pull/90";
+  let attempts = 0;
+  const screen = chatHost({
+    worktreePath: "/p-fix",
+    openURL: async (target) => {
+      assert.equal(target, url);
+      if (++attempts === 1) throw new Error("Offline");
+    },
+  });
+  screen.params.id = "7";
+  screen.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, orchestrator: { taskId: "task-7" } };
+  screen.session.error = "Disconnected";
+  globalThis.chatPullRequest = { number: 90, state: "OPEN", url };
+  t.after(() => delete globalThis.chatPullRequest);
+  const open = () => find(screen.render(), (node) => node.type?.name === "HeaderAction" && node.props.label === "Pull request #90").props.onPress();
+  const error = () => find(screen.render(), (node) => node.props?.message === "Couldn’t open the pull request.");
+  open();
+  await settle();
+  assert.ok(error());
+  open();
+  await settle();
+  assert.equal(attempts, 2);
+  assert.equal(error(), undefined);
+});
 
 test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;
@@ -23185,6 +23611,31 @@ test("a Subchat opens under a capsule that goes back to its parent alone; a top 
     undefined,
     "hidden in a secondary pane",
   );
+});
+
+test("a delegated task keeps its parent bookmark, task actions and offline retry above the transcript", () => {
+  const host = ongoingChatHost();
+  const { sessions } = host.session.snapshot.project.state;
+  sessions[1] = { id: 1, title: "Parent" };
+  Object.assign(sessions[7], { parent: 1, orchestrator: { taskId: "task-7" } });
+  host.params.angeloHome = "home";
+  for (const offline of [false, true]) {
+    host.session.error = offline ? "Disconnected" : "";
+    const tree = host.render();
+    const bookmark = find(tree, (node) => node.type === "SubchatBookmarkHost");
+    const strip = find(tree, (node) => node.type?.name === "TaskStrip");
+    assert.ok(bookmark && strip);
+    assert.ok(strip.props.top >= bookmark.props.top + 40);
+    const list = find(tree, (node) => node.type === "KeyboardChatScrollView");
+    const padding = [list.props.contentContainerStyle].flat(Infinity).find((style) => style?.paddingTop !== undefined).paddingTop;
+    assert.ok(padding >= strip.props.top + (offline ? 92 : 40));
+    assert.equal(Boolean(find(strip, (node) => node.type === "Pressable" && textOf(node) === "Try again")), offline);
+    find(strip, (node) => node.props?.accessibilityLabel === "Angelo task details").props.onPress();
+    assert.equal(host.router.pushed.at(-1).params.id, "task-7");
+    assert.equal(host.router.pushed.at(-1).params.owner, "home");
+    bookmark.props.onBack("/p#1");
+    assert.equal(host.router.pushed.at(-1).params.id, "1");
+  }
 });
 
 test("a Subchat's transcript leaves room for its capsule: its content and message jumps sit 16 lower", () => {

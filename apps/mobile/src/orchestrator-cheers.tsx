@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { ArrowDown01Icon, CheckmarkCircle02Icon, GitMergeIcon } from "./icon-data";
 import { cheerLabel, newlyDone } from "@milagre/shared/orchestrator-thread";
@@ -45,9 +44,9 @@ function Mark({ merged }: { merged: boolean }) {
  * each one. Pebble hops once when a task joins the line, never again when the screen opens.
  */
 /** The finished tasks placed after one message (`after` null: before the first), as one folded line. */
-export function CheersAfter({ cheers, after, color }: { cheers: readonly Cheer[]; after: string | null; color: string }) {
+export function CheersAfter({ cheers, after, color, onOpen }: { cheers: readonly Cheer[]; after: string | null; color: string; onOpen: (id: string) => void }) {
   const here = cheers.filter((cheer) => cheer.after === after);
-  return here.length ? <CheerGroup cheers={here} color={color} onOpen={(id) => router.push({ pathname: "/orchestrator-task", params: { id } })} /> : null;
+  return here.length ? <CheerGroup cheers={here} color={color} onOpen={onOpen} /> : null;
 }
 
 /** A run of thread events folded into one line like a turn's tool calls, tapped open to list each one. */

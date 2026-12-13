@@ -277,6 +277,21 @@ test("full control keeps files and Browser page leases within the shared Project
   await assert.rejects(media(unshared), /Outside/);
   await assert.rejects(policy.media(home, unshared, sending), /Outside/);
   const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  for (const access of [chatsOnly, policy]) {
+    const target = [project, 1, "task"];
+    const verify = async (method, args) => {
+      assert.equal(method, "chat:task-target");
+      assert.deepEqual(args, target);
+      return true;
+    };
+    assert.equal(await access.call("chat:task-target", target, verify), true);
+    await assert.rejects(access.call("chat:task-target", [home, 1, "task"], verify), /Outside/);
+    await assert.rejects(access.call("orchestrator:read", [], verify), /Outside|unavailable with this Fleet access/);
+    const reply = { projectPath: project, sessionId: 1, body: "reply", expectedTaskId: "task" };
+    await access.call("chat:send", [reply], sending);
+    assert.equal(sent.at(-1).expectedTaskId, "task");
+    await assert.rejects(access.call("chat:send", [{ ...reply, expectedTaskId: 1 }], sending), /Outside/);
+  }
   await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
   await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", files: [file], prompt: "other" }], sending);
   assert.deepEqual({ files: sent.at(-1).files, prompt: sent.at(-1).prompt }, { files: [], prompt: "hi" });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { retryDelivery, retryKind, retrySend } from "./send-retry.mjs";
+import { retryDelivery, retryKind, retrySend, TASK_CHAT_CHANGED } from "./send-retry.mjs";
 
 // A clock the waits move forward, so a test runs the whole budget at once.
 function clock() {
@@ -161,6 +161,35 @@ test("a delivery whose status check fails resends, and one past its budget asks 
   assert.deepEqual(late, { sessionId: 9 });
 });
 
+test("an unsent last attempt cannot make an earlier uncertain send safe to hand off to the outbox", async () => {
+  const lost = Object.assign(new Error("Connection lost"), { retry: "unknown" });
+  for (const [unavailable, reason] of [
+    [false, "Studio is offline. Your command was not sent."],
+    [true, "Studio is offline. Your command was not sent."],
+    [true, TASK_CHAT_CHANGED],
+  ]) {
+    let attempts = 0;
+    await assert.rejects(
+      retryDelivery(
+        async () => {
+          if (++attempts === 1) throw lost;
+          throw new Error(reason);
+        },
+        {
+          status: async () => {
+            if (unavailable) throw new Error("Status unavailable");
+            return null;
+          },
+          budget: 1500,
+          ...clock(),
+        },
+      ),
+      (error) => retryKind(error) === "unknown",
+    );
+    assert.equal(attempts, 2);
+  }
+});
+
 test("a delivery the computer never received is resent without asking, and an answer is not retried", async () => {
   let checks = 0;
   const unsent = Object.assign(new Error("busy"), { status: 429 });
@@ -187,27 +216,4 @@ test("a delivery the computer never received is resent without asking, and an an
     refused,
   );
   assert.equal(tries, 1);
-});
-
-test("a delivery that gives up after a try that may have arrived fails as unknown, even when its last try never left", async () => {
-  const lost = Object.assign(new Error("Connection lost."), { retry: "unknown" });
-  const unsent = Object.assign(new Error("busy"), { status: 429 });
-  let sends = 0;
-  const failure = await retryDelivery(
-    async () => {
-      sends++;
-      throw sends === 1 ? lost : unsent;
-    },
-    {
-      status: async () => {
-        throw lost;
-      },
-      budget: 10_000,
-      ...clock(),
-    },
-  ).catch((error) => error);
-  assert.ok(sends > 1);
-  assert.equal(retryKind(failure), "unknown");
-  assert.equal(failure.cause, unsent);
-  assert.doesNotMatch(failure.message, /not sent/);
 });

@@ -18,7 +18,7 @@ import { prepareAnswerImages } from "./attachments";
 import { ComposerQuestion } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
-import { openTaskChat, taskChatKey, taskClient } from "./orchestrator-actions";
+import { openBoardItem, taskChatKey, taskClient } from "./orchestrator-actions";
 import { TaskDesigns } from "./orchestrator-task-designs";
 import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { columnItems, projectName, type BoardItem } from "./orchestrator-board";
@@ -236,9 +236,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
               key={item.task.id}
               task={item.task}
               offered={item.designPick?.options}
-              onOpen={(design) =>
-                void openTaskChat(item.task, session, home.hostId, { fromSheet: true, design }).catch((failure: Error) => setError(failure.message))
-              }
+              onOpen={(design) => void openBoardItem(item, item.task.id, session, home.hostId, { target: "chat", fromSheet: true, design })}
             />
           )}
           {shownError ? <ErrorNotice message={shownError} /> : null}
@@ -252,7 +250,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
                 size="small"
                 variant="plain"
                 icon={ArrowUpRight01Icon}
-                onPress={() => void openTaskChat(item.task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
+                onPress={() => void openBoardItem(item, item.task.id, session, home.hostId, { target: "chat", fromSheet: true })}
               />
             )}
           </View>
