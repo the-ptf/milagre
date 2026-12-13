@@ -59,14 +59,14 @@ type ReplyTarget = { id: string; text: string };
 export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
 function outgoing(
-  id: number,
+  id: string,
   text: string,
   images: number,
   replyTo: ReplyTarget | null,
   call: string | null = null,
   videos: OrchestratorVideo[] = [],
 ): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
+  return { id, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
 }
 
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
@@ -77,6 +77,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
   let sent: Sent[] = [];
   let reads = 0;
   let sends = 0;
+  /** Sets this launch's temporary ids apart from an earlier launch's, which the host keeps as `sentAs` on saved messages. */
+  const launch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const gone = new Set<string>();
   let shown = state;
   const listeners = new Set<() => void>();
@@ -224,7 +226,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
       const entry: Sent = {
         task: null,
-        message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
+        message: outgoing(`sending-${launch}-${++sends}`, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
         after: Infinity,
       };
       sent = [...sent, entry];

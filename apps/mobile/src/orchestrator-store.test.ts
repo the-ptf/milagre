@@ -152,11 +152,13 @@ test("a reply sends the quoted message's id and shows the quote on the sent mess
   const quoted = { id: "m7", text: "Started Fix the rest timer in gym" };
   const sending = store.send("make it 90 seconds", { permissionMode: "auto", replyTo: quoted });
   assert.deepEqual(store.get().snapshot?.messages.at(-1)?.replyTo, quoted);
+  const shown = store.get().snapshot?.messages.at(-1)?.id;
   await sending;
   assert.deepEqual(
     mac.calls.find(([method]) => method === "orchestrator:send"),
-    ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", sentAs: "sending-1", replyTo: "m7" }]],
+    ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", sentAs: shown, replyTo: "m7" }]],
   );
+  assert.match(shown ?? "", /^sending-.+-1$/);
 });
 
 test("a direct run returns its Chat without inventing an optimistic task", async () => {
@@ -187,7 +189,7 @@ test("analysis selection reaches the computer with a phone's request and permiss
   await store.send("review authentication", { analysis, permissionMode: "ask" });
   assert.deepEqual(
     mac.calls.find(([method]) => method === "orchestrator:send"),
-    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask", sentAs: "sending-1" }]],
+    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask", sentAs: sentAsOf(mac.calls) }]],
   );
 });
 
@@ -211,4 +213,22 @@ test("a read that changed nothing leaves the shown thread as it was, and a chang
   assert.notEqual(messages[1], first.snapshot?.messages[1]);
   assert.equal(store.get().snapshot?.settings, first.snapshot?.settings);
   assert.equal(notified, 2);
+});
+
+function sentAsOf(calls: unknown[][]) {
+  const send = calls.find(([method]) => method === "orchestrator:send") as [string, [string, { sentAs?: string }]] | undefined;
+  return send?.[1][1].sentAs;
+}
+
+test("a temporary id is new on every launch, so a stop never finds a message an earlier launch sent", async () => {
+  const sent = [];
+  for (let launch = 0; launch < 2; launch += 1) {
+    const mac = host(snapshot({ enabled: true }));
+    const store = createOrchestratorStore(mac.client, appState);
+    await store.refresh();
+    await store.send("how is the PR?", { call: "call-1" });
+    sent.push(sentAsOf(mac.calls));
+  }
+  assert.match(sent[0] ?? "", /^sending-/);
+  assert.notEqual(sent[0], sent[1]);
 });
