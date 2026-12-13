@@ -7,6 +7,7 @@ import {
   FRAME,
   earlyTranscript,
   holdThinking,
+  resumeAll,
   toggleMicrophone,
   createTurnTracker,
   heardOwnVoice,
@@ -117,6 +118,21 @@ function useSpaceInterrupt(active: boolean, speaking: () => boolean, interrupt: 
   }, [active, speaking, interrupt]);
 }
 
+/** The reply stops where it is, even before its first line plays, until `resumeReply`. */
+function pauseReply(current: Speaker | null) {
+  if (!current) return;
+  current.paused = true;
+  void current.audio.suspend();
+}
+
+function resumeReply(current: Speaker | null, move: (phase: CallPhase) => void) {
+  if (!current?.paused) return false;
+  current.paused = false;
+  void current.audio.resume();
+  move("speaking");
+  return true;
+}
+
 /** Whether the caller muted themselves, at any point of the call, through the shared rule in `toggleMicrophone`. */
 function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void) {
   const [muted, setMuted] = useState(false);
@@ -202,14 +218,7 @@ export function useVoiceCall(
     if (cancel) void window.milagre.cancelSpeech().catch(() => {});
   }, []);
 
-  const resumeSpeaking = useCallback(() => {
-    const current = playback.current;
-    if (!current?.paused) return false;
-    current.paused = false;
-    void current.audio.resume();
-    move("speaking");
-    return true;
-  }, [move]);
+  const resumeSpeaking = useCallback(() => resumeReply(playback.current, move), [move]);
 
   const listen = useCallback(() => {
     if (live.current === "off" || live.current === "muted") return;
@@ -238,6 +247,7 @@ export function useVoiceCall(
   );
 
   const resumeWaiting = useCallback(() => response().resume(known.current), [response]);
+  const carryOn = useCallback(() => resumeAll({ speaking: resumeSpeaking, waiting: resumeWaiting }), [resumeSpeaking, resumeWaiting]);
 
   /** What you said, written down and sent; a noise or a filler word is dropped, and an interrupted reply carries on. */
   const endTurn = useCallback(
@@ -257,31 +267,33 @@ export function useVoiceCall(
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!resumeSpeaking() && !resumeWaiting() && live.current === "listening") listen();
+        if (!carryOn() && live.current === "listening") listen();
         return;
       }
       setError(null);
       response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, response, resumeSpeaking, resumeWaiting, setError, transcribe],
+    [carryOn, fail, listen, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
-      if (event.type === "start" && now === "thinking" && holdThinking(refs)) move("listening");
+      if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
+        pauseReply(playback.current);
+        move("listening");
+      }
       else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void window.milagre.warmOrchestratorCall({ voices: config.current.voices }).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
         request.current.clear();
-        playback.current.paused = true;
-        void playback.current.audio.suspend();
+        pauseReply(playback.current);
         move("listening");
         return;
       }
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
-      if (event.type === "misfire") return void (resumeSpeaking() || resumeWaiting());
+      if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;
       if (event.type === "timeout") return void endTurn(event.audio, early.current.take(turn, event.voiced));
       if (event.type !== "pause") return;
@@ -301,7 +313,7 @@ export function useVoiceCall(
           checking.current = false;
         });
     },
-    [endTurn, move, refs, resumeSpeaking, resumeWaiting, transcribe],
+    [carryOn, endTurn, move, refs, transcribe],
   );
 
   const openMic = useCallback(async () => {
@@ -317,6 +329,7 @@ export function useVoiceCall(
           return [];
         });
         if (chances.length) broken = false;
+        if (mute.micOff.current) return;
         chances.forEach((chance, index) => {
           const event = tracker.current.feed(frames[index] ?? new Float32Array(FRAME), chance);
           if (event) onTurn(event);

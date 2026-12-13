@@ -346,7 +346,11 @@ export function WorkingLine({ color, since, status, messageId, onStop }: Working
       style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs }}
     >
       <Mascot size={26} color={color} mood="thinking" gaze={gaze} live />
-      <Animated.View key={status} entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}>
+      <Animated.View
+        key={status}
+        entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}
+        style={{ flexShrink: 1, minWidth: 0 }}
+      >
         {reduced ? (
           <Text style={style}>{status}</Text>
         ) : (

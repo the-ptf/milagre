@@ -4,6 +4,7 @@ import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { callTerms, speechModelFor } from "@milagre/shared/dictation";
 import {
   holdThinking,
+  resumeAll,
   toggleMicrophone,
   micWatchdog,
   checkInterruption,
@@ -171,6 +172,13 @@ function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void)
   return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
 }
 
+function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => void) {
+  if (!current?.paused) return false;
+  current.resume();
+  move("speaking");
+  return true;
+}
+
 /**
  * A spoken conversation with the Orchestrator from the phone: the microphone, speech detection and speech-to-text run
  * on the phone; Bochecha's voice is made by the computer (Kokoro in the host) and played here sentence by sentence.
@@ -243,13 +251,7 @@ export function useOrchestratorCall(
     void resumeMic();
   }, [move, mute.micOff, resumeMic]);
 
-  const resumeSpeaking = useCallback(() => {
-    const current = playback.current;
-    if (!current?.paused) return false;
-    current.resume();
-    move("speaking");
-    return true;
-  }, [move]);
+  const resumeSpeaking = useCallback(() => resumeReply(playback.current, move), [move]);
 
   const timing = useRef<ReturnType<typeof voiceTiming> | null>(null);
   const notice = useRef<{ text: string; line?: Line } | null>(null);
@@ -274,6 +276,7 @@ export function useOrchestratorCall(
   const transcribe = useCallback((audio: Float32Array) => transcribeCall(audio, config.current, model.current), []);
 
   const resumeWaiting = useCallback(() => response().resume(known.current), [response]);
+  const carryOn = useCallback(() => resumeAll({ speaking: resumeSpeaking, waiting: resumeWaiting }), [resumeSpeaking, resumeWaiting]);
 
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
@@ -292,20 +295,23 @@ export function useOrchestratorCall(
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!resumeSpeaking() && !resumeWaiting() && live.current === "listening") listen();
+        if (!carryOn() && live.current === "listening") listen();
         return;
       }
       setError(null);
       response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, response, resumeSpeaking, resumeWaiting, setError, transcribe],
+    [carryOn, fail, listen, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
-      if (event.type === "start" && now === "thinking" && holdThinking(refs)) move("listening");
+      if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
+        playback.current?.pause();
+        move("listening");
+      }
       else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void config.current.client?.call("orchestrator:call:warm", [{ voices: config.current.voices }]).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
@@ -321,12 +327,12 @@ export function useOrchestratorCall(
         return;
       }
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
-      if (event.type === "misfire") return void (resumeSpeaking() || resumeWaiting());
+      if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;
       if (event.type === "pause" && !confirming.current) early.current.start(turn, event.voiced, () => transcribe(tracker.current.heard()));
       if (event.type === "timeout") void endTurn(event.audio, early.current.take(turn, event.voiced));
     },
-    [endTurn, move, refs, resumeSpeaking, resumeWaiting, transcribe],
+    [carryOn, endTurn, move, refs, transcribe],
   );
 
   /** Whether a voice over the reply lasted long enough to stop it, or was only a bump: lowered, then judged. */

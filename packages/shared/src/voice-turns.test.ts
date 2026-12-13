@@ -19,6 +19,7 @@ import {
   holdThinking,
   resumeThinking,
   toggleMicrophone,
+  resumeAll,
   CONTINUATION_MS,
   spokenRequest,
   thinkingCueSamples,
@@ -679,4 +680,12 @@ test("muting while talking over the thinking goes back to waiting for its answer
     true,
   );
   assert.equal(waited, 1);
+});
+
+test("a noise over the thinking, once a reply had started, carries on both the wait and the reply", () => {
+  const order: string[] = [];
+  const carryOn = { speaking: () => (order.push("speaking"), true), waiting: () => (order.push("waiting"), true) };
+  assert.equal(resumeAll(carryOn), true);
+  assert.deepEqual(order, ["waiting", "speaking"], "the reply resumes last, so the call shows as speaking");
+  assert.equal(resumeAll({ speaking: () => false, waiting: () => false }), false);
 });

@@ -533,6 +533,12 @@ export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): s
   return said && !answered ? said.id : null;
 }
 
+/** Carries on everything the caller talked over: the wait for the answer, then the reply that had started to play. */
+export function resumeAll(carryOn: { speaking: () => boolean; waiting: () => boolean }): boolean {
+  const waited = carryOn.waiting();
+  return carryOn.speaking() || waited;
+}
+
 /**
  * The caller's microphone off or on, at any point of the call: a reply being thought or spoken carries on either way,
  * and only a call that was just listening shows as muted. `carryOn` resumes a paused reply or the wait the caller had
@@ -547,8 +553,8 @@ export function toggleMicrophone(
   if (now === "off" || now === "setup") return null;
   call.micOff.current = !call.micOff.current;
   if (!call.micOff.current) {
-    if (now === "muted" && !carryOn.speaking() && !carryOn.waiting()) move("listening");
-  } else if (now === "listening" && !carryOn.waiting()) move("muted");
+    if (now === "muted" && !resumeAll(carryOn)) move("listening");
+  } else if (now === "listening" && !resumeAll(carryOn)) move("muted");
   return call.micOff.current;
 }
 
