@@ -141,6 +141,15 @@ test("Milagre's bundled skills are readable without a card, never editable", asy
   assert.equal(access.answer({ kind: "edit", files: [file] }, "ask"), null);
   assert.equal(access.answer({ kind: "read", files: [file, path.join(root, "secret.txt")] }, "ask"), null);
 });
+
+test("a tool result Milagre saved to a file is readable without a card, never editable", () => {
+  const { WorkspaceAccess } = require("./permissions.cjs");
+  const { TOOL_RESULTS_DIRECTORY } = require("../tool-result-limit.cjs");
+  const access = new WorkspaceAccess({ cwd: path.join(os.tmpdir(), "chat") });
+  const file = path.join(TOOL_RESULTS_DIRECTORY, "chat_list-1.txt");
+  assert.deepEqual(access.answer({ kind: "read", files: [file] }, "ask"), { decision: "allow", learn: [] });
+  assert.equal(access.answer({ kind: "edit", files: [file] }, "ask"), null);
+});
 test("Claude in Auto runs Worktree commands without a card and asks for risky ones with the reason", async (t) => {
   const { WorkspaceAccess } = require("./permissions.cjs");
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-roots-")));

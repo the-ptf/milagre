@@ -83,6 +83,7 @@ A Chat gets the Connectors its provider Account may use: all of them unless the 
 - **Codex, Antigravity, Kiro and Pi** see the tools inside `milagre` as `<id>__<tool>`, re-read on every `tools/list`.
 - A tool the server marks `readOnlyHint` runs without approval. Every other tool follows the Chat's permission mode, like any `milagre` tool that changes something.
 - `connectors/tools.cjs` turns the server's JSON Schema into the zod shape every `milagre` tool uses (`z.fromJSONSchema`); a schema zod can't read becomes one `arguments` object. Results keep text and images; resources become text, and an error result fails the call.
+- Every tool result, a Connector's or Milagre's own, passes through `runTool` (`command-dispatcher.cjs`). One over 50,000 characters (`tool-result-limit.cjs`) is saved whole to `milagre-tool-results` in the temp folder, kept a day, and the agent gets its start and the file's path; agents read that folder without a card, like the bundled skills. The list tools return the newest items and a count of the rest, so their usual answers stay under the cap.
 - Only Connectors that answered a tool list this run are offered. The host checks every Connector when it starts.
 - Outside MCP clients (Settings › Milagre MCP) get Connectors only through a `connectors` grant chosen per client, and the per-Account Available to doesn't apply to them. See [local-mcp.md](local-mcp.md).
 
