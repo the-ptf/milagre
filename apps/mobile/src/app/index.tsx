@@ -133,6 +133,7 @@ export default function ComputersScreen() {
   const label = (state?: Reachability) => (state === "online" ? "Online" : state === "offline" ? "Offline" : "Checking…");
   const unpaired = session.booted && session.hosts.length === 0 && session.fleet === "none" && !DEMO;
   const intro = useFirstLaunchIntro(unpaired);
+  const fleetOnly = !unpaired && session.hosts.length === 0 && session.fleet === "member";
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: unpaired ? "" : "Computers", headerShown: !intro.show, headerTransparent: unpaired }} />
@@ -166,6 +167,17 @@ export default function ComputersScreen() {
       )}
       {unpaired ? (
         <PairWalkthrough topInset={insets.top + 44}>{error ? <ErrorNotice message={error} /> : null}</PairWalkthrough>
+      ) : fleetOnly ? (
+        <View style={{ flex: 1, justifyContent: "center", padding: 16 }}>
+          <EmptyState
+            title={FLEET_EMPTY[fleetEmpty ?? "not-sharing"].title}
+            preview={{ icons: [ComputerIcon, LaptopIcon, ComputerIcon], tone: "ink3" }}
+            action={{ title: "Open Fleet", icon: ComputerIcon, variant: "primary", onPress: () => router.push("/fleet") }}
+          >
+            {FLEET_EMPTY[fleetEmpty ?? "not-sharing"].body}
+          </EmptyState>
+          {error ? <ErrorNotice message={error} /> : null}
+        </View>
       ) : (
         <PageScroll
           refreshControl={
@@ -236,16 +248,6 @@ export default function ComputersScreen() {
             </Group>
           ) : session.fleet === "checking" ? (
             <EmptyState icon={ComputerIcon} title="Finding your Fleet computers…" />
-          ) : session.fleet === "member" ? (
-            <View style={{ justifyContent: "center", paddingVertical: 48 }}>
-              <EmptyState
-                title={FLEET_EMPTY[fleetEmpty ?? "not-sharing"].title}
-                preview={{ icons: [ComputerIcon, LaptopIcon, ComputerIcon], tone: "ink3" }}
-                action={{ title: "Open Fleet", icon: ComputerIcon, variant: "primary", onPress: () => router.push("/fleet") }}
-              >
-                {FLEET_EMPTY[fleetEmpty ?? "not-sharing"].body}
-              </EmptyState>
-            </View>
           ) : (
             <EmptyState icon={LaptopIcon} title="Pair your computer">
               Open Settings › Phone & sharing in Milagre on your computer, then scan its pairing code. Your Projects and Chats will appear here.
