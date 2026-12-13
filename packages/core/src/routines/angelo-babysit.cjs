@@ -239,7 +239,7 @@ function runnerHolds(save) {
   }
 }
 
-function runnerAccess({ data, store, chats, settings, port, touch, needsYou, save, refreshed }) {
+function runnerAccess({ data, store, chats, settings, port, touch, needsYou, save, refreshed, cachedState, openState, session, turnSettings }) {
   const stops = new Map();
   const retiring = new WeakSet();
   const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
@@ -256,18 +256,61 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
     await waitFor(() => !active(runner) && !needsYou(runner), 30_000, "The PR runner hasn't stopped yet. Try again once it has.");
   }
 
-  function runnerAllowed(id, entry) {
-    return !retiring.has(entry) && !entry.held && !active(entry.origin) && store.get(id)?.enabled === true;
+  function runnerAllowed(id, entry, manual = false) {
+    const watch = store.get(id);
+    return !retiring.has(entry) && !entry.held && !active(entry.origin) && (watch?.enabled === true || (manual && watch?.completedAt != null));
   }
 
-  function canResumeChat(chatId) {
-    return Object.entries(data.routines).every(([id, entry]) => entry.runner !== chatId || runnerAllowed(id, entry));
+  function resumePolicy(chatId, current = session(chatId)) {
+    const owner = current?.routine?.routineId;
+    const entry = data.routines[owner];
+    const bound = Object.values(data.routines).some((item) => item.runner === chatId);
+    if (!bound && !entry && !current?.limitResume?.turn.guard?.runner) return { allowed: () => true };
+    if (
+      !entry ||
+      entry.runner !== chatId ||
+      store.get(owner)?.target.chatId !== entry.origin ||
+      projectOfKey(entry.origin) !== projectOfKey(chatId) ||
+      !(entry.mode === "angelo" || (entry.mode === "ask" && entry.accepted))
+    )
+      return { allowed: () => false };
+    const target = runnerTarget(chatId, entry.origin, chats, turnSettings);
+    const allowed = () =>
+      data.routines[owner] === entry &&
+      entry.runner === chatId &&
+      entry.mode !== "chat" &&
+      session(chatId)?.routine?.routineId === owner &&
+      Boolean(session(entry.origin)) &&
+      runnerAllowed(owner, entry) &&
+      target.authorized();
+    return {
+      allowed,
+      permissionMode: target.settings?.permissionMode ?? "ask",
+      unclaimed: (sendId) => entry.pendingReset === sendId,
+      stage(sendId) {
+        entry.pendingReset = sendId;
+        save();
+      },
+      claim(sendId) {
+        if (!allowed() || entry.pendingReset !== sendId) return false;
+        delete entry.pendingReset;
+        try {
+          save();
+        } catch (error) {
+          entry.pendingReset = sendId;
+          throw error;
+        }
+        return true;
+      },
+    };
   }
 
-  async function beforeChatSend(chatId) {
+  async function beforeChatSend(chatId, request = {}) {
+    const manual = !request.guard && (!request.canStart || request.queueReleaseToken) && !request.context?.kind && !request.routine;
     for (const [id, entry] of Object.entries(data.routines)) {
       if (!entry.runner) continue;
-      if (entry.runner === chatId && !runnerAllowed(id, entry)) throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
+      if (entry.runner === chatId && !runnerAllowed(id, entry, manual))
+        throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
       if (entry.origin === chatId) await stopAndWait(entry.runner);
     }
   }
@@ -278,8 +321,15 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
     if (retiring.has(entry)) throw new Error("This PR watch is already being removed.");
     retiring.add(entry);
     try {
-      const runner = entry.runner;
-      if (runner) {
+      const project = projectOfKey(entry.origin);
+      const runners = new Set();
+      if (store.get(id)?.angelo) {
+        const state = cachedState(project) ?? (await openState(project, sessionIdFromKey(entry.origin)));
+        for (const chat of Object.values(state.sessions)) {
+          if (chat.routine?.routineId === id) runners.add(chatKey(project, chat.id));
+        }
+      } else if (entry.runner) runners.add(entry.runner);
+      for (const runner of runners) {
         await stopAndWait(runner);
         await chats.cancelLimitResume(projectOfKey(runner), sessionIdFromKey(runner), undefined, "retire");
       }
@@ -309,7 +359,7 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
     };
   }
 
-  return { beforeChatSend, canResumeChat, stopRunner, retire, plan };
+  return { beforeChatSend, resumePolicy, stopRunner, retire, plan };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -324,7 +374,7 @@ function restoreWatches(where, store) {
   const data = load(where);
   for (const routine of store.list()) {
     if (!routine.angelo || routine.trigger.kind !== "pull-request" || routine.target.kind !== "chat") continue;
-    data.routines[routine.id] ??= { origin: routine.target.chatId, mode: "ask", items: [] };
+    if (data.routines[routine.id]?.origin !== routine.target.chatId) data.routines[routine.id] = { origin: routine.target.chatId, mode: "ask", items: [] };
   }
   return data;
 }
@@ -427,7 +477,7 @@ function createAngeloBabysit({
   const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
-  const { beforeChatSend, canResumeChat, stopRunner, retire, plan } = runnerAccess({
+  const { beforeChatSend, resumePolicy, stopRunner, retire, plan } = runnerAccess({
     data,
     store,
     chats,
@@ -437,6 +487,10 @@ function createAngeloBabysit({
     needsYou,
     save,
     refreshed,
+    cachedState,
+    openState,
+    session,
+    turnSettings,
   });
 
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
@@ -513,7 +567,7 @@ function createAngeloBabysit({
     const origin = routine.target.chatId;
     if (!session(origin)) await openState(projectOfKey(origin), sessionIdFromKey(origin));
     const current = entry.runner ? session(entry.runner) : null;
-    if (!current || current.archived) {
+    if (!current || current.archived || current.routine?.routineId !== routine.id || projectOfKey(entry.runner) !== projectOfKey(origin)) {
       const projectPath = projectOfKey(origin);
       const sessionId = await chats.emptyChat(projectPath, session(origin)?.worktree_id ?? 0, {
         origin: { routineId: routine.id, runId: run.id },
@@ -521,6 +575,7 @@ function createAngeloBabysit({
         fresh: true,
       });
       entry.runner = chatKey(projectPath, sessionId);
+      delete entry.pendingReset;
       unsaved.add(entry);
     }
     if (unsaved.has(entry)) {
@@ -635,7 +690,7 @@ function createAngeloBabysit({
   return {
     completedTrays,
     beforeChatSend,
-    canResumeChat,
+    resumePolicy,
     ownsStopRule(chatId, routine) {
       const entry = entryOf(routine?.id);
       return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());

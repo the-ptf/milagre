@@ -596,8 +596,8 @@ function createRuntime(options) {
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
     beforeTask: (request) => checkpoints.begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message)),
-    beforeChatSend: (chatId) => routines?.beforeChatSend(chatId),
-    canResumeChat: (chatId) => routines?.canResumeChat(chatId) ?? true,
+    beforeChatSend: (...args) => routines?.beforeChatSend(...args),
+    resumePolicy: (...args) => routines?.resumePolicy(...args),
     beforeSend: async (request) => {
       Object.assign(request, turnDefaults.resolve(request));
       request.images = await mobileUploads.resolveImages(request.projectPath, request.images);

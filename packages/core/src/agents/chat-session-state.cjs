@@ -11,6 +11,13 @@ const withoutDraft = ({
   ...rest
 }) => rest;
 
+function sessionForSend(session, request, flight, messageId, dividerId) {
+  if (request.context?.kind === "compaction") return session;
+  const next = withoutDraft(session);
+  if (request.limitResumeId && flight?.sendId === request.limitResumeId) return { ...next, ...flight.stage(messageId, dividerId) };
+  return next;
+}
+
 function withLimitFields(state, sessionId, fields) {
   const session = state.sessions[sessionId];
   const next = { ...session };
@@ -158,7 +165,7 @@ function sendRolledBack(session, staged, original, kept) {
 module.exports = {
   duplicateSend,
   withLimitFields,
-  withoutDraft,
+  sessionForSend,
   sentMessage,
   withoutQueued,
   appendQueued,

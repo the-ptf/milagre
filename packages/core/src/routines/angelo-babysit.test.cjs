@@ -423,6 +423,28 @@ test("a cancelled pass hands the original update back in the tray even after Res
   assert.ok(items[0].text.endsWith(event.summary));
 });
 
+test("a new pass never reuses a runner Chat belonging to a different watch", async () => {
+  const { babysit, open, sessions } = harness();
+  const routine = await open();
+  const first = await babysit.runner(routine, { id: "run1" });
+  sessions[3] = { routine: { routineId: "other" } };
+  const next = await babysit.runner(routine, { id: "run2" });
+  assert.notEqual(next.chatId, first.chatId);
+});
+
+test("a completed watch allows manual follow-ups in its runner without reopening automatic passes", async () => {
+  const { babysit, open, sessions } = harness();
+  const routine = await open();
+  const { chatId } = await babysit.runner(routine, { id: "run1" });
+  sessions[3] = { routine: { routineId: routine.id } };
+  routine.enabled = false;
+  routine.completedAt = 100;
+  await babysit.beforeChatSend(chatId, { body: "What changed?" });
+  await babysit.beforeChatSend(chatId, { body: "Queued follow-up", canStart: () => true, queueReleaseToken: true });
+  await assert.rejects(babysit.beforeChatSend(chatId, { context: { kind: "routine-run" } }), { busy: true });
+  assert.equal(babysit.resumePolicy(chatId).allowed(), false);
+});
+
 test("a send in the origin waits for the runner to become idle and bars new passes during the handoff", async () => {
   const { createTurnHolds } = require("../agents/turn-holds.cjs");
   const turnHolds = createTurnHolds(new Map());
@@ -508,7 +530,7 @@ test("a failed runner association is saved again before the same runner can rece
   fs.mkdirSync(sidecar);
   await assert.rejects(babysit.runner(routine, { id: "run1" }));
   assert.deepEqual(fs.readdirSync(dir), ["babysit-angelo.json"]);
-  sessions[3] = { worktree_id: 1 };
+  sessions[3] = { worktree_id: 1, routine: { routineId: routine.id } };
   fs.rmdirSync(sidecar);
   const runner = await babysit.runner(routine, { id: "run2" });
   assert.equal(runner.chatId, "/project#3");

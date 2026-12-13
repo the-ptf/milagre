@@ -741,7 +741,7 @@ function createRoutines({
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
     createBabysit: (request) => angelo.createBabysit(request),
     beforeChatSend: angelo.beforeChatSend,
-    canResumeChat: angelo.canResumeChat,
+    resumePolicy: angelo.resumePolicy,
     babysitStatus: (chatId) => angelo.status(chatId),
     babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
     useAngelo: (port) => angelo.use(port),

@@ -1,4 +1,6 @@
-const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { queuedImages } = require("./chat-images.cjs");
+const { limitResetText } = require("@milagre/shared/usage-limit");
+const { chatKey, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 
 const { withLimitFields } = require("./agents/chat-session-state.cjs");
 
@@ -33,20 +35,33 @@ function limitResumeInput(state, session) {
       );
 }
 
-function limitResumeFlight(session, token, allowed) {
+function limitResumeFlight(session, token, policy) {
   const { id, limitResume, limitTurn } = session;
   let deferred = false;
   return {
     sendId: limitResume.sendId,
+    stage(messageId, dividerId) {
+      if (!policy.stage) return {};
+      policy.stage(limitResume.sendId);
+      return { limitResume: { ...limitResume, staged: { messageId, dividerId } } };
+    },
     canStart() {
       if (!token.valid()) return false;
-      if (!allowed()) deferred = true;
+      if (!policy.allowed()) deferred = true;
       return !deferred;
     },
     deferred: () => deferred,
     restore(state, source) {
       const current = state.sessions[id];
-      if (!deferred || !token.valid() || source.clientMessageId !== limitResume.sendId || !current || current.archived || current.limitResume) return state;
+      if (
+        !deferred ||
+        !token.valid() ||
+        source.clientMessageId !== limitResume.sendId ||
+        !current ||
+        current.archived ||
+        (current.limitResume && current.limitResume.staged?.messageId !== source.id)
+      )
+        return state;
       return withLimitFields(state, id, { limitResume, limitTurn });
     },
   };
@@ -62,6 +77,106 @@ function assertLimitResume(host, request, session, state) {
       (!host.limitTurnIdle(request.projectPath, session.id) || !eligibleLimitTurn(state, session, pending) || (request.canStart && !request.canStart())))
   )
     throw Object.assign(new Error("This continuation was cancelled or superseded."), { limitResumeStale: true });
+}
+
+async function settleStage(host, projectPath, id, sendId, recover) {
+  const { state, changed } = await host.states.update(
+    projectPath,
+    (latest) => {
+      const pending = latest.sessions[id]?.limitResume;
+      if (pending?.sendId !== sendId || !pending.staged) return latest;
+      const { staged, ...limitResume } = pending;
+      const source = latest.messages.find((m) => m.id === staged.messageId && m.session_id === id);
+      if (
+        !recover ||
+        source?.context?.kind !== "limit-reset" ||
+        source.clientMessageId !== sendId ||
+        latest.messages.some((m) => m.session_id === id && m.role === "user" && m.id > source.id)
+      )
+        return withLimitFields(latest, id, { limitResume: undefined });
+      const { mode: _mode, sendId: _sendId, expiresAt: _expiresAt, ...limitTurn } = limitResume;
+      const messages = latest.messages.filter((m) => m.session_id !== id || (m.id !== source.id && m.id !== staged.dividerId));
+      return withLimitFields({ ...latest, messages }, id, { limitResume, limitTurn });
+    },
+    { chats: [id] },
+  );
+  if (changed) {
+    await host.states.flush(projectPath);
+    host.broadcast(projectPath, state);
+  }
+  return state;
+}
+
+async function sendLimitResume(host, projectPath, state, session, policy, flight) {
+  const { id: sessionId, limitResume: pending } = session;
+  const input = limitResumeInput(state, session);
+  if (!session.native_session_id && !input) throw new Error("Cannot continue after the usage limit: the original message is unavailable.");
+  const images = await queuedImages(input?.images);
+  if (images.length !== (input?.images?.length ?? 0))
+    throw new Error("Cannot continue after the usage limit: an original image is unavailable. Restore it or send the request again.");
+  return host.send({
+    ...pending.turn,
+    projectPath,
+    sessionId,
+    body: limitResetText(),
+    context: { kind: "limit-reset" },
+    permissionMode: policy.permissionMode ?? session.permissionMode ?? pending.turn.permissionMode,
+    prompt: session.native_session_id ? RESET_PROMPT : (pending.turn.prompt ?? RESET_PROMPT),
+    images,
+    files: input?.files ?? [],
+    clientMessageId: pending.sendId,
+    limitResumeId: pending.sendId,
+    expectedAccountId: pending.accountId,
+    canStart: flight.canStart,
+    claimStart: policy.claim && (() => policy.claim(pending.sendId)),
+  });
+}
+
+async function runLimitResume(host, projectPath, sessionId, { accountId, token = host.limitResumeToken(projectPath, sessionId), sendId }) {
+  const key = chatKey(projectPath, sessionId);
+  let state = await host.states.load(projectPath, [sessionId]);
+  if (host.limitResumeFlights.has(key) || !token.valid()) return false;
+  const current = state.sessions[sessionId];
+  if (!current?.limitResume || current.limitResume.sendId !== sendId) return false;
+  const policy = host.resumePolicy?.(key, current) ?? { allowed: () => !current.limitResume.turn.guard?.runner };
+  if (current.limitResume.staged) state = await settleStage(host, projectPath, sessionId, sendId, policy.unclaimed?.(sendId) === true);
+  const session = state.sessions[sessionId];
+  const pending = session?.limitResume;
+  if (!pending || pending.sendId !== sendId || !token.valid()) return false;
+  if (!eligibleLimitTurn(state, session, pending)) {
+    await host.cancelLimitResume(projectPath, sessionId, sendId);
+    return false;
+  }
+  if (!host.limitTurnIdle(projectPath, sessionId)) return false;
+  if (
+    pending.accountId !== accountId ||
+    host.now() > pending.expiresAt ||
+    !Number.isFinite(Date.parse(pending.at)) ||
+    (pending.mode === "automatic" && Date.parse(pending.at) - pending.stoppedAt > DAY_MS)
+  ) {
+    await host.cancelLimitResume(projectPath, sessionId);
+    return false;
+  }
+  if (host.now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) return false;
+  const flight = limitResumeFlight(session, token, policy);
+  if (host.limitResumeFlights.has(key) || !flight.canStart()) return false;
+  host.limitResumeFlights.set(key, flight);
+  try {
+    const sent = await sendLimitResume(host, projectPath, state, session, policy, flight);
+    void sent.started
+      .then(() => policy.stage && settleStage(host, projectPath, sessionId, sendId, false))
+      .catch((error) => console.warn("Could not finish a staged limit reset", error))
+      .finally(() => {
+        if (host.limitResumeFlights.get(key) === flight) host.limitResumeFlights.delete(key);
+      });
+    return !sent.duplicate;
+  } catch (error) {
+    if (host.limitResumeFlights.get(key) === flight) host.limitResumeFlights.delete(key);
+    if (flight.deferred()) return false;
+    if (error.limitResumeStale) await host.cancelLimitResume(projectPath, sessionId, sendId);
+    if (error.limitResumeStale || !token.valid()) return false;
+    throw error;
+  }
 }
 
 function createLimitResume({ chats, settings, scopes, readState, prepareScope, accountId, now = Date.now, timers = globalThis, onError = console.warn }) {
@@ -167,4 +282,4 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   };
 }
 
-module.exports = { limitResumeFlight, limitResumeInput, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };
+module.exports = { runLimitResume, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };

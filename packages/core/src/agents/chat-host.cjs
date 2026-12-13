@@ -1,7 +1,7 @@
 const {
   duplicateSend,
   withLimitFields,
-  withoutDraft,
+  sessionForSend,
   sentMessage,
   withoutQueued,
   appendQueued,
@@ -40,8 +40,8 @@ const { backgroundBusyMessage, processWork } = require("@milagre/shared/chat-act
 const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
-const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
-const { assertLimitResume, eligibleLimitTurn, limitResumeInput, limitResumeFlight, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
+const { accountSwitchText } = require("@milagre/shared/usage-limit");
+const { assertLimitResume, eligibleLimitTurn, runLimitResume, DAY_MS, RESET_ALLOWANCE_MS } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
@@ -132,7 +132,7 @@ class ChatHost {
     handoverTools,
     beforeSend = async () => {},
     beforeChatSend,
-    canResumeChat = () => true,
+    resumePolicy,
     assertWritable = () => {},
     contextSettings = () => CONTEXT_DEFAULTS,
     beforeTask = async () => {},
@@ -155,7 +155,7 @@ class ChatHost {
       handoverTools,
       beforeSend,
       beforeChatSend,
-      canResumeChat,
+      resumePolicy,
       assertWritable,
       contextSettings,
       beforeTask,
@@ -948,7 +948,7 @@ class ChatHost {
         }
         const choosesMode = PERMISSION_MODES.has(request.permissionMode) && !routine;
         stagedSession = {
-          ...(compaction ? session : withoutDraft(session)),
+          ...sessionForSend(session, request, this.limitResumeFlights.get(chatId), message.id, dividerId),
           provider: runProvider,
           ...(choosesMode ? { permissionMode: request.permissionMode } : {}),
           ...(firstMessage && body?.trim() && !session.title && !session.generatedTitle ? { titlePending: true } : {}),
@@ -1007,7 +1007,7 @@ class ChatHost {
       if (newTask && !compaction) await this.beforeTask({ ...request, ...target, messageId: pendingId });
       if (request.limitResumeId) assertLimitResume(this, request, originalSession);
       admitted = !request.canStart || request.canStart(preparation);
-      if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId);
+      if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId, request);
     } catch (error) {
       this.doneStarting(target.chatId);
       if (preparation) {
@@ -1080,7 +1080,7 @@ class ChatHost {
       seq,
     );
     if (state.sessions[target.sessionId].titlePending) void this.nameChat(projectPath, target.sessionId).catch(() => {});
-    if (routine) this.routineTurns.add(target.chatId);
+    if (routine || guard?.runner) this.routineTurns.add(target.chatId);
     else this.routineTurns.delete(target.chatId);
     const ready = handoff
       ? this.prepareHandoff(projectPath, target, state, preparation)
@@ -1112,7 +1112,7 @@ class ChatHost {
           resumeId: target.resumeId,
           rewind: request.rewind,
           messageId: pendingId,
-          ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId } : {}),
+          ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId, claimStart: request.claimStart } : {}),
         });
         if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
         return result;
@@ -1440,62 +1440,8 @@ class ChatHost {
     return changed;
   }
 
-  async runLimitResume(projectPath, sessionId, { accountId, token = this.limitResumeToken(projectPath, sessionId), sendId }) {
-    const state = await this.states.load(projectPath, [sessionId]);
-    const session = state.sessions[sessionId];
-    const pending = session?.limitResume;
-    if (!pending || pending.sendId !== sendId || !token.valid()) return false;
-    if (!eligibleLimitTurn(state, session, pending)) {
-      await this.cancelLimitResume(projectPath, sessionId, sendId);
-      return false;
-    }
-    if (!this.limitTurnIdle(projectPath, sessionId)) return false;
-    if (
-      pending.accountId !== accountId ||
-      this.now() > pending.expiresAt ||
-      !Number.isFinite(Date.parse(pending.at)) ||
-      (pending.mode === "automatic" && Date.parse(pending.at) - pending.stoppedAt > DAY_MS)
-    ) {
-      await this.cancelLimitResume(projectPath, sessionId);
-      return false;
-    }
-    if (this.now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) return false;
-    const key = chatKey(projectPath, sessionId);
-    const flight = limitResumeFlight(session, token, () => this.canResumeChat(key));
-    if (this.limitResumeFlights.has(key) || !flight.canStart()) return false;
-    this.limitResumeFlights.set(key, flight);
-    try {
-      const input = limitResumeInput(state, session);
-      if (!session.native_session_id && !input) throw new Error("Cannot continue after the usage limit: the original message is unavailable.");
-      const images = await queuedImages(input?.images);
-      if (images.length !== (input?.images?.length ?? 0))
-        throw new Error("Cannot continue after the usage limit: an original image is unavailable. Restore it or send the request again.");
-      const sent = await this.send({
-        ...pending.turn,
-        projectPath,
-        sessionId,
-        body: limitResetText(),
-        context: { kind: "limit-reset" },
-        permissionMode: session.permissionMode ?? pending.turn.permissionMode,
-        prompt: session.native_session_id ? RESET_PROMPT : (pending.turn.prompt ?? RESET_PROMPT),
-        images,
-        files: input?.files ?? [],
-        clientMessageId: pending.sendId,
-        limitResumeId: pending.sendId,
-        expectedAccountId: pending.accountId,
-        canStart: flight.canStart,
-      });
-      void sent.started.finally(() => {
-        if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
-      });
-      return !sent.duplicate;
-    } catch (error) {
-      if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
-      if (flight.deferred()) return false;
-      if (error.limitResumeStale) await this.cancelLimitResume(projectPath, sessionId, sendId);
-      if (error.limitResumeStale || !token.valid()) return false;
-      throw error;
-    }
+  runLimitResume(projectPath, sessionId, options) {
+    return runLimitResume(this, projectPath, sessionId, options);
   }
 
   async cancelLimitStart(chatId, turn, messageId, queueEntry, preparation) {

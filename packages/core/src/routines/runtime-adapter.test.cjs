@@ -2111,15 +2111,15 @@ test("a babysit Heartbeat that runs out of time leaves a line in its Chat saying
   await routines.stop();
 });
 
-function watchedRunner(t) {
+function watchedRunner(t, binding = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine-runner-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const runner = "/project#3";
-  const entry = { origin: chatId, runner, mode: "angelo", items: [] };
+  const entry = { origin: chatId, runner, mode: "angelo", items: [], ...binding };
   const file = path.join(dir, "babysit-angelo.json");
   const fixture = sweepFixture(t, {
     dir,
-    sessions: { 2: { id: 2 }, 3: { id: 3 } },
+    sessions: { 2: { id: 2, provider: "claude", permissionMode: "ask" }, 3: runChat(3, "pass", { permissionMode: "full" }) },
     prepare(store, ids) {
       const { url, repo, number, settings } = babysitInput();
       ids.watch = store.create({
@@ -2130,22 +2130,59 @@ function watchedRunner(t) {
         target: { kind: "chat", chatId },
         createdBy: { kind: "agent", chatId },
       }).id;
-      fs.writeFileSync(file, JSON.stringify({ routines: { [ids.watch]: entry } }));
+      if (binding) fs.writeFileSync(file, JSON.stringify({ routines: { [ids.watch]: entry } }));
     },
   });
   return { ...fixture, runner, binding: () => JSON.parse(fs.readFileSync(file, "utf8")).routines[fixture.ids.watch] };
 }
 
+test("a lost or mismatched runner binding blocks recovery and removal cancels the saved runner", async (t) => {
+  for (const binding of [null, { origin: "/project#9" }, { runner: undefined }]) {
+    const { routines, ids, chats, runner } = watchedRunner(t, binding);
+    assert.equal(routines.resumePolicy(runner).allowed(), false);
+    const cancelled = [];
+    chats.cancelLimitResume = (...args) => cancelled.push(args);
+    await routines.remove(ids.watch);
+    assert.deepEqual(cancelled, [["/project", 3, undefined, "retire"]]);
+    assert.equal(routines.resumePolicy(runner, { limitResume: { turn: { guard: { runner: true } } } }).allowed(), false);
+  }
+});
+
+test("a reset takes the origin mode and can only be claimed while that mode and owner still match", (t) => {
+  const { routines, state, chats, runner, binding } = watchedRunner(t);
+  let revision = 1;
+  let pending = true;
+  chats.writeMode = { pending: () => pending, revision: () => revision };
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
+  pending = false;
+  const policy = routines.resumePolicy(runner);
+  assert.equal(policy.permissionMode, "ask");
+  policy.stage("reset");
+  assert.equal(binding().pendingReset, "reset");
+  state.sessions[2].permissionMode = "auto";
+  assert.equal(policy.claim("reset"), false);
+  state.sessions[2].permissionMode = "ask";
+  revision++;
+  assert.equal(policy.claim("reset"), false);
+  const next = routines.resumePolicy(runner);
+  assert.equal(next.claim("reset"), true);
+  assert.equal(binding().pendingReset, undefined);
+  assert.equal(next.claim("reset"), false);
+  state.sessions[3].routine.routineId = "other";
+  assert.equal(next.allowed(), false);
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
+});
+
 test("pausing a watch parks just its runner until the watch is enabled again", async (t) => {
   const { routines, ids, runner } = watchedRunner(t);
-  assert.equal(routines.canResumeChat(runner), true);
+  assert.equal(routines.resumePolicy(runner).allowed(), true);
   await routines.update(ids.watch, { enabled: false });
   assert.equal(routines.babysitStatus(chatId).state, "paused");
-  assert.equal(routines.canResumeChat(chatId), true);
-  assert.equal(routines.canResumeChat(runner), false);
+  assert.equal(routines.resumePolicy(chatId).allowed(), true);
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
   await assert.rejects(routines.beforeChatSend(runner), { busy: true });
   await routines.update(ids.watch, { enabled: true });
-  assert.equal(routines.canResumeChat(runner), true);
+  assert.equal(routines.resumePolicy(runner).allowed(), true);
   await routines.beforeChatSend(runner);
 });
 

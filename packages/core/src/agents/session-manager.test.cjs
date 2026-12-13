@@ -74,6 +74,19 @@ const request = (chatId, extra = {}) => ({
   ...extra,
 });
 
+test("only the provider's final check can claim a reset on the expected account", async (t) => {
+  const { manager, created } = harness();
+  t.after(() => manager.closeAll());
+  let claims = 0;
+  const options = { accountId: "work", canStart: () => true, claimStart: () => ++claims === 1 };
+  await manager.startTurn(request("1", { ...options, expectedAccountId: "personal" }));
+  assert.equal(created[0].turns[0].canStart(), false);
+  await manager.startTurn(request("1", { ...options, expectedAccountId: "work" }));
+  assert.equal(claims, 0);
+  assert.equal(created[0].turns[1].canStart(), true);
+  assert.equal(claims, 1);
+});
+
 test("createSession receives the turn's accountId", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
