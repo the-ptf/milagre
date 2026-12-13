@@ -220,15 +220,15 @@ function sentAsOf(calls: unknown[][]) {
   return send?.[1][1].sentAs;
 }
 
-test("a temporary id is new on every launch, so a stop never finds a message an earlier launch sent", async () => {
+test("a temporary id is new for every store and launch, so a stop never finds a message an earlier one sent", async () => {
   const sent = [];
-  for (let launch = 0; launch < 2; launch += 1) {
+  for (const at of [1000, 1000, 2000]) {
     const mac = host(snapshot({ enabled: true }));
-    const store = createOrchestratorStore(mac.client, appState);
+    const store = createOrchestratorStore(mac.client, appState, null, () => at);
     await store.refresh();
     await store.send("how is the PR?", { call: "call-1" });
     sent.push(sentAsOf(mac.calls));
   }
   assert.match(sent[0] ?? "", /^sending-/);
-  assert.notEqual(sent[0], sent[1]);
+  assert.equal(new Set(sent).size, 3, "two stores made in the same millisecond still differ");
 });

@@ -69,16 +69,23 @@ function outgoing(
   return { id, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
 }
 
+let stores = 0;
+
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
-export function createOrchestratorStore(client: OrchestratorClient, appState: AppStateLike, seed: OrchestratorSnapshot | null = null) {
+export function createOrchestratorStore(
+  client: OrchestratorClient,
+  appState: AppStateLike,
+  seed: OrchestratorSnapshot | null = null,
+  now: () => number = Date.now,
+) {
   let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
   let reads = 0;
   let sends = 0;
-  /** Sets this launch's temporary ids apart from an earlier launch's, which the host keeps as `sentAs` on saved messages. */
-  const launch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  /** Sets this store's temporary ids apart from an earlier launch's or store's, which the host keeps as `sentAs`. */
+  const launch = `${now().toString(36)}.${++stores}`;
   const gone = new Set<string>();
   let shown = state;
   const listeners = new Set<() => void>();
