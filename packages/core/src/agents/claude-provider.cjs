@@ -32,7 +32,7 @@ const { babysitDenial } = require("../babysit-guard.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { ONLY_READS, claudeCall, turnGuards } = require("../escalation-guard.cjs");
 const { toClaudeConfig } = require("../mcp/definitions.cjs");
-const { loading, toolSearchEnv } = require("./claude-tool-loading.cjs");
+const { loading, toolSearchEnv } = require("./tool-loading.cjs");
 const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
 
 const QA_AGENTS = bundledAgents();
