@@ -12,6 +12,7 @@ import {
   type ThreadRow,
 } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
+import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
@@ -86,7 +87,7 @@ export function OrchestratorThread({
   const working = workingLine(
     pendingMessage(messages),
     placing?.task,
-    opened ? { task: opened.task, status: agentOpening(opened.task, opened.run, opened.session) } : null,
+    opened && !opened.offline ? { task: opened.task, status: agentOpening(opened.task, opened.run, opened.session) } : null,
   );
   const [flashed, setFlashed] = useState<string | null>(null);
   const byId = new Map(messages.map((message) => [message.id, message]));
@@ -177,7 +178,7 @@ export function OrchestratorThread({
           }),
           ...(row.type === "message" ? cheersAfter(row.message.id) : []),
         ])}
-        {working && <WorkingLine since={working.since} color={color} status={working.status} />}
+        {working && <WorkingLine {...working} color={color} onStop={(id) => void stopOrchestratorMessage(id).catch(() => {})} />}
       </div>
     </ScrollArea>
   );

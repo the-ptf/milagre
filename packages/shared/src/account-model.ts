@@ -5,6 +5,8 @@ export type ProviderAccount = {
   id: string;
   provider: ModelProvider;
   label: string;
+  /** The default account carries a name the user gave it instead of its built-in one. */
+  renamed?: true;
   state: "unknown" | "ready" | "signed-out" | "signing-in" | "error";
   email?: string;
   plan?: string;

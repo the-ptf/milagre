@@ -86,6 +86,114 @@ test("the phone list counts its phones, and reset forgets them", async () => {
   assert.equal(again.isKnown("phoneA"), false);
 });
 
+const posixOnly = { skip: process.platform === "win32" && "needs a folder that refuses writes but still reads" };
+const fullList = async (t, name) => {
+  const dir = await tmp(name);
+  const devices = createDevices(dir);
+  await devices.load();
+  for (let i = 0; i < 32; i++) await devices.add(`phone${i}`);
+  await fs.chmod(dir, 0o500);
+  t.after(() => fs.chmod(dir, 0o700));
+  return devices;
+};
+
+test("a device whose save fails is not let in, and the device it would have pushed out stays", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-write-fails");
+  await assert.rejects(devices.add("intruder"));
+  assert.equal(devices.isKnown("intruder"), false);
+  assert.equal(devices.isKnown("phone0"), true);
+  assert.equal(devices.count(), 32);
+});
+
+test("a removal whose save fails stays removed after a failed addition", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-remove-fails");
+  await assert.rejects(devices.remove("phone5"));
+  await assert.rejects(devices.add("intruder"));
+  assert.equal(devices.isKnown("phone5"), false, "the removed phone isn't let back in");
+  assert.equal(devices.isKnown("intruder"), false);
+  assert.equal(devices.count(), 31);
+});
+
+test("a reset during a failing addition leaves the list empty", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-reset-during-add");
+  const adding = assert.rejects(devices.add("intruder"));
+  await assert.rejects(devices.clear());
+  await adding;
+  assert.deepEqual(devices.list(), []);
+});
+
+test("a device being saved isn't known until its save lands, and a reset meanwhile wins", async () => {
+  const dir = await tmp("devices-saving");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  const adding = assert.rejects(devices.add("phoneB"), /reset/);
+  await devices.ready();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(devices.isKnown("phoneB"), false, "admission doesn't see an unsaved device");
+  await devices.clear();
+  await adding;
+  assert.deepEqual(devices.list(), []);
+  const again = createDevices(dir);
+  await again.load();
+  assert.deepEqual(again.list(), []);
+});
+
+test("a device removed while a second Allow is being saved stays removed, and a fresh pairing after works", async () => {
+  const dir = await tmp("devices-remove-during-add");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  const again = assert.rejects(devices.add("phoneA"), /removed/);
+  await devices.ready();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await devices.remove("phoneA"), true);
+  await again;
+  assert.equal(devices.isKnown("phoneA"), false);
+  const reloaded = createDevices(dir);
+  await reloaded.load();
+  assert.equal(reloaded.isKnown("phoneA"), false);
+  await devices.add("phoneA");
+  assert.equal(devices.isKnown("phoneA"), true);
+});
+
+test("two Allows saving after a removal both land, and a removal during the second still wins", async () => {
+  const dir = await tmp("devices-overlapping-adds");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  await devices.remove("phoneA");
+  await Promise.all([devices.add("phoneA"), devices.add("phoneA")]);
+  assert.equal(devices.isKnown("phoneA"), true, "a save is rejected only by a removal after it began");
+  await devices.remove("phoneA");
+  const first = devices.add("phoneA");
+  const second = assert.rejects(devices.add("phoneA"), /removed/);
+  await first;
+  assert.equal(await devices.remove("phoneA"), true);
+  await second;
+  assert.equal(devices.isKnown("phoneA"), false);
+});
+
+test("a save queued behind another that its removal already invalidated never reaches the file", async () => {
+  const dir = await tmp("devices-invalid-before-write");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA", { kind: "phone" });
+  const slow = devices.add("phoneB");
+  const swapped = devices.add("phoneA", { kind: "computer" }).then(
+    () => assert.fail("the invalidated save landed"),
+    () => JSON.parse(require("node:fs").readFileSync(path.join(dir, "devices.json"), "utf8")),
+  );
+  assert.equal(await devices.remove("phoneA"), true);
+  await slow;
+  const onDisk = await swapped;
+  assert.deepEqual(
+    onDisk.devices.map((device) => [device.key, device.kind]),
+    [["phoneB", "phone"]],
+    "the rejected computer grant was never written",
+  );
+});
+
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
   const devices = createDevices(dir);

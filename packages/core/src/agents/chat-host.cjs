@@ -1,4 +1,5 @@
 const {
+  waitsForTurn,
   duplicateSend,
   withLimitFields,
   withoutLimitResume,
@@ -610,7 +611,7 @@ class ChatHost {
           if (result.changed && event.type === "turn-failed" && event.limit?.accountId && turn) {
             const session = recorded.sessions[sessionId];
             const source = next.messages.findLast((message) => message.session_id === sessionId);
-            const { prompt, ...options } = turn;
+            const { prompt, starter: _starter, ...options } = turn;
             if (source?.context?.kind === "limit")
               recorded = withLimitFields(recorded, sessionId, {
                 limitTurn: {
@@ -830,9 +831,7 @@ class ChatHost {
     let preparation = null;
     let waitFor = null;
     let newTask = false;
-    let pendingId;
-    let originalSession;
-    let stagedSession;
+    let pendingId, originalSession, stagedSession;
     let queuedEntry = null;
     let duplicate = null;
     let recoveryToken;
@@ -861,11 +860,11 @@ class ChatHost {
         const worktree = session?.workspacePath ? { path: session.workspacePath } : latest.worktrees[session?.worktree_id ?? request.worktreeId];
         if (!worktree) throw new Error("That worktree is no longer in the project.");
         if (session?.readOnlyReason) throw new Error(session.readOnlyReason);
-        this.assertWritable(projectPath, latest, session, worktree);
+        this.assertWritable(projectPath, latest, session, worktree, request.expectedTaskId);
         if (worktree.sharedChat) throw new Error("This Worktree belongs to a shared Link Chat. Open its Link instead.");
         const started = session ? { state: latest, session } : starterChat(latest, worktree);
         session = started.session;
-        assertEditSend(this, chatKey(projectPath, session.id), request);
+        assertEditSend(this, chatKey(projectPath, session.id), request, session);
         const firstMessage = !latest.messages.some((message) => message.session_id === session.id);
         brief = firstMessage ? session.handoverDraft : undefined;
         const chatId = chatKey(projectPath, session.id);
@@ -922,11 +921,7 @@ class ChatHost {
         const compacting =
           (this.runs[chatId] || this.startingTurns.has(chatId)) &&
           latest.messages.findLast((item) => item.session_id === session.id && item.role === "user")?.context?.kind === "compaction";
-        if (
-          runningProvider &&
-          request.fromQueue === undefined &&
-          (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
-        ) {
+        if (waitsForTurn(request, session, runningProvider, { compaction, compacting, guard: this.activeTurn(chatId)?.guard })) {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           modeRevision = this.writeMode.revision(chatId);
@@ -994,7 +989,7 @@ class ChatHost {
           preparation = { controller: new AbortController(), done, settle, dividerId, catchUp, from: handoffFrom, to: provider, sessionId: session.id };
           this.preparing.set(chatId, preparation);
         }
-        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard });
+        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard, starter: clientMessageId });
         return {
           ...withSession,
           next_id: message.id + 1,
@@ -1051,6 +1046,7 @@ class ChatHost {
       model: runModel,
       ...turnOptions(request),
       ...(guard ? { guard } : {}),
+      starter: newTask ? clientMessageId : (this.activeTurn(target.chatId)?.starter ?? null),
       prompt: turnPrompt(brief, request.prompt || body, !newTask),
     };
     let seq;
@@ -1310,7 +1306,7 @@ class ChatHost {
             projectPath,
             (latest) => {
               let sessions = latest.sessions;
-              for (const [sessionId, { prompt, openQuestions, ...turn }] of chats) {
+              for (const [sessionId, { prompt, openQuestions, starter: _starter, ...turn }] of chats) {
                 const session = sessions[sessionId];
                 if (!session) continue;
                 if (sessions === latest.sessions) sessions = { ...latest.sessions };

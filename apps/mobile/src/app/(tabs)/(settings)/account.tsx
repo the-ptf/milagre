@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import type { ModelProvider } from "@milagre/shared/model";
-import { managedProvider } from "@milagre/shared/account-list";
+import { managedProvider, rowKey } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { AccountDetail, TerminalDetail } from "../../../account-detail";
 import { useAccounts, useAccountsComputer } from "../../../accounts-data";
@@ -31,6 +31,7 @@ export default function AccountScreen() {
           <TerminalDetail provider={provider} snapshot={accounts.snapshot} computerName={computer.name} />
         ) : account ? (
           <AccountDetail
+            key={`${computer.client?.url}:${rowKey(provider, account.id)}`}
             client={computer.client}
             current={computer.current}
             provider={provider}
@@ -40,6 +41,7 @@ export default function AccountScreen() {
             error={accounts.error}
             computerName={computer.name}
             act={accounts.act}
+            rename={accounts.rename}
             onSnapshot={accounts.setSnapshot}
           />
         ) : (

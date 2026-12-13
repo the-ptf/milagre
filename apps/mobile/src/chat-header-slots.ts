@@ -8,12 +8,6 @@ export const OPEN_TABS = "open-tabs";
 export type Slot = "pr" | typeof OPEN_PARADISE | typeof OPEN_ARTIFACT | typeof OPEN_BROWSER | typeof OPEN_TABS;
 export type Slots = { shown: Slot[]; overflow: Slot[] };
 
-/**
- * The header's action buttons. The phone ranks them (PR, Designs, the Artifact, Browser, then Tabs once two are open) and
- * shows the first two, moving the rest (and Tabs while only one is open) into the ⋯ menu; elsewhere Tabs, Browser and the PR
- * each keep a button, and so do Designs and the Artifact where the buttons stand in a side column (the iPhone Duo's), which
- * has room for them all, the phone's cover screen included.
- */
 export function chatHeaderSlots(input: {
   phone: boolean;
   pr: boolean;
@@ -38,16 +32,15 @@ export function chatHeaderSlots(input: {
       overflow: [],
     };
   const ranked = pick([
+    [input.tabs, OPEN_TABS],
     [input.pr, "pr"],
     [page(OPEN_PARADISE), OPEN_PARADISE],
     [page(OPEN_ARTIFACT), OPEN_ARTIFACT],
     [input.browser, OPEN_BROWSER],
-    [input.tabs && input.tabCount > 1, OPEN_TABS],
   ]);
-  const lone = pick([[input.tabs && input.tabCount <= 1, OPEN_TABS]]);
   const extra = Number(!!input.close);
   const fit = PHONE_HEADER_SLOTS - extra;
-  return { shown: ranked.slice(0, fit), overflow: [...ranked.slice(fit), ...lone] };
+  return { shown: ranked.slice(0, fit), overflow: ranked.slice(fit) };
 }
 
 /** The ⋯ menu without the pages and items that have a button or empty sections, and with the overflowed actions at the top. */

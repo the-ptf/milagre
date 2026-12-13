@@ -56,7 +56,7 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   const { sessionId } = await studio.client.call("chat:send", [
     { projectPath: studio.project, worktreeId, body: "Fleet transcript", provider: "codex", model: "demo", permissionMode: "ask" },
   ]);
-  await action(studio, { op: "projects", projects: [studio.project] });
+  await action(studio, { op: "read" });
   const key = boxKeyPair(random);
   await studio.client.call("phone:open-pairing", []);
   const independent = studio.dial(connectPhone, { key, token: studio.token });
@@ -95,7 +95,7 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   await action(studio, { op: "migrate", keys: [b64url(key.publicKey)] });
   await independent.closed;
   const dial = () => studio.dial(connectPhone, { key, token: FLEET_CHANNEL_TOKEN });
-  const device = dial();
+  let device = dial();
   assert.ok((await device.hello()).channel);
   let id = 0;
   async function rpc(input, method, args) {
@@ -114,6 +114,13 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   const recent = await rpc(device, "project:recent", []);
   assert.equal(recent.status, 200, recent.body.error?.message);
   assert.equal(recent.body.result[0].path, studio.project);
+  await action(studio, { op: "exclude", excluded: [studio.project] });
+  await device.closed;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  await action(studio, { op: "exclude", excluded: [] });
+  device = dial();
+  assert.ok((await device.hello()).channel);
+  assert.equal((await rpc(device, "project:recent", [])).body.result[0].path, studio.project);
   device.request(++id, {
     path: "/snapshot?projectPath=" + encodeURIComponent(studio.project),
   });
@@ -277,6 +284,21 @@ test("full control keeps files and Browser page leases within the shared Project
   await assert.rejects(media(unshared), /Outside/);
   await assert.rejects(policy.media(home, unshared, sending), /Outside/);
   const chatsOnly = require("./fleet-policy.cjs").createFleetPolicy(() => ({ access: "chats", projects: [project] }));
+  for (const access of [chatsOnly, policy]) {
+    const target = [project, 1, "task"];
+    const verify = async (method, args) => {
+      assert.equal(method, "chat:task-target");
+      assert.deepEqual(args, target);
+      return true;
+    };
+    assert.equal(await access.call("chat:task-target", target, verify), true);
+    await assert.rejects(access.call("chat:task-target", [home, 1, "task"], verify), /Outside/);
+    await assert.rejects(access.call("orchestrator:read", [], verify), /Outside|unavailable with this Fleet access/);
+    const reply = { projectPath: project, sessionId: 1, body: "reply", expectedTaskId: "task" };
+    await access.call("chat:send", [reply], sending);
+    assert.equal(sent.at(-1).expectedTaskId, "task");
+    await assert.rejects(access.call("chat:send", [{ ...reply, expectedTaskId: 1 }], sending), /Outside/);
+  }
   await assert.rejects(chatsOnly.upload({ projectPath: project }, sending), /Outside/);
   await chatsOnly.call("chat:send", [{ projectPath: project, sessionId: 1, body: "hi", files: [file], prompt: "other" }], sending);
   assert.deepEqual({ files: sent.at(-1).files, prompt: sent.at(-1).prompt }, { files: [], prompt: "hi" });

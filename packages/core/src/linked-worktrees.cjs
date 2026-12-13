@@ -8,6 +8,7 @@ const { createDelegationDelivery } = require("./delegation-delivery.cjs");
 const { chatLabel, createLinkedReads, delegationReply, linkedToolDefinitions } = require("./linked-tools.cjs");
 const { chatTitle } = require("@milagre/shared/chats");
 const { createLinkedMcpServer } = require("./linked-mcp-server.cjs");
+const { remoteProjectLines } = require("./linked-summary.cjs");
 const { worktreeLinkText } = require("@milagre/shared/worktree-link");
 
 const NO_COMPUTERS = "none. Pair one and turn on Drive other computers in Settings > Phone & sharing.";
@@ -168,9 +169,7 @@ function createLinkedWorktrees({
         if (!computer.online) return `- ${computer.name}: offline, can't take Delegations now`;
         try {
           const projects = await remote.invoke(computer.id, "delegation:targets", []);
-          const lines = (Array.isArray(projects) ? projects : []).flatMap((item) =>
-            (item.worktrees ?? []).map((worktree) => `  - ${item.name} / ${worktree.branch}: worktree ${worktree.path}`),
-          );
+          const lines = (Array.isArray(projects) ? projects : []).flatMap(remoteProjectLines);
           return [`- ${computer.name}:`, ...(lines.length ? lines : ["  (no Projects)"])].join("\n");
         } catch (error) {
           return `- ${computer.name}: couldn't list its Projects (${error.message})`;
@@ -264,7 +263,7 @@ function createLinkedWorktrees({
       reply: async (key, delegationId) => delegationReply(await messages(projectOfKey(key), [sessionIdFromKey(key)]), sessionIdFromKey(key), delegationId),
       permissionMode: (key) => agents.permissionMode(key),
       deliveryMode: delivery.deliveryMode,
-      approve: (key, request) => agents.askApproval(key, request),
+      approve: (key, request, options) => agents.askApproval(key, request, options),
       changed: () => emit("linked:changed", snapshot()),
       remote,
       hostTarget,

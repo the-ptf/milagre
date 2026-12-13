@@ -213,7 +213,7 @@ class AttentionNotifier {
   }
 
   /**
-   * @param {Array<{ key?: unknown; name?: unknown }>} [requests]
+   * @param {Array<{ key?: unknown; name?: unknown; kind?: unknown }>} [requests]
    */
   notifyComputerWaiting(requests = []) {
     const waiting = (Array.isArray(requests) ? requests : []).filter((request) => typeof request?.key === "string");
@@ -227,9 +227,10 @@ class AttentionNotifier {
     const fresh = waiting.find((request) => !this.computersAnnounced.has(/** @type {string} */ (request.key)));
     for (const key of keys) this.computersAnnounced.add(key);
     if (!fresh || this.isAppFocused()) return false;
-    const name = capped(fresh.name, MAX_TITLE) || "A computer";
+    const phone = fresh.kind === "phone";
+    const name = capped(fresh.name, MAX_TITLE) || (phone ? "A phone" : "A computer");
     const notification = this.createNotification({
-      title: `${name} wants to drive ${thisComputer}'s chats`,
+      title: phone ? `${name} wants to pair with ${thisComputer}` : `${name} wants to drive ${thisComputer}'s chats`,
       subtitle: "",
       body: "Open Milagre to allow or deny it.",
     });

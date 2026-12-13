@@ -121,7 +121,7 @@ test("a computer waiting for Allow reaches this Mac's window as devices:pending,
   assert.deepEqual(await desktop.call("devices:pending"), []);
   await desktop.call("phone:set-enabled", [true]);
   await waitFor(async () => (await desktop.call("phone:status")).state === "on");
-  const ask = (key, name) => relays[0].allowComputer({ key, name, signal: new AbortController().signal, waiting() {} });
+  const ask = (key, name) => relays[0].awaitAllow({ key, name, signal: new AbortController().signal, waiting() {} });
   const studio = ask("s".repeat(43), "studio");
   const lab = ask("l".repeat(43), "lab");
   await waitFor(() => heard.at(-1)?.length === 2);

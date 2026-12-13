@@ -63,6 +63,7 @@ const ALLOWED: Record<string, string[]> = {
     "changeOrchestratorTaskChecks",
     "messageOrchestratorTask",
     "readOrchestratorMessageImages",
+    "stopOrchestratorMessage",
     "showOrchestratorTaskInSidebar",
     "importOrchestratorMemory",
     "saveOrchestratorMemory",
@@ -144,7 +145,7 @@ const ALLOWED: Record<string, string[]> = {
   // Canvas Links are this Mac's own, like the canvas.
   "components/sidebar/SidebarLinks.tsx": ["onLinksChanged"],
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
-  "components/ComputerAllowPrompt.tsx": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
+  "lib/use-pending-devices.ts": ["onDevicesPending", "listPendingDevices", "allowDevice", "denyDevice"],
   // The update pill updates this computer's own app and CLIs.
   "components/UpdateNotice.tsx": [
     "onUpdateState",

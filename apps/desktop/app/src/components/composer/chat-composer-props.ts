@@ -26,7 +26,7 @@ import type { QueueControls } from "../QueuedMessages";
 import type { ChatActivity } from "@milagre/shared/chat-activity";
 import type { ChatsHome, ProjectKind } from "@milagre/shared/chats-home";
 
-export type ComposerSession = Pick<AgentSession, "id" | "limitResume" | "limitTurn" | "queued" | "readOnlyReason" | "done_at" | "archived">;
+export type ComposerSession = Pick<AgentSession, "id" | "limitResume" | "limitTurn" | "queued" | "readOnlyReason" | "done_at" | "archived" | "orchestrator">;
 
 export interface ChatComposerProps {
   session?: ComposerSession;

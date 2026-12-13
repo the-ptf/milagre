@@ -926,6 +926,25 @@ test("a reply to a task's message goes to that task: it answers its question or 
   assert.equal(store.read().tasks.length, 1, "no new task");
 });
 
+test("a Chat replies to its own task after it moved to another computer, but not to a task beyond its Projects or mode", async (t) => {
+  const { orchestrator, store } = setup(t, { reply: BRIEFED });
+  const grant = { projectPaths: ["/p/rdfood"], permissionMode: "ask" };
+  const task = await orchestrator.send("dark mode on bankline settings", {}, grant);
+  await until(() => store.task(task.id)?.state === "waiting");
+  store.updateTask(task.id, () => ({ projectPath: "/other/rdfood", remoteComputerId: "studio", remoteTaskId: "t9" }));
+  const brief = store.read().messages.find((message) => message.kind === "brief");
+  const refused = /only the owner can reply/;
+  const reply = (text, from) =>
+    orchestrator.send(text, { replyTo: brief.id }, from).then(
+      () => null,
+      (error) => error.message,
+    );
+  assert.doesNotMatch((await reply("only light and dark please", grant)) ?? "", refused);
+  assert.match((await reply("and ship it", { projectPaths: ["/p/gym"], permissionMode: "ask" })) ?? "", refused);
+  store.updateTask(task.id, () => ({ executionGrant: null }));
+  assert.match((await reply("and ship it", grant)) ?? "", refused, "a moved task with no grant of its own can't be matched to this Chat's Projects");
+});
+
 test("a follow-up the router sends to a task that hasn't started joins its prompt instead of failing", async (t) => {
   let reply = BRIEFED;
   const { orchestrator, store, ports } = setup(t, { reply: null });
@@ -952,6 +971,31 @@ test("a task whose start fails says so in the conversation", async (t) => {
   await until(() => store.read().messages.some((message) => message.kind === "failed"));
   assert.equal(store.task(task.id).state, "failed");
   assert.match(store.read().messages.find((message) => message.kind === "failed").text, /disk full/);
+});
+
+test("a new turn in the retained Chat clears a failed first send on its task", async (t) => {
+  const { orchestrator, store, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: {
+      send: async () => {
+        throw new Error("First send failed");
+      },
+    },
+  });
+  const task = await orchestrator.send("the rest timer skips when locked");
+  await until(() => store.task(task.id)?.state === "failed");
+  const failed = store.task(task.id);
+  assert.equal(failed.sessionId, 7);
+  assert.match(failed.error, /First send failed/);
+  orchestrator.observe(ports.chatKey(failed.projectPath, 8), { type: "turn-started" });
+  assert.equal(store.task(task.id).state, "failed");
+  const key = ports.chatKey(failed.projectPath, failed.sessionId);
+  orchestrator.observe(key, { type: "turn-started" });
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).error, null);
+  orchestrator.observe(key, { type: "turn-completed" });
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).sessionId, failed.sessionId);
 });
 
 test("warming a call reads Projects and the routed tasks' statuses ahead, and starts the router's model", async (t) => {
@@ -994,7 +1038,8 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     tasks.slice(-20).map((task) => task.id),
   );
 
-  const task = await orchestrator.send("what needs me?", { call: "call-1" });
+  const task = await orchestrator.send("what needs me?", { call: "call-1", sentAs: "sending-3" });
+  assert.equal(store.read().messages.find((message) => message.text === "what needs me?")?.sentAs, "sending-3", "the phone finds its message again");
   await settled(orchestrator, task.id);
   assert.deepEqual(readsAtRoute, { projects: 1, statuses: 20 }, "the route used what warming read");
   assert.ok(store.read().messages.some((message) => message.text === "Two need you."));
@@ -1335,7 +1380,7 @@ test("removing a queued scope lookup settles just its selection without another 
           },
         });
       let chats = host();
-      chats.startingTurns.set(key, { provider: "claude" });
+      chats.startingTurns.set(key, { provider: "kiro" });
       const accepted = Promise.withResolvers();
       ports.send = (request) => {
         const sending = chats.send(request);
@@ -1370,7 +1415,7 @@ test("removing a queued scope lookup settles just its selection without another 
       }
       if (phase !== "live" && phase !== "save failure") {
         chats = host();
-        chats.startingTurns.set(key, { provider: "claude" });
+        chats.startingTurns.set(key, { provider: "kiro" });
         current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
         angelo = createOrchestrator({ store: current, ports });
         assert.equal(current.task(task.id).state, "failed");
@@ -1610,6 +1655,70 @@ test("an Angelo Routine's Run always starts a task, even when the router would o
   assert.deepEqual(sent.routine, { routineId: "r1", name: "Morning triage" });
   assert.equal(sent.taskId, task.id);
   assert.ok(!store.read().messages.some((message) => message.text === "Two tasks are running."), "a Routine's Run gets no chat reply");
+});
+
+test("a Routine Run right after a restart loads its creator Chat first, so it keeps that Chat's mode and Projects", async () => {
+  const { routineRuns } = require("./execution-grant.cjs");
+  const loaded = new Map();
+  const scopeForChat = (chatId, savedMode) => {
+    if (!loaded.has(chatId)) throw new Error("Chat is unavailable or archived");
+    return { projectPaths: ["/p/gym", "/p/rdfood"], permissionMode: savedMode };
+  };
+  const loadChat = async (chatId) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    loaded.set(chatId, { permissionMode: "full" });
+    return loaded.get(chatId);
+  };
+  const sent = [];
+  const runs = routineRuns(async (prompt, run) => (sent.push(run.executionGrant), prompt), scopeForChat, loadChat);
+  await runs("triage", { createdBy: { kind: "agent", chatId: "/p/gym#4" }, permissionMode: "full" });
+  assert.deepEqual(sent, [{ projectPaths: ["/p/gym", "/p/rdfood"], permissionMode: "full" }]);
+  await runs("triage", { createdBy: { kind: "user" }, permissionMode: "full" });
+  assert.equal(sent[1], null);
+  const failing = routineRuns(
+    async (prompt, run) => (sent.push(run.executionGrant), prompt),
+    scopeForChat,
+    async () => {
+      throw new Error("gone");
+    },
+  );
+  await failing("triage", { createdBy: { kind: "agent", chatId: "/p/other#1" }, permissionMode: "full" });
+  assert.deepEqual(sent[2], { projectPaths: ["/p/other"], permissionMode: "ask" }, "a creator that can't load falls back to Ask in its own Project");
+});
+
+test("an Angelo Routine an agent set up runs within that Chat's Projects and mode, not Angelo's", async (t) => {
+  const { routineGrant } = require("./execution-grant.cjs");
+  const { orchestrator, store, calls } = setup(t, { reply: { ...BRIEFED, project: "/p/rdfood" } });
+  orchestrator.saveSettings({ permissionMode: "full" });
+  const createdBy = { kind: "agent", chatId: "/p/gym#4" };
+  const scopes = { "/p/gym#4": { projectPaths: ["/p/gym"], permissionMode: "full" } };
+  const grant = routineGrant({ createdBy, permissionMode: "auto" }, (chatId) => scopes[chatId] ?? null);
+  assert.deepEqual(grant, { projectPaths: ["/p/gym"], permissionMode: "auto" }, "never more than the mode it was set up with");
+  assert.equal(
+    routineGrant({ createdBy: { kind: "user" }, permissionMode: "full" }, () => scopes["/p/gym#4"]),
+    null,
+  );
+  assert.deepEqual(
+    routineGrant({ createdBy, permissionMode: "full" }, () => {
+      throw new Error("Chat is unavailable or archived");
+    }),
+    { projectPaths: ["/p/gym"], permissionMode: "ask" },
+  );
+  const liveless = (_chatId, savedMode) => ({ projectPaths: ["/p/gym"], permissionMode: savedMode });
+  assert.equal(
+    routineGrant({ createdBy, permissionMode: "full" }, liveless, () => "ask").permissionMode,
+    "ask",
+    "with no live mode the Chat's saved mode counts, not the Routine's",
+  );
+  assert.equal(routineGrant({ createdBy, permissionMode: "full" }, liveless, () => undefined).permissionMode, "ask");
+  const task = await orchestrator.sendFromRoutine("triage the rdfood inbox", { ...RUN, permissionMode: "auto", executionGrant: grant });
+  assert.equal(store.task(task.id).permissionMode, "auto");
+  assert.deepEqual(store.task(task.id).executionGrant, grant);
+  await until(() => store.task(task.id)?.state === "waiting");
+  await orchestrator.startNow(task.id).catch(() => {});
+  await until(() => store.task(task.id)?.state === "failed");
+  assert.match(store.task(task.id).error, /outside the originating MCP grant/);
+  assert.equal(calls.sent.length, 0);
 });
 
 test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) => {

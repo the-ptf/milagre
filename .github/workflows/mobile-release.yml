@@ -1,6 +1,7 @@
-# Builds a new native phone app from main on EAS and ships it: iOS to TestFlight, Android as the APK on the newest
-# GitHub release (the site's /download/android serves it from there). Every run waits for Victor's approval on the
-# mobile-release environment before anything builds. Ship JS-only changes with "Mobile OTA" instead.
+# Builds a new native phone app on EAS and ships it: iOS to TestFlight, Android as the APK on the newest GitHub release
+# (the site's /download/android serves it from there). It builds from main or from a release/native-* branch, where
+# native changes wait for their build while main keeps shipping OTA updates to the current one. Every run waits for
+# Victor's approval on the mobile-release environment before anything builds. Ship JS-only changes with "Mobile OTA".
 name: Mobile release
 on:
   workflow_dispatch:
@@ -33,10 +34,10 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - name: Only from main
-        if: github.ref != 'refs/heads/main'
+      - name: Only from main or a native release branch
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')
         run: |
-          echo "::error::Phone releases build from main only. Pick main under \"Use workflow from\"."
+          echo "::error::Phone releases build from main or a release/native-* branch only. Pick one under \"Use workflow from\"."
           exit 1
       - name: Check credentials
         env:
@@ -64,7 +65,7 @@ jobs:
             const fs = require("fs");
             const [b] = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/build.json", "utf8"));
             if (b?.status !== "FINISHED" || !b.artifacts?.buildUrl) { console.error(`EAS build ended ${b?.status}`); process.exit(1); }
-            const line = `${process.env.PLATFORM} build ${b.appBuildVersion} (EAS ${b.id.slice(0, 8)}), runtime ${b.runtime?.version}, main ${b.gitCommitHash?.slice(0, 8)}`;
+            const line = `${process.env.PLATFORM} build ${b.appBuildVersion} (EAS ${b.id.slice(0, 8)}), runtime ${b.runtime?.version}, ${process.env.GITHUB_REF_NAME} ${b.gitCommitHash?.slice(0, 8)}`;
             console.log(line);
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + "\n");
             fs.appendFileSync(process.env.GITHUB_ENV, `BUILD_URL=${b.artifacts.buildUrl}\nBUILD_NUMBER=${b.appBuildVersion}\n`);

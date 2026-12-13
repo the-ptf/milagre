@@ -206,12 +206,13 @@ test("the skill a message opens with, without its slash", () => {
 
 test("the working line follows a message, then the task's start steps, then its agent until it writes", () => {
   const routing = { state: "routing", step: null, computer: null, createdAt: 5 };
-  assert.deepEqual(workingLine({ at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…" });
-  assert.deepEqual(workingLine({ at: 3, status: "Deciding what to do with it…", call: null }, routing), {
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: null, call: null }, routing), { since: 3, status: "Reading your message…", messageId: "m" });
+  assert.deepEqual(workingLine({ id: "m", at: 3, status: "Deciding what to do with it…", call: null }, routing), {
     since: 3,
     status: "Deciding what to do with it…",
+    messageId: "m",
   });
-  assert.equal(workingLine({ at: 3, status: null, call: "c1" }, routing), null);
+  assert.equal(workingLine({ id: "m", at: 3, status: null, call: "c1" }, routing), null);
   assert.deepEqual(workingLine(null, routing), { since: 5, status: "Starting the task…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "worktree" }), { since: 5, status: "Making the Worktree…" });
   assert.deepEqual(workingLine(null, { ...routing, step: "account", computer: "Studio" }), { since: 5, status: "Starting on Studio…" });

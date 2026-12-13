@@ -471,7 +471,6 @@ export function LinkWorkspace({
             ultracode,
             fastMode,
             replies: getSettings().claudeReplies,
-            tldrEnabled: getSettings().tldrEnabled,
           },
           attachments: await outboxAttachments(images, files, imageDraft.localFiles),
         });
@@ -527,7 +526,6 @@ export function LinkWorkspace({
         ultracode,
         fastMode,
         replies: getSettings().claudeReplies,
-        tldrEnabled: getSettings().tldrEnabled,
         ...issueSendFields(issue, typed),
       };
       const sent = await retrySend(() => bridge.sendLinkMessage(request), { retryable: (error) => retryKind(error) !== null });

@@ -207,8 +207,11 @@ export type PairedDevice = {
   route: "lan" | "relay" | null;
 };
 
-/** A computer pairing with this Mac for the first time, waiting for Allow in its window (devices:pending). */
-export type PendingComputer = { key: string; name: string | null; at: number };
+/**
+ * A phone or computer pairing with this Mac for the first time, waiting for Allow in its window (devices:pending).
+ * `code`: the six digits the device shows too; null from a daemon that predates them.
+ */
+export type PendingDevice = { key: string; name: string | null; kind?: "phone" | "computer"; code?: string | null; at: number };
 
 /** How a paired computer stands: "off" while Settings › Phone & sharing › Other computers is off. */
 export type ComputerState = "off" | "connecting" | "online" | "reconnecting" | "offline" | "refused";
@@ -517,6 +520,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
+  stopOrchestratorMessage: (messageId: string) => Promise<boolean>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
@@ -843,6 +847,7 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     stop: (request: { chatId: string; runId: string }) => Promise<boolean>;
     log: (request: { chatId: string; runId: string; index: number }) => Promise<{ text: string }>;
   };
+  isTaskChat: (projectPath: string, sessionId: number, taskId: string) => Promise<boolean>;
   sendStatus: (owner: string, id: string) => Promise<{ sessionId: number } | null>;
   sendMessage: (request: ChatSendRequest) => Promise<{ sessionId: number }>;
   editMessage: (request: ChatEditRequest) => Promise<{ sessionId: number }>;
@@ -965,13 +970,13 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
   removeDevice: (key: string) => Promise<PairedDevice[]>;
   /** The owner saw these devices in Settings › Phone & sharing, so they are no longer New; resolves with every device. */
   acknowledgeDevices: (keys: string[]) => Promise<PairedDevice[]>;
-  /** Computers waiting for Allow, oldest first. */
-  listPendingDevices: () => Promise<PendingComputer[]>;
-  /** Lets a waiting computer pair; resolves with the ones still waiting. */
-  allowDevice: (key: string) => Promise<PendingComputer[]>;
-  /** Turns a waiting computer away; resolves with the ones still waiting. */
-  denyDevice: (key: string) => Promise<PendingComputer[]>;
-  onDevicesPending: (callback: (payload: { requests: PendingComputer[] }) => void) => () => void;
+  /** Phones and computers waiting for Allow, oldest first. */
+  listPendingDevices: () => Promise<PendingDevice[]>;
+  /** Lets a waiting device pair; resolves with the ones still waiting. */
+  allowDevice: (key: string) => Promise<PendingDevice[]>;
+  /** Turns a waiting device away; resolves with the ones still waiting. */
+  denyDevice: (key: string) => Promise<PendingDevice[]>;
+  onDevicesPending: (callback: (payload: { requests: PendingDevice[] }) => void) => () => void;
   onPhoneStatus: (callback: (status: PhoneStatus) => void) => () => void;
   /** `"terminal"` rechecks only the default accounts, whose sign-in can change in a terminal without Milagre. */
   listAccounts: (refresh?: boolean | "terminal") => Promise<import("@milagre/shared/model").AccountsSnapshot>;
@@ -981,6 +986,8 @@ export type MilagreBridge = import("./pull-request-list-bridge").BridgeBase & {
     value: string,
   ) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   submitAccountCode: (provider: ModelProvider, accountId: string, code: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
+  /** An empty name puts the default account back on its built-in one; other accounts need 1 to 80 characters. */
+  renameAccount: (provider: ModelProvider, accountId: string, label: string) => Promise<import("@milagre/shared/model").AccountsSnapshot>;
   onAccountsChanged: (callback: () => void) => () => void;
   onUsageChanged: (callback: (payload: { scopeKey?: string }) => void) => () => void;
   readUsage: (scopeKey?: string) => Promise<UsageSnapshot>;
@@ -1055,8 +1062,8 @@ declare global {
       on: (computerId: string) => MilagreBridge;
       computers: ComputersApi;
       onComputersChanged: (callback: (snapshot: ComputersSnapshot) => void) => () => void;
-      /** The computer being added is waiting for its owner's Allow. */
-      onComputerAddPending: (callback: () => void) => () => void;
+      /** The computer being added is waiting for its owner's Allow; `code` is what that computer shows beside the request. */
+      onComputerAddPending: (callback: (code: string | null) => void) => () => void;
       /** Every computer's runtime events. */
       onComputerEvent: (callback: (event: ComputerEvent) => void) => () => void;
       /**

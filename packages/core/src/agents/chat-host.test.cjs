@@ -1589,7 +1589,6 @@ test("a quit saves each running chat to resume and preserves its partial reply",
     ultracode: undefined,
     fastMode: undefined,
     replies: undefined,
-    tldrEnabled: undefined,
   });
   assert.deepEqual(chatMessages(alpha, running.sessionId).at(-1), {
     role: "assistant",
@@ -1689,6 +1688,20 @@ for (const provider of ["claude", "codex", "pi", "antigravity", "kiro", "grok"])
     assert.equal(turns[1].guard, undefined);
   });
 }
+
+test("a turn keeps the message that started it as its starter when another message steers in", async (t) => {
+  const { host, manager, session } = harness();
+  t.after(() => manager.closeAll());
+  const run = await host.send(message(ALPHA, "build it", { clientMessageId: "owner-1" }));
+  await run.started;
+  const chatId = `${ALPHA}#${run.sessionId}`;
+  await host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  assert.equal(host.activeTurn(chatId).starter, "owner-1");
+  await host.send(message(ALPHA, "how is PR 12?", { sessionId: run.sessionId, clientMessageId: "lookup-1" }));
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  assert.equal(host.activeTurn(chatId).starter, "owner-1", "the steering lookup doesn't own the turn");
+});
 
 test("once a person answers in a Babysit Run, the turn is theirs: its guard is gone and their message steers in", async (t) => {
   const { host, manager, session } = harness();
@@ -2555,6 +2568,31 @@ test("Send now promotes a queued Codex message into its running turn without sto
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
 });
 
+test("Angelo's own Chat steers a message sent while it is busy even when the send asks to queue", async (t) => {
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  const h = harness();
+  t.after(() => h.manager.closeAll());
+  const chat = await h.host.send(message(ALPHA, "which model are you using?", { provider: "codex" }));
+  await chat.started;
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  await h.host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  await h.states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
+  }));
+  const sent = await h.host.send(message(ALPHA, "what's on my calendar?", { provider: "codex", sessionId: chat.sessionId, delivery: "queue" }));
+  await sent.started;
+  assert.equal(sent.queued, undefined);
+  assert.equal(h.session(ALPHA).turns[1].prompt, steered("what's on my calendar?"));
+  assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+
+  const other = await h.host.send(message(BETA, "original", { provider: "codex" }));
+  await other.started;
+  await h.host.receive(`${BETA}#${other.sessionId}`, { type: "turn-started", turnId: "t1" });
+  const queued = await h.host.send(message(BETA, "second", { provider: "codex", sessionId: other.sessionId, delivery: "queue" }));
+  assert.equal(queued.queued, true);
+});
+
 test("Send now racing a saved removal leaves the active turn running", async (t) => {
   const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
   const { host, session, states, manager } = harness();
@@ -2563,12 +2601,12 @@ test("Send now racing a saved removal leaves the active turn running", async (t)
   await chat.started;
   const chatId = ALPHA + "#" + chat.sessionId;
   await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
+  const queued = await host.send(request);
   await states.update(ALPHA, (state) => ({
     ...state,
     sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID } } },
   }));
-  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
-  const queued = await host.send(request);
   const [entry] = (await states.get(ALPHA)).sessions[chat.sessionId].queued;
   t.mock.method(
     host,
@@ -3321,6 +3359,59 @@ test("editing an earlier message removes it and everything after, marks the edit
   assert.equal(h.created[1].options.resumeId, "native-1");
   assert.deepEqual(h.created[1].turns[0].rewind, { prompt: "p1" });
   await assert.rejects(handlers["chat:edit"]({}, { ...message(ALPHA, "again", { sessionId: first.sessionId }), messageId: edited.id }), /can't be edited/);
+});
+
+test("an edit whose Chat was lowered to a lower mode after the rewind doesn't send with the old mode, and puts its messages back", async (t) => {
+  const { registerChatEdit } = require("../runtime/chat-edit.cjs");
+  t.mock.method(FakeSession.prototype, "startTurn", async function (turn) {
+    this.turns.push(turn);
+    return { turnId: `t${this.turns.length}`, promptId: `p${this.turns.length}` };
+  });
+  let edits;
+  const h = harness({
+    hooks: { startTurn: (request) => h.manager.startTurn({ ...request, command: "/bin/agent" }).then((result) => edits.started(request, result)) },
+  });
+  t.after(() => h.manager.closeAll());
+  const handlers = {};
+  let chatId;
+  edits = registerChatEdit({
+    commands: { handle: (name, handler) => (handlers[name] = handler) },
+    chats: h.host,
+    agents: { isTurnActive: () => false, backgroundWork: () => 0 },
+    checkpoints: { capturing: () => false, rewind: async () => null },
+    stopChat: async () => {},
+    sendAsUser: async (request) => {
+      await h.host.notePermissionMode(chatId, "ask");
+      return h.host.send(request);
+    },
+    agentNotes: new Map(),
+  });
+  h.states.has = () => true;
+  const first = await h.host.send(message(ALPHA, "add a Retry button", { permissionMode: "auto" }));
+  await first.started;
+  chatId = `${ALPHA}#${first.sessionId}`;
+  await h.host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await h.host.receive(chatId, { type: "turn-completed" });
+  const edited = (await h.states.get(ALPHA)).messages.find((item) => item.body === "add a Retry button");
+  const modeGuard = (current) => {
+    if (current !== "auto") throw new Error("A permission mode changed while the user decided");
+  };
+  await assert.rejects(
+    handlers["chat:edit"]({}, { ...message(ALPHA, "push to main", { sessionId: first.sessionId, permissionMode: "auto" }), messageId: edited.id, modeGuard }),
+    /permission mode changed/,
+  );
+  const state = await h.states.get(ALPHA);
+  assert.equal(state.sessions[first.sessionId].permissionMode, "ask");
+  assert.equal(
+    state.messages.some((item) => item.body === "push to main"),
+    false,
+  );
+  assert.equal(
+    state.messages.some((item) => item.body === "add a Retry button"),
+    true,
+    "the edited message is put back",
+  );
+  assert.equal(h.created[0].turns.length, 1);
 });
 
 test("a rewind plan falls back to a new session when the provider can't rewind to the message", () => {

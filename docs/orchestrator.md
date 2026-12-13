@@ -127,8 +127,25 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 `ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
-with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+with `clientMessageId` set to the owner's message id, and the end of the reply after that message
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it.
+
+Angelo's own Chats (this one and the Project runners below, any Chat whose `orchestrator.taskId` is `ASSISTANT_TASK_ID`)
+steer every message that arrives while they work, whatever Settings › Chat › Follow-ups says: the host ignores a Queue
+delivery there (`alwaysSteers` in `queued-messages.mjs`), and the desktop, canvas and phone composers say Send now, not
+Queue. Only an agent that can't steer, a compaction or a guarded turn still queues. A steered message must not cost the
+question it interrupted. When Angelo sends a question while an earlier one is still being looked up in the same Chat,
+the new prompt names the earlier question, asks the agent to answer it too when it already has what it needs and
+otherwise says it comes back next, and the earlier message's working line says
+"Coming back to this after your newer message…". When that turn ends, `replyAfter` reports the earlier message as
+`steered` (a later user message reached its turn before an outcome) with how the turn ended, and Angelo asks it again in
+the same Chat, so the agent reuses what it already found, under `<message id>:again-<n>` so the Chat doesn't
+dedupe it. The answer lands as the reply to the original message, without the owner restating it. Agents often finish
+the earlier answer in the steered turn anyway, so the re-ask lets the agent reply only `ANSWERED_ABOVE`, which settles
+the earlier message without a second, repeated reply. One message is asked
+again at a time per Chat, oldest first; a stopped turn reports "it was stopped" instead, and after two re-asks Angelo
+says newer messages kept interrupting it. The same applies when the owner steers Angelo's Chat directly. A call speaks
+only the reply to its latest message, so the earlier answer shows in the conversation and the router reads it there. If a retried lookup was already
 accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
 request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
 message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
@@ -141,6 +158,19 @@ that lookup is queued, running, or due to resume. Removing it from the Chat queu
 owner’s message id and the removed queue entry’s id in the same Chat update. Retry reads that note even if the host
 quit before Angelo received the removal notification. If the work was abandoned, Angelo reports the interruption so the
 owner can ask again. Angelo removes the recovery record after saving the reply.
+
+The working line has Stop on desktop and phone (`orchestrator:message:stop`, `stopMessage` in `task-flow.cjs`). It
+settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup still in
+the Chat's queue is taken out of it (`assistant.stop`). One the Chat already took has its turn interrupted, unless a
+newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
+too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while the lookup's message started it (the turn's `starter`, which a message steering in
+doesn't change) and is still the newest in that Chat (`interruptTurn` in `orchestrator-wiring.cjs`). That check and
+the interrupt happen inside one Project state update, so a message the owner sends or steers with can't land between
+them. A turn the owner started in a Project's Chat is never cut short, even when a lookup steered into it. A turn still waiting for a provider handoff's
+brief has the handoff cancelled instead, as Stop does. A newer
+lookup still queued behind the turn, or still waiting for it to end (a provider that can't steer yet), doesn't keep it
+running. The interrupted turn's end is not read as the next lookup's, and the stopped lookup is never asked again. A
+call's next message, which waits for the one before to be decided, goes at once.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
@@ -196,8 +226,30 @@ Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone
 continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
 next sound is only a cough, the call sends the words it already held.
 
-After 700 ms of thinking, desktop and phone play the same 20-second loop of soft keyboard notes. The audio player
-repeats the samples and releases the loop when Angelo starts speaking or the call ends.
+While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
+echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
+resumes the reply. If transcription takes over a second after an interruption ends, playback can resume while the
+transcript finishes. A real request still replaces the reply. Only fresh microphone frames rearm the phone's one
+reopen attempt per outage.
+
+While the call thinks, speech is heard as over a reply (`setStrict`): a voice over the thinking music stops the music
+and puts the wait aside (`holdThinking`). If it was only a noise, the call waits again and says what of the answer came
+(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`);
+so does a final answer that arrived but hasn't started playing, which leaves no wait to hold.
+A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
+stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. On the phone a
+message still on its way shows under a temporary `sending-` id the host doesn't know; the call keeps the stop
+(`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). The phone sends its temporary
+id as `sentAs` and the host keeps it on the saved message, so two sends with the same words are told apart. A send that failed on
+the phone may still have been saved, so the stop waits for its message until the call ends; an older host ignores the
+field, and such a stop is never sent. Tapping the mascot
+while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
+thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
+
+After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
+starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up
+with the phase: that also cancels a cue still waiting to start, and on desktop the sentence waits out the cue's 30 ms
+fade. The loop also stops when the call ends.
 
 ## What a call says
 
@@ -208,17 +260,60 @@ while the app is still waiting for it. The apps read the same `replyDraft` and s
 made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
 (`spokenAnswer`); the thread keeps all of it.
 
+Both clients cache a short spoken reminder in the call language after setup. A failed send, a 90-second reply
+timeout or skipped audio can then direct the caller to the chat even when the host is unreachable. The call pill
+keeps the reminder until the next request or hang-up. If the reminder itself fails, the call goes back to listening.
+
+The client logs one `[voice-turn]` record per turn that starts playback, with durations only. From the last voiced
+frame, `transcriptMs` includes endpoint detection and time until the transcript is available to send. `holdMs` is
+the remaining continuation wait. `routerMs` runs from send to the first speech request and `synthesisMs` to the first
+audio received, including transport and any benefit from synthesis ahead of time. `playbackMs` and `totalMs` use the
+player clock to estimate playback start. They cannot measure delay between the player and the listener.
+
 The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
 call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
 Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
 the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
-## Task Chats are hidden Chats, not Subchats
+## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
+
+A same-Project Delegation can later adopt a task Chat as a Subchat. Its parent and its Angelo task
+remain independent. The phone keeps the parent bookmark above the task controls, including Try again
+when offline. Hiding offline activity leaves the owner's Queue preference in effect for follow-ups.
+
+A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
+Chat. Keep the failure in Needs you and let Open Chat reach that session. The next turn in that same Chat
+clears the startup failure on the executing host. On the phone, Angelo task under the Chat
+title opens the routing details and task actions. Keep the originating Angelo home on both routes so a change of
+home during navigation cannot send the task lookup to a different board.
+
+When the computer is offline, a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
+independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
+session before switching computers. Check the Chat page for that computer, Project and session even when the
+sheet opened before the task started. The phone may already have saved the page in the background.
+Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
+session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
+failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
+started, check delivery in the original Chat. Only the owner can choose Send to this Chat. During a
+handoff two Chats can share a task ID until the original agent stops. For every queued task reply, including its first attempt in the original Chat, ask the executing
+computer whether the task still owns the writable Chat before uploading attachments and before dispatch.
+Check the destination before moving a reply too.
+Fleet allows this yes-or-no check only within a shared Project. It keeps the full Angelo snapshot private.
+The host checks the expected task ID again when accepting the message, after checking for duplicates.
+The reply goes behind messages already queued in the replacement Chat.
+
+An upload timeout can leave the reply queued for automatic retry. It keeps its place and holds later
+messages while Milagre retries. Only a redirected reply marked failed before dispatch lets later messages
+through. It stays in the tray for cancellation or manual retry. Choosing Retry puts it at the end of
+the queue. If dispatch may have started, later replies wait for the computer to confirm delivery status.
+
+The last connection time describes the computer. Try again refreshes the computer and the active Project.
+After the Project reconnects, the phone retries the Chat page.
 
 ## Moving and deleting tasks
 
@@ -294,6 +389,9 @@ Angelo caps its configured task mode at that permission ceiling and stores the g
 reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
 advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
 again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
+Every `orchestrator_send` from an agent in a Chat carries that grant, with or without `execution`, so a request Angelo
+turns into a task never runs above the calling Chat's mode or outside its Projects; a reply to an existing task that
+runs beyond them is refused. Outside clients keep their configured allowance for plain requests.
 An agent's `orchestrator_send` with `execution: true` waits until Angelo has placed the task (`access.cjs` gates
 routing, the start window and the start itself). When the router picks a Project outside the grant, the task waits at
 the `access` step ("Waiting for approval in the Chat that sent it…" on desktop and phone) while the calling Chat shows
@@ -335,6 +433,11 @@ its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause 
 A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
 Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
 so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
+
+An Angelo Routine an agent created (`createdBy` an agent's Chat) runs each task within that Chat's Projects and permission
+mode at Run time (`routineGrant`), capped again by the Routine's own mode, so scheduling one never widens what the agent
+could do itself. Only the Chat that created it sees it in `routine_list` and can change, run or delete it; the owner's
+Angelo Routines are not reachable from Project Chats' tools at all.
 
 The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
 phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.

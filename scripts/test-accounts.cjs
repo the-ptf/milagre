@@ -15,6 +15,10 @@ let snapshot = { providers: ['claude', 'codex', 'antigravity'].map(provider => (
 ] })) };
 window.calls = [];
 window.reads = [];
+window.setClaudeDefault = (id) => {
+  snapshot.providers[0].selectedId = id;
+  window.dispatchEvent(new Event('focus'));
+};
 window.terminalPlan = 'pro';
 window.scopes = [
   { key: '/alpha', name: 'alpha', kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
@@ -68,6 +72,26 @@ window.milagre = {
 document.documentElement.classList.add('dark');
 createRoot(document.getElementById('root')).render(<div style={{display:'flex',height:'100vh',padding:16,gap:16}}><SettingsNav section="accounts" onSelect={()=>{}} onBack={()=>{}} /><main style={{flex:1}}><SettingsPanel section="accounts" models={[]} /></main></div>);
 `;
+async function checkRename(evaluate, waitFor) {
+  const name = "document.querySelector('[data-account-name]')";
+  const field = "document.querySelector('input[aria-label=\"Account name\"]')";
+  await evaluate(`${name}.click()`);
+  await waitFor(`!!${field}`);
+  await evaluate(`${field}.value = 'Draft'; window.terminalPlan = 'pro'; window.dispatchEvent(new Event('focus'))`);
+  await waitFor(`document.querySelector('[data-account-detail]').textContent.includes('CLI login · Pro')`);
+  assert.equal(await evaluate(`${field}?.value`), "Draft", "an account refresh preserves a draft");
+  await evaluate(`${field}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }))`);
+  assert.equal(await evaluate(`${field}?.value`), "Draft", "confirming a composition keeps the name open");
+  await evaluate("window.setClaudeDefault('work')");
+  await waitFor(`!!document.querySelector('[data-account-detail="claude:work"]')`);
+  assert.equal(await evaluate(`${name}?.textContent`), "Work", "another account never inherits the draft");
+  await evaluate(`${name}.click()`);
+  await waitFor(`!!${field}`);
+  await evaluate(`${field}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await waitFor(`!!${name} && document.activeElement === ${name}`);
+  await evaluate("window.setClaudeDefault('default')");
+  await waitFor(`!!document.querySelector('[data-account-detail="claude:default"]')`);
+}
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
   tempProfile(app, "milagre-accounts-ui-");
@@ -115,6 +139,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`${row("claude:work")}.textContent`), "Claude · WorkSigned in · Team");
     assert.match(await evaluate("document.querySelector('[data-account-detail]').textContent"), /claude auth login/, "the CLI login says how to switch it");
     assert.doesNotMatch(await evaluate("document.querySelector('[data-account-detail]').textContent"), /Remove/, "the CLI login can't be removed");
+    await checkRename(evaluate, waitFor);
     // Antigravity installs from its own detail, with the download's progress.
     await evaluate(`${row("antigravity:default")}.click()`);
     await waitFor(

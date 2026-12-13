@@ -117,9 +117,13 @@ function readProjects(client: Client) {
   return work;
 }
 
-function missingChat(state: Snapshot, chatId: number) {
+type OpenCachedChat = (projectPath: string, sessionId: number, host?: SavedHost, preview?: Snapshot | ProjectPreview, expectedTaskId?: string) => Client | null;
+
+function missingChat(state: Snapshot, chatId: number, expectedTaskId?: string) {
   const chat = state.project.state.sessions[chatId];
-  return chat && !chat.archived ? "" : "This Chat is no longer available on your computer.";
+  return chat && !chat.archived && (!expectedTaskId || chat.orchestrator?.taskId === expectedTaskId)
+    ? ""
+    : "This Chat is no longer available on your computer.";
 }
 
 function openForChat(client: Client, path: string, chatId?: number) {
@@ -131,6 +135,10 @@ function openForChat(client: Client, path: string, chatId?: number) {
   return opened;
 }
 
+function watchAppActive(listener: (active: boolean) => void) {
+  const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
+  return () => subscription.remove();
+}
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -160,7 +168,7 @@ function useSessionState() {
   const [models, setModels] = useState<AgentModels | null>(null);
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
   const [providerError, setProviderError] = useState("");
-  const { hosts, booted, lastLocation, setLastLocation, loadHosts } = useSavedHosts();
+  const { hosts, fleet, booted, lastLocation, setLastLocation, loadHosts } = useSavedHosts();
   const [hostName, setHostName] = useState("");
   const unconfirmed = useRef<UnconfirmedProject | null>(null);
   const busyUntil = useRef(0);
@@ -291,15 +299,14 @@ function useSessionState() {
     }
   };
   /** Adopt a previously read Chat before routing, then refresh it from its computer. */
-  const openCachedChat = (projectPath: string, sessionId: number, host?: SavedHost, preview?: Snapshot | ProjectPreview): Client | null => {
+  const openCachedChat: OpenCachedChat = (projectPath, sessionId, host, preview, expectedTaskId) => {
     const next = host ? createClient(host, undefined, undefined, relayRuntime) : client;
     if (!next) return null;
     const sameProject = next === client && latest.current?.project.path === projectPath;
     const key = `${next.url}|${projectPath}`;
     const copy = preview ?? listed.current.get(key);
     const cached = sameProject ? latest.current : ((preview && !preview.previewOnly ? preview : seen.current.get(key)) ?? (copy ? compactProject(copy) : null));
-    const chat = cached?.project.state.sessions[sessionId];
-    if (!cached || cached.project.path !== projectPath || !chat || chat.archived) return null;
+    if (!cached || cached.project.path !== projectPath || missingChat(cached, sessionId, expectedTaskId)) return null;
     if (sameProject && selection.current?.client === next && selection.current.path === projectPath) {
       if (cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
       return next;
@@ -381,7 +388,7 @@ function useSessionState() {
     );
     if (connected) ready(chat);
   };
-  const openNotificationTarget = async (host: SavedHost, projectPath: string, sessionId: number) => {
+  const openNotificationTarget = async (host: SavedHost, projectPath: string, sessionId: number, expectedTaskId?: string) => {
     autoOpen.current = false;
     const current = ++generation.current;
     const next = createClient(host, undefined, undefined, relayRuntime);
@@ -390,7 +397,8 @@ function useSessionState() {
       const [projects, state] = await Promise.all([readProjects(next), openForChat(next, projectPath, sessionId)]);
       const project = state.project;
       if (current !== generation.current) return false;
-      if (!state.project.state.sessions[sessionId]) throw new Error("This Chat is no longer available on your computer.");
+      const chat = state.project.state.sessions[sessionId];
+      if (!chat || (expectedTaskId && chat.orchestrator?.taskId !== expectedTaskId)) throw new Error("This Chat is no longer available on your computer.");
       seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${project.path}`, state);
       adopt(next, host.name, state, projects);
       return true;
@@ -659,10 +667,7 @@ function useSessionState() {
       library: () => designLibraryChanged(client),
       onError: (error) => setError(error.message),
       active: () => AppState.currentState === "active",
-      watchActive: (listener) => {
-        const subscription = AppState.addEventListener("change", (state) => listener(state === "active"));
-        return () => subscription.remove();
-      },
+      watchActive: watchAppActive,
       // Live turns refresh every second; an idle Project only needs a slower check for changes made elsewhere.
       pollDelay: () => {
         const shown = latest.current;
@@ -704,6 +709,7 @@ function useSessionState() {
     },
     opening,
     hosts,
+    fleet,
     loadHosts,
     hostName,
     expectActivity,

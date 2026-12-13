@@ -17,6 +17,7 @@ const reads = new Set([
   "chat:all-messages",
   "chat:search",
   "chat:send-status",
+  "chat:task-target",
 ]);
 const owned = new Set(["browser:list", "agent:answer-question", "agent:respond-permission", "browser:open"]);
 const emptyLists = new Set(["link:list", "canvas:links", "agent:ports"]);
@@ -109,11 +110,12 @@ function createFleetPolicy(access) {
   }
   async function send(args, invoke, permission) {
     const request = args[0] ?? {};
-    const { projectPath, sessionId, worktreeId, body, prompt, clientMessageId, provider, model, delivery } = request;
+    const { projectPath, sessionId, worktreeId, body, prompt, clientMessageId, expectedTaskId, provider, model, delivery } = request;
     requireProject(projectPath);
     if (
       (permission.access === "chats" && sessionId == null) ||
       (sessionId != null && (!Number.isSafeInteger(sessionId) || sessionId < 1)) ||
+      (expectedTaskId !== undefined && (typeof expectedTaskId !== "string" || !expectedTaskId || sessionId == null)) ||
       (sessionId == null && !Number.isSafeInteger(worktreeId)) ||
       typeof body !== "string" ||
       (delivery !== undefined && delivery !== "queue" && delivery !== "now")
@@ -131,6 +133,7 @@ function createFleetPolicy(access) {
         files,
         images,
         clientMessageId,
+        ...(expectedTaskId !== undefined ? { expectedTaskId } : {}),
         provider,
         model,
         delivery,

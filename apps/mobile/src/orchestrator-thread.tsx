@@ -21,7 +21,7 @@ import { ProjectIcon } from "./project-icon";
 import { promptPartNode } from "./prompt-chip";
 import { ShimmerText } from "./running-logo";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, pressStyle } from "./ui";
+import { DISABLED_OPACITY, PillButton, pressStyle } from "./ui";
 
 const BUBBLE_RADIUS = 22;
 const LOOK: MascotGaze[] = [
@@ -274,10 +274,10 @@ export function TaskRow({
           {task.title}
         </Text>
         <Text
-          numberOfLines={1}
+          numberOfLines={item.away ? 2 : 1}
           style={{ color: item.column === "needs" ? colors.orangeInk : colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}
         >
-          {task.projectPath ? `${project} · ${detail}` : detail}
+          {task.projectPath && !item.away ? `${project} · ${detail}` : detail}
         </Text>
       </View>
       {inList && item.mergeTarget ? <PullRequestAction item={item} /> : null}
@@ -330,7 +330,10 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** Pebble looking around while the Orchestrator reads a message, with what it is doing. */
-export function WorkingLine({ color, since, status }: { color: string; since: number; status: string }) {
+type Working = { color: string; since: number; status: string; messageId?: string; onStop?: (messageId: string) => void };
+
+/** `onStop` stops the work on the owner's message `messageId`, so a new question doesn't wait behind it. */
+export function WorkingLine({ color, since, status, messageId, onStop }: Working) {
   const { colors, motionScale } = useTheme();
   const reduced = useReducedMotion();
   const gazeAt = useTicker(GAZE_MS, !reduced);
@@ -343,7 +346,11 @@ export function WorkingLine({ color, since, status }: { color: string; since: nu
       style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs }}
     >
       <Mascot size={26} color={color} mood="thinking" gaze={gaze} live />
-      <Animated.View key={status} entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}>
+      <Animated.View
+        key={status}
+        entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}
+        style={{ flexShrink: 1, minWidth: 0 }}
+      >
         {reduced ? (
           <Text style={style}>{status}</Text>
         ) : (
@@ -353,6 +360,7 @@ export function WorkingLine({ color, since, status }: { color: string; since: nu
         )}
       </Animated.View>
       <Elapsed since={since} />
+      {messageId && onStop ? <PillButton title="Stop" size="small" variant="plain" onPress={() => onStop(messageId)} /> : null}
     </View>
   );
 }

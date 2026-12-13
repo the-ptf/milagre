@@ -41,13 +41,13 @@ test("a desktop pairs through the relay in the pairing window and drives this Ma
   const desktop = mac.dial(connectDesktop, { name: "studio" });
   assert.ok((await desktop.hello()).channel);
   const key = b64url(desktop.key.publicKey);
-  // Settings › Phone & sharing lists it under Computers.
+
+  const status = (await desktop.call("daemon:status")).result;
+  // Settings › Phone & sharing lists it under Computers, connected once its first frame proved its key.
   assert.deepEqual(
     (await mac.client.call("devices:list")).map((device) => [device.key, device.kind, device.name, device.route]),
     [[key, "computer", "studio", "relay"]],
   );
-
-  const status = (await desktop.call("daemon:status")).result;
   assert.equal(status.version, "9.8.7");
   assert.ok(status.capabilities.includes("desktop-peer-v1"));
   assert.ok(status.methods.includes("project:recent"));

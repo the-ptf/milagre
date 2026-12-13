@@ -82,7 +82,7 @@ A Browser page belongs to a Chat on evidence, never on a name, title or URL.
 
 ## Milagre's skills
 
-The guides agents follow for Milagre's own features (artifacts, designs, browsers, simulators, native UI, computer use, QA, advisors) live in `packages/core/src/bundled-skills/`, which ships unpacked from the asar. The system prompt names a skill through `skillRef`, never a file path, and an agent loads it one of two ways:
+The guides agents follow for Milagre's own features (artifacts, designs, browsers, simulators, native UI, computer use, QA, advisors) live in `packages/core/src/bundled-skills/`, which ships unpacked from the asar. The system prompt (`milagreInstructions`, `agents/events.cjs`) carries only what shapes every reply and the rules for messages from other Chats; how to use a feature lives in its tool's description and its skill, which Claude loads only when it uses the tool. The prompt and the descriptions name a skill through `skillRef` or `Milagre's <name> skill`, never a file path, and an agent loads it one of two ways:
 
 - Claude gets the folder as a local plugin (`.claude-plugin/plugin.json`, `CLAUDE_PLUGIN`), so its Skill tool lists `milagre:<name>` and loads it without asking. The manifest leaves out the skills only a user or a PR action starts (`milagre-fix-ci` and the others) and `tldr`, so Claude never invokes them on its own.
 - Every provider with the `milagre` tools gets `skill_read`. Codex has no per-session skill folder, so this is its only way.

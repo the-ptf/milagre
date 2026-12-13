@@ -73,6 +73,8 @@ window.milagre = new Proxy({
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   onComputersChanged: () => () => {},
   onComputerEvent: (callback) => (computerEvents.add(callback), () => computerEvents.delete(callback)),
   computers: {

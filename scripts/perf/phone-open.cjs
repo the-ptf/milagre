@@ -140,7 +140,7 @@ async function startEnvironment(work, stateDir, phoneModules) {
   try {
     const repo = seedRepo(work, stateDir);
     const dataDir = path.join(work, "profile");
-    const { startLocalRelay } = require(path.join(root, "apps/daemon/src/relay-test-kit.cjs"));
+    const { startLocalRelay, allowPendingDevices } = require(path.join(root, "apps/daemon/src/relay-test-kit.cjs"));
     const { startDaemon } = require(path.join(root, "apps/daemon/src/server.cjs"));
     const { connect } = require(path.join(root, "apps/daemon/src/client.cjs"));
     const relay = await startLocalRelay({ after: (fn) => cleanups.push(fn) });
@@ -166,6 +166,7 @@ async function startEnvironment(work, stateDir, phoneModules) {
     cleanups.push(() => daemon.close());
     const daemonClient = await connect({ dataDir });
     cleanups.push(() => daemonClient.close());
+    allowPendingDevices(daemonClient);
     await daemonClient.call("phone:set-enabled", [true]);
     const status = await until(async () => {
       const current = await daemonClient.call("phone:status");

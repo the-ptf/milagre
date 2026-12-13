@@ -31,17 +31,20 @@ function createDevices(dataDir, { now = Date.now } = {}) {
   let loaded = null;
   let writtenAt = -Infinity;
   let writes = Promise.resolve();
+  let resets = 0;
+  const removals = new Map();
   const claims = new Map();
   let nextClaim = 0;
-  const write = () => {
-    const value = {
-      devices: devices.map((device) => ({ ...device })),
-      removed: [...removed].map(([key, removedAt]) => ({ key, removedAt })),
-    };
-    const next = writes.then(() => writePrivate(file, value));
+  const saved = (list, gone) => ({
+    devices: list.map((device) => ({ ...device })),
+    removed: [...gone].map(([key, removedAt]) => ({ key, removedAt })),
+  });
+  const enqueue = (work) => {
+    const next = writes.then(work);
     writes = next.catch(() => {});
     return next;
   };
+  const write = () => enqueue(() => writePrivate(file, saved(devices, removed)));
 
   async function legacyDevices() {
     let phones;
@@ -105,14 +108,28 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       if (!KINDS.has(kind)) throw new Error(`Unknown device kind: ${kind}`);
       await ready();
       const at = now();
-      const previous = find(key);
       const phone = kind === "phone";
-      const device = { key, kind, name: name ?? previous?.name ?? null, pairedAt: previous?.pairedAt ?? at, lastSeen: at, isNew: phone, announced: !phone };
-      devices = [...devices.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
-      removed.delete(key);
-      claims.delete(key);
-      writtenAt = at;
-      await write();
+      const added = (list) => {
+        const previous = list.find((item) => item.key === key);
+        const device = { key, kind, name: name ?? previous?.name ?? null, pairedAt: previous?.pairedAt ?? at, lastSeen: at, isNew: phone, announced: !phone };
+        return [...list.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
+      };
+      const kept = (gone) => new Map([...gone].filter(([removedKey]) => removedKey !== key));
+      const started = resets;
+      const removedBefore = removals.get(key);
+      const stillAllowed = () => {
+        if (resets !== started) throw new Error("The device list was reset while this device was being saved.");
+        if (removals.get(key) !== removedBefore) throw new Error("This device was removed while it was being saved.");
+      };
+      await enqueue(async () => {
+        stillAllowed();
+        await writePrivate(file, saved(added(devices), kept(removed)));
+        stillAllowed();
+        devices = added(devices);
+        removed = kept(removed);
+        claims.delete(key);
+        writtenAt = at;
+      });
     },
     async seen(key, { name = null } = {}) {
       await ready();
@@ -170,6 +187,7 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       await ready();
       if (!find(key)) return false;
       devices = devices.filter((device) => device.key !== key);
+      removals.set(key, (removals.get(key) ?? 0) + 1);
       removed.delete(key);
       removed.set(key, now());
       while (removed.size > MAX_DEVICES) removed.delete(removed.keys().next().value);
@@ -178,6 +196,8 @@ function createDevices(dataDir, { now = Date.now } = {}) {
     },
     async clear() {
       await ready();
+      resets++;
+      removals.clear();
       devices = [];
       removed = new Map();
       claims.clear();

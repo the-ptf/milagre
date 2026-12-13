@@ -35,7 +35,8 @@ function fixture() {
   const requests: unknown[] = [];
   let current = item();
   const transport: OutboxTransport = {
-    open: async () => ({ sessions: { 4: {} } }),
+    open: async () => {},
+    chats: async () => ({ sessions: { 4: {} } }),
     receipt: async () => null,
     create: async () => assert.fail("no Worktree creation"),
     upload: async (name, base64) => {
@@ -68,13 +69,35 @@ test("delivery uploads saved bytes, retains remote file references, and pins sen
 test("receipt reconciliation does not upload or send again, even after the Chat was archived", async () => {
   const f = fixture();
   f.transport.receipt = async () => ({ sessionId: 4 });
-  f.transport.open = async () => ({ sessions: { 4: { archived: true } } });
+  f.transport.chats = async () => ({ sessions: { 4: { archived: true } } });
   assert.deepEqual(await deliverOutbox(f.get(), f.update, f.transport), { sessionId: 4 });
   assert.deepEqual(f.requests, []);
 });
+
+test("the Project is opened before its receipt is read, and a saved receipt needs no read of its Chats", async () => {
+  const f = fixture();
+  const steps: string[] = [];
+  let saved: { sessionId: number } | null = { sessionId: 4 };
+  f.transport.open = async () => {
+    steps.push("open");
+  };
+  f.transport.receipt = async () => {
+    steps.push("receipt");
+    return saved;
+  };
+  f.transport.chats = async () => {
+    steps.push("chats");
+    return { sessions: { 4: {} } };
+  };
+  assert.deepEqual(await deliverOutbox(f.get(), f.update, f.transport), { sessionId: 4 });
+  assert.deepEqual(steps, ["open", "receipt"]);
+  saved = null;
+  await deliverOutbox(f.get(), f.update, f.transport);
+  assert.deepEqual(steps, ["open", "receipt", "open", "receipt", "chats"]);
+});
 test("an archived Chat or a host without receipt support never receives an automatic send", async () => {
   const f = fixture();
-  f.transport.open = async () => ({ sessions: { 4: { archived: true } } });
+  f.transport.chats = async () => ({ sessions: { 4: { archived: true } } });
   await assert.rejects(deliverOutbox(f.get(), f.update, f.transport), /archived/);
   assert.deepEqual(f.requests, []);
   f.transport.receipt = async () => {
@@ -106,11 +129,46 @@ test("Worktree creation is durably bracketed before upload, and its chosen Chat 
   await assert.rejects(deliverOutbox(f.get(), f.update, f.transport), /disk full/);
   assert.equal(f.get().createWorktree, undefined);
   assert.equal(f.get().request.sessionId, 9);
-  f.transport.open = async () => ({ sessions: { 9: {} } });
+  f.transport.chats = async () => ({ sessions: { 9: {} } });
   f.transport.upload = async (name) => ({ path: `/uploads/${name}` });
   await deliverOutbox(f.get(), f.update, f.transport);
   assert.equal(creates, 1);
   assert.equal((f.requests.at(-1) as OutboxItem["request"]).sessionId, 9);
+});
+
+test("a saved task reply checks ownership before upload and dispatch, and binds the original task on acceptance", async () => {
+  const { createOutbox } = await import("./outbox.mjs");
+  for (const attachments of [[], item().attachments]) {
+    const f = fixture();
+    let saved: import("./outbox.mjs").OutboxData | null = null;
+    let current = false;
+    const open = () =>
+      createOutbox({
+        storage: {
+          read: async () => saved,
+          write: async (next) => {
+            saved = structuredClone(next);
+          },
+        },
+        available: () => true,
+        isTaskChat: async (queued, id, task) => current && queued.owner === "/p" && queued.computerId === "studio" && id === 4 && task === "task",
+        deliver: (queued, update, checkTask) => deliverOutbox(queued, update, f.transport, checkTask),
+      });
+    await open().enqueue({ ...item(), taskId: "task", attachments });
+    const restored = open();
+    await restored.flush();
+    assert.deepEqual(f.requests, []);
+    const [rejected] = restored.getSnapshot().items;
+    assert.equal(rejected.phase, "ready");
+    assert.equal(rejected.status, "failed");
+    assert.match(rejected.error, /current Chat/);
+    current = true;
+    await restored.retry(rejected.id);
+    const request = f.requests.at(-1) as OutboxItem["request"];
+    assert.equal(request.expectedTaskId, "task");
+    assert.equal(request.sessionId, 4);
+    assert.equal(request.clientMessageId, rejected.id);
+  }
 });
 
 test("offline message becomes Needs attention after adoption, preserves text, and rejects a read-only recovery target", async () => {
@@ -129,7 +187,7 @@ test("offline message becomes Needs attention after adoption, preserves text, an
     deliver: (item, update) => deliverOutbox(item, update, f.transport),
   });
   await box.enqueue(item());
-  f.transport.open = async () => ({ sessions: { 4: { readOnlyReason: "Adopted" }, 5: { readOnlyReason: "Released history" }, 6: {} } });
+  f.transport.chats = async () => ({ sessions: { 4: { readOnlyReason: "Adopted" }, 5: { readOnlyReason: "Released history" }, 6: {} } });
   online = true;
   await box.flush();
   assert.equal(box.getSnapshot().items[0].status, "failed");

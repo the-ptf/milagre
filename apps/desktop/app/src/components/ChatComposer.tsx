@@ -57,7 +57,7 @@ import { useSettings } from "../lib/settings";
 import { LoadingMark } from "./StartupSplash";
 import { useComposerEdit } from "./composer/use-composer-edit";
 import { MessageTranscript } from "./transcript/MessageTranscript";
-import { useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
+import { composerRun, useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
 import { ReplyProviders, TranscriptContexts, TranscriptSlots } from "./transcript/ChatTranscript";
 import { NewChatHeader } from "./NewChatHeader";
 import { ComposerFooter } from "./composer/ComposerFooter";
@@ -655,7 +655,7 @@ export function ChatComposer({
                     compactionFeedback={compactionFeedback}
                     {...queuedCompaction(messages, queue)}
                     {...editFlow.composer(sendBlocked)}
-                    runningProvider={sessionProvider}
+                    {...composerRun(session, sessionProvider)}
                     suggestion={!approval && !asking && (!activity || activity.activity === "idle") ? suggestion : undefined}
                     models={models}
                     cliStatus={cliStatus}

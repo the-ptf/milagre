@@ -1,4 +1,11 @@
 export const MAX_PHONES: number;
+export const MAX_PENDING_HOSTS: number;
+export const PENDING_PER_ADDRESS: number;
+export const PROOF_MS: number;
+export const UNANSWERED_PER_ADDRESS: number;
+export const ANSWER_MS: number;
+export const HELLO_MAX: number;
+export const MAX_PARKED: number;
 export const HOOK: 4;
 export const HOOK_SET: 5;
 export const HOOK_ACK: 6;
@@ -11,17 +18,25 @@ export interface RoomSocket {
 export function frame(type: number, conn: bigint, payload?: Uint8Array): Uint8Array;
 export function unframe(bytes: ArrayBuffer | Uint8Array): { type: number; conn: bigint; payload: Uint8Array };
 /** What the room marks on a socket so a fresh room can rebuild after eviction; null once the room is done with it. */
-export type RoomSocketState = { role: "pending"; challenge: string } | { role: "host"; next: string } | { role: "phone"; conn: string };
+export type RoomSocketState =
+  | { role: "pending"; challenge: string; address: string; since: number }
+  | { role: "host"; next: string }
+  | { role: "phone"; conn: string; address?: string; since?: number; spoke?: true }
+  | { role: "parked"; code: number; reason: string };
+type Refusal = { code: number; reason: string };
 export interface Room {
-  hostOpened(socket: RoomSocket): void;
+  /** Why a new host socket from `address` would be turned away right now, or null. Parks the oldest unproven hosts past their time only when one needs their place. */
+  hostRefusal(address?: string): Refusal | null;
+  /** `address` is the client's addressKey: unproven hosts and unanswered phones are counted per address. */
+  hostOpened(socket: RoomSocket, address?: string): void;
   /** Returns the hook frame handler's promise when the frame was HOOK_SET or HOOK_ACK. */
   hostMessage(socket: RoomSocket, data: Payload): void | Promise<void>;
   hostClosed(socket: RoomSocket): void;
-  /** Why a new phone would be turned away right now, or null. Changes nothing. */
-  phoneRefusal(): { code: number; reason: string } | null;
+  /** Why a new phone from `address` would be turned away right now, or null. Closes phones the Mac left unanswered past their time. */
+  phoneRefusal(address?: string): Refusal | null;
   /** Sends a whole frame to the proven Mac; false when there is none or the send failed. */
   sendHost(bytes: Uint8Array): boolean;
-  phoneOpened(socket: RoomSocket): bigint | null;
+  phoneOpened(socket: RoomSocket, address?: string): bigint | null;
   phoneMessage(socket: RoomSocket, data: Payload): void;
   phoneClosed(socket: RoomSocket): void;
   /** Rebuilds a fresh room from surviving sockets and their last marks, in the runtime's listing order. */
@@ -30,6 +45,7 @@ export interface Room {
 export function createRoom(options: {
   id: string;
   nonce?: () => Uint8Array;
+  now?: () => number;
   /** Called whenever a socket's role or state changes. */
   mark?: (socket: RoomSocket, state: RoomSocketState | null) => void;
   /** The Mac proved its key and heard ready. */

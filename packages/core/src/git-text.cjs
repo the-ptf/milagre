@@ -1,5 +1,7 @@
 const { PROVIDERS } = require("@milagre/shared/providers");
+const fs = require("node:fs");
 const os = require("node:os");
+const { join } = require("node:path");
 const { CodexRpc } = require("./agents/codex-rpc.cjs");
 const { advisorCodexConfig } = require("./agents/advisor-policy.cjs");
 const { antigravityModel: acpModel } = require("./agents/antigravity-text.cjs");
@@ -203,7 +205,7 @@ async function generateGitText(input, { provider = "claude", models = {}, timeou
   return { ok: false, message: GENERATION_FAILED };
 }
 
-/** One Haiku 4.5 turn through the Agent SDK, with no tools, settings or saved session (as #37's naming call). */
+/** One Haiku 4.5 turn through the Agent SDK, with no tools, MCP servers, settings or saved session (as #37's naming call). */
 /** A prompt with images goes to the SDK as one streamed user message: images first, then the text. */
 async function* withImages(prompt, images) {
   const content = decodeImages(images).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.base64 } }));
@@ -229,7 +231,29 @@ async function claudeAnswer(run, onText) {
 
 const SPARE_MS = 60_000;
 
-function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL, thinking = null, spareMs = SPARE_MS }) {
+const MANAGED_MCP = {
+  darwin: "/Library/Application Support/ClaudeCode/managed-mcp.json",
+  win32: join(process.env.ProgramFiles ?? "C:\\Program Files", "ClaudeCode", "managed-mcp.json"),
+};
+
+/** An organization's managed-mcp.json already shuts out every other server, and Claude exits at start-up when asked for strict MCP beside it. */
+function managedMcp() {
+  try {
+    fs.accessSync(MANAGED_MCP[process.platform] ?? "/etc/claude-code/managed-mcp.json", fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function claudeModel({
+  getCommand,
+  loadSdk = () => import("@anthropic-ai/claude-agent-sdk"),
+  model = CLAUDE_MODEL,
+  thinking = null,
+  spareMs = SPARE_MS,
+  managed = managedMcp,
+}) {
   const resolveCommand = async () => {
     const resolved = await getCommand();
     return { command: typeof resolved === "string" ? resolved : resolved?.command, env: typeof resolved === "object" ? resolved?.env : undefined };
@@ -238,6 +262,7 @@ function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-
     model,
     systemPrompt: system,
     tools: [],
+    strictMcpConfig: !managed(),
     maxTurns: 1,
     settingSources: [],
     persistSession: false,

@@ -1,3 +1,4 @@
+import { Linking } from "react-native";
 import { useRenderValues } from "./render-values";
 import { useCallback, useMemo, useState } from "react";
 import type { ChatMessage, PullRequest, WorktreeBinding } from "@milagre/shared/model";
@@ -66,7 +67,11 @@ export function useChatTranscriptData({
   const [transcript, setTranscript] = useState({ key: scrollKey, messages: loadedMessages });
   const messages = lean && historyPage.loading && !loadedMessages.length && transcript.key === scrollKey ? transcript.messages : loadedMessages;
   if (transcript.key !== scrollKey || transcript.messages !== messages) setTranscript({ key: scrollKey, messages });
-  return { lean, media, historyPage, messages };
+  const retryChat = async () => {
+    await session.refresh();
+    return historyPage.retry();
+  };
+  return { lean, media, historyPage, retryChat, messages, hasSavedMessages: savedMessages.length > 0 };
 }
 
 export function useChatPrs({
@@ -139,4 +144,11 @@ function actionFor(prs: PullRequest[], projectOf: (pr: PullRequest) => string | 
   if (!action) return null;
   const context = pullRequestActionContext({ action: action.blocker, pr: action.pr.number, url: action.pr.url });
   return context ? { ...action, request: { ...context, projectId: projectOf(action.pr) } } : null;
+}
+
+export function openSavedPr(url: string | undefined, setError: (message: string) => void) {
+  setError("");
+  if (url) void Linking.openURL(url).catch(() => setError("Couldn’t open the pull request."));
+  else setError("Reconnect to open this pull request.");
+  return true;
 }
