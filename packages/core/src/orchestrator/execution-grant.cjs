@@ -45,4 +45,11 @@ function assertExecutionGrant(task, projectPath) {
     throw new Error("Execution exceeds the originating MCP permission mode. The owner must approve a higher mode before dispatching a new task.");
 }
 
-module.exports = { executionGrant, executionMode, assertExecutionGrant, outsideGrant, routineGrant, widenedGrant };
+function routineRuns(send, scopeForChat, loadChat) {
+  return async (prompt, run) => {
+    const creator = run.createdBy?.kind === "agent" ? await Promise.resolve(loadChat(run.createdBy.chatId)).catch(() => null) : null;
+    return send(prompt, { ...run, executionGrant: routineGrant(run, scopeForChat, () => creator?.permissionMode) });
+  };
+}
+
+module.exports = { executionGrant, executionMode, assertExecutionGrant, outsideGrant, routineGrant, routineRuns, widenedGrant };

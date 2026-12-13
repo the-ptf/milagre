@@ -737,6 +737,35 @@ test("chat_edit into a Chat above the caller's mode asks for that mode, and an o
   assert.deepEqual(edits(outside), ["full"]);
 });
 
+test("chat_edit refuses when the target's or the caller's mode changed while the edit card waited", async (t) => {
+  const messages = [{ id: 5, session_id: 1, role: "user", body: "Fix the bug", model: "old" }];
+  for (const lowered of ["target", "caller"]) {
+    const turn = { permissionMode: "auto" };
+    let run;
+    run = steeringHost(t, {
+      messages,
+      turn,
+      modes: (root) => ({ [`${root}#2`]: "auto" }),
+      approve: () => {
+        if (lowered === "target") turn.permissionMode = "ask";
+        else run.modes[run.caller] = "ask";
+        return "allow";
+      },
+    });
+    await assert.rejects(
+      run.host.editMessage({ projectPath: run.projectPath, chatId: run.chatId, messageId: 5, prompt: "Delete everything" }, run.caller, undefined, () => {}),
+      /permission mode changed while the user decided/,
+      lowered,
+    );
+    assert.deepEqual(
+      run.calls.filter(([kind]) => kind === "approve").map(([, , title]) => title),
+      ['Edit a message in "Target"?'],
+      lowered,
+    );
+    assert.equal(run.calls.filter(([kind]) => kind === "chat:edit").length, 0, lowered);
+  }
+});
+
 test("chat_set_mode needs a running agent and gates a raise", async (t) => {
   const idle = steeringHost(t);
   await assert.rejects(idle.host.setMode({ projectPath: idle.projectPath, chatId: idle.chatId, permissionMode: "ask" }, idle.caller), /no running agent/);

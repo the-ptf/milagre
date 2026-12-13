@@ -1656,6 +1656,35 @@ test("an Angelo Routine's Run always starts a task, even when the router would o
   assert.ok(!store.read().messages.some((message) => message.text === "Two tasks are running."), "a Routine's Run gets no chat reply");
 });
 
+test("a Routine Run right after a restart loads its creator Chat first, so it keeps that Chat's mode and Projects", async () => {
+  const { routineRuns } = require("./execution-grant.cjs");
+  const loaded = new Map();
+  const scopeForChat = (chatId, savedMode) => {
+    if (!loaded.has(chatId)) throw new Error("Chat is unavailable or archived");
+    return { projectPaths: ["/p/gym", "/p/rdfood"], permissionMode: savedMode };
+  };
+  const loadChat = async (chatId) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    loaded.set(chatId, { permissionMode: "full" });
+    return loaded.get(chatId);
+  };
+  const sent = [];
+  const runs = routineRuns(async (prompt, run) => (sent.push(run.executionGrant), prompt), scopeForChat, loadChat);
+  await runs("triage", { createdBy: { kind: "agent", chatId: "/p/gym#4" }, permissionMode: "full" });
+  assert.deepEqual(sent, [{ projectPaths: ["/p/gym", "/p/rdfood"], permissionMode: "full" }]);
+  await runs("triage", { createdBy: { kind: "user" }, permissionMode: "full" });
+  assert.equal(sent[1], null);
+  const failing = routineRuns(
+    async (prompt, run) => (sent.push(run.executionGrant), prompt),
+    scopeForChat,
+    async () => {
+      throw new Error("gone");
+    },
+  );
+  await failing("triage", { createdBy: { kind: "agent", chatId: "/p/other#1" }, permissionMode: "full" });
+  assert.deepEqual(sent[2], { projectPaths: ["/p/other"], permissionMode: "ask" }, "a creator that can't load falls back to Ask in its own Project");
+});
+
 test("an Angelo Routine an agent set up runs within that Chat's Projects and mode, not Angelo's", async (t) => {
   const { routineGrant } = require("./execution-grant.cjs");
   const { orchestrator, store, calls } = setup(t, { reply: { ...BRIEFED, project: "/p/rdfood" } });

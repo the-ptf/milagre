@@ -10,7 +10,7 @@ const { createOrchestratorStore } = require("../orchestrator/store.cjs");
 const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
-const { routineGrant } = require("../orchestrator/execution-grant.cjs");
+const { routineRuns } = require("../orchestrator/execution-grant.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
@@ -187,11 +187,6 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
-function routineRunsTo(orchestrator, executionScopeForChat, heldState) {
-  const savedModeOf = (chatId) => heldState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.permissionMode;
-  return (prompt, run) => orchestrator.sendFromRoutine(prompt, { ...run, executionGrant: routineGrant(run, executionScopeForChat, savedModeOf) });
-}
-
 function isTaskChat(store, projectPath, session, taskId) {
   if (!session || session.archived || session.readOnlyReason || typeof taskId !== "string" || !taskId || session.orchestrator?.taskId !== taskId) return false;
   const task = store.task(taskId);
@@ -221,7 +216,7 @@ function registerOrchestrator(
     git,
     routines,
   },
-  { heldState, executionScopeForChat },
+  { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -360,7 +355,13 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.(routineRunsTo(orchestrator, executionScopeForChat, heldState));
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,

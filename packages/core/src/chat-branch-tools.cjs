@@ -43,6 +43,9 @@ function createChatBranchTools({ host, chatInput, read, act, mutate, caller, gra
 }
 
 function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, confirm, checkMode, assertStillAllowed, chats, scopeStates }) {
+  const modesHeld = async (chatId, projectPath, mode, readCallerMode, fromCaller) =>
+    (chats.turnSettings(chatId)?.permissionMode ?? (await chat(projectPath, chatId)).session.permissionMode ?? "ask") === mode &&
+    (await readCallerMode()) === fromCaller;
   return {
     async editMessage({ projectPath, chatId, messageId, prompt, undoFiles = true }, caller, granted, assertActive) {
       const { state, session } = await chat(projectPath, chatId);
@@ -56,12 +59,15 @@ function createChatBranchHost({ chat, invoke, assertNotWaiting, callerMode, conf
       const mode = latest.permissionMode ?? session.permissionMode ?? "ask";
       const fromCaller = await callerMode(caller, granted?.());
       const raised = await checkMode(caller, chatId, mode, session, { prompt, asked: false, fromCaller });
-      if (!raised && caller && fromCaller !== "full")
+      const asked = raised || Boolean(caller && fromCaller !== "full");
+      if (!raised && asked)
         await confirm(caller, {
           title: `Edit a message in "${session.title || session.generatedTitle || "Chat"}"?`,
           description: `${removed ? `The ${removed} ${removed === 1 ? "message" : "messages"} after it are removed${undoFiles ? " and the files they changed go back" : ""}, then` : "Then"} the Chat runs again from the edited message.`,
           detail: prompt,
         });
+      if (asked && !(await modesHeld(chatId, projectPath, mode, () => callerMode(caller, granted?.()), fromCaller)))
+        throw Error("A permission mode changed while the user decided, so nothing was edited. Call chat_edit again to ask about the current modes.");
       assertStillAllowed(caller, mode, granted, assertActive);
       const model = latest.model || message.model || lastUserModel({ ...state, messages }, session.id);
       if (!model) throw Error("Choose a model for this Chat before editing it");
