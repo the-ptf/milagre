@@ -127,8 +127,25 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 `ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
-with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+with `clientMessageId` set to the owner's message id, and the end of the reply after that message
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it.
+
+Angelo's own Chats (this one and the Project runners below, any Chat whose `orchestrator.taskId` is `ASSISTANT_TASK_ID`)
+steer every message that arrives while they work, whatever Settings › Chat › Follow-ups says: the host ignores a Queue
+delivery there (`alwaysSteers` in `queued-messages.mjs`), and the desktop, canvas and phone composers say Send now, not
+Queue. Only an agent that can't steer, a compaction or a guarded turn still queues. A steered message must not cost the
+question it interrupted. When Angelo sends a question while an earlier one is still being looked up in the same Chat,
+the new prompt names the earlier question, asks the agent to answer it too when it already has what it needs and
+otherwise says it comes back next, and the earlier message's working line says
+"Coming back to this after your newer message…". When that turn ends, `replyAfter` reports the earlier message as
+`steered` (a later user message reached its turn before an outcome) with how the turn ended, and Angelo asks it again in
+the same Chat, so the agent reuses what it already found, under `<message id>:again-<n>` so the Chat doesn't
+dedupe it. The answer lands as the reply to the original message, without the owner restating it. Agents often finish
+the earlier answer in the steered turn anyway, so the re-ask lets the agent reply only `ANSWERED_ABOVE`, which settles
+the earlier message without a second, repeated reply. One message is asked
+again at a time per Chat, oldest first; a stopped turn reports "it was stopped" instead, and after two re-asks Angelo
+says newer messages kept interrupting it. The same applies when the owner steers Angelo's Chat directly. A call speaks
+only the reply to its latest message, so the earlier answer shows in the conversation and the router reads it there. If a retried lookup was already
 accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
 request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
 message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the

@@ -51,7 +51,17 @@ function pendingContinuation(session, turnActive) {
   return (turnActive && session.resumeTurn) || session.queued?.some((item) => item.context?.kind === "chat-resume");
 }
 
-/** The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome. */
+/** How the turn a later message steered into ended, or null while it still runs. */
+function steeredTurnEnd(rest) {
+  const end = rest.find((message) => message.role === "assistant" && message.outcome && !isNote(message));
+  return end ? end.outcome : null;
+}
+
+/**
+ * The saved reply to this Chat message, bounded by the next user turn. A split reply may precede the terminal outcome.
+ * A later message that arrived before this one's turn ended steered it: `steered` carries how that turn ended, so the
+ * caller can ask the unanswered message again instead of losing it.
+ */
 function replyAfter(state, sessionId, clientMessageId, turnActive) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
   const start = messages.findIndex(
@@ -66,12 +76,17 @@ function replyAfter(state, sessionId, clientMessageId, turnActive) {
   let text = "";
   let cancelled = null;
   let compacting = false;
-  for (const message of messages.slice(start + 1)) {
+  for (const [index, message] of messages.slice(start + 1).entries()) {
     if (message.role === "user") {
       compacting = message.context?.kind === "compaction";
       if (compacting) continue;
       if (message.context?.kind === "chat-resume") cancelled = null;
-      else if (!Array.isArray(message.answered)) return cancelled ?? (turnActive === undefined && !text ? { outcome: null, text } : INTERRUPTED_LOOKUP);
+      else if (!Array.isArray(message.answered)) {
+        if (cancelled) return cancelled;
+        if (turnActive !== undefined) return INTERRUPTED_LOOKUP;
+        const ended = steeredTurnEnd(messages.slice(start + 2 + index));
+        return ended ? { outcome: "steered", text, ended } : null;
+      }
       text = "";
       continue;
     }

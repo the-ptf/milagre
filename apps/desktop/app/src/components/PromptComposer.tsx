@@ -5,7 +5,7 @@ import { useMenuSelection } from "./composer/use-menu-selection";
 import { useContextSettings } from "../lib/context-settings";
 import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
-import { followUpDelivery, type MessageDelivery } from "@milagre/shared/queued-messages";
+import { followUpSend, type MessageDelivery } from "@milagre/shared/queued-messages";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -90,6 +90,8 @@ interface PromptComposerProps {
   placeholder?: string;
   header?: ReactNode;
   sendReady?: boolean;
+  /** Angelo's own Chats steer every follow-up, whatever Settings › Chat › Follow-ups says. */
+  steers?: boolean;
 }
 
 const NO_HISTORY: string[] = [];
@@ -164,6 +166,7 @@ export function PromptComposer({
   placeholder,
   header,
   sendReady,
+  steers = false,
 }: PromptComposerProps) {
   const mentions = useChatMentions();
   const mentionComputers = useMentionComputers();
@@ -171,8 +174,7 @@ export function PromptComposer({
   const [modelOpen, setModelOpen] = useState(false);
   const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay } = useSettings();
   const { settings: contextSettings } = useContextSettings();
-  const delivery = followUpDelivery(contextSettings.followUps);
-  const queuesFollowUp = delivery === "queue" || compacting || !providerCapabilities(runningProvider ?? selectedModel.provider).steer;
+  const { delivery, queuesFollowUp } = followUpSend(contextSettings.followUps, { steers, compacting, provider: runningProvider ?? selectedModel.provider });
   const quiet = contextSettings.autoCompact && Boolean(onCompact);
   const compactButton = compactButtonState(compactButtonDisplay, contextUsage, Boolean(onCompact), contextSettings.buttonThreshold, quiet);
   const compactLabel = compacting ? "Compacting…" : compactQueued ? "Queued for after turn" : running ? "Compact after turn" : "Compact";
