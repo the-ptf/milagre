@@ -46,7 +46,13 @@ function guardReasons(routine, caller, chatMode) {
   ];
 }
 
-const runShape = (routine) => JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model]);
+const runShape = (routine) =>
+  JSON.stringify([routine?.prompt, routine?.permissionMode, routine?.target, routine?.provider, routine?.model, routine?.createdBy]);
+
+function assertUnchanged(checked, latest, outcome) {
+  if (runShape(latest) !== runShape(checked))
+    throw new Error(`"${checked.name}" changed while waiting for the user, so ${outcome}. Ask again about what it does now.`);
+}
 
 const togglesOnly = (patch) => Object.keys(patch).length === 1 && typeof patch.enabled === "boolean";
 
@@ -200,7 +206,7 @@ function createRoutineTools({
     const approved = async (routine, action, detail) => {
       const reasons = guardReasons(routine, await callerMode(), routine.target?.kind === "chat" ? await chatMode(routine.target.chatId) : null);
       if (!reasons.length) return;
-      await confirm({ title: `${action} "${routine.name}"?`, description: reasons.join(" "), detail: JSON.stringify(detail, null, 2) });
+      await confirm({ title: `${action} "${routine.name}"?`, description: reasons.join(" "), detail: JSON.stringify(detail, null, 2) }, { everyMode: true });
     };
     const elsewhere = { projectPath: projectPathField };
     const reach = linkChat ? "of this Chat, or in a Project with projectPath" : "in this Chat's Project, or in another Project with projectPath";
@@ -356,6 +362,7 @@ function createRoutineTools({
             patch.trigger = linearTrigger(current.trigger, { linearEvent, team, label, state });
           if (fallback !== undefined) patch.fallback = fallback;
           if (!togglesOnly(patch)) await approved(current, "Change the Routine", patch);
+          assertUnchanged(current, store.get(id), "the change wasn't saved");
           const routine = store.update(id, patch);
           if (routine.target?.kind === "chat") await keepChat(routine.target.chatId);
           return `Updated "${routine.name}": ${summary(routine)}${fallback !== undefined ? `, retries on ${fallbackText(routine)}` : ""}.`;
@@ -380,8 +387,7 @@ function createRoutineTools({
         run: async ({ id, projectPath }) => {
           const routine = await own(id, projectPath);
           await approved(routine, "Run the Routine", { prompt: routine.prompt });
-          if (runShape(store.get(id)) !== runShape(routine))
-            throw new Error(`"${routine.name}" changed while waiting for the user, so it didn't run. Run it again to ask about what it does now.`);
+          assertUnchanged(routine, store.get(id), "it didn't run");
           const run = await scheduler.runNow(id);
           const detail = run?.error ?? run?.summary;
           return `Ran "${routine.name}": ${run?.status ?? "unknown"}.${detail ? ` ${detail}` : ""}`;

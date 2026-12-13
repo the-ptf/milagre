@@ -513,9 +513,9 @@ function steeringHost(t, overrides = {}) {
     }),
     worktreeStatus: async () => ({ uncommitted: 0, unpushed: 0, branch: "milagre/wt", removable: true, ...overrides.status }),
     removeWorktree: async (...args) => (calls.push(["remove", ...args]), { removed: true, branch: "milagre/wt", branchDeleted: true }),
-    approve: async (chatId, request) => {
+    approve: async (chatId, request, options) => {
       calls.push(["approve", chatId, request.title]);
-      return overrides.approve ? overrides.approve(request) : (overrides.decision ?? "allow");
+      return overrides.approve ? overrides.approve(request, options) : (overrides.decision ?? "allow");
     },
   });
   return { host, projectPath, otherPath, calls, modes, chatId: `${projectPath}#1`, caller: `${projectPath}#2`, links: () => links };
@@ -1531,6 +1531,16 @@ test("out-of-scope Project calls prompt in the caller's Chat, deduplicate concur
     .find((tool) => tool.name === "worktree_list")
     .run({ projectPath: otherPath });
   assert.equal(approvals.length, 3, "persisted Chat grant survives restart");
+});
+
+test("a Routine card asks in every mode: routine tools' confirm reaches the approval with everyMode", async (t) => {
+  const { createLocalMcp } = require("./local-mcp.cjs");
+  const seen = [];
+  const { host, projectPath, caller } = steeringHost(t, { approve: async (request, options) => (seen.push([request.title, options]), "allow") });
+  const mcp = createLocalMcp({ dataDir: fixture(t), host, agentScope: () => ({ chats: { projectPaths: [projectPath], capabilities: ["read"] } }) });
+  t.after(() => mcp.close());
+  await mcp.routineReach(caller).confirm({ title: 'Run the Routine "nightly"?' }, { everyMode: true });
+  assert.deepEqual(seen, [['Run the Routine "nightly"?', { everyMode: true }]]);
 });
 
 test("reachProject, which routine tools use for another Project, is the chat tools' gate: in scope, a card, or Full mode", async (t) => {

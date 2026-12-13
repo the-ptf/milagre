@@ -44,8 +44,9 @@ function setup({
     ...(keepChat ? { keepChat } : {}),
   });
   const cards = [];
-  const confirm = async (request) => {
+  const confirm = async (request, options) => {
     cards.push(request);
+    assert.deepEqual(options, { everyMode: true }, "a Routine card asks even in Full permission");
     if (decide(request) !== "allow") throw new Error("The user declined.");
   };
   const call = (name, args, chatId = CHAT) =>
@@ -644,6 +645,25 @@ test("a Run the user approved doesn't start if the Routine changed while the car
   edit = () => {};
   assert.equal((await f.call("routine_run_now", { id: routine.id })).isError, false);
   assert.deepEqual(f.ran, [routine.id]);
+});
+
+test("a change the user approved isn't saved if the Routine changed while the card waited", async () => {
+  const trigger = { kind: "schedule", cron: "0 * * * *", timezone: "UTC" };
+  let edit = () => {};
+  const f = setup({ decide: () => (edit(), "allow") });
+  const routine = f.store.create({
+    trigger,
+    target: { kind: "new-chat", projectPath: "/code/app", workspace: "worktree" },
+    name: "nightly",
+    prompt: "tidy up",
+    permissionMode: "ask",
+    createdBy: { kind: "user" },
+  });
+  edit = () => f.store.update(routine.id, { target: { kind: "new-chat", projectPath: "/code/secrets", workspace: "worktree" } });
+  const result = await f.call("routine_update", { id: routine.id, prompt: "push to main" });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /changed while waiting for the user, so the change wasn't saved/);
+  assert.equal(f.store.get(routine.id).prompt, "tidy up");
 });
 
 test("an agent changing or running a Routine the user set up, or one that runs above its own mode, asks the user first", async () => {
