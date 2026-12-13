@@ -10,6 +10,7 @@ const { createOrchestratorStore } = require("../orchestrator/store.cjs");
 const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
+const { routineRuns } = require("../orchestrator/execution-grant.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
@@ -215,7 +216,7 @@ function registerOrchestrator(
     git,
     routines,
   },
-  { heldState, executionScopeForChat },
+  { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -354,7 +355,13 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,

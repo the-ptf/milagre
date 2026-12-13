@@ -4,6 +4,11 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+
+const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), "git-text-test-"));
+process.env.TMPDIR = process.env.TEMP = process.env.TMP = isolatedTmp;
+test.after(() => fs.rmSync(isolatedTmp, { recursive: true, force: true }));
+
 const {
   DIFF_LIMIT,
   GENERATION_FAILED,
