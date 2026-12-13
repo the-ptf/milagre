@@ -132,10 +132,10 @@ function lookupStops({ waiting, ports, settle }) {
  * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
  * conversation as the reply to the owner's message.
  */
-function createAssistant({ store, settings, ports, now = Date.now }) {
+function createAssistant({ store, settings, ports, callTimings = null, now = Date.now }) {
   const waiting = [];
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
-  const say = (message) => store.addMessage({ at: now(), ...message });
+  const say = (message) => (callTimings?.answered(message.answers), store.addMessage({ at: now(), ...message }));
   const settle = (messageId) => {
     if (store.read().messages.some((message) => message.id === messageId && message.pending))
       store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
@@ -233,6 +233,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
       if (existingOnly && !accepted) throw new Error("The selected Project is unavailable. Ask again and choose the Project to search.");
       entry.chat = chatKeyOf(chat);
       entry.at = chat;
+      callTimings?.chat(messageId, entry.chat);
       const { provider, model } = settings().assistant;
       const worktreeId = accepted ? null : await ports.projectWorktree(chat.projectPath);
       if (entry.cancelled) return;
@@ -255,6 +256,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
             images: [],
             files: [],
           });
+      callTimings?.stamp(messageId, "sent to Chat");
       entry.accepted = true;
       if (entry.cancelled) return void halt(entry).catch(() => {});
       onAccepted?.();

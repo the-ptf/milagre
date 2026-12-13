@@ -294,7 +294,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const taskStatuses = createTaskStatuses({ store, ports });
-  const assistant = createAssistant({ store, settings, ports, now });
+  const assistant = createAssistant({ store, settings, ports, callTimings: timings.calls, now });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });
   const flow = createTaskFlow({
     store,

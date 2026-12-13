@@ -73,7 +73,7 @@ function requiredTask(routed, task) {
 }
 
 /** On a call, the reply's finished sentences as the router writes them, so the voice can start before it is done. */
-function createReplyDrafts({ store, ports }) {
+function createReplyDrafts({ store, ports, calls }) {
   /** The voice the call speaks in, from the app that warmed it, so the host can make its lines ahead. */
   let callVoices = null;
   function speakAhead(text) {
@@ -82,10 +82,12 @@ function createReplyDrafts({ store, ports }) {
   function draftReply(messageId) {
     let kept = "";
     const draft = ({ text, closed }) => {
+      if (text) calls?.stamp(messageId, "first word");
       const done = speakableDraft(text, closed);
       if (done.length <= kept.length) return;
       const added = done.startsWith(kept) ? done.slice(kept.length) : done;
       kept = done;
+      calls?.stamp(messageId, "first sentence");
       store.updateMessage(messageId, (message) => (message.pending ? { replyDraft: done } : {}));
       speakAhead(added);
     };
@@ -231,6 +233,7 @@ function createStops({ store, ports, settle, say, assistant }) {
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
+    if (message.answers) timings.calls?.answered(message.answers);
     return store.addMessage({ at: now(), ...message });
   }
 
@@ -239,7 +242,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
   }
 
-  const { draftReply, useVoices } = createReplyDrafts({ store, ports });
+  const { draftReply, useVoices } = createReplyDrafts({ store, ports, calls: timings.calls });
   const stops = createStops({ store, ports, settle, say, assistant });
 
   function announce(task, answers = null) {
@@ -356,12 +359,14 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     try {
       if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
+      const said = store.read().messages.find((message) => message.id === messageId);
+      if (said?.call) timings.calls?.begin(messageId);
       const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");
+      timings.calls?.stamp(messageId, "context");
       const asked = task.request ?? task.prompt;
       const history = store.read().messages.filter((message) => message.id !== messageId);
-      const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
       const routed = await routeTask({
@@ -383,6 +388,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         name: config.name,
         services,
       });
+      timings.calls?.routed(messageId, routed.intent);
       if (!store.task(taskId)) return null;
       if (stops.dropped(taskId, messageId)) return null;
       timings.enter(taskId, "reply");
