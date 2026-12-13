@@ -1543,7 +1543,7 @@ function createRuntime(options) {
       git,
       routines,
     },
-    { heldState, loadState: (scope) => scopeStates.get(scope), executionScopeForChat: localMcp.executionScopeForChat },
+    { heldState, loadState: (scope) => scopeStates.loadWithMembers(scope), executionScopeForChat: localMcp.executionScopeForChat },
   );
   autopilot = taskRuntime.autopilot;
   const close = () => shutdown.run();

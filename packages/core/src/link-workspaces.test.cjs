@@ -272,6 +272,21 @@ test("recovery retains an interrupted setup even when its changed files are igno
   assert.equal(failed.retained, true);
   assert.equal(await fs.readFile(path.join(member.worktreePath, ".env"), "utf8"), "keep this setup output");
 });
+test("loading a Link Chat for a Routine Run also loads the Link's member Projects, and a Project Chat only its state", async () => {
+  const { createChatScopes } = require("./chat-scopes.cjs");
+  const validated = [];
+  const linkState = { sessions: { 1: { id: 1 } } };
+  const projectState = { sessions: { 2: { id: 2 } } };
+  const scopes = createChatScopes({
+    projects: { get: async () => projectState },
+    links: { get: async () => linkState },
+    validateLink: async (id) => validated.push(id),
+  });
+  assert.equal(await scopes.loadWithMembers(scopeKey({ kind: "link", linkId: "00000000-0000-4000-8000-000000000000" })), linkState);
+  assert.deepEqual(validated, ["00000000-0000-4000-8000-000000000000"]);
+  assert.equal(await scopes.loadWithMembers("/code/app"), projectState);
+  assert.deepEqual(validated, ["00000000-0000-4000-8000-000000000000"]);
+});
 test("a linked Worktree stays available after its agent switches it to another branch", async (t) => {
   const { createChatScopes } = require("./chat-scopes.cjs");
   const { link, store, workspaces } = await fixture(t);
