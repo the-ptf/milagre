@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("../runtime.cjs");
-const { ALWAYS_LOADED, SEARCH_HINTS } = require("./claude-tool-loading.cjs");
+const { ALWAYS_LOADED, SEARCH_HINTS } = require("./tool-loading.cjs");
 
 const ALWAYS_LOADED_BUDGET_TOKENS = 5000;
 const CHARS_PER_TOKEN = 3.2;
@@ -35,7 +35,7 @@ async function chatTools(t) {
   return new Map((await runtime.invoke("command:list", [{ chatId }])).map((tool) => [tool.name, tool]));
 }
 
-test("the milagre tools Claude loads up front stay within their token budget, and every listed tool exists", async (t) => {
+test("the milagre tools Claude and Pi load up front stay within their token budget, and every listed tool exists", async (t) => {
   const tools = await chatTools(t);
   const missing = [...ALWAYS_LOADED.map((entry) => entry.tool), ...Object.keys(SEARCH_HINTS)].filter((name) => !tools.has(name));
   assert.deepEqual(missing, [], "ALWAYS_LOADED and SEARCH_HINTS name tools a Chat has");
