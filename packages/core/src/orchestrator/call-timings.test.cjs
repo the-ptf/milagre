@@ -39,3 +39,27 @@ test("a message that isn't on a call logs nothing", () => {
   timings.answered("m2");
   assert.deepEqual(lines, []);
 });
+
+test("a lookup queued behind another counts from when it was said and starts when the first is answered", () => {
+  let clock = 1000;
+  const lines = [];
+  const timings = createCallTimings({ now: () => clock, log: (line) => lines.push(line) });
+  timings.begin("a");
+  timings.chat("a", "/home#4");
+  clock = 1500;
+  timings.observe("/home#4", { type: "step-started" });
+  clock = 3000;
+  timings.begin("b", 2000);
+  timings.chat("b", "/home#4");
+  clock = 4000;
+  timings.observe("/home#4", { type: "text-delta" });
+  timings.answered("a");
+  clock = 5000;
+  timings.observe("/home#4", { type: "step-started" });
+  clock = 7000;
+  timings.answered("b");
+  assert.deepEqual(lines, [
+    "[voice-turn host] reply answered 3.0s after the message (agent started 0.5s)",
+    "[voice-turn host] reply answered 5.0s after the message (agent started 3.0s)",
+  ]);
+});

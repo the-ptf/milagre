@@ -360,7 +360,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
       const said = store.read().messages.find((message) => message.id === messageId);
-      if (said?.call) timings.calls?.begin(messageId);
+      if (said?.call) timings.calls?.begin(messageId, said.at);
       const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");

@@ -272,7 +272,7 @@ test("claudeModel makes one Haiku 4.5 turn with no tools, MCP servers, settings 
       })();
     },
   });
-  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk });
+  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, managed: () => false });
   const text = await call({ system: "SYSTEM", prompt: "PROMPT", signal: new AbortController().signal });
   assert.equal(text, REPLY);
   const { prompt, options } = calls[0];
@@ -281,6 +281,8 @@ test("claudeModel makes one Haiku 4.5 turn with no tools, MCP servers, settings 
   assert.equal(options.systemPrompt, "SYSTEM");
   assert.deepEqual(options.tools, []);
   assert.equal(options.strictMcpConfig, true);
+  await claudeModel({ getCommand: async () => "/bin/claude", loadSdk, managed: () => true })({ system: "", prompt: "", signal: new AbortController().signal });
+  assert.equal(calls[1].options.strictMcpConfig, false, "Claude won't start with strict MCP beside an organization's managed-mcp.json");
   assert.equal(options.maxTurns, 1);
   assert.deepEqual(options.settingSources, []);
   assert.equal(options.persistSession, false);
@@ -577,7 +579,7 @@ test("claudeModel.prepare claims a prewarmed process, and falls back to a fresh 
       return spare;
     },
   });
-  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, model: "claude-haiku-5-5" });
+  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, model: "claude-haiku-5-5", managed: () => false });
   call.prepare("SYSTEM");
   assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
   assert.equal(queries.length, 0);

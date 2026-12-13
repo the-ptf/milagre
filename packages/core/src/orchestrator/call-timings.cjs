@@ -15,9 +15,10 @@ function createCallTimings({ now, log = (line) => console.info(line) }) {
     if (turn && !turn.steps.has(step)) turn.steps.set(step, now() - turn.from);
   };
   return {
-    begin(messageId) {
+    /** `from` is when the message arrived, so a wait behind the previous message's routing counts too. */
+    begin(messageId, from = now()) {
       if (turns.size >= HELD) turns.delete(turns.keys().next().value);
-      turns.set(messageId, { from: now(), steps: new Map(), chatKey: null, how: null });
+      turns.set(messageId, { from, steps: new Map(), chatKey: null, how: null });
     },
     stamp,
     routed(messageId, intent) {
@@ -25,14 +26,15 @@ function createCallTimings({ now, log = (line) => console.info(line) }) {
       const turn = turns.get(messageId);
       if (turn) turn.how = intent;
     },
-    /** The Chat that answers this message, whose first event says its agent is under way. */
+    /** The Chat that answers this message. Its events belong to the oldest message still waiting on it: one queued behind starts after that one is answered. */
     chat(messageId, chatKey) {
       const turn = turns.get(messageId);
       if (turn) turn.chatKey = chatKey;
     },
     observe(chatKey, event) {
       if (!AGENT_ACTIVITY.has(event?.type)) return;
-      for (const [messageId, turn] of turns) if (turn.chatKey === chatKey) stamp(messageId, "agent started");
+      const [messageId] = [...turns].find(([, turn]) => turn.chatKey === chatKey) ?? [];
+      if (messageId) stamp(messageId, "agent started");
     },
     answered(messageId) {
       const turn = turns.get(messageId);
