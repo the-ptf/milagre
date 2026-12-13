@@ -174,7 +174,7 @@ export function useModelSelection({
     setSelectedModel,
     models,
     capabilities,
-    selectedCapability: capabilityFor(selectedModel, capabilities),
+    pickerCapabilities: { capability: capabilityFor(selectedModel, capabilities), capabilityOf: (model: ModelOption) => capabilityFor(model, capabilities) },
     cliStatus,
     refreshCliStatus,
     staleProviders,

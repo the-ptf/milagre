@@ -7,7 +7,7 @@ import { onDraftChatRequest } from "../lib/draft-chat-request";
 import { OPEN_STORAGE } from "../lib/storage-open";
 import type { ModelProvider } from "../model";
 import { onAngeloSettingsRequest } from "../lib/angelo-settings-request";
-import { onConnectorsSettingsRequest } from "../lib/documents-requests";
+import { onAccountsSettingsRequest, onConnectorsSettingsRequest } from "../lib/documents-requests";
 
 type GitDialogTarget = {
   sessionId: number;
@@ -80,6 +80,7 @@ export function useAppDialogs(place: string) {
   const openAccounts = useEvent(() => openSettingsAt("accounts"));
   useEffect(() => onAngeloSettingsRequest(() => openSettingsAt("experimental")), []);
   useEffect(() => onConnectorsSettingsRequest(() => openSettingsAt("mcp")), []);
+  useEffect(() => onAccountsSettingsRequest(openAccounts), []);
   const openComputerSettings = useEvent((id: string | null) => {
     if (id === null) setSettingsSection("this-mac");
     else {

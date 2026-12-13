@@ -92,9 +92,15 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
     ),
     read(
       "orchestrator_tasks",
-      "List Angelo's tasks with each one's prompt, Project, role, model, account, computer, required outcome and routing state. Empty while Angelo is off in Settings › Church.",
-      {},
-      () => host.orchestratorTasks(),
+      "List Angelo's tasks with each one's prompt, Project, role, model, account, computer, required outcome and routing state: the newest 30 unless limit says otherwise, prompts cut at 1,000 characters. Pass taskId for one task in full. Empty while Angelo is off in Settings › Church.",
+      { taskId: z.string().min(1).optional(), limit: z.number().int().min(1).max(200).default(30) },
+      async ({ taskId, limit }) => {
+        const tasks = await host.orchestratorTasks();
+        if (taskId) return tasks.find((task) => task.id === taskId) ?? null;
+        const clip = (text) => (typeof text === "string" && text.length > 1000 ? `${text.slice(0, 1000)}…` : text);
+        const shown = tasks.slice(-limit).map((task) => ({ ...task, prompt: clip(task.prompt), request: clip(task.request) }));
+        return { tasks: shown, ...(tasks.length > limit ? { more: tasks.length - limit } : {}) };
+      },
     ),
     read(
       "orchestrator_conversation",

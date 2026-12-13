@@ -5,7 +5,7 @@ import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { ChipChevron, chipClass } from "./Chip";
 import { Icon } from "./Icon";
 import { PickerPanel, PickerRow } from "./Picker";
-import { MenuLabel } from "./Popover";
+import { MenuLabel, MenuSeparator } from "./Popover";
 import { useDismiss } from "../../lib/use-dismiss";
 
 export type SelectOption<T extends string> = {
@@ -21,6 +21,7 @@ export type SelectOption<T extends string> = {
   style?: CSSProperties;
 };
 
+const NO_ACTIONS: Array<{ label: string; icon?: ReactNode; onSelect: () => void }> = [];
 const GAP = 6;
 const INSET = 12;
 // The list scrolls inside max-h-64; chrome is the panel padding and, with search, the field and its margins.
@@ -58,6 +59,7 @@ export function Select<T extends string>({
   align,
   side = "below",
   onOpenChange,
+  actions = NO_ACTIONS,
 }: {
   label: string;
   value: T;
@@ -73,6 +75,7 @@ export function Select<T extends string>({
   onOpenChange?: (open: boolean) => void;
   align?: "start" | "end";
   side?: "above" | "below";
+  actions?: Array<{ label: string; icon?: ReactNode; onSelect: () => void }>;
 }) {
   const fromStart = (align ?? (variant === "text" ? "start" : "end")) === "start";
   const [open, setOpen] = useState(false);
@@ -92,8 +95,9 @@ export function Select<T extends string>({
     const left = Math.max(INSET, Math.min(fromStart ? trigger.left : trigger.right - width, window.innerWidth - width - INSET));
     const roomBelow = window.innerHeight - trigger.bottom - GAP - INSET;
     const roomAbove = trigger.top - GAP - INSET;
-    const fitsBelow = roomBelow >= naturalHeight(options, searchable);
-    const fitsAbove = roomAbove >= naturalHeight(options, searchable);
+    const natural = naturalHeight(options, searchable) + (actions.length ? 9 + actions.length * ROW : 0);
+    const fitsBelow = roomBelow >= natural;
+    const fitsAbove = roomAbove >= natural;
     setPosition(
       !(side === "above" && fitsAbove) && (fitsBelow || roomBelow >= roomAbove)
         ? { left, top: trigger.bottom + GAP, maxHeight: roomBelow }
@@ -135,6 +139,7 @@ export function Select<T extends string>({
   function onPanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape" || event.key === "Tab") {
       event.preventDefault();
+      event.stopPropagation();
       close();
     }
   }
@@ -215,6 +220,19 @@ export function Select<T extends string>({
                     option
                   />
                 </Fragment>
+              ))}
+              {actions.length > 0 && <MenuSeparator />}
+              {actions.map((action) => (
+                <PickerRow
+                  key={action.label}
+                  icon={action.icon}
+                  label={action.label}
+                  selected={false}
+                  onClick={() => {
+                    close(false);
+                    action.onSelect();
+                  }}
+                />
               ))}
             </PickerPanel>
           </div>,

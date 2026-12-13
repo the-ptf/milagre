@@ -20,6 +20,7 @@ export function ProviderSetupBar({
   readOnly,
   previewing,
   asking,
+  inPicker,
 }: {
   provider: ModelProvider;
   cliStatus: AgentCliStatus | null;
@@ -30,6 +31,7 @@ export function ProviderSetupBar({
   readOnly?: boolean;
   previewing?: boolean;
   asking?: boolean;
+  inPicker?: boolean;
 }) {
   const setup = readOnly || previewing || asking || !onOpenAccounts ? null : providerSetup(provider, cliStatus);
   if (!setup) return null;
@@ -38,7 +40,7 @@ export function ProviderSetupBar({
     <div
       data-provider-setup={setup.state}
       role="status"
-      className="mb-2 flex w-full items-start gap-2 rounded-card border border-line bg-surface px-3 py-2 text-13 shadow-xs"
+      className={`mb-2 grid w-full items-start gap-x-2 gap-y-1.5 rounded-card border border-line bg-surface px-3 py-2 text-13 shadow-xs ${inPicker ? "grid-cols-[auto_1fr]" : "grid-cols-[auto_1fr_auto]"}`}
     >
       <Icon icon={AlertCircleIcon} size={16} className="mt-px shrink-0 text-orange-ink" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -55,7 +57,7 @@ export function ProviderSetupBar({
           )}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1 self-center">
+      <div className={`flex items-center gap-1 self-center ${inPicker ? "col-start-2" : ""}`}>
         {onCheckAgain && (
           <Button variant="quiet" size={28} data-provider-setup-check onClick={onCheckAgain}>
             Check again
