@@ -3,6 +3,8 @@ import type { OrchestratorMessage, OrchestratorSettings } from "@milagre/shared/
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { callTerms, speechModelFor } from "@milagre/shared/dictation";
 import {
+  micWatchdog,
+  checkInterruption,
   createEchoGate,
   createLoudnessSpeech,
   createTurnTracker,
@@ -10,7 +12,8 @@ import {
   heardOwnVoice,
   speakReply,
   replyTimeout,
-  hushThinking,
+  callPlayback,
+  voiceTiming,
   CONTINUATION_MS,
   spokenRequest,
   type CallRefs,
@@ -30,35 +33,18 @@ import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whis
 
 export type CallPhase = "off" | "setup" | "listening" | "thinking" | "speaking" | "muted";
 
-/** A microphone that sends nothing for this long during a call is reopened once, then the call ends with an error. */
-const SILENT_MIC_MS = 2500;
-
-/** Reopens a microphone that sent nothing for SILENT_MIC_MS, once; a second silence calls `dead`. Returns the cleanup. */
-function watchMic(lastFrame: { current: number }, reopen: () => void, dead: () => void) {
-  let reopened = false;
-  lastFrame.current = Date.now();
-  const timer = setInterval(() => {
-    if (Date.now() - lastFrame.current < SILENT_MIC_MS) return;
-    lastFrame.current = Date.now();
-    if (reopened) return dead();
-    reopened = true;
-    reopen();
-  }, 500);
-  return () => clearInterval(timer);
-}
-
 /** The call's microphone: opened once per call, closed for good on hang-up, reopened when it went quiet. */
 function useCallMic(live: { current: CallPhase }, onFrame: { current: (frame: Float32Array) => void }) {
   const mic = useRef<CallMic | null>(null);
-  const lastFrame = useRef(0);
+  const watchdog = useMemo(() => micWatchdog(), []);
   const closing = useRef<Promise<unknown>>(Promise.resolve());
   const open = useCallback(
     () =>
       openCallMic((frame) => {
-        lastFrame.current = Date.now();
+        watchdog.frame();
         onFrame.current(frame);
       }),
-    [onFrame],
+    [onFrame, watchdog],
   );
   /** Keeps a mic that opened for the call still going; one that opened too late is closed without touching the session. */
   const adopt = useCallback(
@@ -84,9 +70,7 @@ function useCallMic(live: { current: CallPhase }, onFrame: { current: (frame: Fl
     mic.current = null;
     closing.current = after.then(() => current?.close());
   }, []);
-  /** Whether iOS removes the speaker's sound from this microphone, so the user can talk over a reply. */
-  const echoCancelled = useCallback(() => mic.current?.echoCancelled === true, []);
-  return useMemo(() => ({ mic, lastFrame, closing, open, adopt, resume, reopen, close, echoCancelled }), [open, adopt, resume, reopen, close, echoCancelled]);
+  return useMemo(() => ({ mic, watchdog, closing, open, adopt, resume, reopen, close }), [watchdog, open, adopt, resume, reopen, close]);
 }
 
 /**
@@ -96,12 +80,12 @@ function useCallMic(live: { current: CallPhase }, onFrame: { current: (frame: Fl
 function useCallUpkeep(
   phase: CallPhase,
   client: Client | null,
-  microphone: { lastFrame: { current: number }; reopen: () => void },
+  microphone: { watchdog: ReturnType<typeof micWatchdog>; reopen: () => void },
   fail: (text: string) => void,
   end: () => void,
 ) {
   const [progress, setProgress] = useState<number | null>(null);
-  const { lastFrame, reopen } = microphone;
+  const { watchdog, reopen } = microphone;
   const dead = useCallback(() => {
     fail("The microphone stopped. Call again to keep talking.");
     end();
@@ -129,7 +113,7 @@ function useCallUpkeep(
     };
   }, [phase, client]);
   const running = phase !== "off" && phase !== "setup";
-  useEffect(() => (running ? watchMic(lastFrame, reopen, dead) : undefined), [running, lastFrame, reopen, dead]);
+  useEffect(() => (running ? watchdog.watch(reopen, dead) : undefined), [running, watchdog, reopen, dead]);
   return progress;
 }
 
@@ -139,23 +123,18 @@ function synthesizeOn({ client, voices }: { client: Client | null; voices: Voice
   return client.call<Line>("voice:synthesize", [line, voices]);
 }
 
-/** Counts one more frame of a suspected interruption; true once there are enough to judge it. */
-function judged(check: { frames: number; voice: number }, own: boolean) {
-  check.frames += 1;
-  if (!own) check.voice += 1;
-  return check.frames >= CONFIRM_FRAMES;
-}
-
 /** Without Smart Turn on the phone, a turn ends after this much quiet. */
 const TURN_SILENCE_MS = 650;
 const REPLY_WAIT_MS = 90_000;
-/** Talking over a reply first lowers it; it stops only if a voice stays above the echo for this many frames (~0.4 s). */
-const CONFIRM_FRAMES = 12;
-const CONFIRM_VOICE = 5;
 
 type Language = "en" | "pt";
 type Voices = { en: string; pt: string; speed: number; language: Language };
 type Line = { audio: string; sampleRate: number };
+
+function transcribeCall(audio: Float32Array, config: { voices: Voices; terms: readonly string[] }, model: string) {
+  const language = CALL_LANGUAGES.find((entry) => entry.value === config.voices.language)?.whisper ?? "en";
+  return getTranscriber()?.transcribe(pcm16(audio), { language, terms: [...config.terms], model }) ?? Promise.resolve("");
+}
 
 /** Everything a call needs before it listens: the microphone, Whisper, Silero and the computer's voice. */
 async function prepareCall(client: Client, language: Language, silero: PhoneSilero | null) {
@@ -185,7 +164,7 @@ export function useOrchestratorCall(
   terms: readonly string[] = [],
 ) {
   const [phase, setPhase] = useState<CallPhase>("off");
-  const [error, setError] = useState<{ text: string; at: number } | null>(null);
+  const [error, setError] = useState<{ text: string; at: number; checkChat: boolean } | null>(null);
   const [callId, setCallId] = useState<string | null>(null);
   const live = useRef<CallPhase>("off");
   const callRef = useRef("");
@@ -198,10 +177,10 @@ export function useOrchestratorCall(
   const waiting = useRef<CallWaiting | null>(null);
   const model = useRef<string>(speechModelFor("phone", undefined).id);
   const echoGate = useRef(createEchoGate());
-  const confirming = useRef<{ frames: number; voice: number } | null>(null);
+  const confirming = useRef<ReturnType<typeof checkInterruption> | null>(null);
   const spokenText = useRef("");
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.phone }));
-  const fail = useCallback((text: string) => setError({ text, at: Date.now() }), []);
+  const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), []);
   const known = useRef(messages);
   const config = useRef({ voices, client, send, terms });
   useLayoutEffect(() => {
@@ -213,6 +192,10 @@ export function useOrchestratorCall(
 
   const move = useCallback((next: CallPhase) => {
     if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
+    if (next !== "speaking" && confirming.current) {
+      confirming.current = null;
+      playback.current?.duck(false);
+    }
     live.current = next;
     tracker.current.setStrict(next === "speaking");
     setPhase(next);
@@ -228,11 +211,10 @@ export function useOrchestratorCall(
 
   const onFrameRef = useRef<(frame: Float32Array) => void>(() => {});
   const microphone = useCallMic(live, onFrameRef);
-  const { mic, resume: resumeMic, echoCancelled } = microphone;
+  const { mic, resume: resumeMic } = microphone;
 
   const listen = useCallback(() => {
     if (live.current === "off") return;
-    confirming.current = null;
     tracker.current.reset();
     move("listening");
     void resumeMic();
@@ -246,69 +228,51 @@ export function useOrchestratorCall(
     return true;
   }, [move]);
 
-  const synthesizeLine = useCallback((line: string) => synthesizeOn(config.current, line), []);
+  const timing = useRef<ReturnType<typeof voiceTiming> | null>(null);
+  const notice = useRef<{ text: string; line?: Line } | null>(null);
+  const response = useCallback(
+    () =>
+      callPlayback<Line, PhoneSpeaker>({
+        refs,
+        playback,
+        timing,
+        notice,
+        listen,
+        move,
+        stop: stopSpeaking,
+        fail: (text) => fail(text, true),
+        create: (options) => createPhoneSpeaker({ ...options, level }),
+        synthesize: (line) => synthesizeOn(config.current, line),
+      }),
+    [refs, listen, move, stopSpeaking, fail],
+  );
 
-  const speaker = useCallback(() => {
-    if (playback.current && !playback.current.stopped) return playback.current;
-    const made = createPhoneSpeaker({
-      synthesize: (line) =>
-        synthesizeLine(line).catch((cause: unknown) => {
-          fail(`Couldn't play the reply: ${cause instanceof Error ? cause.message : String(cause)}`);
-          throw cause;
-        }),
-      level,
-      onStart: () => {
-        hushThinking(refs);
-        if (live.current === "thinking") move("speaking");
-      },
-      onIdle: () => {
-        if (playback.current === made && live.current === "speaking" && waiting.current) move("thinking");
-      },
-      onDone: () => {
-        if (playback.current !== made) return;
-        stopSpeaking(false);
-        if (live.current === "speaking" || live.current === "thinking") listen();
-      },
-    });
-    playback.current = made;
-    return made;
-  }, [fail, listen, move, refs, stopSpeaking, synthesizeLine]);
-
-  const transcribe = useCallback((audio: Float32Array) => {
-    const language = CALL_LANGUAGES.find((entry) => entry.value === config.current.voices.language)?.whisper ?? "en";
-    return getTranscriber()?.transcribe(pcm16(audio), { language, terms: [...config.current.terms], model: model.current }) ?? Promise.resolve("");
-  }, []);
+  const transcribe = useCallback((audio: Float32Array) => transcribeCall(audio, config.current, model.current), []);
 
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
       tracker.current.reset();
       const interrupted = Boolean(playback.current?.paused);
+      const turn = voiceTiming("phone", tracker.current.lastVoiceAt);
       const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
         fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
         return "";
       });
-      const ended = request.current.end(text, interrupted || !audio.length ? 0 : undefined);
+      const ready = text.then((value) => {
+        turn.transcribed();
+        return value;
+      });
+      const ended = request.current.end(ready, interrupted || !audio.length ? 0 : undefined, interrupted ? resumeSpeaking : undefined);
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
-      const echo = Boolean(playback.current?.paused) && heardOwnVoice(heard, spokenText.current);
-      if (echo || onlyFiller(heard)) {
-        if (!resumeSpeaking()) listen();
+      if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
+        if (!resumeSpeaking() && live.current === "listening") listen();
         return;
       }
-      stopSpeaking();
-      move("thinking");
-      waiting.current = { after: new Set(known.current.map((message) => message.id)), spoken: "" };
-      spokenText.current = "";
-      config.current.send(heard, callRef.current).then(
-        () => setError(null),
-        (cause: unknown) => {
-          fail(cause instanceof Error ? cause.message : String(cause));
-          waiting.current = null;
-          listen();
-        },
-      );
+      setError(null);
+      response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, move, resumeSpeaking, stopSpeaking, transcribe],
+    [fail, listen, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
@@ -318,8 +282,9 @@ export function useOrchestratorCall(
       if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void config.current.client?.call("orchestrator:call:warm", [{ voices: config.current.voices }]).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
+        request.current.clear();
         playback.current.duck(true);
-        confirming.current = { frames: 0, voice: 0 };
+        confirming.current = checkInterruption();
         return;
       }
       if (confirming.current && (event.type === "misfire" || event.type === "timeout")) {
@@ -339,12 +304,12 @@ export function useOrchestratorCall(
 
   /** Whether a voice over the reply lasted long enough to stop it, or was only a bump: lowered, then judged. */
   const confirmInterrupt = useCallback(
-    (own: boolean) => {
-      const check = confirming.current;
-      if (!check || live.current !== "speaking" || !judged(check, own)) return;
+    (chance: number) => {
+      const confirmed = confirming.current?.(chance);
+      if (confirmed == null) return;
       confirming.current = null;
       playback.current?.duck(false);
-      if (check.voice >= CONFIRM_VOICE && playback.current) {
+      if (confirmed && playback.current) {
         playback.current.pause();
         move("listening");
       } else tracker.current.reset();
@@ -358,22 +323,27 @@ export function useOrchestratorCall(
       const loud = loudness.current(frame);
       const chance = silero.current ? silero.current.feed(frame) : loud.chance;
       if (live.current === "listening") level.current = waveLevel(loud.power) * (chance > 0.5 ? 1 : 0.3);
-      if (live.current === "speaking" && !echoCancelled()) return;
       const own = live.current === "speaking" && !echoGate.current(loud.power, playback.current?.reference() ?? 0);
-      const event = tracker.current.feed(frame, own ? Math.min(chance, 0.05) : chance);
-      confirmInterrupt(own);
+      const speech = own ? 0 : chance;
+      const event = tracker.current.feed(frame, speech);
+      confirmInterrupt(speech);
       if (event) onTurn(event);
     },
-    [confirmInterrupt, echoCancelled, onTurn],
+    [confirmInterrupt, onTurn],
   );
   useLayoutEffect(() => {
     onFrameRef.current = onFrame;
   }, [onFrame]);
 
-  useEffect(() => speakReply(messages, refs, speaker), [messages, refs, speaker]);
+  useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
   useEffect(() => {
-    if (phase === "thinking") return replyTimeout(refs, { listen, cue: (signal) => void playThinkingCue(signal).catch(() => {}), giveUpMs: REPLY_WAIT_MS });
-  }, [phase, refs, listen]);
+    if (phase === "thinking")
+      return replyTimeout(refs, {
+        onTimeout: () => response().report("timeout"),
+        cue: (signal) => void playThinkingCue(signal).catch(() => {}),
+        giveUpMs: REPLY_WAIT_MS,
+      });
+  }, [phase, refs, response]);
 
   const end = useCallback(() => {
     const chime = live.current !== "off" && live.current !== "setup" ? playCallChime("end").catch(() => {}) : Promise.resolve();
@@ -411,21 +381,28 @@ export function useOrchestratorCall(
       fail(cause instanceof Error ? cause.message : String(cause));
       return end();
     }
+    echoGate.current = createEchoGate();
+    response().prepare(config.current.voices.language);
     void playCallChime("start");
     listen();
-  }, [end, fail, listen, microphone, move]);
+  }, [end, fail, listen, microphone, move, response]);
 
   const toggleMute = useCallback(() => {
     if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
     request.current.clear();
-    if (live.current === "muted") return move("listening");
+    if (live.current === "muted") {
+      if (!resumeSpeaking()) move("listening");
+      return;
+    }
     level.current = 0;
     move("muted");
-  }, [move]);
+  }, [move, resumeSpeaking]);
 
   const interrupt = useCallback(() => {
     if (live.current !== "speaking" && !playback.current?.paused) return;
+    waiting.current = null;
+    request.current.clear();
     stopSpeaking();
     level.current = 0;
     listen();
@@ -434,6 +411,7 @@ export function useOrchestratorCall(
   useEffect(
     () => () => {
       live.current = "off";
+      request.current.clear();
       playback.current?.stop();
       void mic.current?.close();
       void silero.current?.release();

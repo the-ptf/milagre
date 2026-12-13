@@ -196,6 +196,12 @@ Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone
 continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
 next sound is only a cough, the call sends the words it already held.
 
+While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
+echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
+resumes the reply. If transcription takes over a second after an interruption ends, playback can resume while the
+transcript finishes. A real request still replaces the reply. Only fresh microphone frames rearm the phone's one
+reopen attempt per outage.
+
 After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
 starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up
 with the phase: that also cancels a cue still waiting to start, and on desktop the sentence waits out the cue's 30 ms
@@ -209,6 +215,16 @@ while the app is still waiting for it. The apps read the same `replyDraft` and s
 `voice-turns.ts`), so both sides must cut it with the shared `speakableDraft`, or the app asks for lines the host never
 made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
 (`spokenAnswer`); the thread keeps all of it.
+
+Both clients cache a short spoken reminder in the call language after setup. A failed send, a 90-second reply
+timeout or skipped audio can then direct the caller to the chat even when the host is unreachable. The call pill
+keeps the reminder until the next request or hang-up. If the reminder itself fails, the call goes back to listening.
+
+The client logs one `[voice-turn]` record per turn that starts playback, with durations only. From the last voiced
+frame, `transcriptMs` includes endpoint detection and time until the transcript is available to send. `holdMs` is
+the remaining continuation wait. `routerMs` runs from send to the first speech request and `synthesisMs` to the first
+audio received, including transport and any benefit from synthesis ahead of time. `playbackMs` and `totalMs` use the
+player clock to estimate playback start. They cannot measure delay between the player and the listener.
 
 The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
 call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
