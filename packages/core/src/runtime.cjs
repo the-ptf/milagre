@@ -1237,14 +1237,13 @@ function createRuntime(options) {
     ports,
     routing,
     scopeStates,
-    turnDefaults,
     browsers,
     simulators,
     simulatorToolDefinitions,
     claudeConfigDir: () => accounts.directory("claude", "default"),
     isClosing: () => closing,
   });
-  btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit });
+  btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, emit });
   ({ advisorDelivery, advisors, advisorStore } = advisorServices);
   const linkWorkspaces = createLinkWorkspaces({
     store: linkStore,

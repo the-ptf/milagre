@@ -1589,7 +1589,6 @@ test("a quit saves each running chat to resume and preserves its partial reply",
     ultracode: undefined,
     fastMode: undefined,
     replies: undefined,
-    tldrEnabled: undefined,
   });
   assert.deepEqual(chatMessages(alpha, running.sessionId).at(-1), {
     role: "assistant",

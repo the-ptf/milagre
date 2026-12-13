@@ -83,13 +83,12 @@ function withNativeSessions(session, current, parked) {
   return { ...rest, ...(current ? { native_session_id: current } : {}), ...(Object.keys(parked).length ? { native_sessions: parked } : {}) };
 }
 
-const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tldrEnabled }) => ({
+const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies }) => ({
   permissionMode,
   effort,
   ultracode,
   fastMode,
   replies,
-  tldrEnabled,
 });
 
 function queueEntry(request, { images, provider, queuedAt }) {

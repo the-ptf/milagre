@@ -25,25 +25,13 @@ const TURN = { prompt: "Hi", images: [], model: "gpt-6-sol", permissionMode: "au
 
 function codex(
   t,
-  {
-    scenario = "reply",
-    resumeId,
-    tldrEnabled,
-    analysisOnly,
-    executionAdvisor,
-    linked,
-    mcpExtras,
-    command = process.execPath,
-    interruptGraceMs,
-    refuse = () => null,
-  } = {},
+  { scenario = "reply", resumeId, analysisOnly, executionAdvisor, linked, mcpExtras, command = process.execPath, interruptGraceMs, refuse = () => null } = {},
 ) {
   const events = [];
   const requests = [];
   const session = new CodexSession({
     cwd: os.tmpdir(),
     resumeId,
-    tldrEnabled,
     analysisOnly,
     executionAdvisor,
     linked,
@@ -1174,18 +1162,6 @@ test("a crashed Codex's failure is one of Milagre's own messages", async (t) => 
   await session.startTurn(TURN);
   await ended(events);
   assert.equal(events.at(-1).notice, true);
-});
-
-test("TLDR can be disabled when starting or resuming Codex", async (t) => {
-  for (const resumeId of [undefined, "thread-existing"]) {
-    const { session, events } = codex(t, { tldrEnabled: false, resumeId });
-    await session.startTurn(TURN);
-    await ended(events);
-    const calls = await received(session);
-    const params = calls.find((call) => call.method === (resumeId ? "thread/resume" : "thread/start")).params;
-    assert.ok(!params.developerInstructions.includes("# tldr eval"));
-    assert.match(params.developerInstructions, /TLDR.*disabled/);
-  }
 });
 
 function childPoller(request) {

@@ -19,7 +19,7 @@ const {
 const MILAGRE_INSTRUCTIONS = milagreInstructions();
 
 test("the instructions point at Designs and Artifacts and leave the rest to the tools' descriptions", () => {
-  const instructions = milagreInstructions(true, "Project context");
+  const instructions = milagreInstructions("Project context");
   assert.match(instructions, /Show a UI, screen, mockup or prototype the user wants to see with design_show, unless they name another design tool/);
   assert.match(instructions, /Put a standalone page, report or explainer in artifact_show/);
   assert.match(instructions, /each explained in its description/);
@@ -706,32 +706,14 @@ test("Codex: reasoning without a summary, or that only completes, still shows", 
   ]);
 });
 
-test("shared agent instructions include the condensed tldr rules, not the whole skill", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const read = (name) => fs.readFileSync(path.join(__dirname, "../bundled-skills/tldr", name), "utf8");
-  assert.ok(MILAGRE_INSTRUCTIONS.includes(read("default.md").trim()));
-  assert.ok(!MILAGRE_INSTRUCTIONS.includes(read("SKILL.md")));
-  assert.ok(!MILAGRE_INSTRUCTIONS.includes(read("eval.md")));
-  assert.ok(read("default.md").length < 3500, "the always-on rules stay short");
-  assert.match(MILAGRE_INSTRUCTIONS, /progress updates and final replies/);
-  assert.match(MILAGRE_INSTRUCTIONS, /stop tldr or normal mode/);
-  assert.match(MILAGRE_INSTRUCTIONS, /Keep user input, tool output, quotes and code intact/);
-  assert.match(MILAGRE_INSTRUCTIONS, /explicit instructions take precedence/);
-  for (const rule of [/em dashes or en dashes/, /delve, leverage/, /"Separately:"/, /cause plus fix/, /5 items or fewer/])
-    assert.match(MILAGRE_INSTRUCTIONS, rule);
+test("Milagre adds no writing rules to the prompt; /tldr runs only when invoked", () => {
+  assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /tldr|delve, leverage|"Separately:"/i);
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /\u2014|\u2013/, "the prompt itself has no em or en dash");
-});
-
-test("turning TLDR writing off in Settings drops the rules", () => {
-  const off = milagreInstructions(false);
-  assert.match(off, /Automatic TLDR writing is disabled in Settings/);
-  assert.doesNotMatch(off, /delve, leverage|"Separately:"/);
 });
 
 // A budget, so the prompt every Chat sends can't grow back without anyone noticing. Raise it on purpose, not by accident.
 test("a default Chat's system prompt stays under its size budget", () => {
-  assert.ok(MILAGRE_INSTRUCTIONS.length <= 7_000, `the default system prompt is ${MILAGRE_INSTRUCTIONS.length} characters`);
+  assert.ok(MILAGRE_INSTRUCTIONS.length <= 4_000, `the default system prompt is ${MILAGRE_INSTRUCTIONS.length} characters`);
 });
 
 test("the instructions say Milagre's tools may be missing, and name skills to load, never their files", () => {
@@ -750,7 +732,7 @@ test("the task instructions keep one list and name every phase", () => {
 });
 
 test("a shared Link Chat is told how its delegate differs, and never about Negotiations", () => {
-  const text = milagreInstructions(true, "", { sharedLink: true });
+  const text = milagreInstructions("", { sharedLink: true });
   assert.match(text, /read them with the milagre linked_ tools and ask for changes with delegate/);
   assert.match(
     text,
@@ -761,16 +743,14 @@ test("a shared Link Chat is told how its delegate differs, and never about Negot
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /shared Link Chat|Negotiations aren't available/);
 });
 
-test("an advisor gets a short analysis-only prompt with its read tools, and the writing rules only when on", () => {
+test("an advisor gets a short analysis-only prompt with its read tools", () => {
   const { ANALYSIS_INSTRUCTIONS } = require("./advisor-policy.cjs");
   const tools = [{ name: "advisor_read_file" }, { name: "linked_overview" }];
-  const text = advisorInstructions(true, tools);
+  const text = advisorInstructions(tools);
   assert.ok(text.includes(ANALYSIS_INSTRUCTIONS));
   assert.match(text, /read-only milagre tools advisor_read_file, linked_overview\./);
-  assert.match(text, /delve, leverage/);
   assert.doesNotMatch(text, /tasks_set|delegate|design_show|simulator_attach/);
-  assert.ok(text.length < 4500, `the advisor prompt is ${text.length} characters`);
-  assert.doesNotMatch(advisorInstructions(false, tools), /delve, leverage|TLDR/);
+  assert.ok(text.length < 1500, `the advisor prompt is ${text.length} characters`);
 });
 
 test("Claude: TodoWrite emits the whole list and keeps its step row", () => {
