@@ -16,6 +16,8 @@ type Options = {
   command(input: FleetCommand): Promise<FleetState>;
   connect(member: FleetMember): Promise<void>;
   initialLink?: string;
+  joinInitialLink?: boolean;
+  scanInvite?: () => void;
 };
 const action = (label: string, run: () => void, selected?: boolean): FleetAction => ({ label, run, selected });
 function waitingSection(snap: FleetState["snapshot"] | undefined, clear: FleetAction, retry: () => void): FleetSection {
@@ -94,13 +96,24 @@ function fleetActions() {
     },
   };
 }
-export function useFleet({ command, connect, initialLink = "" }: Options) {
+function joinOrScan(link: string, scan: (() => void) | undefined, join: (link: string) => void) {
+  if (scan && !link.trim()) scan();
+  else join(link);
+}
+function useInitialInvite(initialLink: string, joinNow: boolean | undefined, setLink: (text: string) => void, join: (link: string) => void) {
+  useEffect(() => {
+    if (!initialLink) return;
+    setLink(initialLink);
+    if (joinNow) join(initialLink);
+  }, [initialLink]);
+}
+export function useFleet({ command, connect, initialLink = "", joinInitialLink, scanInvite }: Options) {
   const [state, setState] = useState<FleetState | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [activity] = useState(fleetActions);
-  const [link, setLink] = useState(initialLink);
+  const [link, setLinkText] = useState(initialLink);
   const [invitation, setInvitation] = useState<{
     link: string;
     until: number;
@@ -123,9 +136,10 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
     },
     [command],
   );
-  useEffect(() => {
-    if (initialLink) setLink(initialLink);
-  }, [initialLink]);
+  const setLink = (text: string) => {
+    setError("");
+    setLinkText(text);
+  };
   useEffect(() => {
     let active = true;
     let refreshing = false;
@@ -171,6 +185,7 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
     }
   }
   const run = (input: FleetCommand) => void perform(() => apply(input));
+  useInitialInvite(initialLink, joinInitialLink, setLink, (invite) => run({ op: "join", link: invite }));
   const snap = state?.snapshot;
   const directory = snap && "members" in snap ? snap : null;
   const members = directory?.members ?? [];
@@ -184,7 +199,10 @@ export function useFleet({ command, connect, initialLink = "" }: Options) {
     sections.push({
       title: "Join a fleet",
       detail: "Paste an invitation from an authorized device, or start a fleet here.",
-      actions: [action("Join fleet", () => run({ op: "join", link })), action("Create fleet", () => run({ op: "create" }))],
+      actions: [
+        action("Join fleet", () => joinOrScan(link, scanInvite, (text) => run({ op: "join", link: text }))),
+        action("Create fleet", () => run({ op: "create" })),
+      ],
     });
   else if (state?.fleet && !me) sections.push(waitingSection(snap, remove("Clear local Fleet settings", { op: "forget" }), () => run({ op: "join", link })));
   if (me) {

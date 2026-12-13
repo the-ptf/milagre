@@ -61,7 +61,13 @@ function FleetPage() {
       router.replace("/projects");
   }
   const initialLink = params.id && params.invite ? `milagre://fleet?id=${params.id}&invite=${params.invite}` : "";
-  const ui = useFleet({ command: fleetCommand, connect, initialLink }),
+  const ui = useFleet({
+      command: fleetCommand,
+      connect,
+      initialLink,
+      joinInitialLink: true,
+      scanInvite: () => router.push({ pathname: "/add-computer", params: { fleet: "1" } }),
+    }),
     map = ui.map;
   const inviteLink = ui.invitation?.link;
   const qr = useMemo(() => (inviteLink ? fleetQr(inviteLink) : null), [inviteLink]);
