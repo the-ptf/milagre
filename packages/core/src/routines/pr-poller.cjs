@@ -136,13 +136,23 @@ function createPullRequestPoller({
     if (!running || !state || state.polling) return;
     const before = store.get(id);
     const trayOnly = before?.completedReason === "green";
-    if (!live(before) && !trayOnly) return void drop(id);
+    const saveOnly = before?.completedReason === "merged";
+    if (!live(before) && !trayOnly && !saveOnly) return void drop(id);
     state.polling = true;
     clearTimer(state.timer);
     state.timer = null;
     const base = baseOf(before);
     const current = () => running && states.get(id) === state;
     try {
+      if (saveOnly) {
+        try {
+          onSnapshot(before, null, true);
+          sync();
+        } catch (error) {
+          console.warn(`[routines] could not save the merge of ${id}`, error);
+        }
+        return;
+      }
       const { repo, number, settings } = before.trigger;
       let next = null;
       try {
@@ -168,7 +178,7 @@ function createPullRequestPoller({
             sync();
             return;
           }
-          if (!live(routine)) return void drop(id);
+          if (!live(routine)) return sync();
           const at = now();
           const previous = store.prSnapshot(id);
           const decision = decide(routine, previous, next, at, store.hasPending(id));

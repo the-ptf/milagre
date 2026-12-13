@@ -143,7 +143,11 @@ function publishCopy(destination, state) {
     }
     fs.linkSync(temporary, destination);
   } finally {
-    fs.unlinkSync(temporary);
+    try {
+      fs.unlinkSync(temporary);
+    } catch (error) {
+      console.warn("Could not remove temporary Routine export", temporary, error.message);
+    }
   }
 }
 

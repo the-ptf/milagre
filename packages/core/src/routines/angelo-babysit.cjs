@@ -223,6 +223,7 @@ function runnerAccess({
   store,
   chats,
   archiveRunChat,
+  unused,
   settings,
   port,
   touch,
@@ -237,7 +238,6 @@ function runnerAccess({
   const stops = new Map();
   const retiring = new WeakSet();
   const creating = new WeakMap();
-  const unused = new WeakMap();
   const pendingCleanup = new Set();
   const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
   function workspace(entry) {
@@ -267,14 +267,12 @@ function runnerAccess({
     });
     creating.set(entry, pending);
     try {
-      const id = await pending;
-      if (retiring.has(entry)) {
-        const abandoned = unused.get(entry) ?? new Map();
-        abandoned.set(chatKey(project, id), run.id);
-        unused.set(entry, abandoned);
-        throw new Error("The PR watch stopped during runner creation.");
-      }
-      return chatKey(project, id);
+      const chatId = chatKey(project, await pending);
+      const runners = unused.get(entry) ?? new Map();
+      runners.set(chatId, run.id);
+      unused.set(entry, runners);
+      if (retiring.has(entry)) throw new Error("The PR watch stopped during runner creation.");
+      return chatId;
     } finally {
       creating.delete(entry);
     }
@@ -444,10 +442,13 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
   }
 
   function completedTrays() {
-    return Object.entries(data.routines)
-      .filter(([, entry]) => entry.mode !== "chat" && !entry.dismissed && (!entry.end || entry.end.reason === "green" || unsavedMerges.has(entry)))
-      .map(([id]) => store.get(id))
-      .filter((routine) => routine?.angelo && routine.completedReason === "green");
+    return Object.entries(data.routines).flatMap(([id, entry]) => {
+      if (entry.mode === "chat" || entry.dismissed) return [];
+      const routine = store.get(id);
+      if (!routine?.angelo || !routine.completedAt) return [];
+      if (unsavedMerges.has(entry)) return [routine];
+      return routine.completedReason === "green" && (!entry.end || entry.end.reason === "green") ? [routine] : [];
+    });
   }
 
   function routineFor(chatId) {
@@ -503,8 +504,12 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
   return { completedTrays, routineFor, status, mergeReady, unsavedMerges, persistMerge };
 }
 
-function trayObserver({ data, chats, replyText, now, save, readyNotice, touch, holds }) {
+function trayObserver({ data, chats, replyText, now, save, readyNotice, touch, holds, unused }) {
   return function observe(chatId, event) {
+    if (event?.type === "message-sent") {
+      for (const entry of Object.values(data.routines)) unused.get(entry)?.delete(chatId);
+      return;
+    }
     if (!SIGNALS.has(event?.type)) return;
     let origin;
     try {
@@ -574,6 +579,7 @@ function createAngeloBabysit({
 
   const holds = runnerHolds(save);
   const unsaved = new WeakSet();
+  const unused = new WeakMap();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
   const { beforeChatSend, resumePolicy, stopAndWait, retire, plan, createRunner } = runnerAccess({
@@ -583,6 +589,7 @@ function createAngeloBabysit({
     store,
     chats,
     archiveRunChat,
+    unused,
     settings,
     port: () => port,
     touch,
@@ -788,7 +795,7 @@ function createAngeloBabysit({
     isStop: (reason) => BABYSIT_STOPS.has(reason),
     plan,
     runner,
-    observe: trayObserver({ data, chats, replyText, now, save, readyNotice, touch, holds }),
+    observe: trayObserver({ data, chats, replyText, now, save, readyNotice, touch, holds, unused }),
     status,
     act,
     retire,

@@ -62,6 +62,7 @@ function harness({
       return created;
     },
     get: (id) => routines.get(id) ?? null,
+    complete: (id, reason) => Object.assign(routines.get(id), { completedAt: 1000, enabled: false, completedReason: reason }),
     runs: () => history,
     prSnapshot: () => (snapshot ? { snapshot } : null),
   };
@@ -451,7 +452,7 @@ test("runner launch requires the same permission mode and revision with no pendi
 });
 
 test("Stop watching fences pending runner commits and archives only a newly committed hidden runner", async () => {
-  for (const phase of ["pending", "hidden", "kept", "retry"]) {
+  for (const phase of ["pending", "hidden", "kept", "retry", "bound", "sent"]) {
     const committed = phase !== "pending";
     const gate = Promise.withResolvers();
     let cancellations = 0;
@@ -482,15 +483,18 @@ test("Stop watching fences pending runner commits and archives only a newly comm
     const routine = await open();
     const starting = babysit.runner(routine, { id: "run" });
     const stop = () => babysit.retire(routine.id, () => routines.delete(routine.id));
-    const stopping = stop();
+    const bound = phase === "bound" || phase === "sent";
     gate.resolve();
-    await assert.rejects(starting, /watch stopped/);
+    if (bound) await starting;
+    if (phase === "sent") babysit.observe("/project#3", { type: "message-sent", routineRunId: "run" });
+    const stopping = stop();
+    if (!bound) await assert.rejects(starting, /watch stopped/);
     if (phase === "retry") {
       await assert.rejects(stopping, /Archive failed/);
       assert.equal(routines.has(routine.id), true);
       assert.equal(await stop(), true);
     } else assert.equal(await stopping, true);
-    if (committed) assert.equal(Boolean(sessions[3].archived), phase !== "kept");
+    if (committed) assert.equal(Boolean(sessions[3].archived), phase !== "kept" && phase !== "sent");
     else assert.equal(sessions[3], undefined);
     assert.equal(cancellations, phase === "retry" ? 2 : Number(committed));
     assert.equal(babysit.status(ORIGIN), null);
@@ -549,31 +553,39 @@ test("a missing sidecar restores terminal watches but requires fresh consent and
   }
 });
 
-test("a failed local merge save refreshes both clients and polling retries only the save", async (t) => {
-  const fixture = savedWatches(t);
-  const { fs, sidecar } = fixture;
-  const events = [];
-  let merges = 0;
-  const { open, babysit } = harness({ ...fixture, merge: async () => merges++, changed: () => events.push("changed"), emit: (name) => events.push(name) });
-  const routine = await open();
-  Object.assign(routine, { completedAt: 123, enabled: false, completedReason: "green" });
-  babysit.snapshotChanged(routine, green, true);
-  const { pr, routineId } = babysit.status(ORIGIN);
-  const merge = () => babysit.act(ORIGIN, "merge", { routineId, ...pr });
-  fs.renameSync(sidecar, sidecar + ".saved");
-  fs.mkdirSync(sidecar);
-  events.length = 0;
-  await assert.rejects(merge(), /GitHub merged the PR/);
-  assert.deepEqual(events, ["changed", "babysit:changed"]);
-  assert.equal(babysit.status(ORIGIN).state, "merged");
-  await assert.rejects(merge(), /PR changed/);
-  assert.deepEqual(babysit.completedTrays(), [routine]);
-  fs.rmdirSync(sidecar);
-  babysit.snapshotChanged(routine, green, true);
-  assert.deepEqual(babysit.completedTrays(), []);
-  assert.equal(harness(fixture).babysit.status(ORIGIN).state, "merged");
-  assert.equal(merges, 1);
-});
+for (const live of [false, true])
+  test(`polling retries only a failed local merge save on a ${live ? "live" : "green"} watch`, async (t) => {
+    const fixture = savedWatches(t);
+    const { fs, sidecar } = fixture;
+    const events = [];
+    let merges = 0;
+    const { open, babysit } = harness({
+      ...fixture,
+      snapshot: green,
+      merge: async () => merges++,
+      changed: () => events.push("changed"),
+      emit: (name) => events.push(name),
+    });
+    const routine = await open();
+    if (!live) Object.assign(routine, { completedAt: 123, enabled: false, completedReason: "green" });
+    if (!live) babysit.snapshotChanged(routine, green, true);
+    const { pr, routineId } = babysit.status(ORIGIN);
+    const merge = () => babysit.act(ORIGIN, "merge", { routineId, ...pr });
+    fs.renameSync(sidecar, sidecar + ".saved");
+    fs.mkdirSync(sidecar);
+    events.length = 0;
+    await assert.rejects(merge(), /GitHub merged the PR/);
+    assert.deepEqual(events, ["changed", "babysit:changed"]);
+    assert.equal(babysit.status(ORIGIN).state, "merged");
+    await assert.rejects(merge(), /PR changed/);
+    assert.equal(routine.completedReason, live ? "merged" : "green");
+    assert.deepEqual(babysit.completedTrays(), [routine]);
+    fs.rmdirSync(sidecar);
+    babysit.snapshotChanged(routine, green, true);
+    assert.deepEqual(babysit.completedTrays(), []);
+    assert.equal(harness(fixture).babysit.status(ORIGIN).state, "merged");
+    assert.equal(merges, 1);
+  });
 
 test("resume and origin completion cannot start a successor before hand-back finishes", async () => {
   for (const resume of [true, false]) {

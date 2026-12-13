@@ -2786,10 +2786,16 @@ test("a failed downgrade write cleans up partial data and leaves the destination
   assert.throws(() => exportRoutines(file, copy), /Disk full/);
   partial.mock.restore();
   assert.deepEqual(fs.readdirSync(dir), before);
+  const warn = t.mock.method(console, "warn", () => {});
+  t.mock.method(fs, "unlinkSync", () => {
+    throw new Error("Cleanup failed");
+  });
   assert.deepEqual(exportRoutines(file, copy), [owned.id]);
   const complete = bytes(copy);
   assert.throws(() => exportRoutines(file, copy), { code: "EEXIST" });
   assert.equal(bytes(copy), complete);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.match(warn.mock.calls[0].arguments.join(" "), /Cleanup failed/);
 });
 
 test("downgrade refuses saved runner work after a terminal Run, including a completed watch", () => {

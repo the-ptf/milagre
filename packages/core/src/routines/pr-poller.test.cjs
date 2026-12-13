@@ -502,3 +502,22 @@ test("a completed green tray refreshes across restarts without delivering new pa
   assert.deepEqual(ctx.delivered, []);
   assert.deepEqual(ctx.timers.pending(), []);
 });
+
+test("a merged tray retries its pending save without reading GitHub or delivering another pass", async () => {
+  let pending = true;
+  const ctx = setup({
+    completedTrays: () => (pending ? [ctx.store.get(id)] : []),
+    onSnapshot: (routine) => {
+      assert.equal(routine.completedReason, "merged");
+      pending = false;
+    },
+  });
+  const { id } = ctx.routine();
+  ctx.store.complete(id, "merged");
+  ctx.poller.start();
+  await ctx.poller.pollNow(id);
+  assert.equal(pending, false);
+  assert.deepEqual(ctx.world.reads, []);
+  assert.deepEqual(ctx.delivered, []);
+  assert.deepEqual(ctx.timers.pending(), []);
+});
