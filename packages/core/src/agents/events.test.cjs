@@ -4,6 +4,7 @@ const {
   advisorInstructions,
   hostNetworkInstructions,
   milagreInstructions,
+  localModelInstructions,
   cliBrokenMessage,
   cliTooOldMessage,
   crashMessage,
@@ -491,7 +492,7 @@ test("agents are told to put what the user needs in their reply, not only in thi
 
 test("agents are told to ask with their question tool, and in a short list without one", () => {
   assert.match(MILAGRE_INSTRUCTIONS, /ask with your question tool if you have one \(AskUserQuestion or request_user_input\)/);
-  assert.match(MILAGRE_INSTRUCTIONS, /otherwise ask in your reply as a short numbered list\.\n/);
+  assert.match(MILAGRE_INSTRUCTIONS, /otherwise ask in your reply as a short numbered list\./);
 });
 
 test("a delegated agent that is blocked asks with its question tool and waits", () => {
@@ -708,6 +709,8 @@ test("Codex: reasoning without a summary, or that only completes, still shows", 
 
 test("Milagre adds no writing rules to the prompt; /tldr runs only when invoked", () => {
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /tldr|delve, leverage|"Separately:"/i);
+  for (const instructions of [MILAGRE_INSTRUCTIONS, localModelInstructions()])
+    assert.match(instructions, /Confirm with the user before a destructive action\./, "the safety rule outlives the writing rules");
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /\u2014|\u2013/, "the prompt itself has no em or en dash");
 });
 
