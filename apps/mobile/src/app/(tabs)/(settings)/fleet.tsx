@@ -43,7 +43,7 @@ function FleetPage() {
       relayHost: member.host.url,
     });
   }
-  const params = useLocalSearchParams<{ id?: string; invite?: string }>();
+  const params = useLocalSearchParams<{ id?: string; invite?: string; scanned?: string }>();
   async function connect(member: FleetMember) {
     if (!member.host) return;
     await savedHosts.restoreFleet(relayAddress(member.host.hostId));
@@ -65,7 +65,7 @@ function FleetPage() {
       command: fleetCommand,
       connect,
       initialLink,
-      joinInitialLink: true,
+      joinInitialLink: params.scanned === "1",
       scanInvite: () => router.push({ pathname: "/add-computer", params: { fleet: "1" } }),
     }),
     map = ui.map;

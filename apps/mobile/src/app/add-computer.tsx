@@ -49,7 +49,7 @@ export default function AddComputer() {
           throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
         if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
         const { fleet: id, invite } = parseFleetInvite(text);
-        router.dismissTo({ pathname: "/fleet", params: { id, invite } });
+        router.dismissTo({ pathname: "/fleet", params: { id, invite, scanned: "1" } });
         return;
       }
       pair(parsePairing(privateOnly ? privatePairingLink(text) : text));

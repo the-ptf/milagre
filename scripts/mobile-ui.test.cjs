@@ -3213,6 +3213,21 @@ test("Join fleet scans when the invitation is empty, joins a deep-linked invite 
   } finally {
     desktop.host.unmount();
   }
+  const prefilled = setup({ initialLink: link, joinInitialLink: false });
+  try {
+    prefilled.render();
+    await settle();
+    assert.equal(prefilled.render().link, link);
+    assert.equal(
+      prefilled.commands.some((input) => input.op === "join"),
+      false,
+    );
+    prefilled.join(prefilled.render()).run();
+    await settle();
+    assert.equal(prefilled.commands.filter((input) => input.op === "join").length, 1);
+  } finally {
+    prefilled.host.unmount();
+  }
   const linked = setup({ initialLink: link, joinInitialLink: true });
   try {
     linked.render();
