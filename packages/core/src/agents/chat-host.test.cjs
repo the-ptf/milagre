@@ -285,6 +285,76 @@ test("a send or Cancel while a reset continuation prepares never steers or start
   }
 });
 
+test("a paused runner keeps its eligible reset until Resume, even if Pause arrives during launch", async (t) => {
+  for (const phase of ["idle", "beforeSend", "beforeTask", "provider"]) {
+    let clock = NOW;
+    let paused = false;
+    const h = harness({
+      now: () => clock,
+      hooks: {
+        canResumeChat: () => !paused,
+        [phase]: (request) => {
+          if (request.limitResumeId) paused = true;
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const { sessionId, chatId } = await limitedChat(h);
+    await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+    const pending = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+    if (phase === "provider")
+      h.host.startTurn = async ({ canStart }) => {
+        paused = true;
+        return { cancelled: !canStart(), turnId: null };
+      };
+    paused = phase === "idle";
+    clock += 180_000;
+    const resume = () => h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    await resume();
+    await waitUntil(() => h.host.limitResumeFlights.size === 0);
+    assert.equal(paused, true);
+    assert.equal(h.host.isBusy(chatId), false);
+    assert.equal(h.created[0].turns.length, 1);
+    assert.equal(await resume(), false);
+    await h.states.flush(ALPHA);
+    const saved = h.saved.get(ALPHA);
+    assert.deepEqual(saved.sessions[sessionId].limitResume, pending);
+    assert.ok(!saved.messages.some((item) => item.context?.kind === "limit-reset"));
+    const restored = harness({ now: () => clock, read: async () => saved, hooks: { canResumeChat: () => !paused } });
+    t.after(() => Promise.all([restored.states.close(), restored.manager.closeAll()]));
+    const retry = () => restored.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId: pending.sendId });
+    assert.equal(await retry(), false);
+    paused = false;
+    assert.equal(await retry(), true);
+    await waitUntil(() => restored.created[0]?.turns.length === 1);
+    assert.equal((await restored.states.get(ALPHA)).sessions[sessionId].limitResume, undefined);
+  }
+});
+
+test("Stop during a deferred launch prevents Resume from restoring the cancelled reset", async (t) => {
+  let clock = NOW;
+  let paused = false;
+  const h = harness({ now: () => clock, hooks: { canResumeChat: () => !paused } });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await limitedChat(h);
+  await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "automatic", accountId: "default" });
+  const { sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+  clock += 180_000;
+  h.host.startTurn = async ({ canStart }) => {
+    paused = true;
+    const cancelled = !canStart();
+    await h.host.cancelLimitResume(ALPHA, sessionId);
+    return { cancelled, turnId: null };
+  };
+  const resume = () => h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId });
+  await resume();
+  await waitUntil(() => h.host.limitResumeFlights.size === 0);
+  assert.equal(paused, true);
+  paused = false;
+  assert.equal((await h.states.get(ALPHA)).sessions[sessionId].limitResume, undefined);
+  assert.equal(await resume(), false);
+});
+
 test("a continuation expiring during preparation leaves the PR runner alone", async (t) => {
   for (const phase of ["beforeSend", "beforeTask"]) {
     let clock = NOW;

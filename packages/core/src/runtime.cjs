@@ -597,6 +597,7 @@ function createRuntime(options) {
     contextSettings: () => contextSettings.read(),
     beforeTask: (request) => checkpoints.begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message)),
     beforeChatSend: (chatId) => routines?.beforeChatSend(chatId),
+    canResumeChat: (chatId) => routines?.canResumeChat(chatId) ?? true,
     beforeSend: async (request) => {
       Object.assign(request, turnDefaults.resolve(request));
       request.images = await mobileUploads.resolveImages(request.projectPath, request.images);
@@ -1466,8 +1467,7 @@ function createRuntime(options) {
   snoozeSweep.start();
 
   const shutdown = createShutdown();
-  let routinesStopped;
-  let limitResumeStopped;
+  let routinesStopped, limitResumeStopped;
   shutdown.stop(() => clearInterval(uploadSweepTimer));
   shutdown.stop(() => secrets?.chatSecrets.close());
   shutdown.stop(() => bugReports?.close());

@@ -239,7 +239,7 @@ function runnerHolds(save) {
   }
 }
 
-function runnerAccess({ data, chats, settings, port, touch, needsYou, save, refreshed }) {
+function runnerAccess({ data, store, chats, settings, port, touch, needsYou, save, refreshed }) {
   const stops = new Map();
   const retiring = new WeakSet();
   const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
@@ -256,11 +256,18 @@ function runnerAccess({ data, chats, settings, port, touch, needsYou, save, refr
     await waitFor(() => !active(runner) && !needsYou(runner), 30_000, "The PR runner hasn't stopped yet. Try again once it has.");
   }
 
+  function runnerAllowed(id, entry) {
+    return !retiring.has(entry) && !entry.held && !active(entry.origin) && store.get(id)?.enabled === true;
+  }
+
+  function canResumeChat(chatId) {
+    return Object.entries(data.routines).every(([id, entry]) => entry.runner !== chatId || runnerAllowed(id, entry));
+  }
+
   async function beforeChatSend(chatId) {
-    for (const entry of Object.values(data.routines)) {
+    for (const [id, entry] of Object.entries(data.routines)) {
       if (!entry.runner) continue;
-      if (entry.runner === chatId && (retiring.has(entry) || entry.held || active(entry.origin)))
-        throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
+      if (entry.runner === chatId && !runnerAllowed(id, entry)) throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
       if (entry.origin === chatId) await stopAndWait(entry.runner);
     }
   }
@@ -302,7 +309,7 @@ function runnerAccess({ data, chats, settings, port, touch, needsYou, save, refr
     };
   }
 
-  return { beforeChatSend, stopRunner, retire, plan };
+  return { beforeChatSend, canResumeChat, stopRunner, retire, plan };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -420,7 +427,17 @@ function createAngeloBabysit({
   const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
-  const { beforeChatSend, stopRunner, retire, plan } = runnerAccess({ data, chats, settings, port: () => port, touch, needsYou, save, refreshed });
+  const { beforeChatSend, canResumeChat, stopRunner, retire, plan } = runnerAccess({
+    data,
+    store,
+    chats,
+    settings,
+    port: () => port,
+    touch,
+    needsYou,
+    save,
+    refreshed,
+  });
 
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
     const mode = modeFor({ chatId, onBoard, babysitOn }, settings());
@@ -618,6 +635,7 @@ function createAngeloBabysit({
   return {
     completedTrays,
     beforeChatSend,
+    canResumeChat,
     ownsStopRule(chatId, routine) {
       const entry = entryOf(routine?.id);
       return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());

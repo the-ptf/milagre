@@ -2136,6 +2136,19 @@ function watchedRunner(t) {
   return { ...fixture, runner, binding: () => JSON.parse(fs.readFileSync(file, "utf8")).routines[fixture.ids.watch] };
 }
 
+test("pausing a watch parks just its runner until the watch is enabled again", async (t) => {
+  const { routines, ids, runner } = watchedRunner(t);
+  assert.equal(routines.canResumeChat(runner), true);
+  await routines.update(ids.watch, { enabled: false });
+  assert.equal(routines.babysitStatus(chatId).state, "paused");
+  assert.equal(routines.canResumeChat(chatId), true);
+  assert.equal(routines.canResumeChat(runner), false);
+  await assert.rejects(routines.beforeChatSend(runner), { busy: true });
+  await routines.update(ids.watch, { enabled: true });
+  assert.equal(routines.canResumeChat(runner), true);
+  await routines.beforeChatSend(runner);
+});
+
 test("deleting a watch keeps the runner bound until it stops and its continuation is cancelled", async (t) => {
   const { routines, chats, ids, runner, binding } = watchedRunner(t);
   const stop = Promise.withResolvers();

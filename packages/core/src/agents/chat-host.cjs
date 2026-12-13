@@ -41,7 +41,7 @@ const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
-const { assertLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
+const { assertLimitResume, eligibleLimitTurn, limitResumeInput, limitResumeFlight, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
@@ -132,6 +132,7 @@ class ChatHost {
     handoverTools,
     beforeSend = async () => {},
     beforeChatSend,
+    canResumeChat = () => true,
     assertWritable = () => {},
     contextSettings = () => CONTEXT_DEFAULTS,
     beforeTask = async () => {},
@@ -154,6 +155,7 @@ class ChatHost {
       handoverTools,
       beforeSend,
       beforeChatSend,
+      canResumeChat,
       assertWritable,
       contextSettings,
       beforeTask,
@@ -1458,22 +1460,12 @@ class ChatHost {
       return false;
     }
     if (this.now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) return false;
-    const canStart = () => token.valid();
     const key = chatKey(projectPath, sessionId);
-    if (this.limitResumeFlights.has(key)) return false;
-    const flight = { sendId };
+    const flight = limitResumeFlight(session, token, () => this.canResumeChat(key));
+    if (this.limitResumeFlights.has(key) || !flight.canStart()) return false;
     this.limitResumeFlights.set(key, flight);
     try {
-      const input = session.native_session_id
-        ? null
-        : state.messages.findLast(
-            (message) =>
-              message.session_id === sessionId &&
-              message.role === "user" &&
-              (pending.inputMessageId == null
-                ? message.id < pending.sourceMessageId && message.context?.kind !== "limit-reset"
-                : message.id === pending.inputMessageId),
-          );
+      const input = limitResumeInput(state, session);
       if (!session.native_session_id && !input) throw new Error("Cannot continue after the usage limit: the original message is unavailable.");
       const images = await queuedImages(input?.images);
       if (images.length !== (input?.images?.length ?? 0))
@@ -1491,7 +1483,7 @@ class ChatHost {
         clientMessageId: pending.sendId,
         limitResumeId: pending.sendId,
         expectedAccountId: pending.accountId,
-        canStart,
+        canStart: flight.canStart,
       });
       void sent.started.finally(() => {
         if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
@@ -1499,6 +1491,7 @@ class ChatHost {
       return !sent.duplicate;
     } catch (error) {
       if (this.limitResumeFlights.get(key) === flight) this.limitResumeFlights.delete(key);
+      if (flight.deferred()) return false;
       if (error.limitResumeStale) await this.cancelLimitResume(projectPath, sessionId, sendId);
       if (error.limitResumeStale || !token.valid()) return false;
       throw error;
@@ -1528,7 +1521,8 @@ class ChatHost {
             : latest;
         const divider = preparation && latest.messages.find((message) => message.id === preparation.dividerId);
         const prior = isHandoff(divider) ? failHandoff(restored, divider, source.session_id, preparation.from, preparation.to) : restored;
-        return { ...prior, messages: prior.messages.filter((message) => message.id !== source.id && message.id !== divider?.id) };
+        const resumed = this.limitResumeFlights.get(chatId)?.restore(prior, source) ?? prior;
+        return { ...resumed, messages: resumed.messages.filter((message) => message.id !== source.id && message.id !== divider?.id) };
       },
       { chats: [sessionIdFromKey(chatId)] },
     );

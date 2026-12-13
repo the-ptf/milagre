@@ -1,5 +1,7 @@
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 
+const { withLimitFields } = require("./agents/chat-session-state.cjs");
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESET_ALLOWANCE_MS = 60 * 1000;
 const CHECK_MS = 30 * 1000;
@@ -15,6 +17,39 @@ function eligibleLimitTurn(state, session, stopped) {
     source.context.provider === stopped.provider &&
     !messages.some((message) => message.id > source.id && message.role === "user")
   );
+}
+
+function limitResumeInput(state, session) {
+  const { id: sessionId, limitResume: pending } = session;
+  return session.native_session_id
+    ? null
+    : state.messages.findLast(
+        (message) =>
+          message.session_id === sessionId &&
+          message.role === "user" &&
+          (pending.inputMessageId == null
+            ? message.id < pending.sourceMessageId && message.context?.kind !== "limit-reset"
+            : message.id === pending.inputMessageId),
+      );
+}
+
+function limitResumeFlight(session, token, allowed) {
+  const { id, limitResume, limitTurn } = session;
+  let deferred = false;
+  return {
+    sendId: limitResume.sendId,
+    canStart() {
+      if (!token.valid()) return false;
+      if (!allowed()) deferred = true;
+      return !deferred;
+    },
+    deferred: () => deferred,
+    restore(state, source) {
+      const current = state.sessions[id];
+      if (!deferred || !token.valid() || source.clientMessageId !== limitResume.sendId || !current || current.archived || current.limitResume) return state;
+      return withLimitFields(state, id, { limitResume, limitTurn });
+    },
+  };
 }
 
 function assertLimitResume(host, request, session, state) {
@@ -132,4 +167,4 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   };
 }
 
-module.exports = { assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };
+module.exports = { limitResumeFlight, limitResumeInput, assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };

@@ -469,11 +469,11 @@ function createRoutines({
   async function sweepsIdle() {
     while (sweeps.size) await Promise.allSettled(sweeps);
   }
-  let webhooksReady = false;
+  let webhooks;
   const purgedEarly = [];
   let angelo;
   const forgetPurged = (ids) => {
-    if (!webhooksReady) return void purgedEarly.push(...ids);
+    if (!webhooks) return void purgedEarly.push(...ids);
     for (const id of ids) {
       trackSweep(angelo.retire(id));
       webhooks.forget(id);
@@ -596,8 +596,7 @@ function createRoutines({
     now,
   });
 
-  const webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
-  webhooksReady = true;
+  webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
   forgetPurged(purgedEarly.splice(0));
   function removeRoutine(routineId, { byChat } = {}) {
     return angelo.retire(routineId, () => {
@@ -742,6 +741,7 @@ function createRoutines({
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
     createBabysit: (request) => angelo.createBabysit(request),
     beforeChatSend: angelo.beforeChatSend,
+    canResumeChat: angelo.canResumeChat,
     babysitStatus: (chatId) => angelo.status(chatId),
     babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
     useAngelo: (port) => angelo.use(port),
