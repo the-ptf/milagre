@@ -6,6 +6,7 @@ const test = require("node:test");
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createAssistant, plainAnswer } = require("./assistant.cjs");
+const { createCallTimings } = require("./call-timings.cjs");
 
 const HOME = "/home/chats";
 
@@ -212,7 +213,7 @@ test("only the assistant Chat gets the show and recall tools, recall searches th
   assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
 });
 
-function steeringChat(t) {
+function steeringChat(t, { callTimings = null } = {}) {
   const { replyAfter } = require("../linked-tools.cjs");
   const { store } = setup(t);
   const transcript = [];
@@ -222,6 +223,7 @@ function steeringChat(t) {
     store,
     settings: () => store.read().settings,
     now: () => 1000,
+    callTimings,
     ports: {
       chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
       chatsHome: async () => HOME,
@@ -296,10 +298,14 @@ test("a question asked while a lookup runs steers the Chat, and the interrupted 
 });
 
 test("when the steered reply already answered the interrupted question, asking it again adds no second answer", async (t) => {
-  const { store, sends, reply, answerTo, message, ask, endTurn } = steeringChat(t);
+  const lines = [];
+  const callTimings = createCallTimings({ now: () => 1000, log: (line) => lines.push(line) });
+  const { store, sends, reply, answerTo, message, ask, endTurn } = steeringChat(t, { callTimings });
   const model = await ask("which model are you using?");
+  callTimings.begin(model.id);
   reply("Checking the routing settings.");
   const readme = await ask("what does the README say?");
+  callTimings.begin(readme.id);
   reply("You're on Claude Sonnet. The README says it's a scratch project.", "completed");
   await endTurn();
   assert.equal(answerTo(readme.id), "You're on Claude Sonnet. The README says it's a scratch project.");
@@ -309,6 +315,7 @@ test("when the steered reply already answered the interrupted question, asking i
   await endTurn();
   assert.equal(answerTo(model.id), undefined);
   assert.equal(message(model.id).pending, false, "the question no longer waits");
+  assert.equal(lines.length, 2, "the question answered above still closes its call timing");
   assert.equal(store.read().messages.filter((item) => item.role === "bot").length, 1);
 });
 
