@@ -531,6 +531,9 @@ test("a phone's hello names it: a first pairing saves the name, a later hello re
   t.after(() => first.close());
   assert.ok((await first.hello()).channel);
   assert.equal(mac.phones.list().find((device) => device.key === id).name, "iPhone 16 Pro");
+  assert.deepEqual(mac.host.connectedKeys(), [], "connected only once a frame from the phone opens");
+  first.send({ t: "ping" });
+  assert.equal((await first.next()).t, "pong");
   assert.deepEqual(mac.host.connectedKeys(), [id]);
   first.close();
   await until(() => mac.host.connectedKeys().length === 0, "the closed channel is gone");
@@ -538,7 +541,10 @@ test("a phone's hello names it: a first pairing saves the name, a later hello re
   const second = connectPhone({ relayUrl: relay.url, identity: mac.identity, key, name: "Victor's iPhone" });
   t.after(() => second.close());
   assert.ok((await second.hello()).channel);
-  await until(() => mac.phones.list().find((device) => device.key === id).name === "Victor's iPhone", "renamed by the hello");
+  await sleep(50);
+  assert.equal(mac.phones.list().find((device) => device.key === id).name, "iPhone 16 Pro", "a hello alone could be a replay, so it renames nothing");
+  second.send({ t: "ping" });
+  await until(() => mac.phones.list().find((device) => device.key === id).name === "Victor's iPhone", "renamed once the phone proved its key");
   // The hello does not wait for the write, so wait for the file before the test's cleanup removes the directory.
   await until(
     async () => (await fs.readFile(path.join(mac.dir, "devices.json"), "utf8").catch(() => "")).includes("Victor's iPhone"),
@@ -578,8 +584,8 @@ test("a desktop pairs in the window as a computer, and its frames reach the daem
     mac.phones.list().map((device) => [device.key, device.kind, device.name]),
     [[id, "computer", "studio"]],
   );
-  assert.deepEqual(mac.host.connectedKeys(), [id]);
   assert.deepEqual((await desktop.call("daemon:status")).result, { echo: [] });
+  assert.deepEqual(mac.host.connectedKeys(), [id]);
   // Both ways through the real room, whose frames stop at 1 MiB.
   const big = "ação🙂".repeat(150_000);
   assert.deepEqual((await desktop.call("echo", [big])).result, { echo: [big] });
@@ -786,7 +792,7 @@ test("a computer's first hello waits for Allow, and only then is saved and gets 
 test("Deny, a request past its window and a busy Mac turn the computer away with their reasons, saving nothing", async (t) => {
   for (const [verdict, error] of [
     ["denied", { t: "error", code: "unknown-phone", reason: "denied" }],
-    ["expired", { t: "error", code: "unknown-phone" }],
+    ["expired", { t: "error", code: "unknown-phone", reason: "expired" }],
     ["busy", { t: "error", code: "unknown-phone", reason: "busy" }],
   ]) {
     const daemon = fakePeerDaemon();

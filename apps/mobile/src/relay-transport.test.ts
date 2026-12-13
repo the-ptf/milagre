@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { boxKeyPair, hostAccept, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
+import { boxKeyPair, hostAccept, hostPairingCode, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
 import { createAssembler, decodeFrame, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
 import { deflateSync } from "fflate";
 import { retryKind } from "@milagre/shared/send-retry";
@@ -59,7 +59,7 @@ type Seen = {
   headers: Record<string, string>;
   body: Uint8Array;
 };
-type Mode = "host" | "offline" | "bad-token" | "reset" | "unknown-phone" | "impostor";
+type Mode = "host" | "offline" | "bad-token" | "reset" | "unknown-phone" | "impostor" | "held";
 
 /** A relay with a Mac behind it: each socket the phone opens gets its own hostAccept, as the daemon does per connection. */
 function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":"pong"}' })) {
@@ -78,6 +78,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
     open = true;
     closedByPhone?: number;
     channel?: Channel;
+    held?: ReturnType<typeof hostAccept>;
     lives = new Map<number, string>();
     uploads = createAssembler();
     parts = new Map<number, { method: string; path: string; headers: Record<string, string> }>();
@@ -111,6 +112,17 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       const copy = bytes.slice().buffer; // React Native hands the app an ArrayBuffer
       queueMicrotask(() => this.emit("message", { data: copy }));
     }
+    pending() {
+      this.toPhone(new Uint8Array([0x05, ...encoder.encode('{"t":"pending"}')]));
+    }
+    allow() {
+      this.channel = this.held!.channel;
+      this.toPhone(this.held!.reply);
+    }
+    refuse(refusal: Record<string, string>) {
+      this.toPhone(new Uint8Array([0x04, ...encoder.encode(JSON.stringify({ t: "error", ...refusal }))]));
+      queueMicrotask(() => this.drop(1005));
+    }
     say(message: RelayMessage) {
       this.toPhone(this.channel!.seal(message));
     }
@@ -130,6 +142,10 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
           const refusal = state.mode === "reset" ? { t: "error", code: "bad-token", reason: "reset" } : { t: "error", code: state.mode };
           this.toPhone(new Uint8Array([0x04, ...encoder.encode(JSON.stringify(refusal))]));
           return void queueMicrotask(() => this.drop(1005));
+        }
+        if (state.mode === "held") {
+          this.held = hostAccept({ host, hello: bytes, isKnown: () => false, canPair: true, token: TOKEN, random, caps: state.hostCaps });
+          return this.pending();
         }
         try {
           const accepted = hostAccept({ host, hello: bytes, isKnown: () => true, token: TOKEN, random, caps: state.hostCaps });
@@ -509,6 +525,68 @@ test("a phone the Mac does not know says pairing is closed", async () => {
   await assert.rejects(GET(transport), { message: CLOSED_PAIRING });
   await assert.rejects(GET(transport), { message: CLOSED_PAIRING });
   assert.equal(fake.sockets.length, 1);
+  transport.close();
+});
+
+test("a first pairing held for Allow waits past the handshake, shows the computer's code, and goes on once allowed", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const codes: (string | null)[] = [];
+  const { transport, phone, run } = transportFor(fake, { onPending: (code) => void codes.push(code) });
+  const ready = transport.ready();
+  await settle();
+  assert.deepEqual(codes, [hostPairingCode({ host: fake.host, phone: phone.publicKey })]);
+  run(45_000);
+  await assert.rejects(ready, { code: "lost" }, "a computer that stops repeating its notice is gone");
+  const again = transport.ready();
+  await settle();
+  const socket = fake.sockets.at(-1)!;
+  socket.pending();
+  await settle();
+  assert.deepEqual(codes, [codes[0], null, codes[0]], "the same code on a redial");
+  socket.allow();
+  await again;
+  assert.deepEqual(codes.at(-1), null);
+  transport.close();
+});
+
+test("a held pairing that is denied or expires is refused for good with its own words", async () => {
+  for (const [refusal, code] of [
+    [{ code: "unknown-phone", reason: "denied" }, "denied"],
+    [{ code: "unknown-phone", reason: "expired" }, "expired"],
+    [{ code: "unknown-phone" }, "expired"],
+  ] as const) {
+    const fake = relay();
+    fake.state.mode = "held";
+    const { transport } = transportFor(fake);
+    const ready = transport.ready();
+    await settle();
+    fake.sockets[0]!.refuse(refusal);
+    await assert.rejects(ready, { code });
+    await assert.rejects(transport.ready(), { code }, "no redial");
+    assert.equal(fake.sockets.length, 1);
+    transport.close();
+  }
+});
+
+test("a computer that never answers a held pairing ends the wait with the pairing window", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const { transport, run } = transportFor(fake);
+  const ready = transport.ready();
+  await settle();
+  run(11 * 60_000);
+  await assert.rejects(ready, { code: "expired" });
+  transport.close();
+});
+
+test("a transport that may not wait for Allow fails at once when the computer holds its hello", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const codes: (string | null)[] = [];
+  const { transport } = transportFor(fake, { waitForApproval: false, onPending: (code) => void codes.push(code) });
+  await assert.rejects(transport.ready(), { code: "unknown-phone" });
+  assert.deepEqual(codes, []);
   transport.close();
 });
 

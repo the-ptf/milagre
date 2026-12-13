@@ -870,7 +870,7 @@ const bridge = {
     void takeChatLinks(callback);
     return stop;
   },
-  onComputerAddPending: (callback) => listenHere("computers:pending", () => callback()),
+  onComputerAddPending: (callback) => listenHere("computers:pending", (payload) => callback(typeof payload?.code === "string" ? payload.code : null)),
   onComputerEvent: (callback) => listenAnyComputer(callback),
   dictation: {
     status: () => ipcRenderer.invoke("app:dictation-status"),
