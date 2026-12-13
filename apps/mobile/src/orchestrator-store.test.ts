@@ -158,7 +158,7 @@ test("a reply sends the quoted message's id and shows the quote on the sent mess
     mac.calls.find(([method]) => method === "orchestrator:send"),
     ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", sentAs: shown, replyTo: "m7" }]],
   );
-  assert.match(shown ?? "", /^sending-.+-1$/);
+  assert.match(shown ?? "", /^sending-/);
 });
 
 test("a direct run returns its Chat without inventing an optimistic task", async () => {
@@ -220,15 +220,13 @@ function sentAsOf(calls: unknown[][]) {
   return send?.[1][1].sentAs;
 }
 
-test("a temporary id is new for every store and launch, so a stop never finds a message an earlier one sent", async () => {
-  const sent = [];
-  for (const at of [1000, 1000, 2000]) {
-    const mac = host(snapshot({ enabled: true }));
-    const store = createOrchestratorStore(mac.client, appState, null, () => at);
-    await store.refresh();
-    await store.send("how is the PR?", { call: "call-1" });
-    sent.push(sentAsOf(mac.calls));
-  }
-  assert.match(sent[0] ?? "", /^sending-/);
-  assert.equal(new Set(sent).size, 3, "two stores made in the same millisecond still differ");
+test("every send's temporary id comes from the id source, so a later launch never reuses an earlier one", async () => {
+  const mac = host(snapshot({ enabled: true }));
+  const ids = ["4f1c", "9a2e"];
+  const store = createOrchestratorStore(mac.client, appState, null, () => ids.shift() ?? "spent");
+  await store.refresh();
+  await store.send("how is the PR?", { call: "call-1" });
+  await store.send("how is the PR?", { call: "call-1" });
+  const sent = mac.calls.filter(([method]) => method === "orchestrator:send").map(([, args]) => (args as [string, { sentAs?: string }])[1].sentAs);
+  assert.deepEqual(sent, ["sending-4f1c", "sending-9a2e"]);
 });

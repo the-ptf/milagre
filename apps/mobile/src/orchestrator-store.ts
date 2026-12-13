@@ -69,23 +69,20 @@ function outgoing(
   return { id, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
 }
 
-let stores = 0;
+let fallbackIds = 0;
 
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
 export function createOrchestratorStore(
   client: OrchestratorClient,
   appState: AppStateLike,
   seed: OrchestratorSnapshot | null = null,
-  now: () => number = Date.now,
+  newId: () => string = () => `local-${++fallbackIds}`,
 ) {
   let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
   let reads = 0;
-  let sends = 0;
-  /** Sets this store's temporary ids apart from an earlier launch's or store's, which the host keeps as `sentAs`. */
-  const launch = `${now().toString(36)}.${++stores}`;
   const gone = new Set<string>();
   let shown = state;
   const listeners = new Set<() => void>();
@@ -233,7 +230,7 @@ export function createOrchestratorStore(
       const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
       const entry: Sent = {
         task: null,
-        message: outgoing(`sending-${launch}-${++sends}`, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
+        message: outgoing(`sending-${newId()}`, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
         after: Infinity,
       };
       sent = [...sent, entry];
