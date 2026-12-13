@@ -378,12 +378,13 @@ test("a transport closing when idle lets the requests under way finish first", a
   assert.equal(closed, 1);
 });
 
-test("a retired transport whose request never gets its answer closes after the limit, even while the computer answers pings", async () => {
+test("a retired transport keeps a slow request's socket for as long as its caller waits, even past five minutes, then closes", async () => {
   const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
-  const { transport, timers, run } = transportFor(fake);
-  const retiring = closingWhenIdle(transport, timers, 330_000);
+  const { transport, run } = transportFor(fake);
+  const retiring = closingWhenIdle(transport);
   await GET(retiring);
-  const slow = retiring.request("GET", "/slow", {});
+  const caller = new AbortController();
+  const slow = retiring.request("GET", "/slow", {}, undefined, caller.signal);
   const failed = assert.rejects(slow, { message: LOST });
   await settle();
   const socket = fake.sockets[0]!;
@@ -392,9 +393,10 @@ test("a retired transport whose request never gets its answer closes after the l
   let closed = 0;
   retiring.closeWhenIdle(() => closed++);
   run(30_000);
-  assert.equal(socket.open, true, "frames still arrive, so the request's own timeout lets it wait");
-  run(330_000);
-  assert.equal(socket.open, false);
+  assert.throws(() => run(330_000), /No timer waiting/, "nothing closes it before its caller gives up: a page share waits seven minutes");
+  assert.equal(socket.open, true);
+  caller.abort();
+  assert.equal(socket.open, false, "closed once its caller stopped waiting");
   assert.equal(closed, 1);
   await failed;
 });

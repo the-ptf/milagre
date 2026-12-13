@@ -26,7 +26,8 @@ export type RelayResponse = {
 };
 type RelayLiveHandle = { close(): void };
 export type RelayTransport = {
-  request(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: Uint8Array | string): Promise<RelayResponse>;
+  /** `signal` aborts when the caller stops waiting; a retiring LAN transport then stops counting the request. */
+  request(method: "GET" | "POST", path: string, headers: Record<string, string>, body?: Uint8Array | string, signal?: AbortSignal): Promise<RelayResponse>;
   /** What the connected computer takes from this phone (its accept's caps); empty from a computer that predates them. */
   hostCaps?(): Promise<string[]>;
   live(path: string, onData: (data: string) => void, onStatus: (up: boolean) => void): RelayLiveHandle;
@@ -95,7 +96,6 @@ const ALLOW_WAIT = 11 * 60_000;
 const REQUEST_TIMEOUT = 30_000;
 const RESUME_PING = 150;
 const ALIVE_WAIT = 1_500;
-const RETIRE_LIMIT = 330_000;
 const BATCH_CAP = "batch";
 const DEFLATE_CAP = "deflate";
 const BIN_CAP = "bin";
@@ -391,41 +391,38 @@ function answersPing(c: Conn | null, timers: RelayTimers): Promise<boolean> {
 }
 
 /**
- * A LAN transport the route supervisor can retire: once asked, it closes when the requests under way have their answers,
- * or after `limit` if one never gets it, and then calls `closed`.
+ * A LAN transport the route supervisor can retire: once asked, it closes when every request under way has its answer or
+ * its caller stopped waiting, and then calls `closed`.
  */
-export function closingWhenIdle<T extends RelayTransport>(
-  transport: T,
-  timers: RelayTimers = defaultTimers,
-  limit = RETIRE_LIMIT,
-): T & { closeWhenIdle(closed?: () => void): void } {
+export function closingWhenIdle<T extends RelayTransport>(transport: T): T & { closeWhenIdle(closed?: () => void): void } {
   let busy = 0;
   let retiring: (() => void) | null = null;
-  let deadline: unknown;
   const close = () => {
-    timers.clearTimeout(deadline);
     const closed = retiring;
     retiring = null;
     transport.close();
     closed?.();
   };
-  const settled = () => {
-    busy -= 1;
-    if (retiring && busy === 0) close();
-  };
   return {
     ...transport,
-    request(method, path, headers, body) {
+    request(method, path, headers, body, signal) {
       busy += 1;
-      const answer = transport.request(method, path, headers, body);
+      let counted = true;
+      const settled = () => {
+        if (!counted) return;
+        counted = false;
+        signal?.removeEventListener("abort", settled);
+        busy -= 1;
+        if (retiring && busy === 0) close();
+      };
+      signal?.addEventListener("abort", settled, { once: true });
+      const answer = transport.request(method, path, headers, body, signal);
       answer.then(settled, settled);
       return answer;
     },
     closeWhenIdle(closed = () => {}) {
       retiring = closed;
-      if (busy === 0) return close();
-      timers.clearTimeout(deadline);
-      deadline = timers.setTimeout(close, limit);
+      if (busy === 0) close();
     },
     close,
   };

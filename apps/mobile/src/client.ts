@@ -153,7 +153,7 @@ function overRelay(
   const answer = through.then(async (relayed) => {
     if (signal.aborted) throw lost();
     const taken = raw ? await raw(relayed).catch(() => null) : null;
-    return relayed.request(method, route, taken?.headers ?? headers, taken?.body ?? body).catch((error) => {
+    return relayed.request(method, route, taken?.headers ?? headers, taken?.body ?? body, signal).catch((error) => {
       throw (error as Error)?.name === "RelayTransportError" ? error : lost();
     });
   });
