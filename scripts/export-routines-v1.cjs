@@ -32,7 +32,9 @@ function verifyRunners(source, state) {
       if (!runners.has(Number(id)) && session.routine?.routineId !== watch.id) continue;
       if (session.id !== Number(id)) throw new Error(`Cannot verify the saved runner for ${watch.name}.`);
       if (session.limitResume || session.limitTurn || session.resumeTurn || session.queued?.length)
-        throw new Error(`Remove ${watch.name} in the current host before exporting. Its runner still has saved work.`);
+        throw new Error(
+          `${watch.name} cannot be exported. Its runner still has saved work. Clear queued and interrupted work in the current host before removing the watch. Do not downgrade until you can verify it is clear.`,
+        );
     }
   }
   if (Object.entries(bindings).some(([id, entry]) => entry.runner && !watches.some((watch) => watch.id === id)))

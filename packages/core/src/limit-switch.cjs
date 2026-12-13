@@ -47,6 +47,7 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
     if (!snapshot) return token ? null : { continued: false, label: "another account" };
     const account = snapshot.providers.find((group) => group.provider === provider)?.accounts.find((item) => item.id === accountId);
     const label = account?.email || account?.label || "another account";
+    if (snapshot.cleanupWarning) return { continued: false, label, snapshot, cleanupWarning: snapshot.cleanupWarning };
     const continued = (!token || token.valid()) && (await chats.continueAfterLimit(projectPath, Number(sessionId), provider, label, token));
     return { continued, label };
   }

@@ -181,7 +181,9 @@ function runTools(tools, chatId, store, scheduler, ownsStopRule) {
       ...tools.find((tool) => tool.name === ROUTINE_DELETE),
       description: "Stop this PR's babysitting when the owner's stop rule is met.",
       run: async ({ id }) => {
-        if (id !== watched.id || !ownsStopRule(chatId, store.get(id))) throw new Error("This Run can only stop its own babysitting Routine.");
+        const current = store.get(id);
+        if (id === watched.id && current?.completedAt != null) throw new Error("This PR watch has already ended.");
+        if (id !== watched.id || !ownsStopRule(chatId, current)) throw new Error("This Run can only stop its own babysitting Routine.");
         store.complete(id, "own-rule");
         return "Stopped babysitting this PR.";
       },

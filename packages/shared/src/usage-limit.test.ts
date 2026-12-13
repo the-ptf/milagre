@@ -83,6 +83,7 @@ test("the card offers the provider's other accounts, and says why one can't be p
 });
 
 test("after a switch the card says whether the Chat continues by itself", () => {
+  assert.equal(switchedText({ continued: false, label: "Work", cleanupWarning: "Retry cleanup failed" }), "Retry cleanup failed");
   assert.equal(switchedText({ continued: true, label: "me@work.com" }), "Switched to me@work.com. Continuing…");
   assert.equal(switchedText({ continued: false, label: "me@work.com" }), "Switched to me@work.com. Send your message again to continue.");
 });

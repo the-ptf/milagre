@@ -14,7 +14,16 @@ const ANGELO = {
   babysitNotifyReady: true,
 };
 
-const green = { headOid: "a".repeat(40), state: "OPEN", failingChecks: [], pendingChecks: 0, unresolvedThreads: [], reviewDecision: null, totalChecks: 4 };
+const green = {
+  mergeState: "CLEAN",
+  headOid: "a".repeat(40),
+  state: "OPEN",
+  failingChecks: [],
+  pendingChecks: 0,
+  unresolvedThreads: [],
+  reviewDecision: null,
+  totalChecks: 4,
+};
 
 function harness({
   file = null,
@@ -84,6 +93,7 @@ function harness({
     stop: async (chatId) => {
       stopped.push(chatId);
       await stopping;
+      if (busy === true) busy = false;
       delete runs[chatId];
     },
     answer: async (chatId, requestId, answers, images, summary) => {
@@ -139,6 +149,9 @@ test("with the sidebar switch off, a task Chat on the board or Babysit PRs off, 
   assert.equal(board.babysit.plan(await board.open({ onBoard: true })), null);
   const tasksOff = harness({ angelo: { ...ANGELO, babysitTasks: false } });
   assert.equal(await tasksOff.open({ onBoard: true, babysitOn: false }), null);
+  assert.equal(await tasksOff.open({ onBoard: true, babysitOn: true }), null);
+  assert.ok(await tasksOff.open({ onBoard: false, babysitOn: true }));
+  assert.ok(await board.open({ onBoard: true, babysitOn: false }));
   const babysitOff = harness();
   assert.equal(await babysitOff.open({ babysitOn: false }), null);
 });
@@ -215,6 +228,7 @@ test("a pass Angelo is still running shows as working even on a PR that could me
     state: "OPEN",
     isDraft: false,
     mergeable: "MERGEABLE",
+    mergeState: "CLEAN",
     failingChecks: [],
     pendingChecks: 0,
     unresolvedThreads: [],
@@ -388,7 +402,7 @@ test("a failed ownership write leaves no invisible watch to block creation", asy
   fs.writeFileSync(blocked, "");
   const routines = new Map();
   const { open, babysit } = harness({ routines, file: path.join(blocked, "routines.json") });
-  await assert.rejects(open(), { code: "EEXIST" });
+  await assert.rejects(open(), /Cannot read babysit-angelo/);
   assert.equal(routines.size, 0);
   assert.equal(babysit.status(ORIGIN), null);
 });
@@ -542,4 +556,122 @@ test("a failed runner association is saved again before the same runner can rece
   const runner = await babysit.runner(routine, { id: "run2" });
   assert.equal(runner.chatId, "/project#3");
   assert.equal(harness({ routines, file }).babysit.status(ORIGIN).runnerChatId, runner.chatId);
+});
+
+function savedWatches(t) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "watch-state-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return { fs, path, dir, sidecar: path.join(dir, "babysit-angelo.json"), file: path.join(dir, "routines.json"), routines: new Map() };
+}
+
+test("malformed maps and bindings require consent and are backed up before replacement", async (t) => {
+  for (const invalid of [
+    [],
+    { r1: null },
+    { r1: { origin: ORIGIN, mode: "angelo", items: [null] } },
+    { r1: { origin: ORIGIN, mode: "ask", accepted: "true" } },
+  ]) {
+    const fixture = savedWatches(t);
+    const { sidecar, fs, dir, path } = fixture;
+    const routine = await harness(fixture).open();
+    const original = JSON.stringify({ routines: invalid });
+    fs.writeFileSync(sidecar, original);
+    const { babysit } = harness(fixture);
+    assert.equal(babysit.status(ORIGIN).state, "asking");
+    assert.deepEqual(babysit.plan(routine), { hold: true });
+    await babysit.act(ORIGIN, "accept", { routineId: routine.id });
+    const copy = fs.readdirSync(dir).find((name) => name.endsWith(".bak"));
+    assert.equal(fs.readFileSync(path.join(dir, copy), "utf8"), original);
+    assert.ok(harness(fixture).babysit.plan(routine).prompt);
+  }
+});
+
+test("a broken entry leaves valid runner history and its pending reset intact", async (t) => {
+  const fixture = savedWatches(t);
+  const { fs, sidecar } = fixture;
+  const routine = await harness(fixture).open();
+  const entry = { origin: ORIGIN, runner: "/project#3", mode: "angelo", pendingReset: "saved", items: [{ kind: "fixed", text: "Saved", at: 1 }] };
+  fs.writeFileSync(sidecar, JSON.stringify({ routines: { [routine.id]: entry, orphan: null } }));
+  const { babysit } = harness(fixture);
+  assert.equal(babysit.status(ORIGIN).items[0].text, "Saved");
+  await babysit.act(ORIGIN, "dismiss", { routineId: routine.id });
+  assert.deepEqual(JSON.parse(fs.readFileSync(sidecar, "utf8")).routines[routine.id], { ...entry, dismissed: true });
+});
+
+test("a transient read or parse failure cannot overwrite a restored binding", async (t) => {
+  for (const failure of ["read", "parse"]) {
+    const fixture = savedWatches(t);
+    const { sidecar, fs } = fixture;
+    const initial = harness(fixture);
+    const routine = await initial.open();
+    const runner = await initial.babysit.runner(routine, { id: "run" });
+    const original = fs.readFileSync(sidecar);
+    fs.unlinkSync(sidecar);
+    if (failure === "read") fs.mkdirSync(sidecar);
+    else fs.writeFileSync(sidecar, "{");
+    const { babysit, open } = harness(fixture);
+    if (failure === "read") fs.rmdirSync(sidecar);
+    fs.writeFileSync(sidecar, original);
+    await assert.rejects(babysit.act(ORIGIN, "accept", { routineId: routine.id }), /Cannot read/);
+    await assert.rejects(open({ number: 43 }), /Cannot read/);
+    assert.deepEqual(babysit.plan(routine), { hold: true });
+    assert.deepEqual(fs.readFileSync(sidecar), original);
+    assert.equal(harness(fixture).babysit.status(ORIGIN).runnerChatId, runner.chatId);
+  }
+});
+
+test("only mergeable green snapshots notify, and failed notice writes remain retryable", async (t) => {
+  const fixture = savedWatches(t);
+  const { fs, sidecar } = fixture;
+  const snapshot = { ...green, mergeState: "BLOCKED", reviewDecision: "APPROVED" };
+  const { babysit, notices, open } = harness({ ...fixture, snapshot });
+  const routine = await open();
+  for (const state of ["BLOCKED", "BEHIND", "UNKNOWN", "UNSTABLE"]) {
+    snapshot.mergeState = state;
+    babysit.snapshotChanged(routine, snapshot, false);
+    assert.equal(babysit.status(ORIGIN).state, "waiting");
+  }
+  assert.equal(notices.length, 0);
+  snapshot.mergeState = "HAS_HOOKS";
+  fs.renameSync(sidecar, sidecar + ".saved");
+  fs.mkdirSync(sidecar);
+  assert.throws(() => babysit.snapshotChanged(routine, snapshot, false));
+  assert.equal(notices.length, 0);
+  fs.rmdirSync(sidecar);
+  fs.renameSync(sidecar + ".saved", sidecar);
+  babysit.snapshotChanged(routine, snapshot, false);
+  babysit.snapshotChanged(routine, snapshot, false);
+  assert.equal(notices.length, 1);
+  assert.equal(babysit.status(ORIGIN).state, "ready");
+});
+
+test("hand-back waits for idle after the provider acknowledges an interrupt", async () => {
+  let active = true;
+  const checked = Promise.withResolvers();
+  let probes = 0;
+  const { babysit, open, stopped } = harness({
+    busy: (id) => {
+      if (id !== "/project#3") return false;
+      if (++probes === 2) checked.resolve();
+      return active;
+    },
+  });
+  const routine = await open();
+  await babysit.runner(routine, { id: "run" });
+  const input = { routineId: routine.id };
+  let done = false;
+  const stop = babysit.act(ORIGIN, "hand-back", input).then((result) => {
+    done = true;
+    return result;
+  });
+  await checked.promise;
+  await babysit.act(ORIGIN, "resume", input);
+  assert.equal(done, false);
+  assert.deepEqual(babysit.plan(routine), { hold: true });
+  active = false;
+  await stop;
+  assert.equal(stopped.length, 1);
+  assert.ok(babysit.plan(routine).prompt);
 });

@@ -203,13 +203,19 @@ function registerAccountScopes({
       const snapshot = accounts.assign(validated, provider, id);
       for (const chatId of chats.limitResumeGenerations.keys())
         if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
-      await Promise.all(
+      const cleanup = await Promise.allSettled(
         Object.values(state?.sessions ?? {})
           .filter(
             (session) => chatKey(key, session.id) !== preserveChat && (session.limitTurn?.provider === provider || session.limitResume?.provider === provider),
           )
-          .map((session) => chats.cancelLimitResume(key, session.id)),
+          .map(async (session) => chats.cancelLimitResume(key, session.id)),
       );
+      const failed = cleanup.filter((result) => result.status === "rejected");
+      if (failed.length) {
+        const cleanupWarning = "The Account changed, but Milagre could not cancel all saved retries. Check the affected Chats before continuing.";
+        console.warn("[accounts]", cleanupWarning, failed.length);
+        return { ...snapshot, cleanupWarning };
+      }
       return snapshot;
     });
   }

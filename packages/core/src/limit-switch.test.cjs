@@ -90,6 +90,7 @@ test("a runner losing permission before account assignment preserves the Project
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "switch-watch-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const changes = [];
+  let cleanupFails = false;
   let allowed = false;
   let onRead = () => {};
   const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
@@ -121,7 +122,10 @@ test("a runner losing permission before account assignment preserves the Project
         [`${PROJECT}#4`, 1],
       ]),
       invalidateLimitResume: (_, id) => changes.push(["invalidate", id]),
-      cancelLimitResume: async (_, id) => changes.push(["cancel", id]),
+      cancelLimitResume: async (_, id) => {
+        changes.push(["cancel", id]);
+        if (cleanupFails) throw new Error("write failed");
+      },
       continueAfterLimit: async () => {
         changes.push("continue");
         return true;
@@ -142,6 +146,13 @@ test("a runner losing permission before account assignment preserves the Project
   onRead = () => {};
   assert.equal((await attempt()).continued, true);
   assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4], "continue"]);
+  changes.length = 0;
+  cleanupFails = true;
+  const result = await attempt();
+  assert.equal(result.continued, false);
+  assert.equal(result.snapshot.providers, snapshot.providers);
+  assert.match(result.cleanupWarning, /Account changed/);
+  assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4]]);
 });
 
 test("auto-switch leaves a Project someone already moved to another account", async () => {

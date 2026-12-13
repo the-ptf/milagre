@@ -1,12 +1,10 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { watchState } = require("./angelo-state.cjs");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { babysitStoppedText } = require("@milagre/shared/babysit");
 const { waitFor } = require("../agents/turn-holds.cjs");
 const { validAnswers } = require("../agents/questions.cjs");
-const { isGreen, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
+const { isGreen, mergeStateReady, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
 
 const BABYSIT_DEFAULT_DAYS = 30;
 const DAY_MS = 864e5;
@@ -53,28 +51,6 @@ function passOutcomes(reply, at) {
     if (text && !NOTHING.test(text)) items.push({ kind, text: text.slice(0, 300), ...(sha ? { sha: sha.slice(0, 7) } : {}), at });
   }
   return items;
-}
-
-function load(file) {
-  if (!file) return { routines: {} };
-  try {
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    return value && typeof value.routines === "object" && value.routines ? value : { routines: {} };
-  } catch {
-    return { routines: {} };
-  }
-}
-
-function writeAtomic(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(temp, JSON.stringify(data));
-    fs.renameSync(temp, file);
-  } catch (error) {
-    fs.rmSync(temp, { force: true });
-    throw error;
-  }
 }
 
 /** The first approval or question Angelo's own Chat is waiting on the owner for. */
@@ -158,6 +134,10 @@ function trayHistory(items, passes) {
   return [...items, ...reports, ...interrupted].sort((a, b) => b.at - a.at).slice(0, ITEMS_MAX);
 }
 
+function readyToMerge(snapshot) {
+  return Boolean(snapshot?.headOid) && mergeStateReady(snapshot.mergeState) && isGreen(snapshot);
+}
+
 function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, cachedState, session) {
   const chatId = entry.origin;
   const attention = attentionIn(chats.runs?.[entry.runner]);
@@ -168,7 +148,7 @@ function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, 
   const state = stateOf(entry, {
     attention,
     enabled: routine.enabled,
-    ready: Boolean(snapshot?.headOid) && isGreen(snapshot),
+    ready: readyToMerge(snapshot),
     busy: Boolean(entry.runner && chats.isBusy?.(entry.runner)),
   });
   return {
@@ -195,7 +175,7 @@ function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, 
 }
 
 function modeFor({ chatId, onBoard, babysitOn }, angelo) {
-  if (onBoard) return babysitOn || angelo?.babysitTasks !== false ? "chat" : null;
+  if (onBoard) return angelo?.babysitTasks !== false ? "chat" : null;
   if (!babysitOn) return null;
   if (!angelo?.enabled || !angelo.babysitSidebarChats || isLinkScopeKey(projectOfKey(chatId))) return "chat";
   return angelo.babysitTakeOver === "ask" ? "ask" : "angelo";
@@ -239,9 +219,26 @@ function runnerHolds(save) {
   }
 }
 
-function runnerAccess({ data, store, chats, settings, port, touch, needsYou, save, refreshed, cachedState, openState, session, turnSettings }) {
+function runnerAccess({
+  data,
+  changed,
+  assertWritable,
+  store,
+  chats,
+  settings,
+  port,
+  touch,
+  needsYou,
+  save,
+  refreshed,
+  cachedState,
+  openState,
+  session,
+  turnSettings,
+}) {
   const stops = new Map();
   const retiring = new WeakSet();
+  const pendingCleanup = new Set();
   const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
   function stopRunner(chatId) {
     if (stops.has(chatId)) return stops.get(chatId);
@@ -318,7 +315,13 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
 
   async function retire(id, remove) {
     const entry = data.routines[id];
+    if (pendingCleanup.has(id)) {
+      save();
+      pendingCleanup.delete(id);
+      return false;
+    }
     if (!entry) return remove?.();
+    assertWritable();
     if (retiring.has(entry)) throw new Error("This PR watch is already being removed.");
     retiring.add(entry);
     try {
@@ -337,8 +340,15 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
       const removed = remove?.();
       refreshed.delete(id);
       delete data.routines[id];
-      save();
-      touch(entry.origin);
+      try {
+        save();
+      } catch (error) {
+        pendingCleanup.add(id);
+        if (removed) changed();
+        throw error;
+      } finally {
+        touch(entry.origin);
+      }
       return removed;
     } finally {
       retiring.delete(entry);
@@ -360,7 +370,7 @@ function runnerAccess({ data, store, chats, settings, port, touch, needsYou, sav
     };
   }
 
-  return { beforeChatSend, resumePolicy, stopRunner, retire, plan };
+  return { beforeChatSend, resumePolicy, stopAndWait, retire, plan };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -369,15 +379,6 @@ function runnerTarget(chatId, origin, chats, turnSettings) {
   const authorized = () =>
     !chats.writeMode?.pending(origin) && chats.writeMode?.revision(origin) === revision && turnSettings(origin)?.permissionMode === settings?.permissionMode;
   return { chatId, settings, authorized };
-}
-
-function restoreWatches(where, store) {
-  const data = load(where);
-  for (const routine of store.list()) {
-    if (!routine.angelo || routine.trigger.kind !== "pull-request" || routine.target.kind !== "chat") continue;
-    if (data.routines[routine.id]?.origin !== routine.target.chatId) data.routines[routine.id] = { origin: routine.target.chatId, mode: "ask", items: [] };
-  }
-  return data;
 }
 
 function trayActions({ data, store, chats, refreshed, settings, port, cachedState, session, needsYou, read, merge, now }) {
@@ -396,8 +397,8 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
       if (!routine) continue;
       const snapshot = refreshed.has(id) ? refreshed.get(id) : store.prSnapshot(id)?.snapshot;
       const live = !entry.end && !routine.completedAt;
-      const actionable = live || (entry.end?.reason === "green" && isGreen(snapshot));
-      const rank = !actionable ? 0 : needsYou(entry.runner) ? 4 : entry.mode === "ask" && !entry.accepted ? 3 : isGreen(snapshot) ? 2 : 1;
+      const actionable = live || (entry.end?.reason === "green" && readyToMerge(snapshot));
+      const rank = !actionable ? 0 : needsYou(entry.runner) ? 4 : entry.mode === "ask" && !entry.accepted ? 3 : readyToMerge(snapshot) ? 2 : 1;
       if (!best || rank > best.rank) best = { routine, entry, snapshot, rank };
     }
     return best;
@@ -428,7 +429,7 @@ function trayActions({ data, store, chats, refreshed, settings, port, cachedStat
     const pr = confirmed();
     const fresh = await read(pr, { confirming: true });
     confirmed();
-    if (!isGreen(fresh) || fresh.headOid !== pr.head) {
+    if (!readyToMerge(fresh) || fresh.headOid !== pr.head) {
       snapshotChanged(routine, fresh, true);
       throw new Error("The PR changed. Check it again before merging.");
     }
@@ -501,21 +502,21 @@ function createAngeloBabysit({
   notifyWaiting = () => {},
   now = Date.now,
 }) {
-  const where = file ? path.join(path.dirname(file), "babysit-angelo.json") : null;
-  const data = restoreWatches(where, store);
+  const { data, save, assertWritable } = watchState(file, store);
   const refreshed = new Map();
   let port = null;
   const settings = () => port?.settings?.() ?? null;
   const entryOf = (routineId) => data.routines[routineId] ?? null;
   const session = (chatId) => cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
 
-  const save = () => where && writeAtomic(where, data);
   const holds = runnerHolds(save);
   const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
-  const { beforeChatSend, resumePolicy, stopRunner, retire, plan } = runnerAccess({
+  const { beforeChatSend, resumePolicy, stopAndWait, retire, plan } = runnerAccess({
     data,
+    changed,
+    assertWritable,
     store,
     chats,
     settings,
@@ -533,6 +534,7 @@ function createAngeloBabysit({
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
     const mode = modeFor({ chatId, onBoard, babysitOn }, settings());
     if (!mode) return null;
+    if (mode !== "chat") assertWritable();
     const target = await checkTarget({ kind: "chat", chatId });
     const days = babysit.stopAfterDays?.on ? babysit.stopAfterDays.days : BABYSIT_DEFAULT_DAYS;
     const name = `Babysit PR #${number}`;
@@ -565,6 +567,7 @@ function createAngeloBabysit({
     if (routine?.trigger?.kind !== "pull-request" || routine.target?.kind !== "chat") return;
     const entry = entryOf(routine.id);
     if (entry && entry.mode !== "chat") {
+      if (!store.get(routine.id)) return;
       entry.end = { reason, at: now() };
       save();
       readyNotice(entry.origin);
@@ -586,10 +589,15 @@ function createAngeloBabysit({
   function readyNotice(chatId) {
     if (settings()?.babysitNotifyReady === false) return;
     const found = routineFor(chatId);
-    if (!found || found.entry.notified || !isGreen(found.snapshot) || status(chatId)?.state !== "ready") return;
+    if (!found || found.entry.notified || status(chatId)?.state !== "ready") return;
     const { routine, entry } = found;
     entry.notified = true;
-    save();
+    try {
+      save();
+    } catch (error) {
+      delete entry.notified;
+      throw error;
+    }
     notifyWaiting({
       chatId: entry.origin,
       requestId: `babysit-ready:${routine.id}`,
@@ -663,12 +671,10 @@ function createAngeloBabysit({
     const found = routineFor(chatId);
     if (!found || input.routineId !== found.routine.id) throw new Error("This PR is no longer in the tray.");
     const { routine, entry } = found;
+    assertWritable();
     if (action === "accept") entry.accepted = true;
     else if (action === "decline") entry.mode = "chat";
-    else if (action === "hand-back")
-      await holds.handBack(entry, async () => {
-        if (entry.runner && (needsYou(entry.runner) || chats.isBusy?.(entry.runner))) await stopRunner(entry.runner);
-      });
+    else if (action === "hand-back") await holds.handBack(entry, () => entry.runner && stopAndWait(entry.runner));
     else if (action === "resume") holds.resume(entry);
     else if (action === "dismiss") entry.dismissed = true;
     else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
@@ -701,11 +707,18 @@ function createAngeloBabysit({
 
   return {
     completedTrays,
+    removedBindings: Object.keys(data.routines).filter((id) => store.wasRemoved?.(id)),
     beforeChatSend,
     resumePolicy,
     ownsStopRule(chatId, routine) {
       const entry = entryOf(routine?.id);
-      return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());
+      return Boolean(
+        routine?.completedAt == null &&
+        entry?.runner === chatId &&
+        entry.mode !== "chat" &&
+        routine?.trigger?.settings?.ownRule &&
+        routine.trigger.settings.ownRuleText?.trim(),
+      );
     },
     createBabysit,
     noteStopped,

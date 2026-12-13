@@ -1603,11 +1603,12 @@ function sweepFixture(t, { prepare, sessions = {}, messages = [], open = true, n
   }
   const state = { sessions, messages };
   const calls = { archived: [], marked: [], read: [] };
+  const events = [];
   const chats = { runs: {}, turnSettings: () => null };
   const routines = createRoutines({
     file,
     chats,
-    emit() {},
+    emit: (channel) => events.push(channel),
     cachedState: (scope) => (open && scope === "/project" ? state : undefined),
     openState: async () => state,
     chatMessages: async (_projectPath, chatIds) => {
@@ -1628,7 +1629,7 @@ function sweepFixture(t, { prepare, sessions = {}, messages = [], open = true, n
     },
     timers: { now: () => now, setInterval: () => ({ unref() {} }), clearInterval() {}, setTimeout: () => ({ unref() {} }), clearTimeout() {} },
   });
-  return { routines, state, calls, chats, ids, dir };
+  return { routines, state, calls, chats, ids, dir, events };
 }
 // A Run of `routine` that ended `status`, in Chat `chatId` (none when null).
 function endedRun(store, routine, chatId, status = "acted") {
@@ -2209,6 +2210,39 @@ test("pausing a watch parks just its runner until the watch is enabled again", a
   await routines.update(ids.watch, { enabled: true });
   assert.equal(routines.resumePolicy(runner).allowed(), true);
   await routines.beforeChatSend(runner);
+});
+
+test("removing a watch notifies both views and retries failed binding cleanup", async (t) => {
+  const { routines, chats, ids, dir, binding, events } = watchedRunner(t);
+  const file = path.join(dir, "babysit-angelo.json");
+  chats.cancelLimitResume = async () => {};
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  await assert.rejects(routines.remove(ids.watch));
+  assert.equal(routines.list().routines.length, 0);
+  assert.equal(routines.babysitStatus(chatId), null);
+  assert.ok(events.includes("routines:changed"));
+  assert.ok(events.includes("babysit:changed"));
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  assert.ok(binding());
+  await routines.remove(ids.watch);
+  assert.equal(binding(), undefined);
+});
+
+test("restart finishes binding cleanup after the Routine removal was already saved", async (t) => {
+  const { routines, chats, ids, dir, binding } = watchedRunner(t);
+  const file = path.join(dir, "babysit-angelo.json");
+  chats.cancelLimitResume = async () => {};
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  await assert.rejects(routines.remove(ids.watch));
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  const restored = sweepFixture(t, { dir });
+  restored.chats.cancelLimitResume = async () => {};
+  await restored.routines.idle();
+  assert.equal(binding(), undefined);
 });
 
 test("deleting a watch keeps the runner bound until it stops and its continuation is cancelled", async (t) => {

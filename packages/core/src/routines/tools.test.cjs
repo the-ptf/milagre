@@ -622,6 +622,9 @@ test("a hidden runner can only complete its own watched Routine while its stop r
   allowed = true;
   await remove.run({ id: "id1" });
   assert.equal(store.get("id1").completedReason, "own-rule");
+  const ended = store.get("id1");
+  await assert.rejects(remove.run({ id: "id1" }), /already ended/);
+  assert.deepEqual(store.get("id1"), ended);
   assert.equal(store.get("id1").enabled, false);
   assert.ok(store.get("id2"));
 });

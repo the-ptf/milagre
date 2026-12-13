@@ -597,7 +597,7 @@ function createRoutines({
   });
 
   webhooks = createWebhooks({ store, scheduler, hooks: hooksNow, changed });
-  forgetPurged(purgedEarly.splice(0));
+  forgetPurged(new Set([...purgedEarly.splice(0), ...angelo.removedBindings]));
   function removeRoutine(routineId, { byChat } = {}) {
     return angelo.retire(routineId, () => {
       const before = store.get(routineId);
