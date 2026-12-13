@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { insideWorkspace } = require("./permissions.cjs");
@@ -140,6 +141,32 @@ test("Milagre's bundled skills are readable without a card, never editable", asy
   assert.deepEqual(access.answer({ kind: "read", files: [file] }, "ask"), { decision: "allow", learn: [] });
   assert.equal(access.answer({ kind: "edit", files: [file] }, "ask"), null);
   assert.equal(access.answer({ kind: "read", files: [file, path.join(root, "secret.txt")] }, "ask"), null);
+});
+
+test("a tool result Milagre saved to a file is readable without a card, never editable", () => {
+  const { WorkspaceAccess } = require("./permissions.cjs");
+  const { TOOL_RESULTS_DIRECTORY } = require("../tool-result-limit.cjs");
+  const { preparePrivateDirectory } = require("../private-files.cjs");
+  preparePrivateDirectory(TOOL_RESULTS_DIRECTORY);
+  const access = new WorkspaceAccess({ cwd: path.join(os.tmpdir(), "chat") });
+  const file = path.join(TOOL_RESULTS_DIRECTORY, "chat_list-1.txt");
+  assert.deepEqual(access.answer({ kind: "read", files: [file] }, "ask"), { decision: "allow", learn: [] });
+  assert.equal(access.answer({ kind: "edit", files: [file] }, "ask"), null);
+});
+
+test("a saved-results folder that is a symlink or that others can open is not trusted", { skip: process.platform === "win32" }, (t) => {
+  const { savedResultsDirectory } = require("../tool-result-limit.cjs");
+  const root = fsSync.mkdtempSync(path.join(os.tmpdir(), "milagre-saved-"));
+  t.after(() => fsSync.rmSync(root, { recursive: true, force: true }));
+  const real = path.join(root, "real");
+  fsSync.mkdirSync(real, { mode: 0o700 });
+  assert.equal(savedResultsDirectory(real), real);
+  const link = path.join(root, "link");
+  fsSync.symlinkSync(real, link);
+  assert.equal(savedResultsDirectory(link), null);
+  fsSync.chmodSync(real, 0o755);
+  assert.equal(savedResultsDirectory(real), null);
+  assert.equal(savedResultsDirectory(path.join(root, "missing")), null);
 });
 test("Claude in Auto runs Worktree commands without a card and asks for risky ones with the reason", async (t) => {
   const { WorkspaceAccess } = require("./permissions.cjs");
