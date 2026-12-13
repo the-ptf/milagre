@@ -394,4 +394,8 @@ function babysitDenial(command, guard) {
   return `Babysit level ${title} doesn't allow ${ACTIONS[refused].text}. Change it in Settings › Worktrees › Babysit PRs.`;
 }
 
-module.exports = { babysitDenial, commandsOf };
+function babysitGuard({ level, resolveThreads, runner }) {
+  return { level, resolveThreads: resolveThreads === true, ...(runner ? { runner: true } : {}) };
+}
+
+module.exports = { babysitDenial, babysitGuard, commandsOf };

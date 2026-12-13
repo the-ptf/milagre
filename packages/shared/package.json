@@ -261,6 +261,10 @@
       "types": "./src/babysit.d.mts",
       "default": "./src/babysit.mjs"
     },
+    "./angelo-babysit": {
+      "types": "./src/angelo-babysit.d.mts",
+      "default": "./src/angelo-babysit.mjs"
+    },
     "./orchestrator": {
       "types": "./src/orchestrator.d.mts",
       "default": "./src/orchestrator.mjs"

@@ -36,7 +36,7 @@ window.milagre = {
     window.assigned.push([scopeKey, provider, id]);
     claudeChoice = id;
     accountListeners.forEach((listener) => listener());
-    return window.milagre.getProjectAccounts(scopeKey);
+    return { ...await window.milagre.getProjectAccounts(scopeKey), cleanupWarning: id === null ? "Check the affected Chats." : undefined };
   },
   onAccountsChanged: (listener) => (accountListeners.add(listener), () => accountListeners.delete(listener)),
 };
@@ -88,9 +88,11 @@ window.showUsageButton = () => {
     const [scope, setScope] = useState(undefined);
     window.setButtonCollapsed = setCollapsed;
     window.setButtonScope = setScope;
+    const [identity, setIdentity] = useState("work");
+    window.setUsageIdentity = setIdentity;
     window.usageRefreshes = 0;
     const snapshot = { providers: [
-      { provider: "claude", account: { id: "work", label: "Work" }, status: "ok", updatedAt: new Date().toISOString(), windows: [{ ...session, usedPercent: 0 }, { ...weekly, usedPercent: 82 }] },
+      { provider: "claude", account: { id: identity, label: "Work" }, status: "ok", updatedAt: new Date().toISOString(), windows: [{ ...session, usedPercent: 0 }, { ...weekly, usedPercent: 82 }] },
       { provider: "codex", account: { id: "personal", label: "Personal", email: "victor@example.test" }, status: "error", updatedAt: new Date().toISOString(), windows: [weekly] },
       { provider: "antigravity", account: { id: "default", label: "Default account" }, status: "ok", updatedAt: new Date().toISOString(), windows: [{ id: "gemini:weekly", label: "Gemini weekly", shortLabel: "wk", usedPercent: 25, resetsAt: null }] },
       { provider: "kiro", status: "unavailable", updatedAt: new Date().toISOString(), windows: [] },
@@ -447,8 +449,10 @@ async function browserChecks() {
     );
     await waitFor(`window.assigned.length === ${before + 1}`);
     assert.deepEqual(await evaluate("window.assigned.at(-1)"), ["/projects/work", "claude", null]);
-    await delay(50);
-    assert.equal(await evaluate(`Boolean(${popover})`), true, "Choosing an account keeps the popover open");
+    await waitFor(`${popover}.textContent.includes("Check the affected Chats.")`);
+    await evaluate('window.setUsageIdentity("updated")');
+    await waitFor(`${buttonPicker}?.textContent.includes("work@example.test")`);
+    assert.equal(await evaluate(`${popover}.textContent.includes("Check the affected Chats.")`), true);
     await evaluate(`${buttonPicker}.click()`);
     await waitFor('Boolean(document.querySelector("[role=listbox] [data-picker-row]"))');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });

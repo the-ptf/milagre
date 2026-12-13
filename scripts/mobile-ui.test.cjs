@@ -883,6 +883,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
       if (base === "work-suggestion-tray" && !(id in modules))
         return { WorkSuggestionTray: "WorkSuggestionTray", useChatWorkSuggestion: (_client, chatId) => ({ chatId }) };
+      if (base === "babysit-tray" && !(id in modules)) return { BabysitTray: "BabysitTray" };
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
@@ -2156,6 +2157,97 @@ const enterAnimation = {
   },
 };
 const reanimatedStub = { default: { View: "AnimatedView" }, FadeInDown: enterAnimation, Easing: { bezier() {} }, ReduceMotion: { System: "system" } };
+
+test("the phone tray confirms only the current PR, ignores stale status and can stop before consent", async () => {
+  const react = hookHost({ effects: true });
+  const { BabysitTray } = load("babysit-tray.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable" },
+    "react-native-reanimated": { ...reanimatedStub, LinearTransition: enterAnimation, FadeIn: { delay: () => enterAnimation } },
+    "./questions": { Questions: "Questions" },
+    "@milagre/shared/angelo-babysit": require("@milagre/shared/angelo-babysit"),
+    "@milagre/shared/babysit": require("@milagre/shared/babysit"),
+    "@hugeicons/core-free-icons": {},
+    "./icons": { Icon: "Icon" },
+    "./mascot": { Mascot: "Mascot" },
+    "./motion": { useMotionScale: () => 1, useReducedMotion: () => true },
+    "./use-orchestrator": { useOrchestratorState: () => ({ snapshot: { settings: {} } }) },
+    "./theme": themeHooks,
+    "./ui": { ...uiHooks, PillButton: "PillButton", PageScroll: "PageScroll" },
+  });
+  const reads = [];
+  const merges = [];
+  const removed = [];
+  const updates = [];
+  let signal;
+  const client = {
+    live: (_, handlers) => {
+      signal = handlers.onSignal;
+      return { close() {} };
+    },
+    call: async (method, args) => {
+      if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
+      if (method === "routines:delete") return removed.push(...args);
+      if (method === "routines:update") return updates.push(structuredClone(args));
+      assert.equal(method, "babysit:status");
+      const read = deferred();
+      reads.push(read);
+      return read.promise;
+    },
+  };
+  const ready = (number, head = "first") => ({ state: "ready", routineId: String(number), pr: { number, head }, cwd: "/wt", items: [], quiet: [] });
+  const button = (title) => {
+    react.begin();
+    const tree = BabysitTray({ client, chatId: "/project#1" });
+    return find(tree, (node) => node.type === "PillButton" && (!title || node.props.title === title))?.props;
+  };
+  button();
+  reads[0].resolve(ready(1));
+  await new Promise(setImmediate);
+  button().onPress();
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  signal("routines");
+  reads[2].resolve(ready(2));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  reads[1].resolve(ready(1));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Confirm merge");
+  signal("routines");
+  reads[3].resolve(ready(2, "second"));
+  await new Promise(setImmediate);
+  assert.equal(button().title, "Merge");
+  button().onPress();
+  button().onPress();
+  assert.deepEqual(merges, [[2, "second"]]);
+  signal("routines");
+  reads[4].resolve({ ...ready(3), state: "asking" });
+  await new Promise(setImmediate);
+  button();
+  const stop = button();
+  assert.equal(stop.title, "Stop watching");
+  stop.onPress();
+  assert.deepEqual(removed, ["3"]);
+  const pending = { ...ready(4), state: "needs-you", attention: { kind: "approval", requestId: "review", title: "Run checks?" } };
+  signal("routines");
+  reads[5].resolve(pending);
+  await new Promise(setImmediate);
+  button("Pause").onPress();
+  signal("routines");
+  reads[6].resolve({ ...pending, paused: true });
+  await new Promise(setImmediate);
+  assert.equal(button("Pause"), undefined);
+  assert.ok(button("Stop watching"));
+  button("Resume").onPress();
+  assert.deepEqual(updates, [
+    ["4", { enabled: false }],
+    ["4", { enabled: true }],
+  ]);
+  react.unmount();
+});
 
 test("mobile inbox position track jumps across long lists and keeps count and accessible navigation in sync", () => {
   for (const scheme of ["dark", "light"]) {
@@ -11216,10 +11308,19 @@ test("mobile account Projects search, sort this account's first and move a Proje
     { key: "milagre-link:phone", name: "Phone relay", kind: "link", projects: [], accounts: { claude: "other" } },
     { key: "/alpha", name: "Alpha", kind: "project", projects: [{ id: "a", path: "/alpha", name: "Alpha" }], accounts: { claude: "work" } },
   ];
+  const data = load(
+    "accounts-data.ts",
+    accountModules(react, {
+      "expo-router": {},
+      "@milagre/shared/use-account-usage": {},
+      "./all-computers": {},
+      "./session": {},
+    }),
+  );
   const { AccountProjects } = load(
     "account-projects.tsx",
     accountModules(react, {
-      "./accounts-data": { useAccountScopes: () => ({ scopes, error: "", reload: async () => reloads++ }) },
+      "./accounts-data": data,
       "./session": { useSession: () => ({ refreshProviders: async () => calls.push(["refreshProviders"]) }) },
       "./project-icon": { ChatsHomeIcon: "ChatsHomeIcon", ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" },
       "./theme": { useTheme: () => ({ colors: {} }) },
@@ -11235,13 +11336,31 @@ test("mobile account Projects search, sort this account's first and move a Proje
       },
     }),
   );
-  const client = { call: async (...args) => calls.push(args) };
+  const client = {
+    call: async (...args) => {
+      calls.push(args);
+      if (args[0] === "accounts:scopes") {
+        if (reloads++ > 0) throw new Error("Computer offline");
+        return scopes.map((scope) => ({ ...scope, cleanupWarnings: scope.key === "/alpha" ? { claude: "Returned after leaving Settings." } : {} }));
+      }
+      const [, [key, provider, id]] = args;
+      const cleanupWarning = id ? "Check the affected Chats." : undefined;
+      return {
+        scopeKey: key,
+        providers: [{ provider, effectiveId: id ?? "default" }],
+        cleanupWarning,
+        cleanupWarnings: cleanupWarning ? { [provider]: cleanupWarning } : {},
+      };
+    },
+  };
   const render = (accountId) => {
     react.begin();
     return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
   };
   const rows = (tree) => findAll(tree, (n) => n.type === "Pressable" && n.props.accessibilityRole === "checkbox");
   try {
+    render("work");
+    await settle();
     let tree = render("work");
     assert.ok(find(tree, (n) => n.type === "SectionLabel" && n.props.children === "Projects · 1 of 3 on this account"));
     assert.deepEqual(
@@ -11251,15 +11370,28 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.tone, "accent", "A Project on the CLI login says so in blue");
     assert.equal(find(rows(tree)[1], (n) => n.type === "Tag").props.label, "CLI login");
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
+    assert.equal(find(tree, (n) => n.type === "InlineError" && n.props.warning).props.message, "Alpha · Returned after leaving Settings.");
     rows(tree)[1].props.onPress();
     await settle();
-    rows(render("work"))[0].props.onPress();
+    const notice = () => find(render("work"), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+    assert.equal(findAll(render("work"), (n) => n.type === "InlineError" && n.props.warning).length, 2);
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Alpha")
+      .props.onPress();
     await settle();
+    assert.equal(notice(), "Beta · Check the affected Chats.");
+    rows(render("work"))
+      .find((row) => row.props.accessibilityLabel === "Beta")
+      .props.onPress();
+    await settle();
+    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
+      ["accounts:assign", ["/beta", "claude", null]],
     ]);
-    assert.equal(reloads, 2);
+    assert.equal(reloads, 4);
     find(render("work"), (n) => n.type === "Field").props.onChangeText("phone");
     assert.deepEqual(
       rows(render("work")).map((row) => row.props.accessibilityLabel),
@@ -12626,6 +12758,7 @@ for (const provider of ["claude", "codex"])
           if (method === "accounts:assign") {
             snapshot.providers[0].accountId = args[2];
             snapshot.providers[0].effectiveId = args[2] || "default";
+            if (args[2] === "work") return { ...structuredClone(snapshot), cleanupWarning: "Check the affected Chats." };
           }
           return structuredClone(snapshot);
         },
@@ -12650,6 +12783,7 @@ for (const provider of ["claude", "codex"])
         ProjectIcons: "ProjectIcons",
       },
       "./ui": {
+        InlineError: "InlineError",
         ListRow: "ListRow",
         PageScroll: "PageScroll",
         PullDown: "PullDown",
@@ -12700,10 +12834,20 @@ for (const provider of ["claude", "codex"])
       );
       assert.match(items.find((i) => i.id === "__default__").title, /default@example.test/);
       menu().props.onSelect("work");
+      session.providerRevision = 1;
+      render();
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[1] === "/p" && c[2] === provider && c[3] === "work"));
+      const warning = () => find(render(), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+      assert.equal(warning(), "Check the affected Chats.");
+      session.providerRevision = 2;
+      render();
+      await settle();
+      assert.equal(warning(), "Check the affected Chats.");
+      assert.ok(menu().props.sections[0].items.find((item) => item.id === "work").checked);
       menu().props.onSelect("__default__");
       await settle();
+      assert.equal(warning(), undefined);
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
       // An assignment that later signed out offers Re-authenticate for that account only.

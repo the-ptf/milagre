@@ -277,6 +277,7 @@ export function carriesSecretValue(method, args) {
   const first = Array.isArray(args) ? args[0] : undefined;
   return (
     method === "secrets:set" ||
+    (method === "babysit:act" && args?.[1] === "answer") ||
     (method === "agent:answer-question" && (String(first?.requestId ?? "").startsWith("milagre-secret-") || first?.secretAnswer === true))
   );
 }

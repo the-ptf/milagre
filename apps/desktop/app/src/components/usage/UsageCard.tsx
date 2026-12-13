@@ -12,7 +12,6 @@ import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { useRefreshSpin } from "../changes/useRefreshSpin";
-import { bridgeForKey } from "../../lib/computer-bridge";
 
 export const USAGE_CARD_WIDTH = 288;
 
@@ -53,7 +52,7 @@ export function AccountPicker({
   small?: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { shown, busy, error, act } = useProjectAccounts(scope);
+  const { shown, busy, error, warnings, assign } = useProjectAccounts(scope);
   const group = shown?.providers.find((item) => item.provider === provider);
   if (!group || group.accounts.filter((item) => !item.missing).length < 2) return <AccountText account={account} small={small} />;
   const defaultAccount = group.accounts.find((item) => item.id === group.defaultId);
@@ -69,7 +68,7 @@ export function AccountPicker({
         onOpenChange={onOpenChange}
         triggerClassName={small ? "text-ink-3 hover:text-ink" : "text-15 font-semibold"}
         onChange={(next) => {
-          if (!busy) void act(() => bridgeForKey(scope).assignProjectAccount(scope, provider, next || null));
+          if (!busy) void assign(provider, next || null);
         }}
         options={projectAccountOptions(group).map(({ icon: _icon, ...option }) => ({
           ...option,
@@ -78,7 +77,7 @@ export function AccountPicker({
           ),
         }))}
       />
-      <InlineError size={12}>{error}</InlineError>
+      <InlineError size={12}>{error || warnings[provider]}</InlineError>
     </div>
   );
 }

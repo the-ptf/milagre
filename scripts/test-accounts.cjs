@@ -21,7 +21,7 @@ window.setClaudeDefault = (id) => {
 };
 window.terminalPlan = 'pro';
 window.scopes = [
-  { key: '/alpha', name: 'alpha', kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
+  { key: '/alpha', name: 'alpha', cleanupWarnings: {}, kind: 'project', projects: [{ id: 'a', path: '/alpha', name: 'alpha' }], accounts: { claude: 'default', codex: 'default', antigravity: 'default' } },
   { key: 'milagre-link:1', name: 'Phone relay', kind: 'link', projects: [], accounts: { claude: 'business', codex: 'default', antigravity: 'default' } },
 ];
 window.cli = { state: 'missing' };
@@ -47,12 +47,18 @@ window.milagre = {
  },
  listRecentProjects: async () => [],
  onAccountsChanged: () => () => {},
- listAccountScopes: async () => structuredClone(window.scopes),
+ listAccountScopes: async () => {
+   if (window.disconnected) throw new Error('Computer offline');
+   return structuredClone(window.scopes);
+ },
  assignProjectAccount: async (scope, provider, id) => {
    window.calls.push({action:'assign', provider, value: scope + '=' + id});
    const entry = window.scopes.find(s => s.key === scope);
    entry.accounts[provider] = id ?? snapshot.providers.find(p => p.provider === provider).selectedId;
-   return { scopeKey: scope, providers: [] };
+   window.disconnected = scope === '/alpha';
+   const cleanupWarning = scope === '/alpha' && id ? 'Check the affected Chats.' : undefined;
+   entry.cleanupWarnings = cleanupWarning ? { [provider]: cleanupWarning } : {};
+   return { scopeKey: scope, providers: [{ provider, effectiveId: entry.accounts[provider] }], cleanupWarning, cleanupWarnings: entry.cleanupWarnings };
  },
  readAccountUsage: async () => ({ providers: [] }),
  getCachedAccountUsage: async () => ({ providers: [] }),
@@ -180,6 +186,13 @@ async function browserChecks() {
       "/alpha",
       "ticked Projects come first",
     );
+    const warning = `document.querySelector('[data-account-detail]').textContent.includes('alpha · Check the affected Chats.')`;
+    await waitFor(warning);
+    await evaluate(`document.querySelector('[data-account-project="milagre-link:1"]').click()`);
+    await waitFor(`document.querySelector('[data-account-detail]').textContent.includes('2 of 2 run Claude')`);
+    assert.equal(await evaluate(warning), true);
+    await evaluate(`document.querySelector('[data-account-project="/alpha"]').click()`);
+    await waitFor(`!${warning}`);
     await click("Remove");
     await waitFor(`!${row("claude:work")}`);
     // Add: name first, then a provider; a terminal-only provider shows its command instead.
@@ -192,7 +205,18 @@ async function browserChecks() {
     await click("Continue to sign in");
     await waitFor(`!document.querySelector('[data-add-account]') && !!document.querySelector('[data-account-detail="claude:new"]')`);
     await click("Cancel");
-    assert.deepEqual(await evaluate("window.calls.map(c=>c.action)"), ["install", "select", "login", "cancel", "assign", "remove", "add", "cancel"]);
+    assert.deepEqual(await evaluate("window.calls.map(c=>c.action)"), [
+      "install",
+      "select",
+      "login",
+      "cancel",
+      "assign",
+      "assign",
+      "assign",
+      "remove",
+      "add",
+      "cancel",
+    ]);
     console.log("PASS: the list shows the CLI login and accounts; details install, set the default, re-authenticate, assign Projects, remove and add.");
     app.exit(0);
   } catch (error) {

@@ -81,6 +81,7 @@ export function accountMenuOptions(group: ProviderAccounts): SelectOption<string
 export function useProjectAccounts(scope: string) {
   const [snapshot, setSnapshot] = useState<ProjectAccountsSnapshot | null>(null);
   const [error, setError] = useState("");
+  const [warnings, setWarnings] = useState<Partial<Record<ModelProvider, string>>>({});
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const currentScope = useRef(scope);
@@ -103,6 +104,7 @@ export function useProjectAccounts(scope: string) {
   );
   useEffect(() => {
     setSnapshot(null);
+    setWarnings({});
     setError("");
     setBusy(false);
     void load();
@@ -132,11 +134,18 @@ export function useProjectAccounts(scope: string) {
       if (currentScope.current === selectedScope) setBusy(false);
     }
   };
-  return { shown, error, busy, signingIn, load, act };
+  const assign = (provider: ModelProvider, id: string | null) =>
+    act(async () => {
+      const value = await bridgeForKey(scope).assignProjectAccount(scope, provider, id);
+      if (currentScope.current !== scope) return;
+      setSnapshot(value);
+      setWarnings((previous) => ({ ...previous, [provider]: value.cleanupWarning }));
+    });
+  return { shown, error, warnings: shown?.cleanupWarnings ?? warnings, busy, signingIn, load, act, assign };
 }
 
 function ProjectAccountRows({ scope, empty }: { scope: string; empty?: string }) {
-  const { shown, error, busy, signingIn, load, act } = useProjectAccounts(scope);
+  const { shown, error, warnings, busy, signingIn, load, act, assign } = useProjectAccounts(scope);
   if (error)
     return (
       <InlineError className="px-4 py-3">
@@ -169,10 +178,13 @@ function ProjectAccountRows({ scope, empty }: { scope: string; empty?: string })
             value={group.accountId ?? ""}
             width={340}
             disabled={busy}
-            onChange={(id) => void act(() => bridgeForKey(scope).assignProjectAccount(scope, group.provider as ModelProvider, id || null))}
+            onChange={(id) => void assign(group.provider, id || null)}
             options={projectAccountOptions(group)}
           />
         </div>
+        <InlineError size={12} className="pl-7">
+          {warnings[group.provider]}
+        </InlineError>
         {(missing || needsSignIn) && (
           <div className="flex items-center justify-between gap-3 pl-7">
             <p className="text-12 text-red-ink">

@@ -73,6 +73,8 @@ const METHODS = new Set([
   "context:settings:save",
   "babysit:settings:read",
   "babysit:settings:save",
+  "babysit:status",
+  "babysit:act",
   "done:settings:read",
   "done:settings:save",
   "orchestrator:read",

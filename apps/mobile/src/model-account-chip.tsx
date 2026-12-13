@@ -54,7 +54,8 @@ export function ModelAccountChip({ client, scopeKey, provider }: { client: Clien
     };
   }, [load, session.providerRevision]);
   const group = snapshot?.providers.find((item) => item.provider === provider);
-  if (error) return <ErrorNotice message="Could not load accounts." retry={() => void load()} retryTitle="Retry" />;
+  const notice = error ? "Could not load accounts." : snapshot?.cleanupWarnings?.[provider];
+  if (notice) return <ErrorNotice message={notice} retry={() => void load()} retryTitle="Retry" />;
   if (!group) return null;
   const fallback = group.accounts.find((account) => account.id === group.defaultId);
   const assigned = group.accounts.find((account) => account.id === group.accountId);

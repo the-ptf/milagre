@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
 const { diffSnapshots } = require("./pull-request-watch.cjs");
 const { ghMessage } = require("../pull-request-review.cjs");
 
@@ -32,6 +33,8 @@ function createPullRequestPoller({
   scheduler,
   read,
   onChange = () => {},
+  onSnapshot = () => {},
+  completedTrays = () => [],
   now = Date.now,
   setTimeout: setTimer = setTimeout,
   clearTimeout: clearTimer = clearTimeout,
@@ -40,7 +43,7 @@ function createPullRequestPoller({
   let running = false;
 
   const live = (routine) => Boolean(routine && routine.enabled && !routine.completedAt && routine.trigger.kind === "pull-request");
-  const watched = () => (running ? store.list().filter(live) : []);
+  const watched = () => (running ? [...store.list().filter(live), ...completedTrays()] : []);
   const baseOf = (routine) => routine.trigger.settings.intervalMinutes * MINUTE_MS;
 
   function drop(id) {
@@ -132,13 +135,24 @@ function createPullRequestPoller({
     const state = states.get(id);
     if (!running || !state || state.polling) return;
     const before = store.get(id);
-    if (!live(before)) return void drop(id);
+    const trayOnly = before?.completedReason === "green";
+    const saveOnly = before?.completedReason === "merged";
+    if (!live(before) && !trayOnly && !saveOnly) return void drop(id);
     state.polling = true;
     clearTimer(state.timer);
     state.timer = null;
     const base = baseOf(before);
     const current = () => running && states.get(id) === state;
     try {
+      if (saveOnly) {
+        try {
+          onSnapshot(before, null, true);
+          sync();
+        } catch (error) {
+          console.warn(`[routines] could not save the merge of ${id}`, error);
+        }
+        return;
+      }
       const { repo, number, settings } = before.trigger;
       let next = null;
       try {
@@ -148,7 +162,8 @@ function createPullRequestPoller({
         state.delay = Math.min((state.delay ?? base) * 2, Math.max(MAX_DELAY_MS, base));
         console.warn(`[routines] pull request poll of ${id} failed`, error?.message ?? error);
         try {
-          setError(store.get(id) ?? before, ghMessage(error));
+          if (trayOnly) onSnapshot(before, null, true);
+          else setError(store.get(id) ?? before, ghMessage(error));
         } catch (storeError) {
           console.warn("[routines] could not record a pull request poll error", storeError);
         }
@@ -158,12 +173,19 @@ function createPullRequestPoller({
         state.delay = base;
         try {
           const routine = store.get(id);
-          if (!live(routine)) return void drop(id);
+          if (trayOnly) {
+            if (routine?.completedReason === "green") onSnapshot(routine, next, true);
+            sync();
+            return;
+          }
+          if (!live(routine)) return sync();
           const at = now();
-          const decision = decide(routine, store.prSnapshot(id), next, at, store.hasPending(id));
+          const previous = store.prSnapshot(id);
+          const decision = decide(routine, previous, next, at, store.hasPending(id));
           if (decision.stop) {
+            if (decision.stop === "green") onSnapshot(routine, next, true);
             store.complete(id, decision.stop === "closed" && next.state === "MERGED" ? "merged" : decision.stop);
-            drop(id);
+            sync();
             onChange();
             return;
           }
@@ -171,6 +193,7 @@ function createPullRequestPoller({
           // Handed over before the snapshot moves on: a crash in between hands the same changes over again, perhaps as
           if (handing.length) scheduler.enqueueEvents([{ at, routineId: id, event: eventOf(routine, handing, kept, next, at) }]);
           store.setPrSnapshot(id, kept);
+          if (routine.angelo || !isDeepStrictEqual(previous?.snapshot, next)) onSnapshot(routine, next, false);
           setError(routine, null);
         } catch (error) {
           console.warn(`[routines] pull request poll of ${id} could not be applied`, error?.message ?? error);
@@ -178,8 +201,8 @@ function createPullRequestPoller({
       }
     } finally {
       state.polling = false;
+      if (current()) schedule(id, state, state.delay ?? base);
     }
-    if (current()) schedule(id, state, state.delay);
   }
 
   return {

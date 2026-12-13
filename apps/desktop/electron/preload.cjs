@@ -178,7 +178,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "fleetSetting" | "onFleetSetting" | "fleetCommand" | "fleetConnect" | "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readBabysitStatus" | "babysitAct" | "onBabysitChanged" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "resolveWorkSuggestion" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "changeOrchestratorTaskChecks" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "stopOrchestratorMessage" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -189,6 +189,9 @@ function hostSettingsBridge(invoke, listen) {
     readBabysitSettings: () => invoke("babysit:settings:read"),
     saveBabysitSettings: (patch) => invoke("babysit:settings:save", patch),
     onBabysitSettings: (callback) => listen("babysit:settings", callback),
+    readBabysitStatus: (chatId) => invoke("babysit:status", chatId),
+    babysitAct: (chatId, action, input) => invoke("babysit:act", chatId, action, input),
+    onBabysitChanged: (callback) => listen("babysit:changed", callback),
     readDoneSettings: () => invoke("done:settings:read"),
     saveDoneSettings: (patch) => invoke("done:settings:save", patch),
     onDoneSettings: (callback) => listen("done:settings", callback),
@@ -283,17 +286,6 @@ function connectorsBridge(invoke, listen) {
     connectEmail: (input) => invoke("email:connect", input),
     disconnectEmail: (mailbox) => invoke("email:disconnect", mailbox),
     onChanged: (callback) => listen("connectors:changed", callback),
-  };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "revealInFolder" | "revealFile">}
- */
-function revealBridges(invoke) {
-  return {
-    revealInFolder: (folder) => invoke("project:reveal", folder),
-    revealFile: (root, file) => invoke("file:reveal", { root, path: file }),
   };
 }
 
@@ -547,7 +539,6 @@ function makeBridge(invoke, listen, send) {
     onWorktreeRenamed: (callback) => listen("worktree:renamed", callback),
     refreshDiffs: (projectPath, worktreeIds) => invoke("worktree:refresh-diffs", projectPath, worktreeIds),
     ...pullRequestBridges(invoke, listen),
-    ...revealBridges(invoke),
     copyImage: (file) => invoke("image:copy", file),
     saveImage: (file, name) => invoke("image:save", file, name),
     showImageMenu: (file, name) => invoke("image:menu", file, name),
@@ -939,7 +930,7 @@ contextBridge.exposeInMainWorld("milagrePreferences", {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "isTaskChat" | "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "isTaskChat" | "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette" | "revealInFolder" | "revealFile">}
  */
 function utilityBridge(invoke) {
   return {
@@ -951,5 +942,7 @@ function utilityBridge(invoke) {
     setDictationCorrection: (cwd, heard, spelling) => invoke("dictation:correct", cwd, heard, spelling),
     readAttachment: (file) => invoke("attachment:preview", file),
     readAttachmentChunk: (file, offset, version = "") => invoke("attachment:read", file, offset, version),
+    revealInFolder: (folder) => invoke("project:reveal", folder),
+    revealFile: (root, file) => invoke("file:reveal", { root, path: file }),
   };
 }

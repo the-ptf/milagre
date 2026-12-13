@@ -653,7 +653,7 @@ export type RoutineRunContext = {
    * A Babysit PRs Run: the level it went at (1 when the Worktree is on another branch, which `offBranch` says) and whether it
    * may resolve threads (the setting, at a level that replies).
    */
-  babysit?: { level: number; resolveThreads: boolean; offBranch?: boolean };
+  babysit?: { level: number; resolveThreads: boolean; runner?: boolean; offBranch?: boolean };
   quiet?: boolean;
   summary?: string;
 };

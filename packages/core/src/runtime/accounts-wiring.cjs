@@ -195,23 +195,31 @@ function registerAccountScopes({
     return (await resolveProject(cwd)).path;
   }
   const runsOn = (key) => Object.fromEntries(PROVIDERS.map((provider) => [provider, accounts.selected(provider, key)]));
-  commands.handle("accounts:scopes", async () => (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key) })));
+  const cleanupWarning = "The Account changed, but Milagre could not cancel all saved retries. Check the affected Chats before continuing.";
+  const cleanupWarnings = (key) => Object.fromEntries((accounts.cancellations()[key] ?? []).map(({ provider }) => [provider, cleanupWarning]));
+  commands.handle("accounts:scopes", () =>
+    queueAccountMutation(async () =>
+      (await accountScopes()).map((scope) => ({ ...scope, accounts: runsOn(scope.key), cleanupWarnings: cleanupWarnings(scope.key) })),
+    ),
+  );
   const readAccountState = (key) => (isLinkScopeKey(key) ? scopeStates.get(key) : projectStateReadOnly(key));
   const cleanup = createCancellationCleanup(accounts, scopeStates, chats);
   async function assignAccount(key, provider, id, { canAssign, preserveChat } = {}) {
-    const change = await queueAccountMutation(async () => {
+    const snapshot = await queueAccountMutation(async () => {
       const validated = await validateAccountScope(key);
       accounts.validateAssignment(validated, provider, id);
       const targets = cancellationTargets(await readAccountState(key), key, provider, preserveChat);
       if (targets.length && !scopeStates.has(key)) await scopeStates.get(key);
       if (canAssign && !canAssign()) return null;
-      const snapshot = accounts.assign(validated, provider, id, targets);
+      const assigned = accounts.assign(validated, provider, id, targets);
       for (const chatId of chats.limitResumeGenerations.keys())
         if (chatId !== preserveChat && projectOfKey(chatId) === key) chats.invalidateLimitResume(key, sessionIdFromKey(chatId));
-      return { snapshot, cleanup: targets.length > 0 };
+      return assigned;
     });
-    if (change?.cleanup) await cleanup.finish(key);
-    return change?.snapshot ?? null;
+    if (!snapshot) return null;
+    if (accounts.cancellations()[key]?.some((target) => target.provider === provider)) await cleanup.finish(key);
+    const warnings = cleanupWarnings(key);
+    return { ...snapshot, cleanupWarnings: warnings, cleanupWarning: warnings[provider] };
   }
   const limitSwitch = createLimitSwitch({
     file: path.join(dataDir, "limit-switch.json"),
@@ -219,8 +227,11 @@ function registerAccountScopes({
     scope: async (key) => accounts.scope(await validateAccountScope(key)),
     chats,
   });
-  commands.handle("accounts:scope", async (_event, key, refresh) =>
-    limitSwitch.decorate(await accounts.scope(await validateAccountScope(key), refresh === true)),
+  commands.handle("accounts:scope", (_event, key, refresh) =>
+    queueAccountMutation(async () => {
+      const snapshot = await accounts.scope(await validateAccountScope(key), refresh === true);
+      return limitSwitch.decorate({ ...snapshot, cleanupWarnings: cleanupWarnings(key) });
+    }),
   );
   commands.handle("accounts:assign", async (_event, key, provider, id) => limitSwitch.decorate(await assignAccount(key, provider, id)));
   commands.handle("chat:limit-switch", (_event, projectPath, sessionId, provider, accountId) => {
@@ -254,6 +265,7 @@ function registerAccountScopes({
       if (!isLinkScopeKey(key)) await ownProject(key);
       await scopeStates.get(key);
     },
+    assignmentId: accounts.assignmentId,
     accountId: async (key, provider) => {
       await environmentReady;
       return accounts.selected(provider, key);
