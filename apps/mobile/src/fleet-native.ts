@@ -1,10 +1,10 @@
 import { useFleetSetting, requireFleetSetting } from "./fleet-setting";
 import { useEffect } from "react";
-import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
 import { relayAddress } from "@milagre/shared/pairing-link";
 import { createFleetClient, localFleetRequest, fleetDestinations, FLEET_CHANNEL_TOKEN, type FleetCommand } from "@milagre/shared/fleet";
 import { b64url } from "@milagre/shared/relay-crypto";
+import { pairingStorage } from "./pairing-storage";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 
@@ -20,7 +20,7 @@ const client = createFleetClient({
     host: null,
   }),
   async read() {
-    const raw = await SecureStore.getItemAsync(storageKey);
+    const raw = await pairingStorage.getItemAsync(storageKey);
     if (!raw) return null;
     const account = JSON.parse(raw);
     const saved = file();
@@ -38,11 +38,8 @@ const client = createFleetClient({
     temp.create({ overwrite: true });
     await temp.write(JSON.stringify(cache));
     await temp.move(file(), { overwrite: true });
-    if (secret)
-      await SecureStore.setItemAsync(storageKey, JSON.stringify({ secret, fleet: cache.fleet }), {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-      });
-    else await SecureStore.deleteItemAsync(storageKey);
+    if (secret) await pairingStorage.setItemAsync(storageKey, JSON.stringify({ secret, fleet: cache.fleet }));
+    else await pairingStorage.deleteItemAsync(storageKey);
   },
 });
 export async function fleetCommand(input: FleetCommand) {

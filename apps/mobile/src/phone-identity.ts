@@ -1,6 +1,6 @@
-import * as SecureStore from "expo-secure-store";
 import { getRandomBytes } from "expo-crypto";
 import { b64url, boxKeyPair, fromB64url, type KeyPair } from "@milagre/shared/relay-crypto";
+import { pairingStorage } from "./pairing-storage";
 
 const KEY = "milagre.phone-key.v1";
 /** Randomness for the relay handshake: the app's native source, not Math.random. */
@@ -20,18 +20,16 @@ function parse(value: string | null): KeyPair | null {
 }
 
 export async function hasPhoneKey() {
-  return parse(await SecureStore.getItemAsync(KEY)) !== null;
+  return parse(await pairingStorage.getItemAsync(KEY)) !== null;
 }
 
 let cached: Promise<KeyPair> | null = null;
 
 async function load(): Promise<KeyPair> {
-  const existing = parse(await SecureStore.getItemAsync(KEY));
+  const existing = parse(await pairingStorage.getItemAsync(KEY));
   if (existing) return existing;
   const created = boxKeyPair(phoneRandom);
-  await SecureStore.setItemAsync(KEY, JSON.stringify({ publicKey: b64url(created.publicKey), secretKey: b64url(created.secretKey) }), {
-    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  });
+  await pairingStorage.setItemAsync(KEY, JSON.stringify({ publicKey: b64url(created.publicKey), secretKey: b64url(created.secretKey) }));
   return created;
 }
 

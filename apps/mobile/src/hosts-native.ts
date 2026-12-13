@@ -21,14 +21,11 @@ import { createChatPinsStore } from "./chat-pins-store";
 import { createHiddenProjectsStore } from "./hidden-projects-store";
 import { createProviderUpdateDismissals } from "./provider-update-dismissals";
 
+import { pairingStorage } from "./pairing-storage";
 import { cacheSecureStore } from "./secure-store-keys";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-const storage = cacheSecureStore({
-  getItemAsync: SecureStore.getItemAsync,
-  setItemAsync: (key, value) => SecureStore.setItemAsync(key, value, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }),
-  deleteItemAsync: SecureStore.deleteItemAsync,
-});
+const storage = cacheSecureStore(pairingStorage);
 
 export const savedProjectOrder = createProjectOrderStore(storage);
 export const savedHiddenProjects = createHiddenProjectsStore({

@@ -1,10 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
-import * as SecureStore from "expo-secure-store";
 import { allComputers, useComputerViews } from "./all-computers";
 import type { Client, RecentProject } from "./client";
 import { showMascotAvatar } from "./mascot-avatar";
 import { chooseOrchestratorHome, type OrchestratorReading } from "./orchestrator-home";
 import type { OrchestratorState } from "./orchestrator-store";
+import { pairingStorage } from "./pairing-storage";
 import { useSession } from "./session";
 import { useOrchestrator, useOrchestratorState } from "./use-orchestrator";
 
@@ -15,7 +15,7 @@ let chosen = false;
 const listeners = new Set<() => void>();
 const publish = () => listeners.forEach((listener) => listener());
 void (async () => {
-  const saved = await SecureStore.getItemAsync(KEY).catch(() => null);
+  const saved = await pairingStorage.getItemAsync(KEY).catch(() => null);
   loaded = true;
   if (!chosen && saved) home = saved;
   publish();
@@ -26,7 +26,7 @@ function setHome(next: string) {
   chosen = true;
   home = next;
   publish();
-  void SecureStore.setItemAsync(KEY, next, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }).catch(() => {});
+  void pairingStorage.setItemAsync(KEY, next).catch(() => {});
 }
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
