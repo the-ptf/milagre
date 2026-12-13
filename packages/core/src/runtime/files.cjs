@@ -10,6 +10,8 @@ const { isLocalPiModel } = require("@milagre/shared/pi-models");
 const { resolveProjectImage } = require("../project-image.cjs");
 const { dictationContext, polishDictation, createDictationModels } = require("../dictation.cjs");
 
+const phoneOf = (request) => (typeof request?.device === "string" && request.device ? request.device : undefined);
+
 function createFiles({
   options,
   dataDir,
@@ -36,7 +38,7 @@ function createFiles({
     if (request?.projectPath !== ANGELO_UPLOAD_SCOPE && !scopeStates.has(request?.projectPath))
       throw new Error("Open the Project or Link before uploading files.");
     try {
-      return { file: await attachmentTransfers.receive(request, context?.peerKey ?? context?.clientId) };
+      return { file: await attachmentTransfers.receive(request, context?.peerKey ?? phoneOf(request) ?? context?.clientId) };
     } catch (error) {
       if (error.status) return { error: { status: error.status, message: error.message } };
       throw error;
