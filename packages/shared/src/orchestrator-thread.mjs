@@ -85,7 +85,7 @@ export function askedAfter(rows, tasks) {
  */
 export function workingLine(pending, placing, opening = null) {
   if (pending?.call) return null;
-  if (pending) return { since: pending.at, status: workingStatus(pending) };
+  if (pending) return { since: pending.at, status: workingStatus(pending), messageId: pending.id };
   if (placing) return { since: placing.createdAt, status: workingStatus(null, placing) };
   return opening?.status ? { since: opening.task.createdAt, status: opening.status } : null;
 }

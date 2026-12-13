@@ -85,6 +85,9 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [], look
  */
 function createAssistant({ store, settings, ports, now = Date.now }) {
   const waiting = [];
+  /** Chats whose running lookup was stopped: the turn that ends next there is that one, so it answers nobody. */
+  const stopping = new Set();
+  let sends = 0;
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
   const say = (message) => store.addMessage({ at: now(), ...message });
   const settle = (messageId) => {
@@ -162,7 +165,10 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
             images: [],
             files: [],
           });
+      entry.sent = sends += 1;
+      if (entry.cancelled) return void halt(entry).catch(() => {});
       onAccepted?.();
+      if (stopping.has(entry.chat) && runningIn(entry.chat) === entry) void ports.sendNow(entry.chat, messageId).catch(() => {});
       if (sent?.duplicate && waiting.includes(entry)) {
         entry.duplicate = true;
         entry.at = { projectPath: chat.projectPath, sessionId: sent.sessionId };
@@ -229,10 +235,11 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
 
   function observe(chatKey, event) {
     if (TURN_ENDS.has(event?.type)) {
+      const stopped = stopping.delete(chatKey);
       const entries = waiting.filter((entry) => entry.chat === chatKey);
       for (const [index, entry] of entries.entries()) {
         if (event.quit && entry.completion) continue;
-        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.completion?.resolve(error));
+        void settleReply(entry, index === 0 && !stopped ? event : null).catch((error) => entry.completion?.resolve(error));
       }
     } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
@@ -293,7 +300,34 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return true;
   }
 
-  return { ask, run, observe, open, tools, cancelQueued };
+  /** The lookup a Chat runs now: lookups are queued there in the order they were sent. */
+  const runningIn = (chatKey, before = Infinity) =>
+    waiting.filter((item) => item.chat === chatKey && item.sent && item.sent < before).sort((a, b) => a.sent - b.sent)[0];
+
+  /** A stopped lookup the Chat already took: out of its queue, or its turn interrupted so the next one starts at once. */
+  async function halt(entry) {
+    if (runningIn(entry.chat, entry.sent)) return ports.removeQueued(entry.chat, entry.messageId);
+    stopping.add(entry.chat);
+    const next = runningIn(entry.chat);
+    return next ? ports.sendNow(entry.chat, next.messageId) : ports.stop(entry.chat);
+  }
+
+  /**
+   * Stops the lookup answering `messageId`: its reply never lands, its turn is interrupted when it is the one running,
+   * and the next lookup queued in the same Chat starts at once instead of waiting behind it. False when none waits.
+   */
+  async function stop(messageId) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    entry.cancelled = true;
+    waiting.splice(waiting.indexOf(entry), 1);
+    settle(messageId);
+    entry.completion?.resolve();
+    if (entry.sent) await halt(entry);
+    return true;
+  }
+
+  return { ask, run, observe, open, tools, cancelQueued, stop };
 }
 
 module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

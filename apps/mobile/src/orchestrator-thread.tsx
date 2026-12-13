@@ -21,7 +21,7 @@ import { ProjectIcon } from "./project-icon";
 import { promptPartNode } from "./prompt-chip";
 import { ShimmerText } from "./running-logo";
 import { useTheme } from "./theme";
-import { DISABLED_OPACITY, pressStyle } from "./ui";
+import { DISABLED_OPACITY, PillButton, pressStyle } from "./ui";
 
 const BUBBLE_RADIUS = 22;
 const LOOK: MascotGaze[] = [
@@ -330,7 +330,10 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** Pebble looking around while the Orchestrator reads a message, with what it is doing. */
-export function WorkingLine({ color, since, status }: { color: string; since: number; status: string }) {
+type Working = { color: string; since: number; status: string; messageId?: string; onStop?: (messageId: string) => void };
+
+/** `onStop` stops the work on the owner's message `messageId`, so a new question doesn't wait behind it. */
+export function WorkingLine({ color, since, status, messageId, onStop }: Working) {
   const { colors, motionScale } = useTheme();
   const reduced = useReducedMotion();
   const gazeAt = useTicker(GAZE_MS, !reduced);
@@ -353,6 +356,7 @@ export function WorkingLine({ color, since, status }: { color: string; since: nu
         )}
       </Animated.View>
       <Elapsed since={since} />
+      {messageId && onStop ? <PillButton title="Stop" size="small" variant="plain" onPress={() => onStop(messageId)} /> : null}
     </View>
   );
 }

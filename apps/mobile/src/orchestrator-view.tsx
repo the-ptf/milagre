@@ -370,7 +370,7 @@ function Conversation({
         {mounted.map((entry) => (
           <ThreadRowView key={entry.row.key} entry={entry} highlighted={entry.row.type === "message" && highlight === entry.row.message.id} context={context} />
         ))}
-        {working ? <WorkingLine color={color} since={working.since} status={working.status} /> : null}
+        {working ? <WorkingLine color={color} {...working} onStop={(id) => act("orchestrator:message:stop", [id])} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>

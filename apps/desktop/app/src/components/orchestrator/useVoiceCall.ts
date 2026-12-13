@@ -6,6 +6,8 @@ import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import {
   FRAME,
   earlyTranscript,
+  holdThinking,
+  toggleMicrophone,
   createTurnTracker,
   heardOwnVoice,
   onlyFiller,
@@ -22,6 +24,7 @@ import {
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
 import { speakLine } from "../../lib/call-voice";
+import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
 import { useSettings } from "../../lib/settings";
 import { callChime, thinkingChime } from "./call-chime";
 import { createSpeaker, type Speaker } from "./voice-speaker";
@@ -114,6 +117,24 @@ function useSpaceInterrupt(active: boolean, speaking: () => boolean, interrupt: 
   }, [active, speaking, interrupt]);
 }
 
+/** Whether the caller muted themselves, at any point of the call, through the shared rule in `toggleMicrophone`. */
+function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void) {
+  const [muted, setMuted] = useState(false);
+  const micOff = useRef(false);
+  const toggle = useCallback(
+    (carryOn: { speaking: () => boolean; waiting: () => boolean }) => {
+      const off = toggleMicrophone({ live, micOff }, move, carryOn);
+      if (off !== null) setMuted(off);
+    },
+    [live, move],
+  );
+  const reset = useCallback(() => {
+    micOff.current = false;
+    setMuted(false);
+  }, []);
+  return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
+}
+
 /**
  * A spoken conversation with the Orchestrator, all on this computer. The microphone stays open for the whole call:
  * Silero VAD hears when you start, Smart Turn decides when you have finished, Whisper writes it down and the reply is
@@ -124,6 +145,7 @@ export function useVoiceCall(
   send: (text: string, call: string) => Promise<unknown>,
   voices: { en: string; pt: string; speed: number; language: "en" | "pt" },
   terms: readonly string[] = [],
+  stopMessage: (messageId: string) => Promise<unknown> = stopOrchestratorMessage,
 ) {
   const { dictationModel } = useSettings();
   const whisper = speechModelFor("desktop", dictationModel);
@@ -135,6 +157,7 @@ export function useVoiceCall(
   const callRef = useRef("");
   const level = useRef(0);
   const waiting = useRef<CallWaiting | null>(null);
+  const held = useRef<CallWaiting | null>(null);
   const playback = useRef<Speaker | null>(null);
   const mic = useRef<Mic | null>(null);
   const tracker = useRef(createTurnTracker());
@@ -144,7 +167,7 @@ export function useVoiceCall(
   const spokenText = useRef("");
   const known = useRef(messages);
   const spokenLanguage = whisperLanguage(CALL_LANGUAGES.find((entry) => entry.value === voices.language)?.whisper ?? "en", whisper);
-  const config = useRef({ voices, whisper, language: spokenLanguage, send, terms });
+  const config = useRef({ voices, whisper, language: spokenLanguage, send, terms, stopMessage });
   const transcribe = useCallback((audio: Float32Array) => {
     const { whisper: model, language, terms: hints } = config.current;
     return window.milagre.dictation
@@ -153,21 +176,22 @@ export function useVoiceCall(
   }, []);
   useLayoutEffect(() => {
     known.current = messages;
-    config.current = { voices, whisper, language: spokenLanguage, send, terms };
+    config.current = { voices, whisper, language: spokenLanguage, send, terms, stopMessage };
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback, cue }), []);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue }), []);
   const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), [setError]);
 
   const move = useCallback(
     (next: CallPhase) => {
       if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
       live.current = next;
-      tracker.current.setStrict(next === "speaking");
+      tracker.current.setStrict(next === "speaking" || next === "thinking");
       setPhase(next);
     },
     [setPhase],
   );
+  const mute = useMute(live, move);
 
   const stopSpeaking = useCallback((cancel = true) => {
     const current = playback.current;
@@ -190,8 +214,8 @@ export function useVoiceCall(
   const listen = useCallback(() => {
     if (live.current === "off" || live.current === "muted") return;
     tracker.current.reset();
-    move("listening");
-  }, [move]);
+    move(mute.micOff.current ? "muted" : "listening");
+  }, [move, mute.micOff]);
 
   const timing = useRef<ReturnType<typeof voiceTiming> | null>(null);
   const notice = useRef<{ text: string; line?: Line } | null>(null);
@@ -208,9 +232,12 @@ export function useVoiceCall(
         fail: (text) => fail(text, true),
         create: (options) => createSpeaker({ ...options, level }),
         synthesize: (line) => speakLine(line, config.current.voices),
+        stopMessage: (messageId) => void config.current.stopMessage(messageId).catch(() => {}),
       }),
     [refs, listen, move, stopSpeaking, fail],
   );
+
+  const resumeWaiting = useCallback(() => response().resume(known.current), [response]);
 
   /** What you said, written down and sent; a noise or a filler word is dropped, and an interrupted reply carries on. */
   const endTurn = useCallback(
@@ -230,20 +257,21 @@ export function useVoiceCall(
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!resumeSpeaking() && live.current === "listening") listen();
+        if (!resumeSpeaking() && !resumeWaiting() && live.current === "listening") listen();
         return;
       }
       setError(null);
       response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, response, resumeSpeaking, setError, transcribe],
+    [fail, listen, response, resumeSpeaking, resumeWaiting, setError, transcribe],
   );
 
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
-      if (now !== "listening" && now !== "speaking") return;
+      if (event.type === "start" && now === "thinking" && holdThinking(refs)) move("listening");
+      else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void window.milagre.warmOrchestratorCall({ voices: config.current.voices }).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
         request.current.clear();
@@ -253,7 +281,7 @@ export function useVoiceCall(
         return;
       }
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
-      if (event.type === "misfire") return void resumeSpeaking();
+      if (event.type === "misfire") return void (resumeSpeaking() || resumeWaiting());
       const turn = tracker.current.turn;
       if (event.type === "timeout") return void endTurn(event.audio, early.current.take(turn, event.voiced));
       if (event.type !== "pause") return;
@@ -273,14 +301,14 @@ export function useVoiceCall(
           checking.current = false;
         });
     },
-    [endTurn, move, resumeSpeaking, transcribe],
+    [endTurn, move, refs, resumeSpeaking, resumeWaiting, transcribe],
   );
 
   const openMic = useCallback(async () => {
     let queue = Promise.resolve();
     let broken = false;
     return openMicrophone((frames, loudness) => {
-      if (live.current === "muted" || live.current === "off") return;
+      if (live.current === "muted" || live.current === "off" || mute.micOff.current) return;
       if (live.current === "listening") level.current = loudness;
       queue = queue.then(async () => {
         const chances = await window.milagre.voice.speech(frames).catch((cause: unknown) => {
@@ -295,7 +323,7 @@ export function useVoiceCall(
         });
       });
     });
-  }, [fail, onTurn]);
+  }, [fail, mute.micOff, onTurn]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
 
@@ -308,13 +336,15 @@ export function useVoiceCall(
     move("off");
     setCallId(null);
     waiting.current = null;
+    held.current = null;
+    mute.reset();
     request.current.clear();
     stopSpeaking();
     closeMicrophone(mic.current);
     mic.current = null;
     tracker.current.reset();
     level.current = 0;
-  }, [move, setCallId, stopSpeaking]);
+  }, [move, mute, setCallId, stopSpeaking]);
 
   const start = useCallback(async () => {
     if (live.current !== "off") return;
@@ -345,28 +375,23 @@ export function useVoiceCall(
   }, [end, fail, listen, move, openMic, response, setCallId, setError]);
 
   const toggleMute = useCallback(() => {
-    if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
     request.current.clear();
-    if (live.current === "muted") {
-      if (!resumeSpeaking()) move("listening");
-      return;
-    }
     level.current = 0;
-    move("muted");
-  }, [move, resumeSpeaking]);
+    mute.toggle({ speaking: resumeSpeaking, waiting: resumeWaiting });
+  }, [mute, resumeSpeaking, resumeWaiting]);
 
-  /** Cuts the reply short and listens: Space, or a click on the mascot. */
+  /** Cuts the reply or the thinking short and listens: Space, or a click on the mascot. */
   const interrupt = useCallback(() => {
-    if (live.current !== "speaking" && !playback.current?.paused) return;
-    waiting.current = null;
+    if (live.current !== "speaking" && live.current !== "thinking" && !playback.current?.paused) return;
+    response().abandon(known.current);
     request.current.clear();
     stopSpeaking();
     level.current = 0;
     listen();
-  }, [listen, stopSpeaking]);
+  }, [listen, response, stopSpeaking]);
 
-  const speaking = useCallback(() => live.current === "speaking", []);
+  const speaking = useCallback(() => live.current === "speaking" || live.current === "thinking", []);
   useSpaceInterrupt(phase !== "off", speaking, interrupt);
 
   useEffect(
@@ -380,5 +405,5 @@ export function useVoiceCall(
     [stopSpeaking],
   );
 
-  return { phase, callId, setup, error, level, start, end, toggleMute, interrupt };
+  return { phase, muted: mute.muted, callId, setup, error, level, start, end, toggleMute, interrupt };
 }

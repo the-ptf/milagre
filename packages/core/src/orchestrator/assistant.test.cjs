@@ -211,3 +211,76 @@ test("only the assistant Chat gets the show and recall tools, recall searches th
   ]);
   assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
 });
+
+function stoppable(t) {
+  return { ...setup(t), halted: { stopped: [], sentNow: [], removed: [] } };
+}
+
+test("stopping the running lookup interrupts its turn, drops its answer and starts the next queued lookup at once", async (t) => {
+  const { store, said, halted } = stoppable(t);
+  const ports = {
+    chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
+    chatsHome: async () => HOME,
+    projectWorktree: async () => "main",
+    chatExists: async () => true,
+    emptyChat: async () => 7,
+    send: async () => {},
+    replyAfter: async (_chat, messageId) => (messageId === said.id ? { text: "The PR merged.", outcome: "completed" } : { text: "", outcome: null }),
+    stop: async (key) => halted.stopped.push(key),
+    sendNow: async (key, messageId) => halted.sentNow.push([key, messageId]),
+    removeQueued: async (key, messageId) => halted.removed.push([key, messageId]),
+  };
+  store.update((current) => ({ ...current, assistant: { projectPath: HOME, sessionId: 7 } }));
+  const assistant = createAssistant({ store, settings: () => store.read().settings, ports, now: () => 1000 });
+  await assistant.ask({ messageId: said.id, text: "how is PR 12?", permissionMode: "auto" });
+  const next = store.addMessage({ role: "user", text: "what tasks are running?", pending: true });
+  await assistant.ask({ messageId: next.id, text: next.text, permissionMode: "auto" });
+
+  assert.equal(await assistant.stop(said.id), true);
+  assert.equal(store.read().messages.find((message) => message.id === said.id).pending, false);
+  assert.deepEqual(halted.sentNow, [[`${HOME}#7`, next.id]], "the next lookup jumps the held queue");
+  assert.deepEqual(halted.stopped, []);
+
+  assistant.observe(`${HOME}#7`, { type: "turn-cancelled" });
+  await settled();
+  assert.equal(
+    store.read().messages.some((message) => message.answers === said.id),
+    false,
+    "the stopped lookup's late answer never lands",
+  );
+  assert.equal(store.read().messages.find((message) => message.id === next.id).pending, true, "the stopped turn's end isn't the next one's");
+  assert.equal(await assistant.stop(said.id), false);
+});
+
+test("stopping a lone lookup interrupts its Chat, and stopping one still queued only takes it out of the queue", async (t) => {
+  const { store, said, halted } = stoppable(t);
+  const ports = {
+    chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
+    chatsHome: async () => HOME,
+    projectWorktree: async () => "main",
+    chatExists: async () => true,
+    emptyChat: async () => 7,
+    send: async () => {},
+    replyAfter: async () => ({ text: "Two tasks are running.", outcome: "completed" }),
+    stop: async (key) => halted.stopped.push(key),
+    sendNow: async (key, messageId) => halted.sentNow.push([key, messageId]),
+    removeQueued: async (key, messageId) => halted.removed.push([key, messageId]),
+  };
+  store.update((current) => ({ ...current, assistant: { projectPath: HOME, sessionId: 7 } }));
+  const assistant = createAssistant({ store, settings: () => store.read().settings, ports, now: () => 1000 });
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
+  const queued = store.addMessage({ role: "user", text: "and the PRs?", pending: true });
+  await assistant.ask({ messageId: queued.id, text: queued.text, permissionMode: "auto" });
+
+  await assistant.stop(queued.id);
+  assert.deepEqual(halted.removed, [[`${HOME}#7`, queued.id]]);
+  assert.deepEqual(halted.stopped, []);
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(store.read().messages.find((message) => message.answers === said.id)?.text, "Two tasks are running.");
+
+  const lone = store.addMessage({ role: "user", text: "how is PR 12?", pending: true });
+  await assistant.ask({ messageId: lone.id, text: lone.text, permissionMode: "auto" });
+  await assistant.stop(lone.id);
+  assert.deepEqual(halted.stopped, [`${HOME}#7`]);
+});

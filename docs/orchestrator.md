@@ -141,6 +141,13 @@ that lookup is queued, running, or due to resume. Removing it from the Chat queu
 owner’s message id and the removed queue entry’s id in the same Chat update. Retry reads that note even if the host
 quit before Angelo received the removal notification. If the work was abandoned, Angelo reports the interruption so the
 owner can ask again. Angelo removes the recovery record after saving the reply.
+
+The working line has Stop on desktop and phone (`orchestrator:message:stop`, `stopMessage` in `task-flow.cjs`). It
+settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup the Chat is
+running is interrupted (`assistant.stop`); one still queued is taken out of the Chat queue. A cancelled turn holds a Chat's
+queue, so the next lookup there is sent with `chat:queue-send` instead of waiting behind the held queue, and the stopped
+turn's end is not read as the next lookup's. A call's next message, which waits for the one before to be decided, goes at
+once.
 The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
@@ -201,6 +208,13 @@ echo cancellation. It lowers the volume first and pauses only for sustained spee
 resumes the reply. If transcription takes over a second after an interruption ends, playback can resume while the
 transcript finishes. A real request still replaces the reply. Only fresh microphone frames rearm the phone's one
 reopen attempt per outage.
+
+While the call thinks, speech is heard as over a reply (`setStrict`): a voice over the thinking music stops the music
+and puts the wait aside (`holdThinking`). If it was only a noise, the call waits again and says what of the answer came
+(`resumeThinking`). A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
+stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. Tapping the mascot
+while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
+thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
 
 After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
 starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up

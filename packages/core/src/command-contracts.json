@@ -959,6 +959,17 @@
         }
       ]
     },
+    "orchestrator:message:stop": {
+      "parameters": [
+        {
+          "name": "messageId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },

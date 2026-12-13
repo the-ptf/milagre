@@ -158,6 +158,12 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
   };
 }
 
+/** The Chat queue entry that holds the message Angelo sent there as `clientMessageId`, if it hasn't started. */
+async function queuedId(states, key, clientMessageId) {
+  const session = (await states.get(projectOfKey(key)))?.sessions?.[sessionIdFromKey(key)];
+  return session?.queued?.find((entry) => entry.clientMessageId === clientMessageId)?.id ?? null;
+}
+
 async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
   let result;
   await states.update(
@@ -290,6 +296,14 @@ function registerOrchestrator(
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
       stop: (key) => stopChat(key),
+      sendNow: async (key, clientMessageId) => {
+        const id = await queuedId(states, key, clientMessageId);
+        if (id) await commands.get("chat:queue-send")({}, key, id);
+      },
+      removeQueued: async (key, clientMessageId) => {
+        const id = await queuedId(states, key, clientMessageId);
+        if (id) await commands.get("chat:queue-remove")({}, key, id);
+      },
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
@@ -464,6 +478,7 @@ function registerTaskCommands(commands, orchestrator, memorySync, store, heldSta
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
   commands.handle("orchestrator:files:held", (_event, request) => orchestrator.heldFiles(request ?? {}));
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
+  commands.handle("orchestrator:message:stop", (_event, messageId) => orchestrator.stopMessage(String(messageId)));
   commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
   commands.handle("orchestrator:cancel-handoff", (_event, request) => orchestrator.cancelHandoff(request ?? {}));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
