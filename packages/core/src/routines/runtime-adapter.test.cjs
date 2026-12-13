@@ -2148,6 +2148,17 @@ test("a lost or mismatched runner binding blocks recovery and removal cancels th
   }
 });
 
+test("a failed runner still identifies the origin when the tray cannot be updated", (t) => {
+  const { routines, chats, runner } = watchedRunner(t);
+  chats.turns = new Map([[runner, { guard: { runner: true } }]]);
+  routines.useAngelo({
+    settings() {
+      throw new Error("unavailable");
+    },
+  });
+  assert.equal(routines.observe(runner, { type: "turn-failed", message: "failed" }), chatId);
+});
+
 test("a failed write leaves a runner reset unclaimed and retryable", (t) => {
   const { routines, runner, dir } = watchedRunner(t);
   const policy = routines.resumePolicy(runner);

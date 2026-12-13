@@ -713,10 +713,10 @@ function createRoutines({
       if (busyRunChats.has(chatId) && isTurnEnd(event)) sweepAfterTurn(chatId);
       try {
         scheduler.observe(chatId, event);
-        return angelo.observe(chatId, event);
       } catch (error) {
         console.warn("[routines] observe failed", error);
       }
+      return angelo.observe(chatId, event);
     },
     sweepRunChats,
     chatArchived: (chatId) => scheduler.chatArchived(chatId),

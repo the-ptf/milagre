@@ -85,6 +85,65 @@ test("auto-switch moves to the next ready account that isn't limited, and stops 
   assert.equal(calls.length, 2);
 });
 
+test("a runner losing permission before account assignment preserves the Project and sibling retries", async (t) => {
+  const { registerAccountScopes } = require("./runtime/accounts-wiring.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "switch-watch-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const changes = [];
+  let allowed = false;
+  let onRead = () => {};
+  const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
+  const { limitSwitch } = registerAccountScopes({
+    dataDir: dir,
+    options: {},
+    commands: { handle() {} },
+    accounts: {
+      scope: async () => snapshot,
+      assign: () => {
+        changes.push("assign");
+        return snapshot;
+      },
+    },
+    projectRegistry: () => ({ list: async () => [{ id: 1, name: "project", path: PROJECT }], snapshot: async () => ({}) }),
+    chatsHome: { exists: async () => false },
+    queueAccountMutation: (run) => run(),
+    scopeStates: {
+      has: () => true,
+      get: async () => {
+        onRead();
+        return { sessions: { 3: { id: 3, limitTurn: { provider: "claude" } }, 4: { id: 4, limitResume: { provider: "claude" } } } };
+      },
+    },
+    chats: {
+      resumePolicy: () => ({ allowed: () => allowed }),
+      limitResumeGenerations: new Map([
+        [`${PROJECT}#3`, 1],
+        [`${PROJECT}#4`, 1],
+      ]),
+      invalidateLimitResume: (_, id) => changes.push(["invalidate", id]),
+      cancelLimitResume: async (_, id) => changes.push(["cancel", id]),
+      continueAfterLimit: async () => {
+        changes.push("continue");
+        return true;
+      },
+    },
+  });
+  limitSwitch.setAutoSwitch(true);
+  const attempt = () => limitSwitch.observe(`${PROJECT}#3`, failed("default", RESET), { valid: () => true });
+  assert.equal(await attempt(), null);
+  assert.deepEqual(changes, []);
+  allowed = true;
+  onRead = () => {
+    allowed = false;
+  };
+  assert.equal(await attempt(), null);
+  assert.deepEqual(changes, []);
+  allowed = true;
+  onRead = () => {};
+  assert.equal((await attempt()).continued, true);
+  assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4], "continue"]);
+});
+
 test("auto-switch leaves a Project someone already moved to another account", async () => {
   const { limits, calls } = setup({ effectiveId: "work" });
   limits.setAutoSwitch(true);
