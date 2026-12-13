@@ -108,12 +108,11 @@ function babysitRoute(chats, pending, routine, runner) {
   const origin = routine.target.chatId;
   const plan = chats.angeloPlan?.(routine) ?? null;
   const busy = pending.has(origin) || chats.busy(origin);
-  if (plan?.hold || (busy && !plan?.whileBusy) || Boolean(plan) !== Boolean(runner)) return null;
+  if (plan?.hold || busy || Boolean(plan) !== Boolean(runner)) return null;
   if (runner && (runner.authorized?.() === false || pending.has(runner.chatId) || chats.busy(runner.chatId))) return null;
-  const settings = routine.trigger.settings;
   return {
     to: runner?.chatId ?? origin,
-    settings: busy ? { ...settings, level: 1 } : settings,
+    settings: routine.trigger.settings,
     extra: plan?.prompt ?? "",
     claimed: runner?.settings ?? null,
     pinned: Boolean(runner?.settings),
@@ -158,7 +157,14 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
   const canStart = () => canStartPass({ stopped: stopped(), store, run, routine, now, chatGone, finish });
   if (!canStart()) return;
   const plan = chats.angeloPlan?.(routine);
-  const prepare = plan && !plan.hold && (plan.whileBusy || (!pending.has(chatId) && !chats.busy(chatId)));
+  const busy = pending.has(chatId) || chats.busy(chatId);
+  if (busy && plan?.whileBusy && !plan.hold) {
+    const summary = run.event.summary || `PR #${routine.trigger.number} changed`;
+    finish(run, undefined, { status: "acted", title: summary.slice(0, 80), summary });
+    plan.reported();
+    return;
+  }
+  const prepare = plan && !plan.hold && !busy;
   let runner = null;
   if (prepare) {
     try {
@@ -188,7 +194,7 @@ async function deliverPullRequest(routine, run, { stopped, store, chats, pending
     const latest = chats.angeloPlan?.(current);
     if (!runner) return !latest;
     if (!latest || latest.hold || runner.authorized?.() === false) return false;
-    return (!pending.has(chatId) && !chats.busy(chatId)) || (latest.whileBusy && message.context.babysit.level === 1);
+    return !pending.has(chatId) && !chats.busy(chatId);
   };
   const entry = { runId: run.id, sent: false, turnStarted: false, comment: true };
   if (run.preparingRunner && !store.attachChat(run.id, { chatId: route.to })) return;

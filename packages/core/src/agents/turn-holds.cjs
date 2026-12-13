@@ -13,7 +13,7 @@ function createTurnHolds(pendingSends) {
     if (left > 0) sendingChats.set(chatId, left);
     else sendingChats.delete(chatId);
   };
-  async function waitFor(chatId) {
+  async function waitForRelease(chatId) {
     for (let held = holds.get(chatId); held; held = holds.get(chatId)) await held;
   }
   return {
@@ -33,7 +33,7 @@ function createTurnHolds(pendingSends) {
       const pending = pendingSends.get(key) ?? new Set();
       if (chatId) count(chatId, 1);
       const turn = (async () => {
-        if (chatId && holds.has(chatId)) await waitFor(chatId);
+        if (chatId && holds.has(chatId)) await waitForRelease(chatId);
         return start();
       })();
       pendingSends.set(key, pending.add(turn));
@@ -48,4 +48,12 @@ function createTurnHolds(pendingSends) {
   };
 }
 
-module.exports = { createTurnHolds };
+async function waitFor(condition, timeoutMs, message) {
+  const started = Date.now();
+  while (!condition()) {
+    if (Date.now() - started > timeoutMs) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+module.exports = { createTurnHolds, waitFor };

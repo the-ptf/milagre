@@ -1749,12 +1749,31 @@ test("a pull-request run is sent to its own chat with the babysit prompt", async
   assert.equal(ctx.store.runs(routine.id)[0].status, "running");
 });
 
-test("a PR Angelo took over is babysat in Angelo's own Chat, reporting only while its owner works in theirs", async () => {
+test("Right away reports the update without giving an agent access to the busy Worktree", async () => {
+  const reports = [];
+  const ctx = triggers({
+    chatOptions: {
+      angeloPlan: () => ({ whileBusy: true, reported: () => reports.push("updated") }),
+      angeloRunner: async () => assert.fail("no runner while the owner works"),
+    },
+  });
+  const routine = createBabysit(ctx, { level: 4 }, { angelo: true });
+  ctx.state.busy.add("c1");
+  ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
+  await ctx.scheduler.tick();
+  assert.deepEqual(reports, ["updated"]);
+  assert.deepEqual(ctx.calls.send, []);
+  const [run] = ctx.store.runs(routine.id);
+  assert.equal(run.status, "acted");
+  assert.equal(run.summary, prEvent(1).summary);
+  assert.equal(ctx.store.hasPending(routine.id), false);
+});
+
+test("a PR Angelo took over runs in its own Chat only while the owner stays idle", async () => {
   const angelo = { whileBusy: true, prompt: "\n\nYou are Angelo." };
   const runner = { chatId: "angelo", settings: { provider: "claude", model: "opus" } };
   const ctx = triggers({ chatOptions: { ...onFeature, angeloPlan: () => angelo, angeloRunner: async () => runner } });
   const routine = createBabysit(ctx, { level: 4 }, { angelo: true });
-  ctx.state.busy.add("c1");
   ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
   await ctx.scheduler.tick();
   assert.equal(ctx.calls.send.length, 1);
@@ -1763,7 +1782,10 @@ test("a PR Angelo took over is babysat in Angelo's own Chat, reporting only whil
   assert.equal(ctx.store.runs(routine.id)[0].chatId, sent.chatId);
   assert.equal(ctx.store.runs(routine.id)[0].preparingRunner, undefined);
   assert.equal(sent.context.babysit.runner, true);
-  assert.equal(sent.context.babysit.level, 1);
+  assert.equal(sent.context.babysit.level, 4);
+  assert.equal(sent.canDeliver(), true);
+  ctx.state.busy.add("c1");
+  assert.equal(sent.canDeliver(), false);
   assert.match(sent.prompt, /You are Angelo\./);
   assert.ok(sent.prompt.endsWith(BABYSIT_PASS_HINT));
   assert.deepEqual(sent.settings, runner.settings);
@@ -2154,7 +2176,7 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
     const routine = createBabysit(ctx, { level: 4 });
     ctx.scheduler.enqueueEvent(routine.id, prEvent(1));
     await ctx.scheduler.tick();
-    const sent = ["now", "level", "branch"].includes(change);
+    const sent = ["level", "branch"].includes(change);
     assert.equal(ctx.calls.send.length, sent ? 1 : 0, change);
     if (sent) {
       assert.equal(ctx.calls.send[0].context.babysit.level, 1);
@@ -2168,7 +2190,7 @@ test("Angelo rechecks the Routine, hand-back and the origin after runner setup",
       assert.equal(ctx.calls.defer.length, 1);
       assert.deepEqual(ctx.store.runs(routine.id), []);
     }
-    if (["idle", "hold", "permission", "pause"].includes(change)) assert.equal(ctx.calls.defer.length, 1);
+    if (["idle", "now", "hold", "permission", "pause"].includes(change)) assert.equal(ctx.calls.defer.length, 1);
     if (change === "pause") {
       assert.deepEqual(ctx.store.runs(routine.id), []);
       ctx.store.update(routine.id, { enabled: true });

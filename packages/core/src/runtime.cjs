@@ -596,10 +596,10 @@ function createRuntime(options) {
       Object.assign(request, turnDefaults.resolve(request));
       request.images = await mobileUploads.resolveImages(request.projectPath, request.images);
       await mobileUploads.claim(request);
+      if (request.sessionId != null) await routines?.beforeChatSend(chatKey(request.projectPath, request.sessionId));
       if (request.sessionId != null && request.context?.kind !== "compaction" && (!request.canStart || request.canStart())) {
         const chatId = chatKey(request.projectPath, request.sessionId);
-        const accountId = accounts.selected(request.provider, request.projectPath);
-        await agents.releaseLimited(chatId, request.provider, accountId, async () => {
+        await agents.releaseLimited(chatId, request.provider, accounts.selected(request.provider, request.projectPath), async () => {
           const session = (await scopeStates.get(request.projectPath)).sessions[request.sessionId];
           await chats.receive(chatId, { type: "background-tasks", tasks: [] });
           for (const agent of session?.subagents ?? []) {

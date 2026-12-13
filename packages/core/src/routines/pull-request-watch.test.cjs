@@ -312,6 +312,10 @@ test("merge uses the watched repository and GitHub's SHA check and requires a me
     return { stdout: '{"merged":true}' };
   };
   await mergeWatchedPullRequest(pr, { exec });
+  await assert.rejects(
+    mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false,"message":"Hook rejected the merge"}' }) }),
+    /Hook rejected the merge/,
+  );
   await assert.rejects(mergeWatchedPullRequest(pr, { exec: async () => ({ stdout: '{"merged":false}' }) }), /did not merge/);
 });
 
@@ -334,6 +338,19 @@ test("readiness includes unresolved threads and comments past the first hundred"
   assert.ok(result.comments.some((comment) => comment.id === "late"));
   assert.equal(isGreen(result), false);
   assert.equal(isGreen({ ...result, unresolvedThreads: [] }), true);
+});
+
+test("merge confirmation accepts pre-receive hooks and still checks the head and reviews", async () => {
+  const view = { ...VIEW, updatedAt: "2026-01-01T00:00:00Z", reviewDecision: "APPROVED", mergeStateStatus: "HAS_HOOKS", isDraft: false, statusCheckRollup: [] };
+  for (const change of [null, { headRefOid: "456def" }, { reviewDecision: "CHANGES_REQUESTED" }]) {
+    const { exec } = fakeExec({
+      view,
+      threads: () => ({ data: { repository: { pullRequest: { ...view, ...change, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } } } } } }),
+    });
+    const result = readPullRequestSnapshot({ repo: "github.com/o/r", number: 12 }, { exec, confirming: true });
+    if (change) await assert.rejects(result, /still ready/);
+    else assert.equal((await result).mergeState, "HAS_HOOKS");
+  }
 });
 
 test("merge confirmation rejects a change while paging through reviews on the same commit", async () => {

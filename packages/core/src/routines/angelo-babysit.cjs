@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { babysitStoppedText } = require("@milagre/shared/babysit");
+const { waitFor } = require("../agents/turn-holds.cjs");
 const { validAnswers } = require("../agents/questions.cjs");
 const { isGreen, mergeWatchedPullRequest, readPullRequestSnapshot } = require("./pull-request-watch.cjs");
 
@@ -144,6 +145,9 @@ function chatWorkspace(origin, state) {
 }
 
 function trayHistory(items, passes) {
+  const reports = passes
+    .filter((run) => run.status === "acted" && !run.chatId && run.summary)
+    .map((run) => ({ kind: "left", at: run.endedAt, text: `Reported while you worked in this Chat.\n${run.summary}` }));
   const interrupted = passes
     .filter((run) => run.status === "failed" && /^(cancelled|daemon restarted)\b/.test(run.error) && run.event?.summary)
     .map((run) => ({
@@ -151,7 +155,7 @@ function trayHistory(items, passes) {
       at: run.endedAt,
       text: `Pass interrupted. Check for partial work before retrying.\n${run.event.summary}`,
     }));
-  return [...items, ...interrupted].sort((a, b) => b.at - a.at).slice(0, ITEMS_MAX);
+  return [...items, ...reports, ...interrupted].sort((a, b) => b.at - a.at).slice(0, ITEMS_MAX);
 }
 
 function trayStatus({ routine, entry, snapshot }, store, chats, settings, port, cachedState, session) {
@@ -233,6 +237,48 @@ function runnerHolds(save) {
       stopping.delete(entry);
     }
   }
+}
+
+function runnerAccess(data, chats, settings, port, touch, needsYou) {
+  const stops = new Map();
+  function stopRunner(chatId) {
+    if (stops.has(chatId)) return stops.get(chatId);
+    const stopped = Promise.resolve(port().stop(chatId)).finally(() => stops.delete(chatId));
+    stops.set(chatId, stopped);
+    return stopped;
+  }
+
+  async function beforeChatSend(chatId) {
+    const active = (id) => chats.isBusy?.(id) || chats.startingTurns?.has(id) || chats.turnHolds?.sending(id);
+    for (const entry of Object.values(data.routines)) {
+      if (!entry.runner) continue;
+      if (entry.runner === chatId && (entry.held || active(entry.origin)))
+        throw Object.assign(new Error("The PR runner is waiting for its Chat."), { busy: true });
+      if (entry.origin !== chatId) continue;
+      const runner = entry.runner;
+      if (stops.has(runner) || active(runner) || needsYou(runner)) {
+        await stopRunner(runner);
+        await waitFor(() => !active(runner) && !needsYou(runner), 30_000, "The PR runner hasn't stopped yet. Try again once it has.");
+      }
+    }
+  }
+
+  /** What the scheduler does with a pass of `routine`: null runs it in its own Chat as always. */
+  function plan(routine) {
+    const entry = data.routines[routine.id];
+    if (!entry) return routine.angelo ? { hold: true } : null;
+    if (entry.origin !== routine.target.chatId || !["chat", "ask", "angelo"].includes(entry.mode)) return { hold: true };
+    if (entry.mode === "chat") return null;
+    if ((entry.mode === "ask" && !entry.accepted) || entry.held || chats.turnHolds?.sending(entry.origin)) return { hold: true };
+    const memory = settings()?.babysitMemory === false ? "" : (port()?.memory?.(projectOfKey(entry.origin)) ?? "");
+    return {
+      whileBusy: entry.mode === "angelo" && settings()?.babysitTakeOver === "now",
+      reported: () => touch(entry.origin),
+      prompt: `${ANGELO_HINT}${memory}`,
+    };
+  }
+
+  return { beforeChatSend, stopRunner, plan };
 }
 
 function runnerTarget(chatId, origin, chats, turnSettings) {
@@ -350,6 +396,8 @@ function createAngeloBabysit({
   const unsaved = new WeakSet();
   const touch = (chatId) => emit("babysit:changed", { chatId });
 
+  const { beforeChatSend, stopRunner, plan } = runnerAccess(data, chats, settings, () => port, touch, needsYou);
+
   async function createBabysit({ chatId, url, repo, number, settings: babysit, onBoard = false, babysitOn = true }) {
     const mode = modeFor({ chatId, onBoard, babysitOn }, settings());
     if (!mode) return null;
@@ -416,17 +464,6 @@ function createAngeloBabysit({
       title: `PR #${routine.trigger.number} is ready to merge`,
       body: "Angelo babysat it; merge it from its Chat.",
     });
-  }
-
-  /** What the scheduler does with a pass of `routine`: null runs it in its own Chat as always. */
-  function plan(routine) {
-    const entry = entryOf(routine.id);
-    if (!entry) return routine.angelo ? { hold: true } : null;
-    if (entry.origin !== routine.target.chatId || !["chat", "ask", "angelo"].includes(entry.mode)) return { hold: true };
-    if (entry.mode === "chat") return null;
-    if ((entry.mode === "ask" && !entry.accepted) || entry.held) return { hold: true };
-    const memory = settings()?.babysitMemory === false ? "" : (port?.memory?.(projectOfKey(entry.origin)) ?? "");
-    return { whileBusy: entry.mode === "angelo" && settings()?.babysitTakeOver === "now", prompt: `${ANGELO_HINT}${memory}` };
   }
 
   /** Angelo's runner Chat for `routine`, made in the origin's Worktree on its first pass or after it was archived. */
@@ -522,7 +559,7 @@ function createAngeloBabysit({
     else if (action === "decline") entry.mode = "chat";
     else if (action === "hand-back")
       await holds.handBack(entry, async () => {
-        if (entry.runner && (needsYou(entry.runner) || chats.isBusy?.(entry.runner))) await port.stop(entry.runner);
+        if (entry.runner && (needsYou(entry.runner) || chats.isBusy?.(entry.runner))) await stopRunner(entry.runner);
       });
     else if (action === "resume") holds.resume(entry);
     else if (action === "dismiss") entry.dismissed = true;
@@ -568,6 +605,7 @@ function createAngeloBabysit({
 
   return {
     completedTrays,
+    beforeChatSend,
     ownsStopRule(chatId, routine) {
       const entry = entryOf(routine?.id);
       return Boolean(entry?.runner === chatId && entry.mode !== "chat" && routine?.trigger?.settings?.ownRule && routine.trigger.settings.ownRuleText?.trim());

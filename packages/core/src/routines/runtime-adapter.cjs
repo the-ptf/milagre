@@ -577,12 +577,11 @@ function createRoutines({
     ...(timers.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
   });
   const linearWorkspaces = () => (linearNow()?.enabled() ? linearNow().workspaces() : []).map((item) => item.id);
-  const startedByRoutine = (chatId) => {
-    const routine = cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.routine;
-    return Boolean(routine) && routine.hidden !== false;
-  };
   const tools = createRoutineTools({
-    startedByRoutine,
+    startedByRoutine: (chatId) => {
+      const routine = cachedState(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)]?.routine;
+      return Boolean(routine) && routine.hidden !== false;
+    },
     ownsStopRule: angelo.ownsStopRule,
     store,
     scheduler,
@@ -749,6 +748,7 @@ function createRoutines({
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),
     createBabysit: (request) => angelo.createBabysit(request),
+    beforeChatSend: angelo.beforeChatSend,
     babysitStatus: (chatId) => angelo.status(chatId),
     babysitAct: (chatId, action, input) => angelo.act(chatId, action, input),
     useAngelo: (port) => angelo.use(port),

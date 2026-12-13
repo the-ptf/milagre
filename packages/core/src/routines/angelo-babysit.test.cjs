@@ -27,6 +27,7 @@ function harness({
   history = [],
   snapshot = null,
   busy = false,
+  turnHolds,
   stopping,
   accepted = true,
   saved = null,
@@ -55,7 +56,8 @@ function harness({
     runs,
     emptyChat: async () => made++,
     turnSettings: () => (saved ? null : { provider: "claude", model: "opus" }),
-    isBusy: () => busy,
+    turnHolds,
+    isBusy: (id) => (typeof busy === "function" ? busy(id) : busy),
   };
   const babysit = createAngeloBabysit({
     file,
@@ -419,6 +421,54 @@ test("a cancelled pass hands the original update back in the tray even after Res
   assert.equal(items[0].kind, "left");
   assert.match(items[0].text, /before retrying/);
   assert.ok(items[0].text.endsWith(event.summary));
+});
+
+test("a send in the origin waits for the runner to become idle and bars new passes during the handoff", async () => {
+  const { createTurnHolds } = require("../agents/turn-holds.cjs");
+  const turnHolds = createTurnHolds(new Map());
+  const active = new Set();
+  const stop = Promise.withResolvers();
+  const { babysit, open, stopped } = harness({ turnHolds, busy: (id) => active.has(id), stopping: stop.promise });
+  const routine = await open();
+  const runner = await babysit.runner(routine, { id: "run1" });
+  active.add(runner.chatId);
+  let started = false;
+  const sending = turnHolds.send({ projectPath: "/project", sessionId: 2 }, async () => {
+    await babysit.beforeChatSend(ORIGIN);
+    assert.equal(active.has(runner.chatId), false);
+    started = true;
+  });
+  assert.deepEqual(stopped, [runner.chatId]);
+  assert.deepEqual(babysit.plan(routine), { hold: true });
+  await assert.rejects(babysit.beforeChatSend(runner.chatId), { busy: true });
+  stop.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(started, false);
+  active.delete(runner.chatId);
+  await sending;
+  assert.equal(started, true);
+  assert.ok(babysit.plan(routine).prompt);
+});
+
+test("a failed stop blocks the owner's send instead of letting both turns work", async () => {
+  const stop = Promise.withResolvers();
+  const { babysit, open } = harness({ busy: true, stopping: stop.promise });
+  await babysit.runner(await open(), { id: "run1" });
+  const sending = babysit.beforeChatSend(ORIGIN);
+  stop.reject(new Error("could not stop"));
+  await assert.rejects(sending, /could not stop/);
+});
+
+test("a busy report shows the original PR change in the tray without a runner", async () => {
+  const history = [{ status: "acted", summary: "Check failed: unit", endedAt: 42 }];
+  const { babysit, open } = harness({ history, angelo: { ...ANGELO, babysitTakeOver: "now" } });
+  const plan = babysit.plan(await open());
+  assert.equal(plan.whileBusy, true);
+  plan.reported();
+  const status = babysit.status(ORIGIN);
+  assert.equal(status.runnerChatId, null);
+  assert.equal(status.items[0].kind, "left");
+  assert.match(status.items[0].text, /Check failed: unit/);
 });
 
 test("a later hand-back overrides a pending resume and shares the original stop result", async () => {

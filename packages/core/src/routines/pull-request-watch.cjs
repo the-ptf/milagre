@@ -65,7 +65,7 @@ function verifyMergeRead(view, pr) {
     pr.headRefOid !== view.headRefOid ||
     pr.reviewDecision === undefined ||
     text(pr.reviewDecision) !== text(view.reviewDecision) ||
-    pr.mergeStateStatus !== "CLEAN"
+    !["CLEAN", "HAS_HOOKS"].includes(pr.mergeStateStatus)
   )
     throw new Error("GitHub couldn't confirm this PR is still ready. Check it again before merging.");
 }
