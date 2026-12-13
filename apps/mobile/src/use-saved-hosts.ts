@@ -30,11 +30,14 @@ export function useSavedHosts() {
   const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
   const loadHosts = useCallback(async () => {
     const membership = fleetStatus().catch((): FleetMembership => "none");
-    const list = await savedHosts.list();
-    setHosts(list);
-    for (const saved of list) if (saved.routes || saved.token !== FLEET_CHANNEL_TOKEN) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
-    setFleet(await membership);
-    return list;
+    try {
+      const list = await savedHosts.list();
+      setHosts(list);
+      for (const saved of list) if (saved.routes || saved.token !== FLEET_CHANNEL_TOKEN) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
+      return list;
+    } finally {
+      setFleet(await membership);
+    }
   }, []);
   useRefreshFleet(loadHosts);
   // Saved computers are read once at launch; the startup splash waits for them.
