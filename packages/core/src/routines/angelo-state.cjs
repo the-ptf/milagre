@@ -76,7 +76,7 @@ function watchState(file, store) {
   function assertWritable() {
     if (fault) throw fault;
   }
-  function save() {
+  function save(next = data) {
     if (!where) return;
     assertWritable();
     if (backup) {
@@ -85,9 +85,14 @@ function watchState(file, store) {
       console.warn("[babysit] Preserved invalid watch data in", copy);
       backup = undefined;
     }
-    writeAtomic(where, data);
+    writeAtomic(where, next);
   }
-  return { data, save, assertWritable };
+  function savePatch(id, patch) {
+    const entry = data.routines[id];
+    save({ routines: { ...data.routines, [id]: { ...entry, ...patch } } });
+    Object.assign(entry, patch);
+  }
+  return { data, save, savePatch, assertWritable };
 }
 
 module.exports = { watchState };

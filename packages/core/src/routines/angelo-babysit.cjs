@@ -499,7 +499,7 @@ function createAngeloBabysit({
   notifyWaiting = () => {},
   now = Date.now,
 }) {
-  const { data, save, assertWritable } = watchState(file, store);
+  const { data, save, savePatch, assertWritable } = watchState(file, store);
   const refreshed = new Map();
   let port = null;
   const settings = () => port?.settings?.() ?? null;
@@ -588,13 +588,7 @@ function createAngeloBabysit({
     const found = routineFor(chatId);
     if (!found || found.entry.notified || status(chatId)?.state !== "ready") return;
     const { routine, entry } = found;
-    entry.notified = true;
-    try {
-      save();
-    } catch (error) {
-      delete entry.notified;
-      throw error;
-    }
+    savePatch(routine.id, { notified: true });
     notifyWaiting({
       chatId: entry.origin,
       requestId: `babysit-ready:${routine.id}`,
@@ -669,20 +663,21 @@ function createAngeloBabysit({
     if (!found || input.routineId !== found.routine.id) throw new Error("This PR is no longer in the tray.");
     const { routine, entry } = found;
     assertWritable();
+    let patch;
     if (action === "accept" || action === "decline") {
       if (stateOf(found, chats) !== "asking") throw new Error("This watch is no longer waiting for your decision.");
-      if (action === "accept") entry.accepted = true;
-      else entry.mode = "chat";
+      patch = action === "accept" ? { accepted: true } : { mode: "chat" };
     } else if (action === "hand-back") await holds.handBack(entry, () => entry.runner && stopAndWait(entry.runner));
     else if (action === "resume") holds.resume(entry);
     else if (action === "dismiss") {
       if (!routine.completedAt || babysitWatchAction({ state: stateOf(found, chats) }) !== "dismiss")
         throw new Error("Only a finished watch can be dismissed.");
-      entry.dismissed = true;
+      patch = { dismissed: true };
     } else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
     else if (action === "merge") await mergeReady(routine, entry, input, snapshotChanged);
     else throw new Error("That isn't something Angelo does with a PR.");
-    save();
+    if (patch) savePatch(routine.id, patch);
+    else save();
     changed();
     readyNotice(chatId);
     touch(chatId);

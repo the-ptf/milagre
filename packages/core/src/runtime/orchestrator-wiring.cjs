@@ -203,7 +203,7 @@ function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopCh
     answer: (chatId, requestId, answers, images, summary) => answerQuestion({ chatId, requestId, answers, images, summary }),
   });
   commands.handle("babysit:status", (_event, chatId) => routines?.babysitStatus(String(chatId)) ?? null);
-  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(String(chatId), String(action), input ?? {}));
+  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(chatId, action, input ?? {}));
 }
 
 function isTaskChat(store, projectPath, session, taskId) {

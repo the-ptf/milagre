@@ -2397,6 +2397,13 @@ test("every bridge takes a secret value only through the sealed channel, never t
   assert.match(JSON.stringify(await tunneled.json()), /encrypted connection/);
   const answer = await call("agent:answer-question", [{ chatId: "/p#1", requestId: "milagre-secret-x", answers: { secret: ["v"] } }]);
   assert.equal(answer.status, 403);
+  const watch = { routineId: "r1" };
+  assert.equal((await call("babysit:act", ["/p#1", "answer", watch])).status, 403);
+  for (const action of [null, ["resume"], {}, "unknown"]) {
+    const invalid = await call("babysit:act", ["/p#1", action, watch]);
+    assert.equal(invalid.status, 400);
+    assert.match(JSON.stringify(await invalid.json()), /Invalid PR watch action/);
+  }
   assert.equal((await call("secrets:set", [secret], { [SEALED_HEADER]: "forged" })).status, 403);
   const sealed = await call("secrets:set", [secret], { [SEALED_HEADER]: SEALED_VALUE });
   assert.equal(sealed.status, 200);

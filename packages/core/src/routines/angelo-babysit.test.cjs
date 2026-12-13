@@ -675,6 +675,34 @@ test("a transient read or parse failure cannot overwrite a restored binding", as
   }
 });
 
+test("a failed consent or dismissal write leaves the watch unchanged and the decision retryable", async (t) => {
+  for (const action of ["accept", "decline", "dismiss"]) {
+    const fixture = { ...savedWatches(t), angelo: { ...ANGELO, babysitTakeOver: "ask" } };
+    const { fs, sidecar } = fixture;
+    const { babysit, open } = harness(fixture);
+    const routine = await open();
+    if (action === "dismiss") {
+      Object.assign(routine, { enabled: false, completedAt: 1000, completedReason: "closed" });
+      babysit.noteStopped(routine, "closed");
+    }
+    const before = babysit.status(ORIGIN);
+    const decide = () => babysit.act(ORIGIN, action, { routineId: routine.id });
+    fs.renameSync(sidecar, sidecar + ".saved");
+    fs.mkdirSync(sidecar);
+    await assert.rejects(decide());
+    assert.deepEqual(babysit.status(ORIGIN), before);
+    if (action !== "dismiss") assert.deepEqual(babysit.plan(routine), { hold: true });
+    fs.rmdirSync(sidecar);
+    fs.renameSync(sidecar + ".saved", sidecar);
+    const after = await decide();
+    if (action === "accept") {
+      assert.equal(after.state, "waiting");
+      await assert.rejects(decide(), /no longer waiting/);
+    } else assert.equal(after, null);
+    assert.deepEqual(harness(fixture).babysit.status(ORIGIN), after);
+  }
+});
+
 test("only mergeable green snapshots notify, and failed notice writes remain retryable", async (t) => {
   const fixture = savedWatches(t);
   const { fs, sidecar } = fixture;

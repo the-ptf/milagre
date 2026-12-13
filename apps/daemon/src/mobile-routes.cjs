@@ -1,5 +1,6 @@
 const { isSealed, sealedPhone } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
+const { contractFor } = require("@milagre/core/command-input");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
 const { ATTACHMENT_PART_TYPE, readAttachmentPart } = require("@milagre/shared/attachment-upload");
@@ -23,6 +24,7 @@ const {
 const MAX_BODY = 1024 * 1024;
 const MAX_CHAT_LISTS = 20;
 const CHAT_LIST_READS = 4;
+const BABYSIT_ACTIONS = contractFor("babysit:act").inputSchema.properties.action.enum;
 
 const contentType = (req) => req.headers["content-type"]?.split(";")[0].trim();
 
@@ -193,6 +195,7 @@ function createMobileRoutes({
   };
   async function dispatch(req, method, args) {
     if (!METHODS.has(method)) throw failure(403, "Command is not available from mobile");
+    if (method === "babysit:act" && !BABYSIT_ACTIONS.includes(args[1])) throw failure(400, "Invalid PR watch action");
     const request = { method, args };
     if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
