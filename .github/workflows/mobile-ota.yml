@@ -99,6 +99,10 @@ jobs:
         run: |
           EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD)
           export EXPO_PUBLIC_GIT_COMMIT
+          if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code --heads origin "$GITHUB_REF_NAME" > /dev/null; then
+            echo "::error::$GITHUB_REF_NAME is gone from origin: it merged back and main publishes for its build now."
+            exit 1
+          fi
           signing=()
           if [ -n "${CODE_SIGNING_CERTIFICATE:-}" ]; then
             key="$RUNNER_TEMP/expo-updates-private-key.pem"
@@ -106,6 +110,7 @@ jobs:
             (umask 077 && printf '%s\n' "$EXPO_UPDATES_PRIVATE_KEY" > "$key")
             signing=(--private-key-path "$key")
           fi
+          unset EXPO_UPDATES_PRIVATE_KEY
           npx eas-cli@latest update --channel testflight --environment production --platform "$PLATFORM" --message "$MESSAGE ($GITHUB_REF_NAME $EXPO_PUBLIC_GIT_COMMIT)" "${signing[@]}" --non-interactive --json > "$RUNNER_TEMP/update.json"
           node -e '
             const [u] = JSON.parse(require("fs").readFileSync(process.env.RUNNER_TEMP + "/update.json", "utf8"));

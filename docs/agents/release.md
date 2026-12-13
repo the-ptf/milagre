@@ -21,7 +21,9 @@ Native work waits on a `release/native-N` branch so `main` keeps shipping OTA up
 3. **Merge `main` in** regularly (a merge, never a rebase), so the branch carries every JS change and its OTA updates don't roll phones back.
 4. **Build** by dispatching Mobile release from `release/native-N`. Its build has the branch's fingerprint.
 5. **OTA from both.** Mobile OTA runs from `main` or `release/native-*`. It fingerprints the checked-out branch and publishes only when a finished build on channel `testflight` has that exact runtime, whichever branch made it, so `main`'s updates keep reaching the current build and the branch's reach the new one. A JS fix that the new build needs lands on `main`, is merged into the branch, and is published from both.
-6. **Merge back** on the day the build ships (TestFlight and the Android APK): a PR from `release/native-N` into `main` with the `native-build-approved` label. From then on `main`'s fingerprint is the new build's, `main` takes over its OTA updates, and the release branch is deleted. The next native change cuts `release/native-N+1`.
+6. **Merge back** on the day the build ships (TestFlight and the Android APK): a PR from `release/native-N` into `main` with the `native-build-approved` label. From then on `main`'s fingerprint is the new build's and `main` takes over its OTA updates. Delete the release branch in the same step: Mobile OTA refuses to publish from a `release/native-*` branch that is gone from origin, so a run that started before the merge-back can't publish older JS over `main`'s. The next native change cuts `release/native-N+1`.
+
+Between building from the release branch and merging it back, don't run Mobile release from `main`: its Android APK would replace the release branch's on the same GitHub release, and the site serves whichever was uploaded last.
 
 `npm run update:testflight -- --message "<what changed>"` in `apps/mobile` is the local fallback. It publishes the checked-out tree for both platforms with no fingerprint check, so check the fingerprint against the latest build first ([apps/mobile/AGENTS.md](../../apps/mobile/AGENTS.md)).
 
@@ -35,7 +37,7 @@ Builds whose `app.json` sets `updates.codeSigningCertificate` (`./certs/certific
 | Private key, CI         | GitHub Actions secret `EXPO_UPDATES_PRIVATE_KEY` on the `mobile-ota` environment   |
 | Private key, local copy | `~/.private_keys/milagre-ota-signing/private-key.pem` on the maintainer's computer |
 
-Mobile OTA reads the checked-out `app.json`. With a certificate it writes the secret to a mode-600 file under the runner's temp directory, passes it to `eas update --private-key-path`, and removes it when the step ends; it fails before installing anything when the certificate is configured and the secret or the certificate file is missing. Without a certificate it publishes unsigned. `npm run update:testflight` does the same with the local copy of the key.
+Mobile OTA reads the checked-out `app.json`. The key reaches only the publish step, which removes it from the environment before `eas update` runs; `eas update` still runs the checkout's bundler and config while it signs, so the key is as safe as `main` and `release/native-*`, the only branches the workflow runs from. With a certificate it writes the secret to a mode-600 file under the runner's temp directory, passes it to `eas update --private-key-path`, and removes it when the step ends; it fails before installing anything when the certificate is configured and the secret or the certificate file is missing. Without a certificate it publishes unsigned. `npm run update:testflight` does the same with the local copy of the key.
 
 Never commit the private key. `eas update` looks for `private-key.pem` next to the certificate when no path is given, so never put a copy in `apps/mobile/certs/`. `apps/mobile/.gitignore` ignores `*.pem`; add the certificate with `git add -f`, because changing that `.gitignore` changes the fingerprint.
 
