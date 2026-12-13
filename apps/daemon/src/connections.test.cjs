@@ -193,6 +193,43 @@ test("a paired computer's retry of an accepted send answers after its file is go
   assert.equal((await studio.call("chat:send", [{ ...send, clientMessageId: "retry-2" }])).error?.code, "NOT_AVAILABLE_REMOTELY");
 });
 
+test("an accepted send keeps its checked paths, not the request's inline image bytes", async (t) => {
+  const { createAttachmentCheck } = require("./remote-reach.cjs");
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-kept-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "a.png");
+  await fs.writeFile(file, "a");
+  const check = createAttachmentCheck({ dataDir: dir, call: async () => [dir] });
+  const send = {
+    projectPath: dir,
+    clientMessageId: "kept",
+    files: [file],
+    images: [
+      { id: "i", path: file, data: "first" },
+      { id: "j", data: "inline" },
+    ],
+  };
+  const [checked] = await check("chat:send", [send], "studio");
+  check.accepted("chat:send", [checked], "studio");
+  await fs.rm(file);
+  const [retried] = await check(
+    "chat:send",
+    [
+      {
+        ...send,
+        images: [
+          { id: "i", path: file, data: "second" },
+          { id: "j", data: "inline" },
+        ],
+      },
+    ],
+    "studio",
+  );
+  assert.deepEqual(retried.files, [path.join(dir, "a.png")]);
+  assert.equal(retried.images[0].data, "second", "the retry's own bytes go on, the first send's are not kept");
+  assert.equal(retried.images[0].path, path.join(dir, "a.png"));
+});
+
 test("a paired computer's unfinished uploads count against its own key whatever device it names", async (t) => {
   const daemon = await daemonFixture(t);
   const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-peer-uploads-")));

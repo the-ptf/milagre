@@ -2183,6 +2183,27 @@ test("phone uploads above 5 MiB fit the HTTP and daemon carriers and sends use i
   );
 });
 
+test("a phone's retry of an accepted send answers after its managed upload is removed", async (t) => {
+  const { project, request, rpc } = await fixture(t);
+  await rpc("project:open", [project]);
+  const uploaded = await request("/attachments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectPath: project, name: "notes.txt", base64: Buffer.from("notes").toString("base64") }),
+  });
+  const file = (await uploaded.json()).result;
+  const send = { projectPath: project, worktreeId: 1, body: "read", files: [file.path], clientMessageId: "managed-retry", provider: "claude", model: "test" };
+  const first = await rpc("chat:send", [send]);
+  assert.equal(first.status, 200);
+  const sessionId = (await first.json()).result.sessionId;
+  await fs.rm(file.path);
+  const retry = await rpc("chat:send", [send]);
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).result.sessionId, sessionId);
+  const fresh = await rpc("chat:send", [{ ...send, clientMessageId: "managed-new" }]);
+  assert.equal(fresh.status, 403, "a new send is still checked");
+});
+
 test("each phone on the sealed channel has its own share of unfinished uploads", async (t) => {
   const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
   const { project, request, rpc } = await fixture(t);
