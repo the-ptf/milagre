@@ -7,7 +7,8 @@ import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { lanRoutes } from "./routes-native";
 import { pauseFleetTransports } from "./relay-native";
 import { useFleetSetting } from "./fleet-setting";
-import { useRefreshFleet } from "./fleet-native";
+import { fleetStatus, useRefreshFleet } from "./fleet-native";
+import type { FleetMembership } from "./fleet-choices";
 
 export function useFleetDisconnect(client: Client | null, disconnect: () => void) {
   const [enabled] = useFleetSetting();
@@ -24,11 +25,13 @@ export function useFleetDisconnect(client: Client | null, disconnect: () => void
 
 export function useSavedHosts() {
   const [hosts, setHosts] = useState<SavedHost[]>([]);
+  const [fleet, setFleet] = useState<FleetMembership>("none");
   const [booted, setBooted] = useState(false);
   const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
   const loadHosts = useCallback(async () => {
-    const list = await savedHosts.list();
+    const [list, membership] = await Promise.all([savedHosts.list(), fleetStatus().catch((): FleetMembership => "none")]);
     setHosts(list);
+    setFleet(membership);
     for (const saved of list) if (saved.routes || saved.token !== FLEET_CHANNEL_TOKEN) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
     return list;
   }, []);
@@ -42,5 +45,5 @@ export function useSavedHosts() {
       savedNavigation.read().then(setLastLocation),
     ]).finally(() => setBooted(true));
   }, [loadHosts]);
-  return { hosts, booted, lastLocation, setLastLocation, loadHosts };
+  return { hosts, fleet, booted, lastLocation, setLastLocation, loadHosts };
 }
