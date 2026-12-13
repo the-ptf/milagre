@@ -1379,7 +1379,7 @@ test("removing a queued scope lookup settles just its selection without another 
           },
         });
       let chats = host();
-      chats.startingTurns.set(key, { provider: "claude" });
+      chats.startingTurns.set(key, { provider: "kiro" });
       const accepted = Promise.withResolvers();
       ports.send = (request) => {
         const sending = chats.send(request);
@@ -1414,7 +1414,7 @@ test("removing a queued scope lookup settles just its selection without another 
       }
       if (phase !== "live" && phase !== "save failure") {
         chats = host();
-        chats.startingTurns.set(key, { provider: "claude" });
+        chats.startingTurns.set(key, { provider: "kiro" });
         current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
         angelo = createOrchestrator({ store: current, ports });
         assert.equal(current.task(task.id).state, "failed");

@@ -101,7 +101,7 @@ async function browserChecks() {
   }
   function ask(key, name) {
     const abort = new AbortController();
-    const verdict = relays.at(-1).allowComputer({ key, name, signal: abort.signal, waiting() {} });
+    const verdict = relays.at(-1).awaitAllow({ key, name, signal: abort.signal, waiting() {} });
     return { verdict, abort };
   }
 

@@ -2835,6 +2835,31 @@ test("Send now promotes a queued Codex message into its running turn without sto
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
 });
 
+test("Angelo's own Chat steers a message sent while it is busy even when the send asks to queue", async (t) => {
+  const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+  const h = harness();
+  t.after(() => h.manager.closeAll());
+  const chat = await h.host.send(message(ALPHA, "which model are you using?", { provider: "codex" }));
+  await chat.started;
+  const chatId = `${ALPHA}#${chat.sessionId}`;
+  await h.host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  await h.states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
+  }));
+  const sent = await h.host.send(message(ALPHA, "what's on my calendar?", { provider: "codex", sessionId: chat.sessionId, delivery: "queue" }));
+  await sent.started;
+  assert.equal(sent.queued, undefined);
+  assert.equal(h.session(ALPHA).turns[1].prompt, steered("what's on my calendar?"));
+  assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
+
+  const other = await h.host.send(message(BETA, "original", { provider: "codex" }));
+  await other.started;
+  await h.host.receive(`${BETA}#${other.sessionId}`, { type: "turn-started", turnId: "t1" });
+  const queued = await h.host.send(message(BETA, "second", { provider: "codex", sessionId: other.sessionId, delivery: "queue" }));
+  assert.equal(queued.queued, true);
+});
+
 test("Send now racing a saved removal leaves the active turn running", async (t) => {
   const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
   const { host, session, states, manager } = harness();
@@ -2843,12 +2868,12 @@ test("Send now racing a saved removal leaves the active turn running", async (t)
   await chat.started;
   const chatId = ALPHA + "#" + chat.sessionId;
   await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
+  const queued = await host.send(request);
   await states.update(ALPHA, (state) => ({
     ...state,
     sessions: { ...state.sessions, [chat.sessionId]: { ...state.sessions[chat.sessionId], orchestrator: { taskId: ASSISTANT_TASK_ID } } },
   }));
-  const request = message(ALPHA, "lookup", { provider: "codex", sessionId: chat.sessionId, delivery: "queue", clientMessageId: "scope" });
-  const queued = await host.send(request);
   const [entry] = (await states.get(ALPHA)).sessions[chat.sessionId].queued;
   t.mock.method(
     host,

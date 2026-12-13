@@ -1,4 +1,6 @@
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+const { alwaysSteers } = require("@milagre/shared/queued-messages");
+const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { randomUUID } = require("node:crypto");
 
 const withoutDraft = ({
@@ -162,7 +164,17 @@ function sendRolledBack(session, staged, original, kept) {
   return next;
 }
 
+/**
+ * Whether a new message sent while `provider` runs a turn waits in the queue instead of steering it: it asked to wait
+ * and isn't in one of Angelo's own Chats, which always steer, or the turn can't take it.
+ */
+function waitsForTurn(request, session, provider, { compaction, compacting, guard }) {
+  if (!provider || request.fromQueue !== undefined) return false;
+  return (request.delivery === "queue" && !alwaysSteers(session)) || compaction || compacting || Boolean(guard) || !providerCapabilities(provider).steer;
+}
+
 module.exports = {
+  waitsForTurn,
   duplicateSend,
   withLimitFields,
   sessionForSend,

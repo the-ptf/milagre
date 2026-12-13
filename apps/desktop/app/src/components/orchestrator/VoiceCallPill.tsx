@@ -76,6 +76,10 @@ export function VoiceCallPill({ call, name, color }: { call: ReturnType<typeof u
             <span className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${progress ?? 15}%` }} />
           </span>
         </span>
+      ) : call.error?.checkChat ? (
+        <span role="status" title={call.error.text} className="w-[136px] px-1 text-center text-12 text-orange-ink">
+          Check the chat
+        </span>
       ) : (
         <div ref={wave} aria-hidden className="flex h-5 w-[136px] items-center justify-between px-1">
           {Array.from({ length: BARS }, (_, index) => (

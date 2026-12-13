@@ -105,7 +105,7 @@ import { EdgeFade } from "../bottom-fade";
 import { JumpToBottom } from "../jump-to-bottom";
 import { useDotBackground } from "../dot-background";
 import { answersWithImages } from "../questions";
-import { followUpDelivery } from "@milagre/shared/queued-messages";
+import { alwaysSteers, followUpDelivery } from "@milagre/shared/queued-messages";
 import { afterSend, chatPreferences, modelsFor, selectedModel, sendOptions, turnTarget } from "../turn-options";
 import { Icon } from "../icons";
 import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
@@ -880,7 +880,7 @@ function ChatPane({
   const compactQueued = chat?.queued?.find((item) => compactionContext(item));
   const compacting = compactionContext(lastCompaction)?.status === "preparing";
   const canSteer = !compacting && providerCapabilities(chat?.provider ?? actualProvider).steer;
-  const delivery = followUpDelivery(contextSettings.followUps);
+  const delivery = followUpDelivery(contextSettings.followUps, alwaysSteers(chat));
   const queuesFollowUp = delivery === "queue" || !canSteer;
   const compactBlocked = compacting || busy || Boolean(session.error) || Boolean(chat?.archived) || unavailable;
   const compactButton =

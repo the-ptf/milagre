@@ -86,6 +86,8 @@ export function createTurnTracker({ maxSilenceMs = TURN.maxSilenceMs, interruptF
   let speechFrames = 0;
   let silence = 0;
   let turns = 0;
+  let interrupting = false;
+  let lastVoiceAt = 0;
 
   const reset = () => {
     before.clear();
@@ -124,6 +126,8 @@ export function createTurnTracker({ maxSilenceMs = TURN.maxSilenceMs, interruptF
       before.push(frame);
       if (strict ? !heardOverBot(frame, chance) : (positives = chance > TURN.start ? positives + 1 : 0) < TURN.firstFrames) return null;
       speaking = true;
+      interrupting = strict;
+      lastVoiceAt = performance.now();
       turns += 1;
       turn = [...before.values];
       speechFrames = positives;
@@ -133,12 +137,13 @@ export function createTurnTracker({ maxSilenceMs = TURN.maxSilenceMs, interruptF
     turn.push(frame);
     if (turn.length >= MAX_TURN_FRAMES) return ended();
     if (chance > TURN.hold) {
+      lastVoiceAt = performance.now();
       speechFrames += 1;
       silence = 0;
       return null;
     }
     silence += 1;
-    if (silence * FRAME_MS >= maxSilenceMs) return ended();
+    if (silence * FRAME_MS >= (interrupting ? Math.min(1200, maxSilenceMs) : maxSilenceMs)) return ended();
     if (silence % TURN.pauseFrames !== 0) return null;
     if (speechFrames < TURN.minSpeechFrames) {
       reset();
@@ -161,6 +166,9 @@ export function createTurnTracker({ maxSilenceMs = TURN.maxSilenceMs, interruptF
         usual = 0;
       }
       strict = value;
+    },
+    get lastVoiceAt() {
+      return lastVoiceAt;
     },
     get speaking() {
       return speaking;
@@ -244,12 +252,18 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
   let ids = 0;
   return {
     /** A turn ended: its words, after any held ones, ready once written down and `hold` ms have passed. */
-    end(text: Promise<string>, hold = holdMs) {
+    end(text: Promise<string>, hold = holdMs, resumePlayback?: () => void) {
       const before = held ?? Promise.resolve("");
       held = null;
       const words = Promise.all([before, text]).then(([first, next]) => joinSpeech(first, next));
       pending = { id: (ids += 1), words };
-      return { id: pending.id, text: Promise.all([words, hold > 0 ? wait(hold) : null]).then(([said]) => said) };
+      const { id } = pending;
+      const ready = Promise.all([words, hold > 0 ? wait(hold) : null]).then(([said]) => said);
+      if (!resumePlayback) return { id, text: ready };
+      const timer = setTimeout(() => {
+        if (pending?.id === id) resumePlayback();
+      }, 1000);
+      return { id, text: ready.finally(() => clearTimeout(timer)) };
     },
     /** The speaker started again before the last turn went out: its words wait for the next turn. */
     resume() {
@@ -357,6 +371,16 @@ export function createEchoGate() {
   };
 }
 
+/** While the phone lowers the reply, require speech above the echo in five of the next twelve frames. */
+export function checkInterruption() {
+  let frames = 0;
+  let voiced = 0;
+  return (chance: number) => {
+    if (chance > TURN.hold) voiced++;
+    return ++frames < 12 ? null : voiced >= 5;
+  };
+}
+
 /** 16-bit PCM for Whisper. */
 export function pcm16(audio: Float32Array): ArrayBuffer {
   const out = new Int16Array(audio.length);
@@ -433,7 +457,7 @@ export function speakReply(messages: readonly CallMessage[], refs: CallRefs, spe
 }
 
 /** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */
-export function replyTimeout(refs: CallRefs, options: { listen: () => void; cue?: (signal: AbortSignal) => void; giveUpMs: number }) {
+export function replyTimeout(refs: CallRefs, options: { onTimeout: () => void; cue?: (signal: AbortSignal) => void; giveUpMs: number }) {
   const { waiting, live, cue } = refs;
   const armed = { controller: new AbortController(), sounding: false };
   cue.current = armed;
@@ -445,7 +469,7 @@ export function replyTimeout(refs: CallRefs, options: { listen: () => void; cue?
   const giveUp = setTimeout(() => {
     if (live.current !== "thinking") return;
     waiting.current = null;
-    options.listen();
+    options.onTimeout();
   }, options.giveUpMs);
   return () => {
     clearTimeout(startCue);
@@ -465,4 +489,178 @@ export function hushThinking(refs: Pick<CallRefs, "cue">): boolean {
   refs.cue.current = null;
   armed.controller.abort();
   return armed.sounding;
+}
+
+/** One attempt per microphone outage. Only a new frame proves that the microphone recovered. */
+export function micWatchdog() {
+  let last = 0;
+  let reopening = false;
+  const frame = () => {
+    last = Date.now();
+    reopening = false;
+  };
+  return {
+    frame,
+    watch(reopen: () => void, dead: () => void) {
+      frame();
+      const timer = setInterval(() => {
+        if (Date.now() - last < 2500) return;
+        if (reopening) {
+          clearInterval(timer);
+          return dead();
+        }
+        last = Date.now();
+        reopening = true;
+        reopen();
+      }, 500);
+      return () => clearInterval(timer);
+    },
+  };
+}
+
+/** Client-side stages from the last voiced frame to the first line. Router and synthesis include transport time. */
+export function voiceTiming(platform: "phone" | "desktop", lastVoiceAt: number, now = () => performance.now()) {
+  let transcript = 0;
+  let sent = 0;
+  let requested: number | undefined;
+  let ready: number | undefined;
+  let logged = false;
+  return {
+    transcribed() {
+      transcript = now();
+    },
+    sent() {
+      sent = now();
+    },
+    requested() {
+      requested ??= now();
+    },
+    received() {
+      ready ??= now();
+    },
+    playing(offsetMs = 0) {
+      if (logged || ready === undefined || requested === undefined) return;
+      logged = true;
+      const started = Math.max(ready, now() + offsetMs);
+      console.info("[voice-turn]", {
+        platform,
+        transcriptMs: Math.round(transcript - lastVoiceAt),
+        holdMs: Math.round(sent - transcript),
+        routerMs: Math.round(requested - sent),
+        synthesisMs: Math.round(ready - requested),
+        playbackMs: Math.round(started - ready),
+        totalMs: Math.round(started - lastVoiceAt),
+      });
+    },
+  };
+}
+
+type VoiceTiming = ReturnType<typeof voiceTiming>;
+type VoiceLine = { audio: { length: number }; sampleRate: number };
+export type SpeakerOptions<T> = {
+  synthesize: (line: string) => Promise<T>;
+  onStart: () => number;
+  onPlaying: (offsetMs: number) => void;
+  onSkipped: () => void;
+  onDone: () => void;
+  onIdle: () => void;
+};
+type CallIssue = "timeout" | "send" | "audio";
+const callIssues = {
+  timeout: "The reply is taking longer than expected. Check the chat.",
+  send: "I couldn't confirm your message. Check the chat.",
+  audio: "Part of the reply couldn't play. Check the chat.",
+};
+
+/** A locally held line can still be played when the host that makes speech has stopped answering. */
+export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { stopped: boolean }>(options: {
+  refs: CallRefs;
+  playback: Ref<S | null>;
+  timing: Ref<VoiceTiming | null>;
+  notice: Ref<{ text: string; line?: T } | null>;
+  create: (options: SpeakerOptions<T>) => S;
+  synthesize: (line: string) => Promise<T>;
+  move: (phase: "speaking" | "thinking") => void;
+  listen: () => void;
+  stop: (cancel: boolean) => void;
+  fail: (text: string) => void;
+}) {
+  const { refs, playback, timing, create, synthesize, move, listen, stop, fail } = options;
+
+  function report(issue: CallIssue) {
+    if (refs.live.current === "off") return;
+    refs.waiting.current = null;
+    stop(true);
+    fail(callIssues[issue]);
+    const notice = options.notice.current;
+    const line = notice?.line;
+    if (refs.live.current === "muted") return;
+    if (!notice || !line?.audio.length) return listen();
+    refs.spokenText.current = notice.text;
+    const fallback = make(line);
+    fallback.add(notice.text);
+    fallback.finish();
+  }
+
+  function make(fallback?: T) {
+    const turn = fallback ? null : timing.current;
+    let skipped = false;
+    const made = create({
+      async synthesize(line) {
+        if (fallback) return fallback;
+        turn?.requested();
+        const result = await synthesize(line);
+        if (result.audio.length) turn?.received();
+        return result;
+      },
+      onSkipped: () => {
+        skipped = true;
+      },
+      onStart: () => {
+        const hushed = hushThinking(refs);
+        if (refs.live.current === "thinking") move("speaking");
+        return hushed ? THINKING_CUE.fadeSeconds : 0;
+      },
+      onPlaying: (offset) => turn?.playing(offset),
+      onIdle: () => {
+        if (playback.current === made && refs.live.current === "speaking" && refs.waiting.current) move("thinking");
+      },
+      onDone: () => {
+        if (playback.current !== made) return;
+        if (skipped && !fallback) return report("audio");
+        stop(false);
+        if (refs.live.current === "speaking" || refs.live.current === "thinking") listen();
+      },
+    });
+    playback.current = made;
+    return made;
+  }
+
+  return {
+    prepare(language: "en" | "pt") {
+      const text = language === "pt" ? "Confira a conversa." : "Please check the chat.";
+      const prepared: { text: string; line?: T } = { text };
+      options.notice.current = prepared;
+      void synthesize(text).then(
+        (line) => {
+          prepared.line = line;
+          return null;
+        },
+        () => {},
+      );
+    },
+    send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>) {
+      stop(true);
+      move("thinking");
+      refs.waiting.current = { after: new Set(messages.map((message) => message.id)), spoken: "" };
+      refs.spokenText.current = "";
+      timing.current = turn;
+      turn.sent();
+      void send(heard, refs.callRef.current).catch(() => {
+        if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
+      });
+    },
+    speaker: () => (playback.current && !playback.current.stopped ? playback.current : make()),
+    report,
+  };
 }

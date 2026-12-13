@@ -44,10 +44,10 @@ function startLanHost({
   idleMs = IDLE_MS,
   openPeer,
   canPair = () => false,
-  allowComputer,
+  awaitAllow,
   batchMs,
 }) {
-  const channels = createPhoneChannels({ identity, phones, token, bridgeUrl, canPair, WebSocket, fetch, random, helloMs, openPeer, allowComputer, batchMs });
+  const channels = createPhoneChannels({ identity, phones, token, bridgeUrl, canPair, WebSocket, fetch, random, helloMs, openPeer, awaitAllow, batchMs });
   const sockets = new Map();
   const perAddress = new Map();
   const alive = new WeakSet();

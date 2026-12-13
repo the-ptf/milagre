@@ -1,5 +1,6 @@
-# Fails when a PR changes the native fingerprint (so OTA updates would stop reaching the TestFlight build)
-# unless the PR carries the native-build-approved label. Never starts a build.
+# Fails when a PR into main changes the native fingerprint (so main's OTA updates would stop reaching the current build)
+# unless the PR carries the native-build-approved label. A PR into a release/native-* branch may change it: native
+# changes belong there until that branch's build ships and merges back into main. Never starts a build.
 name: Mobile fingerprint
 on:
   pull_request:
@@ -33,7 +34,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: apps/mobile
         run: npx expo-updates fingerprint:generate --platform ios > "$RUNNER_TEMP/head.json"
-      - name: Fingerprint main
+      - name: Fingerprint the base
         if: steps.cache.outputs.cache-hit != 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -56,14 +57,21 @@ jobs:
       - name: Compare
         env:
           APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'native-build-approved') }}
+          NATIVE_RELEASE: ${{ startsWith(github.event.pull_request.base.ref, 'release/native-') }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           head=$(cat "$RUNNER_TEMP/fingerprints/head")
           base=$(cat "$RUNNER_TEMP/fingerprints/base")
-          echo "base $base"; echo "head $head"
+          echo "base ($BASE_REF) $base"; echo "head $head"
           if [ -z "$head" ] || [ "$head" = undefined ] || [ -z "$base" ] || [ "$base" = undefined ]; then
             echo "::error::Could not read a fingerprint hash"; exit 1
           fi
-          if [ "$head" != "$base" ] && [ "$APPROVED" != true ]; then
-            echo "::error::This PR changes the native fingerprint. Every later OTA update would miss the current TestFlight build. Get approval for a new build and add the native-build-approved label, or find a JS-only way."
+          if [ "$head" = "$base" ]; then exit 0; fi
+          if [ "$NATIVE_RELEASE" = true ]; then
+            echo "This PR changes the native fingerprint of $BASE_REF, a native release branch, where native changes belong."
+            exit 0
+          fi
+          if [ "$APPROVED" != true ]; then
+            echo "::error::This PR changes the native fingerprint, so every later OTA update from $BASE_REF would miss the current build. Retarget it to the open release/native-* branch, find a JS-only way, or, when this is the release branch merging back after its build shipped, add the native-build-approved label."
             exit 1
           fi

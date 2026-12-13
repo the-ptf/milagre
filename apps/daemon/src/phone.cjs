@@ -8,6 +8,7 @@ const { pairingLink, relayPairingLink, computerName } = require("./mobile-pairin
 const { startRelayHost } = require("./relay-host.cjs");
 const { readIdentity, rotateIdentity, readRetired, readDraining, dropDraining } = require("./relay-identity.cjs");
 const { createDevices } = require("./devices.cjs");
+const { createPendingDevices } = require("./pending-devices.cjs");
 const { b64url } = require("@milagre/shared/relay-crypto");
 const defaultTunnels = require("./mobile-tunnel.cjs");
 const { startLanHost, LAN_PORT } = require("./lan-host.cjs");
@@ -22,19 +23,7 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 const DRAIN_MS = 25 * 60 * 60 * 1000;
 const TOKEN = /^[a-f0-9]{64}$/;
 const PHONE_KEY = /^[A-Za-z0-9_-]{43}$/;
-const MAX_PENDING_COMPUTERS = 4;
-const NOT_WAITING = "That device is no longer waiting. Ask it to pair again.";
-const SAME_CODE = "Two devices show that code. Use the key from milagre devices pending.";
 const message = (error) => (error instanceof Error ? error.message : String(error));
-
-function pendingEntry(pending, keyOrCode) {
-  const code = typeof keyOrCode === "string" ? keyOrCode.replace(/\s/g, "") : "";
-  const byCode = /^\d{6}$/.test(code) ? [...pending.values()].filter((item) => item.code === code) : [];
-  if (byCode.length > 1) throw new Error(SAME_CODE);
-  const entry = byCode[0] ?? pending.get(keyOrCode);
-  if (!entry) throw new Error(NOT_WAITING);
-  return entry;
-}
 
 async function cloudflareOrNull(dataDir) {
   try {
@@ -79,7 +68,7 @@ async function closeLive(old) {
  * `openPeer` (server.cjs) opens a paired desktop's daemon connection; the relay and LAN hosts get it unless phone access
  * is confined, since a desktop drives the daemon directly, past the bridge's confinement. `peerRoutes()` tells a paired
  * desktop where to reach this Mac.
- * A computer's first pairing waits for its owner: `allowComputer` (handed to the relay host with `openPeer`) holds the
+ * A device's first pairing waits for its owner: `awaitAllow` (handed to the relay and LAN hosts) holds the
  * request until `allowDevice` or `denyDevice` (by key, or by the six-digit `code` both screens show), the end of the
  * pairing window it arrived in, or its channel closing. `onPending(requests)` hears the list of waiting
  * `{ key, name, kind, code, at }` after each change; `pendingDevices()` reads it.
@@ -127,7 +116,8 @@ function createPhone({
   let retryTimer;
   let lanError;
   const lanAllowed = lanPort !== null && allowedRoot === undefined;
-  const peer = openPeer && allowedRoot === undefined ? { openPeer, allowComputer } : {};
+  const pending = createPendingDevices({ now, until: () => pairingUntil, onPending });
+  const peer = { awaitAllow: pending.awaitAllow, ...(openPeer && allowedRoot === undefined ? { openPeer } : {}) };
   const relayHooks = hooks && allowedRoot === undefined ? hooks : undefined;
   const retiringHooks = relayHooks && { ids: () => [], receive: (deliveries) => relayHooks.receive(deliveries), refused: () => {}, owners: () => ({}) };
   let hookHost = null;
@@ -144,46 +134,6 @@ function createPhone({
       return false;
     }
   };
-  const pending = new Map();
-  const pendingList = () => [...pending.values()].map(({ key, name, kind, code, at }) => ({ key, name, kind, code, at }));
-  function pendingChanged() {
-    try {
-      onPending(pendingList());
-    } catch {}
-  }
-  function allowComputer({ key, name = null, kind = "computer", code = null, signal, waiting }) {
-    return new Promise((resolve) => {
-      if (signal?.aborted) return resolve("dropped");
-      const left = pairingUntil - now();
-      if (left <= 0) return resolve("expired");
-      pending.get(key)?.settle("dropped");
-      if (pending.size >= MAX_PENDING_COMPUTERS) return resolve("busy");
-      const entry = { key, name, kind, code, at: now(), settle };
-      const timer = setTimeout(() => settle("expired"), left);
-      const onAbort = () => settle("dropped");
-      signal?.addEventListener("abort", onAbort, { once: true });
-      function settle(verdict) {
-        if (pending.get(key) !== entry) return;
-        pending.delete(key);
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        pendingChanged();
-        resolve(verdict);
-      }
-      pending.set(key, entry);
-      try {
-        waiting?.();
-      } catch {
-        settle("dropped");
-        return;
-      }
-      pendingChanged();
-    });
-  }
-  function answerPending(keyOrCode, verdict) {
-    pendingEntry(pending, keyOrCode).settle(verdict);
-    return pendingList();
-  }
   let queue = Promise.resolve();
   let closed = false;
   const enqueue = (work) => {
@@ -256,6 +206,7 @@ function createPhone({
   const openPairing = () => {
     pairingOpenedAt = now();
     pairingUntil = pairingOpenedAt + PAIRING_WINDOW_MS;
+    pending.reopen();
   };
 
   async function deviceStore() {
@@ -374,7 +325,7 @@ function createPhone({
   }
 
   async function teardown() {
-    for (const entry of Array.from(pending.values())) entry.settle("dropped");
+    pending.dropAll();
     generation++;
     clearTimeout(retryTimer);
     const old = live;
@@ -403,11 +354,10 @@ function createPhone({
     }
   }
 
-  async function routes(phoneKey, fleet = false) {
+  async function routes(phoneKey) {
     if (typeof phoneKey !== "string" || !PHONE_KEY.test(phoneKey)) throw Object.assign(new Error("Expected this phone's key"), { status: 400 });
     const current = live;
     if (!current) throw Object.assign(new Error("Phone access is starting. Try again."), { status: 409 });
-    if (!fleet && !current.phones.isKnown(phoneKey) && relayPhones.removedAt(phoneKey) === null) await relayPhones.add(phoneKey);
     return routesOf(current);
   }
 
@@ -479,7 +429,7 @@ function createPhone({
         kindOf: (id) => known.kindOf(id),
         seen: (id, info) => known.seen(id, info),
         async add(id, info) {
-          await known.add(id, info);
+          await known.add(id, info).then(() => pending.drop(id));
           if (mine !== generation) return;
           changed();
           try {
@@ -595,9 +545,9 @@ function createPhone({
     },
     settled: () => queue,
     devices,
-    pendingDevices: () => pendingList(),
-    allowDevice: (key) => answerPending(key, "allowed"),
-    denyDevice: (key) => answerPending(key, "denied"),
+    pendingDevices: () => pending.list(),
+    allowDevice: (key) => pending.allow(key),
+    denyDevice: (key) => pending.deny(key),
     async takeDeviceNotices() {
       return (await deviceStore()).takeNotices();
     },

@@ -127,8 +127,25 @@ made on the first such question and kept in `orchestrator.json` as `assistant`; 
 `ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
 task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
-with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
-(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. If a retried lookup was already
+with `clientMessageId` set to the owner's message id, and the end of the reply after that message
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it.
+
+Angelo's own Chats (this one and the Project runners below, any Chat whose `orchestrator.taskId` is `ASSISTANT_TASK_ID`)
+steer every message that arrives while they work, whatever Settings › Chat › Follow-ups says: the host ignores a Queue
+delivery there (`alwaysSteers` in `queued-messages.mjs`), and the desktop, canvas and phone composers say Send now, not
+Queue. Only an agent that can't steer, a compaction or a guarded turn still queues. A steered message must not cost the
+question it interrupted. When Angelo sends a question while an earlier one is still being looked up in the same Chat,
+the new prompt names the earlier question, asks the agent to answer it too when it already has what it needs and
+otherwise says it comes back next, and the earlier message's working line says
+"Coming back to this after your newer message…". When that turn ends, `replyAfter` reports the earlier message as
+`steered` (a later user message reached its turn before an outcome) with how the turn ended, and Angelo asks it again in
+the same Chat, so the agent reuses what it already found, under `<message id>:again-<n>` so the Chat doesn't
+dedupe it. The answer lands as the reply to the original message, without the owner restating it. Agents often finish
+the earlier answer in the steered turn anyway, so the re-ask lets the agent reply only `ANSWERED_ABOVE`, which settles
+the earlier message without a second, repeated reply. One message is asked
+again at a time per Chat, oldest first; a stopped turn reports "it was stopped" instead, and after two re-asks Angelo
+says newer messages kept interrupting it. The same applies when the owner steers Angelo's Chat directly. A call speaks
+only the reply to its latest message, so the earlier answer shows in the conversation and the router reads it there. If a retried lookup was already
 accepted, Chat returns the original session id. Angelo reads that turn’s saved outcome there by message id, up to the next
 request. Answers to questions inside the same turn and Chat’s automatic continuation after a restart stay with the lookup. While Angelo waits for the reply, the owner's
 message is `pending`. The working line shows the router’s lead ("Checking the passkey code in milagre-ade…"), then the
@@ -196,6 +213,12 @@ Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone
 continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
 next sound is only a cough, the call sends the words it already held.
 
+While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
+echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
+resumes the reply. If transcription takes over a second after an interruption ends, playback can resume while the
+transcript finishes. A real request still replaces the reply. Only fresh microphone frames rearm the phone's one
+reopen attempt per outage.
+
 After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
 starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up
 with the phase: that also cancels a cue still waiting to start, and on desktop the sentence waits out the cue's 30 ms
@@ -209,6 +232,16 @@ while the app is still waiting for it. The apps read the same `replyDraft` and s
 `voice-turns.ts`), so both sides must cut it with the shared `speakableDraft`, or the app asks for lines the host never
 made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
 (`spokenAnswer`); the thread keeps all of it.
+
+Both clients cache a short spoken reminder in the call language after setup. A failed send, a 90-second reply
+timeout or skipped audio can then direct the caller to the chat even when the host is unreachable. The call pill
+keeps the reminder until the next request or hang-up. If the reminder itself fails, the call goes back to listening.
+
+The client logs one `[voice-turn]` record per turn that starts playback, with durations only. From the last voiced
+frame, `transcriptMs` includes endpoint detection and time until the transcript is available to send. `holdMs` is
+the remaining continuation wait. `routerMs` runs from send to the first speech request and `synthesisMs` to the first
+audio received, including transport and any benefit from synthesis ahead of time. `playbackMs` and `totalMs` use the
+player clock to estimate playback start. They cannot measure delay between the player and the listener.
 
 The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
 call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,

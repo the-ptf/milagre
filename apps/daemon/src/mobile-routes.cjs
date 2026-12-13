@@ -388,7 +388,7 @@ function createMobileRoutes({
         throw failure(400, "Expected version 1, method and args array");
       if (request.method === "phone:routes") {
         if (!phoneRoutes || confine) throw failure(403, "Command is not available from mobile");
-        result = await phoneRoutes(request.args[0]?.phoneKey, Boolean(fleetPolicy?.(req)));
+        result = await phoneRoutes(request.args[0]?.phoneKey);
       } else result = await dispatch(req, request.method, request.args);
     }
     return result;

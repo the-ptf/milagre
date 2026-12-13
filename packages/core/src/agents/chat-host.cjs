@@ -1,4 +1,5 @@
 const {
+  waitsForTurn,
   duplicateSend,
   withLimitFields,
   sessionForSend,
@@ -904,11 +905,7 @@ class ChatHost {
         const compacting =
           (this.runs[chatId] || this.startingTurns.has(chatId)) &&
           latest.messages.findLast((item) => item.session_id === session.id && item.role === "user")?.context?.kind === "compaction";
-        if (
-          runningProvider &&
-          request.fromQueue === undefined &&
-          (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
-        ) {
+        if (waitsForTurn(request, session, runningProvider, { compaction, compacting, guard: this.activeTurn(chatId)?.guard })) {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           modeRevision = this.writeMode.revision(chatId);

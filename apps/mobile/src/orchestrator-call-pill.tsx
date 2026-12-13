@@ -74,6 +74,10 @@ export function OrchestratorCallPill({ call, name, color, top }: { call: ReturnT
           <Text numberOfLines={1} style={{ width: 120, fontSize: type.caption1, color: colors.ink2 }}>
             {setup === null ? `Waking up ${name}'s voice…` : `Setting up ${name}'s voice · ${setup}%`}
           </Text>
+        ) : call.error?.checkChat ? (
+          <Text accessibilityLabel={call.error.text} style={{ width: 120, fontSize: type.caption1, color: colors.orangeInk, textAlign: "center" }}>
+            Check the chat
+          </Text>
         ) : (
           <View accessibilityElementsHidden style={{ width: 120, height: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             {BAR_SLOTS.map((slot) => (
