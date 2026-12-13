@@ -941,17 +941,16 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
 contextBridge.exposeInMainWorld("milagrePreferences", {
   get: (key) => ipcRenderer.sendSync("preferences:storage", "get", key),
   set: (key, value) => ipcRenderer.sendSync("preferences:storage", "set", key, value),
-  onChanged: (listener) => {
-    ipcRenderer.on("preferences:changed", (_event, change) => listener(change));
-  },
+  onChanged: (listener) => void ipcRenderer.on("preferences:changed", (_event, change) => listener(change)),
 });
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "isTaskChat" | "readAttachment" | "dictationCorrections" | "setDictationCorrection" | "readAttachmentChunk" | "validation" | "simulators" | "baguette">}
  */
 function utilityBridge(invoke) {
   return {
+    isTaskChat: (projectPath, sessionId, taskId) => invoke("chat:task-target", projectPath, sessionId, taskId),
     simulators: simulatorBridge(invoke),
     baguette: { status: () => invoke("baguette:status") },
     validation: validationBridge(invoke),

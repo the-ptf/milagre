@@ -115,9 +115,19 @@ export function chatHeaderActions({
 }
 
 /** The phone title's second line: the Project and the computer it runs on. */
-export function ChatHeaderPlace({ project, computer }: { project: string; computer: string | undefined }) {
+export function ChatHeaderPlace({ project, computer, offline }: { project: string; computer: string | undefined; offline?: boolean }) {
   const { colors } = useTheme();
   const text = { color: colors.ink, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "500", flexShrink: 1 } as const;
+  if (offline)
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+        <Icon icon={LaptopIcon} tone="ink3" size={12} />
+        <Text numberOfLines={1} style={text}>
+          {computer || "This computer"}
+        </Text>
+        <Text style={[text, { flexShrink: 0 }]}>offline</Text>
+      </View>
+    );
   return (
     <View
       accessible

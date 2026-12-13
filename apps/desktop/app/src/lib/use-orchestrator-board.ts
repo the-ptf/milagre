@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { activeRoles, type BoardColumn, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { useComputers } from "./computers";
 import { useDoneSettings } from "./done-settings";
-import { boardCards, boardCounts, taskProjectPaths } from "./orchestrator-board";
+import { boardCards, boardCounts, taskProjectPaths, withTaskConnection } from "./orchestrator-board";
 import { useRuns } from "./agent-runs-store";
 import { useOrchestratorNames } from "./orchestrator-names";
 import { moveTask, useOrchestrator } from "./orchestrator-store";
@@ -18,7 +18,7 @@ export function useOrchestratorBoard() {
   const orchestrator = useOrchestrator();
   const runs = useRuns(orchestrator.settings.enabled && orchestrator.tasks.length > 0);
   const names = useOrchestratorNames();
-  const { thisMac } = useComputers();
+  const { thisMac, computers } = useComputers();
   const paths = taskProjectPaths(orchestrator.tasks);
   const { states } = useScopeStates(orchestrator.settings.enabled && paths.length > 0, paths);
   const pullRequests = useTaskPullRequests(paths, orchestrator.settings.enabled);
@@ -35,8 +35,8 @@ export function useOrchestratorBoard() {
     };
   }, [counting]);
   const derived = useMemo(
-    () => boardCards(orchestrator.tasks, states, runs, now, pullRequests, retentionHours),
-    [orchestrator.tasks, states, runs, now, pullRequests, retentionHours],
+    () => boardCards(orchestrator.tasks, states, runs, now, pullRequests, retentionHours).map((card) => withTaskConnection(card, computers)),
+    [orchestrator.tasks, states, runs, now, pullRequests, retentionHours, computers],
   );
   const [moved, setMoved] = useState<Readonly<Record<string, { column: BoardColumn; from: BoardColumn }>>>({});
   const forget = (taskId: string) =>
@@ -65,8 +65,9 @@ export function useOrchestratorBoard() {
     computerName: (task: OrchestratorTask) => task.computer ?? thisMac,
     here: thisMac,
     onMove: (taskId: string, column: BoardColumn) => {
-      const from = derived.find((card) => card.task.id === taskId)?.column;
-      if (!from) return;
+      const current = derived.find((card) => card.task.id === taskId);
+      if (!current || current.offline) return;
+      const from = current.column;
       setMoved((previous) => ({ ...previous, [taskId]: { column, from } }));
       window.setTimeout(() => forget(taskId), MOVE_SETTLE_MS);
       moveTask(taskId, column).catch((error: Error) => {

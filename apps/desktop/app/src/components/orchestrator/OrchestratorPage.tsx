@@ -9,6 +9,7 @@ import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
 import { CORNER_PITCH } from "../agents/PanelToggles";
 import { chipClass } from "../primitives/Chip";
+import { Dialog } from "../primitives/Dialog";
 import { EmptyState } from "../primitives/EmptyState";
 import { useAnswerQueue } from "./answer-queue";
 import { AngeloPill, type AngeloView } from "./AngeloPill";
@@ -49,9 +50,19 @@ function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) =
   return boxFocus;
 }
 
-export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: string | null; corner: number; onOpen: (key: string) => void }) {
+export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null; corner: number; onOpen: (key: string) => void }) {
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
+  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const missing = cards.find((card) => card.key === unavailable && card.offline && !card.session);
+  if (unavailable && !missing) setUnavailable(null);
+  const onOpenTask = useCallback(
+    (key: string) => {
+      if (cards.some((card) => card.key === key && card.offline && !card.session)) setUnavailable(key);
+      else onOpen(key);
+    },
+    [cards, onOpen],
+  );
   const boxFocus = useOpenRequests(cards, onOpenTask);
   const queue = useAnswerQueue(cardsIn(cards, "needs").filter((card) => card.kind !== "answer"));
   const [view, setView] = useState<View>("chat");
@@ -108,6 +119,16 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
   );
   return (
     <div data-orchestrator-page className="relative flex min-h-0 flex-1 flex-col">
+      {missing && (
+        <Dialog
+          title={`${missing.offline} isn't connected`}
+          description="There’s no saved Chat here. You can read the task while you wait for the computer to reconnect."
+          onClose={() => setUnavailable(null)}
+        >
+          <h3 className="mt-4 text-13 font-semibold">{missing.task.title}</h3>
+          <p className="mt-2 text-13 whitespace-pre-wrap break-words select-text">{missing.task.prompt}</p>
+        </Dialog>
+      )}
       <OrchestratorHeader
         name={settings.name}
         color={settings.mascotColor}
