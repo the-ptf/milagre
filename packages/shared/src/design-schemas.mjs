@@ -152,7 +152,10 @@ export const designDocumentInputSchema = z
       .describe(
         "Strict mode blocks saves with kit drift. Exceptions require nodeId, field, exact diagnostic actual value and a reason. Never disable strict mode or add exceptions unless the user intends that change.",
       ),
-    kit: designKitSchema.optional().describe("Pinned project kit snapshot returned by design_kit_read. Read the project kit before creating screens."),
+    kit: z
+      .looseObject({ id, version: z.number().int().positive() })
+      .optional()
+      .describe("The Project kit as {id, version} from design_kit_read; Milagre pins that version's snapshot. Read the kit before creating screens."),
     kitFrozen: z
       .boolean()
       .optional()
@@ -183,7 +186,15 @@ const extraOperations = [
     .strict(),
 ];
 export const designOperationInputSchema = z.discriminatedUnion("op", [
-  ...extraOperations,
+  z
+    .object({
+      op: z.literal("document"),
+      patch: z
+        .looseObject({})
+        .describe("Document fields to change (width, height, background, tokens, kit, kitFrozen, consistency), shaped as in design_show."),
+    })
+    .strict(),
+  ...extraOperations.slice(1),
   z.object({ op: z.literal("update"), id, patch: z.looseObject({}).describe("The layer fields to change: any design_show node field except id.") }).strict(),
   z
     .object({
