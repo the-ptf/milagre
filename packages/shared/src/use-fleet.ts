@@ -59,7 +59,7 @@ function scopeLabel(member: FleetMember, members: FleetMember[]) {
 function connectionDetail(member: FleetMember, members: FleetMember[]) {
   const destinations = members.filter((m) => canReach(member, m)).map((m) => m.name);
   const sources = members.filter((m) => canReach(m, member)).map((m) => m.name);
-  const sharing = member.kind === "computer" && !member.host ? "No shared Projects" : "";
+  const sharing = member.kind === "computer" && !member.host ? "Not sharing Projects yet" : "";
   return [sharing, destinations.length ? "Can reach " + destinations.join(", ") : "", sources.length ? "Reached by " + sources.join(", ") : ""]
     .filter(Boolean)
     .join(" · ");

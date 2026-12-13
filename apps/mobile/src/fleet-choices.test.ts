@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FLEET_CHANNEL_TOKEN, FLEET_LEASE_MS } from "@milagre/shared/fleet";
-import { applyFleetChoices, createFleetChoices, createSavedHosts, fleetMembership, unpairedFleetHosts } from "./fleet-choices.ts";
+import { applyFleetChoices, createFleetChoices, createSavedHosts, fleetEmptyReason, fleetMembership, unpairedFleetHosts } from "./fleet-choices.ts";
 import { createHostsStore, type SavedHost } from "./hosts-store.ts";
 
 function memory() {
@@ -69,4 +69,20 @@ test("a phone counts as a Fleet member only while Fleet is on and the directory 
   assert.equal(fleetMembership(true, { ...listed, snapshot: null }, now), "none");
   assert.equal(fleetMembership(true, { fleet: null, snapshot: null, checked: 0 }, now), "none");
   assert.equal(fleetMembership(true, { ...listed, snapshot: { pending: true, code: "123456", until: now + 1 } }, now), "none");
+});
+
+test("an empty Fleet home says why: no computers, none sharing Projects, or none in this device's scope", () => {
+  const now = 10 * FLEET_LEASE_MS;
+  const key = "k".repeat(43);
+  const phone = { id: "p", name: "Phone", kind: "phone", key, host: null, role: "member", access: "chats", scope: "all" };
+  const studio = { id: "c1", name: "Studio", kind: "computer", key, host: null, role: "admin", access: "full", scope: "all" };
+  const sharing = { ...studio, id: "c2", name: "Lab", host: { hostId: "h".repeat(22) } };
+  const state = (members: unknown[]) =>
+    ({ fleet: "f", snapshot: { me: "p", revision: 1, members, requests: [] }, checked: now - 1000 }) as Parameters<typeof fleetEmptyReason>[1];
+  assert.equal(fleetEmptyReason(true, state([phone]), now), "no-computers");
+  assert.equal(fleetEmptyReason(true, state([phone, studio]), now), "not-sharing");
+  assert.equal(fleetEmptyReason(true, state([phone, studio, sharing]), now), null);
+  assert.equal(fleetEmptyReason(true, state([{ ...phone, scope: ["c1"] }, studio, sharing]), now), "out-of-scope");
+  assert.equal(fleetEmptyReason(false, state([phone]), now), null);
+  assert.equal(fleetEmptyReason(true, { ...state([phone]), checked: now - FLEET_LEASE_MS }, now), null);
 });
