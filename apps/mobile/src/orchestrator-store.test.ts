@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MASCOT_COLORS, ORCHESTRATOR_DEFAULTS, type OrchestratorSnapshot, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { LiveSignal } from "./live.ts";
+import { dueStops } from "@milagre/shared/voice-turns";
 import { createOrchestratorStore } from "./orchestrator-store.ts";
 
 const snapshot = (patch: Partial<OrchestratorSnapshot["settings"]> = {}, tasks: OrchestratorTask[] = []): OrchestratorSnapshot => ({
@@ -229,4 +230,24 @@ test("every send's temporary id comes from the id source, so a later launch neve
   await store.send("how is the PR?", { call: "call-1" });
   const sent = mac.calls.filter(([method]) => method === "orchestrator:send").map(([, args]) => (args as [string, { sentAs?: string }])[1].sentAs);
   assert.deepEqual(sent, ["sending-4f1c", "sending-9a2e"]);
+});
+
+test("after a restart, a stop the caller left on a new send goes to that send's saved message, not an older one", async () => {
+  const before = host(snapshot({ enabled: true }));
+  const first = createOrchestratorStore(before.client, appState, null, () => "4f1c");
+  await first.refresh();
+  await first.send("how is the PR?", { call: "call-1" });
+  const older = { id: "m1", role: "user", text: "how is the PR?", call: "call-1", sentAs: sentAsOf(before.calls) };
+
+  const after = host(snapshot({ enabled: true }));
+  const second = createOrchestratorStore(after.client, appState, null, () => "9a2e");
+  await second.refresh();
+  await second.send("how is the PR?", { call: "call-2" });
+  const shown = sentAsOf(after.calls) ?? "";
+  assert.notEqual(shown, older.sentAs, "the new launch's temporary id isn't the earlier launch's");
+  const refs = { unstopped: { current: [shown] } };
+  assert.deepEqual(dueStops([older], refs), [], "the earlier launch's saved message never takes the stop");
+  assert.deepEqual(refs.unstopped.current, [shown]);
+  const saved = { id: "m2", role: "user", text: "how is the PR?", call: "call-2", sentAs: shown };
+  assert.deepEqual(dueStops([older, saved], refs), ["m2"]);
 });
