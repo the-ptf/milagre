@@ -134,7 +134,7 @@ import { useUsage } from "./components/usage/useUsage";
 import { loadChatPreferences, saveChatPreferences } from "./lib/chat-preferences";
 import { useComposerPreferences } from "./lib/use-composer-preferences";
 import { useCanvasChatActions } from "./components/canvas/use-canvas-chat-actions";
-import { noteComputer, startOfflineCache } from "./lib/offline-cache";
+import { noteMissingChat, startOfflineCache } from "./lib/offline-cache";
 import { useDisplayNow } from "./lib/display-clock";
 import { computerTone, isDimmed, isReadOnly, offlineBanner, useApplyOtherComputers, useComputers, useHiddenComputers } from "./lib/computers";
 import { OfflineEmpty } from "./components/OfflineEmpty";
@@ -1468,10 +1468,6 @@ function App() {
       if (navigation === projectNavigation.current && (!takeDraft || draftSelection() === source)) linkMissing(id, error);
     }
   }
-  function noteMissingChat(projectPath: string, sessionId: number, source: string, state: CoordinatorState | undefined) {
-    if (!isRemoteKey(projectPath) || !state?.sessions || state.sessions[sessionId]) return;
-    noteComputer(projectPath, `${projectPath} opened Chat ${sessionId} from ${source}, which lacks it (${Object.keys(state.sessions).length} Chats)`);
-  }
   const canvasChatActions = useCanvasChatActions(agentRuns, models, capabilities, chatModels, canvasChats);
 
   async function openCanvasChat(projectPath: string, sessionId: number, adopt: Parameters<typeof adoptProject>[1] = {}) {
@@ -1691,7 +1687,11 @@ function App() {
       }
       return true;
     } catch (error) {
-      if (await outbox.queueUnsent(error, unsent)) return true;
+      if (await outbox.queueUnsent(error, unsent)) {
+        failedSendIds.current.forget(sendKey);
+        if (preparedTarget.current?.view === view) preparedTarget.current = null;
+        return true;
+      }
       failedSendIds.current.remember(sendKey, preview.message.clientMessageId!, body, resendParts);
       const message = `${uploading ? "Could not upload attachments" : target ? "Could not send the message" : "Could not create the worktree"}: ${ipcErrorMessage(error)}`;
       if (stillHere()) {

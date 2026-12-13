@@ -372,8 +372,33 @@ test("a transport closing when idle lets the requests under way finish first", a
   const quiet = relay();
   const idle = closingWhenIdle(transportFor(quiet).transport);
   await GET(idle);
-  idle.closeWhenIdle();
+  let closed = 0;
+  idle.closeWhenIdle(() => closed++);
   assert.equal(quiet.sockets[0]?.open, false, "an idle transport closes at once");
+  assert.equal(closed, 1);
+});
+
+test("a retired transport keeps a slow request's socket for as long as its caller waits, even past five minutes, then closes", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
+  const { transport, run } = transportFor(fake);
+  const retiring = closingWhenIdle(transport);
+  await GET(retiring);
+  const caller = new AbortController();
+  const slow = retiring.request("GET", "/slow", {}, undefined, caller.signal);
+  const failed = assert.rejects(slow, { message: LOST });
+  await settle();
+  const socket = fake.sockets[0]!;
+  socket.say({ t: "pong" });
+  await settle();
+  let closed = 0;
+  retiring.closeWhenIdle(() => closed++);
+  run(30_000);
+  assert.throws(() => run(330_000), /No timer waiting/, "nothing closes it before its caller gives up: a page share waits seven minutes");
+  assert.equal(socket.open, true);
+  caller.abort();
+  assert.equal(socket.open, false, "closed once its caller stopped waiting");
+  assert.equal(closed, 1);
+  await failed;
 });
 
 test("resume replaces a silent socket and holds requests until the winner is ready", async () => {

@@ -127,7 +127,7 @@ import {
   isPhoneHeader,
 } from "../chat-phone-header";
 import { ErrorNotice, PillButton, pressStyle, useStyles } from "../ui";
-import { clearSentDraft } from "../draft-clear";
+import { carryOver, clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { ProviderUpdatePane } from "../provider-update-notice";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
@@ -1299,6 +1299,10 @@ function ChatPane({
     const retriedUnsent = <T,>(work: () => Promise<T>) => retrySend(work, { retryable: (error) => retryKind(error) === "unsent" });
     let accepted = false;
     let unsent: ReturnType<typeof unsentOutboxItem> | null = null;
+    let prepared: typeof preparedTarget.current = null;
+    const releasePrepared = () => {
+      if (prepared && preparedTarget.current === prepared) preparedTarget.current = null;
+    };
     try {
       const media = await prepareAttachments(client, sendingProjectPath, sending, retried);
       let target = { sessionId: params.id ? Number(params.id) : (null as number | null), worktreeId };
@@ -1322,6 +1326,7 @@ function ChatPane({
           ready = { client, path: sendingProjectPath, base, issueKey, worktreeId: created.worktreeId, sessionId: chat.id };
           if (!stay) preparedTarget.current = ready;
         }
+        prepared = ready;
         target = { sessionId: ready.sessionId, worktreeId: ready.worktreeId };
       }
       pendingStore.setPendingChats((current) =>
@@ -1351,6 +1356,7 @@ function ChatPane({
       accepted = true;
       failedSends.current.forget(key);
       if (operationId) composer.linkOperations.accepted(key, operationId);
+      releasePrepared();
       const promote = current();
       pendingStore.setPendingChats((current) =>
         current[key]
@@ -1368,28 +1374,12 @@ function ChatPane({
       const destination = `${sendingProjectPath}#${result.sessionId}`;
       const here = promote || !!params.id;
       if (here && (clearsDraft || destination !== chatId))
-        composer.setDrafts((current) => {
-          const remaining = current[chatId] || "";
-          const preserved = destination !== chatId ? current[destination] || "" : "";
-          const next = { ...current, [destination]: [preserved, remaining].filter(Boolean).join("\n") };
-          if (destination !== chatId) delete next[chatId];
-          return next;
-        });
-      if (here && destination !== chatId)
-        composer.setQuotes((held) => {
-          const next = { ...held, [destination]: [...(held[destination] || []), ...(held[chatId] || [])] };
-          delete next[chatId];
-          return next;
-        });
+        composer.setDrafts((current) => carryOver(current, chatId, destination, (into, moved) => [into, moved].filter(Boolean).join("\n")));
+      if (here && destination !== chatId) composer.setQuotes((held) => carryOver(held, chatId, destination, (into = [], moved = []) => [...into, ...moved]));
       if (here)
-        composer.setAttachments((current) => {
-          const sentIds = new Set(sending.map((item) => item.id));
-          const remaining = (current[chatId] || []).filter((item) => !sentIds.has(item.id));
-          const preserved = destination !== chatId ? current[destination] || [] : [];
-          const next = { ...current, [destination]: [...preserved, ...remaining] };
-          if (destination !== chatId) delete next[chatId];
-          return next;
-        });
+        composer.setAttachments((current) =>
+          carryOver(current, chatId, destination, (into = [], moved = []) => [...into, ...moved.filter((item) => !sentIds.has(item.id))]),
+        );
       composer.setPreferences((current) => {
         const next = { ...current, [destination]: afterSend((here && current[chatId]) || preferences, turn, chat?.provider, model.id, steered) };
         if (here && destination !== chatId) delete next[chatId];
@@ -1405,6 +1395,11 @@ function ChatPane({
       return true;
     } catch (e) {
       const queued = !accepted && (await outbox.queueUnsent(e, unsent));
+      if (queued) {
+        failedSends.current.forget(key);
+        if (operationId) composer.linkOperations.accepted(key, operationId);
+        releasePrepared();
+      }
       if (!accepted) {
         if (!queued) failedSends.current.remember(key, preview.message.clientMessageId!, sent, resendParts);
         pendingStore.setPendingChats((current) => {
