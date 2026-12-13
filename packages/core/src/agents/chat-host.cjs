@@ -860,11 +860,11 @@ class ChatHost {
         const worktree = session?.workspacePath ? { path: session.workspacePath } : latest.worktrees[session?.worktree_id ?? request.worktreeId];
         if (!worktree) throw new Error("That worktree is no longer in the project.");
         if (session?.readOnlyReason) throw new Error(session.readOnlyReason);
-        this.assertWritable(projectPath, latest, session, worktree);
+        this.assertWritable(projectPath, latest, session, worktree, request.expectedTaskId);
         if (worktree.sharedChat) throw new Error("This Worktree belongs to a shared Link Chat. Open its Link instead.");
         const started = session ? { state: latest, session } : starterChat(latest, worktree);
         session = started.session;
-        assertEditSend(this, chatKey(projectPath, session.id), request);
+        assertEditSend(this, chatKey(projectPath, session.id), request, session);
         const firstMessage = !latest.messages.some((message) => message.session_id === session.id);
         brief = firstMessage ? session.handoverDraft : undefined;
         const chatId = chatKey(projectPath, session.id);

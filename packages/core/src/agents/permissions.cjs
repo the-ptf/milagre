@@ -338,20 +338,20 @@ class PendingPermissions {
     this.answers = new Map();
   }
 
-  add(request, answer, { inWorkspace = false, safeCommand = false } = {}) {
-    if (this.mode === "full") {
+  add(request, answer, { inWorkspace = false, safeCommand = false, everyMode = false } = {}) {
+    if (this.mode === "full" && !everyMode) {
       answer("allow");
       return;
     }
     const autoAllows = (request.kind === "edit" && inWorkspace) || (request.kind === "command" && safeCommand);
-    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows });
+    this.answers.set(request.requestId, { answer, allowForChat: Boolean(request.allowForChat), autoAllows, everyMode });
     this.emit({ type: "permission-request", ...request });
   }
 
   setMode(mode) {
     this.mode = mode;
     for (const [requestId, pending] of Array.from(this.answers)) {
-      if (mode === "full" || (mode === "auto" && pending.autoAllows)) this.resolve(requestId, "allow");
+      if (!pending.everyMode && (mode === "full" || (mode === "auto" && pending.autoAllows))) this.resolve(requestId, "allow");
     }
   }
 

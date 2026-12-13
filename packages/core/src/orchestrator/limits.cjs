@@ -159,7 +159,8 @@ function createLimitWatch({ store, accounts, settings, taskFor, restart, alert }
       if (event.type === "message-sent") moving.delete(chatKey);
       if (event.type === "turn-started") {
         const task = taskFor(chatKey);
-        if (task?.limit) store.updateTask(task.id, () => ({ limit: null, error: null }));
+        if (task?.state === "failed") store.updateTask(task.id, () => ({ state: "started", step: null, limit: null, error: null }));
+        else if (task?.limit) store.updateTask(task.id, () => ({ limit: null, error: null }));
         return;
       }
       if (!finishedOrWorked(event)) return;

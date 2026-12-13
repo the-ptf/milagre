@@ -301,7 +301,7 @@ test("PR titles must be Conventional Commits", () => {
   assert.ok(!title.test("Update readme"));
 });
 
-test("mobile fingerprint check watches the native inputs, needs the approval label and never builds", () => {
+test("mobile fingerprint check watches the native inputs, needs the approval label into main only and never builds", () => {
   const workflow = read("mobile-fingerprint.yml");
   assert.deepEqual(workflow.on.pull_request.paths, ["apps/mobile/**", "package-lock.json", "packages/shared/**"]);
   const text = fs.readFileSync(path.join(__dirname, "../.github/workflows/mobile-fingerprint.yml"), "utf8");
@@ -310,19 +310,56 @@ test("mobile fingerprint check watches the native inputs, needs the approval lab
   assert.ok(workflow.on.pull_request.types.includes("labeled") && workflow.on.pull_request.types.includes("unlabeled"));
   assert.ok(Number.isInteger(workflow.jobs.fingerprint["timeout-minutes"]));
   const steps = workflow.jobs.fingerprint.steps;
-  assert.ok(steps.find((step) => step.name === "Fingerprint main").run.includes("npx patch-package --patch-dir apps/mobile/patches"));
+  assert.ok(steps.find((step) => step.name === "Fingerprint the base").run.includes("npx patch-package --patch-dir apps/mobile/patches"));
   const cache = steps.find((step) => step.id === "cache");
   assert.equal(cache.with.key, "fingerprint-${{ github.event.pull_request.head.sha }}-${{ github.event.pull_request.base.sha }}");
   const compare = steps.at(-1);
   assert.equal(compare.name, "Compare");
   assert.equal(compare.if, undefined);
   assert.ok(compare.env.APPROVED.includes("github.event.pull_request.labels"));
+  assert.equal(compare.env.NATIVE_RELEASE, "${{ startsWith(github.event.pull_request.base.ref, 'release/native-') }}");
+  assert.ok(
+    compare.run.indexOf('"$NATIVE_RELEASE" = true') < compare.run.indexOf('"$APPROVED" != true'),
+    "a release branch base passes before the label is checked",
+  );
   for (const step of steps.slice(1, -1)) assert.equal(step.if, "steps.cache.outputs.cache-hit != 'true'");
   const save = steps.at(-2);
   assert.ok(save.uses.startsWith("actions/cache/save@"));
   assert.equal(save.with.key, "${{ steps.cache.outputs.cache-primary-key }}");
   assert.equal(save.with.path, cache.with.path);
   assert.ok(steps.find((step) => step.name === "Compare").run.includes("Could not read a fingerprint hash"));
+});
+
+test("phone builds and OTA updates run only from main or a native release branch, and OTA signs when app.json has a certificate", () => {
+  const guard = "github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/native-')";
+  for (const [name, job] of [
+    ["mobile-release.yml", "release"],
+    ["mobile-ota.yml", "update"],
+  ]) {
+    const [first] = read(name).jobs[job].steps;
+    assert.equal(first.if, guard, name);
+    assert.match(first.run, /exit 1/, name);
+  }
+  const steps = read("mobile-ota.yml").jobs.update.steps;
+  const check = steps.find((step) => step.name === "Check a build can take the update").run;
+  assert.match(
+    check,
+    /build:list [^\n]*--runtime-version "\$fingerprint"/,
+    "a build with the branch's own runtime takes the update, not just the newest build",
+  );
+  const signing = steps.find((step) => step.name === "Check the signing key");
+  assert.ok(steps.indexOf(signing) < steps.findIndex((step) => step.run?.startsWith("npm ci")), "a missing key fails before installing");
+  assert.match(signing.run, /codeSigningCertificate/);
+  assert.equal(signing.env.EXPO_UPDATES_PRIVATE_KEY, "${{ secrets.EXPO_UPDATES_PRIVATE_KEY }}");
+  const publish = steps.find((step) => step.name === "Publish").run;
+  assert.match(publish, /umask 077/);
+  assert.match(publish, /trap 'rm -f "\$key"' EXIT/);
+  assert.match(publish, /--private-key-path/);
+  assert.ok(
+    publish.startsWith("private_key=$EXPO_UPDATES_PRIVATE_KEY\nunset EXPO_UPDATES_PRIVATE_KEY\n"),
+    "no command in the step sees the key in its environment",
+  );
+  assert.match(publish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
 });
 
 test("a native-gate job always reports for branch protection and only fails when native tests failed or were wrongly skipped", () => {

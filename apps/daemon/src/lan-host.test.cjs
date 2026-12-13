@@ -35,11 +35,17 @@ test("/v1/hello names this Mac and nothing else", async (t) => {
   assert.equal((await fetch(`http://127.0.0.1:${host.port}/rpc`)).status, 404);
 });
 
-test("a new phone can pair directly during the owner's pairing window", async (t) => {
-  const { identity, key, phones, url } = await lanMac(t, { knownPhone: false, canPair: () => true });
+test("a new phone can pair directly during the owner's pairing window, once its owner allows it", async (t) => {
+  const asked = [];
+  const awaitAllow = async (request) => {
+    asked.push([request.key, request.kind]);
+    return "allowed";
+  };
+  const { identity, key, phones, url } = await lanMac(t, { knownPhone: false, canPair: () => true, awaitAllow });
   const phone = connectPhone({ relayUrl: url, identity, key });
   t.after(() => phone.ws.close());
   assert.ok((await phone.hello()).channel);
+  assert.deepEqual(asked, [[b64url(key.publicKey), "phone"]]);
   assert.equal(phones.isKnown(b64url(key.publicKey)), true);
   phone.request(1, { path: "/rpc" });
   assert.equal((await phone.response(1)).status, 200);
@@ -288,6 +294,9 @@ test("a known phone on the LAN shows as connected, is seen with its name, and dr
   const phone = connectPhone({ relayUrl: url, identity, key, name: "Victor's iPhone" });
   t.after(() => phone.close());
   assert.ok((await phone.hello()).channel);
+  assert.deepEqual(host.connectedKeys(), [], "connected only once a frame from the phone opens");
+  phone.send({ t: "ping" });
+  assert.equal((await phone.next()).t, "pong");
   assert.deepEqual(host.connectedKeys(), [id]);
   await until(() => phones.list()[0].name === "Victor's iPhone", "the name from the hello");
   // The hello does not wait for the write, so wait for the file before the test's cleanup removes the directory.
@@ -303,9 +312,9 @@ test("a known computer speaks rpc over the LAN, in parts past 768 KiB, and closi
   const desktop = connectDesktop({ relayUrl: url, identity, key });
   t.after(() => desktop.close());
   assert.ok((await desktop.hello()).channel);
-  assert.deepEqual(host.connectedKeys(), [b64url(key.publicKey)]);
   const big = "ação🙂".repeat(150_000);
   assert.deepEqual((await desktop.call("echo", [big])).result, { echo: [big] });
+  assert.deepEqual(host.connectedKeys(), [b64url(key.publicKey)]);
   await host.close();
   await desktop.closed;
   assert.equal(daemon.connections[0].closed, true);

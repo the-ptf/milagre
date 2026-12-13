@@ -44,7 +44,7 @@ function harness(options: HarnessOptions = {}) {
     /** Held back until released: the next probe waits on it (once), so a test can act while a walk is probing. */
     gate: undefined as Promise<void> | undefined,
     /** Every transport ever opened. A closed one that is asked to be ready reopens, like RelayTransport. */
-    transports: [] as { endpoint: string; transport: RelayTransport; open: boolean; readyCalls: number; retiring: boolean }[],
+    transports: [] as { endpoint: string; transport: RelayTransport; open: boolean; readyCalls: number; retiring: boolean; idle: () => void }[],
   };
   const supervisor = createRouteSupervisor({
     lan: () => state.lan,
@@ -61,7 +61,7 @@ function harness(options: HarnessOptions = {}) {
       if (state.opens[endpoint] === false) throw new Error("hello refused");
       state.lost.set(endpoint, onLost);
       state.losts.set(endpoint, [...(state.losts.get(endpoint) ?? []), onLost]);
-      const record = { endpoint, transport: undefined as unknown as RelayTransport, open: true, readyCalls: 0, retiring: false };
+      const record = { endpoint, transport: undefined as unknown as RelayTransport, open: true, readyCalls: 0, retiring: false, idle: () => {} };
       record.transport = {
         ready: async () => {
           record.readyCalls += 1;
@@ -76,8 +76,12 @@ function harness(options: HarnessOptions = {}) {
         ...(alive
           ? {
               alive: async () => record.open && alive(),
-              closeWhenIdle: () => {
+              closeWhenIdle: (closed?: () => void) => {
                 record.retiring = true;
+                record.idle = () => {
+                  record.transport.close();
+                  closed?.();
+                };
               },
             }
           : {}),
@@ -178,6 +182,42 @@ test("on LAN, an endpoint no longer advertised moves off even while its socket a
   assert.equal((await supervisor.check()).kind, "primary");
   assert.equal(state.transports[0]?.retiring, true);
   assert.deepEqual(state.closed, []);
+});
+
+test("close() closes a retired socket whose requests are still under way, and leaves one that went idle alone", async () => {
+  const { supervisor, state } = harness({ lan: route([A]), alive: () => true });
+  await supervisor.check();
+  state.lan = route([B]);
+  state.answers[B] = false;
+  await supervisor.check();
+  state.lan = route([A]);
+  await supervisor.check();
+  state.lan = route([B]);
+  await supervisor.check();
+  const [idle, busy] = state.transports;
+  assert.equal(idle?.retiring && busy?.retiring, true);
+  idle?.idle();
+  assert.deepEqual(state.closed, [A]);
+  supervisor.close();
+  assert.deepEqual(state.closed, [A, A], "the busy retired socket closes; the idle one is not closed twice");
+  assert.equal(busy?.open, false);
+});
+
+test("close() while a walk is about to ask the LAN socket to be ready leaves no socket open", async () => {
+  for (let hops = 0; hops < 12; hops++) {
+    const { supervisor, state } = harness({ lan: route([A]) });
+    await supervisor.check();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const hop = (left: number): void => (left ? queueMicrotask(() => hop(left - 1)) : supervisor.close());
+    void gate.then(() => hop(hops));
+    state.gate = gate;
+    const walking = supervisor.check();
+    release();
+    await walking;
+    await settle();
+    assert.equal(state.transports[0]?.open, false, `closed ${hops} microtasks after the probe answered`);
+  }
 });
 
 test("suspend closes the LAN socket and demotes to primary at once; the next check re-promotes; concurrent checks share one walk", async () => {

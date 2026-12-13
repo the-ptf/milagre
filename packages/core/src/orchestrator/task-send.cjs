@@ -4,7 +4,8 @@ const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages, keepMessageImages } = require("./images.cjs");
 const { withoutRoutingMentions } = require("./mentions.cjs");
-const { executionMode } = require("./execution-grant.cjs");
+const { executionMode, outsideGrant } = require("./execution-grant.cjs");
+const { raisesMode } = require("../agents/permissions.cjs");
 const { checkedVideos, withVideos } = require("./videos.cjs");
 
 async function runDirectMessage({ direct, prompt, images, videos, options, ports, store, say }) {
@@ -16,6 +17,19 @@ async function runDirectMessage({ direct, prompt, images, videos, options, ports
   if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
   say({ role: "bot", text: `Started a Chat with ${chat.provider} (${chat.model}). Find it in the sidebar.` });
   return chat;
+}
+
+function replyProjects(task) {
+  if (!task.remoteComputerId) return task.projectPath ? [task.projectPath] : [];
+  return task.executionGrant?.projectPaths ?? null;
+}
+
+function assertReplyGrant(task, grant) {
+  if (!grant) return;
+  const projects = replyProjects(task);
+  const outside = projects === null || (projects === "*" ? grant.projectPaths !== "*" : projects.some((projectPath) => outsideGrant(grant, projectPath)));
+  if (outside || raisesMode(task.permissionMode, grant.permissionMode))
+    throw new Error("That task runs beyond this Chat's Projects or permission mode, so only the owner can reply to it.");
 }
 
 const checkedAttachments = (options, ports) => ({ images: checkedImages(options?.images), videos: checkedVideos(options?.videos, ports.uploadsRoot?.()) });
@@ -108,13 +122,14 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
    * A Run of an Angelo Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
    * and briefed like the owner's own message, and the thread names the Routine that sent it.
    */
-  async function sendFromRoutine(prompt, { routineId, runId, name, permissionMode }) {
+  async function sendFromRoutine(prompt, { routineId, runId, name, permissionMode, executionGrant = null }) {
     if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
     const words = typeof prompt === "string" ? prompt.trim().slice(0, 20000) : "";
     if (!words) throw new Error("The Routine has no prompt.");
     if (![routineId, runId, name].every((field) => typeof field === "string" && field)) throw new Error("A Routine Run needs its Routine.");
     const routine = { routineId, runId, name: name.slice(0, 80) };
-    const taskId = addTask(words, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, words, null, { routine });
+    const mode = executionMode(taskPermissionMode(settings().permissionMode, permissionMode), executionGrant);
+    const taskId = addTask(words, mode, [], settings().outcome, words, null, { routine, ...(executionGrant ? { executionGrant } : {}) });
     const message = say({ role: "user", text: words, taskId, pending: true, routine: { routineId: routine.routineId, name: routine.name } });
     void learning.after(routeAndStart(taskId, message?.id ?? null), null);
     return store.task(taskId);
@@ -142,7 +157,8 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     return handOff(handoff, task.id, restart(task));
   }
   async function send(prompt, options = {}, executionGrant = null, handoff = null) {
-    if (!handoff) return sendNew(prompt, options, executionGrant, { key: null, requestAccess: null, wait: false });
+    if (!handoff || handoff.wait === false)
+      return sendNew(prompt, options, executionGrant, { key: null, requestAccess: handoff?.requestAccess ?? null, wait: false });
     return (handoff.key && rejoin(handoff)) || sendNew(prompt, options, executionGrant, { ...handoff, wait: true });
   }
   async function sendNew(prompt, options, executionGrant, handoff) {
@@ -161,8 +177,10 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow, 
     const request = selection.originalScope ? selection.originalScope + "\nSelected scope: " + selection.label : words;
     const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
     const target = !selection.label && quoted?.taskId ? store.task(quoted.taskId) : null;
-    if (!analysis && target && !attached && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
+    if (!analysis && target && !attached && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state)) {
+      assertReplyGrant(target, executionGrant);
       return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
+    }
     const taskId = addTask(
       withVideos(withoutRoutingMentions(requested?.prompt ?? request), videos),
       executionMode(taskPermissionMode(settings().permissionMode, options?.permissionMode), executionGrant),

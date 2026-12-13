@@ -1,3 +1,4 @@
+import type { ComputerView } from "../electron.d.ts";
 import { chatKey } from "@milagre/shared/agent-runs";
 import { qualifyKey } from "@milagre/shared/chat-scopes";
 import type { AgentRun, AgentRuns } from "@milagre/shared/agent-runs";
@@ -30,6 +31,7 @@ type TaskCardKind = "deciding" | "pick-project" | "answer" | "failed" | "chat";
 type TaskAsk = PendingAsk<QuestionRequest>;
 
 export type TaskCard = {
+  offline?: string;
   task: OrchestratorTask;
   key: string | null;
   column: BoardColumn;
@@ -50,6 +52,28 @@ export type TaskCard = {
   inSidebar: boolean;
   countdown: string | null;
 };
+
+export function offlineTaskComputer(task: OrchestratorTask, computers: readonly Pick<ComputerView, "id" | "name" | "state">[]) {
+  if (!task.remoteComputerId || (task.state !== "started" && !(task.state === "failed" && taskChatKey(task)))) return null;
+  const computer = computers.find((entry) => entry.id === task.remoteComputerId);
+  return computer?.state === "online" ? null : (computer?.name ?? task.computer ?? "Task computer");
+}
+
+export function withTaskConnection(card: TaskCard, computers: readonly Pick<ComputerView, "id" | "name" | "state">[]): TaskCard {
+  const offline = offlineTaskComputer(card.task, computers);
+  if (!offline) return card;
+  return {
+    ...card,
+    offline,
+    detail: `${offline} isn't connected`,
+    state: null,
+    run: undefined,
+    ask: null,
+    designPick: null,
+    mergeTarget: null,
+    countdown: null,
+  };
+}
 
 type SessionStates = Record<string, { sessions?: Record<string, unknown>; worktrees?: Record<string, { path: string }> } | undefined>;
 type Snapshots = Record<string, PullRequestSnapshot | undefined>;
@@ -141,7 +165,7 @@ function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
 
 function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns, now: number, snapshots: Snapshots, retentionHours: number): TaskCard {
   const early = beforeChat(task, now);
-  if (early) return early;
+  if (early) return early.kind === "failed" ? { ...early, key: taskChatKey(task), session: taskSession(task, states) } : early;
   const key = taskChatKey(task);
   const session = taskSession(task, states);
   const run = key ? runs[key] : undefined;

@@ -196,6 +196,12 @@ Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone
 continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
 next sound is only a cough, the call sends the words it already held.
 
+While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
+echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo
+resumes the reply. If transcription takes over a second after an interruption ends, playback can resume while the
+transcript finishes. A real request still replaces the reply. Only fresh microphone frames rearm the phone's one
+reopen attempt per outage.
+
 After 2 s of thinking, desktop and phone play the same 20-second loop of soft keyboard notes, so a quick reply never
 starts it. The speaker silences it with `hushThinking` right before each sentence plays, not when React catches up
 with the phase: that also cancels a cue still waiting to start, and on desktop the sentence waits out the cue's 30 ms
@@ -210,17 +216,60 @@ while the app is still waiting for it. The apps read the same `replyDraft` and s
 made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
 (`spokenAnswer`); the thread keeps all of it.
 
+Both clients cache a short spoken reminder in the call language after setup. A failed send, a 90-second reply
+timeout or skipped audio can then direct the caller to the chat even when the host is unreachable. The call pill
+keeps the reminder until the next request or hang-up. If the reminder itself fails, the call goes back to listening.
+
+The client logs one `[voice-turn]` record per turn that starts playback, with durations only. From the last voiced
+frame, `transcriptMs` includes endpoint detection and time until the transcript is available to send. `holdMs` is
+the remaining continuation wait. `routerMs` runs from send to the first speech request and `synthesisMs` to the first
+audio received, including transport and any benefit from synthesis ahead of time. `playbackMs` and `totalMs` use the
+player clock to estimate playback start. They cannot measure delay between the player and the listener.
+
 The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
 call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
 Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
 the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
-## Task Chats are hidden Chats, not Subchats
+## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
+
+A same-Project Delegation can later adopt a task Chat as a Subchat. Its parent and its Angelo task
+remain independent. The phone keeps the parent bookmark above the task controls, including Try again
+when offline. Hiding offline activity leaves the owner's Queue preference in effect for follow-ups.
+
+A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
+Chat. Keep the failure in Needs you and let Open Chat reach that session. The next turn in that same Chat
+clears the startup failure on the executing host. On the phone, Angelo task under the Chat
+title opens the routing details and task actions. Keep the originating Angelo home on both routes so a change of
+home during navigation cannot send the task lookup to a different board.
+
+When the computer is offline, a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
+independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
+session before switching computers. Check the Chat page for that computer, Project and session even when the
+sheet opened before the task started. The phone may already have saved the page in the background.
+Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
+session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
+failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
+started, check delivery in the original Chat. Only the owner can choose Send to this Chat. During a
+handoff two Chats can share a task ID until the original agent stops. For every queued task reply, including its first attempt in the original Chat, ask the executing
+computer whether the task still owns the writable Chat before uploading attachments and before dispatch.
+Check the destination before moving a reply too.
+Fleet allows this yes-or-no check only within a shared Project. It keeps the full Angelo snapshot private.
+The host checks the expected task ID again when accepting the message, after checking for duplicates.
+The reply goes behind messages already queued in the replacement Chat.
+
+An upload timeout can leave the reply queued for automatic retry. It keeps its place and holds later
+messages while Milagre retries. Only a redirected reply marked failed before dispatch lets later messages
+through. It stays in the tray for cancellation or manual retry. Choosing Retry puts it at the end of
+the queue. If dispatch may have started, later replies wait for the computer to confirm delivery status.
+
+The last connection time describes the computer. Try again refreshes the computer and the active Project.
+After the Project reconnects, the phone retries the Chat page.
 
 ## Moving and deleting tasks
 
@@ -296,6 +345,9 @@ Angelo caps its configured task mode at that permission ceiling and stores the g
 reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
 advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
 again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
+Every `orchestrator_send` from an agent in a Chat carries that grant, with or without `execution`, so a request Angelo
+turns into a task never runs above the calling Chat's mode or outside its Projects; a reply to an existing task that
+runs beyond them is refused. Outside clients keep their configured allowance for plain requests.
 An agent's `orchestrator_send` with `execution: true` waits until Angelo has placed the task (`access.cjs` gates
 routing, the start window and the start itself). When the router picks a Project outside the grant, the task waits at
 the `access` step ("Waiting for approval in the Chat that sent it…" on desktop and phone) while the calling Chat shows
@@ -337,6 +389,11 @@ its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause 
 A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
 Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
 so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
+
+An Angelo Routine an agent created (`createdBy` an agent's Chat) runs each task within that Chat's Projects and permission
+mode at Run time (`routineGrant`), capped again by the Routine's own mode, so scheduling one never widens what the agent
+could do itself. Only the Chat that created it sees it in `routine_list` and can change, run or delete it; the owner's
+Angelo Routines are not reachable from Project Chats' tools at all.
 
 The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
 phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.

@@ -131,6 +131,7 @@ function connectPhone({ relayUrl, identity, token = TOKEN, key = boxKeyPair(rand
     nextRaw,
     rawFrames: 0,
     items: [],
+    notices: [],
     channel: null,
     opened: new Promise((resolve, reject) => {
       ws.on("open", resolve);
@@ -140,7 +141,11 @@ function connectPhone({ relayUrl, identity, token = TOKEN, key = boxKeyPair(rand
       await phone.opened;
       const { message, ephemeral } = phoneHello({ phone: key, host: identity.box.publicKey, token, random, name, kind, caps });
       ws.send(message);
-      const reply = await nextRaw();
+      let reply = await nextRaw();
+      while (reply[0] === 0x05) {
+        phone.notices.push(JSON.parse(new TextDecoder().decode(reply.subarray(1))));
+        reply = await nextRaw();
+      }
       if (reply[0] === 0x04) return { error: JSON.parse(new TextDecoder().decode(reply.subarray(1))) };
       phone.channel = phoneFinish({ ephemeral, phone: key, host: identity.box.publicKey, reply });
       return { channel: phone.channel };
@@ -449,11 +454,7 @@ async function startTestMac(
     },
   });
   client = await connect({ dataDir });
-  if (autoAllow)
-    client.on("event", ({ channel, payload }) => {
-      if (channel !== "devices:pending") return;
-      for (const request of payload?.requests ?? []) void client.call("devices:allow", [request.key]).catch(() => {});
-    });
+  if (autoAllow) allowPendingDevices(client);
   await client.call("phone:set-enabled", [true]);
   await until(async () => {
     const status = await client.call("phone:status");
@@ -469,8 +470,19 @@ async function startTestMac(
   return { clock, client, project, identity, token, dial, relay, dataDir, home: directory, stop: () => daemon.close() };
 }
 
+function allowPendingDevices(client, onAsk = (_request) => {}) {
+  client.on("event", ({ channel, payload }) => {
+    if (channel !== "devices:pending") return;
+    for (const request of payload?.requests ?? []) {
+      onAsk(request);
+      void client.call("devices:allow", [request.key]).catch(() => {});
+    }
+  });
+}
+
 module.exports = {
   random,
+  allowPendingDevices,
   TOKEN,
   LIVE_ORIGIN,
   sleep,

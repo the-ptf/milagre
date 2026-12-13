@@ -248,7 +248,7 @@ class Delegations {
     }
     const toLabel = `${prepared.label} on ${target.name}`;
     const card = { target: toLabel, message, negotiation: false, computer: target.name };
-    const decision = prepared.raisedMode ? await this.raiseApproval(fromChat, prepared.raisedMode, card) : "allow";
+    const decision = prepared.raisedMode ? await this.raiseApproval(fromChat, prepared.raisedMode, card) : await this.remoteApproval(fromChat, target, card);
     if (decision === "deny") throw new Error("The user denied this Delegation. Don't send it again unless they ask.");
     if (decision === "cancelled") throw new Error("The approval card closed before the user answered, so nothing was sent.");
     const delegation = this.record({
@@ -492,22 +492,27 @@ class Delegations {
     return this.delivered.get(chatKey);
   }
 
-  async approval(fromChat, linkIds, delegation) {
-    const grant = `${fromChat}\0${linkIds[0]}`;
+  approval(fromChat, linkIds, delegation) {
     if (callerMode(this.ports.permissionMode(fromChat)) !== "ask" || linkIds.some((id) => this.data.grants.includes(`${fromChat}\0${id}`))) return "allow";
-    const decision = await this.ports.approve(fromChat, {
-      requestId: this.id(),
-      kind: "delegation",
-      tool: "Delegation",
-      title: delegation.negotiation ? `Open a Negotiation with ${delegation.target}?` : `Send a Delegation to ${delegation.target}?`,
-      allowForChat: true,
-      delegation,
-    });
-    if (decision === "allow-for-chat") {
-      this.data.grants.push(grant);
-      await this.persist();
-    }
-    return decision === "allow-for-chat" ? "allow" : decision;
+    const card = delegation.negotiation ? { title: `Open a Negotiation with ${delegation.target}?`, delegation } : { delegation };
+    return this.askOnce(fromChat, `${fromChat}\0${linkIds[0]}`, card);
+  }
+
+  remoteApproval(fromChat, computer, delegation) {
+    return this.askOnce(fromChat, `${fromChat}\0computer:${computer.id}`, { description: `An agent on ${computer.name} carries it out.`, delegation }, true);
+  }
+
+  ask(fromChat, request, everyMode = false) {
+    return this.ports.approve(fromChat, { requestId: this.id(), kind: "delegation", tool: "Delegation", ...request }, { everyMode });
+  }
+
+  async askOnce(fromChat, grant, card, everyMode = false) {
+    if (this.data.grants.includes(grant)) return "allow";
+    const decision = await this.ask(fromChat, { title: `Send a Delegation to ${card.delegation.target}?`, allowForChat: true, ...card }, everyMode);
+    if (decision !== "allow-for-chat") return decision;
+    this.data.grants.push(grant);
+    await this.persist();
+    return "allow";
   }
 
   async raisedMode(fromChat, toChat) {
@@ -517,10 +522,7 @@ class Delegations {
 
   raiseApproval(fromChat, mode, delegation) {
     const modeName = mode === "full" ? "Full permission" : "Auto mode";
-    return this.ports.approve(fromChat, {
-      requestId: this.id(),
-      kind: "delegation",
-      tool: "Delegation",
+    return this.ask(fromChat, {
       title: delegation.negotiation
         ? `Open a Negotiation with ${delegation.target} in ${modeName}?`
         : `Send a Delegation to ${delegation.target} in ${modeName}?`,

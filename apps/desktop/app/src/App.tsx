@@ -1,4 +1,5 @@
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
+import { queuedChat } from "@milagre/shared/outbox";
 import { outbox, outboxAttachments, queueForComputer, hasQueuedChat, startOutbox, sendReceipt, unsentOutboxItem } from "./lib/outbox";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import { OfflineTray, useOfflineTray } from "./components/OfflineTray";
@@ -7,7 +8,7 @@ import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
 import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
-import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
+import { DeviceAllowPrompt } from "./components/DeviceAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
 import { NewWorktreeBox, openNewWorktreeBox } from "./components/NewWorktreeBox";
@@ -133,7 +134,7 @@ import { useUsage } from "./components/usage/useUsage";
 import { loadChatPreferences, saveChatPreferences } from "./lib/chat-preferences";
 import { useComposerPreferences } from "./lib/use-composer-preferences";
 import { useCanvasChatActions } from "./components/canvas/use-canvas-chat-actions";
-import { noteComputer, startOfflineCache } from "./lib/offline-cache";
+import { noteMissingChat, startOfflineCache } from "./lib/offline-cache";
 import { useDisplayNow } from "./lib/display-clock";
 import { computerTone, isDimmed, isReadOnly, offlineBanner, useApplyOtherComputers, useComputers, useHiddenComputers } from "./lib/computers";
 import { OfflineEmpty } from "./components/OfflineEmpty";
@@ -477,7 +478,7 @@ function App() {
   const worktrees = useMemo(() => (state ? sortedWorktrees(state) : []), [state]);
   const firstWorktree = worktrees[0];
   const selectedSession = state && selectedSessionId !== null ? state.sessions[selectedSessionId] : undefined;
-  const offlineTray = useOfflineTray(project?.path, selectedSession?.id ?? null, readOnly);
+  const offlineTray = useOfflineTray(project?.path, selectedSession?.id ?? null, readOnly, selectedSession);
   const subagents = useMemo(
     () => selectedSession?.subagents?.filter((agent) => agent.id !== selectedSession.native_session_id),
     [selectedSession?.subagents, selectedSession?.native_session_id],
@@ -1467,10 +1468,6 @@ function App() {
       if (navigation === projectNavigation.current && (!takeDraft || draftSelection() === source)) linkMissing(id, error);
     }
   }
-  function noteMissingChat(projectPath: string, sessionId: number, source: string, state: CoordinatorState | undefined) {
-    if (!isRemoteKey(projectPath) || !state?.sessions || state.sessions[sessionId]) return;
-    noteComputer(projectPath, `${projectPath} opened Chat ${sessionId} from ${source}, which lacks it (${Object.keys(state.sessions).length} Chats)`);
-  }
   const canvasChatActions = useCanvasChatActions(agentRuns, models, capabilities, chatModels, canvasChats);
 
   async function openCanvasChat(projectPath: string, sessionId: number, adopt: Parameters<typeof adoptProject>[1] = {}) {
@@ -1578,10 +1575,8 @@ function App() {
         const id = crypto.randomUUID();
         await outbox.enqueue({
           id,
-          computerId: computerOfKey(project.path),
+          ...queuedChat(computerOfKey(project.path), project.path, session, id),
           computerName: openComputer?.name ?? "This computer",
-          owner: project.path,
-          conversation: session ? `chat:${session.id}` : id,
           request: {
             projectPath: project.path,
             sessionId: session?.id ?? null,
@@ -1677,7 +1672,7 @@ function App() {
         ...(prAction ? { prAction: { action: prAction.action, pr: prAction.pr, url: prAction.url } } : {}),
         ...issueSendFields(issue, submittedDraft),
       };
-      unsent = unsentOutboxItem({ computerId: computerOfKey(project.path), computerName: openComputer?.name ?? "This computer", request });
+      unsent = unsentOutboxItem({ computerId: computerOfKey(project.path), computerName: openComputer?.name ?? "This computer", request, chat: session });
       const { sessionId } = await retryDelivery(() => agentRuns.send(request), { status: () => sendReceipt(project.path, request.clientMessageId) });
       if (preparedTarget.current?.view === view) preparedTarget.current = null;
       sent = true;
@@ -1692,7 +1687,11 @@ function App() {
       }
       return true;
     } catch (error) {
-      if (await outbox.queueUnsent(error, unsent)) return true;
+      if (await outbox.queueUnsent(error, unsent)) {
+        failedSendIds.current.forget(sendKey);
+        if (preparedTarget.current?.view === view) preparedTarget.current = null;
+        return true;
+      }
       failedSendIds.current.remember(sendKey, preview.message.clientMessageId!, body, resendParts);
       const message = `${uploading ? "Could not upload attachments" : target ? "Could not send the message" : "Could not create the worktree"}: ${ipcErrorMessage(error)}`;
       if (stillHere()) {
@@ -2636,6 +2635,7 @@ function App() {
                         offlineTray={
                           offlineTray.shown && project ? (
                             <OfflineTray
+                              chat={selectedSession}
                               owner={project.path}
                               sessionId={selectedSession?.id ?? null}
                               computerName={openComputer?.name ?? "That computer"}
@@ -2868,7 +2868,7 @@ export default function AppWithUpdates() {
   return (
     <UpdateShell>
       <App />
-      <ComputerAllowPrompt />
+      <DeviceAllowPrompt />
     </UpdateShell>
   );
 }

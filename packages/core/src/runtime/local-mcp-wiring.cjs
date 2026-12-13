@@ -58,7 +58,7 @@ function createLocalMcpWiring({
     searchChats: async (projectPath, query, limit, archived) => await handlers.get("chat:search")(null, projectPath, query, { limit, archived }),
     links: { list: async () => (await projectRegistry().snapshot()).links, add: addLink, remove: removeLink },
     activeWorktrees: async (projectPath) => (await activeWorktrees(projectPath)).map((worktree) => worktree.path),
-    approve: (chatId, request) => agents.askApproval(chatId, request),
+    approve: (chatId, request, askOptions) => agents.askApproval(chatId, request, askOptions),
     models: (projectPath) => handlers.get("agent:models")(null, projectPath),
     getProjectAccounts: (projectPath, refresh) => handlers.get("accounts:scope")(null, projectPath, refresh),
     assignProjectAccount: async (projectPath, provider, id, canAssign) => limitSwitch().decorate(await assignAccount(projectPath, provider, id, { canAssign })),

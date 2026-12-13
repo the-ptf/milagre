@@ -1,45 +1,122 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { router } from "expo-router";
 import type { AccountsSnapshot } from "@milagre/shared/model";
 import type { OrchestratorTask, OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { allComputers } from "./all-computers";
+import { peekChatPage, recallChatPage, subscribeChatPage } from "./chat-pages";
 import { touchPane } from "./beside-session";
 import type { HostView } from "./all-computers-store";
+import { hasSavedTaskMessages, opensChat, type BoardItem } from "./orchestrator-board";
 import type { Client } from "./client";
 import type { Session } from "./session";
 import type { OrchestratorHost } from "./use-orchestrator-client";
 
-/** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to, by name. */
-export function taskHost(
-  task: Partial<Pick<OrchestratorTask, "remoteComputerId" | "computer">>,
-  homeHostId: string | null | undefined,
-  views: readonly HostView[],
-): string | undefined {
+type TaskTarget = Pick<OrchestratorTask, "projectPath" | "sessionId"> &
+  Partial<Pick<OrchestratorTask, "id" | "remoteComputerId" | "remoteTaskId" | "computer">>;
+type OpenOptions = { fromSheet?: boolean; design?: { id: string; version: number } };
+
+function cachedTaskId(view: HostView, task: TaskTarget) {
+  if (!task.projectPath || task.sessionId === null) return;
+  return view.copies.get(task.projectPath)?.project.state.sessions[task.sessionId]?.orchestrator?.taskId;
+}
+
+/** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to. The peer IDs are local to the home, so match the executing task before falling back to a unique name. */
+export function taskHost(task: TaskTarget, homeHostId: string | null | undefined, views: readonly HostView[]): string | undefined {
   if (!task.remoteComputerId) return homeHostId ?? undefined;
-  return views.find((view) => view.hostId !== homeHostId && view.name === task.computer)?.hostId;
+  const peers = views.filter((view) => view.hostId !== homeHostId);
+  const matches = task.remoteTaskId ? peers.filter((view) => cachedTaskId(view, task) === task.remoteTaskId) : [];
+  if (matches.length) return matches.length === 1 ? matches[0]?.hostId : undefined;
+  const named = peers.filter((view) => view.name === task.computer);
+  const only = named.length === 1 ? named[0] : undefined;
+  return only && !cachedTaskId(only, task) ? only.hostId : undefined;
+}
+
+function savedSource(task: TaskTarget, session: Session, hostId: string) {
+  const { projectPath, sessionId } = task;
+  if (!projectPath || sessionId === null) return;
+  const local = hostId === session.client?.url;
+  const copy =
+    (local && session.snapshot?.project.path === projectPath ? session.snapshot : local ? session.cachedProject(projectPath) : undefined) ??
+    allComputers.viewOf(hostId)?.copies.get(projectPath);
+  const chat = copy?.project.state.sessions[sessionId];
+  const expected = task.remoteComputerId ? task.remoteTaskId : task.id;
+  if (
+    !copy ||
+    copy.project.path !== projectPath ||
+    !chat ||
+    chat.archived ||
+    (task.remoteComputerId && !expected) ||
+    (expected && chat.orchestrator?.taskId !== expected)
+  )
+    return;
+  return { copy, sessionId, key: `${hostId}|${projectPath}#${sessionId}` };
+}
+
+function readable(source: ReturnType<typeof savedSource>) {
+  return !!source && hasSavedTaskMessages(source.copy, source.sessionId, peekChatPage(source.key)?.messages.length);
+}
+
+export function useSavedTaskChat(item: BoardItem | undefined, session: Session, homeHostId: string | null) {
+  const hostId = item?.away?.reason === "offline" && taskHost(item.task, homeHostId ?? session.client?.url, allComputers.views());
+  const source = hostId && item ? savedSource(item.task, session, hostId) : undefined;
+  const key = source?.key;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!key) return () => {};
+      const unsubscribe = subscribeChatPage(key, notify);
+      void recallChatPage(key);
+      return unsubscribe;
+    },
+    [key],
+  );
+  return useSyncExternalStore(subscribe, () => readable(source));
 }
 
 /** Opens the task's Chat on its computer, switching the phone to it when the open Chat is on another one; `design` opens that design over it. */
-export async function openTaskChat(
-  task: Pick<OrchestratorTask, "projectPath" | "sessionId"> & Partial<Pick<OrchestratorTask, "remoteComputerId" | "computer">>,
-  session: Session,
-  homeHostId: string | null,
-  { fromSheet = false, design }: { fromSheet?: boolean; design?: { id: string; version: number } } = {},
-) {
+export async function openTaskChat(task: TaskTarget, session: Session, homeHostId: string | null, { fromSheet = false, design }: OpenOptions = {}) {
   const projectPath = task.projectPath;
   const sessionId = task.sessionId;
   if (!projectPath || sessionId === null || !session.client) return;
   const hostId = taskHost(task, homeHostId ?? session.client.url, allComputers.views());
   if (!hostId) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to open its Chats.`);
-  if (hostId !== session.client.url) {
-    const host = allComputers.hostFor(hostId);
-    if (!host || !(await session.openNotificationTarget(host, projectPath, sessionId))) throw new Error(`Couldn't reach ${task.computer ?? "that computer"}.`);
+  const expected = task.remoteTaskId ?? task.id;
+  const view = allComputers.viewOf(hostId);
+  const local = hostId === session.client.url;
+  const host = local ? undefined : allComputers.hostFor(hostId);
+  if (!local && !host) throw new Error("This computer is no longer paired.");
+  if (view?.state === "offline") {
+    const source = savedSource(task, session, hostId);
+    if (!source) return false;
+    const version = session.navigationVersion();
+    await recallChatPage(source.key);
+    if (session.navigationVersion() !== version) return;
+    if (!readable(source) || !session.openCachedChat(projectPath, sessionId, host, source.copy, expected)) return false;
+  } else if (host && !session.openCachedChat(projectPath, sessionId, host, undefined, expected)) {
+    if (!(await session.openNotificationTarget(host, projectPath, sessionId, expected))) return;
   }
   if (fromSheet) router.back();
-  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "angelo" } });
+  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "angelo", angeloHome: homeHostId ?? session.client.url } });
   if (!design) return;
   touchPane("routed");
   router.push({ pathname: "/artifact-sheet", params: { hostId, chatId: `${projectPath}#${sessionId}`, id: design.id, version: String(design.version) } });
+}
+
+/** A tapped task opens its Chat when this phone can show it, and its sheet otherwise (or when opening fails). */
+export async function openBoardItem(
+  item: BoardItem | undefined,
+  taskId: string,
+  session: Session,
+  homeHostId: string | null,
+  options?: OpenOptions & { target?: "chat" },
+) {
+  const owner = homeHostId ?? session.client?.url;
+  const details = (error?: string) => router.push({ pathname: "/orchestrator-task", params: { id: taskId, owner, error } });
+  if (!item || !session.client || !opensChat(item, options?.target)) return details();
+  try {
+    if ((await openTaskChat(item.task, session, homeHostId, options)) === false) details();
+  } catch (failure) {
+    details(failure instanceof Error ? failure.message : String(failure));
+  }
 }
 
 /** Opens the Orchestrator's own Chat on its home computer, made on first use. */

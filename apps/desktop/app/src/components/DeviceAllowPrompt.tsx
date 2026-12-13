@@ -1,35 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import type { PendingComputer } from "../electron";
-import { ALLOW_DETAIL, allowQuestion } from "../lib/pending-computers";
+import { formatPairingCode } from "@milagre/shared/relay-crypto";
+import { allowDetail, allowQuestion } from "../lib/pending-devices";
+import { usePendingDevices } from "../lib/use-pending-devices";
 import { Button } from "./primitives/Button";
 import { Dialog } from "./primitives/Dialog";
 import { InlineError } from "./primitives/InlineError";
 
 const ARM_MS = 500;
 
-export function ComputerAllowPrompt() {
-  const [requests, setRequests] = useState<PendingComputer[]>([]);
+export function DeviceAllowPrompt() {
+  const { requests, answer: answerDevice } = usePendingDevices();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
-  const heardCount = useRef(0);
-  useEffect(() => {
-    let live = true;
-    const off = window.milagre.onDevicesPending((payload) => {
-      heardCount.current += 1;
-      setRequests(Array.isArray(payload?.requests) ? payload.requests : []);
-    });
-    void (async () => {
-      try {
-        const list = await window.milagre.listPendingDevices();
-        if (live && !heardCount.current) setRequests(list ?? []);
-      } catch {}
-    })();
-    return () => {
-      live = false;
-      off();
-    };
-  }, []);
   const request = requests[0];
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const requestKey = request?.key;
@@ -45,13 +28,10 @@ export function ComputerAllowPrompt() {
     if (!request || busy) return;
     setBusy(true);
     setFailure(null);
-    const heardBefore = heardCount.current;
     try {
-      const left = await (allow ? window.milagre.allowDevice(request.key) : window.milagre.denyDevice(request.key));
-      if (heardCount.current === heardBefore) setRequests(left);
+      await answerDevice(request.key, allow);
     } catch (cause) {
       setFailure({ key: request.key, message: ipcErrorMessage(cause) });
-      window.milagre.listPendingDevices().then(setRequests, () => {});
     } finally {
       setBusy(false);
     }
@@ -63,7 +43,7 @@ export function ComputerAllowPrompt() {
       data-computer-allow
       role="alertdialog"
       title={allowQuestion(request)}
-      description={ALLOW_DETAIL}
+      description={allowDetail(request)}
       onEscape={() => void answer(false)}
       dismissOnScrim={false}
       width={400}
@@ -78,6 +58,15 @@ export function ComputerAllowPrompt() {
         </>
       }
     >
+      {request.code && (
+        <p
+          data-device-allow-code
+          aria-label={`Code ${request.code.split("").join(" ")}`}
+          className="mt-4 text-center font-mono text-26 tabular-nums tracking-widest text-ink"
+        >
+          {formatPairingCode(request.code)}
+        </p>
+      )}
       <InlineError size={12} className="mt-3">
         {error}
       </InlineError>

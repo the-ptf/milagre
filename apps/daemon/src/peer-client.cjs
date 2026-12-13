@@ -1,7 +1,7 @@
 const { EventEmitter } = require("node:events");
 const { randomBytes } = require("node:crypto");
 const zlib = require("node:zlib");
-const { phoneHello, phoneFinish, fromB64url } = require("@milagre/shared/relay-crypto");
+const { phoneHello, phoneFinish, phonePairingCode, fromB64url } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter, MAX_FRAME_BYTES } = require("@milagre/shared/peer-frames");
 const { deadlineFor } = require("./client.cjs");
 const { createPeerStreams } = require("./peer-streams.cjs");
@@ -109,11 +109,11 @@ const defaultSocket = (url) => new WebSocket(url);
  * wss://relay.milagre.cloud) or the LAN (ws://<address>:8798); both serve /v1/phone?id=<hostId>. The hello carries
  * `kind: "desktop"` and this Mac's `name`; `hostKey` is the Mac's box key pinned from its link. Resolves with a client
  * shaped like @milagre/daemon/client's `connect` (call, close, status, "event", "close"), so daemon-runtime.cjs drives
- * it as it drives the socket. Rejects with a PeerError. `onPending()` runs once if the Mac holds this first pairing for
- * its owner's Allow; `signal` cancels the attempt ("cancelled").
+ * it as it drives the socket. Rejects with a PeerError. `onPending(code)` runs once if the Mac holds this first pairing for
+ * its owner's Allow, with the six digits that Mac shows beside the request; `signal` cancels the attempt ("cancelled").
  * @param {{
  *   url: string; hostId: string; hostKey: string; token: string; identity: any; name?: string;
- *   onPending?: () => void; signal?: AbortSignal; random?: (n: number) => Uint8Array; createSocket?: (url: string) => any;
+ *   onPending?: (code: string) => void; signal?: AbortSignal; random?: (n: number) => Uint8Array; createSocket?: (url: string) => any;
  *   timeoutMs?: number; maxPagedChars?: number; acceptStream?: (target: string, port: number) => import("node:net").Socket;
  * }} options
  */
@@ -243,7 +243,7 @@ async function connectPeer({
     if (allowDeadline) return;
     allowDeadline = setTimeout(() => end(new PeerError("unknown-phone")), ALLOW_MS);
     try {
-      onPending?.();
+      onPending?.(phonePairingCode({ phone: identity, host }));
     } catch {}
   }
   function receive(frame) {

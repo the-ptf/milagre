@@ -115,13 +115,14 @@ const sameMessage = (a: ChatMessage, b: ChatMessage) => a === b || JSON.stringif
 const busy = new Map<string, Promise<void>>();
 const earlierLoads = new Map<string, Promise<void>>();
 const again = new Map<string, () => Promise<void>>();
-function run(key: string, work: () => Promise<void>): Promise<void> {
+function run(key: string, work: () => Promise<void>, mode: "refresh" | "retry" = "refresh"): Promise<void> {
   const pending = busy.get(key);
-  if (pending) {
+  if (pending && mode === "refresh") {
     again.set(key, work);
     return pending;
   }
-  const next = work().finally(() => {
+  const next = (pending ? pending.then(work) : work()).finally(() => {
+    if (busy.get(key) !== next) return;
     busy.delete(key);
     const queued = again.get(key);
     again.delete(key);
@@ -313,10 +314,18 @@ export function useChatPage(
     return request;
   }, [key, client, projectPath, chatId]);
   const trim = useCallback((canTrim: () => boolean) => (key ? trimChatPage(key, canTrim) : undefined), [key]);
-  return {
-    ...page,
-    loadEarlier,
-    trim,
-    retry: useCallback(() => (key ? run(key, () => load(key, client!, projectPath!, chatId!)) : Promise.resolve()), [key, client, projectPath, chatId]),
-  };
+  const retry = useCallback(async () => {
+    if (!key) return;
+    let error: string | undefined;
+    await run(
+      key,
+      async () => {
+        await load(key, client!, projectPath!, chatId!);
+        error = windows.get(key)?.error;
+      },
+      "retry",
+    );
+    return error;
+  }, [key, client, projectPath, chatId]);
+  return { ...page, loadEarlier, trim, retry };
 }

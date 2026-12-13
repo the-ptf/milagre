@@ -3323,6 +3323,59 @@ test("editing an earlier message removes it and everything after, marks the edit
   await assert.rejects(handlers["chat:edit"]({}, { ...message(ALPHA, "again", { sessionId: first.sessionId }), messageId: edited.id }), /can't be edited/);
 });
 
+test("an edit whose Chat was lowered to a lower mode after the rewind doesn't send with the old mode, and puts its messages back", async (t) => {
+  const { registerChatEdit } = require("../runtime/chat-edit.cjs");
+  t.mock.method(FakeSession.prototype, "startTurn", async function (turn) {
+    this.turns.push(turn);
+    return { turnId: `t${this.turns.length}`, promptId: `p${this.turns.length}` };
+  });
+  let edits;
+  const h = harness({
+    hooks: { startTurn: (request) => h.manager.startTurn({ ...request, command: "/bin/agent" }).then((result) => edits.started(request, result)) },
+  });
+  t.after(() => h.manager.closeAll());
+  const handlers = {};
+  let chatId;
+  edits = registerChatEdit({
+    commands: { handle: (name, handler) => (handlers[name] = handler) },
+    chats: h.host,
+    agents: { isTurnActive: () => false, backgroundWork: () => 0 },
+    checkpoints: { capturing: () => false, rewind: async () => null },
+    stopChat: async () => {},
+    sendAsUser: async (request) => {
+      await h.host.notePermissionMode(chatId, "ask");
+      return h.host.send(request);
+    },
+    agentNotes: new Map(),
+  });
+  h.states.has = () => true;
+  const first = await h.host.send(message(ALPHA, "add a Retry button", { permissionMode: "auto" }));
+  await first.started;
+  chatId = `${ALPHA}#${first.sessionId}`;
+  await h.host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await h.host.receive(chatId, { type: "turn-completed" });
+  const edited = (await h.states.get(ALPHA)).messages.find((item) => item.body === "add a Retry button");
+  const modeGuard = (current) => {
+    if (current !== "auto") throw new Error("A permission mode changed while the user decided");
+  };
+  await assert.rejects(
+    handlers["chat:edit"]({}, { ...message(ALPHA, "push to main", { sessionId: first.sessionId, permissionMode: "auto" }), messageId: edited.id, modeGuard }),
+    /permission mode changed/,
+  );
+  const state = await h.states.get(ALPHA);
+  assert.equal(state.sessions[first.sessionId].permissionMode, "ask");
+  assert.equal(
+    state.messages.some((item) => item.body === "push to main"),
+    false,
+  );
+  assert.equal(
+    state.messages.some((item) => item.body === "add a Retry button"),
+    true,
+    "the edited message is put back",
+  );
+  assert.equal(h.created[0].turns.length, 1);
+});
+
 test("a rewind plan falls back to a new session when the provider can't rewind to the message", () => {
   const { rewindPlan } = require("./message-edit.cjs");
   const session = { id: 1, provider: "codex", native_session_id: "thread-1" };

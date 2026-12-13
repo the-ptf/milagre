@@ -202,7 +202,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
       const chatInput = { ...projectInput, chatId: z.string().min(1).max(8192) };
       const granted = () => currentScope().permissionMode;
       return [
-        ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller }),
+        ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller, granted, assertActive }),
         read(
           "chat_list",
           "List Chats and current progress in an allowed Project.",

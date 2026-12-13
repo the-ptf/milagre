@@ -264,7 +264,7 @@ function createLinkedWorktrees({
       reply: async (key, delegationId) => delegationReply(await messages(projectOfKey(key), [sessionIdFromKey(key)]), sessionIdFromKey(key), delegationId),
       permissionMode: (key) => agents.permissionMode(key),
       deliveryMode: delivery.deliveryMode,
-      approve: (key, request) => agents.askApproval(key, request),
+      approve: (key, request, options) => agents.askApproval(key, request, options),
       changed: () => emit("linked:changed", snapshot()),
       remote,
       hostTarget,

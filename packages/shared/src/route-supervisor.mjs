@@ -80,22 +80,13 @@ function closeQuietly(transport) {
   } catch {}
 }
 
-function retireQuietly(transport) {
+async function settled(run) {
   try {
-    if (transport.closeWhenIdle) transport.closeWhenIdle();
-    else transport.close();
+    return (await run()) !== false;
   } catch {
-    closeQuietly(transport);
+    return false;
   }
 }
-
-const settled = (promise) =>
-  Promise.resolve()
-    .then(promise)
-    .then(
-      (value) => value !== false,
-      () => false,
-    );
 
 export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
   let active = PRIMARY;
@@ -104,6 +95,18 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
   let lastWorking;
   const held = new Map();
   const listeners = new Set();
+  const retiring = new Set();
+
+  function retireQuietly(transport) {
+    if (!transport.closeWhenIdle) return closeQuietly(transport);
+    retiring.add(transport);
+    try {
+      transport.closeWhenIdle(() => retiring.delete(transport));
+    } catch {
+      retiring.delete(transport);
+      closeQuietly(transport);
+    }
+  }
 
   function set(next, retire = closeQuietly) {
     const previous = active;
@@ -188,6 +191,8 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
       const previous = active;
       active = PRIMARY;
       if (previous.kind === "lan") closeQuietly(previous.transport);
+      for (const transport of retiring) closeQuietly(transport);
+      retiring.clear();
     },
   };
   return supervisor;
