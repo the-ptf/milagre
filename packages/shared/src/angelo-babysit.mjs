@@ -1,9 +1,11 @@
 export const SIDEBAR_BABYSIT_DESCRIPTION =
   "Angelo watches new PRs in a separate Chat. Turning this off leaves existing watches and retries in place. Use Pause or Stop watching above the composer.";
 
-export function babysitWatchAction(state) {
+export function babysitWatchAction({ state, paused, endedAt }) {
   if (state === "merged" || state === "closed" || state === "ended") return "dismiss";
-  if (state === "asking" || state === "ready" || state === "paused") return "stop";
+  if (endedAt != null) return "stop";
+  if (paused || state === "paused") return "resume";
+  if (state === "asking" || state === "ready") return "stop";
   return "pause";
 }
 
@@ -76,6 +78,7 @@ const clock = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", min
 /** The line at the foot of the open tray. */
 export function babysitFoot(status) {
   const passes = plural(status.passes, "pass", "passes");
+  if (status.paused || status.state === "paused") return `Paused · ${passes}`;
   if (status.state === "needs-you") return `Waiting on you · ${passes}`;
   if (status.state === "merged" || status.state === "closed" || status.state === "ended") return `Watched since ${clock(status.since)} · ${passes}`;
   const hold = status.takeOver === "now" ? "" : " · sending here holds its next pass";

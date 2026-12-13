@@ -173,15 +173,26 @@ test("turning off sidebar enrollment leaves existing watches and retries under t
   assert.equal(babysit.status(ORIGIN).state, "paused");
 });
 
-test("Ask once per PR holds passes until the owner lets Angelo babysit it, and Not now gives it back to the Chat", async () => {
+test("Ask once per PR holds passes until acceptance and ignores late decisions from another client", async () => {
   const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
   const routine = await open();
   assert.deepEqual(babysit.plan(routine), { hold: true });
   await assert.rejects(babysit.act(ORIGIN, "dismiss", { routineId: routine.id }), /finished watch/);
   assert.equal(babysit.status(ORIGIN).state, "asking");
   await babysit.act(ORIGIN, "accept", { routineId: routine.id });
+  const runner = await babysit.runner(routine, { id: "run1" });
+  for (const action of ["decline", "accept"]) {
+    await assert.rejects(babysit.act(ORIGIN, action, { routineId: routine.id }), /no longer waiting/);
+  }
+  assert.equal(babysit.status(ORIGIN).runnerChatId, runner.chatId);
   assert.ok(babysit.plan(routine).prompt);
+});
+
+test("Not now gives a pending watch back to the Chat and a late acceptance cannot reclaim it", async () => {
+  const { babysit, open } = harness({ angelo: { ...ANGELO, babysitTakeOver: "ask" } });
+  const routine = await open();
   await babysit.act(ORIGIN, "decline", { routineId: routine.id });
+  await assert.rejects(babysit.act(ORIGIN, "accept", { routineId: routine.id }), /no longer in the tray/);
   assert.equal(babysit.plan(routine), null);
 });
 
@@ -202,7 +213,12 @@ test("a question Angelo asks shows in the tray, and the owner's answer reaches i
   await babysit.runner(routine, { id: "run1", event: { summary: "Review comment from @mira: retry instead?" } });
   const status = babysit.status(ORIGIN);
   assert.equal(status.state, "needs-you");
+  assert.equal(status.paused, false);
   assert.equal(status.attention.questions[0].question, "Raise the timeout or retry?");
+  routine.enabled = false;
+  assert.deepEqual(babysit.status(ORIGIN), { ...status, paused: true });
+  routine.enabled = true;
+  assert.deepEqual(babysit.status(ORIGIN), status);
   await babysit.act(ORIGIN, "answer", { routineId: routine.id, requestId: "ask1", answers: { q: ["Retry"] } });
   assert.deepEqual(answered, [{ chatId: "/project#3", requestId: "ask1", answers: { q: ["Retry"] }, summary: "Retry" }]);
   assert.equal(learned.length, 2);
@@ -234,6 +250,7 @@ test("a green stop leaves the tray ready to merge, tells the owner once, and Dis
   babysit.noteStopped(routine, "green");
   await assert.rejects(babysit.act(ORIGIN, "dismiss", { routineId: routine.id }), /finished watch/);
   assert.equal(babysit.status(ORIGIN).state, "ready");
+  assert.equal(babysit.status(ORIGIN).paused, false);
   assert.equal(notices.length, 1);
   assert.equal(notices[0].title, "PR #42 is ready to merge");
   babysit.noteStopped(routine, "merged");

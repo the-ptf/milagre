@@ -377,13 +377,13 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
     <PillButton title={confirming ? "Confirm merge" : "Merge"} icon={GitMergeIcon} size="small" disabled={busy || !status.pr.head} onPress={merge} />
   );
   const row = babysitRow(status);
-  const watchAction = babysitWatchAction(status.state);
+  const watchAction = babysitWatchAction(status);
   const rowAction =
     status.state === "ready" && !open ? (
       mergeButton
     ) : status.state === "needs-you" && !open ? (
       <PillButton title="Answer" size="small" variant="secondary" onPress={() => setOpen(true)} />
-    ) : status.state === "paused" ? (
+    ) : watchAction === "resume" ? (
       <PillButton
         title="Resume"
         size="small"
@@ -401,7 +401,7 @@ export function BabysitTray({ client, chatId }: { client: Client; chatId: string
       />
     ) : null;
   const footAction =
-    watchAction === "stop" ? (
+    watchAction === "stop" || watchAction === "resume" ? (
       <PillButton
         title="Stop watching"
         size="small"

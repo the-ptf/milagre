@@ -2163,6 +2163,7 @@ test("the phone tray confirms only the current PR, ignores stale status and can 
   const reads = [];
   const merges = [];
   const removed = [];
+  const updates = [];
   let signal;
   const client = {
     live: (_, handlers) => {
@@ -2172,6 +2173,7 @@ test("the phone tray confirms only the current PR, ignores stale status and can 
     call: async (method, args) => {
       if (method === "babysit:act" && args[1] === "merge") return merges.push([args[2].number, args[2].head]);
       if (method === "routines:delete") return removed.push(...args);
+      if (method === "routines:update") return updates.push(structuredClone(args));
       assert.equal(method, "babysit:status");
       const read = deferred();
       reads.push(read);
@@ -2179,10 +2181,10 @@ test("the phone tray confirms only the current PR, ignores stale status and can 
     },
   };
   const ready = (number, head = "first") => ({ state: "ready", routineId: String(number), pr: { number, head }, cwd: "/wt", items: [], quiet: [] });
-  const button = () => {
+  const button = (title) => {
     react.begin();
     const tree = BabysitTray({ client, chatId: "/project#1" });
-    return find(tree, (node) => node.type === "PillButton")?.props;
+    return find(tree, (node) => node.type === "PillButton" && (!title || node.props.title === title))?.props;
   };
   button();
   reads[0].resolve(ready(1));
@@ -2213,6 +2215,21 @@ test("the phone tray confirms only the current PR, ignores stale status and can 
   assert.equal(stop.title, "Stop watching");
   stop.onPress();
   assert.deepEqual(removed, ["3"]);
+  const pending = { ...ready(4), state: "needs-you", attention: { kind: "approval", requestId: "review", title: "Run checks?" } };
+  signal("routines");
+  reads[5].resolve(pending);
+  await new Promise(setImmediate);
+  button("Pause").onPress();
+  signal("routines");
+  reads[6].resolve({ ...pending, paused: true });
+  await new Promise(setImmediate);
+  assert.equal(button("Pause"), undefined);
+  assert.ok(button("Stop watching"));
+  button("Resume").onPress();
+  assert.deepEqual(updates, [
+    ["4", { enabled: false }],
+    ["4", { enabled: true }],
+  ]);
   react.unmount();
 });
 

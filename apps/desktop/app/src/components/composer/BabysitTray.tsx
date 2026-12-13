@@ -279,7 +279,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
   };
   const row = babysitRow(status);
   const badge = row.badge ? BADGES[row.badge] : null;
-  const watchAction = babysitWatchAction(status.state);
+  const watchAction = babysitWatchAction(status);
   const mergeButton = (
     <Button size={28} disabled={busy || !status.pr.head} onClick={merge}>
       {open && <Icon icon={GitMergeIcon} size={14} />}
@@ -293,7 +293,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
       <Button size={28} variant="secondary" onClick={() => setOpen(true)}>
         Answer
       </Button>
-    ) : status.state === "paused" ? (
+    ) : watchAction === "resume" ? (
       <Button size={28} variant="secondary" disabled={busy} onClick={() => act(() => bridge.updateRoutine(status.routineId, { enabled: true }))}>
         Resume
       </Button>
@@ -303,7 +303,7 @@ function TrayCard({ status, source }: { status: AngeloBabysitStatus; source: str
       </Button>
     ) : null;
   const footAction =
-    watchAction === "stop" ? (
+    watchAction === "stop" || watchAction === "resume" ? (
       <Button size={24} variant="quiet" disabled={busy} onClick={() => act(() => bridge.deleteRoutine(status.routineId))}>
         Stop watching
       </Button>

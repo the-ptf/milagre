@@ -3,15 +3,19 @@ import assert from "node:assert/strict";
 import { babysitFoot, babysitGroups, babysitRow, babysitTally, babysitWatchAction } from "./angelo-babysit.mjs";
 
 test("the tray can stop a watch before consent and dismiss only an ended watch", () => {
-  for (const state of ["asking", "paused", "ready"]) assert.equal(babysitWatchAction(state), "stop");
-  for (const state of ["working", "waiting", "held", "needs-you"]) assert.equal(babysitWatchAction(state), "pause");
-  for (const state of ["merged", "closed", "ended"]) assert.equal(babysitWatchAction(state), "dismiss");
+  for (const state of ["asking", "ready"]) assert.equal(babysitWatchAction({ state }), "stop");
+  for (const state of ["working", "waiting", "held", "needs-you"]) assert.equal(babysitWatchAction({ state }), "pause");
+  for (const state of ["paused", "working", "held", "needs-you", "ready", "asking"]) assert.equal(babysitWatchAction({ state, paused: true }), "resume");
+  assert.equal(babysitWatchAction({ state: "paused" }), "resume");
+  assert.equal(babysitWatchAction({ state: "needs-you", endedAt: 42 }), "stop");
+  for (const state of ["merged", "closed", "ended"]) assert.equal(babysitWatchAction({ state }), "dismiss");
 });
 
 const status = (over = {}) => ({
   routineId: "r1",
   pr: { number: 42, url: "https://github.com/acme/app/pull/42" },
   state: "waiting",
+  paused: false,
   runnerChatId: "/p#3",
   since: 0,
   endedAt: null,
@@ -63,5 +67,6 @@ test("the open tray groups passes by what they did, quiet passes last", () => {
 test("the foot says a message here holds the next pass, except when Angelo takes over right away", () => {
   assert.match(babysitFoot(status()), /^Watching since .+ · 3 passes · sending here holds its next pass$/);
   assert.doesNotMatch(babysitFoot(status({ takeOver: "now" })), /holds/);
+  assert.equal(babysitFoot(status({ state: "needs-you", paused: true })), "Paused · 3 passes");
   assert.equal(babysitFoot(status({ state: "needs-you", passes: 1 })), "Waiting on you · 1 pass");
 });

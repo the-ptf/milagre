@@ -4,7 +4,7 @@ export const SIDEBAR_BABYSIT_DESCRIPTION: string;
 
 export type AngeloBabysitState = "asking" | "needs-you" | "held" | "ready" | "ended" | "paused" | "working" | "waiting" | "merged" | "closed";
 
-export function babysitWatchAction(state: AngeloBabysitState): "dismiss" | "stop" | "pause";
+export function babysitWatchAction(status: { state: AngeloBabysitState; paused?: boolean; endedAt?: number | null }): "dismiss" | "stop" | "pause" | "resume";
 
 export type AngeloBabysitItem = { kind: "fixed" | "answered" | "left"; text: string; sha?: string; at: number };
 
@@ -17,6 +17,7 @@ export interface AngeloBabysitStatus {
   routineId: string;
   pr: { number: number; url: string; repo: string; head: string | null };
   state: AngeloBabysitState;
+  paused: boolean;
   /** Angelo's own hidden Chat in the same Worktree, where its passes run; null before the first. */
   runnerChatId: string | null;
   since: number;

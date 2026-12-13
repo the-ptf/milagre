@@ -151,6 +151,7 @@ function trayStatus(found, store, chats, settings, port, cachedState, session) {
     routineId: routine.id,
     pr: { number: routine.trigger.number, url: routine.trigger.url, repo: routine.trigger.repo, head: snapshot?.headOid ?? null },
     state: stateOf(found, chats, attention),
+    paused: !routine.enabled && !routine.completedAt && !entry.end,
     runnerChatId: entry.runner ?? null,
     since: routine.createdAt,
     endedAt: entry.end?.at ?? null,
@@ -668,12 +669,15 @@ function createAngeloBabysit({
     if (!found || input.routineId !== found.routine.id) throw new Error("This PR is no longer in the tray.");
     const { routine, entry } = found;
     assertWritable();
-    if (action === "accept") entry.accepted = true;
-    else if (action === "decline") entry.mode = "chat";
-    else if (action === "hand-back") await holds.handBack(entry, () => entry.runner && stopAndWait(entry.runner));
+    if (action === "accept" || action === "decline") {
+      if (stateOf(found, chats) !== "asking") throw new Error("This watch is no longer waiting for your decision.");
+      if (action === "accept") entry.accepted = true;
+      else entry.mode = "chat";
+    } else if (action === "hand-back") await holds.handBack(entry, () => entry.runner && stopAndWait(entry.runner));
     else if (action === "resume") holds.resume(entry);
     else if (action === "dismiss") {
-      if (!routine.completedAt || babysitWatchAction(stateOf(found, chats)) !== "dismiss") throw new Error("Only a finished watch can be dismissed.");
+      if (!routine.completedAt || babysitWatchAction({ state: stateOf(found, chats) }) !== "dismiss")
+        throw new Error("Only a finished watch can be dismissed.");
       entry.dismissed = true;
     } else if (action === "answer") await answerRunner(entry, input, needsYou(entry.runner), port, learn);
     else if (action === "merge") await mergeReady(routine, entry, input, snapshotChanged);
