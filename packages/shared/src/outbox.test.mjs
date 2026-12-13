@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOutbox, canCancelOutbox } from "./outbox.mjs";
+import { createOutbox, canCancelOutbox, unsentOutboxItem } from "./outbox.mjs";
 
 const input = (id, patch = {}) => ({
   id,
@@ -246,4 +246,49 @@ test("a definite pre-send setup failure can retry, and a failed lane does not ho
   await box.flush();
   await box.flush();
   assert.deepEqual(delivered, ["other-chat", "first", "later"]);
+});
+
+test("a live send the computer never received moves to the outbox, keeping its id and uploaded attachments", async () => {
+  const storage = disk();
+  let online = false;
+  const delivered = [];
+  const box = createOutbox({
+    storage,
+    available: () => online,
+    deliver: async (item) => {
+      delivered.push(item);
+      return { sessionId: 4 };
+    },
+  });
+  const request = {
+    projectPath: "/p",
+    clientMessageId: "m1",
+    sessionId: 4,
+    worktreeId: 2,
+    body: "hi",
+    images: [{ id: "i", name: "a.png", path: "/up/a.png" }],
+    files: [],
+    prompt: "hi",
+  };
+  const item = unsentOutboxItem({ computerId: "studio", computerName: "", request });
+  assert.deepEqual(
+    { id: item.id, computerName: item.computerName, owner: item.owner, conversation: item.conversation, attachments: item.attachments },
+    { id: "m1", computerName: "Computer", owner: "/p", conversation: "chat:4", attachments: [] },
+  );
+  assert.equal(unsentOutboxItem({ computerId: "studio", request: { ...request, clientMessageId: "m2", sessionId: null } }).conversation, "m2");
+  assert.equal(await box.queueUnsent(lost(), item), false, "a send that may have run stays with the caller");
+  assert.equal(await box.queueUnsent(new Error("That chat is no longer in the project."), item), false);
+  assert.equal(await box.queueUnsent(Object.assign(new Error("busy"), { status: 429 }), null), false);
+  assert.equal(box.getSnapshot().items.length, 0);
+  assert.equal(await box.queueUnsent(new Error("studio is offline. Your command was not sent."), item), true);
+  assert.deepEqual(
+    storage.saved().items.map((saved) => [saved.id, saved.status, saved.request.images[0].path]),
+    [["m1", "queued", "/up/a.png"]],
+  );
+  online = true;
+  await box.flush();
+  assert.deepEqual(
+    delivered.map((sent) => sent.id),
+    ["m1"],
+  );
 });
