@@ -144,13 +144,13 @@ export function useProviderUpdates(transport: ProviderUpdateTransport | null) {
     return legacyTail.current;
   };
   const installAll = () => Promise.all(items.filter((item) => item.status === "available" || item.status === "failed").map((item) => install(item.provider)));
-  /** Hides every update shown now until a newer release; one that is installing keeps going. */
-  const dismiss = () => {
-    const keys = items.filter((item) => item.status === "available" || item.status === "failed").map(keyOf);
+  const dismiss = (selection = items) => {
+    const keys = selection.filter((item) => item.status === "available" || item.status === "failed").map(keyOf);
     setDismissed((previous) => new Set([...previous, ...keys]));
     for (const key of keys) void transport?.dismissals?.add(key).catch(() => {});
-    setDone([]);
-    setRuns((previous) => new Map([...previous].filter(([, run]) => run.status !== "failed")));
+    const finished = new Set(selection.filter((item) => item.status === "done").map(keyOf));
+    setDone((previous) => previous.filter((item) => !finished.has(keyOf(item))));
+    setRuns((previous) => new Map([...previous].filter(([provider, run]) => run.status !== "failed" || !keys.includes(`${provider}:${run.version}`))));
   };
   const clearDone = useCallback(() => setDone([]), []);
   return { items, install, installAll, dismiss, clearDone, refresh };

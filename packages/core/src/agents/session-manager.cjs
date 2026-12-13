@@ -62,7 +62,12 @@ class SessionManager {
         compactWindow: request.compactWindow ?? null,
         replies: request.replies,
         ...(request.canStart
-          ? { canStart: () => request.canStart() && (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) }
+          ? {
+              canStart: () =>
+                request.canStart() &&
+                (request.expectedAccountId === undefined || entry.accountId === request.expectedAccountId) &&
+                (!request.claimStart || request.claimStart()),
+            }
           : {}),
         ...(request.guard ? { guard: request.guard } : {}),
         ...(request.rewind?.[entry.provider] ? { rewind: request.rewind[entry.provider] } : {}),
@@ -91,7 +96,6 @@ class SessionManager {
     // An edited message runs in a fresh process that resumes the rewound session, never in the one that saw the removed turns.
     if (request.rewind && this.sessions.has(chatId)) await this.closeEntry(chatId, this.sessions.get(chatId));
     const existing = this.sessions.get(chatId);
-    const tldrEnabled = request.tldrEnabled !== false;
     const accountId = request.accountId ?? "default";
     const workspaceRoots = [...new Set(request.workspaceRoots ?? [])].sort();
     const sameChat =
@@ -107,9 +111,7 @@ class SessionManager {
     if (
       sameChat &&
       !existing.session.closed &&
-      ((existing.tldrEnabled === tldrEnabled && existing.accountId === accountId && sameAmbientSecrets(existing.env, request.env)) ||
-        existing.session.turnActive ||
-        busyWithoutTurn(existing))
+      ((existing.accountId === accountId && sameAmbientSecrets(existing.env, request.env)) || existing.session.turnActive || busyWithoutTurn(existing))
     )
       return existing;
     if (background && existing.provider === provider && existing.cwd === cwd) return existing;
@@ -119,7 +121,6 @@ class SessionManager {
     const entry = {
       provider,
       cwd,
-      tldrEnabled,
       accountId,
       command: request.command,
       env: request.env,
@@ -138,7 +139,6 @@ class SessionManager {
       workspaceInstructions: [request.workspaceInstructions, this.hostInstructions()].filter(Boolean).join("\n\n") || undefined,
       ...(request.sharedLink ? { sharedLink: true } : {}),
       resumeId,
-      tldrEnabled,
       accountId,
       command: request.command,
       env: withBrowserOwner(chatId, request.env),
@@ -247,7 +247,7 @@ class SessionManager {
 
   liftGuard(chatId) {
     const session = this.sessions.get(chatId)?.session;
-    if (!session?.guard) return false;
+    if (!session?.guard || session.guard.runner) return false;
     session.guard = null;
     return true;
   }

@@ -252,8 +252,6 @@ async function browserChecks() {
       ["usage remaining", "usageDisplay", "remaining"],
       ["sidebar usage off", "usageInSidebar", "off"],
       ["sidebar usage meters", "usageInSidebar", "meters"],
-      ["tldr off", "tldrEnabled", false],
-      ["tldr on", "tldrEnabled", true],
       ["claude replies normal", "claudeReplies", "normal"],
       ["notify finished off", "notifyOnCompletion", false],
       ["notify waiting off", "notifyWhenWaiting", false],

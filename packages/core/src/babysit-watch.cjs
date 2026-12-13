@@ -5,7 +5,8 @@ const { parsePullRequestUrl } = require("./routines/pull-request-watch.cjs");
 /**
  * Babysit PRs: when a Chat's shell step runs `gh pr create` and the switch is on, the Chat gets a `Babysit PR #<n>`
  * Heartbeat (routines.createBabysit). An Orchestrator task Chat still on the board, not moved to the sidebar, gets one
- * even with the switch off. `settings.read()` is the Babysit settings; `routines` has `findPullRequest` and
+ * even with the switch off, unless Angelo's "Babysit PRs from Angelo's tasks" is off; createBabysit decides whether
+ * Angelo runs it (routines/angelo-babysit.cjs). `settings.read()` is the Babysit settings; `routines` has `findPullRequest` and
  * `createBabysit` (routines/runtime-adapter.cjs); `projectStates` maps a Project path to its state. observe never throws
  * and returns a promise only for tests to wait on.
  */
@@ -19,8 +20,9 @@ function createBabysitWatch({ settings, routines, projectStates = new Map() }) {
     const pr = url ? parsePullRequestUrl(url) : null;
     if (!pr) return;
     const current = settings.read();
-    if (!(current.enabled || onBoard(chatId)) || routines.findPullRequest(pr.repo, pr.number)) return;
-    await routines.createBabysit({ chatId, url, repo: pr.repo, number: pr.number, settings: current });
+    const board = onBoard(chatId);
+    if (!(current.enabled || board) || routines.findPullRequest(pr.repo, pr.number)) return;
+    await routines.createBabysit({ chatId, url, repo: pr.repo, number: pr.number, settings: current, onBoard: board, babysitOn: current.enabled });
   }
 
   return {

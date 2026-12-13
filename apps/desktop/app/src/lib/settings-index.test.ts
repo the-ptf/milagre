@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
+import { takeAngeloSettingsRequest } from "./angelo-settings-request.ts";
+import { findSetting } from "./settings-find.ts";
 import { SETTINGS_INDEX } from "./settings-index.ts";
 import { computerNoun } from "./shortcut-hints.ts";
 
@@ -175,4 +177,11 @@ test("everything allowed is still declared and not indexed", () => {
     assert.ok(labels.has(label), `"${label}" is no longer a label: drop it from NOT_INDEXED`);
     assert.ok(!indexed.has(label), `"${label}" is indexed: drop it from NOT_INDEXED`);
   }
+});
+
+test("finding a babysitting row opens Angelo inside Church and leaves other Church rows alone", () => {
+  findSetting("experimental", "Babysit PRs from sidebar Chats");
+  assert.equal(takeAngeloSettingsRequest(), true);
+  findSetting("experimental", "Fleet");
+  assert.equal(takeAngeloSettingsRequest(), false);
 });

@@ -1,7 +1,6 @@
 import { permissionPresentation } from "@milagre/shared/model-copy";
 import { ContextSettings } from "../ContextSettings";
 import { PERMISSION_ICONS } from "../ModelPicker";
-import { SettingCheckbox } from "../primitives/Checkbox";
 import { PROVIDERS, providerName } from "@milagre/shared/providers";
 import { PERMISSION_MODES } from "../../model";
 import type { ModelOption, PermissionMode } from "../../model";
@@ -60,12 +59,6 @@ export function ModelsSettings({ models }: { models: ModelOption[] }) {
         <ContextSettings />
       </ChoiceGroup>
       <Group title="Replies">
-        <Row
-          label="TLDR writing"
-          description="Shape Claude, Codex and Antigravity updates and replies with /tldr. Applies on the next turn after the current reply finishes."
-        >
-          <SettingCheckbox label="TLDR writing" checked={settings.tldrEnabled} onChange={(tldrEnabled) => updateSettings({ tldrEnabled })} />
-        </Row>
         <Row label="Claude replies">
           <Select<ClaudeReplies>
             label="Claude replies"

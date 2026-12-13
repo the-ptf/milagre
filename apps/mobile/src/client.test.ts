@@ -231,10 +231,24 @@ test("errors and incompatible responses are explicit, and timeouts abort the fet
   await assert.rejects(client.call("daemon:status"), (error) => retryKind(error) === "unknown" && /Connection lost/.test((error as Error).message));
 });
 
+test("a lost or truncated successful install reply needs confirmation, but a host refusal is final", async () => {
+  const host = { address: "https://computer.example", token: "token" };
+  const request = ["claude", "2.1.300", crypto.randomUUID()];
+  const broken = new Response("unreadable");
+  await broken.text();
+  for (const response of [new Response('{"v":1,"result":'), broken]) {
+    const client = createClient(host, async () => response);
+    await assert.rejects(client.call("agent:install-offer", request), (error) => retryKind(error) === "unknown");
+  }
+  const refused = createClient(host, async () => refusal("Offer expired", 400));
+  await assert.rejects(refused.call("agent:install-offer", request), (error) => retryKind(error) === null && (error as Error).message === "Offer expired");
+});
+
 test("slow Worktree and page-sharing calls get the desktop deadline instead of the normal request timeout", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const [method, args, deadline] of [
     ["agent:update-cli", ["codex", "1.2.3"], 1_200_000],
+    ["agent:install-offer", ["claude", "1.2.3"], 1_200_000],
     ["worktree:create", [{ projectPath: "/p", baseBranch: "main", prompt: "Preview" }], 330000],
     ["worktree:remove", ["/wt/x", { force: false }], 330000],
     ["artifact:share-page", [{ chatId: "/p#1", title: "Designs", acknowledgePublic: true }], 420000],
@@ -1012,6 +1026,7 @@ test("a secret value never leaves over a route that ends TLS before the computer
     tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { pw: ["x"] }, secretAnswer: true }]),
     /encrypted connection/,
   );
+  await assert.rejects(tunnel.call("babysit:act", ["c", "answer", { routineId: "r", requestId: "q1", answers: { pw: ["x"] } }]), /encrypted connection/);
   assert.deepEqual(sent, [], "nothing reached the tunnel");
   await tunnel.call("secrets:list", []);
   await tunnel.call("agent:answer-question", [{ chatId: "c", requestId: "q1", answers: { k: ["yes"] } }]);

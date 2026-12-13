@@ -1,7 +1,8 @@
+import { SIDEBAR_BABYSIT_DESCRIPTION } from "@milagre/shared/angelo-babysit";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ArrowDown01Icon } from "./icon-data";
-import { MASCOT_AVATARS, MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type OrchestratorSettings } from "@milagre/shared/orchestrator";
+import { MASCOT_AVATARS, MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type BabysitTakeOver, type OrchestratorSettings } from "@milagre/shared/orchestrator";
 import type { AgentModels } from "@milagre/shared/model";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
@@ -177,6 +178,12 @@ function pickedModel(id: string): OrchestratorSettings["router"] | null {
   return provider === "claude" || provider === "codex" ? { provider, model: rest.join(":") } : null;
 }
 
+const TAKE_OVER: { id: BabysitTakeOver; title: string }[] = [
+  { id: "idle", title: "When the Chat is idle" },
+  { id: "ask", title: "Ask once per PR" },
+  { id: "now", title: "Right away" },
+];
+
 export function OrchestratorSection({
   settings,
   models,
@@ -240,6 +247,48 @@ export function OrchestratorSection({
               onSelect={(id) => save({ suggestionScope: id === "all" ? "all" : "personal" })}
             />
           </View>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle
+              title="Babysit PRs from sidebar Chats"
+              selected={settings.babysitSidebarChats}
+              onPress={() => save({ babysitSidebarChats: !settings.babysitSidebarChats })}
+            />
+            <Text style={styles.caption}>Needs Babysit PRs on. {SIDEBAR_BABYSIT_DESCRIPTION}</Text>
+          </View>
+          <View pointerEvents={settings.babysitSidebarChats ? "auto" : "none"} style={dimmed(settings.babysitSidebarChats)}>
+            <MenuRow
+              title="Take over"
+              subtitle="Right away only reports while you work in the Chat"
+              value={TAKE_OVER.find((option) => option.id === settings.babysitTakeOver)?.title ?? "When the Chat is idle"}
+              sections={[{ items: TAKE_OVER.map((option) => ({ ...option, checked: option.id === settings.babysitTakeOver })) }]}
+              onSelect={(id) => save({ babysitTakeOver: TAKE_OVER.find((option) => option.id === id)?.id ?? "idle" })}
+            />
+          </View>
+        </Group>
+        <Group title="Babysitting" inset={0}>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle title="Babysit PRs from Angelo's tasks" selected={settings.babysitTasks} onPress={() => save({ babysitTasks: !settings.babysitTasks })} />
+            <Text style={styles.caption}>Works even with Babysit PRs off</Text>
+          </View>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle title="Use my memory" selected={settings.babysitMemory} onPress={() => save({ babysitMemory: !settings.babysitMemory })} />
+            <Text style={styles.caption}>Passes follow what Angelo remembers about how you work</Text>
+          </View>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle title="Learn from babysitting" selected={settings.babysitLearn} onPress={() => save({ babysitLearn: !settings.babysitLearn })} />
+            <Text style={styles.caption}>
+              Learns from your answers in the tray. Suggestions from code review comments stay off until you enable them in Memory.
+            </Text>
+          </View>
+          <View style={{ gap: space.xs, paddingVertical: space.md }}>
+            <Toggle
+              title="Tell me when a PR is ready"
+              selected={settings.babysitNotifyReady}
+              onPress={() => save({ babysitNotifyReady: !settings.babysitNotifyReady })}
+            />
+            <Text style={styles.caption}>A notification when nothing stands between it and merging</Text>
+          </View>
+          <Text style={[styles.caption, { paddingBottom: space.md }]}>Level, interval and stop rules come from Settings › Babysit PRs.</Text>
         </Group>
         <Group title="Routing" inset={0}>
           <MenuRow

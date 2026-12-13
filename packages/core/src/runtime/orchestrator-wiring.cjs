@@ -227,6 +227,25 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
+function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState }) {
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
+  routines?.useAngelo?.({
+    settings: () => orchestrator.settings(),
+    memory: (projectPath) => orchestrator.memoryFor(projectPath),
+    learn: (text, project, source) => orchestrator.learnFromBabysitting(text, project, source),
+    stop: stopChat,
+    answer: (chatId, requestId, answers, images, summary) => answerQuestion({ chatId, requestId, answers, images, summary }),
+  });
+  commands.handle("babysit:status", (_event, chatId) => routines?.babysitStatus(String(chatId)) ?? null);
+  commands.handle("babysit:act", (_event, chatId, action, input) => routines.babysitAct(chatId, action, input ?? {}));
+}
+
 function isTaskChat(store, projectPath, session, taskId) {
   if (!session || session.archived || session.readOnlyReason || typeof taskId !== "string" || !taskId || session.orchestrator?.taskId !== taskId) return false;
   const task = store.task(taskId);
@@ -242,7 +261,20 @@ function isTaskChat(store, projectPath, session, taskId) {
 
 function registerOrchestrator(
   { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
-  { projectRegistry, projectName, updateProject, defaultProjectBase, archiveChat, patchChat, respondPermission, answerQuestion, remote, git, routines },
+  {
+    projectRegistry,
+    projectName,
+    updateProject,
+    defaultProjectBase,
+    stopChat,
+    archiveChat,
+    patchChat,
+    respondPermission,
+    answerQuestion,
+    remote,
+    git,
+    routines,
+  },
   { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
@@ -316,6 +348,7 @@ function registerOrchestrator(
       },
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
+      stop: stopChat,
       ...lookupQueue(states, commands, chats, agents),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
@@ -382,13 +415,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  routines?.useOrchestrator?.(
-    routineRuns(
-      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
-      executionScopeForChat,
-      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
-    ),
-  );
+  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,

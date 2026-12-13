@@ -180,7 +180,7 @@ function phoneMethods({ phone, push, liveActivity, fleet }) {
 
 function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignIns, browserPages, dataDir, homeDir }) {
   return {
-    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method)])),
+    ...Object.fromEntries(APP_UPDATE_METHODS.map((method) => [method, (request) => hostUpdates.invoke(request.method, request.args)])),
     ...Object.fromEntries(BROWSER_SIGN_IN_METHODS.map((method) => [method, (request) => browserSignIns.invoke(request.method, request.args)])),
     "browser:page-url": (request) => browserPages.open(request.args[0]),
     "browser:release-page-url": (request) => browserPages.release(request.args[0]),
@@ -213,7 +213,20 @@ function serviceMethods({ runtime, push, liveActivity, hostUpdates, browserSignI
   };
 }
 
-function hostMethods({ runtime, computers, patchClients, readState, windowFocused, sentNumber, formOf, leanResult, prepareResult, eventSeq, epoch }) {
+function hostMethods({
+  runtime,
+  hostUpdates,
+  computers,
+  patchClients,
+  readState,
+  windowFocused,
+  sentNumber,
+  formOf,
+  leanResult,
+  prepareResult,
+  eventSeq,
+  epoch,
+}) {
   return {
     "daemon:snapshot": async (request, { key, capturePages, policy }) => {
       const source = { ...runtime.snapshot(), eventSeq: eventSeq() };
@@ -246,7 +259,8 @@ function hostMethods({ runtime, computers, patchClients, readState, windowFocuse
       await runtime.chatOpened(view.chatId);
       return undefined;
     },
-    "daemon:stop": async () => {
+    "daemon:stop": async (request) => {
+      if (request.args[0]?.forUpdate) hostUpdates.requireIdle();
       await runtime.close();
       return { stopping: true };
     },

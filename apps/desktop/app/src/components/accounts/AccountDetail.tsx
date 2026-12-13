@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Delete02Icon, RefreshIcon } from "@hugeicons/core-free-icons";
-import { TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
+import { type AccountAssignment, TERMINAL_SIGN_IN, accountName, accountStatus, accountTitle, isCliLogin, planLabel } from "@milagre/shared/account-list";
 import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProviderAccount, UsageSnapshot } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import type { MilagreBridge } from "../../electron";
@@ -108,7 +108,7 @@ export function AccountDetail({
   act,
   rename,
   reload,
-  reloadScopes,
+  afterAssignment,
   onSnapshot,
 }: {
   provider: ModelProvider;
@@ -124,7 +124,7 @@ export function AccountDetail({
   act: (action: AccountAction, provider: ModelProvider, value: string) => void;
   rename: (provider: ModelProvider, id: string, label: string) => void;
   reload: () => void;
-  reloadScopes: () => Promise<void>;
+  afterAssignment: (assignment: AccountAssignment) => Promise<void>;
   onSnapshot: (next: AccountsSnapshot) => void;
 }) {
   const group = snapshot.providers.find((entry) => entry.provider === provider)!;
@@ -179,7 +179,14 @@ export function AccountDetail({
             </div>
           </DetailRow>
           {account.state === "ready" && <AccountUsage provider={provider} accountId={account.id} plan={plan} usage={usage} />}
-          <AccountProjects provider={provider} accountId={account.id} snapshot={snapshot} scopes={scopes} scopesError={scopesError} onChanged={reloadScopes} />
+          <AccountProjects
+            provider={provider}
+            accountId={account.id}
+            snapshot={snapshot}
+            scopes={scopes}
+            scopesError={scopesError}
+            onChanged={afterAssignment}
+          />
           {account.id !== "default" && (
             <DetailRow label="Remove" description="Takes it out of Milagre; its local profile stays. Projects on it will need another account.">
               <div className="flex justify-end">

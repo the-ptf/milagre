@@ -225,3 +225,12 @@ test("inspection and preflight never create versions and retain connection scope
   assert.equal(invalid.valid, false);
   assert.deepEqual(invalid.errors[0].path, ["nodes", 0, "fill"]);
 });
+
+test("a connection scoped to some designs can't expand a kit reference it was never granted", async (t) => {
+  const { tools } = await fixture(t);
+  const reference = { ...document, kit: { id: "project", version: 1 } };
+  await assert.rejects(tools.design_validate.run({ document: reference }), /full kit/);
+  await assert.rejects(tools.design_show.run({ id: "allowed", title: "Revised", document: reference, expectedVersion: 1 }), /full kit/);
+  const operations = [{ op: "document", patch: { kit: { id: "project", version: 1 } } }];
+  await assert.rejects(tools.design_apply.run({ id: "allowed", expectedVersion: 1, operations }), /full kit/);
+});

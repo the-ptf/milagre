@@ -20,6 +20,8 @@
     "src/git-diff.ts",
     "src/pull-request-review.ts",
     "src/model-options.ts",
+    "src/model-pins.ts",
+    "src/text-morph.ts",
     "src/model-copy.ts",
     "src/approval-copy.ts",
     "src/question-composer.ts",
@@ -55,6 +57,8 @@
     "src/mcp.ts",
     "src/local-mcp.ts",
     "src/use-local-mcp.ts",
+    "src/computer-updates.ts",
+    "src/use-computer-updates.ts",
     "src/use-provider-updates.ts",
     "src/provider-update-view.ts",
     "src/linear.ts",
@@ -257,6 +261,10 @@
       "types": "./src/babysit.d.mts",
       "default": "./src/babysit.mjs"
     },
+    "./angelo-babysit": {
+      "types": "./src/angelo-babysit.d.mts",
+      "default": "./src/angelo-babysit.mjs"
+    },
     "./orchestrator": {
       "types": "./src/orchestrator.d.mts",
       "default": "./src/orchestrator.mjs"
@@ -415,6 +423,8 @@
       "default": "./src/route-supervisor.mjs"
     },
     "./model-options": "./src/model-options.ts",
+    "./model-pins": "./src/model-pins.ts",
+    "./text-morph": "./src/text-morph.ts",
     "./model-catalog": {
       "types": "./src/model-catalog.d.mts",
       "default": "./src/model-catalog.mjs"
@@ -459,6 +469,8 @@
     "./ade-import": "./src/ade-import.ts",
     "./mcp": "./src/mcp.ts",
     "./local-mcp": "./src/local-mcp.ts",
+    "./computer-updates": "./src/computer-updates.ts",
+    "./use-computer-updates": "./src/use-computer-updates.ts",
     "./use-provider-updates": "./src/use-provider-updates.ts",
     "./provider-update-view": "./src/provider-update-view.ts",
     "./use-local-mcp": "./src/use-local-mcp.ts",

@@ -1,4 +1,5 @@
-const { asleepAbove } = require("@milagre/shared/snooze");
+const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { asleepAbove, wakesSnoozed } = require("@milagre/shared/snooze");
 const { patchSession } = require("@milagre/shared/project-edits");
 
 /**
@@ -47,4 +48,24 @@ function createSnoozeWake({ scopeStates, heldState, editProject, needsUserAt }) 
   return { familyAskedSince, wakeSnoozedChat };
 }
 
-module.exports = { createSnoozeWake };
+function createAttention(wake) {
+  const needsUserAt = new Map();
+  let count = 0;
+  function mark(chatId) {
+    needsUserAt.delete(chatId);
+    needsUserAt.set(chatId, ++count);
+    if (needsUserAt.size > 500) needsUserAt.delete(needsUserAt.keys().next().value);
+    void wake(projectOfKey(chatId), sessionIdFromKey(chatId)).catch((error) => console.warn("Milagre couldn't wake a snoozed Chat:", error.message));
+  }
+  return {
+    needsUserAt,
+    count: () => count,
+    observe(chatId, event, origin) {
+      if (!wakesSnoozed(event)) return;
+      mark(chatId);
+      if (origin && origin !== chatId) mark(origin);
+    },
+  };
+}
+
+module.exports = { createSnoozeWake, createAttention };

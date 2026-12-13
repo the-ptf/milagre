@@ -10,4 +10,7 @@ export type PullRequestListBridge = {
   onPullRequestListChanged: (callback: (change: { state: PullRequestListState }) => void) => () => void;
 };
 
-export type BridgeBase = import("@milagre/shared/agents-pill").AgentStartBridge & PullRequestListBridge & import("@milagre/shared/fleet").FleetBridge;
+export type BridgeBase = import("@milagre/shared/agents-pill").AgentStartBridge &
+  PullRequestListBridge &
+  import("@milagre/shared/fleet").FleetBridge &
+  import("@milagre/shared/angelo-babysit").AngeloBabysitBridge;

@@ -1,4 +1,40 @@
 function registerQuitFlow({ app, dialog, BrowserWindow, ipcMain, runtime, notifier, floating, createQuitHandler, computersLane, setQuitting }) {
+  const pending = new Map();
+  let closing = false;
+  ipcMain.on("update:hold-quit", (event, hold) => {
+    const sender = event.sender;
+    event.returnValue = !hold || !closing;
+    if (!hold) return pending.get(sender)?.release();
+    if (closing || pending.has(sender)) return;
+    let resolve;
+    const promise = new Promise((done) => {
+      resolve = done;
+    });
+    const release = () => {
+      pending.delete(sender);
+      sender.off("destroyed", release);
+      sender.off("render-process-gone", release);
+      sender.off("did-navigate", release);
+      resolve(undefined);
+    };
+    pending.set(sender, { promise, release });
+    sender.once("destroyed", release);
+    sender.once("render-process-gone", release);
+    sender.once("did-navigate", release);
+  });
+  function waitForUpdates() {
+    closing = true;
+    return Promise.all([...pending.values()].map((hold) => hold.promise));
+  }
+  async function stopForUpdate() {
+    await waitForUpdates();
+    try {
+      await runtime.close({ stopHost: true });
+    } catch (error) {
+      closing = false;
+      throw error;
+    }
+  }
   let confirmingQuit = false;
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin" || quitReady) app.quit();
@@ -9,11 +45,13 @@ function registerQuitFlow({ app, dialog, BrowserWindow, ipcMain, runtime, notifi
   function prepareQuit() {
     setQuitting(true);
     quitPrepared ??= (async () => {
+      await waitForUpdates();
       notifier.closeAll();
       floating.dispose();
       await runtime.close();
       computersLane()?.close();
     })().catch((error) => {
+      closing = false;
       quitPrepared = null;
       setQuitting(false);
       throw error;
@@ -65,7 +103,7 @@ function registerQuitFlow({ app, dialog, BrowserWindow, ipcMain, runtime, notifi
     event.preventDefault();
     void attemptQuit();
   });
-  return { prepareQuit, confirmQuit };
+  return { prepareQuit, confirmQuit, stopForUpdate };
 }
 
 module.exports = { registerQuitFlow };

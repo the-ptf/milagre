@@ -30,9 +30,9 @@ const isHomebrew = (channel) => channel?.kind === "homebrew-cask" || channel?.ki
 const brewArgs = (channel) => (channel.kind === "homebrew-cask" ? ["upgrade", "--cask", channel.token] : ["upgrade", channel.token]);
 
 /** The command a person would type for this update, shown while it runs and offered when it fails. */
-function updateCommand(name, channel) {
+function updateCommand(name, channel, version = "latest") {
   if (isHomebrew(channel)) return ["brew", ...brewArgs(channel)].join(" ");
-  if (name === "claude") return "claude install latest";
+  if (name === "claude") return `claude install ${version}`;
   if (name === "codex") return "codex update";
   return null;
 }

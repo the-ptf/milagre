@@ -57,6 +57,7 @@ function ProjectAccountRows({ scopeKey }: { scopeKey: string }) {
   const session = useSession();
   const client = session.client;
   const [snapshot, setSnapshot] = useState<ProjectAccountsSnapshot | null>(null);
+  const [warnings, setWarnings] = useState<Partial<Record<ModelProvider, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -110,7 +111,9 @@ function ProjectAccountRows({ scopeKey }: { scopeKey: string }) {
     setError("");
     try {
       const value = await client.call<ProjectAccountsSnapshot>("accounts:assign", [scopeKey, provider, id]);
-      if (version === request.current && activeScope.current === scopeKey) setSnapshot(value);
+      if (activeScope.current !== scopeKey) return;
+      if (version === request.current) setSnapshot(value);
+      setWarnings((previous) => ({ ...previous, [provider]: value.cleanupWarning }));
       void refreshProviders();
     } catch (reason) {
       if (activeScope.current === scopeKey) setError(reason instanceof Error ? reason.message : "Could not update this account. Try again.");
@@ -205,6 +208,7 @@ function ProjectAccountRows({ scopeKey }: { scopeKey: string }) {
             <Icon icon={ArrowDown01Icon} tone="ink3" size={18} />
           </View>
         </PullDown>
+        <InlineError warning message={(visible.cleanupWarnings ?? warnings)[group.provider]} style={{ paddingLeft: 32 }} />
         {attention ? (
           <InlineError message={attention} style={{ paddingLeft: 32 }} />
         ) : effective?.message ? (

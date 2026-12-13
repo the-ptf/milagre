@@ -24,7 +24,6 @@ function createAdvisorsWiring({
   ports,
   routing,
   scopeStates,
-  turnDefaults,
   browsers,
   simulators,
   simulatorToolDefinitions,
@@ -95,7 +94,11 @@ function createAdvisorsWiring({
   const advisorDelivery = require("../advisor-delivery.cjs").createAdvisorDelivery({
     store: advisorStore,
     contextFor: advisorContext,
-    isBlocked: (chatId) => isClosing() || chats.preparing.has(chatId) || Boolean(chats.runs[chatId]?.approvals.length || chats.runs[chatId]?.questions.length),
+    isBlocked: (chatId, ownPreparation) => {
+      const pending = chats.preparing.get(chatId);
+      const run = chats.runs[chatId];
+      return isClosing() || Boolean((pending && pending !== ownPreparation) || run?.approvals.length || run?.questions.length);
+    },
     send: async (chatId, message, ctx) => {
       const sent = await chats.send({
         ...ctx.settings,
@@ -146,7 +149,6 @@ function createAdvisorsWiring({
         readOnlyRoots: context.readOnlyRoots,
         workspaceInstructions: context.workspaceInstructions,
         sharedLink: context.sharedLink,
-        tldrEnabled: context.settings?.tldrEnabled ?? turnDefaults.read().tldrEnabled,
         analysisOnly: !executionAdvisor,
         executionAdvisor,
         ...(executionAdvisor ? { mcpExtras: () => mcp.forSession(record.provider, record.launchIdentity.accountId ?? "default") } : {}),

@@ -475,7 +475,7 @@ test("MCP validateProject accepts the Chats home", async (t) => {
   await waitUntil(() => f.sessions.length === 1 && f.sessions[0].turns.length === 1);
   const agent = { url: await f.sessions[0].options.linked.url(), token: "" };
   // The project-less Chat's own tools work on the home, while project_list still leaves it out.
-  const listed = await call(agent, "chat_list", { projectPath: home });
+  const listed = (await call(agent, "chat_list", { projectPath: home })).chats;
   assert.ok(listed.some((chat) => chat.chatId === `${home}#${session.id}`));
   assert.ok(!(await call(agent, "project_list")).some((item) => item.path === home));
   assert.ok((await call(agent, "project_list")).some((item) => item.path === f.project));

@@ -5,17 +5,18 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowLeft01Icon } from "./icon-data";
+import { ArrowLeft01Icon, Cancel01Icon } from "./icon-data";
 import { useSession } from "./session";
 import { ChangesView } from "./app/changes";
 import { ChangesShownContext } from "./change-tree";
 import { DiffView, type DiffTarget } from "./app/diff";
-import { IconButton } from "./ui";
+import { GlassIconButton, IconButton } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
 import { RightTabBar, TAB_BAR_HEIGHT, type RightTab } from "./right-tab-bar";
-import { useStripPanel, WorkspaceTabsView } from "./workspace-tabs-panel";
+import { phoneWorkspace, useStripPanel, WorkspaceTabsView } from "./workspace-tabs-panel";
 import { DockedBrowser, stripOwns } from "./docked-browser";
-import { useWorkspaceTabs, workspaceTabsEnabled } from "./workspace-tabs-store";
+import { tabsAt, withChangesTab } from "./workspace-tabs-kinds";
+import { updateTabSet, useWorkspaceTabs, workspaceTabsEnabled } from "./workspace-tabs-store";
 import { PrOverview } from "./pr-overview";
 import { openPrFile, openPrPage } from "./pr-nav";
 import { prChoiceKey, type PrChoice } from "./pr-chat";
@@ -546,6 +547,42 @@ export function SidePanelsHost() {
   );
 }
 
+function panelChoices(choices: PrChoice[], pullRequest: ScreenPullRequest | undefined): PrChoice[] {
+  return choices.length ? choices : pullRequest ? [{ number: pullRequest.number, title: "", state: "OPEN", cwd: pullRequest.cwd }] : [];
+}
+
+function usePhoneOverview(screen: Screen, card: boolean, tabs: RightTab[], shown: RightTab | undefined, visible: boolean) {
+  const { docks, setTab, closeRight } = usePanels();
+  const { client, snapshot } = useSession();
+  const { colors } = useTheme();
+  const { top } = useSafeAreaInsets();
+  const phone = !card && !docks && !(Platform.OS === "ios" && Platform.isPad) && tabs.includes("tabs");
+  const where = phone && client ? tabsAt(client.url, snapshot?.project, screen.chatId, String(screen.worktreeId)) : null;
+  const workspace = where && phoneWorkspace(where);
+  const [selected, setSelected] = useState<string | null>(null);
+  if (!visible && selected) setSelected(null);
+  useEffect(() => {
+    if (visible && workspace && shown === "changes") updateTabSet(workspace, withChangesTab);
+  }, [workspace, shown, visible]);
+  const back = () => {
+    setSelected(workspace);
+    setTab("tabs");
+  };
+  let header = null;
+  if (phone && shown === "tabs") header = <View style={{ marginTop: top }} />;
+  if (phone && shown === "changes")
+    header = (
+      <View style={{ marginTop: top, height: TAB_BAR_HEIGHT, paddingHorizontal: 8, flexDirection: "row", alignItems: "center" }}>
+        <IconButton label="Back to tabs" icon={ArrowLeft01Icon} size={44} onPress={back} />
+        <Text accessibilityRole="header" style={{ flex: 1, textAlign: "center", color: colors.ink, fontSize: type.body, fontWeight: "600" }}>
+          Changes
+        </Text>
+        <GlassIconButton label="Close Changes" systemImage="xmark" icon={Cancel01Icon} onPress={closeRight} />
+      </View>
+    );
+  return { phone, header, changesSelected: !!selected && selected === workspace };
+}
+
 /**
  * The right panel, sliding over the Chat or docked beside it: the Worktree's Changes and the Chat's PRs, one tab each,
  * and on an iPad the Chat's simulators and Artifact. A file of the Changes opens in place with a Back button; a PR file
@@ -560,6 +597,7 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
   const { worktreeId, pullRequest } = screen;
   const tabs = rightTabs(screen, chatTabs, !docks);
   const shownTab = tabs.includes(tab) ? tab : tabs[0];
+  const overview = usePhoneOverview(screen, card, tabs, shownTab, visible);
   const own = ownTabs(screen, chatTabs);
   const changesKey = `${session.snapshot?.project.path}#${worktreeId}`;
   const [file, setFile] = useState<DiffTarget | null>(null);
@@ -578,25 +616,26 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
   const cwd = prCwd ?? (worktreeId !== undefined ? session.snapshot?.project.state.worktrees[worktreeId]?.path : undefined);
   const route =
     pr && worktreeId !== undefined ? { worktreeId: String(worktreeId), number: String(pr.number), chat: pr.chatKey, ...(prCwd ? { cwd: prCwd } : {}) } : null;
-  const prTabs: PrChoice[] = choices.length ? choices : pullRequest ? [{ number: pullRequest.number, title: "", state: "OPEN", cwd: pullRequest.cwd }] : [];
+  const prTabs = panelChoices(choices, pullRequest);
   const designs = own?.designs;
   const stripOwned = stripOwns(shownTab, own?.browser);
   return (
     <View style={{ flex: 1 }}>
-      {stripOwned ? (
-        <View style={{ marginTop: insets.top }} />
-      ) : (
-        <RightTabBar
-          tabs={tabs}
-          shown={shownTab}
-          onTab={onTab}
-          prTabs={prTabs}
-          prSelected={(choice) => !!pr && choice.number === number && (!choice.cwd || choice.cwd === prCwd)}
-          onPick={onPick}
-          own={{ ...own, designs }}
-          onClose={onClose}
-        />
-      )}
+      {overview.header ??
+        (stripOwned ? (
+          <View style={{ marginTop: insets.top }} />
+        ) : (
+          <RightTabBar
+            tabs={tabs}
+            shown={shownTab}
+            onTab={onTab}
+            prTabs={prTabs}
+            prSelected={(choice) => !!pr && choice.number === number && (!choice.cwd || choice.cwd === prCwd)}
+            onPick={onPick}
+            own={{ ...own, designs }}
+            onClose={onClose}
+          />
+        ))}
       {file && shownTab === "changes" && (
         <View style={{ paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 4 }}>
           <IconButton label="Back to Changes" icon={ArrowLeft01Icon} size={44} onPress={() => setFile(null)} />
@@ -609,7 +648,16 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
           </Text>
         </View>
       )}
-      {shownTab === "tabs" && <WorkspaceTabsView screen={screen} onDone={onClose} onPanel={onTab} onArtifact={openTab} />}
+      {shownTab === "tabs" && (
+        <WorkspaceTabsView
+          phone={overview.phone}
+          changesSelected={overview.changesSelected}
+          screen={screen}
+          onDone={onClose}
+          onPanel={onTab}
+          onArtifact={openTab}
+        />
+      )}
       {worktreeId !== undefined && (
         <View style={{ flex: 1, display: file || shownTab !== "changes" ? "none" : "flex" }}>
           <ChangesShownContext.Provider value={visible && !file && shownTab === "changes"}>

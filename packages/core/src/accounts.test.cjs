@@ -160,13 +160,18 @@ test("Project and Link overrides are independent, inherit dynamically and surviv
   const project = "/projects/milagre";
   const link = "milagre-link:11111111-1111-4111-8111-111111111111";
   f.accounts.assign(project, "claude", a.id);
+  const original = f.accounts.assignmentId(project, "claude");
+  assert.ok(original);
   f.accounts.assign(link, "claude", b.id);
   assert.equal(f.accounts.selected("claude", project), a.id);
   assert.equal(f.accounts.selected("claude", link), b.id);
   f.accounts.select("claude", b.id);
   assert.equal(f.accounts.selected("claude", project), a.id);
   assert.equal(f.accounts.selected("claude", "/projects/other"), b.id);
-  assert.equal(createAccounts(f.options).selected("claude", link), b.id);
+  const restored = createAccounts(f.options);
+  assert.equal(restored.selected("claude", link), b.id);
+  assert.equal(restored.assignmentId(project, "claude"), original);
+  assert.equal(restored.assignmentId(project, "codex"), undefined);
   f.accounts.assign(project, "claude", null);
   assert.equal(f.accounts.selected("claude", project), b.id);
   const scope = await f.accounts.scope(project);
@@ -176,6 +181,8 @@ test("Project and Link overrides are independent, inherit dynamically and surviv
   f.accounts.assign(project, "claude", "default");
   assert.equal(f.accounts.selected("claude", project), "default");
   assert.equal(f.accounts.selected("codex", link), "default");
+  f.accounts.assign(project, "claude", a.id);
+  assert.notEqual(createAccounts(f.options).assignmentId(project, "claude"), original);
 });
 
 test("renaming keeps the account's identity, sign-in and selection, and survives restart", async (t) => {

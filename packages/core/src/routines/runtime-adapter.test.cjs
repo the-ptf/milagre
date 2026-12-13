@@ -1544,7 +1544,7 @@ test("a Run whose Project is no longer listed fails as it starts", async (t) => 
 
 test("the Routines commands name a Routine with a capital R in their errors", async (t) => {
   const { routines } = timedRoutines(t);
-  assert.throws(() => routines.remove(""), { message: "Choose a Routine." });
+  await assert.rejects(routines.remove(""), { message: "Choose a Routine." });
   await assert.rejects(routines.update("", {}), { message: "Choose a Routine." });
   await assert.rejects(routines.update("r1", null), { message: "A Routine change must be an object." });
 });
@@ -1603,11 +1603,12 @@ function sweepFixture(t, { prepare, sessions = {}, messages = [], open = true, n
   }
   const state = { sessions, messages };
   const calls = { archived: [], marked: [], read: [] };
+  const events = [];
   const chats = { runs: {}, turnSettings: () => null };
   const routines = createRoutines({
     file,
     chats,
-    emit() {},
+    emit: (channel) => events.push(channel),
     cachedState: (scope) => (open && scope === "/project" ? state : undefined),
     openState: async () => state,
     chatMessages: async (_projectPath, chatIds) => {
@@ -1628,7 +1629,7 @@ function sweepFixture(t, { prepare, sessions = {}, messages = [], open = true, n
     },
     timers: { now: () => now, setInterval: () => ({ unref() {} }), clearInterval() {}, setTimeout: () => ({ unref() {} }), clearTimeout() {} },
   });
-  return { routines, state, calls, chats, ids, dir };
+  return { routines, state, calls, chats, ids, dir, events };
 }
 // A Run of `routine` that ended `status`, in Chat `chatId` (none when null).
 function endedRun(store, routine, chatId, status = "acted") {
@@ -1819,10 +1820,10 @@ test("Runs the store drops are swept in the open Project their Chats are in; a H
     3: runChat(3, f.ids.hidden, { routine: { hidden: true } }),
     4: runChat(4, f.ids.kept, { routine: { hidden: false } }),
   };
-  assert.deepEqual(f.routines.remove(f.ids.heartbeat), { removed: true });
+  assert.deepEqual(await f.routines.remove(f.ids.heartbeat), { removed: true });
   await f.routines.idle();
   assert.deepEqual(f.calls.archived, [], "dropping a Heartbeat's beats archives nothing");
-  assert.deepEqual(f.routines.remove(f.ids.routine), { removed: true });
+  assert.deepEqual(await f.routines.remove(f.ids.routine), { removed: true });
   await eventuallyTrue(() => f.calls.archived.length > 0);
   await f.routines.idle();
   assert.deepEqual(f.calls.archived, [["/project#3", f.ids.hidden]]);
@@ -1838,7 +1839,7 @@ test("Runs dropped in a Project that isn't open wait for the sweep when it opens
     },
   });
   f.state.sessions = { 3: runChat(3, f.ids.run, { routine: { hidden: true } }) };
-  f.routines.remove(f.ids.routine);
+  await f.routines.remove(f.ids.routine);
   await f.routines.idle();
   assert.deepEqual(f.calls.archived, []);
   await f.routines.sweepRunChats("/project", f.state);
@@ -2111,6 +2112,205 @@ test("a babysit Heartbeat that runs out of time leaves a line in its Chat saying
   await routines.stop();
 });
 
+function watchedRunner(t, binding = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "routine-runner-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const runner = "/project#3";
+  const entry = { origin: chatId, runner, mode: "angelo", items: [], ...binding };
+  const file = path.join(dir, "babysit-angelo.json");
+  const fixture = sweepFixture(t, {
+    dir,
+    sessions: { 2: { id: 2, provider: "claude", permissionMode: "ask" }, 3: runChat(3, "pass", { permissionMode: "full" }) },
+    prepare(store, ids) {
+      const { url, repo, number, settings } = babysitInput();
+      ids.watch = store.create({
+        name: "Watch",
+        prompt: "Watch",
+        angelo: true,
+        trigger: { kind: "pull-request", url, repo, number, settings },
+        target: { kind: "chat", chatId },
+        createdBy: { kind: "agent", chatId },
+      }).id;
+      if (binding) fs.writeFileSync(file, JSON.stringify({ routines: { [ids.watch]: entry } }));
+    },
+  });
+  return { ...fixture, runner, binding: () => JSON.parse(fs.readFileSync(file, "utf8")).routines[fixture.ids.watch] };
+}
+
+test("a lost or mismatched runner binding blocks recovery and removal cancels the saved runner", async (t) => {
+  for (const binding of [null, { origin: "/project#9" }, { runner: undefined }]) {
+    const { routines, ids, chats, runner } = watchedRunner(t, binding);
+    assert.equal(routines.resumePolicy(runner).allowed(), false);
+    const cancelled = [];
+    chats.cancelLimitResume = (...args) => cancelled.push(args);
+    await routines.remove(ids.watch);
+    assert.deepEqual(cancelled, [["/project", 3, undefined, "retire"]]);
+    assert.equal(routines.resumePolicy(runner, { limitResume: { turn: { guard: { runner: true } } } }).allowed(), false);
+  }
+});
+
+test("a failed runner still identifies the origin when the tray cannot be updated", (t) => {
+  const { routines, chats, runner } = watchedRunner(t);
+  chats.turns = new Map([[runner, { guard: { runner: true } }]]);
+  routines.useAngelo({
+    settings() {
+      throw new Error("unavailable");
+    },
+  });
+  assert.equal(routines.observe(runner, { type: "turn-failed", message: "failed" }), chatId);
+});
+
+test("a failed write leaves a runner reset unclaimed and retryable", (t) => {
+  const { routines, runner, dir } = watchedRunner(t);
+  const policy = routines.resumePolicy(runner);
+  policy.stage("reset");
+  const file = path.join(dir, "babysit-angelo.json");
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  assert.equal(policy.claim("reset"), false);
+  assert.equal(policy.unclaimed("reset"), true);
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  assert.equal(policy.claim("reset"), true);
+});
+
+test("a reset takes the origin mode and can only be claimed while that mode and owner still match", (t) => {
+  const { routines, state, chats, runner, binding } = watchedRunner(t);
+  let revision = 1;
+  let pending = true;
+  chats.writeMode = { pending: () => pending, revision: () => revision };
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
+  pending = false;
+  const policy = routines.resumePolicy(runner);
+  assert.equal(policy.permissionMode, "ask");
+  policy.stage("reset");
+  assert.equal(binding().pendingReset, "reset");
+  state.sessions[2].permissionMode = "auto";
+  assert.equal(policy.claim("reset"), false);
+  state.sessions[2].permissionMode = "ask";
+  revision++;
+  assert.equal(policy.claim("reset"), false);
+  const next = routines.resumePolicy(runner);
+  assert.equal(next.claim("reset"), true);
+  assert.equal(binding().pendingReset, undefined);
+  assert.equal(next.claim("reset"), false);
+  state.sessions[3].routine.routineId = "other";
+  assert.equal(next.allowed(), false);
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
+});
+
+test("pausing a watch parks just its runner until the watch is enabled again", async (t) => {
+  const { routines, ids, runner } = watchedRunner(t);
+  assert.equal(routines.resumePolicy(runner).allowed(), true);
+  await routines.update(ids.watch, { enabled: false });
+  assert.equal(routines.babysitStatus(chatId).state, "paused");
+  assert.equal(routines.resumePolicy(chatId).allowed(), true);
+  assert.equal(routines.resumePolicy(runner).allowed(), false);
+  await assert.rejects(routines.beforeChatSend(runner), { busy: true });
+  await routines.update(ids.watch, { enabled: true });
+  assert.equal(routines.resumePolicy(runner).allowed(), true);
+  await routines.beforeChatSend(runner);
+});
+
+test("removing a watch notifies both views and retries failed binding cleanup", async (t) => {
+  const { routines, chats, ids, dir, binding, events } = watchedRunner(t);
+  const file = path.join(dir, "babysit-angelo.json");
+  chats.cancelLimitResume = async () => {};
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  await assert.rejects(routines.remove(ids.watch));
+  assert.equal(routines.list().routines.length, 0);
+  assert.equal(routines.babysitStatus(chatId), null);
+  assert.ok(events.includes("routines:changed"));
+  assert.ok(events.includes("babysit:changed"));
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  assert.ok(binding());
+  await routines.remove(ids.watch);
+  assert.equal(binding(), undefined);
+});
+
+test("restart finishes binding cleanup after the Routine removal was already saved", async (t) => {
+  const { routines, chats, ids, dir, binding } = watchedRunner(t);
+  const file = path.join(dir, "babysit-angelo.json");
+  chats.cancelLimitResume = async () => {};
+  fs.renameSync(file, file + ".saved");
+  fs.mkdirSync(file);
+  await assert.rejects(routines.remove(ids.watch));
+  fs.rmdirSync(file);
+  fs.renameSync(file + ".saved", file);
+  const restored = sweepFixture(t, { dir });
+  restored.chats.cancelLimitResume = async () => {};
+  await restored.routines.idle();
+  assert.equal(binding(), undefined);
+});
+
+test("deleting a watch keeps the runner bound until it stops and its continuation is cancelled", async (t) => {
+  const { routines, chats, ids, runner, binding } = watchedRunner(t);
+  const stop = Promise.withResolvers();
+  const cancel = Promise.withResolvers();
+  const calls = [];
+  chats.isBusy = (id) => Boolean(chats.runs[id]);
+  chats.runs[runner] = {};
+  routines.useAngelo({
+    async stop(id) {
+      calls.push(id);
+      await stop.promise;
+      delete chats.runs[id];
+    },
+  });
+  chats.cancelLimitResume = async (...args) => {
+    calls.push(args);
+    await cancel.promise;
+  };
+  const removing = routines.remove(ids.watch);
+  assert.deepEqual(calls, [runner]);
+  assert.equal(routines.babysitStatus(chatId).runnerChatId, runner);
+  await assert.rejects(routines.beforeChatSend(runner), { busy: true });
+  stop.resolve();
+  await eventuallyTrue(() => calls.length === 2);
+  assert.deepEqual(calls[1], ["/project", 3, undefined, "retire"]);
+  assert.equal(binding().runner, runner);
+  assert.equal(routines.list().routines.length, 1);
+  await assert.rejects(routines.beforeChatSend(runner), { busy: true });
+  cancel.resolve();
+  assert.deepEqual(await removing, { removed: true });
+  assert.equal(binding(), undefined);
+  assert.equal(routines.babysitStatus(chatId), null);
+});
+
+test("a refused stop leaves the runner under the origin Chat's control", async (t) => {
+  const { routines, chats, ids, runner, binding } = watchedRunner(t);
+  chats.isBusy = (id) => id === runner;
+  routines.useAngelo({
+    async stop() {
+      throw new Error("Runner still working");
+    },
+  });
+  await assert.rejects(routines.remove(ids.watch), /Runner still working/);
+  assert.equal(binding().runner, runner);
+  assert.equal(routines.list().routines.length, 1);
+  await assert.rejects(routines.beforeChatSend(chatId), /Runner still working/);
+});
+
+test("routine_delete waits for an idle runner's reset cancellation and preserves the watch on failure", async (t) => {
+  const { routines, chats, ids, runner, binding } = watchedRunner(t);
+  const tool = routines.definitions(chatId).find((item) => item.name === "routine_delete");
+  chats.cancelLimitResume = async () => {
+    throw new Error("Could not save cancellation");
+  };
+  await assert.rejects(tool.run({ id: ids.watch }), /Could not save cancellation/);
+  assert.equal(binding().runner, runner);
+  assert.equal(routines.babysitStatus(chatId).runnerChatId, runner);
+  await routines.beforeChatSend(runner);
+  const cancelled = [];
+  chats.cancelLimitResume = async (project, id) => cancelled.push([project, id]);
+  await tool.run({ id: ids.watch });
+  assert.deepEqual(cancelled, [["/project", 3]]);
+  assert.equal(binding(), undefined);
+  assert.equal(routines.list().routines.length, 0);
+});
+
 test("a babysit Heartbeat deleted by its own Chat's stop rule, or by hand, says which", async (t) => {
   const { routines, notes, settle } = babysitNotes(t);
   routines.start();
@@ -2125,7 +2325,7 @@ test("a babysit Heartbeat deleted by its own Chat's stop rule, or by hand, says 
   assert.equal(notes.at(-1).context.reason, "own-rule");
 
   const byHand = await routines.createBabysit(babysitInput({ on: true, days: 3 }));
-  routines.remove(byHand.id);
+  await routines.remove(byHand.id);
   await settle();
   assert.equal(notes.at(-1).body, "Stopped babysitting PR #42: its Heartbeat was deleted.");
   assert.equal(notes.length, 2);
@@ -2134,7 +2334,7 @@ test("a babysit Heartbeat deleted by its own Chat's stop rule, or by hand, says 
   const tools = routines.definitions("/project#2");
   await tools.find((tool) => tool.name === "heartbeat_create").run({ name: "watch", prompt: "look", every: "15m" });
   const heartbeat = routines.list().routines.find((item) => item.name === "watch");
-  routines.remove(heartbeat.id);
+  await routines.remove(heartbeat.id);
   await settle();
   assert.equal(notes.length, 2);
   await routines.stop();

@@ -59,6 +59,7 @@ export { default as CloudUploadIcon } from "@hugeicons/core-free-icons/CloudUplo
 export { default as CommandLineIcon } from "@hugeicons/core-free-icons/CommandLineIcon";
 export { default as Comment01Icon } from "@hugeicons/core-free-icons/Comment01Icon";
 export { default as CommentAdd01Icon } from "@hugeicons/core-free-icons/CommentAdd01Icon";
+export { default as ComputerArrowUpIcon } from "@hugeicons/core-free-icons/ComputerArrowUpIcon";
 export { default as ComputerIcon } from "@hugeicons/core-free-icons/ComputerIcon";
 export { default as ComputerTerminal01Icon } from "@hugeicons/core-free-icons/ComputerTerminal01Icon";
 export { default as ContrastIcon } from "@hugeicons/core-free-icons/ContrastIcon";
@@ -172,6 +173,7 @@ export { default as SourceCodeIcon } from "@hugeicons/core-free-icons/SourceCode
 export { default as SparklesIcon } from "@hugeicons/core-free-icons/SparklesIcon";
 export { default as SplitIcon } from "@hugeicons/core-free-icons/SplitIcon";
 export { default as SquareIcon } from "@hugeicons/core-free-icons/SquareIcon";
+export { default as StarIcon } from "@hugeicons/core-free-icons/StarIcon";
 export { default as StopCircleIcon } from "@hugeicons/core-free-icons/StopCircleIcon";
 export { default as StopIcon } from "@hugeicons/core-free-icons/StopIcon";
 export { default as SwatchIcon } from "@hugeicons/core-free-icons/SwatchIcon";

@@ -21,6 +21,7 @@ const SLOW_METHODS = Object.freeze({
   "link:delete": LINK_DELETE_MS,
   // Installing Antigravity downloads about 110 MB and unpacks it; a slow connection takes minutes.
   "agent:update-cli": 1200000,
+  "agent:install-offer": 1200000,
   "linear:connect": 330000,
   "connectors:sign-in": 330000,
   "connectors:add": 45000,
