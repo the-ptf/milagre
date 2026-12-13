@@ -282,7 +282,7 @@ function insideWorkspace(roots, files, cwd = roots[0]) {
     }
   };
   try {
-    const canonical = roots.map((root) => realpathSync(root));
+    const canonical = roots.map(resolve);
     return (
       files.length > 0 &&
       files.every((file) => {
