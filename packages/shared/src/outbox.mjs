@@ -176,14 +176,15 @@ export function createOutbox({ storage, deliver, available, now = Date.now }) {
       const current = snapshot.items.find((entry) => entry.id === item.id);
       if (current && !snapshot.error) {
         const retry = retryKind(error);
-        const unknownSetup = current.phase === "creating" && retry !== "unsent";
+        const phase = retry === "unsent" && item.phase !== "dispatching" ? "ready" : current.phase;
+        const unknownSetup = phase === "creating";
         await update(item.id, {
           status: retry && !unknownSetup ? "queued" : "failed",
-          ...(current.phase === "creating" && retry === "unsent" ? { phase: "ready" } : {}),
+          phase,
           error: unknownSetup
             ? "Worktree creation may have finished. Check that computer, then recover this message to the correct Chat."
             : retry
-              ? current.phase === "dispatching"
+              ? phase === "dispatching"
                 ? "Waiting to confirm delivery. Milagre will check the computer before retrying this message."
                 : "Waiting for the computer to reconnect. Your message is saved on this device."
               : ipcErrorMessage(error),

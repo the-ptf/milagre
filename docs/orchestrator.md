@@ -215,12 +215,16 @@ call would leave nothing on screen until hang-up. `threadRows` also gives each t
 Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
 the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
-## Task Chats are hidden Chats, not Subchats
+## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
+
+A same-Project Delegation can later adopt a task Chat as a Subchat. Its parent and its Angelo task
+remain independent. The phone keeps the parent bookmark above the task controls, including Try again
+when offline. Hiding offline activity leaves the owner's Queue preference in effect for follow-ups.
 
 A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
 Chat. Keep the failure in Needs you and let Open Chat reach that session. The next turn in that same Chat

@@ -339,6 +339,39 @@ test("an upload timeout keeps a redirected reply ahead of later messages during 
   assert.deepEqual(attempts, ["old", "old", "later"]);
 });
 
+test("an unsent redirect can be recovered again after retirement unless an earlier send was uncertain", async () => {
+  for (const uncertain of [false, true]) {
+    const storage = disk();
+    let attempts = 0;
+    const options = {
+      storage,
+      available: () => true,
+      deliver: async (item, update) => {
+        if (item.request.sessionId === 4 || attempts === 2) throw new Error("Archived");
+        await update({ phase: "dispatching" });
+        if (++attempts === 1 && uncertain) throw lost();
+        throw Object.assign(new Error("Offline"), { retry: "unsent" });
+      },
+    };
+    const box = createOutbox(options);
+    await box.enqueue(input("reply", { taskId: "task" }));
+    await box.flush();
+    await box.recover("reply", { sessionId: 9, worktreeId: 8 });
+    await box.flush();
+    const [waiting] = box.getSnapshot().items;
+    assert.equal(waiting.status, "queued");
+    assert.equal(waiting.phase, uncertain ? "dispatching" : "ready");
+    assert.equal(waiting.error.includes("confirm delivery"), uncertain);
+    const restored = createOutbox(options);
+    await restored.flush();
+    const [failed] = restored.getSnapshot().items;
+    assert.equal(failed.status, "failed");
+    assert.equal(canCancelOutbox(failed), !uncertain);
+    const next = { id: 10, worktree_id: 8, orchestrator: { taskId: "task" } };
+    assert.deepEqual(taskRecoveryTarget(failed, "studio", "/p", next), uncertain ? undefined : { sessionId: 10, worktreeId: 8 });
+  }
+});
+
 test("ordinary failures and uncertain redirected deliveries still hold later replies", async () => {
   const attempts = [];
   const box = createOutbox({

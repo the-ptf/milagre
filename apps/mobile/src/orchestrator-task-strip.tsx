@@ -9,9 +9,10 @@ import { Icon } from "./icons";
 import { useTheme } from "./theme";
 import { pressStyle } from "./ui";
 
-export function taskStrip(taskId: string | undefined, offline: boolean, saved: boolean, owner?: string) {
-  if (!taskId || taskId === ASSISTANT_TASK_ID) return null;
-  return { taskId, offline, saved, owner, height: offline ? 96 : 44 };
+export function chatTopLayout(barBottom: number, bookmarked: boolean, taskId: string | undefined, offline: boolean, saved: boolean, owner?: string) {
+  const belowBookmark = barBottom + (bookmarked ? 48 : 0);
+  if (!taskId || taskId === ASSISTANT_TASK_ID) return { strip: null, topClear: bookmarked ? belowBookmark : barBottom + 32 };
+  return { strip: { taskId, offline, saved, owner, top: belowBookmark + 4 }, topClear: belowBookmark + (offline ? 96 : 44) };
 }
 
 export function TaskStrip({

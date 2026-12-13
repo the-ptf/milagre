@@ -112,7 +112,7 @@ import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { ChatTranscriptNotices } from "../chat-transcript-notices";
-import { TaskStrip, taskStrip } from "../orchestrator-task-strip";
+import { TaskStrip, chatTopLayout } from "../orchestrator-task-strip";
 import { ClosableOpeningChat, OpeningChat } from "../chat-opening";
 import { resolvedWorktreeId, starterWorktreeId } from "../chat-worktree";
 import { useOpenProject } from "../use-open-project";
@@ -803,9 +803,9 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const strip = bookmark ? null : taskStrip(chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
-  const topClear = insets.barBottom + (strip?.height ?? (bookmark ? 48 : 32));
-  const run = chat && !strip?.offline ? liveRun : undefined;
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
+  const activeRun = chat ? liveRun : undefined;
+  const run = strip?.offline ? undefined : activeRun;
   const phase =
     pending && !run
       ? sendStatusLabel({
@@ -1164,7 +1164,7 @@ function ChatPane({
     const { draft, quotes, attachments } = heldDraft();
     const outgoing = quotedMessage(quotes, draft);
     const body = typedBody ?? outgoing;
-    const messageDelivery = run && !prAction && !issue ? delivery : undefined;
+    const messageDelivery = activeRun && !prAction && !issue ? delivery : undefined;
     const own = !prAction && body === outgoing;
     const typed = own ? draft : body;
     const sentQuotes = own ? quotes : NO_QUOTES;
@@ -1174,7 +1174,7 @@ function ChatPane({
     };
     if (command(typed, withAttachments && !sentQuotes.length, sendOptions(model, preferences))) return false;
     const issueKey = issueChoiceId(issue);
-    const steered = Boolean(run) && messageDelivery !== "queue" && canSteer;
+    const steered = Boolean(activeRun) && messageDelivery !== "queue" && canSteer;
     const stayDraft = stay ? randomUUID() : undefined;
     const origin = stayDraft ? pendingOrigin(project.path, undefined, String(worktreeId), stayDraft) : originChatId;
     const key = `${client.url}|${origin}`;
@@ -2010,9 +2010,7 @@ function ChatPane({
                 {/* The phone's transcript blurs under its title; elsewhere the edge is solid behind it. Drawn here because iOS's own soft edge only follows a view's first child. */}
                 {headerAutoHide.under && <EdgeFade edge="top" height={headerAutoHide.edge(topClear)} width={window.width} solid={!phone} ramp={topRamp} />}
                 {paneHeader}
-                {strip && !headerAutoHide.hidden && (
-                  <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} top={insets.barBottom + 4} />
-                )}
+                {strip && !headerAutoHide.hidden && <TaskStrip {...strip} retry={retryChat} hostId={client.url} computer={computerName || "This computer"} />}
                 {bookmark && <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.barBottom + 8} onBack={onOpenFamilyChat} />}
                 {startingChat && (
                   <Animated.View

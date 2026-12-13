@@ -11165,6 +11165,29 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
   }
 }
 
+test("offline task follow-ups honor Queue without showing saved run activity", async () => {
+  const queued = [];
+  const screen = ongoingChatHost({
+    contextSettings: { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: "queue" },
+    localOutbox: { getSnapshot: () => ({ loaded: true, items: [] }), enqueue: async (item) => queued.push(item), flush: async () => {} },
+  });
+  Object.assign(screen.session.snapshot.project.state.sessions[7], { provider: "claude", orchestrator: { taskId: "task-7" } });
+  screen.session.snapshot.runs.runs["/p#7"] = { startedAt: Date.now(), questions: [], approvals: [], steps: [] };
+  screen.session.error = "Disconnected";
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "RunIndicator"),
+    undefined,
+  );
+  screen.send();
+  await settle();
+  assert.equal(queued[0].request.delivery, "queue");
+  assert.equal(
+    screen.calls.some((call) => call.method === "chat:send"),
+    false,
+  );
+});
+
 function transcriptMessages(screen) {
   const messages = [];
   find(screen.render(), (node) => {
@@ -23323,6 +23346,31 @@ test("a Subchat opens under a capsule that goes back to its parent alone; a top 
     undefined,
     "hidden in a secondary pane",
   );
+});
+
+test("a delegated task keeps its parent bookmark, task actions and offline retry above the transcript", () => {
+  const host = ongoingChatHost();
+  const { sessions } = host.session.snapshot.project.state;
+  sessions[1] = { id: 1, title: "Parent" };
+  Object.assign(sessions[7], { parent: 1, orchestrator: { taskId: "task-7" } });
+  host.params.angeloHome = "home";
+  for (const offline of [false, true]) {
+    host.session.error = offline ? "Disconnected" : "";
+    const tree = host.render();
+    const bookmark = find(tree, (node) => node.type === "SubchatBookmarkHost");
+    const strip = find(tree, (node) => node.type?.name === "TaskStrip");
+    assert.ok(bookmark && strip);
+    assert.ok(strip.props.top >= bookmark.props.top + 40);
+    const list = find(tree, (node) => node.type === "KeyboardChatScrollView");
+    const padding = [list.props.contentContainerStyle].flat(Infinity).find((style) => style?.paddingTop !== undefined).paddingTop;
+    assert.ok(padding >= strip.props.top + (offline ? 92 : 40));
+    assert.equal(Boolean(find(strip, (node) => node.type === "Pressable" && textOf(node) === "Try again")), offline);
+    find(strip, (node) => node.props?.accessibilityLabel === "Angelo task details").props.onPress();
+    assert.equal(host.router.pushed.at(-1).params.id, "task-7");
+    assert.equal(host.router.pushed.at(-1).params.owner, "home");
+    bookmark.props.onBack("/p#1");
+    assert.equal(host.router.pushed.at(-1).params.id, "1");
+  }
 });
 
 test("a Subchat's transcript leaves room for its capsule: its content and message jumps sit 16 lower", () => {
