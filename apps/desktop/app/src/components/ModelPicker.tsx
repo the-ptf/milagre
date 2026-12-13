@@ -29,7 +29,7 @@ import { SectionLabel } from "./primitives/SectionLabel";
 import Tooltip from "./primitives/Tooltip";
 import { projectAccountOptions, useProjectAccounts } from "./ProjectAccountsSettings";
 import { Select } from "./primitives/Select";
-import { bridgeForKey } from "../lib/computer-bridge";
+import { InlineError } from "./primitives/InlineError";
 
 function contextLabel(model: ModelOption) {
   const size = contextWindowFor(model);
@@ -288,7 +288,7 @@ export function ModelPicker({
 }
 
 function ModelAccountPicker({ scope, provider }: { scope: string; provider: ModelProvider }) {
-  const { shown, busy, error, load, act } = useProjectAccounts(scope);
+  const { shown, busy, error, warnings, load, assign } = useProjectAccounts(scope);
   const group = shown?.providers.find((item) => item.provider === provider);
   if (error)
     return (
@@ -315,8 +315,9 @@ function ModelAccountPicker({ scope, provider }: { scope: string; provider: Mode
         disabled={busy}
         triggerClassName="w-full"
         options={projectAccountOptions(group)}
-        onChange={(id) => void act(() => bridgeForKey(scope).assignProjectAccount(scope, provider, id || null))}
+        onChange={(id) => void assign(provider, id || null)}
       />
+      <InlineError size={12}>{warnings[provider]}</InlineError>
     </div>
   );
 }

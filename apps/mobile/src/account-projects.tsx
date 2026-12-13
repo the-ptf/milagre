@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { AccountsSnapshot, ModelProvider, ProjectAccountScope } from "@milagre/shared/model";
+import type { AccountsSnapshot, ModelProvider, ProjectAccountScope, ProjectAccountsSnapshot } from "@milagre/shared/model";
 import { projectChoices, toggleTarget, type ProjectChoice } from "@milagre/shared/account-list";
 import { providerName } from "@milagre/shared/providers";
 import { useAccountScopes } from "./accounts-data";
@@ -45,7 +45,8 @@ export function AccountProjects({
     setPending(choice.scope.key);
     setFailure("");
     try {
-      await client.call("accounts:assign", [choice.scope.key, provider, target]);
+      const value = await client.call<ProjectAccountsSnapshot>("accounts:assign", [choice.scope.key, provider, target]);
+      setFailure(value.cleanupWarning ?? "");
       await reload();
       if (current) void refreshProviders();
     } catch (reason) {

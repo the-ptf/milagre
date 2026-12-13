@@ -11166,7 +11166,12 @@ test("mobile account Projects search, sort this account's first and move a Proje
       },
     }),
   );
-  const client = { call: async (...args) => calls.push(args) };
+  const client = {
+    call: async (...args) => {
+      calls.push(args);
+      return { cleanupWarning: args[1][2] ? "Check the affected Chats." : undefined };
+    },
+  };
   const render = (accountId) => {
     react.begin();
     return AccountProjects({ client, current: true, provider: "claude", accountId, snapshot: accountsFixture() });
@@ -11184,8 +11189,11 @@ test("mobile account Projects search, sort this account's first and move a Proje
     assert.equal(find(rows(tree)[2], (n) => n.type === "Tag").props.label, "Claude · Other");
     rows(tree)[1].props.onPress();
     await settle();
+    const notice = () => find(render("work"), (n) => n.type === "InlineError").props.message;
+    assert.equal(notice(), "Check the affected Chats.");
     rows(render("work"))[0].props.onPress();
     await settle();
+    assert.equal(notice(), "");
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],
@@ -12557,6 +12565,7 @@ for (const provider of ["claude", "codex"])
           if (method === "accounts:assign") {
             snapshot.providers[0].accountId = args[2];
             snapshot.providers[0].effectiveId = args[2] || "default";
+            if (args[2] === "work") return { ...structuredClone(snapshot), cleanupWarning: "Check the affected Chats." };
           }
           return structuredClone(snapshot);
         },
@@ -12581,6 +12590,7 @@ for (const provider of ["claude", "codex"])
         ProjectIcons: "ProjectIcons",
       },
       "./ui": {
+        InlineError: "InlineError",
         ListRow: "ListRow",
         PageScroll: "PageScroll",
         PullDown: "PullDown",
@@ -12631,10 +12641,20 @@ for (const provider of ["claude", "codex"])
       );
       assert.match(items.find((i) => i.id === "__default__").title, /default@example.test/);
       menu().props.onSelect("work");
+      session.providerRevision = 1;
+      render();
       await settle();
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[1] === "/p" && c[2] === provider && c[3] === "work"));
+      const warning = () => find(render(), (n) => n.type === "InlineError" && n.props.warning)?.props.message;
+      assert.equal(warning(), "Check the affected Chats.");
+      session.providerRevision = 2;
+      render();
+      await settle();
+      assert.equal(warning(), "Check the affected Chats.");
+      assert.ok(menu().props.sections[0].items.find((item) => item.id === "work").checked);
       menu().props.onSelect("__default__");
       await settle();
+      assert.equal(warning(), undefined);
       assert.ok(calls.some((c) => c[0] === "accounts:assign" && c[3] === null));
       assert.ok(calls.some((c) => c[0] === "refreshProviders"));
       // An assignment that later signed out offers Re-authenticate for that account only.

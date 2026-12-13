@@ -52,7 +52,7 @@ window.milagre = {
    window.calls.push({action:'assign', provider, value: scope + '=' + id});
    const entry = window.scopes.find(s => s.key === scope);
    entry.accounts[provider] = id ?? snapshot.providers.find(p => p.provider === provider).selectedId;
-   return { scopeKey: scope, providers: [] };
+   return { scopeKey: scope, providers: [], cleanupWarning: 'Check the affected Chats.' };
  },
  readAccountUsage: async () => ({ providers: [] }),
  getCachedAccountUsage: async () => ({ providers: [] }),
@@ -180,6 +180,7 @@ async function browserChecks() {
       "/alpha",
       "ticked Projects come first",
     );
+    await waitFor(`document.querySelector('[data-account-detail]').textContent.includes('Check the affected Chats.')`);
     await click("Remove");
     await waitFor(`!${row("claude:work")}`);
     // Add: name first, then a provider; a terminal-only provider shows its command instead.

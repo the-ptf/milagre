@@ -73,7 +73,10 @@ export function AccountProjects({
               setError("");
               void bridgeForKey(choice.scope.key)
                 .assignProjectAccount(choice.scope.key, provider, target)
-                .then(onChanged)
+                .then((value) => {
+                  setError(value.cleanupWarning ?? "");
+                  return onChanged();
+                })
                 .catch((reason: unknown) => setError(ipcErrorMessage(reason)))
                 .finally(() => setPending(null));
             }}
