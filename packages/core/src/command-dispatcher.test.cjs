@@ -75,7 +75,7 @@ test("an oversized tool result returns its start and the path of a file with all
   assert.equal(isError, false);
   assert.ok(text.startsWith("x".repeat(TOOL_RESULT_LIMIT)));
   assert.ok(!text.includes("the end"));
-  const file = /The whole result is in (\S+\.txt):/.exec(text)[1];
+  const file = /The whole result is in (.+?\.txt): read it/.exec(text)[1];
   t.after(() => fs.rmSync(file, { force: true }));
   assert.match(text, /cut this result at 50,000 of 50,007 characters/);
   assert.equal(fs.readFileSync(file, "utf8"), huge);

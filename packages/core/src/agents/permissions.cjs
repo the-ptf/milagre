@@ -4,7 +4,7 @@ const { TASK_BLOCKED_TOOL, WORK_SUGGESTION_TOOL } = require("@milagre/shared/orc
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { BUNDLED_SKILLS_DIRECTORY } = require("../bundled-skills.cjs");
-const { TOOL_RESULTS_DIRECTORY } = require("../tool-result-limit.cjs");
+const { savedResultsDirectory } = require("../tool-result-limit.cjs");
 
 const DENIED_MESSAGE = "Denied in Milagre";
 const CANCELLED_MESSAGE = "The turn was cancelled in Milagre.";
@@ -282,7 +282,7 @@ function insideWorkspace(roots, files, cwd = roots[0]) {
     }
   };
   try {
-    const canonical = roots.map(resolve);
+    const canonical = roots.map((root) => realpathSync(root));
     return (
       files.length > 0 &&
       files.every((file) => {
@@ -321,7 +321,7 @@ class WorkspaceAccess {
   answer({ kind, files = [] }, mode) {
     if (!files.length) return null;
     const inside = (roots) => roots.some((root) => insideWorkspace([root], files, this.cwd));
-    if (kind === "read" && inside([this.skillsDirectory, TOOL_RESULTS_DIRECTORY])) return { decision: "allow", learn: [] };
+    if (kind === "read" && inside([this.skillsDirectory, savedResultsDirectory()].filter(Boolean))) return { decision: "allow", learn: [] };
     if (inside(this.readOnlyRoots)) {
       if (kind === "edit") return { decision: "deny", message: PENDING_WORKTREE_MESSAGE };
       return kind === "read" ? { decision: "allow", learn: [] } : null;

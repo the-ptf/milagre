@@ -1819,7 +1819,13 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
   const tasks = Array.from({ length: 35 }, (_, index) => ({ id: `task-${index}`, prompt: "p".repeat(3000), request: "short" }));
   Object.assign(host, {
     chats: async () => chats,
-    pullRequests: async () => ({ items: Array.from({ length: 70 }, (_, number) => ({ number, projects: [{ path: projectPath }] })) }),
+    pullRequests: async () => ({
+      items: Array.from({ length: 70 }, (_, number) => ({
+        number,
+        updatedAt: new Date(Date.UTC(2026, 0, 1 + ((number * 37) % 70))).toISOString(),
+        projects: [{ path: projectPath }],
+      })),
+    }),
     orchestratorTasks: async () => tasks,
   });
   const registry = createLocalMcpRegistry({
@@ -1845,7 +1851,8 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
   assert.equal((await run("chat_list", { projectPath, archived: true, limit: 500 })).chats.length, 60);
 
   const prs = await run("pull_requests_list", { state: "all", limit: 20 });
-  assert.deepEqual([prs.items.length, prs.items[0].number, prs.more], [20, 0, 50]);
+  assert.deepEqual([prs.items.length, prs.more], [20, 50]);
+  assert.equal(prs.items[0].updatedAt, "2026-03-11T00:00:00.000Z", "newest first, whatever order the queries finished in");
 
   const shown = await run("orchestrator_tasks");
   assert.deepEqual([shown.tasks.length, shown.tasks[0].id, shown.more], [30, "task-5", 5]);
