@@ -2444,6 +2444,17 @@ test("an Angelo PR watch stays in its original Chat across updates and restarts"
   assert.deepEqual(store.update(ordinary.id, { target }).target, target);
 });
 
+test("an Angelo watch cannot reuse consent for a different PR", () => {
+  const { store, options } = setup();
+  const watch = store.create({ ...prSpec, angelo: true });
+  for (const change of [{ repo: "github.com/other/app" }, { number: 8 }, { url: "https://github.com/acme/app/pull/8" }]) {
+    assert.throws(() => store.update(watch.id, { trigger: { ...PR_TRIGGER, ...change } }), /new Angelo watch/);
+  }
+  assert.deepEqual(createRoutineStore(options).get(watch.id), watch);
+  const updated = store.update(watch.id, { trigger: { ...PR_TRIGGER, settings: { level: 1 } } });
+  assert.equal(updated.trigger.settings.level, 1);
+});
+
 test("pull-request trigger rejects a missing number", () => {
   const { store } = setup();
   for (const bad of [undefined, 0, -1, 1.5, "7"]) {

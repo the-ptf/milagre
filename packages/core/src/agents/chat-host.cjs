@@ -41,7 +41,7 @@ const { summarizeStep } = require("@milagre/shared/tool-activity");
 const { startedStep, checkedOutBranch: readCheckedOutBranch } = require("./step-start.cjs");
 const { providerName } = require("@milagre/shared/providers");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
-const { eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
+const { assertLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
 const { createModeWrites } = require("./mode-writes.cjs");
 const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
@@ -175,6 +175,7 @@ class ChatHost {
     this.openChat = null;
     this.notes = new Map();
     this.turns = new Map();
+    this.turnStarts = new Map();
     this.writeMode = createModeWrites();
     this.routineTurns = new Set();
     this.quitting = false;
@@ -807,7 +808,6 @@ class ChatHost {
     const earlier = await previousSend(this.states, projectPath, clientMessageId, request);
     if (earlier) return duplicateSend(earlier);
     if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
-    if (request.sessionId != null) await this.beforeChatSend?.(chatKey(projectPath, request.sessionId));
     const routine = routineRunOf(request);
     const guard = routine?.babysit ? babysitGuard(routine.babysit) : request.guard;
     const compaction = request.context?.kind === "compaction";
@@ -825,6 +825,7 @@ class ChatHost {
     let preparation = null;
     let waitFor = null;
     let newTask = false;
+    let admitted;
     let pendingId;
     let originalSession;
     let stagedSession;
@@ -840,18 +841,7 @@ class ChatHost {
         if (duplicate) return latest;
         let session = request.sessionId == null ? undefined : latest.sessions[request.sessionId];
         if (request.sessionId != null && !session) throw new Error("That chat is no longer in the project.");
-        if (request.limitResumeId) {
-          const pending = session?.limitResume;
-          if (
-            !pending ||
-            pending.sendId !== request.limitResumeId ||
-            !this.limitTurnIdle(projectPath, session.id) ||
-            !eligibleLimitTurn(latest, session, pending) ||
-            this.now() > pending.expiresAt ||
-            (request.canStart && !request.canStart())
-          )
-            throw Object.assign(new Error("This continuation was cancelled or superseded."), { limitResumeStale: true });
-        }
+        if (request.limitResumeId) assertLimitResume(this, request, session, latest);
         if (session?.formerWorktree) throw new Error(FORMER_WORKTREE);
         const worktree = session?.workspacePath ? { path: session.workspacePath } : latest.worktrees[session?.worktree_id ?? request.worktreeId];
         if (!worktree) throw new Error("That worktree is no longer in the project.");
@@ -1013,6 +1003,9 @@ class ChatHost {
     try {
       await this.states.flush(projectPath);
       if (newTask && !compaction) await this.beforeTask({ ...request, ...target, messageId: pendingId });
+      if (request.limitResumeId) assertLimitResume(this, request, originalSession);
+      admitted = !request.canStart || request.canStart();
+      if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId);
     } catch (error) {
       this.doneStarting(target.chatId);
       if (preparation) {
@@ -1062,6 +1055,7 @@ class ChatHost {
           });
           added = sent.state.messages.slice(withoutPending.messages.length).filter((message) => message.role === "assistant");
           this.runs = sent.runs;
+          this.turnStarts.set(target.chatId, turn);
           this.turns.set(target.chatId, turn);
           this.doneStarting(target.chatId);
           seq = ++this.seq;
@@ -1099,7 +1093,7 @@ class ChatHost {
     const started = ready
       .then(async (handoffBrief) => {
         if (handoffBrief === null) return null;
-        if (request.canStart && !request.canStart()) {
+        if (!admitted || (request.canStart && !request.canStart())) {
           if (guarded) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
           return routine?.babysit ? { cancelled: true, turnId: null, steered: false } : null;
         }
@@ -1118,12 +1112,15 @@ class ChatHost {
           messageId: pendingId,
           ...(guarded ? { canStart: request.canStart, expectedAccountId: request.expectedAccountId } : {}),
         });
-        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, launchedTurn, pendingId, request.queueReleaseEntry, preparation);
+        if (guarded && result?.cancelled) await this.cancelLimitStart(target.chatId, turn, pendingId, request.queueReleaseEntry, preparation);
         return result;
       })
       .catch((error) => {
         void this.receive(target.chatId, { type: "turn-failed", message: ipcErrorMessage(error) });
         return null;
+      })
+      .finally(() => {
+        if (this.turnStarts.get(target.chatId) === turn) this.turnStarts.delete(target.chatId);
       });
     if (preparation) void started.then((result) => preparation.settle(result));
     await this.captureImages(projectPath, state, added);
@@ -1515,7 +1512,7 @@ class ChatHost {
     const { state, changed } = await this.states.update(
       projectPath,
       (latest) => {
-        if (this.turns.get(chatId) !== turn) return latest;
+        if (this.turnStarts.get(chatId) !== turn) return latest;
         const source = latest.messages.find((message) => message.id === messageId);
         if (!source || latest.messages.some((message) => message.session_id === source.session_id && message.id > source.id && message.role === "user"))
           return latest;
@@ -1537,7 +1534,7 @@ class ChatHost {
       { chats: [sessionIdFromKey(chatId)] },
     );
     if (changed) {
-      if (preparation && this.turns.get(chatId) === turn) {
+      if (preparation && this.turnStarts.get(chatId) === turn) {
         if (preparation.previousTurn) this.turns.set(chatId, preparation.previousTurn);
         else this.turns.delete(chatId);
       }

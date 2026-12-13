@@ -96,8 +96,11 @@ function isHttpUrl(value) {
   }
 }
 
-function checkTrigger(value) {
-  if (!isObject(value)) throw new Error("A Routine needs a trigger");
+function checkTrigger(value, current) {
+  if (!isObject(value)) throw new Error(current ? "trigger must be an object" : "A Routine needs a trigger");
+  if (current && value.kind !== current.trigger.kind) throw new Error("Can't change a Routine's trigger kind");
+  if (current?.angelo && (!watchesPullRequest(current, value.repo, value.number) || value.url !== current.trigger.url))
+    throw new Error("Create a new Angelo watch for a different pull request.");
   switch (value.kind) {
     case "schedule":
       return { kind: "schedule", cron: checkText(value.cron, "cron"), timezone: checkText(value.timezone, "timezone") };
@@ -355,9 +358,8 @@ const watchesPullRequest = (routine, repo, number) =>
   !routine.completedAt && routine.trigger.kind === "pull-request" && routine.trigger.number === number && lower(routine.trigger.repo) === lower(repo);
 
 function assertPullRequestFree(state, repo, number, exceptId) {
-  if (state.routines.some((routine) => routine.id !== exceptId && watchesPullRequest(routine, repo, number))) {
+  if (state.routines.some((routine) => routine.id !== exceptId && watchesPullRequest(routine, repo, number)))
     throw new Error(`Pull request #${number} is already being babysat`);
-  }
 }
 
 const isDue = (routine, at) => routine.enabled && !routine.completedAt && routine.nextRunAt != null && routine.nextRunAt <= at;
@@ -711,9 +713,7 @@ function createRoutineStore({
         delete next.expiresAt;
       } else if (patch.expiresAt !== undefined) next.expiresAt = checkExpiresAt(patch.expiresAt, at);
       if (patch.trigger !== undefined) {
-        if (!isObject(patch.trigger)) throw new Error("trigger must be an object");
-        if (patch.trigger.kind !== routine.trigger.kind) throw new Error("Can't change a Routine's trigger kind");
-        next.trigger = checkTrigger(patch.trigger);
+        next.trigger = checkTrigger(patch.trigger, routine);
         if (next.trigger.kind === "webhook") assertHookFree(state, next.trigger.hookId, routine.id);
         if (next.trigger.kind === "pull-request") assertPullRequestFree(state, next.trigger.repo, next.trigger.number, routine.id);
       }

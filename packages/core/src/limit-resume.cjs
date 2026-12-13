@@ -17,6 +17,18 @@ function eligibleLimitTurn(state, session, stopped) {
   );
 }
 
+function assertLimitResume(host, request, session, state) {
+  const pending = session?.limitResume;
+  if (
+    !pending ||
+    pending.sendId !== request.limitResumeId ||
+    host.now() > pending.expiresAt ||
+    (state &&
+      (!host.limitTurnIdle(request.projectPath, session.id) || !eligibleLimitTurn(state, session, pending) || (request.canStart && !request.canStart())))
+  )
+    throw Object.assign(new Error("This continuation was cancelled or superseded."), { limitResumeStale: true });
+}
+
 function createLimitResume({ chats, settings, scopes, readState, prepareScope, accountId, now = Date.now, timers = globalThis, onError = console.warn }) {
   let stopped = false;
   let timer = null;
@@ -120,4 +132,4 @@ function createLimitResume({ chats, settings, scopes, readState, prepareScope, a
   };
 }
 
-module.exports = { createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };
+module.exports = { assertLimitResume, createLimitResume, eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT };

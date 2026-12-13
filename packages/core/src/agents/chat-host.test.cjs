@@ -259,6 +259,31 @@ test("a send or Cancel while a reset continuation prepares never steers or start
   }
 });
 
+test("a continuation expiring during preparation leaves the PR runner alone", async (t) => {
+  for (const phase of ["beforeSend", "beforeTask"]) {
+    let clock = NOW;
+    const h = harness({
+      now: () => clock,
+      hooks: {
+        [phase]: (request) => {
+          if (request.limitResumeId) clock += 2 * DAY;
+        },
+      },
+    });
+    t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+    const { sessionId, chatId } = await limitedChat(h);
+    h.host.beforeChatSend = () => assert.fail("an expired continuation must not interrupt a runner");
+    await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" });
+    const { expiresAt, sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
+    clock = expiresAt - 1;
+    assert.equal(await h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId }), false);
+    assert.equal(h.host.isBusy(chatId), false);
+    const state = await h.states.get(ALPHA);
+    assert.equal(state.sessions[sessionId].limitResume, undefined);
+    assert.ok(!state.messages.some((item) => item.context?.kind === "limit-reset"));
+  }
+});
+
 test("a cancelled save cannot resurrect recovery fields, for reset and ordinary sends", async (t) => {
   for (const reset of [true, false]) {
     let clock = NOW;
@@ -3396,6 +3421,43 @@ test("a send whose permission mode drops while beforeSend waits commits nothing 
   assert.equal((await h.states.get(ALPHA)).sessions[first.sessionId].permissionMode, "ask");
 });
 
+test("a refused or unsaved send leaves the runner alone and a failed handoff rolls back the send", async (t) => {
+  const h = harness();
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const { sessionId } = await h.host.send(message(ALPHA, "first"));
+  const chatId = `${ALPHA}#${sessionId}`;
+  await h.host.receive(chatId, { type: "turn-completed" });
+  const handoffs = [];
+  h.host.beforeChatSend = (id) => {
+    handoffs.push(id);
+    throw new Error("runner did not stop");
+  };
+  const send = () => h.host.send(message(ALPHA, "new work", { sessionId }));
+  t.mock.method(
+    h.host,
+    "assertWritable",
+    () => {
+      throw new Error("read only");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(send(), /read only/);
+  t.mock.method(
+    h.states,
+    "flush",
+    async () => {
+      throw new Error("disk full");
+    },
+    { times: 1 },
+  );
+  await assert.rejects(send(), /disk full/);
+  assert.deepEqual(handoffs, []);
+  await assert.rejects(send(), /runner did not stop/);
+  assert.deepEqual(handoffs, [chatId]);
+  assert.equal(h.host.isBusy(chatId), false);
+  assert.ok(!(await h.states.allMessages(ALPHA)).some((item) => item.body === "new work"));
+});
+
 test("a send to a held Chat waits, counted as sending, and starts once the hold is released", async (t) => {
   const h = harness();
   t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
@@ -3419,12 +3481,38 @@ test("a send to a held Chat waits, counted as sending, and starts once the hold 
   assert.equal(h.host.turnHolds.sending(chatId), false);
 });
 
+test("late cancellation of an older start cannot clear the next turn", async (t) => {
+  const preparing = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const h = harness({
+    hooks: {
+      startTurn: async ({ guard }) => {
+        if (!guard) return { turnId: "newer" };
+        preparing.resolve();
+        return release.promise;
+      },
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const first = await h.host.send(message(ALPHA, "PR changed", { context: babysitContext, canStart: () => true }));
+  const chatId = `${ALPHA}#${first.sessionId}`;
+  await preparing.promise;
+  await h.host.receive(chatId, { type: "turn-cancelled" });
+  const next = await h.host.send(message(ALPHA, "my next turn", { sessionId: first.sessionId }));
+  assert.equal((await next.started).turnId, "newer");
+  release.resolve({ cancelled: true, turnId: null });
+  await first.started;
+  assert.equal(h.host.isBusy(chatId), true);
+  assert.equal(h.host.activeTurn(chatId).prompt, "my next turn");
+});
+
 test("a babysit pass revoked after staging or during provider setup leaves no busy Chat or sent message", async (t) => {
   for (const duringSetup of [false, true]) {
     let allowed = true;
     const h = harness({
       hooks: {
-        startTurn: async ({ canStart }) => {
+        startTurn: async ({ canStart, chatId }) => {
+          await h.host.notePermissionMode(chatId, "full");
           allowed = false;
           return { cancelled: !canStart(), turnId: null };
         },
@@ -3438,6 +3526,7 @@ test("a babysit pass revoked after staging or during provider setup leaves no bu
       }),
     );
     assert.equal((await send.started)?.cancelled, true);
+    if (duringSetup) assert.equal((await h.states.get(ALPHA)).sessions[send.sessionId].permissionMode, "full");
     assert.equal(h.host.isBusy(`${ALPHA}#${send.sessionId}`), false);
     assert.equal((await h.states.allMessages(ALPHA)).length, 0);
   }
