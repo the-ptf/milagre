@@ -1,20 +1,19 @@
 const MAX_PENDING_DEVICES = 4;
 const MAX_ASKED = 256;
 const NOT_WAITING = "That device is no longer waiting. Ask it to pair again.";
-const SAME_CODE = "Two devices show that code. Use the key from milagre devices pending.";
 
 function pendingEntry(pending, keyOrCode) {
   const code = typeof keyOrCode === "string" ? keyOrCode.replace(/\s/g, "") : "";
-  const byCode = /^\d{6}$/.test(code) ? [...pending.values()].filter((item) => item.code === code) : [];
-  if (byCode.length > 1) throw new Error(SAME_CODE);
-  const entry = byCode[0] ?? pending.get(keyOrCode);
+  const byCode = /^\d{6}$/.test(code) ? [...pending.values()].find((item) => item.code === code) : undefined;
+  const entry = byCode ?? pending.get(keyOrCode);
   if (!entry) throw new Error(NOT_WAITING);
   return entry;
 }
 
 /**
- * The devices waiting for their owner's Allow. A key keeps the kind it first asked as until its owner decides or the
- * pairing window reopens, so a decision always grants the kind the owner was shown. Each kind has its own four places.
+ * The devices waiting for their owner's Allow. A key keeps the kind it first asked as, and a code the key that first
+ * showed it, until its owner decides or a reopened pairing window finds the request gone, so a decision always grants
+ * the key and kind the owner was shown. Each kind has its own four places and its own history.
  */
 function createPendingDevices({ now, until, onPending }) {
   const pending = new Map();
@@ -25,9 +24,10 @@ function createPendingDevices({ now, until, onPending }) {
       onPending(list());
     } catch {}
   }
-  function noRoomFor(key, kind) {
+  function noRoomFor(key, kind, code) {
     const asked = askedAs.get(key);
-    if (asked ? asked !== kind : askedAs.size >= MAX_ASKED) return true;
+    if (asked ? asked.kind !== kind : [...askedAs.values()].filter((item) => item.kind === kind).length >= MAX_ASKED) return true;
+    if (code && [...askedAs].some(([other, item]) => other !== key && item.code === code)) return true;
     pending.get(key)?.settle("dropped");
     return [...pending.values()].filter((item) => item.kind === kind).length >= MAX_PENDING_DEVICES;
   }
@@ -36,7 +36,7 @@ function createPendingDevices({ now, until, onPending }) {
       if (signal?.aborted) return resolve("dropped");
       const left = until() - now();
       if (left <= 0) return resolve("expired");
-      if (noRoomFor(key, kind)) return resolve("busy");
+      if (noRoomFor(key, kind, code)) return resolve("busy");
       const entry = { key, name, kind, code, at: now(), settle };
       const timer = setTimeout(() => settle("expired"), left);
       const onAbort = () => settle("dropped");
@@ -50,7 +50,7 @@ function createPendingDevices({ now, until, onPending }) {
         changed();
         resolve(verdict);
       }
-      askedAs.set(key, kind);
+      askedAs.set(key, { kind, code });
       pending.set(key, entry);
       try {
         waiting?.();
@@ -70,7 +70,9 @@ function createPendingDevices({ now, until, onPending }) {
     list,
     allow: (keyOrCode) => answer(keyOrCode, "allowed"),
     deny: (keyOrCode) => answer(keyOrCode, "denied"),
-    reopen: () => askedAs.clear(),
+    reopen() {
+      for (const key of askedAs.keys()) if (!pending.has(key)) askedAs.delete(key);
+    },
     dropAll() {
       for (const entry of Array.from(pending.values())) entry.settle("dropped");
     },

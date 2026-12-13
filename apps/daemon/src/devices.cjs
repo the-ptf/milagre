@@ -31,17 +31,19 @@ function createDevices(dataDir, { now = Date.now } = {}) {
   let loaded = null;
   let writtenAt = -Infinity;
   let writes = Promise.resolve();
+  let resets = 0;
   const claims = new Map();
   let nextClaim = 0;
-  const write = () => {
-    const value = {
-      devices: devices.map((device) => ({ ...device })),
-      removed: [...removed].map(([key, removedAt]) => ({ key, removedAt })),
-    };
-    const next = writes.then(() => writePrivate(file, value));
+  const saved = (list, gone) => ({
+    devices: list.map((device) => ({ ...device })),
+    removed: [...gone].map(([key, removedAt]) => ({ key, removedAt })),
+  });
+  const enqueue = (work) => {
+    const next = writes.then(work);
     writes = next.catch(() => {});
     return next;
   };
+  const write = () => enqueue(() => writePrivate(file, saved(devices, removed)));
 
   async function legacyDevices() {
     let phones;
@@ -105,24 +107,22 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       if (!KINDS.has(kind)) throw new Error(`Unknown device kind: ${kind}`);
       await ready();
       const at = now();
-      const previous = find(key);
       const phone = kind === "phone";
-      const device = { key, kind, name: name ?? previous?.name ?? null, pairedAt: previous?.pairedAt ?? at, lastSeen: at, isNew: phone, announced: !phone };
-      const before = devices;
-      const next = [...devices.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
-      const removedAt = removed.get(key);
-      devices = next;
-      removed.delete(key);
-      claims.delete(key);
-      writtenAt = at;
-      try {
-        await write();
-      } catch (error) {
-        const pushedOut = before.filter((item) => item.key !== key && !next.includes(item));
-        devices = [...pushedOut, ...devices.filter((item) => item.key !== key), ...(previous ? [previous] : [])];
-        if (removedAt !== undefined) removed.set(key, removedAt);
-        throw error;
-      }
+      const added = (list) => {
+        const previous = list.find((item) => item.key === key);
+        const device = { key, kind, name: name ?? previous?.name ?? null, pairedAt: previous?.pairedAt ?? at, lastSeen: at, isNew: phone, announced: !phone };
+        return [...list.filter((item) => item.key !== key), device].slice(-MAX_DEVICES);
+      };
+      const kept = (gone) => new Map([...gone].filter(([removedKey]) => removedKey !== key));
+      const started = resets;
+      await enqueue(async () => {
+        await writePrivate(file, saved(added(devices), kept(removed)));
+        if (resets !== started) throw new Error("The device list was reset while this device was being saved.");
+        devices = added(devices);
+        removed = kept(removed);
+        claims.delete(key);
+        writtenAt = at;
+      });
     },
     async seen(key, { name = null } = {}) {
       await ready();
@@ -188,6 +188,7 @@ function createDevices(dataDir, { now = Date.now } = {}) {
     },
     async clear() {
       await ready();
+      resets++;
       devices = [];
       removed = new Map();
       claims.clear();

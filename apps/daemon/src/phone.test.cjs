@@ -955,7 +955,7 @@ test("a new computer waits for its owner: listed, then allowed or denied", async
   assert.throws(() => phone.denyDevice("nope"), /no longer waiting/);
 });
 
-test("a waiting device is answered by its key or by the code both screens show, and a code two devices share needs the key", async (t) => {
+test("a waiting device is answered by its key or by the code both screens show, and a second key showing the same code isn't held", async (t) => {
   const { phone, ask } = await asking(t);
   const pocket = ask("phoneA", "Pocket", { kind: "phone", code: "123456" });
   const tablet = ask("phoneB", "Tablet", { kind: "phone", code: "654321" });
@@ -965,9 +965,10 @@ test("a waiting device is answered by its key or by the code both screens show, 
   phone.denyDevice("654321");
   assert.equal(await tablet.verdict, "denied");
   const twinA = ask("phoneC", null, { kind: "phone", code: "111111" });
-  ask("phoneD", null, { kind: "phone", code: "111111" });
-  assert.throws(() => phone.allowDevice("111111"), /Two devices show that code/);
-  phone.allowDevice("phoneC");
+  const twinB = ask("phoneD", null, { kind: "phone", code: "111111" });
+  assert.equal(twinB.waited, false);
+  assert.equal(await twinB.verdict, "busy");
+  phone.allowDevice("111111");
   assert.equal(await twinA.verdict, "allowed");
   assert.throws(() => phone.allowDevice("999999"), /no longer waiting/);
 });

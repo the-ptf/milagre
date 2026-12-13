@@ -86,24 +86,58 @@ test("the phone list counts its phones, and reset forgets them", async () => {
   assert.equal(again.isKnown("phoneA"), false);
 });
 
-test(
-  "a device whose save fails is not let in, the devices it would have pushed out stay, and a removal stays removed",
-  { skip: process.platform === "win32" && "needs a folder that refuses writes but still reads" },
-  async (t) => {
-    const dir = await tmp("devices-write-fails");
-    const devices = createDevices(dir);
-    await devices.load();
-    for (let i = 0; i < 32; i++) await devices.add(`phone${i}`);
-    await fs.chmod(dir, 0o500);
-    t.after(() => fs.chmod(dir, 0o700));
-    await assert.rejects(devices.remove("phone5"));
-    await assert.rejects(devices.add("intruder"));
-    assert.equal(devices.isKnown("intruder"), false);
-    assert.equal(devices.isKnown("phone0"), true);
-    assert.equal(devices.isKnown("phone5"), false, "the removed phone isn't let back in");
-    assert.equal(devices.count(), 31);
-  },
-);
+const posixOnly = { skip: process.platform === "win32" && "needs a folder that refuses writes but still reads" };
+const fullList = async (t, name) => {
+  const dir = await tmp(name);
+  const devices = createDevices(dir);
+  await devices.load();
+  for (let i = 0; i < 32; i++) await devices.add(`phone${i}`);
+  await fs.chmod(dir, 0o500);
+  t.after(() => fs.chmod(dir, 0o700));
+  return devices;
+};
+
+test("a device whose save fails is not let in, and the device it would have pushed out stays", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-write-fails");
+  await assert.rejects(devices.add("intruder"));
+  assert.equal(devices.isKnown("intruder"), false);
+  assert.equal(devices.isKnown("phone0"), true);
+  assert.equal(devices.count(), 32);
+});
+
+test("a removal whose save fails stays removed after a failed addition", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-remove-fails");
+  await assert.rejects(devices.remove("phone5"));
+  await assert.rejects(devices.add("intruder"));
+  assert.equal(devices.isKnown("phone5"), false, "the removed phone isn't let back in");
+  assert.equal(devices.isKnown("intruder"), false);
+  assert.equal(devices.count(), 31);
+});
+
+test("a reset during a failing addition leaves the list empty", posixOnly, async (t) => {
+  const devices = await fullList(t, "devices-reset-during-add");
+  const adding = assert.rejects(devices.add("intruder"));
+  await assert.rejects(devices.clear());
+  await adding;
+  assert.deepEqual(devices.list(), []);
+});
+
+test("a device being saved isn't known until its save lands, and a reset meanwhile wins", async () => {
+  const dir = await tmp("devices-saving");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  const adding = assert.rejects(devices.add("phoneB"), /reset/);
+  await devices.ready();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(devices.isKnown("phoneB"), false, "admission doesn't see an unsaved device");
+  await devices.clear();
+  await adding;
+  assert.deepEqual(devices.list(), []);
+  const again = createDevices(dir);
+  await again.load();
+  assert.deepEqual(again.list(), []);
+});
 
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
