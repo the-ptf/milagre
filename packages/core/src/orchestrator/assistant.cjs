@@ -102,7 +102,8 @@ function lookupStops({ waiting, ports, settle }) {
   const asked = (entry) => entry.chatMessageId ?? entry.messageId;
   /**
    * Out of the Chat's queue when it hasn't started, else its turn interrupted, unless another lookup the Chat took
-   * joined that turn or the running turn is someone else's (the owner writing in a Project's Chat). One still queued
+   * joined that turn. `interruptTurn` checks that the running turn is still this lookup's at the moment it interrupts,
+   * so no turn at all, or one the owner started or steered in a Project's Chat, is never cut short. One still queued
    * behind it, or still waiting for it to end, goes next once it is interrupted.
    */
   async function halt(entry) {
@@ -110,10 +111,8 @@ function lookupStops({ waiting, ports, settle }) {
     for (const other of waiting.filter((item) => item.chat === entry.chat && item.accepted)) {
       if (!(await ports.queued(other.chat, asked(other)))) return;
     }
-    const owner = await ports.turnOwner?.(entry.chat);
-    if (owner !== undefined && owner !== asked(entry)) return;
     stopping.add(entry.chat);
-    await ports.stop(entry.chat);
+    if (!(await ports.interruptTurn(entry.chat, asked(entry)))) stopping.delete(entry.chat);
   }
   /** False when no lookup answers `messageId`. */
   async function stop(messageId) {

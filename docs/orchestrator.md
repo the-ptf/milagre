@@ -163,8 +163,10 @@ The working line has Stop on desktop and phone (`orchestrator:message:stop`, `st
 settles the message, adds a "Stopped" event that answers it, and drops a route still being decided. A lookup still in
 the Chat's queue is taken out of it (`assistant.stop`). One the Chat already took has its turn interrupted, unless a
 newer lookup the Chat took joined that turn or waits to be asked again after it: interrupting would end the newer one
-too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while the newest
-message in that Chat is the lookup's own, so a turn the owner started in a Project's Chat is never cut short. A newer
+too, so the turn runs on and only the stopped lookup's answer is dropped. The turn is interrupted only while one runs
+and the newest message in that Chat is the lookup's own (`interruptTurn` in `orchestrator-wiring.cjs`). That check and
+the interrupt happen inside one Project state update, so a message the owner sends or steers with can't land between
+them, and a turn the owner started in a Project's Chat is never cut short. A newer
 lookup still queued behind the turn, or still waiting for it to end (a provider that can't steer yet), doesn't keep it
 running. The interrupted turn's end is not read as the next lookup's, and the stopped lookup is never asked again. A
 call's next message, which waits for the one before to be decided, goes at once.

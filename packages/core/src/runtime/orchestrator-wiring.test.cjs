@@ -176,8 +176,9 @@ test("a stopped lookup that left its Chat's queue as it was removed counts as no
   assert.equal(await queue.queued("/home#7", "m1"), true);
 });
 
-test("the running turn's owner is the message that started it, and nothing while no turn runs", async () => {
+test("a lookup's turn is interrupted only while it still runs and is still that lookup's, decided in the same state update", async () => {
   const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const log = [];
   let active = true;
   const state = {
     sessions: { 7: {} },
@@ -187,11 +188,26 @@ test("the running turn's owner is the message that started it, and nothing while
       { session_id: 8, role: "user", clientMessageId: "other" },
     ],
   };
-  const states = { update: async (_path, change) => change(state) };
-  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active });
-  assert.equal(await queue.turnOwner("/home#7"), "m1");
-  state.messages.push({ session_id: 7, role: "user", body: "typed by the owner" });
-  assert.equal(await queue.turnOwner("/home#7"), null);
+  let tail = Promise.resolve();
+  const states = { update: (_path, change) => (tail = tail.then(() => ({ state: change(state) }))) };
+  const agents = { interrupt: async (key) => void log.push(`interrupt ${key}`) };
+  const queue = lookupQueue(states, { get: () => async () => true }, { activeTurn: () => active }, agents);
+  const ownerSays = () =>
+    states.update(
+      "/home",
+      (current) => (log.push("owner steers"), current.messages.push({ session_id: 7, role: "user", body: "typed by the owner" }), current),
+    );
+
+  const stopping = queue.interruptTurn("/home#7", "m1");
+  const steering = ownerSays();
+  assert.equal(await stopping, true);
+  await steering;
+  assert.deepEqual(log, ["interrupt /home#7", "owner steers"], "the interrupt goes out before the owner's message lands");
+
+  log.length = 0;
+  assert.equal(await queue.interruptTurn("/home#7", "m1"), false, "the running turn is the owner's now");
+  state.messages.push({ session_id: 7, role: "user", clientMessageId: "m2" });
   active = false;
-  assert.equal(await queue.turnOwner("/home#7"), undefined);
+  assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "no turn runs");
+  assert.deepEqual(log, []);
 });
