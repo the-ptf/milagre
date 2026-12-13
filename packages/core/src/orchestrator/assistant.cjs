@@ -132,10 +132,10 @@ function lookupStops({ waiting, ports, settle }) {
  * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
  * conversation as the reply to the owner's message.
  */
-function createAssistant({ store, settings, ports, now = Date.now }) {
+function createAssistant({ store, settings, ports, callTimings = null, now = Date.now }) {
   const waiting = [];
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
-  const say = (message) => store.addMessage({ at: now(), ...message });
+  const say = (message) => (callTimings?.answered(message.answers), store.addMessage({ at: now(), ...message }));
   const settle = (messageId) => {
     if (store.read().messages.some((message) => message.id === messageId && message.pending))
       store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));

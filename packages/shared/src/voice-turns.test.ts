@@ -369,14 +369,21 @@ test("a slow reply plays the cue while thinking and hushes it before the first w
   assert.equal(signals.length, 1);
 });
 
-test("the thinking loop plays throughout its 20 seconds and wraps without a click", () => {
+test("the thinking cue is a quiet pulse on one pitch that dies out before it loops", () => {
   const samples = thinkingCueSamples();
-  assert.equal(samples.length, 20 * THINKING_CUE.rate);
-  const window = 4 * THINKING_CUE.rate;
-  for (let at = 0; at < samples.length; at += window) {
-    const peak = samples.subarray(at, at + window).reduce((loudest, value) => Math.max(loudest, Math.abs(value)), 0);
-    assert.ok(peak > 0.03 && peak < 0.1, `peak ${peak} at ${at / THINKING_CUE.rate}s`);
-  }
+  const rate = THINKING_CUE.rate;
+  assert.equal(samples.length, THINKING_CUE.seconds * rate);
+  const peak = (from: number, to: number) =>
+    samples.subarray(Math.round(from * rate), Math.round(to * rate)).reduce((loudest, value) => Math.max(loudest, Math.abs(value)), 0);
+  assert.ok(peak(0, 0.2) > 0.03 && peak(0, 0.2) < 0.07);
+  assert.ok(peak(0.24, 0.5) < peak(0, 0.2));
+  assert.ok(peak(0.75, THINKING_CUE.seconds) < 0.0005);
+  const crossings = (from: number, to: number) => {
+    let count = 0;
+    for (let index = Math.round(from * rate) + 1; index < Math.round(to * rate); index++) if (samples[index - 1]! < 0 !== samples[index]! < 0) count++;
+    return count / 2 / (to - from);
+  };
+  assert.ok(Math.abs(crossings(0.08, 0.2) - crossings(0.32, 0.44)) < 10, "both taps sound on the same pitch");
   assert.ok(Math.abs(samples[0]! - samples.at(-1)!) < 0.001);
 });
 
