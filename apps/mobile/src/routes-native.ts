@@ -53,6 +53,7 @@ function entry(id: string, token: string): Entry {
         random: phoneRandom,
         name: phoneName,
         onLost,
+        waitForApproval: false,
       });
       try {
         await transport.ready();

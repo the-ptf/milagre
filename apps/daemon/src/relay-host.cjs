@@ -8,7 +8,7 @@ const DEFAULT_TIMING = {
   pingMs: 20_000,
   idleMs: 45_000,
   helloMs: 15_000,
-  pendingRepeatMs: 20_000,
+  pendingRepeatMs: 10_000,
   queueWaitMs: 20_000,
   backoff: [1000, 2000, 5000, 10_000, 30_000],
   serverErrorBackoff: [5000, 30_000, 60_000, 120_000, 300_000],

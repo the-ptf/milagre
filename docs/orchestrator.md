@@ -215,12 +215,45 @@ call would leave nothing on screen until hang-up. `threadRows` also gives each t
 Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
 the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
-## Task Chats are hidden Chats, not Subchats
+## Task Chat visibility and parent navigation
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
+
+A same-Project Delegation can later adopt a task Chat as a Subchat. Its parent and its Angelo task
+remain independent. The phone keeps the parent bookmark above the task controls, including Try again
+when offline. Hiding offline activity leaves the owner's Queue preference in effect for follow-ups.
+
+A started task in Angelo's conversation opens its Chat directly. A first send can fail after the host creates the
+Chat. Keep the failure in Needs you and let Open Chat reach that session. The next turn in that same Chat
+clears the startup failure on the executing host. On the phone, Angelo task under the Chat
+title opens the routing details and task actions. Keep the originating Angelo home on both routes so a change of
+home during navigation cannot send the task lookup to a different board.
+
+When the computer is offline, a Project preview alone cannot establish that the phone has saved messages. The home computer and phone pair
+independently, so a computer name can match more than one pairing. Verify the executing task ID on the saved
+session before switching computers. Check the Chat page for that computer, Project and session even when the
+sheet opened before the task started. The phone may already have saved the page in the background.
+Without it, show the task and routing details. With it, identify the saved copy. A queued reply belongs to that
+session. If Angelo replaces the Chat, desktop and phone use the saved task ID to show replies marked
+failed before dispatch in the new, writable Chat on the same computer and Project. If delivery may have
+started, check delivery in the original Chat. Only the owner can choose Send to this Chat. During a
+handoff two Chats can share a task ID until the original agent stops. For every queued task reply, including its first attempt in the original Chat, ask the executing
+computer whether the task still owns the writable Chat before uploading attachments and before dispatch.
+Check the destination before moving a reply too.
+Fleet allows this yes-or-no check only within a shared Project. It keeps the full Angelo snapshot private.
+The host checks the expected task ID again when accepting the message, after checking for duplicates.
+The reply goes behind messages already queued in the replacement Chat.
+
+An upload timeout can leave the reply queued for automatic retry. It keeps its place and holds later
+messages while Milagre retries. Only a redirected reply marked failed before dispatch lets later messages
+through. It stays in the tray for cancellation or manual retry. Choosing Retry puts it at the end of
+the queue. If dispatch may have started, later replies wait for the computer to confirm delivery status.
+
+The last connection time describes the computer. Try again refreshes the computer and the active Project.
+After the Project reconnects, the phone retries the Chat page.
 
 ## Moving and deleting tasks
 

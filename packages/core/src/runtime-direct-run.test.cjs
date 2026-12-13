@@ -69,6 +69,25 @@ async function fixture(t) {
   return { runtime, project, worktreeId, turns };
 }
 
+test("a redirected send cannot fall back to an ordinary writable Chat after its task disappears", async (t) => {
+  const { runtime, project, worktreeId } = await fixture(t);
+  const request = {
+    projectPath: project,
+    worktreeId,
+    sessionId: null,
+    body: "hello",
+    prompt: "hello",
+    provider: "codex",
+    model: "codex-model",
+    permissionMode: "ask",
+  };
+  const { sessionId } = await runtime.invoke("chat:send", [request]);
+  assert.equal(await runtime.invoke("chat:task-target", [project, sessionId, "removed"]), false);
+  const redirect = { ...request, sessionId, expectedTaskId: "removed", clientMessageId: "redirect" };
+  await assert.rejects(runtime.invoke("chat:send", [redirect]), /current Chat for this task/);
+  assert.equal(await runtime.invoke("chat:send-status", [project, redirect.clientMessageId]), null);
+});
+
 test("desktop and phone Chat sends execute on each explicitly named provider while the Orchestrator stays off", async (t) => {
   const { runtime, project, worktreeId, turns } = await fixture(t);
   for (const provider of providers) {

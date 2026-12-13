@@ -21,11 +21,11 @@ export function unframe(bytes: ArrayBuffer | Uint8Array): { type: number; conn: 
 export type RoomSocketState =
   | { role: "pending"; challenge: string; address: string; since: number }
   | { role: "host"; next: string }
-  | { role: "phone"; conn: string; address?: string; since?: number }
+  | { role: "phone"; conn: string; address?: string; since?: number; spoke?: true }
   | { role: "parked"; code: number; reason: string };
 type Refusal = { code: number; reason: string };
 export interface Room {
-  /** Why a new host socket from `address` would be turned away right now, or null. Parks unproven hosts past their time. */
+  /** Why a new host socket from `address` would be turned away right now, or null. Parks the oldest unproven hosts past their time only when one needs their place. */
   hostRefusal(address?: string): Refusal | null;
   /** `address` is the client's addressKey: unproven hosts and unanswered phones are counted per address. */
   hostOpened(socket: RoomSocket, address?: string): void;

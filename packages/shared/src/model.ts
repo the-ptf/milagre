@@ -1026,6 +1026,7 @@ export interface ChatSendRequest {
   /** While busy: wait for the current turn, or steer it (stop and send when steering isn't supported). Omitted preserves legacy/provider behavior. */
   delivery?: "queue" | "now";
   clientMessageId?: string;
+  expectedTaskId?: string;
   /** The chat to send to, or null for a new chat in the worktree. */
   sessionId: number | null;
   worktreeId: number;
@@ -1061,10 +1062,7 @@ export interface ChatSendRequest {
 
 export type SentFrom = "phone" | "tablet" | "computer";
 
-export interface EditorInfo {
-  id: string;
-  name: string;
-}
+export type EditorInfo = { id: string; name: string };
 
 export interface WorktreeRequest {
   projectPath: string;

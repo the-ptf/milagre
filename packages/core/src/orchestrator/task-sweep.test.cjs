@@ -141,6 +141,12 @@ test("a paired computer's retry and exhaustion notice reach the original task on
   await sweep.sweep();
   assert.equal(store.task("mirror").sessionId, 4);
   assert.equal(store.task("mirror").accountId, "team");
+  remote = { ...remote, state: "failed" };
+  await sweep.sweep();
+  assert.equal(store.task("mirror").state, "failed");
+  remote = { ...remote, state: "started" };
+  await sweep.sweep();
+  assert.equal(store.task("mirror").state, "started");
   remote = { ...remote, error, limit: { provider: "claude", resetsAt: null } };
   await sweep.sweep();
   await sweep.sweep();

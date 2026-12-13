@@ -46,7 +46,8 @@ const { createToolServices } = require("./runtime/tool-services.cjs");
 const { createLocalMcpWiring } = require("./runtime/local-mcp-wiring.cjs");
 const { createSecretsWiring } = require("./runtime/secrets-wiring.cjs");
 const { createShutdown } = require("./runtime/shutdown.cjs");
-const { registerChatLifecycle } = require("./runtime/chat-lifecycle.cjs");
+const { TASK_CHAT_CHANGED } = require("@milagre/shared/send-retry");
+const { assertWritableChat, registerChatLifecycle } = require("./runtime/chat-lifecycle.cjs");
 const { registerProjects } = require("./runtime/projects.cjs");
 const { createWorktrees } = require("./runtime/worktrees.cjs");
 const { githubIssueMessage } = require("./runtime/github-issue-start.cjs");
@@ -521,7 +522,7 @@ function createRuntime(options) {
     const cancelled = () =>
       closing ||
       (request.canStart && !request.canStart()) ||
-      (request.expectedAccountId !== undefined && taskAccounts.selected(request.chatId, request.provider) !== request.expectedAccountId);
+      (request.expectedAccountId !== undefined && taskRuntime.taskAccounts.selected(request.chatId, request.provider) !== request.expectedAccountId);
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const permissionMode = request.permissionMode ?? agents.permissionMode(request.chatId, "ask");
     await advisors?.setMode(request.chatId, permissionMode);
@@ -529,7 +530,7 @@ function createRuntime(options) {
     const images = decodeImages(request.images);
     const prompt =
       options.expandSkills === false ? request.prompt : await expandSkillPrompt(await folderSkillRoots(request.cwd).catch(() => request.cwd), request.prompt);
-    const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskAccounts.cli(request.chatId, request.provider));
+    const cli = agents.activeAccount(request.chatId, request.provider) ?? (await taskRuntime.taskAccounts.cli(request.chatId, request.provider));
     if (cancelled() || (request.expectedAccountId !== undefined && cli.accountId !== request.expectedAccountId))
       return { turnId: null, steered: false, cancelled: true };
     if (cli.problem) {
@@ -587,7 +588,10 @@ function createRuntime(options) {
   }
 
   const chats = new ChatHost({
-    assertWritable: (...args) => canvasChatModes.assertWritable(...args),
+    assertWritable: (scope, state, session, worktree, expectedTaskId) => {
+      if (expectedTaskId !== undefined && !taskRuntime.isTaskChat(scope, session, expectedTaskId)) throw new Error(TASK_CHAT_CHANGED);
+      canvasChatModes.assertWritable(scope, state, session, worktree);
+    },
     interrupt: (chatId) => stopChat(chatId),
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
@@ -948,12 +952,7 @@ function createRuntime(options) {
 
   const checkpoints = registerCheckpoints(commands, {
     directory: path.join(dataDir, "checkpoints"),
-    assertWritable: async (chatId) => {
-      const scope = projectOfKey(chatId);
-      const state = await scopeStates.get(scope);
-      const session = state.sessions[sessionIdFromKey(chatId)];
-      canvasChatModes.assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
-    },
+    assertWritable: (chatId) => assertWritableChat(scopeStates, canvasChatModes, chatId),
     states: scopeStates,
     ready: () => environmentReady,
     busy: (chatId) => chats.isBusy(chatId) || agents.isTurnActive(chatId) || Boolean(agents.sessions.get(chatId)?.activeChildren?.size),
@@ -1528,7 +1527,7 @@ function createRuntime(options) {
     for (const owner of repositoryOwners.values()) owner.release();
     dataOwner.release();
   });
-  const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
+  const taskRuntime = registerOrchestrator(
     { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
     {
       projectRegistry,
@@ -1546,7 +1545,7 @@ function createRuntime(options) {
     },
     { heldState, executionScopeForChat: localMcp.executionScopeForChat },
   );
-  autopilot = orchestratorAutopilot;
+  autopilot = taskRuntime.autopilot;
   const close = () => shutdown.run();
 
   return {

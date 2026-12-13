@@ -127,12 +127,14 @@ function Checks({ checks }: { checks: OrchestratorTask["checks"] }) {
 }
 
 export function TaskRouteDetails({
+  offline,
   task,
   role,
   project,
   account,
   mascotColor,
 }: {
+  offline: boolean;
   task: OrchestratorTask;
   role: OrchestratorRole | null | undefined;
   project: string;
@@ -208,7 +210,7 @@ export function TaskRouteDetails({
           </>
         }
       >
-        <RoomFacts facts={taskRoomFacts(task.room)} />
+        {!offline && <RoomFacts facts={taskRoomFacts(task.room)} />}
         <CardLines lines={[{ label: task.computer ? "Why there" : "Why here", value: task.reason.computer }]} />
       </RouteHover>
     </div>

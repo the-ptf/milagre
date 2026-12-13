@@ -16,6 +16,7 @@ import { ThisMacMap, useComputersView, type ComputersView } from "./ThisMacMap";
 import { Group, Row } from "./SettingsGroup";
 import { ComputerResourceList, type ResourceComputer } from "./ComputerResources";
 import { SimlockSettings } from "./SimlockSettings";
+import { PendingDevicesGroup } from "./PendingDevicesGroup";
 import { BaguetteSettings } from "./BaguetteSettings";
 import { ComputerUseRow, ComputerUseSettings } from "./ComputerUseSettings";
 import { RemoteDelegationSetting } from "./RemoteDelegationSetting";
@@ -458,6 +459,7 @@ function DevicesSettings() {
           onAllowPairing={() => run(() => window.milagre.openPhonePairing())}
         />
       )}
+      <PendingDevicesGroup />
       {computers.length > 0 && <DeviceGroup devices={computers} fresh={paired.fresh} now={paired.now} busy={busy} onRemove={removeDevice} />}
       <DeviceGroup
         devices={phones}

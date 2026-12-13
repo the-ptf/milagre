@@ -61,6 +61,7 @@ const BADGE = "rounded-inline bg-field px-1.5 text-10 leading-4 font-medium text
 const failed = (card: TaskCard) => card.kind === "failed" || card.state === "failed";
 
 function StatusMark({ card }: { card: TaskCard }) {
+  if (card.offline) return <Icon icon={ComputerIcon} size={14} className="text-ink-3" />;
   if (card.column === "running" && (card.kind === "deciding" || card.run)) return <SpinnerRing size={14} />;
   if (card.column === "needs" || failed(card))
     return (
@@ -206,14 +207,14 @@ export function ChatCard({ card, env, onOpen }: { card: TaskCard; env: CardEnv; 
       role="button"
       tabIndex={0}
       data-task-card={task.id}
-      draggable
+      draggable={!card.offline}
       onDragStart={(event) => {
         event.dataTransfer.setData(TASK_DRAG_TYPE, task.id);
         event.dataTransfer.effectAllowed = "move";
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        setMenu({ x: event.clientX, y: event.clientY });
+        if (!card.offline) setMenu({ x: event.clientX, y: event.clientY });
       }}
       onClick={open}
       onKeyDown={(event: KeyboardEvent) => {
@@ -224,8 +225,10 @@ export function ChatCard({ card, env, onOpen }: { card: TaskCard; env: CardEnv; 
       className={`${CARD} cursor-pointer hover:border-line-strong`}
     >
       <CardTitle lead={<StatusMark card={card} />} title={task.title} images={task.images} />
-      {card.column === "needs" && <span className="self-start rounded-chip bg-orange-tint px-2 py-0.5 text-12 text-orange-ink">{card.detail}</span>}
-      {card.column === "running" && card.detail && (
+      {!card.offline && card.column === "needs" && (
+        <span className="self-start rounded-chip bg-orange-tint px-2 py-0.5 text-12 text-orange-ink">{card.detail}</span>
+      )}
+      {(card.offline || card.column === "running") && card.detail && (
         <span className={`line-clamp-2 min-w-0 text-12 break-words ${failed(card) ? "text-red-ink" : "text-ink-2"}`}>{card.detail}</span>
       )}
       <div className={META}>
@@ -246,23 +249,25 @@ export function ChatCard({ card, env, onOpen }: { card: TaskCard; env: CardEnv; 
           <CardTime card={card} now={env.now} />
         </span>
       </div>
-      <span
-        className={`absolute top-1.5 right-1.5 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${menu ? "opacity-100" : "opacity-0"}`}
-      >
-        <IconButton
-          ref={more}
-          size={24}
-          label="Move or delete"
-          icon={MoreHorizontalIcon}
-          aria-haspopup="menu"
-          aria-expanded={menu !== null}
-          onClick={(event) => {
-            event.stopPropagation();
-            setMenu((value) => (value ? null : "button"));
-          }}
-        />
-      </span>
-      {menu && <TaskMenu card={card} anchor={more} point={menu === "button" ? null : menu} env={env} onClose={() => setMenu(null)} />}
+      {!card.offline && (
+        <span
+          className={`absolute top-1.5 right-1.5 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 ${menu ? "opacity-100" : "opacity-0"}`}
+        >
+          <IconButton
+            ref={more}
+            size={24}
+            label="Move or delete"
+            icon={MoreHorizontalIcon}
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMenu((value) => (value ? null : "button"));
+            }}
+          />
+        </span>
+      )}
+      {!card.offline && menu && <TaskMenu card={card} anchor={more} point={menu === "button" ? null : menu} env={env} onClose={() => setMenu(null)} />}
     </div>
   );
 }

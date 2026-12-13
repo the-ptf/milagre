@@ -117,6 +117,7 @@ const METHODS = new Set([
   "linear:worktree-issues",
   "github:issues",
   "chat:send-status",
+  "chat:task-target",
   "chat:ports",
   "chat:locate",
   "checkpoint:list",

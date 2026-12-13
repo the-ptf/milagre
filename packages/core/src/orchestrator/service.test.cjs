@@ -973,6 +973,31 @@ test("a task whose start fails says so in the conversation", async (t) => {
   assert.match(store.read().messages.find((message) => message.kind === "failed").text, /disk full/);
 });
 
+test("a new turn in the retained Chat clears a failed first send on its task", async (t) => {
+  const { orchestrator, store, ports } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", confidence: 0.9 },
+    extraPorts: {
+      send: async () => {
+        throw new Error("First send failed");
+      },
+    },
+  });
+  const task = await orchestrator.send("the rest timer skips when locked");
+  await until(() => store.task(task.id)?.state === "failed");
+  const failed = store.task(task.id);
+  assert.equal(failed.sessionId, 7);
+  assert.match(failed.error, /First send failed/);
+  orchestrator.observe(ports.chatKey(failed.projectPath, 8), { type: "turn-started" });
+  assert.equal(store.task(task.id).state, "failed");
+  const key = ports.chatKey(failed.projectPath, failed.sessionId);
+  orchestrator.observe(key, { type: "turn-started" });
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).error, null);
+  orchestrator.observe(key, { type: "turn-completed" });
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(store.task(task.id).sessionId, failed.sessionId);
+});
+
 test("warming a call reads Projects and the routed tasks' statuses ahead, and starts the router's model", async (t) => {
   let projectReads = 0;
   const statusReads = [];
