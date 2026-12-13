@@ -7,6 +7,15 @@ const ATTACHED = new Set(["chat:send", "chat:edit", "link:send"]);
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
 const refused = (message) => Object.assign(new Error(message), { status: 403, code: "NOT_AVAILABLE_REMOTELY" });
 const OUTSIDE = "Attach a file from this Chat's Worktrees or upload it first.";
+const KEPT_OPERATIONS = 512;
+const carriesFiles = (request) => Boolean(request?.files?.length || request?.images?.some?.((image) => image?.path !== undefined));
+
+function operationOf(method, request) {
+  if (method === "link:send" && typeof request?.operationId === "string" && request.operationId) return `link\0${request.linkId}\0${request.operationId}`;
+  if (method === "chat:send" && typeof request?.clientMessageId === "string" && request.clientMessageId)
+    return `chat\0${request.projectPath}\0${request.clientMessageId}`;
+  return null;
+}
 
 function scopeOf(method, request) {
   if (method !== "link:send") return request?.projectPath;
@@ -17,6 +26,7 @@ function scopeOf(method, request) {
  * Where a file another device attaches may be: an open Worktree of the Chat's Project or Link, its Chat images, or
  * the folder uploads land in. The device can't name any other file on this computer. The request goes on with each
  * file's real path, so the Chat's grant names the file that passed, not a link someone can point elsewhere later.
+ * A send this caller already got accepted goes on as it was accepted, so its retry answers even after a file is gone.
  */
 function createAttachmentCheck({ dataDir, call }) {
   const worktrees = scopeRootsVia({ dataDir, call });
@@ -34,9 +44,16 @@ function createAttachmentCheck({ dataDir, call }) {
     if ((await roots(scope, true)).some((root) => inside(root, real))) return real;
     throw refused(OUTSIDE);
   }
-  return async function check(method, args) {
+  const accepted = new Map();
+  const keyOf = (method, request, caller) => {
+    const operation = operationOf(method, request);
+    return operation && `${caller}\0${operation}`;
+  };
+  async function check(method, args, caller = "") {
     if (!ATTACHED.has(method)) return args;
     const request = args?.[0];
+    const sent = accepted.get(keyOf(method, request, caller));
+    if (sent) return [sent, ...args.slice(1)];
     if ((request?.files != null && !Array.isArray(request.files)) || (request?.images != null && !Array.isArray(request.images))) throw refused(OUTSIDE);
     const files = request?.files ?? [];
     const images = request?.images ?? [];
@@ -53,7 +70,15 @@ function createAttachmentCheck({ dataDir, call }) {
       for (const image of images) checked.images.push(image?.path === undefined ? image : { ...image, path: await realInside(scope, image.path) });
     }
     return [checked, ...args.slice(1)];
+  }
+  check.accepted = (method, args, caller = "") => {
+    const key = keyOf(method, args?.[0], caller);
+    if (!key || !ATTACHED.has(method) || !carriesFiles(args[0])) return;
+    accepted.delete(key);
+    accepted.set(key, args[0]);
+    if (accepted.size > KEPT_OPERATIONS) accepted.delete(accepted.keys().next().value);
   };
+  return check;
 }
 
 module.exports = { createAttachmentCheck };

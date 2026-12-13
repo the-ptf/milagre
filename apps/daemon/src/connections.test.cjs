@@ -175,6 +175,24 @@ test("a paired computer attaches only files in the Chat's Worktrees or uploads; 
   assert.notEqual(reply.error?.code, "NOT_AVAILABLE_REMOTELY", "a file dragged in on this computer may come from anywhere");
 });
 
+test("a paired computer's retry of an accepted send answers after its file is gone; another computer's is checked", async (t) => {
+  const daemon = await daemonFixture(t);
+  const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-peer-retry-")));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
+  assert.equal((await virtualClient(daemon).call("project:open", [project])).error, undefined);
+  const file = path.join(project, "notes.txt");
+  await fs.writeFile(file, "notes");
+  const send = { projectPath: project, worktreeId: 1, body: "read", files: [file], clientMessageId: "retry-1", provider: "claude", model: "test" };
+  const studio = virtualClient(daemon, { policy: peerPolicy, peerKey: "studio" });
+  const first = await studio.call("chat:send", [send]);
+  assert.ok(first.result?.sessionId, JSON.stringify(first.error));
+  await fs.rm(file);
+  assert.equal((await studio.call("chat:send", [send])).result?.sessionId, first.result.sessionId);
+  const laptop = virtualClient(daemon, { policy: peerPolicy, peerKey: "laptop" });
+  assert.equal((await laptop.call("chat:send", [send])).error?.code, "NOT_AVAILABLE_REMOTELY");
+  assert.equal((await studio.call("chat:send", [{ ...send, clientMessageId: "retry-2" }])).error?.code, "NOT_AVAILABLE_REMOTELY");
+});
+
 test("a paired computer's unfinished uploads count against its own key whatever device it names", async (t) => {
   const daemon = await daemonFixture(t);
   const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-peer-uploads-")));

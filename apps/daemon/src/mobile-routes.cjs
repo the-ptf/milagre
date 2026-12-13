@@ -196,13 +196,17 @@ function createMobileRoutes({
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
     const fleet = fleetPolicy?.(req);
-    const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request));
+    const caller = sealedPhone(req) ?? "";
+    const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request), caller);
     let result;
     const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
-    } else result = await call(visibleArgs);
+    } else {
+      result = await call(visibleArgs);
+      if (!fleet) attachments.accepted(method, visibleArgs, caller);
+    }
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {

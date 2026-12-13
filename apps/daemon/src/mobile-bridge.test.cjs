@@ -363,6 +363,16 @@ test("a phone opens a named Link and sends one shared Chat with two owned Worktr
   assert.equal(answer.status, 200);
   const id = (await answer.json()).result.sessionId;
   assert.equal((await (await rpc("link:send", [sent])).json()).result.sessionId, id, "retry reuses the shared Chat");
+  await fs.rm(draft.path);
+  assert.equal((await (await rpc("link:send", [sent])).json()).result.sessionId, id, "a retry of an accepted send answers after its file is gone");
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
+  const fromAnotherPhone = await request("/rpc", {
+    method: "POST",
+    headers: { "content-type": "application/json", [SEALED_HEADER]: SEALED_VALUE, [PHONE_HEADER]: "another-phone" },
+    body: JSON.stringify({ v: 1, method: "link:send", args: [sent] }),
+  });
+  assert.equal(fromAnotherPhone.status, 403, "another device can't reuse this one's accepted send to skip the check");
+  assert.equal((await rpc("link:send", [{ ...sent, operationId: randomUUID() }])).status, 403, "a new send is checked again");
   const client = await connect({ dataDir });
   t.after(() => client.close());
   let saved;
