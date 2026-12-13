@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
 import { Findable, SettingsScroll } from "../../../settings-find";
 import { AccountsSection } from "../../../accounts-section";
@@ -8,20 +8,27 @@ import { useSession } from "../../../session";
 import { PullDown, useStyles } from "../../../ui";
 
 export default function AccountsScreen() {
+  const { hostId } = useLocalSearchParams<{ hostId?: string }>();
+  return <AccountsForComputer key={hostId} hostId={hostId} />;
+}
+
+function AccountsForComputer({ hostId }: { hostId?: string }) {
   const styles = useStyles();
   const session = useSession();
   const views = useComputerViews();
   const currentId = session.client?.url ?? "";
   const [chosen, setChosen] = useState<string | null>(null);
-  const picked = views.find((view) => view.hostId === chosen && view.hostId !== currentId) ?? null;
-  const client = picked ? allComputers.clientFor(picked.hostId) : null;
+  const selectedId = chosen ?? hostId ?? currentId;
+  const isCurrent = selectedId === currentId;
+  const picked = views.find((view) => view.hostId === selectedId);
+  const client = isCurrent ? session.client : picked && picked.state !== "offline" ? allComputers.clientFor(selectedId) : null;
   const options = [
     { id: currentId, title: session.hostName || "This computer" },
     ...views
       .filter((view) => view.hostId !== currentId)
       .map((view) => ({ id: view.hostId, title: view.state === "offline" ? `${view.name} · Offline` : view.name })),
   ];
-  const selectedId = picked && client ? picked.hostId : currentId;
+  if (!isCurrent && !picked) options.push({ id: selectedId, title: "Unavailable computer" });
   const current = options.find((option) => option.id === selectedId)?.title ?? "";
   return (
     <>
@@ -36,7 +43,7 @@ export default function AccountsScreen() {
                 title="Computer"
                 sections={[{ items: options.map((option) => ({ id: option.id, title: option.title, checked: option.id === selectedId })) }]}
                 nativeTrigger={{ title: current, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 200 }}
-                onSelect={(id) => setChosen(id === currentId ? null : id)}
+                onSelect={setChosen}
               >
                 <Text style={styles.text}>{current}</Text>
               </PullDown>
@@ -45,10 +52,10 @@ export default function AccountsScreen() {
         ) : null}
         <AccountsSection
           key={selectedId}
-          client={picked && client ? client : (session.client ?? null)}
-          current={!(picked && client)}
-          hostId={picked && client ? picked.hostId : undefined}
-          computerName={(picked && client ? picked.name : session.hostName) || "your computer"}
+          client={client}
+          current={isCurrent}
+          hostId={selectedId || undefined}
+          computerName={(isCurrent ? session.hostName : picked?.name) || "your computer"}
         />
       </SettingsScroll>
     </>

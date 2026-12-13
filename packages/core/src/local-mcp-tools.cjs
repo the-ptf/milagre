@@ -34,6 +34,17 @@ function dictationTools(read, act, host) {
   ];
 }
 
+const CHAT_LIST_INPUT = {
+  worktreeId: z.number().int().positive().optional(),
+  archived: z.boolean().default(false),
+  limit: z.number().int().min(1).max(500).default(50),
+};
+
+async function newestChats(host, { archived, limit, ...args }) {
+  const all = (await host.chats(args)).filter((chat) => archived || !chat.archived).sort((a, b) => b.id - a.id);
+  return { chats: all.slice(0, limit), ...(all.length > limit ? { more: all.length - limit } : {}) };
+}
+
 function managementToolGroups({ host, operations, grantChatProject = () => {} }) {
   return ["projects", "worktrees", "chats"].map((id) => ({
     id,
@@ -205,9 +216,9 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
         ...require("./chat-branch-tools.cjs").createChatBranchTools({ host, chatInput, read, act, mutate, caller, granted, assertActive }),
         read(
           "chat_list",
-          "List Chats and current progress in an allowed Project.",
-          { ...projectInput, worktreeId: z.number().int().positive().optional() },
-          (args) => host.chats(args),
+          "List Chats and current progress in an allowed Project, newest first: the newest 50 unless limit says otherwise, with a count of the rest. Archived Chats are left out unless archived is true.",
+          { ...projectInput, ...CHAT_LIST_INPUT },
+          (args) => newestChats(host, args),
         ),
         read(
           "chat_read",

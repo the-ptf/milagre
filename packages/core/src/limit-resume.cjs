@@ -224,6 +224,7 @@ function createLimitResume({
   scopes,
   readState,
   prepareScope,
+  cleanup,
   accountId,
   assignmentId,
   now = Date.now,
@@ -276,6 +277,7 @@ function createLimitResume({
   }
 
   async function sweep() {
+    cleanup?.retry();
     if (!discovered) {
       for (const projectPath of await scopes()) unread.add(projectPath);
       discovered = true;
@@ -297,7 +299,7 @@ function createLimitResume({
           if (!pending || now() < Date.parse(pending.at) + RESET_ALLOWANCE_MS) continue;
           if (stopped) return;
           const token = chats.limitResumeToken(projectPath, session.id);
-          if ((await prepareScope(projectPath)) === false) continue;
+          if ((await prepareScope(projectPath, session.id, pending)) === false) continue;
           if (stopped || !token.valid()) continue;
           if (now() > pending.expiresAt || pending.assignmentId !== assignmentId?.(projectPath, pending.provider)) {
             await chats.cancelLimitResume(projectPath, session.id, pending.sendId);
@@ -337,7 +339,7 @@ function createLimitResume({
     async stop() {
       stopped = true;
       if (timer !== null) timers.clearInterval(timer);
-      await ticking;
+      await Promise.all([ticking, cleanup?.drain()]);
     },
   };
 }

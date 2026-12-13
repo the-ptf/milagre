@@ -96,6 +96,14 @@ test("a runner losing permission before account assignment preserves the Project
   let onRead = () => {};
   const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
   const handlers = {};
+  let pending = {};
+  const read = async () => {
+    onRead();
+    if (unsaved) return { sessions: {}, persistence: { error: "write failed" } };
+    return {
+      sessions: { 3: { id: 3, limitTurn: { provider: "claude", sourceMessageId: 1 } }, 4: { id: 4, limitResume: { provider: "claude", sendId: "retry" } } },
+    };
+  };
   const { limitSwitch, assignAccount } = registerAccountScopes({
     dataDir: dir,
     options: {},
@@ -103,7 +111,13 @@ test("a runner losing permission before account assignment preserves the Project
     accounts: {
       selected: () => "default",
       scope: async () => snapshot,
-      assign: () => {
+      validateAssignment() {},
+      cancellations: () => pending,
+      acknowledgeCancellations: () => {
+        pending = {};
+      },
+      assign: (key, _provider, _id, targets) => {
+        if (targets.length) pending[key] = targets;
         changes.push("assign");
         return snapshot;
       },
@@ -111,30 +125,33 @@ test("a runner losing permission before account assignment preserves the Project
     projectRegistry: () => ({ list: async () => [{ id: 1, name: "project", path: PROJECT }], snapshot: async () => ({}) }),
     chatsHome: { exists: async () => false },
     queueAccountMutation: (run) => run(),
+    projectStateReadOnly: read,
     scopeStates: {
       has: () => true,
-      retry: async (key) => {
-        changes.push(["retry", key]);
+      get: read,
+      update: async (_, edit) => {
+        const state = await read();
+        const next = edit(state);
+        if (next !== state)
+          for (const session of Object.values(state.sessions)) {
+            if (next.sessions[session.id] !== session) changes.push(["cancel", session.id]);
+          }
+        return { changed: next !== state, state: next };
+      },
+      flush: async (key) => {
+        if (unsaved) changes.push(["retry", key]);
         if (cleanupFails) throw new Error("write failed");
         unsaved = false;
       },
-      get: async () => {
-        onRead();
-        if (unsaved) return { sessions: {}, persistence: { error: "write failed" } };
-        return { sessions: { 3: { id: 3, limitTurn: { provider: "claude" } }, 4: { id: 4, limitResume: { provider: "claude" } } } };
-      },
     },
     chats: {
+      broadcast() {},
       resumePolicy: () => ({ allowed: () => allowed }),
       limitResumeGenerations: new Map([
         [`${PROJECT}#3`, 1],
         [`${PROJECT}#4`, 1],
       ]),
       invalidateLimitResume: (_, id) => changes.push(["invalidate", id]),
-      cancelLimitResume: async (_, id) => {
-        changes.push(["cancel", id]);
-        if (cleanupFails) throw new Error("write failed");
-      },
       continueAfterLimit: async () => {
         changes.push("continue");
         return true;

@@ -30,8 +30,12 @@ function loading(name) {
   return { ...(alwaysLoaded.has(name) ? { alwaysLoad: true } : {}), ...(SEARCH_HINTS[name] ? { searchHint: SEARCH_HINTS[name] } : {}) };
 }
 
+function directExposure() {
+  return Object.fromEntries(ALWAYS_LOADED.map((entry) => [entry.tool, "direct"]));
+}
+
 function toolSearchEnv(env) {
   return /^auto(?::\d+)?$/i.test(env.ENABLE_TOOL_SEARCH ?? "") ? { ENABLE_TOOL_SEARCH: "true" } : {};
 }
 
-module.exports = { ALWAYS_LOADED, SEARCH_HINTS, loading, toolSearchEnv };
+module.exports = { ALWAYS_LOADED, SEARCH_HINTS, directExposure, loading, toolSearchEnv };

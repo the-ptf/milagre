@@ -172,6 +172,7 @@ export { default as SourceCodeIcon } from "@hugeicons/core-free-icons/SourceCode
 export { default as SparklesIcon } from "@hugeicons/core-free-icons/SparklesIcon";
 export { default as SplitIcon } from "@hugeicons/core-free-icons/SplitIcon";
 export { default as SquareIcon } from "@hugeicons/core-free-icons/SquareIcon";
+export { default as StarIcon } from "@hugeicons/core-free-icons/StarIcon";
 export { default as StopCircleIcon } from "@hugeicons/core-free-icons/StopCircleIcon";
 export { default as StopIcon } from "@hugeicons/core-free-icons/StopIcon";
 export { default as SwatchIcon } from "@hugeicons/core-free-icons/SwatchIcon";

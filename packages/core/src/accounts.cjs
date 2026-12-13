@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
+const { withCancellations, readCancellations } = require("./account-continuations.cjs");
 const { spawnCommand, execCommand } = require("./agents/command.cjs");
 const { CodexRpc } = require("./agents/codex-rpc.cjs");
 const { killTree } = require("./agents/process-tree.cjs");
@@ -248,9 +249,35 @@ function withAssignment(saved, scope, provider, id) {
   return { ...saved, scopes, assignmentIds: { ...saved.assignmentIds, [scope]: ids } };
 }
 
-function readSaved(file) {
+function writeAccounts(file, next) {
+  preparePrivateDirectory(path.dirname(file));
+  const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    const parsed = withCurrentAccountProviders(JSON.parse(fs.readFileSync(file, "utf8")));
+    const document = Object.keys(next.cancellations ?? {}).length ? { pendingChatCancellations: next } : next;
+    fs.writeFileSync(temp, JSON.stringify(document), { mode: 0o600, flush: true });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function readAssignmentIds(assignmentIds) {
+  if (typeof assignmentIds !== "object" || Array.isArray(assignmentIds)) throw new Error();
+  for (const [scope, ids] of Object.entries(assignmentIds)) {
+    validScope(scope);
+    if (!ids || typeof ids !== "object" || Array.isArray(ids)) throw new Error();
+    for (const [provider, id] of Object.entries(ids)) if (!PROVIDERS.includes(provider) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error();
+  }
+  return assignmentIds;
+}
+
+function readSaved(file) {
+  let document;
+  let saved;
+  try {
+    document = JSON.parse(fs.readFileSync(file, "utf8"));
+    const parsed = withCurrentAccountProviders(document.pendingChatCancellations ?? document);
     if (
       !Array.isArray(parsed.accounts) ||
       !parsed.selected ||
@@ -269,27 +296,40 @@ function readSaved(file) {
       for (const [provider, id] of Object.entries(choices))
         if (!PROVIDERS.includes(provider) || (id !== "default" && !/^[a-f0-9-]{36}$/.test(id))) throw new Error();
     }
-    const assignmentIds = parsed.assignmentIds ?? {};
-    if (typeof assignmentIds !== "object" || Array.isArray(assignmentIds)) throw new Error();
-    for (const [scope, ids] of Object.entries(assignmentIds)) {
-      validScope(scope);
-      if (!ids || typeof ids !== "object" || Array.isArray(ids)) throw new Error();
-      for (const [provider, id] of Object.entries(ids)) if (!PROVIDERS.includes(provider) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error();
-    }
     const labels = parsed.labels ?? {};
     if (!labels || typeof labels !== "object" || Array.isArray(labels)) throw new Error();
     for (const [provider, label] of Object.entries(labels)) if (!PROVIDERS.includes(provider) || !validLabel(label)) throw new Error();
-    return {
+    saved = {
       scopes,
-      assignmentIds,
+      assignmentIds: readAssignmentIds(parsed.assignmentIds ?? {}),
       labels,
+      cancellations: readCancellations(parsed.cancellations, validScope),
       accounts: parsed.accounts.map(({ id, provider, label }) => ({ id, provider, label })),
       selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, parsed.selected[provider] ?? "default"])),
     };
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error("Could not read saved accounts. Restore accounts/accounts.json before switching accounts.", { cause: error });
+    return { scopes: {}, labels: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
   }
-  return { scopes: {}, labels: {}, accounts: [], selected: Object.fromEntries(PROVIDERS.map((provider) => [provider, "default"])) };
+  if (!document.pendingChatCancellations && Object.keys(saved.cancellations).length) writeAccounts(file, saved);
+  return saved;
+}
+
+const key = (provider, id) => `${provider}:${id}`;
+
+function providerCheck(provider) {
+  if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
+}
+
+function removedAccount(provider, effectiveId) {
+  return {
+    id: effectiveId,
+    provider: provider,
+    label: "Removed account",
+    state: "error",
+    missing: true,
+    message: "This assigned account was removed. Choose another account or use the computer default.",
+  };
 }
 
 function createAccounts({
@@ -313,10 +353,6 @@ function createAccounts({
   const signIns = new Map();
   let checking = null;
   let closed = false;
-  const key = (provider, id) => `${provider}:${id}`;
-  function providerCheck(provider) {
-    if (!PROVIDERS.includes(provider)) throw new Error("Unknown account provider.");
-  }
   function account(provider, id) {
     providerCheck(provider);
     if (id === "default") return defaultAccount(saved, provider);
@@ -361,10 +397,7 @@ function createAccounts({
     return next;
   }
   function persist(next) {
-    preparePrivateDirectory(root);
-    const temp = `${file}.${randomUUID()}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAccounts(file, next);
     saved = next;
   }
   function snapshot() {
@@ -436,15 +469,7 @@ function createAccounts({
           const accountId = saved.scopes[scope]?.[group.provider] ?? null;
           const effectiveId = selected(group.provider, scope);
           const entries = [...group.accounts];
-          if (!entries.some((a) => a.id === effectiveId))
-            entries.push({
-              id: effectiveId,
-              provider: group.provider,
-              label: "Removed account",
-              state: "error",
-              missing: true,
-              message: "This assigned account was removed. Choose another account or use the computer default.",
-            });
+          if (!entries.some((a) => a.id === effectiveId)) entries.push(removedAccount(group.provider, effectiveId));
           return { provider: group.provider, accountId, effectiveId, defaultId: group.selectedId, accounts: entries };
         }),
     };
@@ -454,22 +479,24 @@ function createAccounts({
     await list(refresh);
     return scopeSnapshot(key);
   }
-  function assign(scope, provider, id) {
+  function validateAssignment(scope, provider, id) {
     validScope(scope);
     providerCheck(provider);
-    if (id !== null) {
-      account(provider, id);
-      if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-      if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
-    }
-    persist(withAssignment(saved, scope, provider, id));
+    if (id !== null) assertReady(provider, id);
+  }
+  function assertReady(provider, id) {
+    account(provider, id);
+    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
+    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
+  }
+  function assign(scope, provider, id, targets = []) {
+    validateAssignment(scope, provider, id);
+    persist(withCancellations(withAssignment(saved, scope, provider, id), scope, targets));
     changed(provider);
     return scopeSnapshot(scope);
   }
   function select(provider, id) {
-    account(provider, id);
-    if (logins.has(key(provider, id))) throw new Error("Finish signing in before using this account.");
-    if (identities.get(key(provider, id))?.state !== "ready") throw new Error("Sign in to this account, then refresh before using it.");
+    assertReady(provider, id);
     persist({ ...saved, selected: { ...saved.selected, [provider]: id } });
     changed(provider);
     return snapshot();
@@ -638,6 +665,12 @@ function createAccounts({
     selected,
     assignmentId: (scope, provider) => saved.assignmentIds?.[scope]?.[provider],
     scope,
+    validateAssignment,
+    cancellations: () => saved.cancellations ?? {},
+    acknowledgeCancellations(scope) {
+      const { [scope]: _completed, ...cancellations } = saved.cancellations;
+      persist({ ...saved, cancellations });
+    },
     assign,
     close() {
       closed = true;

@@ -31,16 +31,20 @@ function withLimitFields(state, sessionId, fields) {
 }
 function cancelledLimitState(state, sessionId, retiring) {
   const session = state.sessions[sessionId];
-  const hold = retiring && session?.queued?.length && !session.queueHeld;
+  if (!retiring) {
+    const next = withoutLimitResume(session);
+    return next === session ? state : { ...state, sessions: { ...state.sessions, [sessionId]: next } };
+  }
+  const hold = session?.queued?.length && !session.queueHeld;
   if (!hold && !session?.limitResume && !session?.limitTurn) return state;
-  if (!retiring && !session.limitResume && session.limitTurn.automatic === false) return state;
-  return withLimitFields(state, sessionId, {
-    limitResume: undefined,
-    limitTurn: !retiring && session.limitTurn ? { ...session.limitTurn, automatic: false } : undefined,
-    ...(hold ? { queueHeld: true } : {}),
-  });
+  return withLimitFields(state, sessionId, { limitResume: undefined, limitTurn: undefined, ...(hold ? { queueHeld: true } : {}) });
 }
 
+function withoutLimitResume(session) {
+  if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return session;
+  const { limitResume: _pending, ...rest } = session;
+  return session.limitTurn ? { ...rest, limitTurn: { ...session.limitTurn, automatic: false } } : rest;
+}
 function duplicateSend(message) {
   return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
 }
@@ -190,6 +194,7 @@ module.exports = {
   duplicateSend,
   withLimitFields,
   sessionForSend,
+  withoutLimitResume,
   sentMessage,
   withoutQueued,
   appendQueued,
