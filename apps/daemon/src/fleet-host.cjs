@@ -55,7 +55,8 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
   }
   async function publishRoute() {
     await refreshShared();
-    if (shared.length && !phone.status().enabled) {
+    const phoneState = phone.status();
+    if (shared.length && (!phoneState.enabled || phoneState.state === "error")) {
       await phone.setEnabled(true, { pairing: false });
       await phone.settled();
     }
@@ -99,6 +100,9 @@ function createFleetHost({ dataDir, phone, computers, projects, onSetting, reque
       if (!current.snapshot?.members) throw new Error("Join a fleet first.");
       if (!Array.isArray(input.excluded) || !input.excluded.every((p) => typeof p === "string")) throw new Error("Choose local Projects.");
       await client.command(input);
+      const excluded = new Set(input.excluded);
+      shared = shared.filter((project) => !excluded.has(project));
+      track();
       const host = await publishRoute();
       if (shared.length && !host) throw new Error("Turn on Phone & sharing before sharing Projects.");
       return client.command({ op: "host", host });
