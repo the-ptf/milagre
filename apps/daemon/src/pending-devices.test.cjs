@@ -39,6 +39,16 @@ test("reopening pairing forgets a request that ended", async (t) => {
   assert.equal(await asComputer.verdict, "denied");
 });
 
+test("an allowed key keeps its kind while it saves, so a redial can't ask as the other kind", async (t) => {
+  const { pending, ask } = queue(t);
+  const asPhone = ask("keyA", "phone");
+  pending.allow("keyA");
+  assert.equal(await asPhone.verdict, "allowed");
+  const swapped = ask("keyA", "computer");
+  assert.equal(swapped.waited, false);
+  assert.equal(await swapped.verdict, "busy");
+});
+
 test("a code stays with the key that showed it, so Allow by code can't reach another key", async (t) => {
   const { pending, ask } = queue(t);
   const phone = ask("keyA", "phone", "123456");

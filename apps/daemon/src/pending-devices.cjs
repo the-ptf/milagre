@@ -12,8 +12,8 @@ function pendingEntry(pending, keyOrCode) {
 
 /**
  * The devices waiting for their owner's Allow. A key keeps the kind it first asked as, and a code the key that first
- * showed it, until its owner decides or a reopened pairing window finds the request gone, so a decision always grants
- * the key and kind the owner was shown. A key that was just saved drops its other waiting request (`drop`), so a removal
+ * showed it, until its owner denies it or a reopened pairing window finds the request gone, so a decision always grants
+ * the key and kind the owner was shown, also to a redial while the allowed key is still saving. A key that was just saved drops its other waiting request (`drop`), so a removal
  * can't be undone by allowing a redial that queued while it saved. Each kind has its own four places and its own history.
  */
 function createPendingDevices({ now, until, onPending }) {
@@ -45,7 +45,7 @@ function createPendingDevices({ now, until, onPending }) {
       function settle(verdict) {
         if (pending.get(key) !== entry) return;
         pending.delete(key);
-        if (verdict === "allowed" || verdict === "denied") askedAs.delete(key);
+        if (verdict === "denied") askedAs.delete(key);
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
         changed();

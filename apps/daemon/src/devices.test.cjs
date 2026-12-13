@@ -174,6 +174,26 @@ test("two Allows saving after a removal both land, and a removal during the seco
   assert.equal(devices.isKnown("phoneA"), false);
 });
 
+test("a save queued behind another that its removal already invalidated never reaches the file", async () => {
+  const dir = await tmp("devices-invalid-before-write");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA", { kind: "phone" });
+  const slow = devices.add("phoneB");
+  const swapped = devices.add("phoneA", { kind: "computer" }).then(
+    () => assert.fail("the invalidated save landed"),
+    () => JSON.parse(require("node:fs").readFileSync(path.join(dir, "devices.json"), "utf8")),
+  );
+  assert.equal(await devices.remove("phoneA"), true);
+  await slow;
+  const onDisk = await swapped;
+  assert.deepEqual(
+    onDisk.devices.map((device) => [device.key, device.kind]),
+    [["phoneB", "phone"]],
+    "the rejected computer grant was never written",
+  );
+});
+
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
   const devices = createDevices(dir);

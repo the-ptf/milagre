@@ -117,10 +117,14 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       const kept = (gone) => new Map([...gone].filter(([removedKey]) => removedKey !== key));
       const started = resets;
       const removedBefore = removals.get(key);
-      await enqueue(async () => {
-        await writePrivate(file, saved(added(devices), kept(removed)));
+      const stillAllowed = () => {
         if (resets !== started) throw new Error("The device list was reset while this device was being saved.");
         if (removals.get(key) !== removedBefore) throw new Error("This device was removed while it was being saved.");
+      };
+      await enqueue(async () => {
+        stillAllowed();
+        await writePrivate(file, saved(added(devices), kept(removed)));
+        stillAllowed();
         devices = added(devices);
         removed = kept(removed);
         claims.delete(key);
