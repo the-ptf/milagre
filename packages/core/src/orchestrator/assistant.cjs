@@ -94,6 +94,39 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [], look
 }
 
 /**
+ * Stopping a lookup: its reply never lands, and the turn it runs in is interrupted when nothing else needs it, so the
+ * next question starts at once. `stopping` holds the Chats whose next turn end is the stopped one, which answers nobody.
+ */
+function lookupStops({ waiting, ports, settle }) {
+  const stopping = new Set();
+  const asked = (entry) => entry.chatMessageId ?? entry.messageId;
+  /**
+   * Out of the Chat's queue when it hasn't started, else its turn interrupted, unless another lookup the Chat took
+   * joined that turn. One still queued behind it, or still waiting for it to end, goes next once it is interrupted.
+   */
+  async function halt(entry) {
+    if (await ports.removeQueued(entry.chat, asked(entry))) return;
+    for (const other of waiting.filter((item) => item.chat === entry.chat && item.accepted)) {
+      if (!(await ports.queued(other.chat, asked(other)))) return;
+    }
+    stopping.add(entry.chat);
+    await ports.stop(entry.chat);
+  }
+  /** False when no lookup answers `messageId`. */
+  async function stop(messageId) {
+    const entry = waiting.find((item) => item.messageId === messageId);
+    if (!entry) return false;
+    entry.cancelled = true;
+    waiting.splice(waiting.indexOf(entry), 1);
+    settle(messageId);
+    entry.completion?.resolve();
+    if (entry.accepted) await halt(entry);
+    return true;
+  }
+  return { stopping, halt, stop };
+}
+
+/**
  * The Orchestrator's own Chats: one hidden Chat in the No project home, on the assistant model, that answers what the
  * router can't from its task list (connected services, the web, files), and one Chat per Project, in its sidebar, that
  * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
@@ -107,6 +140,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (store.read().messages.some((message) => message.id === messageId && message.pending))
       store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
   };
+  const { stopping, halt, stop } = lookupStops({ waiting, ports, settle });
   const opening = new Map();
   const saved = (projectPath) => (projectPath ? (store.read().runners?.[projectPath] ?? null) : store.read().assistant);
   const keep = (projectPath, chat) =>
@@ -221,6 +255,8 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
             images: [],
             files: [],
           });
+      entry.accepted = true;
+      if (entry.cancelled) return void halt(entry).catch(() => {});
       onAccepted?.();
       if (sent?.duplicate && waiting.includes(entry)) {
         entry.duplicate = true;
@@ -304,10 +340,11 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
 
   function observe(chatKey, event) {
     if (TURN_ENDS.has(event?.type)) {
+      const stopped = stopping.delete(chatKey);
       const entries = waiting.filter((entry) => entry.chat === chatKey);
       for (const [index, entry] of entries.entries()) {
         if (event.quit && entry.completion) continue;
-        void settleReply(entry, index === 0 ? event : null).catch((error) => entry.completion?.resolve(error));
+        void settleReply(entry, index === 0 && !stopped ? event : null).catch((error) => entry.completion?.resolve(error));
       }
     } else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
     else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
@@ -368,7 +405,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return true;
   }
 
-  return { ask, run, observe, open, tools, cancelQueued };
+  return { ask, run, observe, open, tools, cancelQueued, stop };
 }
 
 module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

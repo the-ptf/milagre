@@ -421,11 +421,18 @@ export type CallWaiting = { after: Set<string>; spoken: string };
 export type CallRefs = {
   live: Ref<string>;
   waiting: Ref<CallWaiting | null>;
+  /** The wait the caller talked over while the call thought: back to `waiting` if it was only a noise. */
+  held: Ref<CallWaiting | null>;
   callRef: Ref<string>;
   spokenText: Ref<string>;
   playback: Ref<unknown>;
   cue: Ref<{ controller: AbortController; sounding: boolean } | null>;
 };
+
+/** The caller's message a wait is for: the last thing said in this call since it began. */
+function awaited(messages: readonly CallMessage[], refs: Pick<CallRefs, "callRef">, wait: CallWaiting) {
+  return messages.findLast((message) => message.role === "user" && message.call === refs.callRef.current && !wait.after.has(message.id));
+}
 
 /**
  * Speaks the answer to the last thing said in this call as it is written: the finished sentences of its draft, then
@@ -433,11 +440,10 @@ export type CallRefs = {
  * paused the reply to talk, so a noise that resumes it still hears the whole answer.
  */
 export function speakReply(messages: readonly CallMessage[], refs: CallRefs, speaker: () => ReplySpeaker) {
-  const { waiting, live, callRef, spokenText } = refs;
+  const { waiting, live, spokenText } = refs;
   let wait = waiting.current;
   if (!wait || live.current === "off" || live.current === "setup") return;
-  const { after } = wait;
-  const said = messages.findLast((message) => message.role === "user" && message.call === callRef.current && !after.has(message.id));
+  const said = awaited(messages, refs, wait);
   if (!said) return;
   const draft = said.replyDraft ?? "";
   if (draft.length > wait.spoken.length && draft.startsWith(wait.spoken)) {
@@ -489,6 +495,67 @@ export function hushThinking(refs: Pick<CallRefs, "cue">): boolean {
   refs.cue.current = null;
   armed.controller.abort();
   return armed.sounding;
+}
+
+/**
+ * The caller started talking while the call thinks: the music stops and the answer it waits for is put aside, so
+ * nothing of it plays over them. True when there was one to put aside.
+ */
+export function holdThinking(refs: CallRefs): boolean {
+  if (refs.live.current !== "thinking" || !refs.waiting.current) return false;
+  hushThinking(refs);
+  refs.held.current = refs.waiting.current;
+  refs.waiting.current = null;
+  return true;
+}
+
+/** What the caller said over the thinking was only a noise: wait for the answer put aside again. */
+export function resumeThinking(refs: Pick<CallRefs, "held" | "waiting">): boolean {
+  const held = refs.held.current;
+  if (!held) return false;
+  refs.held.current = null;
+  refs.waiting.current = held;
+  return true;
+}
+
+/**
+ * The caller moved on (a new question, or they cut the call's thinking short): the call stops waiting, and the message
+ * it waited on, still being looked up, is returned for the host to stop so its answer never takes over.
+ */
+export function abandonWait(messages: readonly CallMessage[], refs: CallRefs): string | null {
+  const wait = refs.held.current ?? refs.waiting.current;
+  refs.held.current = null;
+  refs.waiting.current = null;
+  hushThinking(refs);
+  if (!wait) return null;
+  const said = awaited(messages, refs, wait);
+  const answered = said && messages.some((message) => message.answers === said.id && (message.role === "bot" || message.kind === "failed"));
+  return said && !answered ? said.id : null;
+}
+
+/** Carries on everything the caller talked over: the wait for the answer, then the reply that had started to play. */
+export function resumeAll(carryOn: { speaking: () => boolean; waiting: () => boolean }): boolean {
+  const waited = carryOn.waiting();
+  return carryOn.speaking() || waited;
+}
+
+/**
+ * The caller's microphone off or on, at any point of the call: a reply being thought or spoken carries on either way,
+ * and only a call that was just listening shows as muted. `carryOn` resumes a paused reply or the wait the caller had
+ * talked over. Returns whether the microphone is off now, or null before the call is up.
+ */
+export function toggleMicrophone(
+  call: { live: Ref<string>; micOff: Ref<boolean> },
+  move: (phase: "listening" | "muted") => void,
+  carryOn: { speaking: () => boolean; waiting: () => boolean },
+): boolean | null {
+  const now = call.live.current;
+  if (now === "off" || now === "setup") return null;
+  call.micOff.current = !call.micOff.current;
+  if (!call.micOff.current) {
+    if (now === "muted" && !resumeAll(carryOn)) move("listening");
+  } else if (now === "listening" && !resumeAll(carryOn)) move("muted");
+  return call.micOff.current;
 }
 
 /** One attempt per microphone outage. Only a new frame proves that the microphone recovered. */
@@ -584,6 +651,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   listen: () => void;
   stop: (cancel: boolean) => void;
   fail: (text: string) => void;
+  /** Stops the host's work on a message the caller moved on from. */
+  stopMessage: (messageId: string) => void;
 }) {
   const { refs, playback, timing, create, synthesize, move, listen, stop, fail } = options;
 
@@ -636,6 +705,14 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     return made;
   }
 
+  const speaker = () => (playback.current && !playback.current.stopped ? playback.current : make());
+
+  /** The caller moved on: the call stops waiting, and the host stops the lookup it waited on. */
+  function abandon(messages: readonly CallMessage[]) {
+    const before = abandonWait(messages, refs);
+    if (before) options.stopMessage(before);
+  }
+
   return {
     prepare(language: "en" | "pt") {
       const text = language === "pt" ? "Confira a conversa." : "Please check the chat.";
@@ -651,6 +728,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     },
     send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>) {
       stop(true);
+      abandon(messages);
       move("thinking");
       refs.waiting.current = { after: new Set(messages.map((message) => message.id)), spoken: "" };
       refs.spokenText.current = "";
@@ -660,7 +738,15 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
         if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
       });
     },
-    speaker: () => (playback.current && !playback.current.stopped ? playback.current : make()),
+    speaker,
     report,
+    abandon,
+    /** What the caller said over the thinking was only a noise: the call waits again and says what of the answer came. */
+    resume(messages: readonly CallMessage[]) {
+      if (!resumeThinking(refs)) return false;
+      move("thinking");
+      speakReply(messages, refs, speaker);
+      return true;
+    },
   };
 }

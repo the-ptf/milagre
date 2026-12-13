@@ -406,6 +406,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     },
     ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }),
     ...flow.actions,
+    stopMessage: (messageId) => flow.stopMessage(messageId),
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
     async pickProject(taskId, projectPath) {
       const task = store.task(taskId);

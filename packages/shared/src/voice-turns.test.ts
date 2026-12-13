@@ -16,6 +16,10 @@ import {
   speechSentences,
   replyTimeout,
   hushThinking,
+  holdThinking,
+  resumeThinking,
+  toggleMicrophone,
+  resumeAll,
   CONTINUATION_MS,
   spokenRequest,
   thinkingCueSamples,
@@ -78,6 +82,7 @@ function call(live: string, waiting: CallWaiting | null): CallRefs {
   return {
     live: { current: live },
     waiting: { current: waiting },
+    held: { current: null },
     callRef: { current: "call-1" },
     spokenText: { current: "" },
     playback: { current: null },
@@ -495,6 +500,7 @@ function callWithVoice() {
   type Speaker = { stopped: boolean; add: (text: string) => void; finish: () => void };
   const playback = { current: null as Speaker | null };
   const speakers: SpeakerOptions<typeof line>[] = [];
+  const stopped: string[] = [];
   const response = callPlayback<typeof line, Speaker>({
     refs,
     playback,
@@ -519,8 +525,9 @@ function callWithVoice() {
     move: (phase) => {
       refs.live.current = phase;
     },
+    stopMessage: (messageId) => stopped.push(messageId),
   });
-  return { refs, response, spoken, errors, synthesized, speakers, line };
+  return { refs, response, spoken, errors, synthesized, speakers, line, stopped };
 }
 
 test("a timeout speaks the cached notice once, ignores late speech and resumes listening", async (t) => {
@@ -590,4 +597,95 @@ test("speaker leakage and bumps fail the phone interruption check, sustained spe
     for (let i = 0; i < 11; i++) assert.equal(feed(), null);
     assert.equal(feed(), expected);
   }
+});
+
+test("talking over the thinking music stops it, and a noise goes back to waiting for the same answer", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const cue: AbortSignal[] = [];
+  const stop = replyTimeout(refs, { giveUpMs: 90000, onTimeout: () => {}, cue: (signal) => cue.push(signal) });
+  t.mock.timers.tick(THINKING_CUE.delayMs);
+  assert.equal(cue[0]?.aborted, false);
+  assert.equal(holdThinking(refs), true);
+  assert.equal(cue[0]?.aborted, true);
+  const asked = { id: "u1", role: "user", text: "how is the PR?", call: "call-1" };
+  const answer = { id: "b1", role: "bot", text: "It merged.", answers: "u1" };
+  const out = recorder();
+  speakReply([asked, answer], refs, out.speaker);
+  assert.deepEqual(out.said, []);
+  assert.equal(resumeThinking(refs), true);
+  speakReply([asked, answer], refs, out.speaker);
+  assert.deepEqual(out.said, ["It merged."]);
+  stop();
+});
+
+test("a new question over the thinking stops the lookup it waited on, whose late answer never plays", async () => {
+  const { refs, response, spoken, stopped } = callWithVoice();
+  const old = { id: "u1", role: "user", text: "how is the PR?", call: "call-1" };
+  refs.waiting.current = { after: new Set(["earlier"]), spoken: "" };
+  assert.equal(holdThinking(refs), true);
+  response.send("what tasks are running?", voiceTiming("desktop", 0), [old], () => Promise.resolve());
+  assert.deepEqual(stopped, ["u1"]);
+  assert.equal(refs.held.current, null);
+  assert.equal(refs.live.current, "thinking");
+  const asked = { id: "u2", role: "user", text: "what tasks are running?", call: "call-1" };
+  speakReply([old, asked, { id: "b1", role: "bot", text: "The PR merged.", answers: "u1" }], refs, response.speaker);
+  assert.deepEqual(spoken, []);
+  speakReply([old, asked, { id: "b2", role: "bot", text: "Two tasks are running.", answers: "u2" }], refs, response.speaker);
+  assert.deepEqual(spoken, ["Two tasks are running."]);
+});
+
+test("a question asked after the answer came stops nothing", () => {
+  const { refs, response, stopped } = callWithVoice();
+  const old = { id: "u1", role: "user", text: "how is the PR?", call: "call-1" };
+  refs.waiting.current = { after: new Set(), spoken: "" };
+  response.send("thanks", voiceTiming("desktop", 0), [old, { id: "b1", role: "bot", text: "It merged.", answers: "u1" }], () => Promise.resolve());
+  assert.deepEqual(stopped, []);
+});
+
+test("the caller can mute while the call thinks or speaks, and the reply carries on", () => {
+  const live = { current: "thinking" };
+  const micOff = { current: false };
+  const moves: string[] = [];
+  const move = (phase: string) => {
+    live.current = phase;
+    moves.push(phase);
+  };
+  const carryOn = { speaking: () => false, waiting: () => false };
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), true);
+  assert.equal(live.current, "thinking", "muting doesn't end the thinking");
+  live.current = "speaking";
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), false);
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), true);
+  assert.deepEqual(moves, [], "the reply keeps its phase while the microphone goes off and on");
+  live.current = "listening";
+  micOff.current = false;
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), true);
+  assert.equal(live.current, "muted");
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), false);
+  assert.equal(live.current, "listening");
+  live.current = "setup";
+  assert.equal(toggleMicrophone({ live, micOff }, move, carryOn), null);
+});
+
+test("muting while talking over the thinking goes back to waiting for its answer", () => {
+  const live = { current: "listening" };
+  const micOff = { current: false };
+  let waited = 0;
+  assert.equal(
+    toggleMicrophone({ live, micOff }, () => assert.fail("it shouldn't show as muted"), {
+      speaking: () => false,
+      waiting: () => ((waited += 1), true),
+    }),
+    true,
+  );
+  assert.equal(waited, 1);
+});
+
+test("a noise over the thinking, once a reply had started, carries on both the wait and the reply", () => {
+  const order: string[] = [];
+  const carryOn = { speaking: () => (order.push("speaking"), true), waiting: () => (order.push("waiting"), true) };
+  assert.equal(resumeAll(carryOn), true);
+  assert.deepEqual(order, ["waiting", "speaking"], "the reply resumes last, so the call shows as speaking");
+  assert.equal(resumeAll({ speaking: () => false, waiting: () => false }), false);
 });

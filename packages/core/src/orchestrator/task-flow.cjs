@@ -193,6 +193,41 @@ function routeForTask(task, routed, projects, computer) {
   return route;
 }
 
+/**
+ * The owner's Stop on a message Angelo still works on: its lookup stops and no late reply lands, a route still being
+ * decided is dropped, and the next message of the same call doesn't wait for it.
+ */
+function createStops({ store, ports, settle, say, assistant }) {
+  const stopped = new Set();
+  const undecided = new Map();
+  return {
+    routing(messageId, decided) {
+      if (messageId) undecided.set(messageId, decided);
+    },
+    routed(messageId, decided) {
+      if (undecided.get(messageId) === decided) undecided.delete(messageId);
+    },
+    has: (messageId) => stopped.has(messageId),
+    /** Whether the message was stopped while its route was decided: the task its route was for goes. */
+    dropped(taskId, messageId) {
+      if (!stopped.has(messageId)) return false;
+      dropRouted({ store, ports }, taskId, messageId, null);
+      return true;
+    },
+    /** False when nothing was pending for the message. */
+    async stop(messageId) {
+      const said = store.read().messages.find((message) => message.id === messageId && message.role === "user");
+      if (!said?.pending) return false;
+      stopped.add(messageId);
+      undecided.get(messageId)?.();
+      settle(messageId);
+      say({ role: "event", kind: "cancelled", text: "Stopped", answers: messageId });
+      await assistant?.stop(messageId);
+      return true;
+    },
+  };
+}
+
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
   function say(message) {
@@ -205,6 +240,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   }
 
   const { draftReply, useVoices } = createReplyDrafts({ store, ports });
+  const stops = createStops({ store, ports, settle, say, assistant });
 
   function announce(task, answers = null) {
     const event = startEvent(task, answers);
@@ -313,6 +349,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   async function routeAndStart(taskId, messageId = null, decided = () => {}) {
     const task = store.task(taskId);
     if (!task) return null;
+    stops.routing(messageId, decided);
     const reply = (message) => say({ ...message, answers: messageId });
     starting.add(taskId);
     timings.begin(taskId);
@@ -347,6 +384,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         services,
       });
       if (!store.task(taskId)) return null;
+      if (stops.dropped(taskId, messageId)) return null;
       timings.enter(taskId, "reply");
       const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
@@ -385,6 +423,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     } finally {
       starting.delete(taskId);
       decided();
+      stops.routed(messageId, decided);
     }
   }
 
@@ -452,11 +491,12 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     },
   };
   function queueRemoved(chatId, entry, receipt) {
+    if (stops.has(receipt?.clientMessageId)) return;
     if (receipt?.context?.kind !== "lookup-cancelled" || receipt.context.queueId !== entry.id || receipt.clientMessageId !== entry.clientMessageId) return;
     if (!assistant.cancelQueued(chatId, receipt.clientMessageId, receipt.body)) cancelSavedLookup({ store, ports, settle, say }, chatId, receipt);
   }
 
-  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved };
+  return { say, announce, routeAndStart, go, warmCall, actions, queueRemoved, stopMessage: stops.stop };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };
