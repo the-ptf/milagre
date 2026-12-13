@@ -126,6 +126,13 @@ function lookupStops({ waiting, ports, settle }) {
   return { stopping, halt, stop };
 }
 
+/** A message's answer is in, or it won't come: its spoken turn's timing is logged either way, once. */
+function settleMessage(store, callTimings, messageId) {
+  callTimings?.answered(messageId);
+  if (store.read().messages.some((message) => message.id === messageId && message.pending))
+    store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
+}
+
 /**
  * The Orchestrator's own Chats: one hidden Chat in the No project home, on the assistant model, that answers what the
  * router can't from its task list (connected services, the web, files), and one Chat per Project, in its sidebar, that
@@ -135,11 +142,8 @@ function lookupStops({ waiting, ports, settle }) {
 function createAssistant({ store, settings, ports, callTimings = null, now = Date.now }) {
   const waiting = [];
   const chatKeyOf = (chat) => ports.chatKey(chat.projectPath, chat.sessionId);
-  const say = (message) => (callTimings?.answered(message.answers), store.addMessage({ at: now(), ...message }));
-  const settle = (messageId) => {
-    if (store.read().messages.some((message) => message.id === messageId && message.pending))
-      store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
-  };
+  const say = (message) => store.addMessage({ at: now(), ...message });
+  const settle = (messageId) => settleMessage(store, callTimings, messageId);
   const { stopping, halt, stop } = lookupStops({ waiting, ports, settle });
   const opening = new Map();
   const saved = (projectPath) => (projectPath ? (store.read().runners?.[projectPath] ?? null) : store.read().assistant);
