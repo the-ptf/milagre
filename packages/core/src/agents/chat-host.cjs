@@ -1004,7 +1004,7 @@ class ChatHost {
       await this.states.flush(projectPath);
       if (newTask && !compaction) await this.beforeTask({ ...request, ...target, messageId: pendingId });
       if (request.limitResumeId) assertLimitResume(this, request, originalSession);
-      admitted = !request.canStart || request.canStart();
+      admitted = !request.canStart || request.canStart(preparation);
       if (admitted && newTask && request.sessionId != null) await this.beforeChatSend?.(target.chatId);
     } catch (error) {
       this.doneStarting(target.chatId);

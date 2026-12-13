@@ -67,7 +67,7 @@ function createAdvisorDelivery({ store, contextFor, isBlocked, send }) {
   }
   function drain(chatId) {
     const epoch = epochs.get(chatId) ?? 0;
-    const allowed = () => !closed && !stopped.has(chatId) && epoch === (epochs.get(chatId) ?? 0) && !isBlocked(chatId);
+    const allowed = (ownPreparation) => !closed && !stopped.has(chatId) && epoch === (epochs.get(chatId) ?? 0) && !isBlocked(chatId, ownPreparation);
     const pending = queues.get(chatId) ?? Promise.resolve();
     const work = (async () => {
       await pending.catch(() => {});
