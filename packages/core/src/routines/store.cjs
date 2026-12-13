@@ -132,8 +132,10 @@ function checkSigningHeader(value, trigger) {
   return name;
 }
 
-function checkTarget(value) {
-  if (!isObject(value)) throw new Error("A Routine needs a target");
+function checkTarget(value, current) {
+  if (!isObject(value)) throw new Error(current ? "target must be an object" : "A Routine needs a target");
+  if (current && value.kind !== current.target.kind) throw new Error("Can't change a Routine's target kind");
+  if (current?.angelo && value.chatId !== current.target.chatId) throw new Error("An Angelo PR watch must stay in its original Chat.");
   switch (value.kind) {
     case "chat":
       return { kind: "chat", chatId: checkText(value.chatId, "chatId") };
@@ -715,11 +717,7 @@ function createRoutineStore({
         if (next.trigger.kind === "webhook") assertHookFree(state, next.trigger.hookId, routine.id);
         if (next.trigger.kind === "pull-request") assertPullRequestFree(state, next.trigger.repo, next.trigger.number, routine.id);
       }
-      if (patch.target !== undefined) {
-        if (!isObject(patch.target)) throw new Error("target must be an object");
-        if (patch.target.kind !== routine.target.kind) throw new Error("Can't change a Routine's target kind");
-        next.target = checkTarget(patch.target);
-      }
+      if (patch.target !== undefined) next.target = checkTarget(patch.target, routine);
       if (patch.flowDraft !== undefined || patch.publishFlow !== undefined) {
         if (!next.flow) throw new Error("This Routine isn't a flow");
         if (patch.flowDraft === null) delete next.flow.draft;

@@ -9,6 +9,7 @@ const {
   withNativeSessions,
   turnOptions,
   queueEntry,
+  previousSend,
   sentTwin,
   sendRolledBack,
 } = require("./chat-session-state.cjs");
@@ -130,6 +131,7 @@ class ChatHost {
     readSubagents = async () => [],
     handoverTools,
     beforeSend = async () => {},
+    beforeChatSend,
     assertWritable = () => {},
     contextSettings = () => CONTEXT_DEFAULTS,
     beforeTask = async () => {},
@@ -151,6 +153,7 @@ class ChatHost {
       readSubagents,
       handoverTools,
       beforeSend,
+      beforeChatSend,
       assertWritable,
       contextSettings,
       beforeTask,
@@ -786,12 +789,9 @@ class ChatHost {
     const key = JSON.stringify([projectPath, clientMessageId]);
     for (;;) {
       while (this.pendingSends.has(key)) await Promise.allSettled(this.pendingSends.get(key));
-      const message = await this.states.findMessage(projectPath, "clientMessageId", clientMessageId);
-      const state = message ? null : await this.states.get(projectPath);
+      const message = await previousSend(this.states, projectPath, clientMessageId);
       if (this.pendingSends.has(key)) continue;
-      if (message) return { sessionId: message.session_id };
-      const queued = Object.values(state.sessions).find((session) => session.queued?.some((entry) => entry.clientMessageId === clientMessageId));
-      return queued ? { sessionId: queued.id } : null;
+      return message ? { sessionId: message.session_id } : null;
     }
   }
 
@@ -802,13 +802,12 @@ class ChatHost {
   async sendMessage(request) {
     if (request.delivery !== undefined && !["queue", "now"].includes(request.delivery)) throw new Error("Invalid message delivery.");
     await this.beforeSend(request);
-    if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
     const { projectPath, body, images = [], files = [], model } = request;
     const clientMessageId = typeof request.clientMessageId === "string" && request.clientMessageId ? request.clientMessageId : null;
-    if (clientMessageId) {
-      const earlier = await this.states.findMessage(projectPath, "clientMessageId", clientMessageId);
-      if (earlier) return duplicateSend(earlier);
-    }
+    const earlier = await previousSend(this.states, projectPath, clientMessageId, request);
+    if (earlier) return duplicateSend(earlier);
+    if (request.canStart && !request.canStart()) throw new Error("Advisor delivery is deferred.");
+    if (request.sessionId != null) await this.beforeChatSend?.(chatKey(projectPath, request.sessionId));
     const routine = routineRunOf(request);
     const guard = routine?.babysit ? babysitGuard(routine.babysit) : request.guard;
     const compaction = request.context?.kind === "compaction";

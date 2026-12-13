@@ -592,11 +592,11 @@ function createRuntime(options) {
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
     beforeTask: (request) => checkpoints.begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message)),
+    beforeChatSend: (chatId) => routines?.beforeChatSend(chatId),
     beforeSend: async (request) => {
       Object.assign(request, turnDefaults.resolve(request));
       request.images = await mobileUploads.resolveImages(request.projectPath, request.images);
       await mobileUploads.claim(request);
-      if (request.sessionId != null) await routines?.beforeChatSend(chatKey(request.projectPath, request.sessionId));
       if (request.sessionId != null && request.context?.kind !== "compaction" && (!request.canStart || request.canStart())) {
         const chatId = chatKey(request.projectPath, request.sessionId);
         await agents.releaseLimited(chatId, request.provider, accounts.selected(request.provider, request.projectPath), async () => {

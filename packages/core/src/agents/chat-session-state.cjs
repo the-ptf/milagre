@@ -123,6 +123,15 @@ const SEND_ROLLBACK_FIELDS = Object.freeze([
   "queueHeld",
 ]);
 
+async function previousSend(states, projectPath, clientMessageId, request = {}) {
+  if (!clientMessageId && !Object.hasOwn(request, "resumeStoppedAt")) return null;
+  if (clientMessageId) {
+    const saved = await states.findMessage(projectPath, "clientMessageId", clientMessageId);
+    if (saved) return saved;
+  }
+  return sentTwin(await states.get(projectPath), clientMessageId, request);
+}
+
 function sentTwin(state, clientMessageId, request) {
   if (Object.hasOwn(request, "resumeStoppedAt")) {
     const saved = state.sessions[request.sessionId]?.resumeTurn;
@@ -158,6 +167,7 @@ module.exports = {
   withNativeSessions,
   turnOptions,
   queueEntry,
+  previousSend,
   sentTwin,
   sendRolledBack,
 };

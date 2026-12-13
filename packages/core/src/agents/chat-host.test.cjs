@@ -242,6 +242,8 @@ test("a send or Cancel while a reset continuation prepares never steers or start
     await h.host.scheduleLimitResume(ALPHA, sessionId, { mode: "manual", accountId: "default" });
     const { sendId } = (await h.states.get(ALPHA)).sessions[sessionId].limitResume;
     clock += 180_000;
+    const handoffs = [];
+    h.host.beforeChatSend = (id) => handoffs.push(id);
     const continuing = h.host.runLimitResume(ALPHA, sessionId, { accountId: "default", sendId });
     await entered;
     if (action === "cancel") await h.host.cancelLimitResume(ALPHA, sessionId);
@@ -253,6 +255,7 @@ test("a send or Cancel while a reset continuation prepares never steers or start
       false,
     );
     assert.equal(h.created[0].turns.length, action === "send" ? 2 : 1);
+    assert.deepEqual(handoffs, action === "send" ? [`${ALPHA}#${sessionId}`] : []);
   }
 });
 
@@ -2356,6 +2359,7 @@ test("a send repeating a saved clientMessageId answers with that message's chat 
   t.after(() => manager.closeAll());
   const first = await host.send(message(ALPHA, "Hello", { clientMessageId: "lost-ack" }));
   await first.started;
+  host.beforeChatSend = () => assert.fail("a retry must leave the current PR pass running");
   const turns = created.flatMap((item) => item.turns).length;
   const events = published.length;
   const saves = saved.get(ALPHA).messages.length;
@@ -2744,17 +2748,20 @@ test("a resend of a message still in the queue is not queued twice, and it runs 
   const { host, saved, session, chat } = await runningAgyChat(t);
   const first = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(first.queued, true);
-  // The phone never saw the answer and sent the same message again.
+  const handoffs = [];
+  host.beforeChatSend = (chatId) => handoffs.push(chatId);
   const again = await host.send(queuedOnly(ALPHA, "then add tests", { sessionId: chat.sessionId, clientMessageId: "c-1" }));
   assert.equal(again.duplicate, true);
   assert.equal(again.sessionId, chat.sessionId);
   assert.equal(await again.started, null);
   assert.equal(saved.get(ALPHA).sessions[chat.sessionId].queued.length, 1);
+  assert.deepEqual(handoffs, []);
 
   session(ALPHA).emit({ type: "turn-completed" });
   await waitUntil(() => session(ALPHA).turns.length === 2);
   await waitUntil(() => saved.get(ALPHA).sessions[chat.sessionId].queued === undefined);
   assert.equal(saved.get(ALPHA).messages.filter((item) => item.clientMessageId === "c-1").length, 1);
+  assert.deepEqual(handoffs, [`${ALPHA}#${chat.sessionId}`]);
 });
 
 test("a message for a running Claude turn still steers it", async (t) => {

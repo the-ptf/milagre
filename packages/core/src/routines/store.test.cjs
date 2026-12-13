@@ -2433,6 +2433,17 @@ test("create accepts a pull-request trigger on a chat target", () => {
   assert.throws(() => store.create({ ...prSpec, target: NEW_CHAT }), /existing Chat/);
 });
 
+test("an Angelo PR watch stays in its original Chat across updates and restarts", () => {
+  const { store, options } = setup();
+  const watch = store.create({ ...prSpec, angelo: true });
+  const target = { kind: "chat", chatId: "c2" };
+  assert.throws(() => store.update(watch.id, { target, enabled: false }), /original Chat/);
+  assert.deepEqual(createRoutineStore(options).get(watch.id), watch);
+  assert.equal(store.update(watch.id, { target: watch.target, name: "New title" }).name, "New title");
+  const ordinary = store.create({ ...prSpec, trigger: { ...PR_TRIGGER, number: 8 } });
+  assert.deepEqual(store.update(ordinary.id, { target }).target, target);
+});
+
 test("pull-request trigger rejects a missing number", () => {
   const { store } = setup();
   for (const bad of [undefined, 0, -1, 1.5, "7"]) {
