@@ -49,7 +49,9 @@ function createAttachmentCheck({ dataDir, call }) {
     const operation = operationOf(method, request);
     return operation && `${caller}\0${operation}`;
   };
-  const fits = (sent, request) =>
+  const targetOf = (method, request) => JSON.stringify([scopeOf(method, request), request?.sessionId ?? null]);
+  const fits = (sent, method, request) =>
+    sent.target === targetOf(method, request) &&
     sent.files.length === (request?.files ?? []).length &&
     sent.images.length === (request?.images ?? []).length &&
     sent.images.every((file, index) => (file === null) === (request.images[index]?.path === undefined));
@@ -63,7 +65,7 @@ function createAttachmentCheck({ dataDir, call }) {
     if (!ATTACHED.has(method)) return args;
     const request = args?.[0];
     const sent = accepted.get(keyOf(method, request, caller));
-    if (sent && fits(sent, request)) return [replay(sent, request), ...args.slice(1)];
+    if (sent && fits(sent, method, request)) return [replay(sent, request), ...args.slice(1)];
     if ((request?.files != null && !Array.isArray(request.files)) || (request?.images != null && !Array.isArray(request.images))) throw refused(OUTSIDE);
     const files = request?.files ?? [];
     const images = request?.images ?? [];
@@ -86,6 +88,7 @@ function createAttachmentCheck({ dataDir, call }) {
     if (!key || !ATTACHED.has(method) || !carriesFiles(args[0])) return;
     accepted.delete(key);
     accepted.set(key, {
+      target: targetOf(method, args[0]),
       files: [...(args[0].files ?? [])],
       images: (args[0].images ?? []).map((image) => (image?.path === undefined ? null : image.path)),
     });

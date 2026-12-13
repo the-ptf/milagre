@@ -228,6 +228,7 @@ test("an accepted send keeps its checked paths, not the request's inline image b
   assert.deepEqual(retried.files, [path.join(dir, "a.png")]);
   assert.equal(retried.images[0].data, "second", "the retry's own bytes go on, the first send's are not kept");
   assert.equal(retried.images[0].path, path.join(dir, "a.png"));
+  await assert.rejects(check("chat:send", [{ ...send, sessionId: 2 }], "studio"), { code: "NOT_AVAILABLE_REMOTELY" });
 });
 
 test("a paired computer's unfinished uploads count against its own key whatever device it names", async (t) => {
