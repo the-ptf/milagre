@@ -211,3 +211,18 @@ test("a lookup's turn is interrupted only while it still runs and is still that 
   assert.equal(await queue.interruptTurn("/home#7", "m2"), false, "no turn runs");
   assert.deepEqual(log, []);
 });
+
+test("stopping a lookup whose turn waits for a provider handoff cancels the handoff instead of interrupting", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const log = [];
+  const state = { sessions: { 7: {} }, messages: [{ session_id: 7, role: "user", clientMessageId: "m1" }] };
+  const states = { update: async (_path, change) => ({ state: change(state) }) };
+  const chats = {
+    activeTurn: () => ({}),
+    preparing: new Map([["/home#7", {}]]),
+    cancelHandoff: async (key) => void log.push(`cancel handoff ${key}`),
+  };
+  const queue = lookupQueue(states, { get: () => async () => true }, chats, { interrupt: async (key) => void log.push(`interrupt ${key}`) });
+  assert.equal(await queue.interruptTurn("/home#7", "m1"), true);
+  assert.deepEqual(log, ["cancel handoff /home#7"]);
+});
