@@ -233,7 +233,6 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
       if (existingOnly && !accepted) throw new Error("The selected Project is unavailable. Ask again and choose the Project to search.");
       entry.chat = chatKeyOf(chat);
       entry.at = chat;
-      callTimings?.chat(messageId, entry.chat);
       const { provider, model } = settings().assistant;
       const worktreeId = accepted ? null : await ports.projectWorktree(chat.projectPath);
       if (entry.cancelled) return;
@@ -256,7 +255,6 @@ function createAssistant({ store, settings, ports, callTimings = null, now = Dat
             images: [],
             files: [],
           });
-      callTimings?.stamp(messageId, "sent to Chat");
       entry.accepted = true;
       if (entry.cancelled) return void halt(entry).catch(() => {});
       onAccepted?.();

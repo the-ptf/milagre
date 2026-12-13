@@ -232,10 +232,7 @@ function createStops({ store, ports, settle, say, assistant }) {
 
 function createTaskFlow({ store, ports, settings, now, starting, timings, projectList, access, start, placeElsewhere, messageTask, statuses, assistant }) {
   const timers = new Map();
-  function say(message) {
-    if (message.answers) timings.calls?.answered(message.answers);
-    return store.addMessage({ at: now(), ...message });
-  }
+  const say = (message) => (timings.calls?.answered(message.answers), store.addMessage({ at: now(), ...message }));
 
   function settle(messageId) {
     if (messageId && store.read().messages.some((message) => message.id === messageId && message.pending))
@@ -359,14 +356,13 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     try {
       if (task.scopeQuestion && !messageId) messageId = resumeLookup(store, taskId);
       const config = settings();
-      const said = store.read().messages.find((message) => message.id === messageId);
-      if (said?.call) timings.calls?.begin(messageId, said.at);
       const others = store.read().tasks.filter((entry) => entry.id !== taskId && !(entry.scopeQuestion && entry.state === "routing"));
       const [projects, known, services] = await routingContext(others);
       timings.enter(taskId, "router");
       timings.calls?.stamp(messageId, "context");
       const asked = task.request ?? task.prompt;
       const history = store.read().messages.filter((message) => message.id !== messageId);
+      const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
       deciding(store, said);
       const routed = await routeTask({

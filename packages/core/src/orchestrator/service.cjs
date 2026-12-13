@@ -294,7 +294,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const taskStatuses = createTaskStatuses({ store, ports });
-  const assistant = createAssistant({ store, settings, ports, callTimings: timings.calls, now });
+  const assistant = createAssistant({ store, settings, ports: timings.calls.sending(ports), callTimings: timings.calls, now });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: startInBackground, starting, rerouting, dropChat });
   const flow = createTaskFlow({
     store,
@@ -404,7 +404,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
       void learning.after(routeAndStart(id, message.id), message);
     },
-    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access }),
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow, access, callTimings: timings.calls }),
     ...flow.actions,
     stopMessage: (messageId) => flow.stopMessage(messageId),
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],

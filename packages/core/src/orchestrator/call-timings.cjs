@@ -26,11 +26,18 @@ function createCallTimings({ now, log = (line) => console.info(line) }) {
       const turn = turns.get(messageId);
       if (turn) turn.how = intent;
     },
-    /** The Chat that answers this message. Its events belong to the oldest message still waiting on it: one queued behind starts after that one is answered. */
-    chat(messageId, chatKey) {
-      const turn = turns.get(messageId);
-      if (turn) turn.chatKey = chatKey;
-    },
+    /** The assistant's ports, noting which Chat answers a spoken message and when the message reached it. */
+    sending: (ports) =>
+      Object.assign(Object.create(ports), {
+        async send(request) {
+          const turn = turns.get(request.clientMessageId);
+          if (turn) turn.chatKey = ports.chatKey(request.projectPath, request.sessionId);
+          const sent = await ports.send(request);
+          stamp(request.clientMessageId, "sent to Chat");
+          return sent;
+        },
+      }),
+    /** A Chat's events belong to the oldest message still waiting on it: one queued behind starts once that one is answered. */
     observe(chatKey, event) {
       if (!AGENT_ACTIVITY.has(event?.type)) return;
       const [messageId] = [...turns].find(([, turn]) => turn.chatKey === chatKey) ?? [];
