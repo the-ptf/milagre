@@ -157,3 +157,21 @@ test("a router whose selected account is signed out rechecks the accounts at mos
   assert.deepEqual(lists, [true, true]);
   assert.deepEqual(used, []);
 });
+
+test("a stopped lookup that left its Chat's queue as it was removed counts as not removed, so its turn gets interrupted", async () => {
+  const { lookupQueue } = require("./orchestrator-wiring.cjs");
+  const states = { get: async () => ({ sessions: { 7: { queued: [{ id: "q1", clientMessageId: "m1" }] } } }) };
+  let started = false;
+  const removals = [];
+  const commands = { get: () => async (_event, key, id) => (removals.push([key, id]), !started) };
+  const queue = lookupQueue(states, commands);
+  assert.equal(await queue.removeQueued("/home#7", "m1"), true);
+  started = true;
+  assert.equal(await queue.removeQueued("/home#7", "m1"), false, "the Chat started it between the read and the removal");
+  assert.equal(await queue.removeQueued("/home#7", "missing"), false);
+  assert.deepEqual(removals, [
+    ["/home#7", "q1"],
+    ["/home#7", "q1"],
+  ]);
+  assert.equal(await queue.queued("/home#7", "m1"), true);
+});

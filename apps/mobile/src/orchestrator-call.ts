@@ -3,6 +3,7 @@ import type { OrchestratorMessage, OrchestratorSettings } from "@milagre/shared/
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { callTerms, speechModelFor } from "@milagre/shared/dictation";
 import {
+  dueStops,
   holdThinking,
   resumeAll,
   toggleMicrophone,
@@ -172,6 +173,14 @@ function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void)
   return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
 }
 
+/** The check whether a voice over the reply was a real interruption ends, and the reply is back at full volume. */
+function endConfirm(confirming: { current: unknown }, speaker: PhoneSpeaker | null) {
+  if (!confirming.current) return false;
+  confirming.current = null;
+  speaker?.duck(false);
+  return true;
+}
+
 function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => void) {
   if (!current?.paused) return false;
   current.resume();
@@ -205,6 +214,7 @@ export function useOrchestratorCall(
   const playback = useRef<PhoneSpeaker | null>(null);
   const waiting = useRef<CallWaiting | null>(null);
   const held = useRef<CallWaiting | null>(null);
+  const unstopped = useRef<NonNullable<CallRefs["unstopped"]>["current"]>([]);
   const model = useRef<string>(speechModelFor("phone", undefined).id);
   const echoGate = useRef(createEchoGate());
   const confirming = useRef<ReturnType<typeof checkInterruption> | null>(null);
@@ -218,14 +228,11 @@ export function useOrchestratorCall(
     config.current = { voices, client, send, terms, stopMessage };
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue }), []);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue, unstopped }), []);
 
   const move = useCallback((next: CallPhase) => {
     if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
-    if (next !== "speaking" && confirming.current) {
-      confirming.current = null;
-      playback.current?.duck(false);
-    }
+    if (next !== "speaking") endConfirm(confirming, playback.current);
     live.current = next;
     tracker.current.setStrict(next === "speaking" || next === "thinking");
     setPhase(next);
@@ -319,9 +326,7 @@ export function useOrchestratorCall(
         confirming.current = checkInterruption();
         return;
       }
-      if (confirming.current && (event.type === "misfire" || event.type === "timeout")) {
-        confirming.current = null;
-        playback.current?.duck(false);
+      if ((event.type === "misfire" || event.type === "timeout") && endConfirm(confirming, playback.current)) {
         tracker.current.reset();
         return;
       }
@@ -339,8 +344,7 @@ export function useOrchestratorCall(
     (chance: number) => {
       const confirmed = confirming.current?.(chance);
       if (confirmed == null) return;
-      confirming.current = null;
-      playback.current?.duck(false);
+      endConfirm(confirming, playback.current);
       if (confirmed && playback.current) {
         playback.current.pause();
         move("listening");
@@ -369,6 +373,9 @@ export function useOrchestratorCall(
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
   useEffect(() => {
+    for (const id of dueStops(messages, refs)) void config.current.stopMessage(id).catch(() => {});
+  }, [messages, refs]);
+  useEffect(() => {
     if (phase === "thinking")
       return replyTimeout(refs, {
         onTimeout: () => response().report("timeout"),
@@ -383,6 +390,7 @@ export function useOrchestratorCall(
     setCallId(null);
     waiting.current = null;
     held.current = null;
+    unstopped.current = [];
     mute.reset();
     request.current.clear();
     stopSpeaking();
@@ -425,6 +433,7 @@ export function useOrchestratorCall(
     tracker.current.reset();
     request.current.clear();
     level.current = 0;
+    endConfirm(confirming, playback.current);
     mute.toggle({ speaking: resumeSpeaking, waiting: resumeWaiting });
   }, [mute, resumeSpeaking, resumeWaiting]);
 

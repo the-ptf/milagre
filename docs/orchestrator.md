@@ -230,9 +230,12 @@ reopen attempt per outage.
 
 While the call thinks, speech is heard as over a reply (`setStrict`): a voice over the thinking music stops the music
 and puts the wait aside (`holdThinking`). If it was only a noise, the call waits again and says what of the answer came
-(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`).
+(`resumeThinking`). Lines of the answer already being synthesized pause with it, and resume with the wait (`resumeAll`);
+so does a final answer that arrived but hasn't started playing, which leaves no wait to hold.
 A real question goes out, and `abandonWait` hands the host the message the call waited on, which it
-stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. Tapping the mascot
+stops like Stop on the working line, so its late answer neither plays nor waits ahead of the new one. On the phone a
+message still on its way shows under a temporary `sending-` id the host doesn't know; the call keeps the stop
+(`unstopped`) and sends it once the host's copy of that message shows up (`dueStops`). Tapping the mascot
 while it thinks does the same without a new question. Mute works in every phase (`toggleMicrophone`): while Angelo
 thinks or speaks, the microphone goes off and the reply carries on, and the call shows as muted once it would listen.
 

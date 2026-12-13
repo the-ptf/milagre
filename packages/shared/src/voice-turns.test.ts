@@ -17,6 +17,8 @@ import {
   replyTimeout,
   hushThinking,
   holdThinking,
+  abandonWait,
+  dueStops,
   resumeThinking,
   toggleMicrophone,
   resumeAll,
@@ -688,4 +690,30 @@ test("a noise over the thinking, once a reply had started, carries on both the w
   assert.equal(resumeAll(carryOn), true);
   assert.deepEqual(order, ["waiting", "speaking"], "the reply resumes last, so the call shows as speaking");
   assert.equal(resumeAll({ speaking: () => false, waiting: () => false }), false);
+});
+
+test("talking while the final answer is still being synthesized holds it, without waiting on a lookup", () => {
+  const refs = call("thinking", null);
+  refs.playback.current = { paused: false };
+  assert.equal(holdThinking(refs), true);
+  assert.equal(refs.held.current, null, "nothing is looked up any more, so there is no wait to resume");
+  refs.playback.current = null;
+  assert.equal(holdThinking(refs), false);
+});
+
+test("a message the caller moved on from before the host saved it is stopped once the host has its own id", () => {
+  const refs = { ...call("thinking", { after: new Set(["earlier"]), spoken: "" }), unstopped: { current: [] } };
+  const sending = { id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" };
+  assert.equal(abandonWait([sending], refs), null, "the host doesn't know a temporary id");
+  assert.deepEqual(dueStops([sending], refs), []);
+  const saved = { ...sending, id: "u1" };
+  assert.deepEqual(dueStops([sending, saved], refs), ["u1"]);
+  assert.deepEqual(dueStops([saved], refs), [], "it is stopped once");
+});
+
+test("a message that never reached the host is forgotten, and a later one with the same words isn't stopped", () => {
+  const refs = { ...call("thinking", { after: new Set(), spoken: "" }), unstopped: { current: [] } };
+  abandonWait([{ id: "sending-1", role: "user", text: "how is the PR?", call: "call-1" }], refs);
+  assert.deepEqual(dueStops([], refs), []);
+  assert.deepEqual(dueStops([{ id: "u9", role: "user", text: "how is the PR?", call: "call-1" }], refs), []);
 });

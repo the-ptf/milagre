@@ -164,6 +164,17 @@ async function queuedId(states, key, clientMessageId) {
   return session?.queued?.find((entry) => entry.clientMessageId === clientMessageId)?.id ?? null;
 }
 
+/** A lookup in its Chat's queue, found by the message id Angelo sent it under; removed only when it hasn't started. */
+function lookupQueue(states, commands) {
+  return {
+    queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
+    removeQueued: async (key, clientMessageId) => {
+      const id = await queuedId(states, key, clientMessageId);
+      return Boolean(id) && (await commands.get("chat:queue-remove")({}, key, id)) === true;
+    },
+  };
+}
+
 async function readAssistantReply(states, chats, { projectPath, sessionId }, messageId, duplicate) {
   let result;
   await states.update(
@@ -296,13 +307,7 @@ function registerOrchestrator(
       setHidden: (projectPath, sessionId, hidden) => markTaskChat(updateProject, projectPath, sessionId, { hidden }),
       chatKey,
       stop: (key) => stopChat(key),
-      queued: async (key, clientMessageId) => Boolean(await queuedId(states, key, clientMessageId)),
-      removeQueued: async (key, clientMessageId) => {
-        const id = await queuedId(states, key, clientMessageId);
-        if (!id) return false;
-        await commands.get("chat:queue-remove")({}, key, id);
-        return true;
-      },
+      ...lookupQueue(states, commands),
       archive: (projectPath, sessionId) => archiveChat(projectPath, sessionId),
       unarchive: (projectPath, sessionId) => commands.get("chat:patch")({}, projectPath, sessionId, { archived: false }),
       hasQueued: async (projectPath, sessionId) => Boolean((await states.get(projectPath))?.sessions?.[sessionId]?.queued?.length),
@@ -446,7 +451,7 @@ function registerOrchestrator(
   };
 }
 
-module.exports = { isTaskChat, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
+module.exports = { isTaskChat, lookupQueue, readAssistantReply, registerOrchestrator, routerAccount, routerModels, signedInAccountUsage, withTaskChat };
 
 function registerTaskCommands(commands, orchestrator, memorySync, store, heldState) {
   commands.handle("chat:task-target", (_event, projectPath, sessionId, taskId) => {
