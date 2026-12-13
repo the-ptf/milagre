@@ -35,7 +35,6 @@ const LOCAL_ONLY = new Set([
   "runtime:restart-host",
   "chat:limit-switch",
   "agent:update-cli",
-  "agent:provider-updates",
   "linear:connect",
   "linear:cancel",
   "linear:disconnect",
@@ -92,22 +91,13 @@ function simulatorBridge(invoke) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats">}
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "searchChats" | "searchAllChats" | "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
  */
-function chatSearchBridge(invoke) {
+function chatActionsBridge(invoke, listen) {
   return {
     searchChats: (scope, query, options) => invoke("chat:search", scope, query, options),
     searchAllChats: (query, options) => invoke("chats:search", query, options),
-  };
-}
-
-/**
- * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "askBtw" | "stopBtw" | "readBtw" | "onBtwEvent" | "forkChat" | "deleteChat">}
- */
-function makeSideQuestionBridge(invoke, listen) {
-  return {
     deleteChat: (projectPath, sessionId) => invoke("chat:delete", projectPath, sessionId),
     forkChat: (projectPath, sessionId, options) => invoke("chat:fork", projectPath, sessionId, options),
 
@@ -135,11 +125,13 @@ function backgroundAgentBridge(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "getInstallOutcome" | "installProviderOffer" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
  */
 function cliUpdateBridge(invoke, listen) {
   return {
     getProviderUpdates: () => invoke("agent:provider-updates"),
+    installProviderOffer: (provider, version, requestId) => invoke("agent:install-offer", provider, version, requestId),
+    getInstallOutcome: (requestId) => invoke("agent:install-outcome", requestId),
     updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
     onProviderUpdatesChanged: (callback) => listen("provider-updates:changed", () => callback()),
     onCliProgress: (callback) => listen("agent:cli-progress", callback),
@@ -502,7 +494,7 @@ function makeBridge(invoke, listen, send) {
     onAutoUpdate: (callback) => listen("app-update:auto", callback),
     readHostUpdate: () => invoke("app-update:state"),
     checkHostUpdate: () => invoke("app-update:check"),
-    installHostUpdate: () => invoke("app-update:install"),
+    installHostUpdate: (version) => (version === undefined ? invoke("app-update:install") : invoke("app-update:install-version", version)),
     readComputerResources: (options) => invoke("computer:resources:read", options),
     readIdleWorktrees: () => invoke("storage:worktrees"),
     removeIdleWorktree: (request) => invoke("storage:remove-worktree", request),
@@ -659,7 +651,7 @@ function makeBridge(invoke, listen, send) {
     patchChat: (projectPath, sessionId, patch) => invoke("chat:patch", projectPath, sessionId, patch),
 
     detachChat: (projectPath, sessionId) => invoke("chat:detach", projectPath, sessionId),
-    ...makeSideQuestionBridge(invoke, listen),
+    ...chatActionsBridge(invoke, listen),
     archiveSubagent: (projectPath, sessionId, id, archived) => invoke("chat:archive-subagent", projectPath, sessionId, id, archived),
     archiveFinishedSubagents: (projectPath, sessionId) => invoke("chat:archive-finished-subagents", projectPath, sessionId),
     addGitNote: (chatId, body) => invoke("chat:git-note", chatId, body),
@@ -668,7 +660,6 @@ function makeBridge(invoke, listen, send) {
     getMessage: (scope, id) => invoke("chat:message", scope, id),
     readState: (scope) => invoke("state:read", scope),
     readChatMessages: (scope, chatId, options) => invoke("chat:messages", scope, chatId, options),
-    ...chatSearchBridge(invoke),
     readSubagent: (scope, chatId, agentId) => invoke("chat:subagent", scope, chatId, agentId),
     readTaskOutput: (chatId, taskId) => invoke("chat:task-output", chatId, taskId),
     listAccountScopes: () => invoke("accounts:scopes"),
@@ -695,7 +686,7 @@ function makeBridge(invoke, listen, send) {
     setReleaseChannel: (channel) => invoke("update:set-channel", channel),
     getAppIcon: () => invoke("app-icon:get"),
     setAppIcon: (icon) => invoke("app-icon:set", icon),
-    installUpdate: () => invoke("update:install"),
+    installUpdate: (version) => (version === undefined ? invoke("update:install") : invoke("update:install-version", version)),
     onUpdateState: (callback) => listen("update:state", callback),
     getPhoneStatus: () => invoke("phone:status"),
     setPhoneEnabled: (enabled) => invoke("phone:set-enabled", enabled),
@@ -850,6 +841,7 @@ async function takeChatLinks(callback) {
 /** @type {Window["milagre"] & import("../app/src/lib/chat-link-open").ChatLinkBridge} */
 const bridge = {
   ...local,
+  holdUpdateQuit: (pending) => ipcRenderer.sendSync("update:hold-quit", pending),
   on: remote,
   computers: {
     list: () => ipcRenderer.invoke("computers:list"),

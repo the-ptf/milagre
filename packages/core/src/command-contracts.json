@@ -347,6 +347,42 @@
     "agent:provider-updates": {
       "parameters": []
     },
+    "agent:install-offer": {
+      "parameters": [
+        {
+          "name": "provider",
+          "optional": false,
+          "schema": {
+            "enum": ["claude", "antigravity"]
+          }
+        },
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "requestId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "agent:install-outcome": {
+      "parameters": [
+        {
+          "name": "requestId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "agent:update-cli": {
       "parameters": [
         {
@@ -2634,6 +2670,17 @@
     "app-update:install": {
       "parameters": []
     },
+    "app-update:install-version": {
+      "parameters": [
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "computer:resources:read": {
       "parameters": [
         {
@@ -4517,6 +4564,17 @@
     "update:install": {
       "parameters": []
     },
+    "update:install-version": {
+      "parameters": [
+        {
+          "name": "version",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "phone:status": {
       "parameters": []
     },
@@ -5385,6 +5443,7 @@
     "update:channel",
     "update:check",
     "update:install",
+    "update:install-version",
     "update:release-notes",
     "update:set-channel",
     "update:state"

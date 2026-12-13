@@ -23,6 +23,7 @@ const WINDOWS_INSTALLERS = {
 };
 const INSTALLER_ENV = { CODEX_NON_INTERACTIVE: "1" };
 const BREW_ENV = { HOMEBREW_NO_ENV_HINTS: "1", NONINTERACTIVE: "1" };
+const BREW_NO_REFRESH = { ...BREW_ENV, HOMEBREW_NO_AUTO_UPDATE: "1" };
 const LOG_LIMIT = 64 * 1024;
 const updateLog = (previous, result) => {
   const output = [previous, result.stdout?.trim(), result.stderr?.trim()].filter(Boolean).join("\n");
@@ -58,7 +59,7 @@ function runCommand(cmd, execImpl = exec, firstDirs = [], { timeout = UPDATE_TIM
 
 const shellQuote = (value) => (/^[\w./@:-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`);
 
-function linkNewestClaudeVersion(home = os.homedir()) {
+function linkNewestClaudeVersion(home = os.homedir(), targetVersion) {
   if (process.platform === "win32") return false;
   try {
     const versionsDir = path.join(home, ".local/share/claude/versions");
@@ -66,7 +67,7 @@ function linkNewestClaudeVersion(home = os.homedir()) {
     const entries = fs.readdirSync(versionsDir);
     const valid = entries
       .map((entry) => ({ entry, parsed: parseVersion(entry) }))
-      .filter((item) => item.parsed !== null && isAtLeast(item.parsed, MIN_VERSIONS.claude))
+      .filter((item) => (!targetVersion || item.entry === targetVersion) && item.parsed !== null && isAtLeast(item.parsed, MIN_VERSIONS.claude))
       .sort((a, b) => {
         for (let i = 0; i < 3; i++) {
           if (b.parsed[i] !== a.parsed[i]) return b.parsed[i] - a.parsed[i];
@@ -148,26 +149,31 @@ async function updateAntigravity({ antigravity, onProgress, signal } = {}) {
 async function upgradeRelease(name, deps) {
   const {
     targetVersion,
+    exact = false,
     inspect = inspectCli,
     execImpl = exec,
     execFileImpl = execFile,
     resolve = resolveExecutable,
     linkVersion = linkNewestClaudeVersion,
   } = deps;
-  const satisfied = (status) => !status.problem && parseVersion(status.version) && isAtLeast(parseVersion(status.version), targetVersion);
+  const meetsTarget = ({ version }) => parseVersion(version) && isAtLeast(parseVersion(version), targetVersion);
+  const satisfied = (status) => !status.problem && (exact ? status.version === targetVersion : meetsTarget(status));
   let status = await inspect(name);
   if (satisfied(status)) return { ok: true, version: status.version };
+  if (exact && meetsTarget(status))
+    return { ok: false, version: status.version, error: "The selected CLI update is no longer available. Check for updates again." };
   const windows = (deps.platform || process.platform) === "win32";
   const channel = windows ? { kind: "other" } : (deps.channelOf ?? installChannel)(name, status.command);
   if (isHomebrew(channel)) return upgradeWithHomebrew(name, channel, deps, satisfied);
   deps.onProgress?.({ phase: "install" });
   // Codex may come from npm, bun, pnpm or Homebrew. A plain `npm install -g` can land in another prefix than the
   const codex = !windows && name === "codex" && status.command ? status.command : null;
+  const release = exact ? targetVersion : "latest";
   const commands =
     name === "claude"
       ? [
-          ["claude", ["install", "--force", "latest"]],
-          ["npm", ["install", "-g", "@anthropic-ai/claude-code@latest"]],
+          ["claude", ["install", "--force", release]],
+          ["npm", ["install", "-g", `@anthropic-ai/claude-code@${release}`]],
         ]
       : [...(codex ? [[codex, ["update"]]] : []), ["npm", ["install", "-g", "@openai/codex@latest"]]];
   const firstDirs = codex ? [path.dirname(codex)] : [];
@@ -194,7 +200,7 @@ async function upgradeRelease(name, deps) {
       const result = await runCommand([shellQuote(program), ...args].join(" "), execImpl, firstDirs);
       failure = result.error ? lastLine(result.stderr) || result.error : failure;
       log = updateLog(log, result);
-      if (name === "claude") linkVersion();
+      if (name === "claude") linkVersion(undefined, exact ? targetVersion : undefined);
     }
     status = await inspect(name);
     if (satisfied(status)) return { ok: true, version: status.version };
@@ -210,24 +216,45 @@ async function upgradeRelease(name, deps) {
   };
 }
 
+async function brewSelection(channel, execImpl) {
+  const cask = channel.kind === "homebrew-cask";
+  const command = [channel.brew, "info", "--json=v2", cask ? "--cask" : "--formula", channel.token].map(shellQuote).join(" ");
+  const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], { extraEnv: BREW_NO_REFRESH });
+  if (result.error) return null;
+  try {
+    const info = JSON.parse(result.stdout);
+    const version = cask ? info.casks?.[0]?.version : info.formulae?.[0]?.versions?.stable;
+    return version?.split(",")[0];
+  } catch {
+    return null;
+  }
+}
+
 // Homebrew owns the binary on PATH, so only Homebrew may replace it: an npm install there fails with EEXIST.
 async function upgradeWithHomebrew(name, channel, deps, satisfied) {
   const { targetVersion, inspect = inspectCli, execImpl = exec, onProgress, release = channelRelease, sizeOf = downloadSize, watch = watchBrewDownload } = deps;
-  const url =
-    channel.kind === "homebrew-cask"
-      ? await release(name, channel).then(
-          (found) => found.url,
-          () => null,
-        )
-      : null;
+  const exact = deps.exact;
+  const candidate = exact || channel.kind === "homebrew-cask" ? await release(name, channel).catch(() => null) : null;
+  const url = candidate?.url;
   const total = url ? await sizeOf(url) : null;
+  if (exact) {
+    const mismatch = { ok: false, error: `Homebrew could not confirm Claude ${targetVersion}. Check for updates again.` };
+    if (candidate?.version !== targetVersion) return mismatch;
+    const refresh = await runCommand(`${shellQuote(channel.brew)} update`, execImpl, [path.dirname(channel.brew)], {
+      timeout: INSTALLER_TIMEOUT_MS,
+      extraEnv: BREW_ENV,
+    });
+    if (refresh.error) return { ok: false, error: brewFailure(refresh), log: updateLog("", refresh) };
+    if ((await brewSelection(channel, execImpl)) !== targetVersion) return mismatch;
+  }
   let stop = () => {};
   if (url && total) {
     onProgress?.({ phase: "download", received: 0, total });
     stop = watch({ url, total, onProgress: (progress) => onProgress?.(progress) });
   } else onProgress?.({ phase: "install" });
   const command = [channel.brew, ...brewArgs(channel)].map(shellQuote).join(" ");
-  const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], { timeout: INSTALLER_TIMEOUT_MS, extraEnv: BREW_ENV });
+  const extraEnv = exact ? BREW_NO_REFRESH : BREW_ENV;
+  const result = await runCommand(command, execImpl, [path.dirname(channel.brew)], { timeout: INSTALLER_TIMEOUT_MS, extraEnv });
   stop();
   const status = await inspect(name);
   if (satisfied(status)) return { ok: true, version: status.version };

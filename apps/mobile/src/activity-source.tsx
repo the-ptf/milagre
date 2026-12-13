@@ -19,7 +19,7 @@ const icons: Record<StepKind, IconData> = {
   other: Wrench01Icon,
 };
 
-function MilagreMark({ size }: { size: number }) {
+export function MilagreMark({ size }: { size: number }) {
   const { colors } = useTheme();
   return <Image source={MILAGRE_MARK} style={{ width: size, height: size, tintColor: colors.ink2 }} />;
 }

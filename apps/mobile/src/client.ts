@@ -242,7 +242,7 @@ function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | unde
 }
 
 function rpcDeadline(method: string, timeoutMs: number) {
-  if (method === "agent:update-cli") return Math.max(timeoutMs, 1_200_000);
+  if (method === "agent:update-cli" || method === "agent:install-offer") return Math.max(timeoutMs, 1_200_000);
   if (method === "link:delete") return Math.max(timeoutMs, LINK_DELETE_MS);
   if (method === "browser:page-url") return Math.max(timeoutMs, PAGE_URL_MS);
   if (LONG_CALLS.has(method)) return Math.max(timeoutMs, 330_000);
@@ -324,6 +324,31 @@ async function openSnapshot(
   }
   const opened = await call(kind, link ? owner.slice("milagre-link:".length) : owner);
   return phoneSnapshot(await read(link ? owner : (opened.path ?? owner)));
+}
+
+async function readAnswer(response: Answer, body: unknown, through: boolean) {
+  // Cloudflare and proxies answer with an HTML page when the request never reaches the host.
+  let value;
+  try {
+    value = JSON.parse(await response.text());
+  } catch {
+    const method = (body as { method?: string } | undefined)?.method;
+    if (response.ok && (method === "agent:install-offer" || method === "app-update:install-version")) throw lost();
+    throw Object.assign(
+      new Error(
+        [401, 403].includes(response.status)
+          ? through
+            ? "Your computer refused this phone. Scan its code again in Settings → Phone & sharing."
+            : "Your computer's Cloudflare access was refused. Scan its pairing code again."
+          : response.status >= 500
+            ? "Your computer isn't answering. Check that Milagre and its mobile host are running on it."
+            : `Unexpected response from your computer (${response.status}).`,
+      ),
+      { status: response.status },
+    );
+  }
+  if (value?.v !== 1) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+  return value;
 }
 
 const CACHED_ROUTES = 200;
@@ -464,25 +489,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       };
     } else response = await overHttp(route, headers, sent, signal);
     if (response.status === 304 && cached.has(route)) return cached.get(route)!.value as T;
-    let value;
-    // Cloudflare and proxies answer with an HTML page when the request never reaches the host.
-    try {
-      value = JSON.parse(await response.text());
-    } catch {
-      throw Object.assign(
-        new Error(
-          [401, 403].includes(response.status)
-            ? through
-              ? "Your computer refused this phone. Scan its code again in Settings → Phone & sharing."
-              : "Your computer's Cloudflare access was refused. Scan its pairing code again."
-            : response.status >= 500
-              ? "Your computer isn't answering. Check that Milagre and its mobile host are running on it."
-              : `Unexpected response from your computer (${response.status}).`,
-        ),
-        { status: response.status },
-      );
-    }
-    if (value?.v !== 1) throw new Error("Incompatible daemon response. Update the app and daemon together.");
+    const value = await readAnswer(response, body, Boolean(through));
     if (opening) {
       opening.replied = true;
       if ("opened" in value) opening.opened = value.opened;

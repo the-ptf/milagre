@@ -379,3 +379,38 @@ test("a Project opened from a computer's offline copy, and a window's note about
     ],
   );
 });
+
+test("a paired desktop can only request an offered Claude or Antigravity release on the same computer", async () => {
+  const installs = [];
+  let paired = studio;
+  const offers = [
+    { provider: "claude", version: "1.2.3", queueState: "available" },
+    { provider: "antigravity", version: "2.0.1", queueState: "failed" },
+    { provider: "codex", version: "1.0.0" },
+  ];
+  const { call } = setup({
+    list: () => [paired],
+    invoke: async (id, method, args) => {
+      assert.equal(id, studio.id);
+      if (method === "agent:provider-updates") return offers;
+      assert.equal(method, "agent:install-offer");
+      installs.push(args);
+      return { ok: true };
+    },
+  });
+  const install = (...args) => call("computers:invoke", studio.id, "agent:install-offer", args);
+  await assert.rejects(call("computers:invoke", studio.id, "agent:update-cli", ["claude", "1.2.3"]), /Not available on a remote computer/);
+  for (const args of [["claude"], ["codex", "1.0.0"], ["claude", "9.9.9"], ["claude", "1.2.3", "extra"]]) await assert.rejects(install(...args), /CLI update/);
+  const requestId = crypto.randomUUID();
+  await install("claude", "1.2.3", requestId);
+  await install("antigravity", "2.0.1");
+  offers[0].queueState = "updating";
+  await assert.rejects(install("claude", "1.2.3"), /no longer available/);
+  const switched = install("antigravity", "2.0.1");
+  paired = { ...studio, addedAt: 10 };
+  await assert.rejects(switched, /no longer available/);
+  assert.deepEqual(installs, [
+    ["claude", "1.2.3", requestId],
+    ["antigravity", "2.0.1"],
+  ]);
+});

@@ -460,3 +460,17 @@ test("a deferred updater loads on the first check, with the settings and listene
   assert.equal(updater.loaded(), real);
   assert.equal(loads, 1);
 });
+
+test("a check that replaces the staged release prevents a previously selected restart", async () => {
+  const { controller, updater, counts } = fixture();
+  updater.emit("update-downloaded", { version: "1.2.3" });
+  updater.checkForUpdates = async () => updater.emit("update-downloaded", { version: "1.2.4" });
+  const checking = controller.check(true);
+  await assert.rejects(controller.installVersion("1.2.3"), /no longer ready/);
+  await checking;
+  assert.equal(counts().stops, 0);
+  assert.equal(counts().installs, 0);
+  await controller.installVersion("1.2.4");
+  await controller.install();
+  assert.equal(counts().installs, 1);
+});
