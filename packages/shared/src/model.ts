@@ -1046,8 +1046,6 @@ export interface ChatSendRequest {
   fastMode?: boolean;
   /** How long Claude's replies run; Claude only, Codex ignores it. */
   replies?: "concise" | "normal";
-  /** Apply bundled TLDR writing rules to both providers. Defaults to true. */
-  tldrEnabled?: boolean;
   /** A PR-blocker pill's action. Milagre checks it and writes the body, prompt and context itself, ignoring the ones sent. */
   prAction?: { action: PullRequestBlocker; pr: number; url: string; projectId?: string };
   /** The first message of a Chat started from an issue. Milagre reads the issue and writes the body, prompt and context itself. */

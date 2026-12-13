@@ -56,7 +56,7 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   const { sessionId } = await studio.client.call("chat:send", [
     { projectPath: studio.project, worktreeId, body: "Fleet transcript", provider: "codex", model: "demo", permissionMode: "ask" },
   ]);
-  await action(studio, { op: "projects", projects: [studio.project] });
+  await action(studio, { op: "read" });
   const key = boxKeyPair(random);
   await studio.client.call("phone:open-pairing", []);
   const independent = studio.dial(connectPhone, { key, token: studio.token });
@@ -95,7 +95,7 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   await action(studio, { op: "migrate", keys: [b64url(key.publicKey)] });
   await independent.closed;
   const dial = () => studio.dial(connectPhone, { key, token: FLEET_CHANNEL_TOKEN });
-  const device = dial();
+  let device = dial();
   assert.ok((await device.hello()).channel);
   let id = 0;
   async function rpc(input, method, args) {
@@ -114,6 +114,13 @@ test("one approval admits a phone to Studio with the approving Mac offline, unti
   const recent = await rpc(device, "project:recent", []);
   assert.equal(recent.status, 200, recent.body.error?.message);
   assert.equal(recent.body.result[0].path, studio.project);
+  await action(studio, { op: "exclude", excluded: [studio.project] });
+  await device.closed;
+  assert.equal((await dial().hello()).error.code, "bad-token");
+  await action(studio, { op: "exclude", excluded: [] });
+  device = dial();
+  assert.ok((await device.hello()).channel);
+  assert.equal((await rpc(device, "project:recent", [])).body.result[0].path, studio.project);
   device.request(++id, {
     path: "/snapshot?projectPath=" + encodeURIComponent(studio.project),
   });

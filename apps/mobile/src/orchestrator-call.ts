@@ -3,6 +3,10 @@ import type { OrchestratorMessage, OrchestratorSettings } from "@milagre/shared/
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
 import { callTerms, speechModelFor } from "@milagre/shared/dictation";
 import {
+  dueStops,
+  holdThinking,
+  resumeAll,
+  toggleMicrophone,
   micWatchdog,
   checkInterruption,
   createEchoGate,
@@ -151,6 +155,39 @@ async function prepareCall(client: Client, language: Language, silero: PhoneSile
   return { model, silero: detector };
 }
 
+/** Whether the caller muted themselves, at any point of the call, through the shared rule in `toggleMicrophone`. */
+function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void) {
+  const [muted, setMuted] = useState(false);
+  const micOff = useRef(false);
+  const toggle = useCallback(
+    (carryOn: { speaking: () => boolean; waiting: () => boolean }) => {
+      const off = toggleMicrophone({ live, micOff }, move, carryOn);
+      if (off !== null) setMuted(off);
+    },
+    [live, move],
+  );
+  const reset = useCallback(() => {
+    micOff.current = false;
+    setMuted(false);
+  }, []);
+  return useMemo(() => ({ muted, micOff, toggle, reset }), [muted, toggle, reset]);
+}
+
+/** The check whether a voice over the reply was a real interruption ends, and the reply is back at full volume. */
+function endConfirm(confirming: { current: unknown }, speaker: PhoneSpeaker | null) {
+  if (!confirming.current) return false;
+  confirming.current = null;
+  speaker?.duck(false);
+  return true;
+}
+
+function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => void) {
+  if (!current?.paused) return false;
+  current.resume();
+  move("speaking");
+  return true;
+}
+
 /**
  * A spoken conversation with the Orchestrator from the phone: the microphone, speech detection and speech-to-text run
  * on the phone; Bochecha's voice is made by the computer (Kokoro in the host) and played here sentence by sentence.
@@ -162,6 +199,7 @@ export function useOrchestratorCall(
   send: (text: string, call: string) => Promise<unknown>,
   voices: Voices,
   terms: readonly string[] = [],
+  stopMessage: (messageId: string) => Promise<unknown> = () => Promise.resolve(),
 ) {
   const [phase, setPhase] = useState<CallPhase>("off");
   const [error, setError] = useState<{ text: string; at: number; checkChat: boolean } | null>(null);
@@ -175,6 +213,8 @@ export function useOrchestratorCall(
   const silero = useRef<PhoneSilero | null>(null);
   const playback = useRef<PhoneSpeaker | null>(null);
   const waiting = useRef<CallWaiting | null>(null);
+  const held = useRef<CallWaiting | null>(null);
+  const unstopped = useRef<NonNullable<CallRefs["unstopped"]>["current"]>([]);
   const model = useRef<string>(speechModelFor("phone", undefined).id);
   const echoGate = useRef(createEchoGate());
   const confirming = useRef<ReturnType<typeof checkInterruption> | null>(null);
@@ -182,24 +222,22 @@ export function useOrchestratorCall(
   const request = useRef(spokenRequest({ holdMs: CONTINUATION_MS.phone }));
   const fail = useCallback((text: string, checkChat = false) => setError({ text, at: Date.now(), checkChat }), []);
   const known = useRef(messages);
-  const config = useRef({ voices, client, send, terms });
+  const config = useRef({ voices, client, send, terms, stopMessage });
   useLayoutEffect(() => {
     known.current = messages;
-    config.current = { voices, client, send, terms };
+    config.current = { voices, client, send, terms, stopMessage };
   });
   const cue = useRef<CallRefs["cue"]["current"]>(null);
-  const refs = useMemo<CallRefs>(() => ({ live, waiting, callRef, spokenText, playback, cue }), []);
+  const refs = useMemo<CallRefs>(() => ({ live, waiting, held, callRef, spokenText, playback, cue, unstopped }), []);
 
   const move = useCallback((next: CallPhase) => {
     if (next === "speaking" && live.current !== "speaking") tracker.current.reset();
-    if (next !== "speaking" && confirming.current) {
-      confirming.current = null;
-      playback.current?.duck(false);
-    }
+    if (next !== "speaking") endConfirm(confirming, playback.current);
     live.current = next;
-    tracker.current.setStrict(next === "speaking");
+    tracker.current.setStrict(next === "speaking" || next === "thinking");
     setPhase(next);
   }, []);
+  const mute = useMute(live, move);
 
   const stopSpeaking = useCallback((cancel = true) => {
     const current = playback.current;
@@ -216,17 +254,11 @@ export function useOrchestratorCall(
   const listen = useCallback(() => {
     if (live.current === "off") return;
     tracker.current.reset();
-    move("listening");
+    move(mute.micOff.current ? "muted" : "listening");
     void resumeMic();
-  }, [move, resumeMic]);
+  }, [move, mute.micOff, resumeMic]);
 
-  const resumeSpeaking = useCallback(() => {
-    const current = playback.current;
-    if (!current?.paused) return false;
-    current.resume();
-    move("speaking");
-    return true;
-  }, [move]);
+  const resumeSpeaking = useCallback(() => resumeReply(playback.current, move), [move]);
 
   const timing = useRef<ReturnType<typeof voiceTiming> | null>(null);
   const notice = useRef<{ text: string; line?: Line } | null>(null);
@@ -243,11 +275,15 @@ export function useOrchestratorCall(
         fail: (text) => fail(text, true),
         create: (options) => createPhoneSpeaker({ ...options, level }),
         synthesize: (line) => synthesizeOn(config.current, line),
+        stopMessage: (messageId) => void config.current.stopMessage(messageId).catch(() => {}),
       }),
     [refs, listen, move, stopSpeaking, fail],
   );
 
   const transcribe = useCallback((audio: Float32Array) => transcribeCall(audio, config.current, model.current), []);
+
+  const resumeWaiting = useCallback(() => response().resume(known.current), [response]);
+  const carryOn = useCallback(() => resumeAll({ speaking: resumeSpeaking, waiting: resumeWaiting }), [resumeSpeaking, resumeWaiting]);
 
   const endTurn = useCallback(
     async (audio: Float32Array, written: Promise<string> | null = null) => {
@@ -266,20 +302,23 @@ export function useOrchestratorCall(
       const heard = await ended.text;
       if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
       if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!resumeSpeaking() && live.current === "listening") listen();
+        if (!carryOn() && live.current === "listening") listen();
         return;
       }
       setError(null);
       response().send(heard, turn, known.current, config.current.send);
     },
-    [fail, listen, response, resumeSpeaking, setError, transcribe],
+    [carryOn, fail, listen, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
     (event: TurnEvent) => {
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
-      if (now !== "listening" && now !== "speaking") return;
+      if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
+        playback.current?.pause();
+        move("listening");
+      } else if (now !== "listening" && now !== "speaking") return;
       if (event.type === "start") void config.current.client?.call("orchestrator:call:warm", [{ voices: config.current.voices }]).catch(() => {});
       if (event.type === "start" && now === "speaking" && playback.current) {
         request.current.clear();
@@ -287,19 +326,17 @@ export function useOrchestratorCall(
         confirming.current = checkInterruption();
         return;
       }
-      if (confirming.current && (event.type === "misfire" || event.type === "timeout")) {
-        confirming.current = null;
-        playback.current?.duck(false);
+      if ((event.type === "misfire" || event.type === "timeout") && endConfirm(confirming, playback.current)) {
         tracker.current.reset();
         return;
       }
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
-      if (event.type === "misfire") return void resumeSpeaking();
+      if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;
       if (event.type === "pause" && !confirming.current) early.current.start(turn, event.voiced, () => transcribe(tracker.current.heard()));
       if (event.type === "timeout") void endTurn(event.audio, early.current.take(turn, event.voiced));
     },
-    [endTurn, resumeSpeaking, transcribe],
+    [carryOn, endTurn, move, refs, transcribe],
   );
 
   /** Whether a voice over the reply lasted long enough to stop it, or was only a bump: lowered, then judged. */
@@ -307,8 +344,7 @@ export function useOrchestratorCall(
     (chance: number) => {
       const confirmed = confirming.current?.(chance);
       if (confirmed == null) return;
-      confirming.current = null;
-      playback.current?.duck(false);
+      endConfirm(confirming, playback.current);
       if (confirmed && playback.current) {
         playback.current.pause();
         move("listening");
@@ -319,7 +355,7 @@ export function useOrchestratorCall(
 
   const onFrame = useCallback(
     (frame: Float32Array) => {
-      if (live.current === "off" || live.current === "muted" || live.current === "setup") return;
+      if (live.current === "off" || live.current === "muted" || live.current === "setup" || mute.micOff.current) return;
       const loud = loudness.current(frame);
       const chance = silero.current ? silero.current.feed(frame) : loud.chance;
       if (live.current === "listening") level.current = waveLevel(loud.power) * (chance > 0.5 ? 1 : 0.3);
@@ -329,13 +365,16 @@ export function useOrchestratorCall(
       confirmInterrupt(speech);
       if (event) onTurn(event);
     },
-    [confirmInterrupt, onTurn],
+    [confirmInterrupt, mute.micOff, onTurn],
   );
   useLayoutEffect(() => {
     onFrameRef.current = onFrame;
   }, [onFrame]);
 
   useEffect(() => speakReply(messages, refs, response().speaker), [messages, refs, response]);
+  useEffect(() => {
+    for (const id of dueStops(messages, refs)) void config.current.stopMessage(id).catch(() => {});
+  }, [messages, refs]);
   useEffect(() => {
     if (phase === "thinking")
       return replyTimeout(refs, {
@@ -350,12 +389,15 @@ export function useOrchestratorCall(
     move("off");
     setCallId(null);
     waiting.current = null;
+    held.current = null;
+    unstopped.current = [];
+    mute.reset();
     request.current.clear();
     stopSpeaking();
     tracker.current.reset();
     level.current = 0;
     microphone.close(chime);
-  }, [microphone, move, stopSpeaking]);
+  }, [microphone, move, mute, stopSpeaking]);
 
   const start = useCallback(async () => {
     const host = config.current.client;
@@ -388,25 +430,22 @@ export function useOrchestratorCall(
   }, [end, fail, listen, microphone, move, response]);
 
   const toggleMute = useCallback(() => {
-    if (live.current !== "muted" && live.current !== "listening") return;
     tracker.current.reset();
     request.current.clear();
-    if (live.current === "muted") {
-      if (!resumeSpeaking()) move("listening");
-      return;
-    }
     level.current = 0;
-    move("muted");
-  }, [move, resumeSpeaking]);
+    endConfirm(confirming, playback.current);
+    mute.toggle({ speaking: resumeSpeaking, waiting: resumeWaiting });
+  }, [mute, resumeSpeaking, resumeWaiting]);
 
+  /** Cuts the reply or the thinking short and listens: a tap on the mascot. */
   const interrupt = useCallback(() => {
-    if (live.current !== "speaking" && !playback.current?.paused) return;
-    waiting.current = null;
+    if (live.current !== "speaking" && live.current !== "thinking" && !playback.current?.paused) return;
+    response().abandon(known.current);
     request.current.clear();
     stopSpeaking();
     level.current = 0;
     listen();
-  }, [listen, stopSpeaking]);
+  }, [listen, response, stopSpeaking]);
 
   useEffect(
     () => () => {
@@ -421,14 +460,14 @@ export function useOrchestratorCall(
 
   const setup = useCallUpkeep(phase, client, microphone, fail, end);
 
-  return { phase, callId, error, level, setup, start, end, toggleMute, interrupt };
+  return { phase, muted: mute.muted, callId, error, level, setup, start, end, toggleMute, interrupt };
 }
 
 /** The call for the Orchestrator conversation, with the voice, speed and language from its settings. */
 export function useConversationCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
-  store: { send: (text: string, options: { call: string }) => Promise<unknown> },
+  store: { send: (text: string, options: { call: string }) => Promise<unknown>; act: (method: string, args: unknown[]) => Promise<unknown> },
   settings: OrchestratorSettings,
   hints: { projects: readonly string[]; tasks: readonly string[] },
 ) {
@@ -436,5 +475,6 @@ export function useConversationCall(
   const voices = useMemo(() => ({ ...callVoices, speed: callSpeed, language: callLanguage }), [callVoices, callSpeed, callLanguage]);
   const { projects, tasks } = hints;
   const terms = useMemo(() => callTerms({ name, projects, tasks }), [name, projects, tasks]);
-  return useOrchestratorCall(client, messages, (text, id) => store.send(text, { call: id }), voices, terms);
+  const stop = useCallback((messageId: string) => store.act("orchestrator:message:stop", [messageId]), [store]);
+  return useOrchestratorCall(client, messages, (text, id) => store.send(text, { call: id }), voices, terms, stop);
 }

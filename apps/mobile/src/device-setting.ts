@@ -54,13 +54,13 @@ export function deviceSetting<T>(
   initial: T,
   parse: (saved: string) => T,
   serialize: (value: T) => string,
-  { reportFailures = false, storage = unlockedStorage }: { reportFailures?: boolean; storage?: SettingStorage } = {},
+  { whenMissing = initial, reportFailures = false, storage = unlockedStorage }: { whenMissing?: T; reportFailures?: boolean; storage?: SettingStorage } = {},
 ) {
   return phoneSetting(
     initial,
     async () => {
       const saved = await storage.getItemAsync(key);
-      return saved === null ? initial : parse(saved);
+      return saved === null ? whenMissing : parse(saved);
     },
     async (next) => {
       const saving = storage.setItemAsync(key, serialize(next));

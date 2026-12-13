@@ -43,7 +43,7 @@ function FleetPage() {
       relayHost: member.host.url,
     });
   }
-  const params = useLocalSearchParams<{ id?: string; invite?: string }>();
+  const params = useLocalSearchParams<{ id?: string; invite?: string; scanned?: string }>();
   async function connect(member: FleetMember) {
     if (!member.host) return;
     await savedHosts.restoreFleet(relayAddress(member.host.hostId));
@@ -61,7 +61,13 @@ function FleetPage() {
       router.replace("/projects");
   }
   const initialLink = params.id && params.invite ? `milagre://fleet?id=${params.id}&invite=${params.invite}` : "";
-  const ui = useFleet({ command: fleetCommand, connect, initialLink }),
+  const ui = useFleet({
+      command: fleetCommand,
+      connect,
+      initialLink,
+      scanToken: params.scanned,
+      scanInvite: () => router.push({ pathname: "/add-computer", params: { fleet: "1" } }),
+    }),
     map = ui.map;
   const inviteLink = ui.invitation?.link;
   const qr = useMemo(() => (inviteLink ? fleetQr(inviteLink) : null), [inviteLink]);

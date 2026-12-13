@@ -57,7 +57,7 @@ import { useSettings } from "../lib/settings";
 import { LoadingMark } from "./StartupSplash";
 import { useComposerEdit } from "./composer/use-composer-edit";
 import { MessageTranscript } from "./transcript/MessageTranscript";
-import { useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
+import { composerRun, useComposerLayout, useNewChatSetup, useUndoFlow } from "./composer/composer-hooks";
 import { ReplyProviders, TranscriptContexts, TranscriptSlots } from "./transcript/ChatTranscript";
 import { NewChatHeader } from "./NewChatHeader";
 import { ComposerFooter } from "./composer/ComposerFooter";
@@ -206,6 +206,7 @@ export function ChatComposer({
   selectedModel,
   onModelChange,
   capability,
+  capabilityOf,
   effort,
   onEffortChange,
   ultracode,
@@ -276,10 +277,7 @@ export function ChatComposer({
     root.current?.querySelector<HTMLElement>("[data-prompt-editor]")?.focus();
     setup.newChatChange?.(key, home, others);
   });
-  const compactionFeedback = useCompactionFeedback(
-    messages.findLast((item) => compactionContext(item)),
-    runtimeChat,
-  );
+  const compactionFeedback = useCompactionFeedback(messages.findLast(compactionContext), runtimeChat);
   const history = chatHistory(messages);
   const artifactSteps = useMemo(() => (streamingSteps?.length ? [...history.steps, ...streamingSteps] : history.steps), [history.steps, streamingSteps]);
   const { userMessages, promptHistory } = history;
@@ -572,9 +570,9 @@ export function ChatComposer({
             <div
               data-chat-width={appearance.chatWidth}
               data-composer-wrap
-              className={`chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
+              className={`group/composer-wrap chat-gutter relative mx-auto w-full max-w-[var(--chat-width)] shrink-0 p-1.5 ${isNewChat ? "" : "pointer-events-auto z-20 -mt-1.5"}`}
             >
-              <UpdatePillSlot className={`bottom-full ${isNewChat ? "mb-2" : "mb-1.5"}`} />
+              <UpdatePillSlot className={`bottom-full group-has-[[data-model-picker]]/composer-wrap:[&>*]:hidden ${isNewChat ? "mb-2" : "mb-1.5"}`} />
               {sideQuestions.overlay}
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
@@ -657,7 +655,7 @@ export function ChatComposer({
                     compactionFeedback={compactionFeedback}
                     {...queuedCompaction(messages, queue)}
                     {...editFlow.composer(sendBlocked)}
-                    runningProvider={sessionProvider}
+                    {...composerRun(session, sessionProvider)}
                     suggestion={!approval && !asking && (!activity || activity.activity === "idle") ? suggestion : undefined}
                     models={models}
                     cliStatus={cliStatus}
@@ -667,6 +665,7 @@ export function ChatComposer({
                     selectedModel={selectedModel}
                     onModelChange={onModelChange}
                     capability={capability}
+                    capabilityOf={capabilityOf}
                     effort={effort}
                     onEffortChange={onEffortChange}
                     ultracode={ultracode}

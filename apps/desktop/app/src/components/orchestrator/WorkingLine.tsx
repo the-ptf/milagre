@@ -3,6 +3,7 @@ import { ArrowDown01Icon, GitMergeIcon, Tick02Icon } from "@hugeicons/core-free-
 import { cheerLabel } from "@milagre/shared/orchestrator-thread";
 import { useMotionScale } from "../../lib/ease";
 import { HOVER_FILL } from "../agents/StepRow";
+import { Button } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SweepText } from "../primitives/SweepText";
 import { Mascot, type Look } from "./Mascot";
@@ -18,8 +19,23 @@ const LOOKS: Look[] = [
   { x: 0, y: -0.7 },
 ];
 
-/** While the Orchestrator reads a message or places a task: Pebble looking around, what it is doing, and for how long. */
-export function WorkingLine({ since, color, status }: { since: number; color: string; status: string }) {
+/**
+ * While the Orchestrator reads a message or places a task: Pebble looking around, what it is doing, and for how long.
+ * `onStop` stops the work on the owner's message `messageId`, so a new question doesn't wait behind it.
+ */
+export function WorkingLine({
+  since,
+  color,
+  status,
+  messageId,
+  onStop,
+}: {
+  since: number;
+  color: string;
+  status: string;
+  messageId?: string;
+  onStop?: (messageId: string) => void;
+}) {
   const scale = useMotionScale();
   const [tick, setTick] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -40,6 +56,11 @@ export function WorkingLine({ since, color, status }: { since: number; color: st
         </SweepText>
         <span className="shrink-0 tabular-nums">· {Math.max(0, Math.floor((now - since) / 1000))}s</span>
       </span>
+      {messageId && onStop && (
+        <Button variant="quiet" size={24} data-orchestrator-stop onClick={() => onStop(messageId)}>
+          Stop
+        </Button>
+      )}
     </div>
   );
 }

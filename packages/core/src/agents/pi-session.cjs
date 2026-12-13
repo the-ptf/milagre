@@ -24,6 +24,7 @@ const {
 const { watchStart } = require("./start-watch.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, insideWorkspace, writesRemote } = require("./permissions.cjs");
 const { PendingQuestions } = require("./questions.cjs");
+const { directExposure } = require("./tool-loading.cjs");
 
 const PROVIDER = "pi";
 const START_TIMEOUT_MS = 60_000;
@@ -66,7 +67,6 @@ class PiSession {
     readOnlyRoots,
     access = new WorkspaceAccess({ cwd, workspaceRoots, readOnlyRoots }),
     workspaceInstructions,
-    tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
     executionAdvisor = false,
@@ -85,7 +85,6 @@ class PiSession {
       emit,
       access,
       workspaceInstructions,
-      tldrEnabled,
       sharedLink,
       analysisOnly,
       executionAdvisor,
@@ -295,7 +294,7 @@ class PiSession {
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
     if (this.closed) throw sessionClosedError();
     const servers = [
-      ...(url ? [{ name: "milagre", config: { url, ...(local ? { exposure: "deferred" } : {}) } }] : []),
+      ...(url ? [{ name: "milagre", config: { url, ...(local ? { exposure: "deferred" } : { toolExposure: directExposure() }) } }] : []),
       ...(extras?.servers ?? []).map((def) => mcpServer(def, local)).filter(Boolean),
     ];
     const instructions = `${sessionInstructions(this)}\n\n${workspaceNote(this.cwd, this.access.roots)}`;

@@ -1,4 +1,6 @@
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+const { alwaysSteers } = require("@milagre/shared/queued-messages");
+const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 const { randomUUID } = require("node:crypto");
 
 const withoutDraft = ({
@@ -19,6 +21,11 @@ function withLimitFields(state, sessionId, fields) {
     else next[name] = value;
   }
   return { ...state, sessions: { ...state.sessions, [sessionId]: next } };
+}
+function withoutLimitResume(session) {
+  if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return session;
+  const { limitResume: _pending, ...rest } = session;
+  return session.limitTurn ? { ...rest, limitTurn: { ...session.limitTurn, automatic: false } } : rest;
 }
 function duplicateSend(message) {
   return { sessionId: message.session_id, started: Promise.resolve(null), duplicate: true };
@@ -81,13 +88,12 @@ function withNativeSessions(session, current, parked) {
   return { ...rest, ...(current ? { native_session_id: current } : {}), ...(Object.keys(parked).length ? { native_sessions: parked } : {}) };
 }
 
-const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tldrEnabled }) => ({
+const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies }) => ({
   permissionMode,
   effort,
   ultracode,
   fastMode,
   replies,
-  tldrEnabled,
 });
 
 function queueEntry(request, { images, provider, queuedAt }) {
@@ -146,9 +152,20 @@ function sendRolledBack(session, staged, original, kept) {
   return next;
 }
 
+/**
+ * Whether a new message sent while `provider` runs a turn waits in the queue instead of steering it: it asked to wait
+ * and isn't in one of Angelo's own Chats, which always steer, or the turn can't take it.
+ */
+function waitsForTurn(request, session, provider, { compaction, compacting, guard }) {
+  if (!provider || request.fromQueue !== undefined) return false;
+  return (request.delivery === "queue" && !alwaysSteers(session)) || compaction || compacting || Boolean(guard) || !providerCapabilities(provider).steer;
+}
+
 module.exports = {
+  waitsForTurn,
   duplicateSend,
   withLimitFields,
+  withoutLimitResume,
   withoutDraft,
   sentMessage,
   withoutQueued,

@@ -129,7 +129,7 @@ test("a message's run choices: the model and mode as picked, effort, Ultracode a
   const opus = { id: "claude-opus-5-5", provider: "claude", label: "Opus 5.5" } as ModelOption;
   const haiku = { id: "claude-haiku-5-5", provider: "claude", label: "Haiku 5.5" } as ModelOption;
   const picks = { permissionMode: "ask", effort: "max", ultracode: true, fastMode: true } as const;
-  const style = { claudeReplies: "concise", tldrEnabled: true } as const;
+  const style = { claudeReplies: "concise" } as const;
   assert.deepEqual(runChoices(opus, null, picks, style), {
     provider: "claude",
     model: "claude-opus-5-5",
@@ -138,7 +138,6 @@ test("a message's run choices: the model and mode as picked, effort, Ultracode a
     ultracode: true,
     fastMode: true,
     replies: "concise",
-    tldrEnabled: true,
   });
   const lean = runChoices(haiku, null, picks, style);
   assert.deepEqual([lean.effort, lean.ultracode, lean.fastMode], [undefined, false, false]);

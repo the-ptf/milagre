@@ -1237,14 +1237,13 @@ function createRuntime(options) {
     ports,
     routing,
     scopeStates,
-    turnDefaults,
     browsers,
     simulators,
     simulatorToolDefinitions,
     claudeConfigDir: () => accounts.directory("claude", "default"),
     isClosing: () => closing,
   });
-  btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit });
+  btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, emit });
   ({ advisorDelivery, advisors, advisorStore } = advisorServices);
   const linkWorkspaces = createLinkWorkspaces({
     store: linkStore,
@@ -1528,13 +1527,12 @@ function createRuntime(options) {
     dataOwner.release();
   });
   const taskRuntime = registerOrchestrator(
-    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
+    { commands, dataDir, emit, chats, agents, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, validation },
     {
       projectRegistry,
       projectName,
       updateProject,
       defaultProjectBase,
-      stopChat,
       archiveChat,
       patchChat,
       respondPermission,

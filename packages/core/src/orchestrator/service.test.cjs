@@ -1038,7 +1038,8 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     tasks.slice(-20).map((task) => task.id),
   );
 
-  const task = await orchestrator.send("what needs me?", { call: "call-1" });
+  const task = await orchestrator.send("what needs me?", { call: "call-1", sentAs: "sending-3" });
+  assert.equal(store.read().messages.find((message) => message.text === "what needs me?")?.sentAs, "sending-3", "the phone finds its message again");
   await settled(orchestrator, task.id);
   assert.deepEqual(readsAtRoute, { projects: 1, statuses: 20 }, "the route used what warming read");
   assert.ok(store.read().messages.some((message) => message.text === "Two need you."));
@@ -1379,7 +1380,7 @@ test("removing a queued scope lookup settles just its selection without another 
           },
         });
       let chats = host();
-      chats.startingTurns.set(key, { provider: "claude" });
+      chats.startingTurns.set(key, { provider: "kiro" });
       const accepted = Promise.withResolvers();
       ports.send = (request) => {
         const sending = chats.send(request);
@@ -1414,7 +1415,7 @@ test("removing a queued scope lookup settles just its selection without another 
       }
       if (phase !== "live" && phase !== "save failure") {
         chats = host();
-        chats.startingTurns.set(key, { provider: "claude" });
+        chats.startingTurns.set(key, { provider: "kiro" });
         current = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
         angelo = createOrchestrator({ store: current, ports });
         assert.equal(current.task(task.id).state, "failed");

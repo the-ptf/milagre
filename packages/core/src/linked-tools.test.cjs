@@ -8,18 +8,21 @@ const { createLinkedReads, inputSchema, linkedToolDefinitions, replyAfter, runTo
 const { createLinkedMcpServer } = require("./linked-mcp-server.cjs");
 const { configuredHelper } = require("./git/test-helpers.cjs");
 
-test("a lookup continues through in-turn answers and stops at the next independent request", () => {
+test("a lookup continues through in-turn answers and a later request that steered it says how that turn ended", () => {
   const ask = { session_id: 2, role: "user", body: "Which PRs merged?", clientMessageId: "lookup" };
   const question = { session_id: 2, role: "assistant", body: "Which repository?" };
   const answer = { session_id: 2, role: "user", body: "Milagre", answered: [] };
   const next = { session_id: 2, role: "user", body: "Milagre restarted. Continue where you left off." };
   const result = { session_id: 2, role: "assistant", outcome: "completed", body: "Two PRs merged." };
   assert.deepEqual(replyAfter([ask, question, answer, result], 2, "lookup"), { outcome: "completed", text: result.body });
-  assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: null, text: "" });
+  assert.equal(replyAfter([ask, question, answer, next], 2, "lookup"), null, "the steered turn is still running");
+  assert.deepEqual(replyAfter([ask, question, answer, next, result], 2, "lookup"), { outcome: "steered", text: "", ended: "completed" });
   assert.deepEqual(replyAfter([ask, { ...question, body: "Checking…" }, next, result], 2, "lookup"), {
-    outcome: "failed",
-    text: "the lookup was interrupted before Chat saved a result",
+    outcome: "steered",
+    text: "Checking…",
+    ended: "completed",
   });
+  assert.equal(replyAfter([ask, next, { ...result, outcome: "cancelled" }], 2, "lookup").ended, "cancelled");
   assert.equal(replyAfter([ask, next, result], 2, "lookup", true).outcome, "failed");
 });
 

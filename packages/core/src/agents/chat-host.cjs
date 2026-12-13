@@ -1,6 +1,8 @@
 const {
+  waitsForTurn,
   duplicateSend,
   withLimitFields,
+  withoutLimitResume,
   withoutDraft,
   sentMessage,
   withoutQueued,
@@ -609,7 +611,7 @@ class ChatHost {
           if (result.changed && event.type === "turn-failed" && event.limit?.accountId && turn) {
             const session = recorded.sessions[sessionId];
             const source = next.messages.findLast((message) => message.session_id === sessionId);
-            const { prompt, ...options } = turn;
+            const { prompt, starter: _starter, ...options } = turn;
             if (source?.context?.kind === "limit")
               recorded = withLimitFields(recorded, sessionId, {
                 limitTurn: {
@@ -829,9 +831,7 @@ class ChatHost {
     let preparation = null;
     let waitFor = null;
     let newTask = false;
-    let pendingId;
-    let originalSession;
-    let stagedSession;
+    let pendingId, originalSession, stagedSession;
     let queuedEntry = null;
     let duplicate = null;
     let recoveryToken;
@@ -921,11 +921,7 @@ class ChatHost {
         const compacting =
           (this.runs[chatId] || this.startingTurns.has(chatId)) &&
           latest.messages.findLast((item) => item.session_id === session.id && item.role === "user")?.context?.kind === "compaction";
-        if (
-          runningProvider &&
-          request.fromQueue === undefined &&
-          (request.delivery === "queue" || compaction || compacting || this.activeTurn(chatId)?.guard || !providerCapabilities(runningProvider).steer)
-        ) {
+        if (waitsForTurn(request, session, runningProvider, { compaction, compacting, guard: this.activeTurn(chatId)?.guard })) {
           queuedEntry = queueEntry(request, { images: storedImages, provider: runProvider, queuedAt: this.now() });
           target = { chatId, sessionId: session.id };
           modeRevision = this.writeMode.revision(chatId);
@@ -993,7 +989,7 @@ class ChatHost {
           preparation = { controller: new AbortController(), done, settle, dividerId, catchUp, from: handoffFrom, to: provider, sessionId: session.id };
           this.preparing.set(chatId, preparation);
         }
-        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard });
+        if (!steering) this.startingTurns.set(chatId, { provider: runProvider, guard, starter: clientMessageId });
         return {
           ...withSession,
           next_id: message.id + 1,
@@ -1050,6 +1046,7 @@ class ChatHost {
       model: runModel,
       ...turnOptions(request),
       ...(guard ? { guard } : {}),
+      starter: newTask ? clientMessageId : (this.activeTurn(target.chatId)?.starter ?? null),
       prompt: turnPrompt(brief, request.prompt || body, !newTask),
     };
     let seq;
@@ -1309,7 +1306,7 @@ class ChatHost {
             projectPath,
             (latest) => {
               let sessions = latest.sessions;
-              for (const [sessionId, { prompt, openQuestions, ...turn }] of chats) {
+              for (const [sessionId, { prompt, openQuestions, starter: _starter, ...turn }] of chats) {
                 const session = sessions[sessionId];
                 if (!session) continue;
                 if (sessions === latest.sessions) sessions = { ...latest.sessions };
@@ -1397,13 +1394,8 @@ class ChatHost {
         )
           return latest;
         if (expectedSendId) this.invalidateLimitResume(projectPath, sessionId);
-        if (!session || (!session.limitResume && (!session.limitTurn || session.limitTurn.automatic === false))) return latest;
-        const { limitResume: _pending, ...rest } = session;
-        return withLimitFields(latest, sessionId, {
-          ...rest,
-          limitResume: undefined,
-          ...(session.limitTurn ? { limitTurn: { ...session.limitTurn, automatic: false } } : {}),
-        });
+        const next = withoutLimitResume(session);
+        return next === session ? latest : { ...latest, sessions: { ...latest.sessions, [sessionId]: next } };
       },
       { chats: [] },
     );

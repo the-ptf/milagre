@@ -83,7 +83,7 @@ export function localFleetRequest(origin) {
   return (id, secret, command) => fleetRequest(id, secret, command, origin);
 }
 
-export function createFleetClient({ read, write, discard, identity, random, request = fleetRequest, now = Date.now, changed = () => {} }) {
+export function createFleetClient({ read, write, discard, identity, random, request = fleetRequest, now = Date.now, changed = () => {}, shared = () => [] }) {
   let state;
   let queue = Promise.resolve();
   let pendingRead = null;
@@ -99,10 +99,12 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     state = next;
     changed();
   }
-  const empty = () => ({ projects: [], migrated: [], checked: 0 });
+  const empty = () => ({ excluded: [], migrated: [], checked: 0 });
   async function run(command) {
     if (!state) {
-      state = { ...empty(), ...(await read()) };
+      const saved = { ...(await read()) };
+      delete saved.projects;
+      state = { ...empty(), ...saved };
       changed();
     }
     const op = command.op;
@@ -111,9 +113,9 @@ export function createFleetClient({ read, write, discard, identity, random, requ
       await save({ ...empty(), migrated: state.migrated });
       return view();
     }
-    if (op === "projects" || op === "migrate") {
+    if (op === "exclude" || op === "migrate") {
       if (!state.snapshot?.members) throw new Error("Join a fleet first.");
-      if (op === "projects") await save({ ...state, projects: [...new Set(command.projects)] });
+      if (op === "exclude") await save({ ...state, excluded: [...new Set(command.excluded)] });
       else
         await save({
           ...state,
@@ -171,7 +173,7 @@ export function createFleetClient({ read, write, discard, identity, random, requ
       fleet: state?.fleet ?? null,
       snapshot: state?.snapshot ?? null,
       checked: state?.checked ?? 0,
-      projects: state?.projects ?? [],
+      excluded: state?.excluded ?? [],
       migrated: state?.migrated ?? [],
     };
   }
@@ -182,7 +184,7 @@ export function createFleetClient({ read, write, discard, identity, random, requ
     return me?.host && member && canReach(member, me)
       ? {
           access: member.access,
-          projects: state.projects,
+          projects: shared(),
           expires: state.checked + FLEET_LEASE_MS,
         }
       : null;

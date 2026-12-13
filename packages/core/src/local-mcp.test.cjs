@@ -1810,3 +1810,52 @@ test("outside clients get Connectors' tools only through a connectors grant, wha
     require("./local-mcp-store.cjs").configurationSchema.parse({ label: "Empty", grants: { connectors: { ids: [], capabilities: ["use"] } } }),
   );
 });
+
+test("list tools return the newest items with a count of the rest, and Angelo's prompts cut short", async (t) => {
+  const { createLocalMcpRegistry } = require("./local-mcp-registry.cjs");
+  const { managementToolGroups } = require("./local-mcp-tools.cjs");
+  const { host, projectPath, caller } = steeringHost(t);
+  const chats = Array.from({ length: 60 }, (_, index) => ({ chatId: `${projectPath}#${index + 1}`, id: index + 1, archived: index % 10 === 0 }));
+  const tasks = Array.from({ length: 35 }, (_, index) => ({ id: `task-${index}`, prompt: "p".repeat(3000), request: "short" }));
+  Object.assign(host, {
+    chats: async () => chats,
+    pullRequests: async () => ({
+      items: Array.from({ length: 70 }, (_, number) => ({
+        number,
+        updatedAt: new Date(Date.UTC(2026, 0, 1 + ((number * 37) % 70))).toISOString(),
+        projects: [{ path: projectPath }],
+      })),
+    }),
+    orchestratorTasks: async () => tasks,
+  });
+  const registry = createLocalMcpRegistry({
+    connection: () => ({
+      revision: 1,
+      grants: Object.fromEntries(["projects", "chats"].map((id) => [id, { projectPaths: [projectPath], capabilities: ["read"] }])),
+    }),
+  });
+  for (const group of managementToolGroups({ host })) registry.registerToolGroup(group);
+  const run = async (name, args = {}) =>
+    JSON.parse(
+      await registry
+        .toolsFor(`agent:${caller}`)
+        .find((tool) => tool.name === name)
+        .run(args),
+    );
+
+  const listed = await run("chat_list", { projectPath });
+  assert.equal(listed.chats.length, 50);
+  assert.equal(listed.chats[0].id, 60, "newest first");
+  assert.ok(listed.chats.every((chat) => !chat.archived));
+  assert.equal(listed.more, 4, "54 unarchived Chats, 50 shown");
+  assert.equal((await run("chat_list", { projectPath, archived: true, limit: 500 })).chats.length, 60);
+
+  const prs = await run("pull_requests_list", { state: "all", limit: 20 });
+  assert.deepEqual([prs.items.length, prs.more], [20, 50]);
+  assert.equal(prs.items[0].updatedAt, "2026-03-11T00:00:00.000Z", "newest first, whatever order the queries finished in");
+
+  const shown = await run("orchestrator_tasks");
+  assert.deepEqual([shown.tasks.length, shown.tasks[0].id, shown.more], [30, "task-5", 5]);
+  assert.equal(shown.tasks[0].prompt.length, 1001);
+  assert.equal((await run("orchestrator_tasks", { taskId: "task-1" })).prompt.length, 3000, "one task comes in full");
+});

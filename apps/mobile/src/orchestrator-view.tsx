@@ -16,6 +16,8 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
+import { isPhoneHeader } from "./chat-phone-header";
+import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
 import { useConversationCall } from "./orchestrator-call";
 import { OrchestratorCallPill } from "./orchestrator-call-pill";
@@ -370,7 +372,7 @@ function Conversation({
         {mounted.map((entry) => (
           <ThreadRowView key={entry.row.key} entry={entry} highlighted={entry.row.type === "message" && highlight === entry.row.message.id} context={context} />
         ))}
-        {working ? <WorkingLine color={color} since={working.since} status={working.status} /> : null}
+        {working ? <WorkingLine color={color} {...working} onStop={(id) => act("orchestrator:message:stop", [id])} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
@@ -430,6 +432,10 @@ export function OrchestratorView() {
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);
+  const phone = isPhoneHeader(useSplitLayout().widthClass, false);
+  const projects = useOrchestratorProjects(phone ? home.client : null);
+  const { client: homeClient, hostId } = home;
+  const onAssistant = useCallback(() => openAssistantChat({ client: homeClient, hostId }, session), [homeClient, hostId, session]);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -441,8 +447,10 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
+        phone={phone}
+        projects={projects ? projects.filter((project) => project.included).length : null}
         shown={!touring}
-        onAssistant={() => openAssistantChat(home, session)}
+        onAssistant={onAssistant}
       />
       {unavailable ? (
         <EmptyState title="Update Milagre on your computer">{"This computer's Milagre doesn't have Angelo yet."}</EmptyState>

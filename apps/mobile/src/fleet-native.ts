@@ -1,5 +1,5 @@
 import { useFleetSetting, requireFleetSetting } from "./fleet-setting";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { File, Paths } from "expo-file-system";
 import { relayAddress } from "@milagre/shared/pairing-link";
 import { createFleetClient, localFleetRequest, fleetDestinations, FLEET_CHANNEL_TOKEN, type FleetCommand } from "@milagre/shared/fleet";
@@ -7,6 +7,7 @@ import { b64url } from "@milagre/shared/relay-crypto";
 import { pairingStorage } from "./pairing-storage";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
+import { fleetEmptyReason, fleetMembership, type FleetEmpty } from "./fleet-choices";
 
 const storageKey = "milagre.fleet.v1";
 const file = () => new File(Paths.document, "fleet-directory.json");
@@ -76,8 +77,18 @@ export async function fleetHosts() {
       : [],
   );
 }
+export async function fleetStatus() {
+  if (!(await useFleetSetting.load())) return "none";
+  const state = await client.command({ op: "local" });
+  return fleetMembership(useFleetSetting.get(), state);
+}
+async function fleetEmpty() {
+  if (!(await useFleetSetting.load())) return null;
+  const state = await client.command({ op: "local" });
+  return fleetEmptyReason(useFleetSetting.get(), state);
+}
 async function publishHosts() {
-  const signature = JSON.stringify(await fleetHosts());
+  const signature = JSON.stringify([await fleetStatus(), await fleetEmpty(), await fleetHosts()]);
   if (signature === hostSignature) return;
   hostSignature = signature;
   for (const listener of listeners) listener();
@@ -108,4 +119,15 @@ export function useRefreshFleet(loadHosts: () => Promise<unknown>) {
       clearInterval(timer);
     };
   }, [loadHosts, enabled]);
+}
+
+export function useFleetEmpty() {
+  const [enabled] = useFleetSetting();
+  const [reason, setReason] = useState<FleetEmpty | null>(null);
+  useEffect(() => {
+    const load = () => void fleetEmpty().then(setReason, () => setReason(null));
+    load();
+    return onFleetHosts(load);
+  }, [enabled]);
+  return reason;
 }

@@ -32,6 +32,7 @@ const { babysitDenial } = require("../babysit-guard.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { ONLY_READS, claudeCall, turnGuards } = require("../escalation-guard.cjs");
 const { toClaudeConfig } = require("../mcp/definitions.cjs");
+const { loading, toolSearchEnv } = require("./tool-loading.cjs");
 const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
 
 const QA_AGENTS = bundledAgents();
@@ -44,6 +45,9 @@ const CONCISE_STYLE = "Concise";
 
 // Claude Code prints this when --resume names a session it no longer has.
 const MISSING_CONVERSATION = /No conversation found/i;
+
+// Headless Claude Code hides TaskCreate / TaskUpdate / TaskList, and subagents keep their to-do lists in them.
+const claudeEnv = (env) => ({ ...env, ...toolSearchEnv(env), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
 
 function promptSuggestionsEnabled(directory, env) {
   if (env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION === "false") return false;
@@ -93,7 +97,7 @@ function userMessage(prompt, images = []) {
   return { type: "user", uuid: randomUUID(), message: { role: "user", content }, parent_tool_use_id: null };
 }
 
-function sdkTool(sdk, definition, name) {
+function sdkTool(sdk, definition, name, extras = {}) {
   return sdk.tool(
     name,
     definition.description,
@@ -102,16 +106,20 @@ function sdkTool(sdk, definition, name) {
       const result = await runTool(definition, args);
       return { content: mcpContent(result), isError: result.isError };
     },
-    { annotations: { readOnlyHint: definition.readOnly } },
+    { annotations: { readOnlyHint: definition.readOnly }, ...extras },
   );
 }
 
 // permission mode, as on Codex and Antigravity (isUngatedMilagreTool).
-function linkedOptions(tools, sdk) {
+function linkedOptions(tools, sdk, { withoutToolSearch = false } = {}) {
   const own = tools.filter((definition) => !definition.connector);
   const connectors = tools.filter((definition) => definition.connector);
   const mcpServers = {
-    milagre: sdk.createSdkMcpServer({ name: "milagre", alwaysLoad: true, tools: own.map((definition) => sdkTool(sdk, definition, definition.name)) }),
+    milagre: sdk.createSdkMcpServer({
+      name: "milagre",
+      ...(withoutToolSearch ? { alwaysLoad: true } : {}),
+      tools: own.map((definition) => sdkTool(sdk, definition, definition.name, loading(definition.name))),
+    }),
   };
   for (const [id, group] of Map.groupBy(connectors, (definition) => definition.connector))
     mcpServers[id] = sdk.createSdkMcpServer({ name: id, tools: group.map((definition) => sdkTool(sdk, definition, definition.serverToolName)) });
@@ -136,7 +144,6 @@ class ClaudeSession {
     readOnlyRoots,
     access = new WorkspaceAccess({ cwd, workspaceRoots, readOnlyRoots }),
     workspaceInstructions,
-    tldrEnabled = true,
     sharedLink = false,
     analysisOnly = false,
     sideChat = false,
@@ -159,7 +166,6 @@ class ClaudeSession {
       emit,
       access,
       workspaceInstructions,
-      tldrEnabled,
       sharedLink,
       analysisOnly,
       sideChat,
@@ -393,7 +399,7 @@ class ClaudeSession {
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
     if (this.closed) return;
     this.mcpOff = extras?.off ?? [];
-    const linked = this.linked?.tools.length ? linkedOptions(this.linked.tools, sdk) : {};
+    const linked = this.linked?.tools.length ? linkedOptions(this.linked.tools, sdk, { withoutToolSearch: this.analysisOnly }) : {};
     const extraServers = Object.fromEntries((extras?.servers ?? []).map((def) => [def.name, toClaudeConfig(def)]));
     const hooks = {};
     if (!this.analysisOnly && !this.executionAdvisor)
@@ -418,8 +424,7 @@ class ClaudeSession {
     this.query = sdk.query({
       prompt: this.inbox,
       options: {
-        // Headless Claude Code hides TaskCreate / TaskUpdate / TaskList. Subagents keep their to-do lists in them (the
-        env: { ...(this.env ?? process.env), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" },
+        env: claudeEnv(this.env ?? process.env),
         cwd: this.cwd,
         ...(this.access.roots ? { additionalDirectories: this.access.roots.filter((root) => root !== this.cwd) } : {}),
         model,

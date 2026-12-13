@@ -11,7 +11,7 @@ const phoneKey = "p".repeat(43);
 const grant = (checked) => ({
   fleet: "fleet",
   secret: "secret",
-  projects: ["/shared"],
+  excluded: [],
   migrated: [],
   checked,
   snapshot: {
@@ -31,11 +31,11 @@ async function waitFor(check) {
   }
 }
 
-async function host(t, { enabled, request }) {
+async function host(t, { enabled, request, state = grant, list = [{ path: "/shared" }], enablePhone, phoneError } = {}) {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-fleet-host-"));
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }));
   const now = Date.now();
-  await writePrivate(path.join(dataDir, "fleet.json"), grant(now));
+  await writePrivate(path.join(dataDir, "fleet.json"), state(now));
   await writePrivate(path.join(dataDir, "fleet-enabled.json"), enabled);
   const dropped = [];
   const synced = [];
@@ -43,15 +43,24 @@ async function host(t, { enabled, request }) {
     dataDir,
     request,
     now: () => now,
-    phone: { dropFleetDevice: (key) => dropped.push(key), fleetRoute: async () => ({ hostId: "h" }) },
+    phone: {
+      dropFleetDevice: (key) => dropped.push(key),
+      fleetRoute: async () => ({ hostId: "h" }),
+      status: () => (phoneError ? { enabled: true, state: "error" } : { enabled: !enablePhone }),
+      setEnabled: async () => enablePhone?.push("on"),
+      settled: async () => {},
+    },
     computers: {
       syncFleet: async () => synced.push("sync"),
       pauseFleet: async () => synced.push("pause"),
     },
-    projects: async () => [],
+    projects: async () => {
+      if (list.failing) throw new Error("Project registry unavailable");
+      return list;
+    },
   });
   t.after(() => fleet.close());
-  return { fleet, dropped, synced };
+  return { fleet, dropped, synced, list };
 }
 
 test("turning Fleet on tracks cached grants, so turning it off drops them even when the directory is down", async (t) => {
@@ -138,4 +147,82 @@ test("reads that overlap share one directory request, so an action waits behind 
   release();
   await Promise.all(reads);
   assert.equal(requests, 1);
+});
+
+function hostless(checked) {
+  const state = grant(checked);
+  state.snapshot.members[0].host = null;
+  return state;
+}
+
+function directory(sent) {
+  let host = null;
+  return async (fleet, secret, command) => {
+    sent.push(command);
+    if (command.op === "host") host = command.host;
+    const snapshot = grant(Date.now()).snapshot;
+    snapshot.members[0].host = host;
+    return snapshot;
+  };
+}
+
+test("a fresh member shares every Project and publishes its route without choosing any", async (t) => {
+  const sent = [];
+  const turnedOn = [];
+  const list = [{ path: "/a" }, { path: "/b" }];
+  const { fleet } = await host(t, { enabled: true, request: directory(sent), state: hostless, list, enablePhone: turnedOn });
+  await waitFor(() => sent.some((c) => c.op === "host" && c.host?.hostId === "h"));
+  assert.deepEqual(turnedOn, ["on"], "Phone & sharing turns on by itself");
+  await waitFor(() => fleet.access(phoneKey, "phone"));
+  assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/a", "/b"]);
+});
+
+test("excluding a Project removes it from the grant, and Projects created later are shared", async (t) => {
+  const sent = [];
+  const { fleet, list } = await host(t, { enabled: true, request: directory(sent), list: [{ path: "/a" }, { path: "/b" }] });
+  await waitFor(() => fleet.access(phoneKey, "phone")?.projects.length === 2);
+  await fleet.command({ op: "exclude", excluded: ["/b"] });
+  assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/a"]);
+  list.push({ path: "/c" });
+  await fleet.setting(false);
+  await fleet.setting(true);
+  await waitFor(() => fleet.access(phoneKey, "phone")?.projects.length === 2);
+  assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/a", "/c"]);
+  await fleet.command({ op: "exclude", excluded: ["/a", "/b", "/c"] });
+  assert.deepEqual(
+    sent.findLast((c) => c.op === "host"),
+    { op: "host", host: null },
+  );
+});
+
+test("a saved list of shared Projects migrates to sharing everything", async () => {
+  for (const projects of [[], ["/a"]]) {
+    const client = createFleetClient({
+      read: async () => ({ ...grant(Date.now()), excluded: undefined, projects }),
+      write: async () => {},
+      request: async () => grant(Date.now()).snapshot,
+      shared: () => ["/a", "/b"],
+    });
+    const state = await client.command({ op: "local" });
+    assert.deepEqual(state.excluded, []);
+    assert.equal("projects" in state, false);
+    await client.command({ op: "read" });
+    assert.deepEqual(client.access(phoneKey, "phone").projects, ["/a", "/b"]);
+  }
+});
+
+test("an exclusion leaves the grant at once, even when the Project registry can't be read", async (t) => {
+  const sent = [];
+  const { fleet, list } = await host(t, { enabled: true, request: directory(sent), list: [{ path: "/a" }, { path: "/b" }] });
+  await waitFor(() => sent.some((c) => c.op === "host") && fleet.access(phoneKey, "phone")?.projects.length === 2);
+  list.failing = true;
+  await assert.rejects(fleet.command({ op: "exclude", excluded: ["/a"] }));
+  assert.deepEqual(fleet.access(phoneKey, "phone").projects, ["/b"]);
+});
+
+test("a Phone & sharing that failed to start is started again when the computer shares Projects", async (t) => {
+  const turnedOn = [];
+  await host(t, { enabled: true, request: directory([]), state: hostless, list: [{ path: "/a" }], enablePhone: turnedOn, phoneError: true });
+  await waitFor(() => turnedOn.length > 0);
+  assert.deepEqual(turnedOn, ["on"]);
 });

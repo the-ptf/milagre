@@ -90,6 +90,8 @@ export interface OrchestratorSendOptions {
   videos?: OrchestratorVideo[];
   replyTo?: string;
   call?: string;
+  /** The temporary id the app showed the message under while it was on its way, kept on the saved message. */
+  sentAs?: string;
 }
 
 /** The Orchestrator Routine whose Run sent a message or started a task. */
@@ -216,6 +218,8 @@ export interface OrchestratorMessage {
   replyTo: { id: string; text: string } | null;
   /** The voice call it was said in: the thread folds a call's messages into one row. */
   call?: string | null;
+  /** The temporary id the sending app showed it under before the host saved it. */
+  sentAs?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
   /** While a message waits, what Angelo is doing about it in a few words ("Searching the web for…"). */

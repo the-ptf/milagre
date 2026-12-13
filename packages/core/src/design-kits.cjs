@@ -127,7 +127,7 @@ function designKitToolDefinitions(chatId, kits, { report, changed } = {}) {
     {
       name: "design_kit_read",
       description:
-        "Read this Project's shared visual kit (default id project), latest or a pinned version. Read before designing or taking over another model, after the Project's DESIGN.md if it has one. Returns colors, text styles, spacing, radii, component templates and references. null means no kit has been established. Pass the returned snapshot as document.kit. Every screen on this kit follows its latest version, except screens frozen with kitFrozen.",
+        "Read this Project's shared visual kit (default id project), latest or a pinned version. Read before designing or taking over another model, after the Project's DESIGN.md if it has one. Returns colors, text styles, spacing, radii, component templates and references. null means no kit has been established. Pass its {id, version} as document.kit; Milagre pins that snapshot. Every screen on this kit follows its latest version, except screens frozen with kitFrozen.",
       input: { id: z.string().regex(ID).optional(), version: z.number().int().positive().optional() },
       readOnly: true,
       run: async (args) => JSON.stringify(await kits.read({ chatId, ...args })),

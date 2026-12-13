@@ -59,24 +59,30 @@ type ReplyTarget = { id: string; text: string };
 export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
 function outgoing(
-  id: number,
+  id: string,
   text: string,
   images: number,
   replyTo: ReplyTarget | null,
   call: string | null = null,
   videos: OrchestratorVideo[] = [],
 ): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
+  return { id, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, videos, pending: true, brief: null, replyTo, call };
 }
 
+let fallbackIds = 0;
+
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
-export function createOrchestratorStore(client: OrchestratorClient, appState: AppStateLike, seed: OrchestratorSnapshot | null = null) {
+export function createOrchestratorStore(
+  client: OrchestratorClient,
+  appState: AppStateLike,
+  seed: OrchestratorSnapshot | null = null,
+  newId: () => string = () => `local-${++fallbackIds}`,
+) {
   let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
   let reads = 0;
-  let sends = 0;
   const gone = new Set<string>();
   let shown = state;
   const listeners = new Set<() => void>();
@@ -224,14 +230,15 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
       const entry: Sent = {
         task: null,
-        message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
+        message: outgoing(`sending-${newId()}`, prompt, options.images?.length ?? 0, quoted, options.call ?? null, options.videos),
         after: Infinity,
       };
       sent = [...sent, entry];
       emit();
       writes++;
       try {
-        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
+        const sending = { ...options, sentAs: entry.message.id, ...(quoted ? { replyTo: quoted.id } : {}) };
+        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, sending]);
         sent = sent.map((item) => (item === entry ? { ...item, task: task && "id" in task ? task : null, after: reads } : item));
         emit();
         return task;
