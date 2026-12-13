@@ -356,7 +356,7 @@ test("phone builds and OTA updates run only from main or a native release branch
   assert.match(publish, /trap 'rm -f "\$key"' EXIT/);
   assert.match(publish, /--private-key-path/);
   assert.ok(publish.indexOf("unset EXPO_UPDATES_PRIVATE_KEY") < publish.indexOf("eas-cli@latest update"), "eas update never sees the key in its environment");
-  assert.match(publish, /git ls-remote --exit-code --heads origin "\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
+  assert.match(publish, /git ls-remote --exit-code origin "refs\/heads\/\$GITHUB_REF_NAME"/, "a release branch that merged back can't publish");
 });
 
 test("a native-gate job always reports for branch protection and only fails when native tests failed or were wrongly skipped", () => {

@@ -99,7 +99,7 @@ jobs:
         run: |
           EXPO_PUBLIC_GIT_COMMIT=$(git rev-parse --short HEAD)
           export EXPO_PUBLIC_GIT_COMMIT
-          if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code --heads origin "$GITHUB_REF_NAME" > /dev/null; then
+          if [[ "$GITHUB_REF_NAME" == release/native-* ]] && ! git ls-remote --exit-code origin "refs/heads/$GITHUB_REF_NAME" > /dev/null; then
             echo "::error::$GITHUB_REF_NAME is gone from origin: it merged back and main publishes for its build now."
             exit 1
           fi
