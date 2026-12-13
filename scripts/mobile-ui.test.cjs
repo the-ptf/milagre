@@ -337,6 +337,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/model-copy" && !(id in modules)) return require("../packages/shared/src/model-copy.ts");
       if (id === "@milagre/shared/pull-request-review" && !(id in modules)) return require("../packages/shared/src/pull-request-review.ts");
       const base = id.replace(/^\.\.?\//, "");
+      if (base === "pairing-storage" && !(id in modules))
+        return { pairingStorage: { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} } };
       if (base === "fleet-setting" && !(id in modules))
         return load(
           "fleet-setting.ts",
