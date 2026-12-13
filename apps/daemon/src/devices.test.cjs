@@ -139,6 +139,24 @@ test("a device being saved isn't known until its save lands, and a reset meanwhi
   assert.deepEqual(again.list(), []);
 });
 
+test("a device removed while a second Allow is being saved stays removed, and a fresh pairing after works", async () => {
+  const dir = await tmp("devices-remove-during-add");
+  const devices = createDevices(dir);
+  await devices.load();
+  await devices.add("phoneA");
+  const again = assert.rejects(devices.add("phoneA"), /removed/);
+  await devices.ready();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await devices.remove("phoneA"), true);
+  await again;
+  assert.equal(devices.isKnown("phoneA"), false);
+  const reloaded = createDevices(dir);
+  await reloaded.load();
+  assert.equal(reloaded.isKnown("phoneA"), false);
+  await devices.add("phoneA");
+  assert.equal(devices.isKnown("phoneA"), true);
+});
+
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
   const devices = createDevices(dir);
