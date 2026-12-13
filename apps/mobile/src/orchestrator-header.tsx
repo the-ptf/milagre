@@ -9,6 +9,7 @@ import { Icon } from "./icons";
 import { PullDown, pressStyle, type MenuSection } from "./ui";
 import { HEADER_MORE_ICON } from "./primitives/header-action-group";
 import { openSettingsPage } from "./tab-navigation";
+import { AngeloPeel, type PeelProps } from "./orchestrator-peel";
 
 const menu = (name: string) =>
   [
@@ -140,12 +141,21 @@ function capsuleOptions(name: string, color: string, needs: number, shown: boole
   return { title: name, headerShown: shown, headerTitle: () => <Capsule name={name} color={color} needs={needs} /> };
 }
 
-/** Grok-style: the bot's name in a capsule (orange with a count while something waits for the owner) and a ⋯ menu. */
+function peelOptions(peel: PeelProps, shown: boolean) {
+  return { title: peel.name, headerShown: shown, headerTitleAlign: "center" as const, headerTitle: () => <AngeloPeel {...peel} /> };
+}
+
+/**
+ * Grok-style: the bot's name in a capsule (orange with a count while something waits for the owner). On a phone it is
+ * the Peel, desktop's centred pill that opens the views and Angelo's options; on an iPad a ⋯ menu sits beside it.
+ */
 export function OrchestratorHeader({
   name,
   color,
   needs,
   board,
+  phone,
+  projects,
   shown = true,
   onAssistant,
 }: {
@@ -153,15 +163,21 @@ export function OrchestratorHeader({
   color: string;
   needs: number;
   board: boolean;
+  phone: boolean;
+  /** Included Projects for the Peel's menu, once read. */
+  projects: number | null;
   shown?: boolean;
   /** Opens the Orchestrator's own Chat. */
   onAssistant: () => Promise<void>;
 }) {
-  const options = useMemo(() => capsuleOptions(name, color, needs, shown), [name, color, needs, shown]);
+  const options = useMemo(
+    () => (phone ? peelOptions({ name, color, needs, projects, board, onAssistant }, shown) : capsuleOptions(name, color, needs, shown)),
+    [phone, name, color, needs, projects, board, onAssistant, shown],
+  );
   return (
     <>
       <Stack.Screen options={options} />
-      {shown ? <MoreMenu name={name} board={board} onAssistant={onAssistant} /> : null}
+      {shown && !phone ? <MoreMenu name={name} board={board} onAssistant={onAssistant} /> : null}
     </>
   );
 }

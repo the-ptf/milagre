@@ -1,6 +1,7 @@
 // Browser check: Settings > About lets the user pick the Beta release channel and hands the choice to the main process.
 // With a Chat open, the update pill floats centred above the composer, on the chip row's line.
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { evaluateIn, fixtureCheck, runCheck, screenshotOf, waitForIn } = require("./electron-check.cjs");
 
@@ -335,6 +336,7 @@ async function main() {
     module: "/__update_flow_fixture.tsx",
     route: "/__update_flow__",
     fixture,
+    vite: { cacheDir: path.resolve(__dirname, "../node_modules/.vite-update-flow") },
   });
 }
 runCheck(browserChecks, main);

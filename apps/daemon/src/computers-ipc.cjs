@@ -1,3 +1,4 @@
+const { NOT_SENT } = require("@milagre/shared/send-retry");
 const { ALIASES, NOT_REMOTE, isLocalOnly, qualifyEvent, qualifyResult, stripComputer } = require("./computer-routing.cjs");
 
 const KEPT_LISTS = { "project:recent": "recent", "project:known": "known", "link:list": "links", "project:registry": "registry" };
@@ -83,8 +84,8 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         link,
         { name: typeof options?.name === "string" ? options.name : undefined },
         {
-          onPending: () => {
-            if (!event.sender.isDestroyed()) event.sender.send("computers:pending");
+          onPending: (code) => {
+            if (!event.sender.isDestroyed()) event.sender.send("computers:pending", { code });
           },
         },
       );
@@ -136,7 +137,7 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
         if (OPENED.has(method)) console.log(`computers: ${computerId} ${method} ${bare[0]} answered from its offline copy (${computer.state})`);
         return qualifyResult(computerId, method, kept);
       }
-      if (!blip) throw new Error(`${computer.name} is offline.`);
+      if (!blip) throw new Error(`${computer.name} is offline. ${NOT_SENT}`);
     }
     if (method === "agent:install-offer") {
       if (!computer || !isInstallOffer(bare)) throw new Error("Select a CLI update offered by this computer.");

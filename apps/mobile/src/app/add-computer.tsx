@@ -8,7 +8,8 @@ import { ArrowLeft01Icon, ClipboardPasteIcon, KeyboardIcon, QrCodeIcon, Tick02Ic
 import { parsePairing, type Pairing } from "../pairing";
 import { parseFleetInvite } from "@milagre/shared/fleet";
 import { privatePairingLink } from "@milagre/shared/pairing-link";
-import { useSession } from "../session";
+import { usePairingCode } from "../pairing-approval";
+import { PairingStepView, usePairingSteps } from "../pairing-steps";
 import { Icon } from "../icons";
 import { CircleButton, ErrorNotice, Field, Group, ListRow, PageScroll, PillButton, SheetHeader, useStyles } from "../ui";
 import { lineHeight, radius, type } from "../design-tokens";
@@ -18,42 +19,40 @@ export default function AddComputer() {
   const [fleet] = useFleetSetting();
   const { colors } = useTheme();
   const styles = useStyles();
-  const session = useSession();
   const [permission, requestPermission] = useCameraPermissions();
-  const params = useLocalSearchParams<{ manual?: string }>();
+  const params = useLocalSearchParams<{ manual?: string; fleet?: string }>();
+  const inviteOnly = params.fleet === "1";
   const [manual, setManual] = useState(params.manual === "1");
   const [address, setAddress] = useState("https://");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [privateOnly, setPrivateOnly] = useState(false);
-  async function pair(pairing: Pairing) {
+  const steps = usePairingSteps(() => {
+    router.dismissAll();
+    router.replace("/projects");
+  });
+  const { step } = steps;
+  const busy = step.kind === "connecting";
+  const waitingCode = usePairingCode(step.kind === "connecting" ? step.pairing.relay?.hostId : null);
+  const showSteps = step.kind === "confirm" || step.kind === "failed" || (busy && waitingCode !== null);
+  function pair(pairing: Pairing) {
     if (busy) return;
-    setBusy(true);
     setError("");
-    try {
-      if (await session.connect(pairing)) {
-        router.dismissAll();
-        router.replace("/projects");
-      }
-    } catch (e) {
-      setError((e as Error).message);
-      setScanned(false);
-    } finally {
-      setBusy(false);
-    }
+    steps.start(pairing, false);
   }
   function fromLink(text: string) {
     try {
-      if (text.trim().startsWith("milagre://fleet?")) {
+      if (inviteOnly || text.trim().startsWith("milagre://fleet?")) {
         if (!fleet) throw new Error("Turn on Fleet in Settings › Church on this device.");
-        if (privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
+        if (inviteOnly && !text.trim().startsWith("milagre://fleet?"))
+          throw new Error("That is not a fleet invite. Scan the one in Settings › Fleet on a computer.");
+        if (!inviteOnly && privateOnly) throw new Error("Fleet enrollment uses the Fleet directory. Switch off private pairing to join.");
         const { fleet: id, invite } = parseFleetInvite(text);
-        router.push({ pathname: "/fleet", params: { id, invite } });
+        router.dismissTo({ pathname: "/fleet", params: { id, invite, scanned: String(Date.now()) } });
         return;
       }
-      void pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
+      pair(parsePairing(privateOnly ? privatePairingLink(text) : text));
     } catch (e) {
       setError((e as Error).message);
       setScanned(false);
@@ -61,7 +60,7 @@ export default function AddComputer() {
   }
   const header = (
     <SheetHeader
-      title={manual ? "Enter manually" : "Add computer"}
+      title={manual ? "Enter manually" : inviteOnly ? "Join fleet" : "Add computer"}
       leading={
         manual ? (
           <CircleButton
@@ -82,7 +81,7 @@ export default function AddComputer() {
             filled
             onPress={() => {
               try {
-                void pair({ address: address.trim(), token: token.trim(), name: "" });
+                pair({ address: address.trim(), token: token.trim(), name: "" });
               } catch (e) {
                 setError((e as Error).message);
               }
@@ -96,7 +95,9 @@ export default function AddComputer() {
     <PageScroll style={[styles.screen, { flex: 0, flexShrink: 1 }]} contentContainerStyle={{ padding: 0, gap: 0 }} automaticallyAdjustKeyboardInsets>
       {header}
       <View style={{ padding: 16, paddingTop: 8, gap: 16 }}>
-        {manual ? (
+        {showSteps ? (
+          <PairingStepView steps={steps} onLeave={() => setScanned(false)} />
+        ) : manual ? (
           <>
             <Field label="Computer address" value={address} onChangeText={setAddress} keyboardType="url" autoFocus />
             <Field
@@ -156,7 +157,7 @@ export default function AddComputer() {
               </View>
               {permission?.granted ? (
                 <Text style={{ color: colors.onMedia2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-                  Point at the QR code on your computer
+                  {inviteOnly ? "Scan the fleet invite" : "Point at the QR code on your computer"}
                 </Text>
               ) : (
                 <PillButton
@@ -166,23 +167,26 @@ export default function AddComputer() {
                 />
               )}
             </View>
-            {fleet && (
+            {inviteOnly && <Text style={styles.caption}>A fleet admin shows it in Settings › Fleet on their computer.</Text>}
+            {fleet && !inviteOnly && (
               <Group>
                 <ListRow title="Fleet settings" onPress={() => router.push("/fleet")} />
               </Group>
             )}
-            <Group>
-              <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
-            </Group>
+            {!inviteOnly && (
+              <Group>
+                <ListRow title="LAN or Tailscale only" disabled={busy} toggle={{ value: privateOnly, onChange: () => setPrivateOnly(!privateOnly) }} />
+              </Group>
+            )}
             <Group>
               {[
                 {
                   icon: ClipboardPasteIcon,
-                  title: "Paste pairing link",
+                  title: inviteOnly ? "Paste invitation link" : "Paste pairing link",
                   onPress: () =>
                     void Clipboard.getStringAsync()
                       .then(fromLink)
-                      .catch(() => setError("Could not read the clipboard. Copy the pairing link again.")),
+                      .catch(() => setError("Could not read the clipboard. Copy the link again.")),
                 },
                 {
                   icon: KeyboardIcon,
@@ -196,13 +200,15 @@ export default function AddComputer() {
                     setError("");
                   },
                 },
-              ].map((row) => (
-                <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
-              ))}
+              ]
+                .filter((row) => !inviteOnly || row.title !== "Enter address and token")
+                .map((row) => (
+                  <ListRow key={row.title} title={row.title} icon={row.icon} disabled={busy} onPress={row.onPress} />
+                ))}
             </Group>
           </>
         )}
-        {busy && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
+        {busy && !showSteps && <PillButton title="Connecting…" loading onPress={() => {}} secondary />}
         {error ? <ErrorNotice message={error} /> : null}
       </View>
     </PageScroll>

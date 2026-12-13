@@ -136,6 +136,8 @@ window.milagre = new Proxy({
   simlock: undefined,
   computerUse: undefined,
   listDevices: async () => [],
+  listPendingDevices: async () => [],
+  onDevicesPending: () => () => {},
   onComputersChanged: (callback) => { computerListeners.add(callback); return () => computerListeners.delete(callback); },
   onComputerEvent: (callback) => (computerEvents.add(callback), () => computerEvents.delete(callback)),
   computers: {

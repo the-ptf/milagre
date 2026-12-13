@@ -53,12 +53,12 @@ export function useAccounts(computerId: string, computerName: string | null, onl
     const timer = window.setInterval(() => void load(), 1500);
     return () => window.clearInterval(timer);
   }, [load, signingIn]);
-  const act = async (action: AccountAction, provider: ModelProvider, value: string) => {
+  const mutate = async (call: () => Promise<AccountsSnapshot>) => {
     reads.current++;
     setBusy(true);
     setError("");
     try {
-      const next = await bridge.accountAction(action, provider, value);
+      const next = await call();
       setSnapshot(next);
       return next;
     } catch (reason) {
@@ -68,7 +68,9 @@ export function useAccounts(computerId: string, computerName: string | null, onl
       setBusy(false);
     }
   };
-  return { bridge, snapshot, setSnapshot, error, busy, signingIn, load, act };
+  const act = (action: AccountAction, provider: ModelProvider, value: string) => mutate(() => bridge.accountAction(action, provider, value));
+  const rename = (provider: ModelProvider, id: string, label: string) => mutate(() => bridge.renameAccount(provider, id, label));
+  return { bridge, snapshot, setSnapshot, error, busy, signingIn, load, act, rename };
 }
 
 export function useAccountScopes(computerId: string) {

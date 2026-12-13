@@ -16,8 +16,13 @@ export type LanRoute = {
   endpoints: string[];
   learnedAt: number;
 };
-/** What the supervisor needs of a LAN connection: whether it still works, and a way to close it. */
-export type RouteTransport = { ready(): Promise<void>; close(): void };
+/**
+ * What the supervisor needs of a LAN connection: whether it still works, and a way to close it. `alive` answers whether
+ * the open socket still replies, for when the endpoint's probe did not; `closeWhenIdle` lets requests under way finish
+ * when the supervisor moves off a socket that may still work, and calls `closed` once the socket is closed. Until then
+ * `close()` on the supervisor still closes it.
+ */
+export type RouteTransport = { ready(): Promise<void>; close(): void; alive?(): Promise<boolean>; closeWhenIdle?(closed: () => void): void };
 export type ActiveRoute<T extends RouteTransport = RouteTransport> = { kind: "primary" } | { kind: "lan"; endpoint: string; transport: T };
 export type RouteSupervisor<T extends RouteTransport = RouteTransport> = {
   current(): ActiveRoute<T>;

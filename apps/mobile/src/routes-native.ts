@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { b64url } from "@milagre/shared/relay-crypto";
-import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
+import { closingWhenIdle, createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import { createRouteSupervisor, PROBE_TIMEOUT, type RouteSupervisor } from "./routes";
@@ -53,6 +53,7 @@ function entry(id: string, token: string): Entry {
         random: phoneRandom,
         name: phoneName,
         onLost,
+        waitForApproval: false,
       });
       try {
         await transport.ready();
@@ -60,7 +61,7 @@ function entry(id: string, token: string): Entry {
         transport.close();
         throw error;
       }
-      return transport;
+      return closingWhenIdle(transport);
     },
   });
   entries.set(id, created);

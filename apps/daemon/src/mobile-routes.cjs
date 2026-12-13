@@ -1,10 +1,12 @@
-const { isSealed } = require("./sealed-channel.cjs");
+const { isSealed, sealedPhone } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
+const { ATTACHMENT_PART_TYPE, readAttachmentPart } = require("@milagre/shared/attachment-upload");
 const { chatsNeedingAttention } = require("@milagre/shared/attention");
 const { secretAnswerFlag } = require("@milagre/shared/agent-runs");
 const { METHODS } = require("./mobile-methods.cjs");
+const { createAttachmentCheck } = require("./remote-reach.cjs");
 const {
   failure,
   forPhone,
@@ -22,12 +24,13 @@ const MAX_BODY = 1024 * 1024;
 const MAX_CHAT_LISTS = 20;
 const CHAT_LIST_READS = 4;
 
-async function readJsonBody(req, limit) {
-  if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") throw failure(415, "Use application/json");
+const contentType = (req) => req.headers["content-type"]?.split(";")[0].trim();
+
+function readBody(req, limit) {
   if (Number(req.headers["content-length"]) > limit) throw failure(413, "Request exceeds the upload limit");
   let size = 0;
   const chunks = [];
-  const body = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > limit) {
@@ -36,15 +39,31 @@ async function readJsonBody(req, limit) {
       }
       chunks.push(chunk);
     });
-    req.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.once("end", () => resolve(Buffer.concat(chunks)));
     req.once("error", reject);
     req.once("aborted", () => reject(failure(400, "Request was interrupted")));
   });
+}
+
+async function readJsonBody(req, limit) {
+  if (contentType(req) !== "application/json") throw failure(415, "Use application/json");
+  const body = await readBody(req, limit);
   try {
-    return JSON.parse(body);
+    return JSON.parse(body.toString("utf8"));
   } catch {
     throw failure(400, "Invalid JSON");
   }
+}
+
+async function readRawPart(req, limit) {
+  const body = await readBody(req, limit);
+  let part;
+  try {
+    part = readAttachmentPart(new Uint8Array(body.buffer, body.byteOffset, body.length));
+  } catch {
+    throw failure(400, "Invalid attachment");
+  }
+  return { ...part.meta, base64: Buffer.from(part.bytes.buffer, part.bytes.byteOffset, part.bytes.length).toString("base64") };
 }
 
 function withoutHiddenArgs(request) {
@@ -145,7 +164,9 @@ function createMobileRoutes({
   attachmentQuota,
   phoneRoutes,
   serveMedia,
+  dataDir,
 }) {
+  const attachments = createAttachmentCheck({ dataDir, call: (method, args) => client.call(method, args) });
   const newest = (a, b) => b.score - a.score || (b.chat.lastAt ?? 0) - (a.chat.lastAt ?? 0) || b.message.id - a.message.id;
   const confinedSearch = async (query, options) => {
     const [recent, known] = await Promise.all([client.call("project:recent", []), client.call("project:known", [])]);
@@ -174,14 +195,22 @@ function createMobileRoutes({
     if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
-    const visibleArgs = withoutHiddenArgs(request);
-    let result;
     const fleet = fleetPolicy?.(req);
-    const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
+    const caller = sealedPhone(req) ?? "";
+    if (!fleet && !confine) {
+      const settled = await attachments.settled(method, args, caller);
+      if (settled) return forChannel(req, method, phoneReply(method, settled));
+    }
+    const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request), caller);
+    let result;
+    const call = fleet ? (given) => fleet.call(method, given, (name, values) => client.call(name, values)) : (given) => client.call(method, given);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
-    } else result = await call(visibleArgs);
+    } else {
+      result = await call(visibleArgs);
+      if (!fleet) attachments.accepted(method, visibleArgs, caller);
+    }
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {
@@ -319,8 +348,12 @@ function createMobileRoutes({
   };
   async function post({ target, req }) {
     let result;
-    const request = await readJsonBody(req, target.pathname === "/attachments" ? 7 * MAX_BODY : MAX_BODY);
-    if (target.pathname === "/attachments") {
+    const attachment = target.pathname === "/attachments";
+    const request =
+      attachment && contentType(req) === ATTACHMENT_PART_TYPE
+        ? await readRawPart(req, 7 * MAX_BODY)
+        : await readJsonBody(req, attachment ? 7 * MAX_BODY : MAX_BODY);
+    if (attachment) {
       const { projectPath, name, base64, reuse, transferId, offset, totalBytes } = request || {};
       if (typeof projectPath !== "string") throw failure(400, "Invalid attachment");
       if (projectPath === ANGELO_UPLOAD_SCOPE) {
@@ -329,7 +362,18 @@ function createMobileRoutes({
         await confine?.check(projectPath);
         await scopeRoots(projectPath);
       }
-      const upload = { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) };
+      const phone = sealedPhone(req);
+      const upload = {
+        projectPath,
+        name,
+        base64,
+        reuse,
+        transferId,
+        offset,
+        totalBytes,
+        ...(confine ? { quota: attachmentQuota } : {}),
+        ...(phone ? { device: phone } : {}),
+      };
       const fleet = fleetPolicy?.(req);
       const outcome = fleet ? await fleet.upload(upload, (method, args) => client.call(method, args)) : await client.call("attachment:upload", [upload]);
       if (outcome.error) throw failure(outcome.error.status, outcome.error.message);
@@ -339,7 +383,7 @@ function createMobileRoutes({
         throw failure(400, "Expected version 1, method and args array");
       if (request.method === "phone:routes") {
         if (!phoneRoutes || confine) throw failure(403, "Command is not available from mobile");
-        result = await phoneRoutes(request.args[0]?.phoneKey, Boolean(fleetPolicy?.(req)));
+        result = await phoneRoutes(request.args[0]?.phoneKey);
       } else result = await dispatch(req, request.method, request.args);
     }
     return result;

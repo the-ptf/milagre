@@ -527,6 +527,31 @@
         }
       ]
     },
+    "accounts:rename": {
+      "parameters": [
+        {
+          "name": "provider",
+          "optional": false,
+          "schema": {
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
+          }
+        },
+        {
+          "name": "accountId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "label",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "secrets:status": {
       "parameters": []
     },
@@ -960,6 +985,17 @@
       ]
     },
     "orchestrator:message:images": {
+      "parameters": [
+        {
+          "name": "messageId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "orchestrator:message:stop": {
       "parameters": [
         {
           "name": "messageId",
@@ -5239,6 +5275,31 @@
     "browser-panel:imported-sites": {
       "parameters": []
     },
+    "chat:task-target": {
+      "parameters": [
+        {
+          "name": "projectPath",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sessionId",
+          "optional": false,
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "baguette:status": {
       "parameters": []
     },
@@ -6381,6 +6442,10 @@
         },
         "call": {
           "type": "string"
+        },
+        "sentAs": {
+          "type": "string",
+          "description": "The temporary id the app showed the message under while it was on its way, kept on the saved message."
         }
       },
       "additionalProperties": false
@@ -10123,6 +10188,9 @@
         "clientMessageId": {
           "type": "string"
         },
+        "expectedTaskId": {
+          "type": "string"
+        },
         "sessionId": {
           "anyOf": [
             {
@@ -10164,10 +10232,6 @@
         "replies": {
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
-        },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "prAction": {
           "$ref": "#/$defs/T241",
@@ -10377,6 +10441,9 @@
         "clientMessageId": {
           "type": "string"
         },
+        "expectedTaskId": {
+          "type": "string"
+        },
         "sessionId": {
           "anyOf": [
             {
@@ -10434,10 +10501,6 @@
         "replies": {
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
-        },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "prAction": {
           "$ref": "#/$defs/T241",
@@ -10509,6 +10572,9 @@
         "clientMessageId": {
           "type": "string"
         },
+        "expectedTaskId": {
+          "type": "string"
+        },
         "body": {
           "type": "string",
           "description": "The message as the chat shows it."
@@ -10539,10 +10605,6 @@
         "replies": {
           "enum": ["normal", "concise"],
           "description": "How long Claude's replies run; Claude only, Codex ignores it."
-        },
-        "tldrEnabled": {
-          "enum": [false, true],
-          "description": "Apply bundled TLDR writing rules to both providers. Defaults to true."
         },
         "sentFrom": {
           "enum": ["phone", "tablet", "computer"],

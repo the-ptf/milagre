@@ -50,6 +50,11 @@ function headerTitleWidth(screenWidth: number, actionCount: number, rail: Rail, 
   return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
+/** The widest a title may be in a screen's own bar with `actionCount` buttons on its right, wherever iOS stands that bar. */
+export function useBarTitleWidth(actionCount: number) {
+  return headerTitleWidth(useChatWidth(), actionCount, useRail());
+}
+
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
   const { left, right } = headerButtonRoom(actionCount, useSideColumn() ? "column" : null);

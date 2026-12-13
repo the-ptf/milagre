@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { splitBody, splitBodyBytes, createAssembler, toBase64, fromBase64 } from "./relay-rpc.mjs";
+import { splitBody, splitBodyBytes, createAssembler, toBase64, fromBase64, encodeBinary, decodeFrame } from "./relay-rpc.mjs";
 
 test("base64 matches Buffer for every remainder length", () => {
   for (let n = 0; n < 12; n++) {
@@ -92,4 +92,15 @@ test("interleaved responses assemble independently", () => {
   assert.deepEqual(two.body, new Uint8Array([9, 8]));
   assert.equal(two.status, 202);
   assert.deepEqual(one.body, new Uint8Array([1, 2]));
+});
+
+test("a binary frame carries its JSON header and raw bytes, and JSON frames still decode", () => {
+  const bytes = new Uint8Array(randomBytes(300));
+  const header = { t: "req", id: 3, method: "POST", path: "/attachments", headers: { "content-type": "application/octet-stream" }, more: false };
+  const plain = encodeBinary(header, bytes);
+  assert.equal(plain.length, 5 + JSON.stringify(header).length + bytes.length);
+  assert.deepEqual(decodeFrame(plain), { ...header, bytes });
+  assert.deepEqual(decodeFrame(new TextEncoder().encode('{"t":"ping"}')), { t: "ping" });
+  assert.throws(() => decodeFrame(new Uint8Array([1, 0, 0, 1, 0, 123])), /binary frame/);
+  assert.throws(() => decodeFrame(encodeBinary([], bytes)), /binary frame/);
 });

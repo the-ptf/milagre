@@ -1,4 +1,5 @@
 import { useDoneMarks } from "./settled-marks";
+import type { FleetMembership } from "./fleet-choices";
 import { useFleetSetting } from "./fleet-setting";
 import { tabSet, useWorkspaceTabs } from "./workspace-tabs-store";
 import { rowChat } from "./workspace-tabs-kinds";
@@ -175,6 +176,10 @@ function withPreviewHandoff(session: ReturnType<typeof useSession>) {
   };
 }
 
+const noComputers = (fleet: FleetMembership) =>
+  fleet === "none"
+    ? "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code."
+    : "Open Settings → Fleet to connect to a computer your Fleet shares with this phone.";
 const NavigationBody = memo(function NavigationBody({ onNavigate, search, session, snapshot, pendingChats, readComposer }: BodyProps) {
   const query = search?.query ?? "";
   const visible = true;
@@ -524,7 +529,7 @@ const NavigationBody = memo(function NavigationBody({ onNavigate, search, sessio
         ? "Add a project from your computer to start a Chat."
         : session.hosts.length
           ? "Every computer is hidden. Show one in Settings."
-          : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
+          : noComputers(session.fleet);
   const { openSearch, menuSections, menuSelect } = listChrome({
     filterSections,
     menuChoice,

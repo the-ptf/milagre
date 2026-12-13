@@ -198,10 +198,7 @@ function registerChatControls({
 
   async function setPermissionMode(chatId, mode) {
     if (typeof mode !== "function" && !PERMISSION_MODES.has(mode)) throw new Error(`Unknown permission mode: ${mode}`);
-    const scope = projectOfKey(chatId);
-    const state = await scopeStates.get(scope);
-    const session = state.sessions[sessionIdFromKey(chatId)];
-    canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
+    await assertWritableChat(scopeStates, canvasChatModes(), chatId);
     return chats.setPermissionMode(chatId, mode, (id, picked) => Promise.all([agents.setPermissionMode(id, picked), advisors()?.setMode(id, picked)]));
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));
@@ -653,6 +650,13 @@ function registerChatStatus({
   return { readOpenChat, agentCliStatus, cliUpdatesPending: queue.busy };
 }
 
+async function assertWritableChat(scopeStates, canvasChatModes, chatId) {
+  const scope = projectOfKey(chatId);
+  const state = await scopeStates.get(scope);
+  const session = state.sessions[sessionIdFromKey(chatId)];
+  canvasChatModes.assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
+}
+
 function registerChatLifecycle({
   options,
   emit,
@@ -817,4 +821,4 @@ function registerChatLifecycle({
   };
 }
 
-module.exports = { registerChatLifecycle, createChatRetirement, registerChatRetire };
+module.exports = { assertWritableChat, registerChatLifecycle, createChatRetirement, registerChatRetire };

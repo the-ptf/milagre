@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { boxKeyPair, hostAccept, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
-import { createAssembler, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
+import { boxKeyPair, hostAccept, hostPairingCode, b64url, RelayAuthError, type Channel } from "@milagre/shared/relay-crypto";
+import { createAssembler, decodeFrame, splitBody, splitBodyBytes, type RelayMessage, type RelayResponsePart } from "@milagre/shared/relay-rpc";
 import { deflateSync } from "fflate";
-import { createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
+import { retryKind } from "@milagre/shared/send-retry";
+import { closingWhenIdle, createRelayTransport, type RelaySocket, type RelayTimers } from "./relay-transport.ts";
 
 const random = (n: number) => new Uint8Array(randomBytes(n));
 const encoder = new TextEncoder();
@@ -58,7 +59,7 @@ type Seen = {
   headers: Record<string, string>;
   body: Uint8Array;
 };
-type Mode = "host" | "offline" | "bad-token" | "reset" | "unknown-phone" | "impostor";
+type Mode = "host" | "offline" | "bad-token" | "reset" | "unknown-phone" | "impostor" | "held";
 
 /** A relay with a Mac behind it: each socket the phone opens gets its own hostAccept, as the daemon does per connection. */
 function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":"pong"}' })) {
@@ -66,7 +67,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
   const sockets: FakeSocket[] = [];
   const seen: Seen[] = [];
   const sent: Uint8Array[] = [];
-  const state = { mode: "host" as Mode, ping: 0, pongs: true, names: [] as (string | null)[], caps: [] as string[][] };
+  const state = { mode: "host" as Mode, ping: 0, pongs: true, names: [] as (string | null)[], caps: [] as string[][], hostCaps: [] as string[] };
   class FakeSocket implements RelaySocket {
     binaryType = "blob";
     target = new EventTarget();
@@ -77,6 +78,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
     open = true;
     closedByPhone?: number;
     channel?: Channel;
+    held?: ReturnType<typeof hostAccept>;
     lives = new Map<number, string>();
     uploads = createAssembler();
     parts = new Map<number, { method: string; path: string; headers: Record<string, string> }>();
@@ -110,6 +112,17 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       const copy = bytes.slice().buffer; // React Native hands the app an ArrayBuffer
       queueMicrotask(() => this.emit("message", { data: copy }));
     }
+    pending() {
+      this.toPhone(new Uint8Array([0x05, ...encoder.encode('{"t":"pending"}')]));
+    }
+    allow() {
+      this.channel = this.held!.channel;
+      this.toPhone(this.held!.reply);
+    }
+    refuse(refusal: Record<string, string>) {
+      this.toPhone(new Uint8Array([0x04, ...encoder.encode(JSON.stringify({ t: "error", ...refusal }))]));
+      queueMicrotask(() => this.drop(1005));
+    }
     say(message: RelayMessage) {
       this.toPhone(this.channel!.seal(message));
     }
@@ -130,8 +143,12 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
           this.toPhone(new Uint8Array([0x04, ...encoder.encode(JSON.stringify(refusal))]));
           return void queueMicrotask(() => this.drop(1005));
         }
+        if (state.mode === "held") {
+          this.held = hostAccept({ host, hello: bytes, isKnown: () => false, canPair: true, token: TOKEN, random, caps: state.hostCaps });
+          return this.pending();
+        }
         try {
-          const accepted = hostAccept({ host, hello: bytes, isKnown: () => true, token: TOKEN, random });
+          const accepted = hostAccept({ host, hello: bytes, isKnown: () => true, token: TOKEN, random, caps: state.hostCaps });
           state.names.push(accepted.name);
           state.caps.push(accepted.caps);
           this.channel = accepted.channel;
@@ -149,7 +166,7 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
         }
         return;
       }
-      const message = this.channel.open(bytes) as RelayMessage;
+      const message = decodeFrame(this.channel.openRaw(bytes));
       if (message.t === "ping") {
         state.ping++;
         if (state.pongs) return this.say({ t: "pong" });
@@ -166,7 +183,8 @@ function relay(answer: (seen: Seen) => Answer = () => ({ body: '{"v":1,"result":
       if (message.t !== "req") return;
       if (!this.parts.has(message.id)) this.parts.set(message.id, { method: message.method, path: message.path, headers: message.headers });
       // The upload assembler is the response one with a different name: it concatenates chunks by id.
-      const joined = this.uploads.add({ t: "res", id: message.id, status: 0, headers: {}, chunk: message.chunk, more: message.more });
+      const slice = message.bytes ? { bytes: message.bytes } : { chunk: message.chunk };
+      const joined = this.uploads.add({ t: "res", id: message.id, status: 0, headers: {}, ...slice, more: message.more });
       if (!joined.done) return;
       const meta = this.parts.get(message.id)!;
       this.parts.delete(message.id);
@@ -322,6 +340,67 @@ test("resume keeps a socket that answers the liveness ping", async () => {
   transport.close();
 });
 
+test("alive asks the open socket for a pong and never dials or drops one", async () => {
+  const fake = relay();
+  const { transport, run } = transportFor(fake);
+  assert.equal(await transport.alive(), false, "no socket yet: nothing to ask, and nothing is dialed");
+  assert.equal(fake.sockets.length, 0);
+  await GET(transport);
+  assert.equal(await transport.alive(), true);
+  fake.state.pongs = false;
+  const silent = transport.alive();
+  await settle();
+  run(1500);
+  assert.equal(await silent, false);
+  assert.equal(fake.sockets.length, 1);
+  assert.equal(fake.sockets[0]?.open, true, "a silent ping alone does not close the socket");
+  transport.close();
+});
+
+test("a transport closing when idle lets the requests under way finish first", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
+  const retiring = closingWhenIdle(transportFor(fake).transport);
+  await GET(retiring);
+  const slow = retiring.request("GET", "/slow", {});
+  await settle();
+  retiring.closeWhenIdle();
+  const socket = fake.sockets[0]!;
+  assert.equal(socket.open, true, "a request under way keeps the socket open");
+  socket.say({ t: "res", id: 2, status: 200, headers: {}, chunk: "", more: false });
+  assert.equal((await slow).status, 200);
+  assert.equal(socket.open, false, "closed once idle");
+  const quiet = relay();
+  const idle = closingWhenIdle(transportFor(quiet).transport);
+  await GET(idle);
+  let closed = 0;
+  idle.closeWhenIdle(() => closed++);
+  assert.equal(quiet.sockets[0]?.open, false, "an idle transport closes at once");
+  assert.equal(closed, 1);
+});
+
+test("a retired transport keeps a slow request's socket for as long as its caller waits, even past five minutes, then closes", async () => {
+  const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"ok"' }));
+  const { transport, run } = transportFor(fake);
+  const retiring = closingWhenIdle(transport);
+  await GET(retiring);
+  const caller = new AbortController();
+  const slow = retiring.request("GET", "/slow", {}, undefined, caller.signal);
+  const failed = assert.rejects(slow, { message: LOST });
+  await settle();
+  const socket = fake.sockets[0]!;
+  socket.say({ t: "pong" });
+  await settle();
+  let closed = 0;
+  retiring.closeWhenIdle(() => closed++);
+  run(30_000);
+  assert.throws(() => run(330_000), /No timer waiting/, "nothing closes it before its caller gives up: a page share waits seven minutes");
+  assert.equal(socket.open, true);
+  caller.abort();
+  assert.equal(socket.open, false, "closed once its caller stopped waiting");
+  assert.equal(closed, 1);
+  await failed;
+});
+
 test("resume replaces a silent socket and holds requests until the winner is ready", async () => {
   const fake = relay((request) => (request.path === "/stuck" ? "never" : { body: JSON.stringify({ path: request.path }) }));
   let lost = 0;
@@ -399,11 +478,15 @@ test("a JSON body travels as UTF-8 bytes", async () => {
   transport.close();
 });
 
-test("host gone rejects pending requests, and the next request reconnects", async () => {
+test("host gone rejects pending requests as maybe run, and the next request reconnects", async () => {
   const fake = relay((request) => (request.path === "/slow" ? "never" : { body: '"again"' }));
   const { transport } = transportFor(fake);
   const slow = GET(transport, "/slow");
-  const failure = assert.rejects(slow, { message: LOST });
+  const failure = assert.rejects(slow, (error) => {
+    assert.equal((error as Error).message, LOST);
+    assert.equal(retryKind(error), "unknown");
+    return true;
+  });
   await settle();
   assert.equal(fake.seen.length, 1, "the request reached the Mac");
   assert.ok(fake.sockets[0] !== undefined);
@@ -470,11 +553,77 @@ test("a phone the Mac does not know says pairing is closed", async () => {
   transport.close();
 });
 
-test("host offline says to open Milagre", async () => {
+test("a first pairing held for Allow waits past the handshake, shows the computer's code, and goes on once allowed", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const codes: (string | null)[] = [];
+  const { transport, phone, run } = transportFor(fake, { onPending: (code) => void codes.push(code) });
+  const ready = transport.ready();
+  await settle();
+  assert.deepEqual(codes, [hostPairingCode({ host: fake.host, phone: phone.publicKey })]);
+  run(45_000);
+  await assert.rejects(ready, { code: "lost" }, "a computer that stops repeating its notice is gone");
+  const again = transport.ready();
+  await settle();
+  const socket = fake.sockets.at(-1)!;
+  socket.pending();
+  await settle();
+  assert.deepEqual(codes, [codes[0], null, codes[0]], "the same code on a redial");
+  socket.allow();
+  await again;
+  assert.deepEqual(codes.at(-1), null);
+  transport.close();
+});
+
+test("a held pairing that is denied or expires is refused for good with its own words", async () => {
+  for (const [refusal, code] of [
+    [{ code: "unknown-phone", reason: "denied" }, "denied"],
+    [{ code: "unknown-phone", reason: "expired" }, "expired"],
+    [{ code: "unknown-phone" }, "expired"],
+  ] as const) {
+    const fake = relay();
+    fake.state.mode = "held";
+    const { transport } = transportFor(fake);
+    const ready = transport.ready();
+    await settle();
+    fake.sockets[0]!.refuse(refusal);
+    await assert.rejects(ready, { code });
+    await assert.rejects(transport.ready(), { code }, "no redial");
+    assert.equal(fake.sockets.length, 1);
+    transport.close();
+  }
+});
+
+test("a computer that never answers a held pairing ends the wait with the pairing window", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const { transport, run } = transportFor(fake);
+  const ready = transport.ready();
+  await settle();
+  run(11 * 60_000);
+  await assert.rejects(ready, { code: "expired" });
+  transport.close();
+});
+
+test("a transport that may not wait for Allow fails at once when the computer holds its hello", async () => {
+  const fake = relay();
+  fake.state.mode = "held";
+  const codes: (string | null)[] = [];
+  const { transport } = transportFor(fake, { waitForApproval: false, onPending: (code) => void codes.push(code) });
+  await assert.rejects(transport.ready(), { code: "unknown-phone" });
+  assert.deepEqual(codes, []);
+  transport.close();
+});
+
+test("host offline says to open Milagre, and marks the request as never sent", async () => {
   const fake = relay();
   fake.state.mode = "offline";
   const { transport } = transportFor(fake);
-  await assert.rejects(GET(transport), { message: OFFLINE });
+  await assert.rejects(GET(transport), (error) => {
+    assert.equal((error as Error).message, OFFLINE);
+    assert.equal(retryKind(error), "unsent");
+    return true;
+  });
   fake.state.mode = "host";
   assert.equal((await GET(transport)).status, 200, "the next request tries again");
   assert.equal(fake.sockets.length, 2);
@@ -535,6 +684,32 @@ test("an upload over several frames arrives whole", async () => {
   assert.deepEqual(fake.seen[0].body, upload);
   // hello + 12 chunks of 256 KiB, each under the relay's limit (the fake socket asserts it).
   assert.equal(fake.sent.length, 1 + 12);
+  transport.close();
+});
+
+test("a computer whose accept lists bin gets request bodies as raw binary parts", async () => {
+  const fake = relay((request) => ({ body: JSON.stringify({ size: request.body.length }) }));
+  fake.state.hostCaps = ["bin", "raw-parts"];
+  const { transport } = transportFor(fake);
+  assert.deepEqual(await transport.hostCaps?.(), ["bin", "raw-parts"]);
+  const upload = random(600 * 1024);
+  const response = await transport.request("POST", "/attachments", { "Content-Type": "application/octet-stream" }, upload);
+  assert.equal(JSON.parse(decoder.decode(response.body)).size, upload.length);
+  assert.deepEqual(fake.seen[0]?.body, upload);
+  const parts = fake.sent.slice(1);
+  assert.equal(parts.length, 3);
+  assert.ok(parts.reduce((total, frame) => total + frame.length, 0) < upload.length + 4096);
+  transport.close();
+});
+
+test("a computer whose accept lists nothing keeps base64 request parts", async () => {
+  const fake = relay((request) => ({ body: JSON.stringify({ size: request.body.length }) }));
+  const { transport } = transportFor(fake);
+  assert.deepEqual(await transport.hostCaps?.(), []);
+  const upload = random(600 * 1024);
+  await transport.request("POST", "/attachments", { "Content-Type": "application/octet-stream" }, upload);
+  assert.deepEqual(fake.seen[0]?.body, upload);
+  assert.ok(fake.sent.slice(1).reduce((total, frame) => total + frame.length, 0) > (upload.length * 4) / 3);
   transport.close();
 });
 

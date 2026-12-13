@@ -6,7 +6,7 @@ function browserToolDefinitions(chatId, api) {
     {
       name: "browser_list",
       description:
-        "List browser pages in this Chat (browsers its agent started, or attached ones) and other browsers on this computer available to attach. Listing never starts a capture.",
+        "List browser pages in this Chat (browsers its agent started, or attached ones) and other browsers on this computer available to attach. Listing never starts a capture. A Chromium browser this Chat's agent starts with a loopback DevTools port joins the Chat's Browser panel by itself, even through a daemon like agent-browser; others join only after browser_attach.",
       input: {},
       readOnly: true,
       run: async () => JSON.stringify(await api.list({ chatId })),
@@ -14,7 +14,7 @@ function browserToolDefinitions(chatId, api) {
     {
       name: "browser_attach",
       description:
-        "Attach a browser on this computer to this Chat so the user can view and control its pages from desktop or phone. Use the id of an entry under others from browser_list. Browsers this Chat's agent started are already in the Chat.",
+        "Attach a browser on this computer to this Chat so the user can view and control its pages from desktop or phone. Use the id of an entry under others from browser_list. Browsers this Chat's agent started are already in the Chat. Before the first attach, read Milagre's browser skill.",
       input: { browserId },
       readOnly: false,
       run: async (input) =>

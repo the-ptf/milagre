@@ -2,7 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import nacl from "tweetnacl";
-import { boxKeyPair, signKeyPair, hostIdOf, phoneHello, hostAccept, phoneFinish, b64url, fromB64url, helloName } from "./relay-crypto.mjs";
+import {
+  boxKeyPair,
+  signKeyPair,
+  hostIdOf,
+  phoneHello,
+  hostAccept,
+  phoneFinish,
+  b64url,
+  fromB64url,
+  helloName,
+  phonePairingCode,
+  hostPairingCode,
+  formatPairingCode,
+} from "./relay-crypto.mjs";
 
 const random = (n) => new Uint8Array(randomBytes(n));
 const token = "a".repeat(64);
@@ -175,4 +188,29 @@ test("a hello may say what the device takes (caps): short strings only, eight at
   const caps = ["batch", 7, "x".repeat(33), ...Array(10).fill("more")];
   const accepted = hostAccept({ host, hello: phoneHello({ phone, host: host.publicKey, token, random, caps }).message, isKnown: () => true, token, random });
   assert.deepEqual(accepted.caps, ["batch", ...Array(6).fill("more")]);
+});
+
+test("an accept may say what the computer takes, and one that says nothing reads as no caps", () => {
+  const { host, phone } = pair();
+  const hello = () => phoneHello({ phone, host: host.publicKey, token, random });
+  const silent = hello();
+  const plain = hostAccept({ host, hello: silent.message, isKnown: () => true, token, random });
+  assert.deepEqual(phoneFinish({ ephemeral: silent.ephemeral, phone, host: host.publicKey, reply: plain.reply }).caps, []);
+  const told = hello();
+  const accepted = hostAccept({ host, hello: told.message, isKnown: () => true, token, random, caps: ["bin", "raw-parts", 3] });
+  const channel = phoneFinish({ ephemeral: told.ephemeral, phone, host: host.publicKey, reply: accepted.reply });
+  assert.deepEqual(channel.caps, ["bin", "raw-parts"]);
+  assert.deepEqual(accepted.channel.open(channel.seal({ t: "ping" })), { t: "ping" });
+});
+
+test("a device and its computer derive the same pairing code, and another device or computer gets another", () => {
+  const seeded = (seed) => boxKeyPair((n) => new Uint8Array(n).fill(seed));
+  const [host, phone, intruder, stranger] = [1, 2, 3, 4].map(seeded);
+  const code = phonePairingCode({ phone, host: host.publicKey });
+  assert.match(code, /^\d{6}$/);
+  assert.equal(hostPairingCode({ host, phone: phone.publicKey }), code);
+  assert.equal(phonePairingCode({ phone, host: host.publicKey }), code, "a redial shows the same code");
+  assert.notEqual(hostPairingCode({ host, phone: intruder.publicKey }), code);
+  assert.notEqual(phonePairingCode({ phone, host: stranger.publicKey }), code);
+  assert.equal(formatPairingCode("042917"), "042 917");
 });

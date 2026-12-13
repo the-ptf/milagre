@@ -12,33 +12,64 @@ const MAX_MESSAGE = 4 * 1024 * 1024;
 const OUT_OF_PAGE = /^(Target|Browser|SystemInfo|Tethering|Storage)\./;
 const COOKIES = /^Network\.(getCookies|getAllCookies|setCookies?|deleteCookies|clearBrowserCookies)$/;
 const MAX_FILE = 4 * 1024 * 1024 * 1024;
+const MAX_FILES = 256;
+const MAX_STORED = 2 * MAX_FILE;
 const FILE_NAME = /^[^/\\\0]{1,200}$/;
+const PAGE_SCHEMES = new Set(["http:", "https:", "about:"]);
+const scheme = (url) => {
+  try {
+    return new URL(String(url)).protocol;
+  } catch {
+    return "";
+  }
+};
 
 /**
  * @param {{
  *   product: string;
  *   pages: () => { id: string; title: string; url: string }[];
  *   session: (pageId: string) => { send(method: string, params?: object): Promise<unknown>; onEvent(listener: (method: string, params: unknown, sessionId?: string) => void): () => void; release(): void } | null;
+ *   limits?: { files: number; bytes: number };
  * }} options
  */
-function createCdpProxy({ product, pages, session }) {
+function createCdpProxy({ product, pages, session, limits = { files: MAX_FILES, bytes: MAX_STORED } }) {
   const token = randomBytes(24).toString("hex");
+  const remoteToken = randomBytes(24).toString("hex");
   const browserId = randomUUID();
   let port = 0;
   const sockets = new Set();
   const loopbackHost = () => `127.0.0.1:${port}`;
   const fromLoopback = (host) => typeof host === "string" && /^127\.0\.0\.1:\d{1,5}$/.test(host);
-  const prefix = `/${token}`;
+  const prefixes = [
+    { prefix: `/${token}`, remote: false },
+    { prefix: `/${remoteToken}`, remote: true },
+  ];
+  const routeOf = (url) => prefixes.find(({ prefix }) => url === prefix || url.startsWith(`${prefix}/`)) ?? null;
   const json = (response, status, value) => {
     response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     response.end(JSON.stringify(value));
   };
   /** @type {Promise<string> | null} */
   let uploadsReady = null;
-  const uploadFolder = () => (uploadsReady ??= fs.promises.mkdtemp(path.join(os.tmpdir(), "milagre-browser-uploads-")));
+  let uploads = "";
+  const uploadFolder = () => (uploadsReady ??= fs.promises.mkdtemp(path.join(os.tmpdir(), "milagre-browser-uploads-")).then((folder) => (uploads = folder)));
+  const uploaded = (file) => Boolean(uploads) && typeof file === "string" && path.resolve(file).startsWith(uploads + path.sep);
+  const stored = { files: 0, bytes: 0 };
   async function receive(request, response, name) {
     const size = Number(request.headers["content-length"]);
     if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) return json(response, 413, { error: "too large" });
+    if (stored.files >= limits.files || stored.bytes + size > limits.bytes) return json(response, 413, { error: "too many files on this page's computer" });
+    stored.files++;
+    stored.bytes += size;
+    try {
+      await place(request, response, name, size);
+    } catch (error) {
+      stored.files--;
+      stored.bytes -= size;
+      throw error;
+    }
+  }
+  async function place(request, response, name, size) {
     const folder = path.join(await uploadFolder(), randomBytes(8).toString("hex"));
     await fs.promises.mkdir(folder, { mode: 0o700 });
     const file = path.join(folder, name);
@@ -53,13 +84,16 @@ function createCdpProxy({ product, pages, session }) {
     } catch (error) {
       await fs.promises.rm(folder, { recursive: true, force: true });
       if (!response.headersSent) json(response, 400, { error: error instanceof Error ? error.message : String(error) });
-      return;
+      throw error;
     }
     json(response, 200, { path: file });
   }
   const server = http.createServer((request, response) => {
     if (!fromLoopback(request.headers.host)) return json(response, 403, { error: "forbidden" });
     const url = request.url ?? "";
+    const route = routeOf(url);
+    if (!route) return json(response, request.method === "GET" ? 404 : 403, { error: request.method === "GET" ? "not found" : "forbidden" });
+    const { prefix } = route;
     if (request.method === "PUT" && url.startsWith(`${prefix}/files/`) && !request.headers.origin) {
       let name = "";
       try {
@@ -94,17 +128,29 @@ function createCdpProxy({ product, pages, session }) {
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   server.on("upgrade", (request, socket, head) => {
-    const pageId = new RegExp(`^${prefix}/devtools/page/([A-F0-9]{32})$`).exec(request.url ?? "")?.[1] ?? "";
+    const route = routeOf(request.url ?? "");
+    const pageId = (route && new RegExp(`^${route.prefix}/devtools/page/([A-F0-9]{32})$`).exec(request.url ?? "")?.[1]) || "";
     const page = pageId && pages().some((item) => item.id === pageId) ? session(pageId) : null;
-    if (!fromLoopback(request.headers.host) || request.headers.origin || !page) {
+    if (!fromLoopback(request.headers.host) || request.headers.origin || !page || !route) {
       page?.release();
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
-    wss.handleUpgrade(request, socket, head, (ws) => bridge(ws, pageId, page));
+    wss.handleUpgrade(request, socket, head, (ws) => bridge(ws, pageId, page, route.remote));
   });
 
-  function bridge(ws, pageId, page) {
+  /** What a host on another computer may not ask of a page here: this computer's files, or where downloads land. */
+  function remoteRefusal(method, params) {
+    if (method === "Page.setDownloadBehavior") return "Downloads stay where this computer puts them.";
+    if (method === "Page.navigate" && !PAGE_SCHEMES.has(scheme(params.url))) return "Only web pages open from another computer.";
+    if (method === "DOM.setFileInputFiles" && !(Array.isArray(params.files) && params.files.every(uploaded)))
+      return "Send the file to this computer first: only files sent here can be picked.";
+    if (method === "Input.dispatchDragEvent" && Array.isArray(params.data?.files) && params.data.files.length)
+      return "Files can't be dragged in from another computer.";
+    return null;
+  }
+
+  function bridge(ws, pageId, page, remote) {
     ws.pageId = pageId;
     sockets.add(ws);
     const send = (message) => {
@@ -124,7 +170,10 @@ function createCdpProxy({ product, pages, session }) {
       const refuse = (reason) => send({ id: message.id, error: { code: -32601, message: reason } });
       if (message.sessionId !== undefined) return refuse("Sessions are not available on a Browser panel page.");
       if (OUT_OF_PAGE.test(message.method) || COOKIES.test(message.method)) return refuse(`${message.method} is not available on a Browser panel page.`);
-      page.send(message.method, message.params && typeof message.params === "object" ? message.params : {}).then(
+      const params = message.params && typeof message.params === "object" ? message.params : {};
+      const refusal = remote ? remoteRefusal(message.method, params) : null;
+      if (refusal) return refuse(refusal);
+      page.send(message.method, params).then(
         (result) => send({ id: message.id, result: result ?? {} }),
         (error) => send({ id: message.id, error: { code: -32000, message: error instanceof Error ? error.message : String(error) } }),
       );
@@ -138,7 +187,7 @@ function createCdpProxy({ product, pages, session }) {
 
   return {
     async start() {
-      if (port) return { port, token, browserId };
+      if (port) return { port, token, remoteToken, browserId };
       await /** @type {Promise<void>} */ (
         new Promise((resolve, reject) => {
           server.once("error", reject);
@@ -147,7 +196,7 @@ function createCdpProxy({ product, pages, session }) {
       );
       const address = server.address();
       port = address && typeof address === "object" ? address.port : 0;
-      return { port, token, browserId };
+      return { port, token, remoteToken, browserId };
     },
     drop(pageId) {
       if (!PAGE_ID.test(pageId)) return;

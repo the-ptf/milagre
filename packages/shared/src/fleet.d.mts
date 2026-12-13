@@ -39,7 +39,7 @@ export type FleetState = {
   fleet: string | null;
   snapshot: FleetSnapshot | FleetPending | null;
   checked: number;
-  projects: string[];
+  excluded: string[];
   migrated: string[];
   link?: string;
   until?: number;
@@ -58,6 +58,7 @@ export function createFleetClient(options: {
   request?: typeof fleetRequest;
   now?: () => number;
   changed?: () => void;
+  shared?: () => string[];
 }): FleetClient;
 export function fleetDestinations(state: FleetState, now?: number): FleetMember[];
 export type FleetBridge = {

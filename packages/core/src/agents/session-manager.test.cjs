@@ -478,26 +478,6 @@ test("a question is sent right after the text before it", async (t) => {
   );
 });
 
-test("TLDR changes resume the same chat with new instructions between turns", async (t) => {
-  const { manager, created } = harness();
-  t.after(() => manager.closeAll());
-  await manager.startTurn(request("1"));
-  assert.equal(created[0].options.tldrEnabled, true);
-  created[0].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: false, resumeId: "thread-stale" }));
-  assert.equal(created.length, 2);
-  assert.equal(created[0].closed, true);
-  assert.equal(created[1].options.resumeId, "thread-current");
-  assert.equal(created[1].options.tldrEnabled, false);
-  await manager.startTurn(request("1", { tldrEnabled: false }));
-  assert.equal(created.length, 2);
-  created[1].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: true }));
-  assert.equal(created.length, 3);
-  assert.equal(created[2].options.resumeId, "thread-current");
-  assert.equal(created[2].options.tldrEnabled, true);
-});
-
 test("a change to the ambient secrets a turn may hold starts a fresh process that resumes the chat", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
@@ -533,19 +513,20 @@ test("an unattended turn never runs in a busy process holding secrets it may not
   assert.equal(created.length, 2, "an idle process restarts with the narrower secrets instead");
 });
 
-test("TLDR changes leave a running turn alone and apply once it finishes", async (t) => {
+test("an account change leaves a running turn alone and resumes the chat once it finishes", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
   await manager.startTurn(request("1"));
   created[0].turnActive = true;
   created[0].nativeId = "thread-current";
-  await manager.startTurn(request("1", { tldrEnabled: false }));
+  await manager.startTurn(request("1", { accountId: "work" }));
   assert.equal(created.length, 1);
   assert.equal(created[0].closed, false);
   created[0].turnActive = false;
-  await manager.startTurn(request("1", { tldrEnabled: false }));
+  await manager.startTurn(request("1", { accountId: "work" }));
   assert.equal(created.length, 2);
-  assert.equal(created[1].options.tldrEnabled, false);
+  assert.equal(created[1].options.accountId, "work");
+  assert.equal(created[1].options.resumeId, "thread-current");
 });
 
 test("background children prevent idle eviction after the parent finishes", async (t) => {
@@ -661,9 +642,11 @@ test("Milagre's own tools ask through the chat's approval cards and read its per
   assert.equal(manager.permissionMode("p#1"), "auto");
   assert.equal(manager.isTurnActive("p#1"), true);
   const decision = manager.askApproval("p#1", { requestId: "r" });
-  assert.equal(added[0].options, undefined);
+  assert.deepEqual(added[0].options, { everyMode: false });
   added[0].answer("deny");
   assert.equal(await decision, "deny");
+  void manager.askApproval("p#1", { requestId: "r2" }, { everyMode: true });
+  assert.deepEqual(added[1].options, { everyMode: true }, "a card Milagre asks in every mode says so to the Chat's permissions");
 });
 
 test("a turn saved in a mode Milagre no longer knows starts in Ask; a turn with no mode keeps the session's", async () => {

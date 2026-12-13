@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHostsStore } from "./hosts-store.ts";
+import { createHostsStore, pairingConflict } from "./hosts-store.ts";
 import { parsePairing } from "./pairing.ts";
 
 const token = "a".repeat(64);
@@ -137,6 +137,17 @@ test("a relay pairing link round trips into a saved computer", async () => {
   assert.deepEqual(await store.list(), [saved]);
   assert.equal(parsePairing(relayLink({ name: "" })).name, "Mac");
   assert.equal((await createHostsStore(storage()).save({ ...pairing, name: "" })).name, "Computer");
+});
+
+test("a pairing link that names a saved computer with another key or relay is flagged", async () => {
+  const store = createHostsStore(storage());
+  const hosts = [await store.save(parsePairing(relayLink()))];
+  assert.equal(pairingConflict(hosts, parsePairing(relayLink())), null);
+  assert.equal(pairingConflict(hosts, parsePairing(relayLink({ name: "Renamed" }))), null);
+  assert.equal(pairingConflict(hosts, parsePairing(relayLink({ key: "B".repeat(42) + "A" }))), "key");
+  assert.equal(pairingConflict(hosts, parsePairing(relayLink({ relay: "wss://relay.example.com" }))), "relay");
+  assert.equal(pairingConflict(hosts, parsePairing(relayLink({ host: "C".repeat(21) + "g" }))), null);
+  assert.equal(pairingConflict(hosts, parsePairing(`milagre://pair?address=${encodeURIComponent("https://mac.example")}&token=${token}`)), null);
 });
 
 test("a relay link with a damaged key, host or relay address asks for a new scan", () => {

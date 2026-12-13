@@ -277,6 +277,7 @@ test("a remote computer's accounts route to it while switching a Chat at its lim
     "accounts:cancel",
     "accounts:code",
     "accounts:remove",
+    "accounts:rename",
   ])
     assert.equal(isLocalOnly(method), false, method);
   assert.equal(isLocalOnly("chat:limit-switch"), true);

@@ -64,7 +64,7 @@ export function OrchestratorCallPill({ call, name, color, top }: { call: ReturnT
         <ComposerGlass radius={radius.full} />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={speaking ? `Stop ${name} talking` : phase === "thinking" ? `${name} is thinking` : name}
+          accessibilityLabel={speaking ? `Stop ${name} talking` : phase === "thinking" ? `Stop ${name} thinking` : name}
           onPress={call.interrupt}
           style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}
         >
@@ -73,6 +73,10 @@ export function OrchestratorCallPill({ call, name, color, top }: { call: ReturnT
         {phase === "setup" ? (
           <Text numberOfLines={1} style={{ width: 120, fontSize: type.caption1, color: colors.ink2 }}>
             {setup === null ? `Waking up ${name}'s voice…` : `Setting up ${name}'s voice · ${setup}%`}
+          </Text>
+        ) : call.error?.checkChat ? (
+          <Text accessibilityLabel={call.error.text} style={{ width: 120, fontSize: type.caption1, color: colors.orangeInk, textAlign: "center" }}>
+            Check the chat
           </Text>
         ) : (
           <View accessibilityElementsHidden style={{ width: 120, height: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -83,20 +87,20 @@ export function OrchestratorCallPill({ call, name, color, top }: { call: ReturnT
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={phase === "muted" ? "Unmute" : "Mute"}
-          accessibilityState={{ selected: phase === "muted", disabled: phase !== "listening" && phase !== "muted" }}
-          disabled={phase !== "listening" && phase !== "muted"}
+          accessibilityLabel={call.muted ? "Unmute" : "Mute"}
+          accessibilityState={{ selected: call.muted, disabled: phase === "setup" }}
+          disabled={phase === "setup"}
           onPress={call.toggleMute}
           style={({ pressed }) => [
             ROUND,
             {
-              backgroundColor: phase === "muted" ? colors.ink : colors.field,
-              opacity: phase !== "listening" && phase !== "muted" ? DISABLED_OPACITY.control : 1,
+              backgroundColor: call.muted ? colors.ink : colors.field,
+              opacity: phase === "setup" ? DISABLED_OPACITY.control : 1,
             },
             pressStyle({ pressed }),
           ]}
         >
-          <Icon icon={phase === "muted" ? MicOff01Icon : Mic01Icon} color={phase === "muted" ? colors.onInk : colors.ink2} size={16} />
+          <Icon icon={call.muted ? MicOff01Icon : Mic01Icon} color={call.muted ? colors.onInk : colors.ink2} size={16} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

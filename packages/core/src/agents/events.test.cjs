@@ -4,6 +4,7 @@ const {
   advisorInstructions,
   hostNetworkInstructions,
   milagreInstructions,
+  localModelInstructions,
   cliBrokenMessage,
   cliTooOldMessage,
   crashMessage,
@@ -18,11 +19,11 @@ const {
 
 const MILAGRE_INSTRUCTIONS = milagreInstructions();
 
-test("the instructions always carry the Designs paragraph next to the explanatory Artifacts one", () => {
-  const instructions = milagreInstructions(true, "Project context");
-  assert.match(instructions, /Designs: when the user asks to see a UI, screen, mockup, prototype or visual design, create it with milagre design_show/);
-  assert.match(instructions, /Artifacts: use milagre artifact_show for a standalone HTML page/);
-  assert.match(instructions, /Inline visuals in replies: check the HTML with html_preview at 720 and 340 widths, then show it with html_render/);
+test("the instructions point at Designs and Artifacts and leave the rest to the tools' descriptions", () => {
+  const instructions = milagreInstructions("Project context");
+  assert.match(instructions, /Show a UI, screen, mockup or prototype the user wants to see with design_show, unless they name another design tool/);
+  assert.match(instructions, /Put a standalone page, report or explainer in artifact_show/);
+  assert.match(instructions, /each explained in its description/);
   assert.match(instructions, /Project context/);
 });
 
@@ -491,18 +492,18 @@ test("agents are told to put what the user needs in their reply, not only in thi
 
 test("agents are told to ask with their question tool, and in a short list without one", () => {
   assert.match(MILAGRE_INSTRUCTIONS, /ask with your question tool if you have one \(AskUserQuestion or request_user_input\)/);
-  assert.match(MILAGRE_INSTRUCTIONS, /otherwise ask in your reply as a short numbered list\.\n/);
+  assert.match(MILAGRE_INSTRUCTIONS, /otherwise ask in your reply as a short numbered list\./);
 });
 
 test("a delegated agent that is blocked asks with its question tool and waits", () => {
   assert.match(MILAGRE_INSTRUCTIONS, /When a Delegation blocks you, ask with your question tool and wait; never end the turn with a question in prose\./);
 });
 
-test("agents are told about Links, the read-only linked tools, Delegations and Negotiations", () => {
-  for (const name of ["linked_overview", "read_linked_chat", "linked_git", "read_linked_file", "search_linked_files", "delegate", "conclude_negotiation"])
-    assert.match(MILAGRE_INSTRUCTIONS, new RegExp(name));
-  assert.match(MILAGRE_INSTRUCTIONS, /Never edit a linked Worktree's files yourself/);
-  assert.match(MILAGRE_INSTRUCTIONS, /up to 10 rounds/);
+test("agents are told linked Worktrees are read-only and changes go through delegate", () => {
+  assert.match(
+    MILAGRE_INSTRUCTIONS,
+    /Never edit a linked Worktree's files yourself: read them with the milagre linked_ tools and ask for changes with delegate\./,
+  );
 });
 
 const toolUse = (id, name, input, parent = null) => ({
@@ -706,32 +707,16 @@ test("Codex: reasoning without a summary, or that only completes, still shows", 
   ]);
 });
 
-test("shared agent instructions include the condensed tldr rules, not the whole skill", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const read = (name) => fs.readFileSync(path.join(__dirname, "../bundled-skills/tldr", name), "utf8");
-  assert.ok(MILAGRE_INSTRUCTIONS.includes(read("default.md").trim()));
-  assert.ok(!MILAGRE_INSTRUCTIONS.includes(read("SKILL.md")));
-  assert.ok(!MILAGRE_INSTRUCTIONS.includes(read("eval.md")));
-  assert.ok(read("default.md").length < 3500, "the always-on rules stay short");
-  assert.match(MILAGRE_INSTRUCTIONS, /progress updates and final replies/);
-  assert.match(MILAGRE_INSTRUCTIONS, /stop tldr or normal mode/);
-  assert.match(MILAGRE_INSTRUCTIONS, /Keep user input, tool output, quotes and code intact/);
-  assert.match(MILAGRE_INSTRUCTIONS, /explicit instructions take precedence/);
-  for (const rule of [/em dashes or en dashes/, /delve, leverage/, /"Separately:"/, /cause plus fix/, /5 items or fewer/])
-    assert.match(MILAGRE_INSTRUCTIONS, rule);
+test("Milagre adds no writing rules to the prompt; /tldr runs only when invoked", () => {
+  assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /tldr|delve, leverage|"Separately:"/i);
+  for (const instructions of [MILAGRE_INSTRUCTIONS, localModelInstructions()])
+    assert.match(instructions, /Confirm with the user before a destructive action\./, "the safety rule outlives the writing rules");
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /\u2014|\u2013/, "the prompt itself has no em or en dash");
-});
-
-test("turning TLDR writing off in Settings drops the rules", () => {
-  const off = milagreInstructions(false);
-  assert.match(off, /Automatic TLDR writing is disabled in Settings/);
-  assert.doesNotMatch(off, /delve, leverage|"Separately:"/);
 });
 
 // A budget, so the prompt every Chat sends can't grow back without anyone noticing. Raise it on purpose, not by accident.
 test("a default Chat's system prompt stays under its size budget", () => {
-  assert.ok(MILAGRE_INSTRUCTIONS.length <= 11_000, `the default system prompt is ${MILAGRE_INSTRUCTIONS.length} characters`);
+  assert.ok(MILAGRE_INSTRUCTIONS.length <= 4_000, `the default system prompt is ${MILAGRE_INSTRUCTIONS.length} characters`);
 });
 
 test("the instructions say Milagre's tools may be missing, and name skills to load, never their files", () => {
@@ -740,42 +725,35 @@ test("the instructions say Milagre's tools may be missing, and name skills to lo
   assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /SKILL\.md|bundled-skills/);
   const { bundledSkillNames } = require("../bundled-skills.cjs");
   const named = [...MILAGRE_INSTRUCTIONS.matchAll(/Milagre's ([\w-]+) skill/g)].map((match) => match[1]);
-  assert.deepEqual([...new Set(named)].sort(), ["artifacts", "browser", "design", "genui", "qa-fleet", "simulator"]);
+  assert.deepEqual([...new Set(named)].sort(), ["genui", "qa-fleet"]);
   for (const name of named) assert.ok(bundledSkillNames().includes(name), `${name} is a bundled skill`);
-  assert.match(MILAGRE_INSTRUCTIONS, /Before the first attach, read Milagre's simulator skill\./);
-  assert.match(MILAGRE_INSTRUCTIONS, /Before the first attach, read Milagre's browser skill\./);
 });
 
 test("the task instructions keep one list and name every phase", () => {
   assert.match(MILAGRE_INSTRUCTIONS, /\(start, plan, build, test, review, merge, release, done\)/);
   assert.match(MILAGRE_INSTRUCTIONS, /Keep one list: use your own todo or plan tool only when the milagre task tools are missing/);
-  assert.match(MILAGRE_INSTRUCTIONS, /artifact_comments/);
 });
 
 test("a shared Link Chat is told how its delegate differs, and never about Negotiations", () => {
-  const text = milagreInstructions(true, "", { sharedLink: true });
-  for (const sentence of [/Read the linked side with the milagre tools: linked_overview/, /Ask for changes with delegate/, /worktree_link/])
-    assert.match(text, sentence);
+  const text = milagreInstructions("", { sharedLink: true });
+  assert.match(text, /read them with the milagre linked_ tools and ask for changes with delegate/);
   assert.match(
     text,
     /delegate reaches the Worktrees of the Link's Projects and canvas-linked Worktrees, but not this Chat's own Worktrees or another shared Chat/,
   );
   assert.match(text, /Negotiations aren't available here\./);
   assert.doesNotMatch(text, /negotiation: true|conclude_negotiation|up to 10 rounds/);
-  assert.match(MILAGRE_INSTRUCTIONS, /conclude_negotiation/);
-  assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /shared Link Chat/);
+  assert.doesNotMatch(MILAGRE_INSTRUCTIONS, /shared Link Chat|Negotiations aren't available/);
 });
 
-test("an advisor gets a short analysis-only prompt with its read tools, and the writing rules only when on", () => {
+test("an advisor gets a short analysis-only prompt with its read tools", () => {
   const { ANALYSIS_INSTRUCTIONS } = require("./advisor-policy.cjs");
   const tools = [{ name: "advisor_read_file" }, { name: "linked_overview" }];
-  const text = advisorInstructions(true, tools);
+  const text = advisorInstructions(tools);
   assert.ok(text.includes(ANALYSIS_INSTRUCTIONS));
   assert.match(text, /read-only milagre tools advisor_read_file, linked_overview\./);
-  assert.match(text, /delve, leverage/);
   assert.doesNotMatch(text, /tasks_set|delegate|design_show|simulator_attach/);
-  assert.ok(text.length < 4500, `the advisor prompt is ${text.length} characters`);
-  assert.doesNotMatch(advisorInstructions(false, tools), /delve, leverage|TLDR/);
+  assert.ok(text.length < 1500, `the advisor prompt is ${text.length} characters`);
 });
 
 test("Claude: TodoWrite emits the whole list and keeps its step row", () => {
@@ -892,29 +870,8 @@ test("Codex: turn/plan/updated maps the plan to tasks and respects thread and tu
   assert.deepEqual(mapCodexNotification("turn/plan/updated", { ...params, plan: [] }, codexState()), [{ type: "tasks-updated", tasks: [] }]);
 });
 
-test("the design instructions point the agent at Milagre's design skill", () => {
-  assert.match(MILAGRE_INSTRUCTIONS, /Before your first design in a Chat, read Milagre's design skill: it has both formats and the process/);
-});
-
-test("the design instructions name icon layers and the rendered image to check", () => {
-  assert.match(MILAGRE_INSTRUCTIONS, /named layers for frames, text, shapes, icons and images/);
-  assert.match(MILAGRE_INSTRUCTIONS, /result includes the saved design rendered as an image, with layout warnings or console messages; check them/);
-});
-
-test("the design instructions defer to a design tool the user names", () => {
-  assert.match(MILAGRE_INSTRUCTIONS, /When the user names another design tool .*do not call design_show/);
-});
-
-test("design instructions teach editable documents and version-safe revisions", () => {
-  assert.match(MILAGRE_INSTRUCTIONS, /create it with milagre design_show/);
-  assert.match(MILAGRE_INSTRUCTIONS, /design_read before revising it/);
-  assert.match(MILAGRE_INSTRUCTIONS, /design_apply with its expectedVersion/);
-  assert.match(MILAGRE_INSTRUCTIONS, /artifact_show/);
-  assert.match(MILAGRE_INSTRUCTIONS, /one live artifact page/);
-});
-
 test("the instructions point the agent at Milagre's genui skill", () => {
-  assert.match(MILAGRE_INSTRUCTIONS, /Before your first block in a Chat, read Milagre's genui skill: it has the syntax/);
+  assert.match(MILAGRE_INSTRUCTIONS, /read Milagre's genui skill before your first one/);
   assert.match(MILAGRE_INSTRUCTIONS, /fenced block whose info string is `openui`/);
 });
 

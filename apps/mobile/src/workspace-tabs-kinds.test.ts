@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openTab } from "@milagre/shared/workspace-tabs";
-import { foldTabRows, frontChat, inScope, LINK_TABS, rowChat, scopeKey, scopeWorktree, tabsAt, tabScope } from "./workspace-tabs-kinds.ts";
+import { foldTabRows, frontChat, inScope, LINK_TABS, rowChat, scopeKey, scopeWorktree, tabsAt, tabScope, withChangesTab } from "./workspace-tabs-kinds.ts";
 
 const sessions = { "4": { worktree_id: 2 }, "5": { worktree_id: 3 }, "6": { worktree_id: 1 } };
 const worktrees = { "1": { id: 1, path: "/repo" }, "2": { id: 2, path: "/wt/repo/chat-ab" } };
@@ -108,4 +108,12 @@ test("a folded row opens its Worktree's front Chat on this device, a plain row i
   assert.equal(rowChat(read, "host", path, 5, { scope: 2, chats: [7] }), 5);
   assert.equal(rowChat(read, "host", path, 5, undefined), 5);
   assert.deepEqual(keys, ["host|/repo#wt:2", "host|/repo#wt:2"]);
+});
+
+test("Changes opens second without taking focus or duplicating an existing tab", () => {
+  const first = openTab({ tabs: [], active: null }, { kind: "chat", chatId: 4 });
+  const set = withChangesTab(openTab(first, { kind: "chat", chatId: 7 }));
+  assert.deepEqual(set.tabs, [{ kind: "chat", chatId: 4 }, { kind: "diff" }, { kind: "chat", chatId: 7 }]);
+  assert.equal(set.active, "chat:7");
+  assert.equal(withChangesTab(set), set);
 });

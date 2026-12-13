@@ -12,7 +12,7 @@
     {
       "files": ["apps/daemon/src/command.cjs"],
       "rules": {
-        "complexity": ["error", 79]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -21,7 +21,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 513,
+            "max": 505,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -34,7 +34,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 359,
+            "max": 354,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -47,7 +47,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 279,
+            "max": 274,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -60,7 +60,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 358,
+            "max": 337,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -73,7 +73,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 635,
+            "max": 594,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2804,
+            "max": 2801,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,7 +145,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2589,
+            "max": 2585,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -307,7 +307,7 @@
         "max-lines": [
           "error",
           {
-            "max": 947,
+            "max": 945,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -315,7 +315,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 854,
+            "max": 852,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -347,7 +347,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 122]
+        "complexity": ["error", 121]
       }
     },
     {
@@ -530,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2155,
+            "max": 2111,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -538,12 +538,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1912,
+            "max": 1868,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 465]
+        "complexity": ["error", 453]
       }
     },
     {
@@ -606,7 +606,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 468,
+            "max": 465,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -711,7 +711,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 258,
+            "max": 251,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -724,7 +724,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 557,
+            "max": 555,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -734,7 +734,7 @@
     {
       "files": ["apps/mobile/src/side-panels.tsx"],
       "rules": {
-        "complexity": ["error", 58]
+        "complexity": ["error", 57]
       }
     },
     {
@@ -781,7 +781,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 360,
+            "max": 356,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -807,7 +807,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1531,
+            "max": 1527,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -815,12 +815,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 337,
+            "max": 332,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 121]
+        "complexity": ["error", 115]
       }
     },
     {
@@ -894,7 +894,7 @@
         "max-lines": [
           "error",
           {
-            "max": 873,
+            "max": 871,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -902,7 +902,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 525,
+            "max": 522,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -967,7 +967,7 @@
         "max-lines": [
           "error",
           {
-            "max": 971,
+            "max": 970,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -993,7 +993,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 343,
+            "max": 341,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1006,7 +1006,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 463,
+            "max": 450,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1135,7 +1135,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1576,
+            "max": 1573,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1143,7 +1143,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1485,
+            "max": 1481,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1256,7 +1256,7 @@
         "max-lines": [
           "error",
           {
-            "max": 859,
+            "max": 856,
             "skipBlankLines": true,
             "skipComments": true
           }

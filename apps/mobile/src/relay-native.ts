@@ -2,12 +2,14 @@ import { FLEET_CHANNEL_TOKEN } from "@milagre/shared/fleet";
 import { requireFleetSetting } from "./fleet-setting";
 import { randomUUID } from "expo-crypto";
 import { AppState } from "react-native";
+import * as Network from "expo-network";
 import { Directory, File, Paths } from "expo-file-system";
 import { createRelayTransport, type ResumableRelayTransport } from "./relay-transport";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
 import type { RelayRuntime } from "./client";
 import { lanRoutes } from "./routes-native";
+import { pairingApprovals } from "./pairing-approval";
 
 const open = new Map<string, { pairing: string; token: string; transport: ResumableRelayTransport }>();
 let backgrounded = AppState.currentState === "background";
@@ -19,8 +21,15 @@ AppState.addEventListener("change", (state) => {
   }
   if (state !== "active" || !backgrounded) return;
   backgrounded = false;
-  for (const { transport } of open.values()) void transport.resume().catch(() => {});
+  resumeAll();
 });
+Network.addNetworkStateListener(() => {
+  if (AppState.currentState === "active") resumeAll();
+});
+
+function resumeAll() {
+  for (const { transport } of open.values()) void transport.resume().catch(() => {});
+}
 
 const folder = () => new Directory(Paths.cache, "relay-media");
 
@@ -53,6 +62,7 @@ export const relayRuntime: RelayRuntime & { forget(hostId: string): void } = {
       identity,
       random: phoneRandom,
       name: phoneName,
+      onPending: (code) => pairingApprovals.set(relay.hostId, code),
     });
     open.set(relay.hostId, { pairing, token, transport });
     return transport;

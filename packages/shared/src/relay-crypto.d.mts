@@ -42,6 +42,7 @@ export function hostAccept(args: {
   canPair?: boolean | ((phoneKey: string) => boolean);
   token: string;
   random: Random;
+  caps?: string[];
 }): {
   fleet?: boolean;
   reply: Uint8Array;
@@ -52,4 +53,10 @@ export function hostAccept(args: {
   name: string | null;
   caps: string[];
 };
-export function phoneFinish(args: { ephemeral: KeyPair; phone: KeyPair; host: Uint8Array; reply: Uint8Array }): Channel;
+/** The channel, and what the computer said it takes (`caps`, empty from a computer that predates them). */
+export function phoneFinish(args: { ephemeral: KeyPair; phone: KeyPair; host: Uint8Array; reply: Uint8Array }): Channel & { caps: string[] };
+/** Six digits both sides of a first pairing show, so the person can check that the request is from the device in hand. */
+export function phonePairingCode(args: { phone: KeyPair; host: Uint8Array }): string;
+export function hostPairingCode(args: { host: KeyPair; phone: Uint8Array }): string;
+/** "123456" as "123 456"; anything else unchanged. */
+export function formatPairingCode(code: string): string;
