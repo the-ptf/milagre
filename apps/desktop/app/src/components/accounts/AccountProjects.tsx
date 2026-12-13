@@ -84,14 +84,16 @@ export function AccountProjects({
           />
         ))}
       </PickerPanel>
-      {scopes?.map(
-        (scope) =>
-          warnings[scope.key] && (
+      {scopes?.map((scope) => {
+        const warning = scope.cleanupWarnings ? scope.cleanupWarnings[provider] : warnings[scope.key];
+        return (
+          warning && (
             <InlineError key={scope.key} size={12} className="mt-2">
-              {scope.name} · {warnings[scope.key]}
+              {scope.name} · {warning}
             </InlineError>
-          ),
-      )}
+          )
+        );
+      })}
       <InlineError size={12} className="mt-2">
         {error}
       </InlineError>

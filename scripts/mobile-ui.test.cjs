@@ -11203,6 +11203,10 @@ test("mobile account Projects search, sort this account's first and move a Proje
       .props.onPress();
     await settle();
     assert.equal(notice(), undefined);
+    scopes[0].cleanupWarnings = { claude: "Returned after leaving Settings." };
+    assert.equal(notice(), "Beta · Returned after leaving Settings.");
+    scopes[0].cleanupWarnings = {};
+    assert.equal(notice(), undefined);
     assert.deepEqual(JSON.parse(JSON.stringify(calls.filter((call) => call[0] === "accounts:assign"))), [
       ["accounts:assign", ["/beta", "claude", "work"]],
       ["accounts:assign", ["/alpha", "claude", null]],

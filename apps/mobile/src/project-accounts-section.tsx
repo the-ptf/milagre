@@ -208,7 +208,7 @@ function ProjectAccountRows({ scopeKey }: { scopeKey: string }) {
             <Icon icon={ArrowDown01Icon} tone="ink3" size={18} />
           </View>
         </PullDown>
-        <InlineError warning message={warnings[group.provider]} style={{ paddingLeft: 32 }} />
+        <InlineError warning message={(visible.cleanupWarnings ?? warnings)[group.provider]} style={{ paddingLeft: 32 }} />
         {attention ? (
           <InlineError message={attention} style={{ paddingLeft: 32 }} />
         ) : effective?.message ? (

@@ -124,7 +124,7 @@ export function useProjectAccounts(scope: string) {
       setSnapshot(value);
       setWarnings((previous) => ({ ...previous, [provider]: value.cleanupWarning }));
     });
-  return { shown, error, warnings, busy, signingIn, load, act, assign };
+  return { shown, error, warnings: shown?.cleanupWarnings ?? warnings, busy, signingIn, load, act, assign };
 }
 
 function ProjectAccountRows({ scope, empty }: { scope: string; empty?: string }) {

@@ -646,4 +646,4 @@ function createAccounts({
   };
 }
 
-module.exports = { createAccounts, inspectAccount };
+module.exports = { createAccounts, inspectAccount, readSavedAccounts: readSaved };

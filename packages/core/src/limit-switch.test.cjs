@@ -95,11 +95,13 @@ test("a runner losing permission before account assignment preserves the Project
   let allowed = false;
   let onRead = () => {};
   const snapshot = { providers: [{ provider: "claude", effectiveId: "default", accounts: [{ id: "work", state: "ready" }] }] };
+  const handlers = {};
   const { limitSwitch, assignAccount } = registerAccountScopes({
     dataDir: dir,
     options: {},
-    commands: { handle() {} },
+    commands: { handle: (name, fn) => (handlers[name] = fn) },
     accounts: {
+      selected: () => "default",
       scope: async () => snapshot,
       assign: () => {
         changes.push("assign");
@@ -160,6 +162,9 @@ test("a runner losing permission before account assignment preserves the Project
   assert.equal(result.snapshot.providers, snapshot.providers);
   assert.match(result.cleanupWarning, /Account changed/);
   assert.deepEqual(changes, ["assign", ["invalidate", 4], ["cancel", 4]]);
+  const readWarnings = async () => (await handlers["accounts:scopes"]())[0].cleanupWarnings;
+  assert.deepEqual(await readWarnings(), { claude: result.cleanupWarning });
+  assert.deepEqual((await handlers["accounts:scope"](null, PROJECT)).cleanupWarnings, await readWarnings());
   unsaved = true;
   assert.equal((await assignAccount(PROJECT, "codex", null)).cleanupWarning, undefined);
   assert.equal(
@@ -171,6 +176,7 @@ test("a runner losing permission before account assignment preserves the Project
   cleanupFails = false;
   assert.equal((await assignAccount(PROJECT, "claude", "work")).cleanupWarning, undefined);
   assert.equal(unsaved, false);
+  assert.deepEqual(await readWarnings(), {});
 });
 
 test("auto-switch leaves a Project someone already moved to another account", async () => {

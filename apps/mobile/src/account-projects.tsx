@@ -95,7 +95,10 @@ export function AccountProjects({
             </View>
           </>
         ) : null}
-        {scopes?.map((scope) => warnings[scope.key] && <InlineError key={scope.key} warning message={`${scope.name} · ${warnings[scope.key]}`} />)}
+        {scopes?.map((scope) => {
+          const warning = scope.cleanupWarnings ? scope.cleanupWarnings[provider] : warnings[scope.key];
+          return warning && <InlineError key={scope.key} warning message={`${scope.name} · ${warning}`} />;
+        })}
         <InlineError message={failure} />
       </View>
     </View>

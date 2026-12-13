@@ -2686,6 +2686,28 @@ function downgradeFixture() {
   return { ...fixture, owned, bindings, coordination, saveBinding, saveChats };
 }
 
+test("downgrade checks ordinary Project and Link retries against their saved Account assignments", () => {
+  const { exportRoutines, verifyAccountRetries } = require("../../../../scripts/export-routines-v1.cjs");
+  const { dir, file, coordination } = downgradeFixture();
+  const copy = path.join(dir, "older.json");
+  const link = "11111111-1111-4111-8111-111111111111";
+  const assignmentId = "22222222-2222-4222-8222-222222222222";
+  const assignmentIds = { [dir]: { claude: assignmentId }, [`milagre-link:${link}`]: { claude: assignmentId } };
+  fs.mkdirSync(path.join(dir, "accounts"));
+  fs.writeFileSync(path.join(dir, "accounts", "accounts.json"), JSON.stringify({ accounts: [], selected: {}, assignmentIds }));
+  const linked = path.join(dir, "links", link, ".milagre", "coordination.json");
+  fs.mkdirSync(path.dirname(linked), { recursive: true });
+  const save = (target, id) => fs.writeFileSync(target, JSON.stringify({ sessions: { 1: { id: 1, limitResume: { provider: "claude", assignmentId: id } } } }));
+  save(coordination);
+  save(linked, "older");
+  assert.throws(() => exportRoutines(file, copy), /previous Account assignment/);
+  save(coordination, assignmentId);
+  assert.throws(() => verifyAccountRetries(dir), /milagre-link/);
+  assert.equal(fs.existsSync(copy), false);
+  save(linked, assignmentId);
+  assert.equal(exportRoutines(file, copy).length, 1);
+});
+
 test("downgrade refuses saved runner work after a terminal Run, including a completed watch", () => {
   const { exportRoutines } = require("../../../../scripts/export-routines-v1.cjs");
   const { store, dir, file, owned, saveBinding, saveChats, coordination } = downgradeFixture();

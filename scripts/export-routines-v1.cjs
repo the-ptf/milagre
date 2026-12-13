@@ -1,7 +1,34 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { chatInProject, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { scopeFromKey, validLinkId } = require("@milagre/shared/chat-scopes");
+const { readSavedAccounts } = require("../packages/core/src/accounts.cjs");
 const { stateFile } = require("../packages/core/src/project-store.cjs");
+
+function savedChats(project) {
+  const { sessions } = JSON.parse(fs.readFileSync(stateFile(project), "utf8"));
+  if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) throw new Error(`Cannot verify saved Chats in ${project}.`);
+  return sessions;
+}
+
+function verifyAccountRetries(dataDir) {
+  if (!dataDir || !fs.statSync(dataDir).isDirectory()) throw new Error("Provide the host's data directory.");
+  const { assignmentIds } = readSavedAccounts(path.join(dataDir, "accounts", "accounts.json"));
+  for (const [key, ids] of Object.entries(assignmentIds ?? {})) {
+    const scope = scopeFromKey(key);
+    if (scope.kind === "link" ? !validLinkId(scope.linkId) : !path.isAbsolute(key)) throw new Error(`Cannot verify Account assignments for ${key}.`);
+    const project = scope.kind === "link" ? path.join(dataDir, "links", scope.linkId) : key;
+    for (const session of Object.values(savedChats(project))) {
+      const pending = session.limitResume;
+      if (!pending) continue;
+      const current = ids[pending.provider];
+      if (!pending.provider || current !== pending.assignmentId)
+        throw new Error(
+          `Chat ${session.id} in ${key} has a retry from a previous Account assignment. Cancel it and save in the current host before downgrading.`,
+        );
+    }
+  }
+}
 
 function verifyRunners(source, state) {
   const watches = state.routines.filter((routine) => routine.angelo);
@@ -14,11 +41,7 @@ function verifyRunners(source, state) {
     if (!origin || entry?.origin !== origin) throw new Error(`Cannot verify the runner for ${watch.name}. Restore its matching babysit-angelo.json.`);
     const project = projectOfKey(origin);
     if (!path.isAbsolute(project) || !chatInProject(project, origin)) throw new Error(`Invalid origin for ${watch.name}.`);
-    if (!projects.has(project)) {
-      const { sessions } = JSON.parse(fs.readFileSync(stateFile(project), "utf8"));
-      if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) throw new Error(`Cannot verify saved Chats in ${project}.`);
-      projects.set(project, sessions);
-    }
+    if (!projects.has(project)) projects.set(project, savedChats(project));
     const sessions = projects.get(project);
     if (entry.runner != null && (entry.runner === origin || !sessions[sessionIdFromKey(entry.runner)]))
       throw new Error(`Cannot verify the saved runner for ${watch.name}.`);
@@ -47,6 +70,7 @@ function exportRoutines(source, destination) {
   if (state.version !== 2 || !Array.isArray(state.routines) || !state.runs) throw new Error("Expected a version 2 Routine store.");
   if (Object.values(state.runs).some((runs) => runs.some((run) => run.status === "running"))) throw new Error("Finish active Runs before exporting.");
   verifyRunners(source, state);
+  verifyAccountRetries(path.dirname(source));
   const stopped = [];
   for (const routine of state.routines) {
     if (!routine.angelo) continue;
@@ -68,9 +92,12 @@ function exportRoutines(source, destination) {
   return stopped;
 }
 
-if (require.main === module) {
+if (require.main === module && process.argv[2] === "--check-accounts") {
+  verifyAccountRetries(process.argv[3]);
+  console.log("No saved retries from previous Account assignments found.");
+} else if (require.main === module) {
   const stopped = exportRoutines(process.argv[2], process.argv[3]);
   console.log(`Exported version 1. Ended ${stopped.length} Angelo watches in the copy.`);
 }
 
-module.exports = { exportRoutines };
+module.exports = { exportRoutines, verifyAccountRetries };
