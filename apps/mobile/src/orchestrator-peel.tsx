@@ -78,7 +78,7 @@ export function AngeloPeel({ name, color, needs, projects, board, onAssistant }:
             </Text>
           </View>
         ) : null}
-        <Icon icon={ArrowDown01Icon} tone="ink3" size={14} />
+        <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
       </View>
     </PullDown>
   );
