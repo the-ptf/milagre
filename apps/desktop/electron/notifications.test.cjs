@@ -236,6 +236,14 @@ test("a computer waiting for Allow is announced once while Milagre is in the bac
   assert.equal(notifier.notifyComputerWaiting([{ key: "x".repeat(43), name: "x", at: 3 }]), false);
 });
 
+test("a phone waiting for Allow is announced as asking to pair", () => {
+  const { notifier, shown } = setup();
+  assert.equal(notifier.notifyComputerWaiting([{ key: "p".repeat(43), name: "Pocket", kind: "phone", code: "042917", at: 1 }]), true);
+  assert.equal(shown[0].options.title, `Pocket wants to pair with ${thisComputer}`);
+  assert.equal(notifier.notifyComputerWaiting([{ key: "q".repeat(43), name: null, kind: "phone", at: 2 }]), true);
+  assert.equal(shown[1].options.title, `A phone wants to pair with ${thisComputer}`);
+});
+
 test("a remote chat notification keeps only the chat name and still opens that computer's chat", () => {
   const { notifier, shown, opened } = setup();
   const chatId = "studio|/shop#2";

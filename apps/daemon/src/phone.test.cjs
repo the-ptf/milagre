@@ -913,12 +913,13 @@ async function asking(t, options = {}) {
   const fixed = await fixture(t, { ...options, phoneOptions: { openPeer: () => ({}), onPending: (list) => announced.push(list) } });
   await fixed.phone.setEnabled(true);
   await fixed.phone.settled();
-  const ask = (key, name = null) => {
+  const ask = (key, name = null, extra = {}) => {
     const abort = new AbortController();
     const request = { waited: false, abort };
     request.verdict = fixed.relays[0].options.allowComputer({
       key,
       name,
+      ...extra,
       signal: abort.signal,
       waiting: () => {
         request.waited = true;
@@ -935,8 +936,8 @@ test("a new computer waits for its owner: listed, then allowed or denied", async
   const nameless = ask("deskB");
   assert.equal(studio.waited && nameless.waited, true, "both told to wait");
   assert.deepEqual(phone.pendingDevices(), [
-    { key: "deskA", name: "studio", at: 0 },
-    { key: "deskB", name: null, at: 0 },
+    { key: "deskA", name: "studio", kind: "computer", code: null, at: 0 },
+    { key: "deskB", name: null, kind: "computer", code: null, at: 0 },
   ]);
   assert.deepEqual(
     announced.at(-1).map((request) => request.key),
@@ -952,6 +953,23 @@ test("a new computer waits for its owner: listed, then allowed or denied", async
   assert.deepEqual(announced.at(-1), []);
   assert.throws(() => phone.allowDevice("deskA"), /no longer waiting/);
   assert.throws(() => phone.denyDevice("nope"), /no longer waiting/);
+});
+
+test("a waiting device is answered by its key or by the code both screens show, and a code two devices share needs the key", async (t) => {
+  const { phone, ask } = await asking(t);
+  const pocket = ask("phoneA", "Pocket", { kind: "phone", code: "123456" });
+  const tablet = ask("phoneB", "Tablet", { kind: "phone", code: "654321" });
+  assert.deepEqual(phone.pendingDevices()[0], { key: "phoneA", name: "Pocket", kind: "phone", code: "123456", at: 0 });
+  phone.allowDevice("123 456");
+  assert.equal(await pocket.verdict, "allowed");
+  phone.denyDevice("654321");
+  assert.equal(await tablet.verdict, "denied");
+  const twinA = ask("phoneC", null, { kind: "phone", code: "111111" });
+  ask("phoneD", null, { kind: "phone", code: "111111" });
+  assert.throws(() => phone.allowDevice("111111"), /Two devices show that code/);
+  phone.allowDevice("phoneC");
+  assert.equal(await twinA.verdict, "allowed");
+  assert.throws(() => phone.allowDevice("999999"), /no longer waiting/);
 });
 
 test("a request expires with the pairing window it arrived in, and one after the window isn't held at all", async (t) => {

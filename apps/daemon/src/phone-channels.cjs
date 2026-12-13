@@ -1,4 +1,4 @@
-const { hostAccept, RelayAuthError } = require("@milagre/shared/relay-crypto");
+const { hostAccept, hostPairingCode, fromB64url, RelayAuthError } = require("@milagre/shared/relay-crypto");
 const { splitBody, splitBodyBytes, createAssembler, encodeBinary, decodeFrame, MAX_RESPONSE } = require("@milagre/shared/relay-rpc");
 const { RAW_PARTS } = require("@milagre/shared/attachment-upload");
 const { promisify } = require("node:util");
@@ -10,7 +10,8 @@ const OPEN = 1,
   CLOSE = 3;
 const ERROR_MARK = 0x04;
 const PENDING_MARK = 0x05;
-const PENDING_REPEAT_MS = 20_000;
+const PENDING_REPEAT_MS = 10_000;
+const IDLE_MS = 120_000;
 const LIVE_ORIGIN = "milagre-app://phone";
 const MAX_LIVE = 8;
 const MAX_INFLIGHT = 16;
@@ -19,7 +20,7 @@ const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 const MAX_QUEUE_WAIT = 20_000;
 const MAX_UPLOAD = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT = 340_000;
-const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
 
 const { HEADER: FLEET_HEADER } = require("./fleet-policy.cjs");
 const BLOCKED_HEADERS = new Set([
@@ -33,6 +34,7 @@ const BLOCKED_HEADERS = new Set([
   "cookie",
   FLEET_HEADER,
   SEALED_HEADER,
+  PHONE_HEADER,
 ]);
 const FORWARDED_HEADERS = ["content-type", "etag"];
 const encoder = new TextEncoder();
@@ -92,7 +94,7 @@ function sendSealed({ current, conn, record, plain, sendFrame, drop }) {
   return record.sending;
 }
 const PENDING_NOTICE = new Uint8Array([PENDING_MARK, ...encoder.encode('{"t":"pending"}')]);
-const NOT_ALLOWED = { denied: { reason: "denied" }, busy: { reason: "busy" } };
+const NOT_ALLOWED = { denied: { reason: "denied" }, busy: { reason: "busy" }, expired: { reason: "expired" } };
 
 function frame(type, conn, payload = new Uint8Array()) {
   const out = new Uint8Array(9 + payload.length);
@@ -149,6 +151,10 @@ function connectionRecord() {
     rejected: new Set(),
     assembler: createAssembler(),
     helloTimer: null,
+    idleTimer: null,
+    heardAt: 0,
+    proven: false,
+    seenName: undefined,
     key: null,
     kind: null,
     peer: null,
@@ -173,6 +179,7 @@ function closeLives(record) {
 }
 function release(record) {
   clearTimeout(record.helloTimer);
+  clearTimeout(record.idleTimer);
   clearTimeout(record.batchTimer);
   record.batched.length = 0;
   record.abort?.abort();
@@ -183,7 +190,35 @@ function release(record) {
   record.queuedBytes = 0;
 }
 
-async function waitForAllow(current, conn, record, accepted, { allowComputer, diagnostics, sendFrame, pendingRepeatMs }) {
+function openRecord(record, accepted, kind) {
+  clearTimeout(record.helloTimer);
+  Object.assign(record, {
+    channel: accepted.channel,
+    state: "open",
+    kind,
+    batch: accepted.caps.includes(BATCH_CAP),
+    deflate: accepted.caps.includes(DEFLATE_CAP),
+    bin: accepted.caps.includes(BIN_CAP),
+    zframe: kind === "computer" && accepted.caps.includes(FRAME_DEFLATE_CAP),
+  });
+}
+function watchIdle(record, idleMs, drop) {
+  clearTimeout(record.idleTimer);
+  record.heardAt = Date.now();
+  const check = () => {
+    const left = record.heardAt + idleMs - Date.now();
+    if (left > 0) record.idleTimer = setTimeout(check, left).unref();
+    else drop();
+  };
+  record.idleTimer = setTimeout(check, idleMs).unref();
+}
+function markProven(record, phones) {
+  if (record.proven) return;
+  record.proven = true;
+  if (record.seenName !== undefined) void Promise.resolve(phones.seen?.(record.key, { name: record.seenName })).catch(() => {});
+}
+
+async function waitForAllow(current, conn, record, accepted, { identity, kind, allowComputer, diagnostics, sendFrame, pendingRepeatMs }) {
   if (!allowComputer) return "expired";
   record.state = "pending";
   clearTimeout(record.helloTimer);
@@ -198,6 +233,8 @@ async function waitForAllow(current, conn, record, accepted, { allowComputer, di
     return await allowComputer({
       key: accepted.phoneKey,
       name: accepted.name,
+      kind,
+      code: hostPairingCode({ host: identity.box, phone: fromB64url(accepted.phoneKey) }),
       signal: abort.signal,
       waiting() {
         if (record.pendingTimer || record.abort !== abort || abort.signal.aborted) return;
@@ -231,6 +268,7 @@ function createPhoneChannels({
   openPeer,
   allowComputer,
   pendingRepeatMs = PENDING_REPEAT_MS,
+  idleMs = IDLE_MS,
   queueWaitMs = MAX_QUEUE_WAIT,
   batchMs = BATCH_MS,
   diagnostics = null,
@@ -300,6 +338,8 @@ function createPhoneChannels({
     record.key = accepted.phoneKey;
     if (accepted.firstPairing && kind === "computer") {
       const verdict = await waitForAllow(current, conn, record, accepted, {
+        identity,
+        kind,
         allowComputer,
         diagnostics,
         sendFrame,
@@ -314,20 +354,10 @@ function createPhoneChannels({
       } catch {
         return dropOwn(current, conn, record, true);
       }
-    } else if (!accepted.fleet) {
-      void Promise.resolve(phones.seen?.(accepted.phoneKey, { name: accepted.name })).catch(() => {});
-    }
+    } else if (!accepted.fleet) record.seenName = accepted.name;
     if (current.conns.get(conn) !== record) return;
-    record.channel = accepted.channel;
-    record.state = "open";
-    clearTimeout(record.helloTimer);
-    record.kind = kind;
-    Object.assign(record, {
-      batch: accepted.caps.includes(BATCH_CAP),
-      deflate: accepted.caps.includes(DEFLATE_CAP),
-      bin: accepted.caps.includes(BIN_CAP),
-      zframe: kind === "computer" && accepted.caps.includes(FRAME_DEFLATE_CAP),
-    });
+    openRecord(record, accepted, kind);
+    watchIdle(record, idleMs, () => dropOwn(current, conn, record, true));
     diagnostics?.message("out", "hello");
     sendFrame(current, DATA, conn, accepted.reply);
     if (kind === "computer") {
@@ -353,7 +383,7 @@ function createPhoneChannels({
 
   function keysOf(current) {
     const keys = new Set();
-    for (const record of current.conns.values()) if (record.state === "open" && record.key) keys.add(record.key);
+    for (const record of current.conns.values()) if (record.state === "open" && record.proven && record.key) keys.add(record.key);
     return [...keys];
   }
 
@@ -368,7 +398,7 @@ function createPhoneChannels({
   async function forward(current, conn, record, { id, method, path, headers: phoneHeaders }, body) {
     record.inflight += 1;
     try {
-      const headers = { [SEALED_HEADER]: SEALED_VALUE };
+      const headers = { [SEALED_HEADER]: SEALED_VALUE, ...(record.key ? { [PHONE_HEADER]: record.key } : {}) };
       for (const [name, value] of Object.entries(phoneHeaders ?? {})) {
         if (typeof value === "string" && !BLOCKED_HEADERS.has(name.toLowerCase())) headers[name] = value;
       }
@@ -571,6 +601,8 @@ function createPhoneChannels({
       diagnostics?.anomaly("dataUndecryptable");
       return dropConn(current, conn, true);
     }
+    markProven(record, phones);
+    record.heardAt = Date.now();
     diagnostics?.message("in", record.kind === "computer" ? "peer" : message?.t);
     try {
       handleMessage(current, conn, record, message);

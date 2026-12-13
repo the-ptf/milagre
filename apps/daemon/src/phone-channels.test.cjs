@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { inflateRawSync } = require("node:zlib");
-const { b64url, boxKeyPair, phoneHello, phoneFinish } = require("@milagre/shared/relay-crypto");
+const { b64url, boxKeyPair, phoneHello, phoneFinish, phonePairingCode } = require("@milagre/shared/relay-crypto");
 const { createFrameWriter } = require("@milagre/shared/peer-frames");
 const { createPhoneChannels, frame, OPEN, DATA, CLOSE } = require("./phone-channels.cjs");
 const { random, TOKEN, sleep, until, fakePeerDaemon } = require("./relay-test-kit.cjs");
@@ -45,14 +45,14 @@ function liveSockets() {
  * createPhoneChannels on a fake carrier: `sent` keeps every frame the channels hand the carrier, `store` the paired
  * devices (key -> kind). The bridge never answers unless `fetch` says otherwise.
  */
-function harness({ allowComputer, openPeer, add, fetch, diagnostics, helloMs = 60_000, pendingRepeatMs = 60_000, queueWaitMs = 60_000 } = {}) {
+function harness({ allowComputer, openPeer, add, seen, fetch, diagnostics, helloMs = 60_000, pendingRepeatMs = 60_000, idleMs, queueWaitMs = 60_000 } = {}) {
   const host = { box: boxKeyPair(random) };
   const store = new Map();
   const phones = {
     isKnown: (key) => store.has(key),
     kindOf: (key) => store.get(key) ?? null,
     add: add ?? (async (key, { kind }) => void store.set(key, kind)),
-    seen: () => {},
+    seen: seen ?? (() => {}),
   };
   const lives = liveSockets();
   const channels = createPhoneChannels({
@@ -68,12 +68,14 @@ function harness({ allowComputer, openPeer, add, fetch, diagnostics, helloMs = 6
     openPeer,
     allowComputer,
     pendingRepeatMs,
+    idleMs,
     queueWaitMs,
     diagnostics,
   });
   const sent = [];
   const session = { conns: new Map(), send: (bytes) => sent.push(bytes), queued: () => 0 };
   const h = {
+    host,
     channels,
     session,
     sent,
@@ -339,8 +341,8 @@ test("diagnostics count a scripted sequence by message type, mark and anomaly, w
   assert.deepEqual(fresh.out.marks, { pending: 0, error: 0 });
 });
 
-test("requests through the channel carry this process's sealed marker, and a phone can't send its own", async () => {
-  const { SEALED_HEADER, SEALED_VALUE } = require("./sealed-channel.cjs");
+test("requests through the channel carry this process's sealed marker and the phone's key, and a phone can't send its own", async () => {
+  const { SEALED_HEADER, SEALED_VALUE, PHONE_HEADER } = require("./sealed-channel.cjs");
   const forwarded = [];
   const h = harness({
     fetch: async (url, init) => {
@@ -353,9 +355,18 @@ test("requests through the channel carry this process's sealed marker, and a pho
   h.open(conn);
   phone.hello(conn);
   phone.finish();
-  phone.send(conn, { t: "req", id: 1, method: "POST", path: "/rpc", headers: { [SEALED_HEADER]: "forged" }, chunk: "", more: false });
+  phone.send(conn, {
+    t: "req",
+    id: 1,
+    method: "POST",
+    path: "/rpc",
+    headers: { [SEALED_HEADER]: "forged", [PHONE_HEADER]: "another-phone" },
+    chunk: "",
+    more: false,
+  });
   await until(() => forwarded.length === 1, "the forwarded request");
   assert.equal(forwarded[0][SEALED_HEADER], SEALED_VALUE);
+  assert.equal(forwarded[0][PHONE_HEADER], b64url(phone.key.publicKey));
 });
 
 test("the accept says the computer takes binary requests and raw attachment parts, and binary request parts reach the bridge whole", async () => {
@@ -498,4 +509,57 @@ test("computer bytes waiting for deflate count toward the peer budget", async ()
   assert.equal(h.session.conns.has(conn), false);
   await record.sending;
   assert.equal(h.framesFor(DATA, conn, from).length, 0);
+});
+
+test("a computer waiting for Allow is held with its kind and the code its own screen derives", async (t) => {
+  const held = [];
+  const allowComputer = (request) =>
+    new Promise((resolve) => {
+      held.push({ ...request, resolve });
+      request.waiting();
+    });
+  t.after(() => {
+    for (const request of held) request.resolve("denied");
+  });
+  const h = harness({ allowComputer, openPeer: fakePeerDaemon().openPeer });
+  const desktop = h.device({ kind: "desktop" });
+  h.open(8n);
+  desktop.hello(8n);
+  await until(() => held.length === 1, "the request");
+  assert.equal(held[0].kind, "computer");
+  assert.equal(held[0].code, phonePairingCode({ phone: desktop.key, host: h.host.box.publicKey }));
+  held[0].resolve("expired");
+  await until(() => h.framesFor(CLOSE, 8n).length === 1, "the refusal");
+  const refusal = h.framesFor(DATA, 8n).find((bytes) => bytes[9] === 0x04);
+  assert.deepEqual(JSON.parse(decoder.decode(refusal.subarray(10))), { t: "error", code: "unknown-phone", reason: "expired" });
+});
+
+test("a known phone's hello alone could be a replay: it is neither seen nor connected until one of its frames opens", async () => {
+  const seen = [];
+  const h = harness({ seen: (key, info) => void seen.push([key, info.name]) });
+  const phone = h.device({ known: true, name: "Pocket" });
+  h.open(9n);
+  phone.hello(9n);
+  phone.finish();
+  await sleep(10);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(h.channels.keysOf(h.session), []);
+  phone.send(9n, { t: "ping" });
+  assert.deepEqual(seen, [[b64url(phone.key.publicKey), "Pocket"]]);
+  assert.deepEqual(h.channels.keysOf(h.session), [b64url(phone.key.publicKey)]);
+  h.close(9n);
+});
+
+test("an open channel that hears nothing from its device for idleMs is closed", async () => {
+  const h = harness({ idleMs: 40 });
+  const phone = h.device({ known: true });
+  h.open(10n);
+  phone.hello(10n);
+  phone.finish();
+  await sleep(25);
+  phone.send(10n, { t: "ping" });
+  await sleep(25);
+  assert.equal(h.framesFor(CLOSE, 10n).length, 0, "a frame inside the window keeps it open");
+  await until(() => h.framesFor(CLOSE, 10n).length === 1, "the idle channel closed");
+  assert.equal(h.session.conns.has(10n), false);
 });

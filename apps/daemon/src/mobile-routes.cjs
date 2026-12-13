@@ -1,4 +1,4 @@
-const { isSealed } = require("./sealed-channel.cjs");
+const { isSealed, sealedPhone } = require("./sealed-channel.cjs");
 const { isSecretRequest } = require("@milagre/core/chat-secrets");
 const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 const { ANGELO_UPLOAD_SCOPE } = require("@milagre/shared/orchestrator");
@@ -197,15 +197,22 @@ function createMobileRoutes({
     if (method === "secrets:set" && args[0]?.file !== undefined) throw failure(403, "The phone can't read files on this computer");
     if (!plainSecretsAllowed(req) && (await carriesSecret(request, hostRuns)))
       throw failure(403, "Secrets travel only over Milagre's encrypted connection (relay, local network or Tailscale), not through a tunnel or proxy.");
-    const visibleArgs = withoutHiddenArgs(request);
-    let result;
     const fleet = fleetPolicy?.(req);
-    const call = fleet ? (args) => fleet.call(method, args, (name, values) => client.call(name, values)) : (args) => client.call(method, args);
-    if (!fleet && !confine) await attachments(method, visibleArgs);
+    const caller = sealedPhone(req) ?? "";
+    if (!fleet && !confine) {
+      const settled = await attachments.settled(method, args, caller);
+      if (settled) return forChannel(req, method, phoneReply(method, settled));
+    }
+    const visibleArgs = fleet || confine ? withoutHiddenArgs(request) : await attachments(method, withoutHiddenArgs(request), caller);
+    let result;
+    const call = fleet ? (given) => fleet.call(method, given, (name, values) => client.call(name, values)) : (given) => client.call(method, given);
     if (confine) {
       const decided = await confine.checkCall(method, visibleArgs);
       result = "result" in decided ? decided.result : await confine.filterResult(method, await call(decided.args));
-    } else result = await call(visibleArgs);
+    } else {
+      result = await call(visibleArgs);
+      if (!fleet) attachments.accepted(method, visibleArgs, caller);
+    }
     return forChannel(req, method, phoneReply(method, result));
   }
   const get = {
@@ -357,7 +364,18 @@ function createMobileRoutes({
         await confine?.check(projectPath);
         await scopeRoots(projectPath);
       }
-      const upload = { projectPath, name, base64, reuse, transferId, offset, totalBytes, ...(confine ? { quota: attachmentQuota } : {}) };
+      const phone = sealedPhone(req);
+      const upload = {
+        projectPath,
+        name,
+        base64,
+        reuse,
+        transferId,
+        offset,
+        totalBytes,
+        ...(confine ? { quota: attachmentQuota } : {}),
+        ...(phone ? { device: phone } : {}),
+      };
       const fleet = fleetPolicy?.(req);
       const outcome = fleet ? await fleet.upload(upload, (method, args) => client.call(method, args)) : await client.call("attachment:upload", [upload]);
       if (outcome.error) throw failure(outcome.error.status, outcome.error.message);

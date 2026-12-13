@@ -9871,6 +9871,7 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
   };
   const identity = { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) };
   const phoneRandom = (n) => new Uint8Array(n);
+  const approvals = load("pairing-approval.ts", { react: hookHost() });
   const { relayRuntime } = load("relay-native.ts", {
     "expo-crypto": { randomUUID: require("node:crypto").randomUUID },
     "react-native": { AppState: appState },
@@ -9902,9 +9903,14 @@ test("relay transports: one per Mac, replaced by a new code, kept open in the ba
     "./phone-identity": { phoneIdentity: async () => identity, phoneRandom },
     "./phone-name-native": { phoneName: "Victor's iPhone" },
     "./routes-native": routesNative(),
+    "./pairing-approval": approvals,
   });
   const link = (hostId, key = "K".repeat(43)) => ({ url: "wss://relay.milagre.cloud", hostId, key });
   const a = await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) });
+  a.options.onPending("042917");
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), "042917", "a held pairing's code reaches the waiting screen for that computer");
+  a.options.onPending(null);
+  assert.equal(approvals.pairingApprovals.get("A".repeat(22)), null);
   assert.equal(await relayRuntime.transport({ relay: link("A".repeat(22)), token: "a".repeat(64) }), a, "one transport per Mac");
   assert.equal(a.options.identity, identity);
   assert.equal(a.options.random, phoneRandom);
@@ -21230,14 +21236,11 @@ test("Add computer can remove the public fallback before pairing a pasted invita
     "@milagre/shared/site-links": require("@milagre/shared/site-links"),
     "@milagre/shared/pairing-link": pairing,
     "../pairing": pairing,
-    "../session": {
-      useSession: () => ({
-        connect: async (value) => {
-          connected.push(value);
-          return false;
-        },
-      }),
+    "../pairing-steps": {
+      PairingStepView: "PairingStepView",
+      usePairingSteps: () => ({ step: { kind: "idle" }, start: (value) => connected.push(value), connect() {}, cancel() {} }),
     },
+    "../pairing-approval": { usePairingCode: () => null },
     "../icons": { Icon: "Icon" },
     "../settings-list": { Group: "Group", Row: "Row" },
     "../ui": {
@@ -21270,6 +21273,155 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.url, direct[0]);
   assert.deepEqual(Array.from(connected[0].relay.direct), direct);
   assert.equal(connected[0].relay.key, identity.key);
+});
+
+function pairingLinkScreen({ hosts = [], params, connects = true }) {
+  const pairingLink = require("@milagre/shared/pairing-link");
+  const { RelayTransportError } = require("../apps/mobile/src/relay-transport.ts");
+  const host = hookHost({ effects: true });
+  const seen = { connected: [], forgotten: [], routes: [], transports: 0, ready: null };
+  const approvals = load("pairing-approval.ts", { react: host });
+  const steps = load("pairing-steps.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View", Text: "Text" },
+    "@milagre/shared/relay-crypto": require("@milagre/shared/relay-crypto"),
+    "./client": { validRelay: pairingLink.validRelay },
+    "./hosts-store": { pairingConflict: require("../apps/mobile/src/hosts-store.ts").pairingConflict },
+    "./icons": { SpinnerRing: "SpinnerRing" },
+    "./pairing-approval": approvals,
+    "./relay-native": {
+      relayRuntime: {
+        async transport() {
+          seen.transports++;
+          return { ready: () => new Promise((resolve, reject) => (seen.ready = { resolve, reject })) };
+        },
+        forget: (id) => seen.forgotten.push(id),
+      },
+    },
+    "./relay-transport": { RelayTransportError },
+    "./session": {
+      useSession: () => ({
+        hosts,
+        connect: async (pairing) => {
+          seen.connected.push(pairing);
+          return connects;
+        },
+      }),
+    },
+    "./theme": themeHooks,
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const { default: PairLink } = load("app/pair.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { View: "View" },
+    "expo-router": { Stack: { Screen: "Screen" }, router: { dismissAll() {}, replace: (to) => seen.routes.push(to) }, useLocalSearchParams: () => params },
+    "../pairing": pairingLink,
+    "../pairing-steps": steps,
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", useStyles: () => fakeStyles },
+  });
+  const render = () => {
+    host.begin();
+    const link = PairLink();
+    const view = find(link.type(link.props), (node) => node.type === steps.PairingStepView);
+    return view.type(view.props);
+  };
+  const button = (title) => find(render(), (node) => node.type === "PillButton" && node.props.title === title);
+  return { seen, render, button, unmount: () => host.unmount(), approvals: approvals.pairingApprovals, RelayTransportError };
+}
+
+test("a pairing link asks first, shows the code while the computer holds it, and connects only once allowed", async () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  const allowed = pairingLinkScreen({ params });
+  assert.equal(textOf(find(allowed.render(), (node) => node.type === "Text")), "Pair with Studio?");
+  assert.equal(allowed.button("Pair").props.secondary, undefined);
+  assert.equal(allowed.seen.transports, 0, "opening the link connects nothing before the user agrees");
+  allowed.button("Pair").props.onPress();
+  await tick();
+  allowed.approvals.set(hostId, "042917");
+  const waiting = allowed.render();
+  assert.ok(find(waiting, (node) => textOf(node) === "Waiting for approval on Studio"));
+  assert.ok(find(waiting, (node) => node.type === "Text" && node.props.children === "042 917"));
+  assert.deepEqual(allowed.seen.connected, [], "the Chat list waits for the computer's Allow");
+  allowed.approvals.set(hostId, null);
+  allowed.seen.ready.resolve();
+  await tick();
+  assert.equal(allowed.seen.connected.length, 1);
+  assert.deepEqual(allowed.seen.routes, ["/projects"]);
+
+  const cancelled = pairingLinkScreen({ params });
+  cancelled.button("Pair").props.onPress();
+  await tick();
+  cancelled.approvals.set(hostId, "042917");
+  cancelled.button("Cancel").props.onPress();
+  assert.deepEqual(cancelled.seen.forgotten, [hostId], "cancelling while held drops the held connection");
+  assert.equal(cancelled.approvals.get(hostId), null);
+  assert.deepEqual(cancelled.seen.routes, ["/"]);
+
+  const denied = pairingLinkScreen({ params });
+  denied.button("Pair").props.onPress();
+  await tick();
+  denied.seen.ready.reject(new denied.RelayTransportError("denied", "Your computer didn't allow this phone. Pair again to ask once more."));
+  await tick();
+  assert.match(find(denied.render(), (node) => node.type === "ErrorNotice").props.message, /didn't allow this phone/);
+  assert.deepEqual(denied.seen.forgotten, [hostId], "a refused pairing starts fresh on Try again");
+  assert.ok(denied.button("Try again"));
+
+  const left = pairingLinkScreen({ params });
+  left.button("Pair").props.onPress();
+  await tick();
+  left.approvals.set(hostId, "042917");
+  left.unmount();
+  assert.deepEqual(left.seen.forgotten, [hostId], "leaving the screen while held drops the held connection");
+  left.seen.ready.resolve();
+  await tick();
+  assert.deepEqual([left.seen.connected, left.seen.routes], [[], []], "an Allow after leaving neither connects nor navigates");
+
+  const early = pairingLinkScreen({ params });
+  early.button("Pair").props.onPress();
+  await tick();
+  early.unmount();
+  assert.deepEqual(early.seen.forgotten, [hostId], "leaving before the computer answers closes the connection too");
+
+  const late = pairingLinkScreen({ params });
+  late.button("Pair").props.onPress();
+  await tick();
+  late.seen.ready.resolve();
+  await tick();
+  late.unmount();
+  assert.deepEqual(late.seen.forgotten, [], "leaving once allowed keeps the connection the Chat list uses");
+
+  const superseded = pairingLinkScreen({ params, connects: false });
+  superseded.button("Pair").props.onPress();
+  await tick();
+  superseded.seen.ready.resolve();
+  await tick();
+  assert.equal(superseded.seen.connected.length, 1);
+  assert.ok(superseded.button("Pair"), "a connect another one replaced goes back to asking, not a stuck spinner");
+  assert.deepEqual(superseded.seen.routes, []);
+});
+
+test("a pairing link for a saved computer with another key defaults to Cancel", () => {
+  const hostId = "H".repeat(21) + "g";
+  const params = { relay: "wss://relay.milagre.cloud", host: hostId, key: "K".repeat(42) + "A", token: "a".repeat(64), name: "Studio" };
+  const hosts = [{ id: `relay://${hostId}`, name: "Studio", relay: { url: "wss://relay.milagre.cloud", hostId, key: "B".repeat(42) + "A" } }];
+  const screen = pairingLinkScreen({ hosts, params });
+  assert.equal(textOf(find(screen.render(), (node) => node.type === "Text")), "This isn't the computer you paired before");
+  const buttons = findAll(screen.render(), (node) => node.type === "PillButton");
+  assert.deepEqual(
+    buttons.map((node) => [node.props.title, Boolean(node.props.secondary), Boolean(node.props.destructive)]),
+    [
+      ["Cancel", false, false],
+      ["Pair anyway", true, true],
+    ],
+  );
+  screen.button("Cancel").props.onPress();
+  assert.equal(screen.seen.transports, 0);
+  assert.deepEqual(screen.seen.routes, ["/"]);
 });
 
 test("phone changes choose a comparison branch and keep its base when opening a diff; commit details expand", () => {
@@ -22005,6 +22157,119 @@ test("a live phone send the computer never received moves to the outbox once its
   assert.equal(saved.items[0].request.body, "first message");
   assert.equal(host.field().value, "", "the composer is not refilled");
   assert.equal(host.calls.filter((call) => call.method === "chat:send-status").length, 0, "a send that never left needs no receipt check");
+});
+
+function unsentBox() {
+  const { createOutbox } = require("@milagre/shared/outbox");
+  const saved = { items: [] };
+  const box = createOutbox({
+    storage: {
+      read: async () => null,
+      write: async (data) => {
+        saved.items = structuredClone(data.items);
+      },
+    },
+    available: () => false,
+    deliver: async () => assert.fail("offline delivery"),
+  });
+  return { box, saved };
+}
+
+async function untilQueued(t, saved, count) {
+  for (let tick = 0; tick < 30 && saved.items.length < count; tick++) {
+    t.mock.timers.tick(30_000);
+    await settle();
+  }
+  await settle();
+  assert.equal(saved.items.length, count);
+}
+
+test("a phone send handed to the outbox lets go of its resend id and its new Chat, so the next send is its own", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let sends = 0;
+  let created = 0;
+  const screen = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method === "project:branches") return ["main"];
+      if (method === "project-git:read") return { effective: { baseBranch: "" } };
+      if (method === "worktree:create") {
+        created++;
+        return { worktreeId: 8 + created, project: { state: { sessions: { [6 + created]: { id: 6 + created, worktree_id: 8 + created } } } } };
+      }
+      if (method !== "chat:send") return undefined;
+      sends++;
+      if (sends === 1) throw new Error("The agent could not start.");
+      if (saved.items.length === 0) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 8 };
+    },
+  });
+  screen.session.snapshot.project.state.worktrees = { 1: { id: 1, name: "main" } };
+  find(screen.render(), (node) => node.type === "PullDown" && node.props.label === "Choose isolation").props.onSelect("worktree");
+  await settle();
+  screen.send();
+  await settle();
+  assert.equal(screen.field().value, "first message", "a refused send goes back to the composer");
+  screen.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const chatSends = () => screen.calls.filter((call) => call.method === "chat:send").map((call) => call.args[0]);
+  const remembered = chatSends()[0].clientMessageId;
+  assert.equal(saved.items[0].id, remembered, "the retry kept the id the computer dedupes by");
+  assert.equal(saved.items[0].request.sessionId, 7);
+  screen.field().onChangeText("first message");
+  screen.send();
+  await settle();
+  await settle();
+  const last = chatSends().at(-1);
+  assert.notEqual(last.clientMessageId, remembered, "the same text sent again is a new message");
+  assert.equal(created, 2, "a New Chat submission after the handoff makes its own Chat");
+  assert.equal(last.sessionId, 8);
+});
+
+test("a Link send handed to the outbox lets go of its operation, so the same text sent again is a new message", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { box, saved } = unsentBox();
+  let online = false;
+  const chat = chatHost({
+    localOutbox: box,
+    effects: true,
+    call: async (method) => {
+      if (method !== "link:send") return { sessionId: 42 };
+      if (!online) throw new Error("studio is offline. Your command was not sent.");
+      return { sessionId: 43 };
+    },
+  });
+  const id = "40996067-6cc2-4427-bc1e-9007c5f51875",
+    owner = `milagre-link:${id}`;
+  chat.session.snapshot = require("../apps/mobile/src/chat-scope.ts").phoneSnapshot({
+    link: {
+      link: { id, name: "Food", projectIds: ["api", "web"] },
+      projects: [
+        { id: "api", path: "/api", name: "API" },
+        { id: "web", path: "/web", name: "Web" },
+      ],
+      state: { next_id: 1, sessions: {}, messages: [], preparations: {} },
+    },
+    runs: { runs: {} },
+  });
+  chat.params.worktreeId = "0";
+  chat.session.drafts = { [`${owner}#new:0`]: "Update both Projects" };
+  chat.send();
+  await settle();
+  await untilQueued(t, saved, 1);
+  const queuedOperation = saved.items[0].link.operationId;
+  online = true;
+  await box.remove(saved.items[0].id);
+  chat.field().onChangeText("Update both Projects");
+  chat.send();
+  await settle();
+  await settle();
+  const sends = chat.calls.filter((call) => call.method === "link:send").map((call) => call.args[0]);
+  assert.equal(sends[0].operationId, queuedOperation, "the outbox keeps the operation it retries with");
+  assert.notEqual(sends.at(-1).operationId, queuedOperation);
 });
 
 test("an offline queue storage failure keeps the phone draft and attachments", async () => {

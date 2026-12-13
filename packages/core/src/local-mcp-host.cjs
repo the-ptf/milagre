@@ -229,6 +229,25 @@ const accessCard = (name, projectPath) => ({
   detail: JSON.stringify({ projectPath }, null, 2),
 });
 
+function confirmer(permissionMode, approve) {
+  return async (caller, request, options) => {
+    const action = request.title.replace(/\?$/, "");
+    if (!caller) throw Error(`${action} needs approval in Milagre, which an outside client can't ask for. Do it in Milagre instead.`);
+    if (permissionMode(caller, null) == null)
+      throw Error(
+        `PERMISSION_APPROVAL_REQUIRED: ${action} needs the user's approval on a card in the calling Chat, which has no running agent to show it. Nobody declined. Run the calling Chat in a mode that allows this (Full permission does), or do it in Milagre.`,
+      );
+    const decision = await approve(
+      caller,
+      { requestId: `mcp-${crypto.randomUUID()}`, kind: "other", tool: "Milagre", allowForChat: false, ...request },
+      options,
+    );
+    if (decision === "cancelled")
+      throw Error(`APPROVAL_CANCELLED: the card for ${action} closed before anyone answered it (the calling Chat's turn ended). Nobody declined.`);
+    if (decision !== "allow" && decision !== "allow-for-chat") throw Error("The user declined.");
+  };
+}
+
 function createLocalMcpHost({
   invoke,
   projects,
@@ -292,18 +311,7 @@ function createLocalMcpHost({
   };
   const callerModeWith = callerModeReader(permissionMode, chats);
   const callerMode = async (caller, granted) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask", granted);
-  const confirm = async (caller, request) => {
-    const action = request.title.replace(/\?$/, "");
-    if (!caller) throw Error(`${action} needs approval in Milagre, which an outside client can't ask for. Do it in Milagre instead.`);
-    if (permissionMode(caller, null) == null)
-      throw Error(
-        `PERMISSION_APPROVAL_REQUIRED: ${action} needs the user's approval on a card in the calling Chat, which has no running agent to show it. Nobody declined. Run the calling Chat in a mode that allows this (Full permission does), or do it in Milagre.`,
-      );
-    const decision = await approve(caller, { requestId: `mcp-${crypto.randomUUID()}`, kind: "other", tool: "Milagre", allowForChat: false, ...request });
-    if (decision === "cancelled")
-      throw Error(`APPROVAL_CANCELLED: the card for ${action} closed before anyone answered it (the calling Chat's turn ended). Nobody declined.`);
-    if (decision !== "allow" && decision !== "allow-for-chat") throw Error("The user declined.");
-  };
+  const confirm = confirmer(permissionMode, approve);
   const checkMode = async (caller, chatId, mode, session, { prompt, asked = true, fromCaller } = {}) => {
     if (!raisesMode(mode, fromCaller ?? (await callerMode(caller)))) return false;
     await confirm(caller, raiseRequest(caller, mode, session, { prompt, asked }));
@@ -396,14 +404,12 @@ function createLocalMcpHost({
     async setProjectAccount({ projectPath, provider, accountId }, assertActive) {
       await validateProject(projectPath);
       assertActive();
-      return assignProjectAccount(projectPath, provider, accountId, () => {
-        assertActive();
-        return true;
-      });
+      return assignProjectAccount(projectPath, provider, accountId, () => (assertActive(), true));
     },
     requestProjectScope,
     callerModeWith,
     callerMode,
+    confirm,
     importer: imports && { ...imports, confirm, callerMode },
     validateChat: validateDesignChat,
     async addProject({ projectPath }, caller, inScope = () => false, onGrant) {
@@ -464,7 +470,7 @@ function createLocalMcpHost({
       const result = await createWorktree({ localMcp: { operationId, assertActive } }, args);
       return { projectPath: args.projectPath, worktreeId: result.worktreeId, ...(result.setupNote ? { setupNote: result.setupNote } : {}) };
     },
-    ...chatTools(chat, invoke, { assertNotWaiting, callerMode, confirm, chats, scopeStates }),
+    ...chatTools(chat, invoke, { assertNotWaiting, callerMode, confirm, checkMode, assertStillAllowed, chats, scopeStates }),
     async createChat({ projectPath, worktreeId }, operationId, assertActive) {
       await project(projectPath);
       assertActive();

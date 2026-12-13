@@ -224,7 +224,12 @@ function lanTransport(entry, client, onLost, answerMs) {
       if (client.closed) throw new Error("The LAN connection closed");
     },
     alive: () => client.ping(answerMs),
-    closeWhenIdle: () => (transport.used && entry.client === client ? client.closeWhenIdle(() => switching(entry)) : client.close()),
+    closeWhenIdle: (closed = () => {}) => {
+      if (client.closed) return closed();
+      client.once("close", closed);
+      if (transport.used && entry.client === client) client.closeWhenIdle(() => switching(entry));
+      else client.close();
+    },
     close: () => client.close(),
   };
   return transport;
@@ -673,7 +678,7 @@ function createComputers({
     /**
      * @param {string} link
      * @param {{ name?: string }} [options]
-     * @param {{ onPending?: () => void }} [hooks]
+     * @param {{ onPending?: (code: string) => void }} [hooks]
      */
     async add(link, { name: label } = {}, { onPending } = {}) {
       await ready;

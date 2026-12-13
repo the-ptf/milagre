@@ -10,6 +10,7 @@ const { createOrchestratorStore } = require("../orchestrator/store.cjs");
 const { createOrchestrator } = require("../orchestrator/service.cjs");
 const { createAutopilot } = require("../orchestrator/autopilot.cjs");
 const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
+const { routineRuns } = require("../orchestrator/execution-grant.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { uploadsRoot } = require("../mobile-uploads.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
@@ -186,8 +187,14 @@ function mergedTaskPorts({ states, patchChat, byUrls }) {
   };
 }
 
-function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat }) {
-  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
+function wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState }) {
+  routines?.useOrchestrator?.(
+    routineRuns(
+      (prompt, run) => orchestrator.sendFromRoutine(prompt, run),
+      executionScopeForChat,
+      async (chatId) => (await loadState(projectOfKey(chatId)))?.sessions?.[sessionIdFromKey(chatId)],
+    ),
+  );
   routines?.useAngelo?.({
     settings: () => orchestrator.settings(),
     memory: (projectPath) => orchestrator.memoryFor(projectPath),
@@ -228,7 +235,7 @@ function registerOrchestrator(
     git,
     routines,
   },
-  { heldState, executionScopeForChat },
+  { heldState, loadState, executionScopeForChat },
 ) {
   let memorySync = null;
   const byUrls = async (urls) => (await pullRequests?.byUrls(urls)) ?? [];
@@ -367,7 +374,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
-  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat });
+  wireRoutines({ routines, orchestrator, commands, answerQuestion, stopChat, executionScopeForChat, loadState });
   registerTaskCommands(commands, orchestrator, memorySync, store, heldState);
   const taskSweep = createTaskSweep({
     store,

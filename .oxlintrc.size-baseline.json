@@ -12,7 +12,7 @@
     {
       "files": ["apps/daemon/src/command.cjs"],
       "rules": {
-        "complexity": ["error", 79]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -60,7 +60,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 351,
+            "max": 346,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -73,7 +73,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 635,
+            "max": 633,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -530,7 +530,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2121,
+            "max": 2116,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -538,7 +538,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1876,
+            "max": 1871,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -980,7 +980,7 @@
         "max-lines": [
           "error",
           {
-            "max": 971,
+            "max": 970,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1019,7 +1019,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 463,
+            "max": 450,
             "skipBlankLines": true,
             "skipComments": true
           }

@@ -705,20 +705,45 @@ test("unproven hosts are bounded per address and per room, and turned away befor
   assert.deepEqual(JSON.parse(real.sent[1]), { t: "ready" });
 });
 
-test("an unproven host past its time is parked when room is needed, and a slow but valid proof before that still counts", () => {
+test("an unproven host past its time keeps its place while the room has space, so a slow but valid proof still counts", () => {
   const { clock, room } = clockedRoom();
-  const slow = fakeSocket(),
-    stale = fakeSocket();
+  const slow = fakeSocket();
   room.hostOpened(slow, "198.51.100.1");
-  room.hostOpened(stale, "203.0.113.1");
   clock.at = PROOF_MS + 1;
+  room.hostOpened(fakeSocket(), "203.0.113.1");
+  assert.equal(room.hostRefusal("198.51.100.1"), null);
+  assert.equal(slow.sent.length, 1, "the computer is told nothing but its challenge");
   room.hostMessage(slow, proofFor(slow, keys));
   assert.deepEqual(JSON.parse(slow.sent[1]), { t: "ready" });
-  assert.equal(room.hostRefusal("203.0.113.1"), null);
-  assertParked(stale, 4408, "no-proof");
-  room.hostMessage(stale, proofFor(stale, keys));
-  assert.deepEqual(stale.closed, { code: 4408, reason: "no-proof" });
   assert.equal(slow.closed, null);
+});
+
+test("an unproven host past its time is parked only when its address or the room needs the place, oldest first", () => {
+  const { clock, room } = clockedRoom();
+  const elsewhere = fakeSocket(),
+    oldest = fakeSocket(),
+    older = fakeSocket();
+  room.hostOpened(elsewhere, "198.51.100.1");
+  room.hostOpened(oldest, "203.0.113.1");
+  clock.at = 1;
+  room.hostOpened(older, "203.0.113.1");
+  clock.at = PROOF_MS + 1;
+  assert.equal(room.hostRefusal("203.0.113.1"), null);
+  assertParked(oldest, 4408, "no-proof");
+  assert.equal(older.sent.length, 1);
+  assert.equal(elsewhere.sent.length, 1, "another address's attempt keeps its place");
+  room.hostMessage(oldest, proofFor(oldest, keys));
+  assert.deepEqual(oldest.closed, { code: 4408, reason: "no-proof" });
+
+  for (let i = 2; i < MAX_PENDING_HOSTS; i++) room.hostOpened(fakeSocket(), anotherAddress());
+  const newcomer = fakeSocket();
+  room.hostOpened(newcomer, anotherAddress());
+  assert.equal(newcomer.closed, null);
+  assert.equal(JSON.parse(newcomer.sent[0]).t, "challenge");
+  assertParked(elsewhere, 4408, "no-proof");
+  assert.equal(older.sent.length, 1, "one place was enough, so the next oldest keeps its own");
+  room.hostMessage(older, proofFor(older, keys));
+  assert.deepEqual(JSON.parse(older.sent[1]), { t: "ready" });
 });
 
 test("a phone the host hasn't answered within the deadline gives its slot to the next phone, and the host is told", () => {
@@ -824,4 +849,22 @@ test("past MAX_PARKED parked sockets, the oldest is closed so strangers can't pi
   room.restore(sockets.map((socket) => ({ socket, state: null })));
   assert.deepEqual(sockets[0].closed, { code: 1011, reason: "lost-state" });
   for (const socket of sockets.slice(1)) assert.equal(socket.closed, null);
+});
+
+test("a device that sent its one frame before the computer answered can't send another after the room is restored", () => {
+  const { room, marks } = markedRoom();
+  const host = connectHost(room);
+  const chatty = fakeSocket(),
+    quiet = fakeSocket();
+  const conn = room.phoneOpened(chatty);
+  const quietConn = room.phoneOpened(quiet);
+  room.phoneMessage(chatty, new Uint8Array([1]));
+  const { room: revived } = revive(marks, [host, chatty, quiet]);
+  const before = host.sent.length;
+  revived.phoneMessage(chatty, new Uint8Array([2]));
+  assert.deepEqual(chatty.closed, { code: 1008, reason: "hello-first" });
+  assert.deepEqual(host.sent.slice(before).map(unframe), [{ type: 3, conn, payload: new Uint8Array() }]);
+  revived.phoneMessage(quiet, new Uint8Array([3]));
+  assert.deepEqual(unframe(host.sent.at(-1)), { type: 2, conn: quietConn, payload: new Uint8Array([3]) });
+  assert.equal(quiet.closed, null);
 });

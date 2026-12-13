@@ -848,7 +848,7 @@ class ChatHost {
         if (worktree.sharedChat) throw new Error("This Worktree belongs to a shared Link Chat. Open its Link instead.");
         const started = session ? { state: latest, session } : starterChat(latest, worktree);
         session = started.session;
-        assertEditSend(this, chatKey(projectPath, session.id), request);
+        assertEditSend(this, chatKey(projectPath, session.id), request, session);
         const firstMessage = !latest.messages.some((message) => message.session_id === session.id);
         brief = firstMessage ? session.handoverDraft : undefined;
         const chatId = chatKey(projectPath, session.id);

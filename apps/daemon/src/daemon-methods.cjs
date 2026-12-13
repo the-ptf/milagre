@@ -291,11 +291,18 @@ function createDaemonMethods(deps) {
       });
     }
     if (request.method.startsWith("desktop:")) return desktopMethod(request, connection, deps);
-    if (connection.policy === peerPolicy) await peerAttachments(request.method, request.args);
+    const peer = connection.policy === peerPolicy ? (connection.context?.peerKey ?? "") : null;
+    if (peer !== null) {
+      const settled = await peerAttachments.settled(request.method, request.args, peer);
+      if (settled) return settled;
+      request = { ...request, args: await peerAttachments(request.method, request.args, peer) };
+    }
     const own = table[request.method];
     const result = own ? await own(request, connection) : TO_RUNTIME;
     if (result !== TO_RUNTIME) return result;
-    return deps.runtime.invoke(request.method, runtimeArgs(request, connection.policy), connection.context);
+    const answer = await deps.runtime.invoke(request.method, runtimeArgs(request, connection.policy), connection.context);
+    if (peer !== null) peerAttachments.accepted(request.method, request.args, peer);
+    return answer;
   }
   return { handle };
 }

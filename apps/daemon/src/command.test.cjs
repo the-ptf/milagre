@@ -110,7 +110,7 @@ test("milagre serves a persistent default profile without a UI and can be contro
     exec(process.execPath, [command, "command", "run", "tasks_set", "--chat", chatId, "--input", '{"unknown":true}'], { env }),
     /Invalid arguments/,
   );
-  await assert.rejects(exec(process.execPath, [command, "devices", "allow"], { env }), /device key/);
+  await assert.rejects(exec(process.execPath, [command, "devices", "allow"], { env }), /code the device shows/);
   await call("stop");
   assert.equal((await exited)[0], 0, errors);
   await assert.rejects(fs.stat(path.join(env.MILAGRE_DATA_DIR, "runtime.lock")), { code: "ENOENT" });
@@ -192,6 +192,11 @@ test("terminal pairing opens a timed window and computers wait for an explicit a
   await run("devices", "deny", key);
   assert.equal(await denied, "denied");
   await assert.rejects(run("devices", "allow", key), /no longer waiting/);
+  const phoneKey = "p".repeat(43);
+  const phoneWaits = relay.allowComputer({ key: phoneKey, name: "Pocket", kind: "phone", code: "042917", signal: new AbortController().signal });
+  assert.equal(JSON.parse(await run("devices", "pending"))[0].code, "042917");
+  await run("devices", "allow", "042917");
+  assert.equal(await phoneWaits, "allowed");
   await relay.phones.add(key, { kind: "computer", name: "Studio" });
   assert.equal(JSON.parse(await run("devices", "list"))[0].name, "Studio");
   assert.deepEqual(JSON.parse(await run("devices", "remove", key)), []);
