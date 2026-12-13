@@ -1012,6 +1012,29 @@ test("a computer's second hello replaces its first request, and a fifth computer
   assert.equal(await second.verdict, "allowed");
 });
 
+test("a held device asking again as the other kind is busy, so Allow lands on the request its owner saw", async (t) => {
+  const { phone, ask } = await asking(t);
+  const asPhone = ask("keyA", "Ana's iPhone", { kind: "phone" });
+  const asComputer = ask("keyA", "Ana's iPhone", { kind: "computer" });
+  assert.deepEqual(
+    phone.pendingDevices().map(({ key, kind }) => [key, kind]),
+    [["keyA", "phone"]],
+  );
+  assert.equal(await asComputer.verdict, "busy");
+  phone.allowDevice("keyA");
+  assert.equal(await asPhone.verdict, "allowed");
+});
+
+test("waiting phones don't take the places a new computer needs", async (t) => {
+  const { phone, ask } = await asking(t);
+  for (const key of ["phoneA", "phoneB", "phoneC", "phoneD"]) ask(key, null, { kind: "phone" });
+  assert.equal(await ask("phoneE", null, { kind: "phone" }).verdict, "busy");
+  const desk = ask("deskA", "studio");
+  assert.equal(desk.waited, true);
+  phone.allowDevice("deskA");
+  assert.equal(await desk.verdict, "allowed");
+});
+
 test("a request that can't be told to wait is dropped, not left listed", async (t) => {
   const { phone, announced, relays } = await asking(t);
   const verdict = await relays[0].options.awaitAllow({

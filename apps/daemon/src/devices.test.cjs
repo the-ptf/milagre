@@ -86,6 +86,19 @@ test("the phone list counts its phones, and reset forgets them", async () => {
   assert.equal(again.isKnown("phoneA"), false);
 });
 
+test("a device whose save fails is not let in, and the devices it would have pushed out stay", async (t) => {
+  const dir = await tmp("devices-write-fails");
+  const devices = createDevices(dir);
+  await devices.load();
+  for (let i = 0; i < 32; i++) await devices.add(`phone${i}`);
+  await fs.chmod(dir, 0o500);
+  t.after(() => fs.chmod(dir, 0o700));
+  await assert.rejects(devices.add("intruder"));
+  assert.equal(devices.isKnown("intruder"), false);
+  assert.equal(devices.isKnown("phone0"), true);
+  assert.equal(devices.count(), 32);
+});
+
 test("only the 32 newest devices are remembered", async () => {
   const dir = await tmp("devices-cap");
   const devices = createDevices(dir);

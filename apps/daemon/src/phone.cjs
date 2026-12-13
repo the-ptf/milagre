@@ -36,6 +36,13 @@ function pendingEntry(pending, keyOrCode) {
   return entry;
 }
 
+function noRoomFor(pending, key, kind) {
+  const held = pending.get(key);
+  if (held && held.kind !== kind) return true;
+  held?.settle("dropped");
+  return [...pending.values()].filter((item) => item.kind === kind).length >= MAX_PENDING_DEVICES;
+}
+
 async function cloudflareOrNull(dataDir) {
   try {
     await fs.access(path.join(dataDir, "cloudflare.json"));
@@ -156,8 +163,7 @@ function createPhone({
       if (signal?.aborted) return resolve("dropped");
       const left = pairingUntil - now();
       if (left <= 0) return resolve("expired");
-      pending.get(key)?.settle("dropped");
-      if (pending.size >= MAX_PENDING_DEVICES) return resolve("busy");
+      if (noRoomFor(pending, key, kind)) return resolve("busy");
       const entry = { key, name, kind, code, at: now(), settle };
       const timer = setTimeout(() => settle("expired"), left);
       const onAbort = () => settle("dropped");

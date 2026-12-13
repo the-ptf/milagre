@@ -112,7 +112,14 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       removed.delete(key);
       claims.delete(key);
       writtenAt = at;
-      await write();
+      try {
+        await write();
+      } catch (error) {
+        await load().catch(() => {
+          devices = devices.filter((item) => item.key !== key);
+        });
+        throw error;
+      }
     },
     async seen(key, { name = null } = {}) {
       await ready();
