@@ -22873,13 +22873,13 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.match(strip(), /Saved copy/);
 });
 
-test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+function angeloScreens() {
   const home = load("orchestrator-home.ts", {});
   const screen = () => {
     const react = hookHost({ effects: true });
     let focused = true;
-    const { useAngeloBoardTab, useAngeloViewFocus } = load("use-angelo-view.ts", {
-      react: { ...react, useEffectEvent: (callback) => callback },
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
       "expo-router": { useIsFocused: () => focused },
       "./orchestrator-home": home,
     });
@@ -22888,13 +22888,51 @@ test("a focused Angelo screen follows the home computer without changing its sav
         react.begin();
         return useAngeloBoardTab(host, hidden);
       },
-      chat(host, active = true) {
+      chat(host, { active = true, confirmed = true, enabled = true, noConversation = false } = {}) {
         react.begin();
         focused = active;
-        useAngeloViewFocus(host, null);
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled } }, confirmed, noConversation });
       },
     };
   };
+  return { home, screen };
+}
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
   const board = screen();
   home.rememberAngeloView("studio", "done");
   const compatibility = screen();
@@ -22913,7 +22951,7 @@ test("a focused Angelo screen follows the home computer without changing its sav
   assert.equal(home.lastAngeloBoard("mac", false), undefined);
   chat.chat("studio");
   assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
-  chat.chat("studio", false);
+  chat.chat("studio", { active: false });
   chat.chat("studio");
   assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
 });
