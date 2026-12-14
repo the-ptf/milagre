@@ -9,9 +9,13 @@ import { portComputer, portUrl, unreachablePortReason } from "@/lib/ports";
 import { prLook } from "@/lib/pr-look";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { ShortcutKeys } from "../primitives/ShortcutKeys";
+import { menuRowClass } from "../primitives/Popover";
+import { SectionLabel } from "../primitives/SectionLabel";
 import { chatMarkTone, markToneClass, HugeIcon, markLabel, ChatMarkDotInline } from "./ChatMarks";
 import type { SidebarRecent } from "./ChatRow";
 import { HOVER_CARD_WIDTH } from "./chat-row-parts";
+
+const NO_SUBCHATS: SidebarRecent[] = [];
 
 export function ChatHoverCard({
   item,
@@ -21,6 +25,8 @@ export function ChatHoverCard({
   onPointerEnter,
   onPointerLeave,
   onOpenLink,
+  subchats = NO_SUBCHATS,
+  onOpenSubchat,
 }: {
   item: SidebarRecent;
   shortcut?: string;
@@ -29,6 +35,8 @@ export function ChatHoverCard({
   onPointerEnter: () => void;
   onPointerLeave: () => void;
   onOpenLink: () => void;
+  subchats?: SidebarRecent[];
+  onOpenSubchat?: (chat: SidebarRecent) => void;
 }) {
   const { details = {} } = item;
   const mark = item.mark ?? "idle";
@@ -205,6 +213,24 @@ export function ChatHoverCard({
           </div>
         )}
       </div>
+      {subchats.length > 0 && (
+        <div data-chat-card-subchats className="mt-2.5 border-t border-line pt-2">
+          <SectionLabel as="div" variant="menu" className="pb-1">
+            Sub-Chats · {subchats.length}
+          </SectionLabel>
+          <div className="-mx-1.5 flex flex-col gap-px">
+            {subchats.map((sub) => (
+              <button key={sub.id} type="button" data-chat-card-subchat={sub.id} onClick={() => onOpenSubchat?.(sub)} className={menuRowClass()}>
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  <ChatMarkDotInline mark={sub.mark ?? "idle"} failed={Boolean(sub.details?.failed)} background={sub.background} />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{sub.label}</span>
+                <span className="shrink-0 text-12 text-ink-3">{!sub.mark || sub.mark === "idle" ? "Idle" : markLabel(sub.mark, sub.background)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

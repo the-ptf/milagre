@@ -493,6 +493,12 @@ html[data-popover-open] .title-drag {
   -webkit-app-region: no-drag;
 }
 
+[data-new-tab-page],
+[data-slot="browser-dock"][data-full],
+[data-slot="artifact-dock"][data-full] {
+  margin-bottom: var(--terminal-dock, 0px);
+}
+
 /* A docked simulator (SimulatorTrack), the Browser panel and an open design (ArtifactCard) sit in this space beside the chat. A chat pane
    inside the workspace already has it from the workspace; reserving it twice would leave the chat no room. */
 [data-workspace-main],
@@ -1200,6 +1206,19 @@ a {
   width: calc(100% - 16px);
   transition-duration: var(--sidebar-copy-duration);
   transition-timing-function: var(--sidebar-easing);
+}
+
+[data-reordering] {
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] {
+  z-index: 40;
+  opacity: 1;
+  pointer-events: none;
+}
+[data-chat-id][data-lifted] [data-row] {
+  background-color: var(--surface);
+  box-shadow: var(--shadow-raised);
 }
 
 .sidebar-copy {

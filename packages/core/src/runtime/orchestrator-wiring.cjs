@@ -20,6 +20,8 @@ const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
+const { TRIAGE_SCHEMA, triageModel } = require("../orchestrator/call-triage.cjs");
+const { readBoard } = require("../orchestrator/call-board.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 const { pullRequestUrls } = require("../merged-work.cjs");
@@ -359,6 +361,19 @@ function registerOrchestrator(
         await markTaskChat(updateProject, projectPath, sessionId, { column: column === "done" ? undefined : column });
       },
       routerCall: (router) => routerCall(router),
+      triageCall: (router) => {
+        const fast = triageModel(router);
+        return fast ? routerCall(fast, TRIAGE_SCHEMA) : null;
+      },
+      board: () =>
+        readBoard({
+          busy: chats.busyChats?.() ?? new Set(),
+          runs: chats.runs ?? {},
+          sessionOf: (key) => states.states.get(projectOfKey(key))?.sessions?.[sessionIdFromKey(key)],
+          projectName,
+          pullRequests: commands.get("pull-requests:list") ? () => commands.get("pull-requests:list")({}, { state: "open" }) : null,
+          withTimeout,
+        }),
       chatsHome: async () => (await commands.get("chats:ensure")({})).path,
       chatExists: async ({ projectPath, sessionId }) => {
         const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
