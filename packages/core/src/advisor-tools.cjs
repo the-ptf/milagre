@@ -33,8 +33,9 @@ function compactProviders(all) {
 }
 
 function advisorRecord(record, transcript) {
-  const { transcript: steps, question: _question, request: _request, ...rest } = record;
-  return transcript ? { ...rest, transcript: steps } : rest;
+  if (transcript) return record;
+  const { transcript: _steps, question: _question, request: _request, ...rest } = record;
+  return rest;
 }
 
 function advisorToolDefinitions(chatId, manager) {
@@ -67,7 +68,7 @@ function advisorToolDefinitions(chatId, manager) {
     ),
     tool(
       "advisor_read",
-      "Inspect a settled advisor after its completion notice. Returns status and output; transcript: true adds every step. Do not poll.",
+      "Inspect a settled advisor after its completion notice. Returns status and output; transcript: true adds the last 100 steps, the original question and request. Do not poll.",
       { ...id, transcript: z.boolean().optional() },
       true,
       async (args) => advisorRecord(await manager.read(chatId, args.advisorId), args.transcript),

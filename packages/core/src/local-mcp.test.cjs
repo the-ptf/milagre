@@ -1857,6 +1857,8 @@ test("list tools return the newest items with a count of the rest, and Angelo's 
 
   const worktrees = await run("worktree_list", { projectPath });
   assert.deepEqual([worktrees.worktrees.length, worktrees.worktrees[0].id, worktrees.more], [50, 60, 10]);
+  const rest = await run("worktree_list", { projectPath, offset: 50 });
+  assert.deepEqual([rest.worktrees.length, rest.worktrees[0].id, rest.more], [10, 10, undefined], "offset reaches past the first page");
 
   const shown = await run("orchestrator_tasks");
   assert.deepEqual([shown.tasks.length, shown.tasks[0].id, shown.more], [30, "task-5", 5]);

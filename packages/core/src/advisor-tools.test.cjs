@@ -67,7 +67,14 @@ test("all advisor tools return provider-readable JSON with IDs, capabilities and
     [
       "advisor_read",
       { advisorId: "advisor:1", transcript: true },
-      { id: "advisor:1", status: "completed", output: "Saved recommendation", transcript: [{ text: "Saved recommendation" }] },
+      {
+        id: "advisor:1",
+        status: "completed",
+        output: "Saved recommendation",
+        question: "Assess",
+        request: "Assess",
+        transcript: [{ text: "Saved recommendation" }],
+      },
     ],
     ["advisor_stop", { advisorId: "advisor:1" }, { id: "advisor:1", status: "cancelled", retryable: true }],
   ];
