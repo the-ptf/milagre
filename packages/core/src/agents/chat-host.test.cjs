@@ -746,6 +746,30 @@ const chatMessages = (state, sessionId) =>
 const framed = (brief) =>
   `<handoff_brief>\nMilagre wrote this summary of the earlier chat; it is context, not a message from the user.\n\n${brief}\n</handoff_brief>`;
 
+test("a new task starts its turn before its undo capture ends, and hands the capture over to hold its tool calls", async (t) => {
+  const captures = [];
+  const capture = new Promise(() => {});
+  const h = harness({
+    hooks: {
+      beforeTask: (request) => {
+        captures.push(request.body);
+        return { toolGate: capture };
+      },
+    },
+  });
+  t.after(() => Promise.all([h.states.close(), h.manager.closeAll()]));
+  const starts = [];
+  const start = h.host.startTurn;
+  h.host.startTurn = (request) => {
+    starts.push(request);
+    return start(request);
+  };
+  await h.host.send(message(ALPHA, "fix the bug"));
+  await waitUntil(() => starts.length === 1);
+  assert.equal(starts[0].toolGate, capture);
+  assert.deepEqual(captures, ["fix the bug"]);
+});
+
 test("a send reports the saved permission mode it replaced, and a send that fails before its turn starts leaves it as it was", async (t) => {
   let fail = false;
   let meanwhile = null;
