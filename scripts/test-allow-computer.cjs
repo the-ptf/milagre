@@ -14,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import "/src/styles.css";
 // The window talks to the host through the main process, as the real preload does (see electron/preload.cjs).
 const { ipcRenderer } = window.require("electron");
-const fleet = { enabled: false, listeners: new Set(), commands: [], state: { fleet: null, snapshot: null, checked: 0, excluded: [], migrated: [] } };
+const fleet = { enabled: false, listeners: new Set(), commands: [], devices: [], unpaired: [], state: { fleet: null, snapshot: null, checked: 0, excluded: [], migrated: [] } };
 fleet.set = (next) => { fleet.state = next; };
 fleet.enable = (next) => { fleet.state = next; fleet.enabled = true; for (const listener of fleet.listeners) listener(true); };
 window.__fleet = fleet;
@@ -55,7 +55,12 @@ window.milagre = new Proxy({
     }
     return structuredClone(fleet.state);
   },
-  listDevices: async () => [],
+  listDevices: async () => structuredClone(fleet.devices),
+  removeDevice: async (key) => {
+    fleet.unpaired.push(key);
+    fleet.devices = fleet.devices.filter((device) => device.key !== key);
+    return structuredClone(fleet.devices);
+  },
   listProjects: async () => [],
   listPendingDevices: () => ipcRenderer.invoke("devices:pending"),
   allowDevice: (key) => ipcRenderer.invoke("devices:allow", key),
@@ -354,6 +359,35 @@ async function fleetChecks({ evaluate, waitFor, prompt, screenshot }) {
   assert.equal(await evaluate(`document.querySelector('[data-fleet-answered]').textContent.includes("Studio iPad · Chats only")`), true);
   await slowWait(`!document.querySelector('[data-fleet-answered]')`);
   console.log("PASS: a request another admin answered says so, then slides away");
+
+  const paired = (key, name, kind) => ({ key, kind, name, pairedAt: now, lastSeen: now, route: "lan" });
+  await evaluate(`window.__fleet.devices = ${JSON.stringify([paired("key-mbp", "MacBook Pro", "computer"), paired("key-old", "Old Phone", "phone")])}`);
+  const asMember = fleetState([]);
+  asMember.snapshot.members = asMember.snapshot.members.map((member) => (member.id === "me" ? { ...member, role: "member" } : member));
+  await evaluate(`window.__fleet.set(${JSON.stringify(asMember)})`);
+  const nav = (label) =>
+    `[...document.querySelectorAll('[data-settings-nav-label]')].find((el) => el.textContent === ${JSON.stringify(label)}).closest("button").click()`;
+  await evaluate(
+    `(() => { const input = document.querySelector('[data-settings-search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ""); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+  );
+  await slowWait(`[...document.querySelectorAll('[data-settings-nav-label]')].some((el) => el.textContent === "Appearance")`);
+  await evaluate(nav("Appearance"));
+  await evaluate(nav("Devices"));
+  const removeFrom = async (id) => {
+    const open = `document.querySelector('[data-device-popover="${id}"]')`;
+    await slowWait(`!!document.querySelector('[data-map-machine="${id}"]')`);
+    await evaluate(`document.querySelector('[data-map-machine="${id}"]').click()`);
+    await slowWait(`!!${open}?.querySelector("[data-device-remove]")`);
+    await evaluate(`${open}.querySelector("[data-device-remove]").click()`);
+    await slowWait(`!document.querySelector('[data-map-machine="${id}"]')`);
+  };
+  await removeFrom("member:mbp");
+  await removeFrom("device:key-old");
+  await slowWait(`window.__fleet.unpaired.length === 2`);
+  assert.deepEqual(await evaluate(`window.__fleet.unpaired`), ["key-mbp", "key-old"]);
+  await slowWait(`!!document.querySelector('[data-map-machine="member:mbp"]')`);
+  assert.equal(await evaluate(`!!document.querySelector('[data-map-machine="device:key-old"]')`), false, "a device paired only directly stays gone");
+  console.log("PASS: unpairing a fleet member keeps it on the map, and a device paired only directly goes");
 }
 
 async function main() {

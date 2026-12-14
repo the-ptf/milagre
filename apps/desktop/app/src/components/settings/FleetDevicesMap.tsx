@@ -44,13 +44,13 @@ const directIds = (machine: FleetMapMachine): FleetMapMachine => ({
 
 export function useFleetMachines(snapshot: FleetSnapshot | null, hidden: ReadonlySet<string>) {
   const { computers } = useComputers();
-  const { devices, relayHost } = usePairedDeviceRoutes();
+  const { devices, replaceDevices, relayHost } = usePairedDeviceRoutes();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  return useMemo(() => {
+  const machines = useMemo(() => {
     if (!snapshot) return [];
     const direct = fleetDirectPairings({ snapshot, computers, devices });
     const others = thisMacMachines(direct.computers, direct.devices, now, relayHost);
@@ -58,6 +58,7 @@ export function useFleetMachines(snapshot: FleetSnapshot | null, hidden: Readonl
       .map(directIds)
       .filter((machine) => !hidden.has(machine.id));
   }, [snapshot, computers, devices, now, relayHost, hidden]);
+  return { machines, replaceDevices };
 }
 
 export function computerDetailFor(computers: ComputerView[], me: FleetMember) {

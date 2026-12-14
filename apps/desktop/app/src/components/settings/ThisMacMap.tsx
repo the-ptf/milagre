@@ -49,7 +49,7 @@ export function usePairedDeviceRoutes() {
       window.clearInterval(timer);
     };
   }, []);
-  return { devices, relayHost: incomingRelayHost(status) };
+  return { devices, replaceDevices: setDevices, relayHost: incomingRelayHost(status) };
 }
 
 /** Settings › This Mac › Map: the phones and computers that drive this Mac, this Mac, and the computers it drives. */

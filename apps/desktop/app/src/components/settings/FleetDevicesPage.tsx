@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { GridViewIcon, Menu01Icon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { FleetMember, FleetSnapshot, FleetState } from "@milagre/shared/fleet";
+import type { PairedDevice } from "../../electron";
 import { fleetAdminsLine, fleetClock, fleetRoleLabel, type FleetMapMachine } from "@milagre/shared/fleet-devices";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { useComputers } from "../../lib/computers";
@@ -63,10 +64,10 @@ function removalOf(machine: FleetMapMachine, me: FleetMember | null): Removal | 
   return null;
 }
 
-function commitRemove(machine: FleetMapMachine, removal: Removal) {
-  if (removal === "fleet") return runFleet({ op: "remove", id: machine.member!.id });
-  if (removal === "pairing") return bridgeFor(LOCAL_COMPUTER).removeDevice(machine.deviceKey!);
-  return window.milagre.computers.remove(machine.computerId!);
+async function commitRemove(machine: FleetMapMachine, removal: Removal, replaceDevices: (devices: PairedDevice[]) => void) {
+  if (removal === "fleet") await runFleet({ op: "remove", id: machine.member!.id });
+  else if (removal === "pairing") replaceDevices(await bridgeFor(LOCAL_COMPUTER).removeDevice(machine.deviceKey!));
+  else await window.milagre.computers.remove(machine.computerId!);
 }
 
 const REMOVED: Record<Removal, (name: string) => string> = {
@@ -75,7 +76,12 @@ const REMOVED: Record<Removal, (name: string) => string> = {
   computer: (name) => `Removed ${name}`,
 };
 
-function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean) => void, openAccess: (member: FleetMember) => void): DeviceActions {
+function useDeviceActions(
+  me: FleetMember | null,
+  hide: (id: string, on: boolean) => void,
+  openAccess: (member: FleetMember) => void,
+  replaceDevices: (devices: PairedDevice[]) => void,
+): DeviceActions {
   return useMemo(
     () => ({
       canChangeAccess: (machine) => Boolean(machine.member) && me?.role === "admin" && machine.member?.id !== me.id,
@@ -102,10 +108,15 @@ function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean
           onEnd: () =>
             window.setTimeout(() => {
               if (undone) return;
-              commitRemove(machine, removal).catch((cause: unknown) => {
-                hide(machine.id, false);
-                showToast({ text: ipcErrorMessage(cause), tone: "error" });
-              });
+              commitRemove(machine, removal, replaceDevices).then(
+                () => {
+                  if (removal === "pairing") hide(machine.id, false);
+                },
+                (cause: unknown) => {
+                  hide(machine.id, false);
+                  showToast({ text: ipcErrorMessage(cause), tone: "error" });
+                },
+              );
             }, 0),
         });
       },
@@ -127,7 +138,7 @@ function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean
         if (machine.request) flashFleetRequest(machine.request.member.id);
       },
     }),
-    [me, hide, openAccess],
+    [me, hide, openAccess, replaceDevices],
   );
 }
 
@@ -254,10 +265,10 @@ export function FleetDevicesPage() {
   const [actionError, setActionError] = useState("");
   const snapshot = membership.status === "member" ? membership.snapshot : null;
   const me = membership.status === "member" ? membership.me : null;
-  const machines = useFleetMachines(snapshot, hidden);
+  const { machines, replaceDevices } = useFleetMachines(snapshot, hidden);
   const related = useMemo(() => machines.filter((machine) => machine.related), [machines]);
   const openAccess = useMemo(() => (member: FleetMember) => setDialog({ kind: "access", member }), []);
-  const actions = useDeviceActions(me, hide, openAccess);
+  const actions = useDeviceActions(me, hide, openAccess, replaceDevices);
   useEffect(() => watchFleetClosely(), []);
   useEffect(() => onFleetInvitation((link) => setDialog({ kind: "join", link })), []);
   const run = (command: Parameters<typeof runFleet>[0]) => {
