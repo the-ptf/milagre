@@ -227,6 +227,12 @@ test("while commenting, touches a design hands back pin and mark like the canvas
   p.fromFrame(win, { t: "down", id: 4, live: true, ...at(100, 200) });
   p.fromFrame(win, { t: "up", id: 4, live: true, ...at(100, 200) });
   assert.equal(presses().length, before + 1, "a tap on the slider still pins");
+  p.fromFrame(win, { t: "down", id: 5, live: false, ...at(100, 200) });
+  p.run({ t: "set", rows: [{ designs: [{ id: "other", w: 390, h: 844 }] }] });
+  const pinned = presses().length;
+  p.touch("pointerdown", 120, 220, 300);
+  p.touch("pointerup", 120, 220, 360);
+  assert.equal(presses().length, pinned + 1, "a design removed mid-touch leaves no touch stuck on the canvas");
 });
 
 test("the chosen design is outlined and every other design keeps its look", () => {

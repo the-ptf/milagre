@@ -271,7 +271,7 @@ next.forEach(function(row){var left=0,items=[];(Array.isArray(row.designs)?row.d
 if(!b){var el=document.createElement("div");el.className="board";el.innerHTML=DRAW;world.appendChild(el);b={id:id,el:el,frame:null,doc:""};boards.set(id,b)}
 b.w=Math.max(1,+d.w||1);b.h=Math.max(1,+d.h||1);b.x=left;left+=b.w+GAP;items.push(b);order.push(b);seen.add(id)});
 rows.push({group:row.group?String(row.group):"",items:items});width=Math.max(width,left-GAP)});
-boards.forEach(function(b,id){if(!seen.has(id)){b.el.remove();boards.delete(id)}});
+boards.forEach(function(b,id){if(!seen.has(id)){drop(b);b.el.remove();boards.delete(id)}});
 early.forEach(function(a,id){if(boards.has(id)){early.delete(id);setDoc(id,a[0],a[1],a[2])}});
 W=Math.max(1,width);var gap=Math.max(160,44*W/Math.max(1,pw()-2*PAD)),top=0;
 rows.forEach(function(row){var tall=0;row.y=top;row.items.forEach(function(b){b.y=top;tall=Math.max(tall,b.h);
