@@ -1,4 +1,4 @@
-import { PHONE_PAGES, PHONE_TERMINALS, scopeKey, tabScope } from "./workspace-tabs-kinds";
+import { PHONE_PAGES, scopeKey, tabScope } from "./workspace-tabs-kinds";
 import { deviceSetting } from "./device-setting";
 import { Directory, File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
@@ -117,7 +117,7 @@ type PhoneSession = {
   } | null;
 };
 
-/** The phone opening a Chat's Browser or Terminal: its tab set gets a tab that opens it again. */
+/** Keep a tab for the Chat's Browser sheet. */
 function notePhoneTab(session: PhoneSession, chatKey: string, tab: WorkspaceTab) {
   const snapshot = session.snapshot;
   if (!workspaceTabsEnabled() || !session.client || !snapshot || !chatKey.startsWith(`${snapshot.project.path}#`)) return;
@@ -126,13 +126,12 @@ function notePhoneTab(session: PhoneSession, chatKey: string, tab: WorkspaceTab)
   updateTabSet(`${session.client.url}|${scopeKey(snapshot.project.path, scope)}`, (current) => openTab(current, tab));
 }
 
-/** A sheet that shows a Chat's Browser pages or Terminals keeps a tab for them in its Worktree's set while tabs are on. */
-export function useNotePhoneTab(session: PhoneSession, hostId: string | undefined, chatKey: string | undefined, kind: "browser" | "terminal") {
+export function useNotePhoneTab(session: PhoneSession, hostId: string | undefined, chatKey: string | undefined) {
   const ready = !!session.snapshot && session.client?.url === hostId;
   useEffect(() => {
     if (!ready || !chatKey) return;
     const chatId = Number(chatKey.slice(chatKey.lastIndexOf("#") + 1));
-    notePhoneTab(session, chatKey, kind === "browser" ? { kind, chatId, pageId: PHONE_PAGES } : { kind, chatId, terminalId: PHONE_TERMINALS });
+    notePhoneTab(session, chatKey, { kind: "browser", chatId, pageId: PHONE_PAGES });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- notes once per Chat the sheet opens on
-  }, [ready, chatKey, kind]);
+  }, [ready, chatKey]);
 }

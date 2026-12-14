@@ -27,12 +27,40 @@ import { useEvent } from "../../lib/stable";
 import { AnimatePresence } from "motion/react";
 import { TerminalMenu } from "./TerminalMenu";
 import { startTerminalResize, TerminalSlide } from "./TerminalSlide";
-import { TerminalStage, useTerminalTabs } from "./terminal-tabs";
 
-export function TerminalPanel({ chatId, places, notify }: { chatId: string | null; places?: TerminalPlace[]; notify: (message: string) => void }) {
+type TerminalPanelProps = {
+  chatId: string | null;
+  selectedChatId?: string | null;
+  places?: TerminalPlace[];
+  notify: (message: string) => void;
+};
+
+function useTerminalToggle({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps, open: boolean) {
+  const request = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    if (!chatId) return;
+    if (open) {
+      return () => {
+        if (chatTerminals(chatId).picking) setTerminalPicking(chatId, false);
+      };
+    }
+    if (chatId === selectedChatId) return;
+    return () => {
+      request.current = null;
+    };
+  }, [chatId, selectedChatId, open]);
+  const toggle = () => {
+    if (!chatId) return;
+    const current = Symbol();
+    request.current = current;
+    void toggleTerminalPanel(chatId, selectedChatId, places, notify, () => current === request.current);
+  };
+  useSidePanel("terminal", chatId ? { open, toggle } : null);
+}
+
+export function TerminalPanel({ chatId, selectedChatId = chatId, places, notify }: TerminalPanelProps) {
   const { rules } = useKeybindings();
-  const { terminals, active, open: panelOpen, picking } = useChatTerminals(chatId);
-  const { open, staged } = useTerminalTabs(chatId, panelOpen, active);
+  const { terminals, active, open, picking } = useChatTerminals(chatId);
   const height = useTerminalHeight();
   const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -80,7 +108,7 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
       if (revision === profileRevision.current) setSavingShell(false);
     }
   }
-  useSidePanel("terminal", chatId ? { open, toggle: () => toggleTerminalPanel(chatId, places, notify) } : null);
+  useTerminalToggle({ chatId, selectedChatId, places, notify }, open);
 
   // Only the shown Terminal's id matters here: a new title or busy state must not move or refit its xterm.
   const latestShown = useRef(shown);
@@ -162,13 +190,10 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
   );
 
   function add(place?: TerminalPlace) {
-    if (!chatId) return;
-    if (!place) {
-      newTerminal(chatId, places, notify);
-      return;
-    }
-    void openTerminal(chatId, place.path).catch((error) => {
-      setTerminalPicking(chatId, false);
+    if (!selectedChatId) return;
+    if (!place) return newTerminal(selectedChatId, places, notify);
+    void openTerminal(selectedChatId, place.path).catch((error) => {
+      setTerminalPicking(selectedChatId, false);
       notify(`Couldn't open a Terminal: ${ipcErrorMessage(error)}`);
     });
   }
@@ -237,6 +262,7 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
                 <IconButton
                   label="New Terminal"
                   icon={Add01Icon}
+                  disabled={!selectedChatId}
                   aria-expanded={multiple ? picking : undefined}
                   onClick={() => (picking ? setTerminalPicking(chatId, false) : add())}
                 />
@@ -308,11 +334,10 @@ export function TerminalPanel({ chatId, places, notify }: { chatId: string | nul
         )}
       </section>
     ) : null;
-  if (staged && !staged.beside && section) return <TerminalStage>{section}</TerminalStage>;
   return (
     <AnimatePresence>
       {section && (
-        <TerminalSlide key="terminals" height={height} instant={!!staged}>
+        <TerminalSlide key="terminals" height={height}>
           {section}
         </TerminalSlide>
       )}
