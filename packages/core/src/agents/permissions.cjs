@@ -302,12 +302,21 @@ const PENDING_WORKTREE_MESSAGE =
   "This Project has no Worktree in this Chat yet, and its main checkout is read-only. Call the milagre link_worktree_create tool with the Project's name, then make the change in the Worktree it returns.";
 
 class WorkspaceAccess {
-  constructor({ cwd, workspaceRoots, readOnlyRoots = [], skillsDirectory = BUNDLED_SKILLS_DIRECTORY }) {
-    Object.assign(this, { cwd, roots: workspaceRoots, readOnlyRoots, skillsDirectory, known: [...(workspaceRoots ?? [])] });
+  // `roots` are the Worktrees the agent owns; `scratch` is the Chat's scratch folder (chat-scratch.cjs), writable like
+  // them but never one of them, so nothing that counts or lists the Chat's Worktrees sees it.
+  constructor({ cwd, workspaceRoots, readOnlyRoots = [], scratch = null, skillsDirectory = BUNDLED_SKILLS_DIRECTORY }) {
+    Object.assign(this, { cwd, roots: workspaceRoots, readOnlyRoots, scratch, skillsDirectory, known: [...(workspaceRoots ?? [])] });
+  }
+
+  /** Every folder besides cwd the agent writes in: its Worktrees and its scratch folder. Undefined when it has neither. */
+  writable() {
+    if (!this.scratch) return this.roots;
+    return [...new Set([...(this.roots ?? []), this.scratch])];
   }
 
   contains(files) {
-    return files.length > 0 && (this.roots ? insideWorkspace([this.cwd, ...this.roots], files, this.cwd) : insideRoot(this.cwd, files));
+    const writable = this.writable();
+    return files.length > 0 && (writable ? insideWorkspace([this.cwd, ...writable], files, this.cwd) : insideRoot(this.cwd, files));
   }
 
   own(workspaceRoots, readOnlyRoots) {

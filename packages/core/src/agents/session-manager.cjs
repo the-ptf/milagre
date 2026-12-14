@@ -1,5 +1,6 @@
 const { active: activeSubagent } = require("./subagents.cjs");
 const { withBrowserOwner } = require("../browser-owner.cjs");
+const { withScratch } = require("../chat-scratch.cjs");
 const { isTerminal } = require("./events.cjs");
 const { PERMISSION_MODES, USER_DECISIONS, WorkspaceAccess, turnMode } = require("./permissions.cjs");
 const { validAnswers } = require("./questions.cjs");
@@ -32,10 +33,11 @@ class SessionManager {
     onSessionClosed = () => {},
     onTurnStarted = () => {},
     hostInstructions = () => "",
+    scratch = null,
     idleMs = IDLE_MS,
     batchMs = BATCH_MS,
   }) {
-    Object.assign(this, { createSession, send, linkedFor, onSessionClosed, onTurnStarted, hostInstructions, idleMs, batchMs });
+    Object.assign(this, { createSession, send, linkedFor, onSessionClosed, onTurnStarted, hostInstructions, scratch, idleMs, batchMs });
     this.sessions = new Map();
     this.buffers = new Map();
     this.queues = new Map();
@@ -96,6 +98,8 @@ class SessionManager {
     const { chatId, provider, cwd } = request;
     // An edited message runs in a fresh process that resumes the rewound session, never in the one that saw the removed turns.
     if (request.rewind && this.sessions.has(chatId)) await this.closeEntry(chatId, this.sessions.get(chatId));
+    // Prepared on every turn, so the folder's age says when the Chat's agent last ran (see chat-scratch.cjs).
+    const scratch = await this.scratchFor(chatId);
     const existing = this.sessions.get(chatId);
     const accountId = request.accountId ?? "default";
     const workspaceRoots = [...new Set(request.workspaceRoots ?? [])].sort();
@@ -132,17 +136,19 @@ class SessionManager {
       session: null,
       idleTimer: null,
     };
-    entry.access = new WorkspaceAccess({ cwd, workspaceRoots: request.workspaceRoots, readOnlyRoots: request.readOnlyRoots });
+    // The agent writes in its scratch folder like in its Worktrees, so Auto never waits for an approval there.
+    entry.access = new WorkspaceAccess({ cwd, workspaceRoots: request.workspaceRoots, readOnlyRoots: request.readOnlyRoots, scratch });
     entry.session = this.createSession(provider, {
       cwd,
       workspaceRoots: request.workspaceRoots,
       access: entry.access,
-      workspaceInstructions: [request.workspaceInstructions, this.hostInstructions()].filter(Boolean).join("\n\n") || undefined,
+      workspaceInstructions:
+        [request.workspaceInstructions, scratch ? this.scratch.instructions(scratch) : "", this.hostLines()].filter(Boolean).join("\n\n") || undefined,
       ...(request.sharedLink ? { sharedLink: true } : {}),
       resumeId,
       accountId,
       command: request.command,
-      env: withBrowserOwner(chatId, request.env),
+      env: withScratch(withBrowserOwner(chatId, request.env), scratch),
       // An ACP agent's companion binary and launch arguments, from its resolved install (Antigravity only).
       ...(request.harness ? { harness: request.harness } : {}),
       ...(request.args ? { args: request.args } : {}),
@@ -230,6 +236,43 @@ class SessionManager {
     entry.workspaceRoots = [...new Set(workspaceRoots)].sort();
     entry.workspaceInstructions = workspaceInstructions;
     entry.access.own(workspaceRoots, readOnlyRoots);
+  }
+
+  // The computer's network addresses are best effort: a Chat starts without them when they can't be read.
+  hostLines() {
+    try {
+      return this.hostInstructions();
+    } catch {
+      return "";
+    }
+  }
+
+  /** Another agent of the Chat's (an execution advisor) gets the Chat's scratch folder the same way its own agent does. */
+  async withChatScratch(chatId, options) {
+    const scratch = await this.scratchFor(chatId);
+    if (!scratch) return options;
+    return {
+      ...options,
+      access: new WorkspaceAccess({ cwd: options.cwd, workspaceRoots: options.workspaceRoots, readOnlyRoots: options.readOnlyRoots, scratch }),
+      workspaceInstructions: [options.workspaceInstructions, this.scratch.instructions(scratch)].filter(Boolean).join("\n\n"),
+      env: withScratch(options.env, scratch),
+    };
+  }
+
+  /** Deletes a deleted Chat's scratch folder (after its agent is closed). */
+  async removeScratch(chatId) {
+    await this.scratch?.remove(chatId);
+  }
+
+  // A Chat still runs without a scratch folder when the disk refuses one: the agent just isn't told about it.
+  async scratchFor(chatId) {
+    if (!this.scratch) return null;
+    try {
+      return await this.scratch.prepare(chatId);
+    } catch (error) {
+      console.warn("Milagre couldn't prepare a Chat's scratch folder:", error.message);
+      return null;
+    }
   }
 
   async interrupt(chatId) {

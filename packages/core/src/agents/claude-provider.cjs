@@ -427,7 +427,7 @@ class ClaudeSession {
       options: {
         env: claudeEnv(this.env ?? process.env),
         cwd: this.cwd,
-        ...(this.access.roots ? { additionalDirectories: this.access.roots.filter((root) => root !== this.cwd) } : {}),
+        ...(this.access.writable() ? { additionalDirectories: this.access.writable().filter((root) => root !== this.cwd) } : {}),
         model,
         permissionMode: mode,
         ...(effort ? { effort } : {}),
@@ -545,7 +545,7 @@ class ClaudeSession {
     }
     const risk =
       request.kind === "command" && !options.blockedPath
-        ? commandRisk(request.command, { cwd: this.access.cwd, roots: [this.access.cwd, ...(this.access.roots ?? [])] })
+        ? commandRisk(request.command, { cwd: this.access.cwd, roots: [this.access.cwd, ...(this.access.writable() ?? [])] })
         : undefined;
     if (this.permissions.mode === "auto" && risk !== undefined) {
       if (!risk) return Promise.resolve({ behavior: "allow", updatedInput: input });

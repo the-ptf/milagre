@@ -543,7 +543,7 @@ class OpenCodeSession {
     if (decided) return decide(decided.decision, decided.message);
     const rule = request.kind === "command" ? `command:${request.command}` : `tool:${tool.name}`;
     if (this.chatAllowed.has(rule)) return decide("allow");
-    const roots = [this.cwd, ...(this.access.roots ?? [])];
+    const roots = [this.cwd, ...(this.access.writable() ?? [])];
     const inWorkspace = request.kind === "edit" && request.files?.length > 0 && insideWorkspace(roots, request.files, this.cwd);
     if (inWorkspace && this.permissions.mode === "auto") return decide("allow");
     const risk = request.kind === "command" ? commandRisk(request.command, { cwd: this.cwd, roots }) : undefined;

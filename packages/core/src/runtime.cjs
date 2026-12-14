@@ -23,6 +23,7 @@ const { recoverAntigravitySubagents } = require("./agents/antigravity-subagents.
 const { loadLoginEnvironment } = require("./agents/environment.cjs");
 const { failedWith, hostNetworkInstructions, loginMessage } = require("./agents/events.cjs");
 const { SessionManager } = require("./agents/session-manager.cjs");
+const { startChatScratch } = require("./chat-scratch.cjs");
 const { PortWatcher } = require("./agents/ports.cjs");
 const { ChatHost } = require("./agents/chat-host.cjs");
 const { SubchatEscalation } = require("./agents/subchat-escalation.cjs");
@@ -471,6 +472,7 @@ function createRuntime(options) {
   }
 
   const agents = new SessionManager({
+    scratch: startChatScratch(options.scratchRoot ?? path.join(path.dirname(chatsHome.path), "scratch")),
     createSession:
       options.createSession ??
       ((provider, options) => {
@@ -479,13 +481,7 @@ function createRuntime(options) {
       }),
     linkedFor: (chatId, context) => linked.forChat(chatId, context),
     onTurnStarted: () => ports.wake(),
-    hostInstructions: () => {
-      try {
-        return hostNetworkInstructions(options.hostNetwork?.() ?? {});
-      } catch {
-        return "";
-      }
-    },
+    hostInstructions: () => hostNetworkInstructions(options.hostNetwork?.() ?? {}),
     send: (chatId, event) => secrets.forward(chatId, event, (next) => void hold(chats.receive(chatId, next), background)),
   });
 

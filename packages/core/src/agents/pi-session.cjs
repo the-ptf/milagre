@@ -447,7 +447,7 @@ class PiSession {
       this.decide(id, "allow");
       return;
     }
-    const roots = [this.cwd, ...(this.access.roots ?? [])];
+    const roots = [this.cwd, ...(this.access.writable() ?? [])];
     const inWorkspace = request.kind === "edit" && request.files?.length > 0 && insideWorkspace(roots, request.files, this.cwd);
     if (inWorkspace && this.permissions.mode === "auto") {
       this.decide(id, "allow");
