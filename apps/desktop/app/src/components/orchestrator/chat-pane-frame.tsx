@@ -3,7 +3,6 @@ import { usePanelWidth } from "../agents/panel-width";
 import { ResizeHandle } from "../primitives/ResizeHandle";
 
 const ENTER = "fade-in var(--duration-base) var(--ease-enter)";
-const TASK_CHAT_MAX = 960;
 const THREAD_MIN = 360;
 
 /** The boxed look of a side panel, as the Chat's own panels have it. */
@@ -49,7 +48,7 @@ export function useChatPaneFrame(view: string, runPaneOpen: boolean): Frame {
         side="left"
         width={Math.min(panel.width, room)}
         min={panel.min}
-        max={() => Math.min(TASK_CHAT_MAX, room)}
+        max={() => room}
         reset={panel.reset}
         onResize={panel.onResize}
         onCommit={panel.onCommit}
