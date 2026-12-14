@@ -31,7 +31,7 @@ jobs:
       contents: write
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      BUILD_NUMBER: ${{ inputs.build_number }}
+      REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
@@ -55,7 +55,7 @@ jobs:
           for name in $names; do
             if [ -z "${!name}" ]; then echo "::error::Set $name for the mobile-release environment."; exit 1; fi
           done
-          if [ -n "$BUILD_NUMBER" ] && ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+          if [ -n "$REQUESTED_BUILD_NUMBER" ] && ! [[ "$REQUESTED_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::build_number must be a positive whole number."
             exit 1
           fi
@@ -100,8 +100,31 @@ jobs:
           echo "ASC_KEY_PATH=$RUNNER_TEMP/mobile-build/AuthKey.p8" >> "$GITHUB_ENV"
       - name: Number the build
         run: |
-          number=$(node scripts/mobile-build-local.mjs --number-only ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"})
+          number=$(node scripts/mobile-build-local.mjs --number-only ${REQUESTED_BUILD_NUMBER:+--build-number "$REQUESTED_BUILD_NUMBER"})
           echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
+      - name: Keep Android above the published APK
+        if: inputs.platform != 'ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          aapt2=$(ls "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/aapt2 2> /dev/null | sort -V | tail -1)
+          if [ -z "$aapt2" ]; then echo "::error::No aapt2 in the runner's Android SDK (ANDROID_HOME)."; exit 1; fi
+          asset=
+          for tag in $(gh release list --exclude-drafts --limit 20 --json tagName --jq '.[].tagName'); do
+            asset=$(gh release view "$tag" --json assets --jq '[.assets[].name | select(test("^Milagre-.*-android(-beta)?\\.apk$"))][0] // empty')
+            [ -n "$asset" ] && break
+          done
+          if [ -z "$asset" ]; then echo "No published Android APK to stay above; build $BUILD_NUMBER." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          gh release download "$tag" --pattern "$asset" --dir "$RUNNER_TEMP/mobile-build/published" --clobber
+          published=$("$aapt2" dump badging "$RUNNER_TEMP/mobile-build/published/$asset" | sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p")
+          if [ -z "$published" ]; then echo "::error::Could not read the versionCode of $asset on $tag."; exit 1; fi
+          if [ "$BUILD_NUMBER" -gt "$published" ]; then exit 0; fi
+          if [ -n "$REQUESTED_BUILD_NUMBER" ]; then
+            echo "::error::build_number $REQUESTED_BUILD_NUMBER is not above $published, the versionCode of $asset on $tag, so Android wouldn't install it over that APK."
+            exit 1
+          fi
+          echo "BUILD_NUMBER=$((published + 1))" >> "$GITHUB_ENV"
+          echo "Numbered the build $((published + 1)), above $asset on $tag (versionCode $published)." >> "$GITHUB_STEP_SUMMARY"
       - name: Build iOS and upload it to TestFlight
         if: inputs.platform != 'android'
         env:

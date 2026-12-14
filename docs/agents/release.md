@@ -56,7 +56,9 @@ The job runs on the self-hosted runner `mbp` (`runs-on: [self-hosted, macOS, mbp
 
 Both platforms embed `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, the client key the app sends to `updates.milagre.cloud`. A build without it never checks for updates, so the script refuses to build without it.
 
-The build number is one past the highest of App Store Connect's builds (every page of them). `--number-only` prints it and stops, and the workflow's optional `build_number` input overrides it. Both platforms of one run share it. An Android-only run doesn't raise App Store Connect's highest, and the first local Android build must be numbered above the last EAS `versionCode` or Android won't install it over the EAS APK: pass `build_number` for either.
+The build number is one past the highest of App Store Connect's builds (every page of them). `--number-only` prints it and stops, and the workflow's optional `build_number` input overrides it. Both platforms of one run share it. App Store Connect never sees an Android number, so before building Android the workflow reads the `versionCode` of the newest published `-android` APK with `aapt2` and, when the number isn't above it, raises it to one past that, or fails when `build_number` asked for it: Android won't install an APK over one with a higher `versionCode`.
+
+Publishing, checking and rolling back OTA bundles for these builds is Hot Updater's flow, documented with it on `release/native-1`.
 
 | Environment      | Secrets                                                                                                                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

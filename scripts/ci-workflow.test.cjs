@@ -388,6 +388,15 @@ test("the MBP builds a phone release only for a Hot Updater branch with a curren
       `${name} embeds the client key, or the build never checks for updates`,
     );
   assert.match(job.steps.find((step) => step.name === "Number the build").run, /--number-only/);
+  assert.equal(job.env.BUILD_NUMBER, undefined, "the number comes from GITHUB_ENV, which a job-level value would shadow");
+  const floor = job.steps.findIndex((step) => step.name === "Keep Android above the published APK");
+  assert.ok(
+    floor > job.steps.findIndex((step) => step.name === "Number the build") &&
+      floor < job.steps.findIndex((step) => step.name === "Build iOS and upload it to TestFlight"),
+    "both platforms share a number that Android can install over the published APK",
+  );
+  assert.match(job.steps[floor].run, /aapt2" dump badging/);
+  assert.match(job.steps[floor].run, /"\$BUILD_NUMBER" -gt "\$published"/);
   const attach = job.steps.find((step) => step.name === "Attach the APKs to the newest release").run;
   assert.match(attach, /for abi in arm64-v8a armeabi-v7a x86_64/);
   assert.match(
