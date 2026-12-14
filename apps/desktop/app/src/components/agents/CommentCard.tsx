@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { ArrowTurnBackwardIcon, ArrowUp02Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { activityAgo } from "@milagre/shared/chat-row";
-import { shortcutCommand, useEnterShortcutHint } from "../../lib/keybindings";
+import type { KeyEventLike } from "@milagre/shared/keybindings";
+import { shortcutCommand, useKeybindings } from "../../lib/keybindings";
+import { useShortcutHints } from "../../lib/shortcut-hints";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
@@ -40,7 +42,9 @@ export function CommentCard({
   const attached = useCommentImages(pin.images, !sent && onImages ? (images) => onImages(pin.key, images) : undefined);
   const value = sent ? reply : pin.text;
   const ready = !!value.trim() || (!sent && !!pin.images?.length);
-  const showShortcut = useEnterShortcutHint("chat.sendStay") && ready && (sent || !!comments.onSend);
+  useKeybindings();
+  const isQuickSend = (event: KeyEventLike) => (!sent || !event.shiftKey) && shortcutCommand(event) === "chat.sendStay";
+  const showShortcut = useShortcutHints((keys) => isQuickSend({ ...keys, key: "Enter" })) && ready && (sent || !!comments.onSend);
   const canReply = !sent || !!comments.onReply;
   const sendReply = async () => {
     if (ready && (await comments.onReply?.(pin.key, reply))) setReply("");
@@ -119,7 +123,7 @@ export function CommentCard({
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter") {
-                const quickSend = shortcutCommand(event.nativeEvent) === "chat.sendStay";
+                const quickSend = isQuickSend(event.nativeEvent);
                 if (event.shiftKey && !quickSend) return;
                 event.preventDefault();
                 if (sent) void sendReply();

@@ -1280,6 +1280,16 @@ async function browserChecks() {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "And a bit warmer");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
+    await evaluate('window.setSendKey("mod+shift+enter")');
+    assert.equal(
+      await evaluate(
+        'document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))',
+      ),
+      true,
+      "Shift+Enter still edits a reply when the draft shortcut includes Shift",
+    );
+    assert.equal(await evaluate("window.sent.length"), 2);
+    await evaluate('window.setSendKey("mod+enter")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
     await waitFor("window.sent.length === 3");
     assert.match(

@@ -14,7 +14,7 @@ import {
   type KeybindingsState,
   type WhenContext,
 } from "@milagre/shared/keybindings";
-import { isMac, useShortcutHints } from "./shortcut-hints";
+import { isMac } from "./shortcut-hints";
 
 let state: KeybindingsState = { path: "", rules: defaultKeybindings(), issues: [] };
 let compiled: CompiledRule[] = compileRules(state.rules);
@@ -86,11 +86,6 @@ export function shortcutLabel(rules: readonly KeybindingRule[], command: Keybind
 
 export function useShortcutLabel(command: KeybindingCommandId): string | undefined {
   return shortcutLabel(useKeybindings().rules, command);
-}
-
-export function useEnterShortcutHint(command: KeybindingCommandId): boolean {
-  useKeybindings();
-  return useShortcutHints((modifiers) => shortcutCommand({ ...modifiers, key: "Enter" }) === command);
 }
 
 export function chatJumpIndex(command: KeybindingCommandId | null): number | null {
