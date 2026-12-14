@@ -34,7 +34,7 @@ const JOINS_IMAGES = ["needs-answer", "waiting", "needs-project"];
 /** A follow-up's photos join the task it continues, so its Chat gets them when it starts; past the cap the router makes them a task of their own. */
 function joinImages(port, store, taskId, images) {
   if (!images.length) return;
-  const joined = [...attachedImages(port, store.task(taskId)), ...images];
+  const joined = [...savedImages(port, store.task(taskId)), ...images];
   if (joined.length > MAX_TASK_IMAGES) throw new Error(`Attach at most ${MAX_TASK_IMAGES} images.`);
   port.save(taskId, joined);
   store.updateTask(taskId, () => ({ images: joined.length }));

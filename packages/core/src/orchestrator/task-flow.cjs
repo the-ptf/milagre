@@ -498,7 +498,13 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
     async replyToTask(task, text, replyTo, said = false, answers = null, reply = null, files = [], images = []) {
-      if (JOINS_IMAGES.includes(task.state)) joinImages(ports.images, store, task.id, images);
+      if (JOINS_IMAGES.includes(task.state))
+        try {
+          joinImages(ports.images, store, task.id, images);
+        } catch (error) {
+          say({ role: "bot", taskId: task.id, text: `I couldn't add those photos to ${task.title} (${error?.message ?? error}). Send them again.`, answers });
+          return store.task(task.id);
+        }
       if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
       if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting" || task.state === "needs-project") {

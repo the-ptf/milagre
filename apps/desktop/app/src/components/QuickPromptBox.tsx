@@ -259,7 +259,7 @@ export function QuickPromptBox<Result>({
 
   async function send(withMod: boolean) {
     const node = fieldNode();
-    if (empty || sending || videos.uploading || !node) return;
+    if (empty || sending || videos.uploading || attached.reading || !node) return;
     const from = node.getBoundingClientRect();
     setSending(true);
     setError(null);
@@ -367,7 +367,7 @@ export function QuickPromptBox<Result>({
               voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
               talk={voice?.onTalk ?? pill.start}
               mic={<PillMic pill={pill} />}
-              disabled={empty || sending || videos.uploading}
+              disabled={empty || sending || videos.uploading || attached.reading}
               wrapped={wrapped}
               onSend={(withMod) => void send(withMod)}
             />
@@ -401,7 +401,7 @@ export function QuickPromptBox<Result>({
           <button
             type="button"
             aria-label="Send"
-            disabled={empty || sending}
+            disabled={empty || sending || attached.reading}
             onClick={(event) => void send(event.metaKey || event.ctrlKey)}
             className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-40"
           >

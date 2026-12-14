@@ -994,6 +994,16 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
   assert.equal(store.task(full.id).images, 9, "a follow-up that would pass the photo cap leaves the waiting task as it was");
   assert.equal(store.task(over.id)?.images, 2, "and starts a task of its own that keeps every photo");
 
+  reply = BRIEFED;
+  const lost = await orchestrator.send("dark mode on reports", { images: [screen] });
+  await until(() => store.task(lost.id)?.state === "waiting");
+  ports.images.drop(lost.id);
+  reply = { intent: "followup", task: lost.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("plus this", { images: [more] });
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("I couldn't add those photos"));
+  assert.match(store.read().messages.at(-1).text, /images are gone/, "a task whose photos are gone says so instead of starting with only the new ones");
+  assert.equal(ports.images.load(lost.id), null);
+
   store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
   reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
   const elsewhere = await orchestrator.send("this too", { images: [screen] });
