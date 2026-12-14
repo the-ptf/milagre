@@ -221,10 +221,21 @@ and send the selected scope to the assistant Chat.
 
 ## What a call hears
 
-Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
-Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
-continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
-next sound is only a cough, the call sends the words it already held.
+Smart Turn on desktop and 500 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes, and send the words the moment they are written down (`sendTurn` in `voice-speculation.ts`), so
+the router works through the continuation hold instead of after it. The hold (900 ms on desktop, 450 ms on the phone)
+now only gates what the answer does. The early message carries `holdMs`: the host routes it at once, but a route that
+would start, run or look anything up waits out the hold plus a 600 ms margin (`heldBack` in `task-flow.cjs`) and then
+starts nothing if the message was stopped. The client's wait is `gated`, so `speakReply` plays nothing of the answer
+until the hold ends with nothing more said, or the caller mutes (`openGate` opens only the wait it sent). If the
+caller resumes during the hold, `dropEarly` stops the early message at once, `spokenRequest` keeps the words, and the
+next turn sends them joined; a cough after that resends the same words. A host older than this ignores `holdMs`, so an
+early message's task can start before a continuation stops it.
+
+Once a question stands, the call says a short word in the call language ("Okay.", "Hmm.", "Tá.", made by Kokoro at
+setup, `call-acks.ts`, and kept per call rather than per playback) unless some of the answer is already playing
+(`acknowledge`). It goes through the reply's
+speaker, so the phone's echo check and barge-in treat it like any line, and the answer's first sentence follows it.
 
 While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
 echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo

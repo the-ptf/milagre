@@ -801,6 +801,34 @@ test("an offline computer is dialed at once when the window gains focus or this 
   await delay(60);
   assert.equal(mac.urls.length, opened, "a refused computer is not dialed again");
   assert.equal(state(), "refused");
+  const id = computers.list()[0].id;
+  assert.equal((await computers.redial(id)).find((computer) => computer.id === id)?.state, "refused");
+  assert.equal(mac.urls.length, opened, "Try now does not dial a computer that refused this one");
+});
+
+test("Try now dials an offline computer at once and answers once it is back, or still offline when it stays asleep", async (t) => {
+  const mac = fakeMac();
+  const { computers, state } = await paired(t, mac, {
+    backoffMs: [10],
+    offlineBackoffMs: [60_000],
+    reconnectMs: 5,
+    offlineAfterMs: 50,
+    reconnectWaitMs: 300,
+  });
+  await computers.add(macLink(mac), { name: "studio" });
+  await computers.setEnabled(true);
+  await until(() => state() === "online", "online");
+  mac.hello = "offline";
+  mac.drop();
+  await until(() => state() === "offline", "offline");
+  const id = computers.list()[0].id;
+  const asleep = mac.urls.length;
+  const stillOff = await computers.redial(id);
+  assert.ok(mac.urls.length > asleep, "Try now dialed without waiting out the offline backoff");
+  assert.notEqual(stillOff.find((computer) => computer.id === id)?.state, "online");
+  mac.hello = "accept";
+  const back = await computers.redial(id);
+  assert.equal(back.find((computer) => computer.id === id)?.state, "online");
 });
 
 test("a keychain that can't be opened for a computer already here is shown and retried, not given up on", async (t) => {

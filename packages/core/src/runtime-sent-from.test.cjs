@@ -71,6 +71,7 @@ test("the agent hears where each message was typed, and when the user is back at
   const phone = await f.send({ sentFrom: "phone" });
   assert.ok(phone.startsWith("check the build\n\n<milagre_note>The user sent this from their phone, not from this computer."));
   assert.match(phone, /don't ask them to/);
+  assert.equal(await f.send({ sentFrom: "phone" }), "check the build");
   assert.match(await f.send({ sentFrom: "tablet" }), /sent this from their iPad/);
   assert.match(await f.send({ sentFrom: "computer" }), /sent this from another computer, not/);
   assert.match(phone, /computer use\), do the step and show a screenshot/);

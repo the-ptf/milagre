@@ -104,6 +104,8 @@ export interface OrchestratorSendOptions {
   call?: string;
   /** The temporary id the app showed the message under while it was on its way, kept on the saved message. */
   sentAs?: string;
+  /** A call sent the words before its continuation hold ran out: what they set off waits this long, unless they are stopped. */
+  holdMs?: number;
 }
 
 /** The Orchestrator Routine whose Run sent a message or started a task. */

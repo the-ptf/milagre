@@ -16,6 +16,8 @@ import type { RecentProject } from "./project-list";
 import { getSettings, updateSettings } from "./settings";
 import { settingsCommands, settingsPageCommands } from "./settings-commands";
 import { orchestratorEnabled } from "./orchestrator-store";
+import { fleetEnabled } from "./fleet-setting";
+import { readFleetDirectory } from "./fleet-store";
 import { openDesignLibrary } from "./design-library-page";
 import { requestDocumentsPanel } from "./documents-requests";
 import type { AppView } from "./run-pane";
@@ -489,6 +491,12 @@ export function buildCommands(ctx: AppCommandContext): Command[] {
   }
   commands.push(...chatCommands(ctx.chats, actions.openChat));
   commands.push(...projectCommands(ctx));
-  commands.push(...settingsPageCommands((section, row) => actions.openSettingsAt(section, row)));
+  const fleet = fleetEnabled();
+  commands.push(
+    ...settingsPageCommands((section, row) => actions.openSettingsAt(section, row), {
+      enabled: fleet,
+      replaced: fleet && readFleetDirectory().membership.status === "member",
+    }),
+  );
   return commands;
 }

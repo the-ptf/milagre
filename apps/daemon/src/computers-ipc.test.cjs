@@ -40,6 +40,18 @@ test("the window reads this Mac's name with the computers, and hears each change
   assert.deepEqual(sent, [["computers:changed", { thisMac: "victor-mbp", computers: [studio] }]]);
 });
 
+test("Try now asks the service to dial the computer itself, not through a call the offline guard turns away, and answers with the list", async () => {
+  const dialed = [];
+  const { call } = setup({
+    redial: async (id) => {
+      dialed.push(id);
+      return [studio];
+    },
+  });
+  assert.deepEqual(await call("computers:redial", "c1"), { thisMac: "victor-mbp", computers: [studio] });
+  assert.deepEqual(dialed, ["c1"]);
+});
+
 test("adding tells the asking window when the other Mac asks its owner, and a refusal comes back as words and a code", async () => {
   const calls = [];
   const { call, windowSent } = setup({

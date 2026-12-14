@@ -82,7 +82,7 @@ export function OrchestratorPage({ pane, corner, onOpen }: { pane: string | null
     () => callTerms({ name: settings.name, projects: names.projects.map((project) => project.name), tasks: orchestrator.tasks.map((task) => task.title) }),
     [settings.name, names.projects, orchestrator.tasks],
   );
-  const call = useVoiceCall(messages, (text, id) => sendOrchestratorTask(text, [], undefined, id), voices, terms);
+  const call = useVoiceCall(messages, (text, id, holdMs) => sendOrchestratorTask(text, [], undefined, id, [], holdMs), voices, terms);
   useEffect(() => {
     if (call.error) undoHistory.notify(call.error.text);
   }, [call.error]);
