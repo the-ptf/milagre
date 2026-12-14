@@ -44,23 +44,35 @@ function appIconFile(publicDir, icon) {
   return icon === "default" ? path.join(publicDir, "logo-milagre-image.png") : path.join(publicDir, "app-icons", `${icon}.png`);
 }
 
+/** The largest the Dock draws an icon: 256 points, magnified, on a Retina display. */
+const DOCK_ICON_PX = 512;
+
 /**
- * Shows `icon` now: on the Dock on macOS (background mode leaves the Dock alone), on every app window elsewhere.
+ * @typedef {{ isEmpty(): boolean, getSize(): { width: number }, resize(options: { width: number, quality: "best" }): AppIconImage, toPNG(): Buffer }} AppIconImage
+ */
+
+/**
+ * Shows `icon` now: on the Dock on macOS (background mode leaves the Dock alone), on every app window elsewhere. macOS
+ * keeps a decoded copy of the Dock image at twice its size in points, so it gets at most 512 px marked as a Retina
+ * image: a 1254 px icon cost 48 MB of the main process, 512 px read as 512 points 8 MB, the same pixels as 256 points 2 MB.
  * @param {{
  *   icon: AppIcon,
  *   publicDir: string,
  *   platform: NodeJS.Platform,
- *   createImage(file: string): { isEmpty(): boolean },
- *   setDockIcon(image: unknown): void,
+ *   createImage(file: string): AppIconImage,
+ *   createRetinaImage(png: Buffer): any,
+ *   setDockIcon(image: any): void,
  *   windows(): Array<{ isDestroyed(): boolean, setIcon(image: any): void }>,
  * }} options
  * @returns {boolean} false when the image couldn't be read
  */
-function applyAppIcon({ icon, publicDir, platform, createImage, setDockIcon, windows }) {
+function applyAppIcon({ icon, publicDir, platform, createImage, createRetinaImage, setDockIcon, windows }) {
   const image = createImage(appIconFile(publicDir, icon));
   if (image.isEmpty()) return false;
-  if (platform === "darwin") setDockIcon(image);
-  else for (const window of windows()) if (!window.isDestroyed()) window.setIcon(image);
+  if (platform === "darwin") {
+    const pixels = image.getSize().width > DOCK_ICON_PX ? image.resize({ width: DOCK_ICON_PX, quality: "best" }) : image;
+    setDockIcon(createRetinaImage(pixels.toPNG()));
+  } else for (const window of windows()) if (!window.isDestroyed()) window.setIcon(image);
   return true;
 }
 
@@ -109,7 +121,7 @@ async function syncBundleIcon({ icon, bundle, publicDir, staging, run }) {
  * @param {{
  *   app: Pick<Electron.App, "getPath" | "isPackaged">,
  *   ipcMain: Pick<Electron.IpcMain, "handle">,
- *   nativeImage: Pick<typeof Electron.nativeImage, "createFromPath">,
+ *   nativeImage: Pick<typeof Electron.nativeImage, "createFromPath" | "createFromBuffer">,
  *   windows(): Electron.BrowserWindow[],
  *   setDockIcon(image: Electron.NativeImage): void,
  *   publicDir: string,
@@ -123,7 +135,15 @@ function installAppIcon({ app, ipcMain, nativeImage, windows, setDockIcon, publi
   const bundle = platform === "darwin" && app.isPackaged ? macAppBundle(app.getPath("exe")) : null;
   function show() {
     const icon = store.get();
-    applyAppIcon({ icon, publicDir, platform, createImage: (file) => nativeImage.createFromPath(file), setDockIcon, windows });
+    applyAppIcon({
+      icon,
+      publicDir,
+      platform,
+      createImage: (file) => nativeImage.createFromPath(file),
+      createRetinaImage: (png) => nativeImage.createFromBuffer(png, { scaleFactor: 2 }),
+      setDockIcon,
+      windows,
+    });
     if (bundle)
       syncBundleIcon({ icon, bundle, publicDir, staging: path.join(userData, "app-icon.png"), run }).catch((error) => console.warn("App icon:", error.message));
   }
