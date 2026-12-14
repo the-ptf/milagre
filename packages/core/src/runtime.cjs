@@ -587,7 +587,7 @@ function createRuntime(options) {
     interrupt: (chatId) => stopChat(chatId),
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
-    beforeTask: (request) => checkpoints.beforeTask(request),
+    beforeTask: (request) => checkpoints.beforeTask(request).then((result) => (void track(() => result.toolGate, background), result)),
     beforeChatSend: (...args) => routines?.beforeChatSend(...args),
     resumePolicy: (...args) => routines?.resumePolicy(...args),
     beforeSend: async (request) => {
