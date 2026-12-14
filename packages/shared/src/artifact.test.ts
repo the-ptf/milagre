@@ -42,6 +42,7 @@ import {
   type DesignLibraryEntry,
   type DesignPageShare,
 } from "./artifact.ts";
+import { DESIGN_FRAME_ROUTER } from "./artifact-document.mjs";
 import { replyActivity } from "./reply-parts.ts";
 
 const policy = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
@@ -394,6 +395,189 @@ test("the phone's designs canvas runs only its own script; layer designs run non
   // Group names go in as text, never markup.
   assert.doesNotMatch(DESIGNS_CANVAS_SCRIPT, /\.innerHTML=(?!DRAW)/);
   assert.match(designsCanvasShell("red;}body{x:y"), /background:#f2f2f2/, "only a plain color reaches the style");
+});
+
+type Stub = { nodeType: 1; tagName: string; type?: string; style: Record<string, string>; parentElement: Stub | null; [key: string]: unknown };
+
+function designFrame() {
+  const listeners = new Map<string, ((event: Record<string, unknown>) => void)[]>();
+  const sent: Record<string, unknown>[] = [];
+  const parent = { postMessage: (message: Record<string, unknown>) => sent.push(message) };
+  const node = (tagName: string, up: Stub | null, extra: Partial<Stub> = {}): Stub => ({
+    nodeType: 1,
+    tagName,
+    style: {},
+    parentElement: up,
+    getAttribute: () => null,
+    getRootNode: () => document,
+    scrollHeight: 0,
+    clientHeight: 0,
+    scrollWidth: 0,
+    clientWidth: 0,
+    ...extra,
+  });
+  const html = node("HTML", null, { classList: { toggle: () => {} }, appendChild: () => {} });
+  const body = node("BODY", html);
+  const document = { documentElement: html, body, head: html, createElement: () => ({ textContent: "", parentNode: null }) };
+  const listen = (type: string, fn: (event: Record<string, unknown>) => void) => listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+  new Function("addEventListener", "parent", "document", "getComputedStyle", "performance", DESIGN_FRAME_ROUTER)(
+    listen,
+    parent,
+    document,
+    (el: Stub) => el.style,
+    { timeOrigin: 0 },
+  );
+  const fire = (type: string, fields: Record<string, unknown>) => {
+    let halted = false;
+    const event = { type, timeStamp: 0, preventDefault: () => (halted = true), stopImmediatePropagation: () => {}, ...fields };
+    for (const fn of listeners.get(type) ?? []) fn(event);
+    return halted;
+  };
+  const comment = (on: boolean, source: unknown = parent) => fire("message", { source, data: { milagreCanvas: 1, t: "comment", on } });
+  return { node, html, body, fire, sent, comment, parent };
+}
+
+test("while commenting, a drag on a design's slider, list or draggable stays with the design; any other touch goes to the canvas", () => {
+  const frame = designFrame();
+  const plain = frame.node("DIV", frame.body);
+  const range = frame.node("INPUT", frame.body, { type: "range" });
+  const thumb = frame.node("DIV", null, { getRootNode: () => ({ host: range }) });
+  const list = frame.node("DIV", frame.body, { style: { overflowY: "auto" }, scrollHeight: 900, clientHeight: 300 });
+  const row = frame.node("DIV", list);
+  const knob = frame.node("DIV", frame.body, { style: { touchAction: "none" } });
+  const press = (target: Stub, pointerId = 1) => frame.fire("pointerdown", { target, pointerId, clientX: 5, clientY: 6, screenX: 50, screenY: 60 });
+
+  assert.equal(press(plain), false, "a design that isn't being commented on gets its touches");
+  assert.equal(frame.fire("click", { target: plain }), false);
+  assert.equal(frame.sent.length, 0);
+
+  frame.comment(true, {});
+  assert.equal(press(plain), false, "only the canvas turns commenting on");
+  frame.fire("pointerup", { target: plain, pointerId: 1 });
+
+  frame.comment(true);
+  assert.equal(press(plain), true, "a touch on plain content never reaches the design");
+  assert.equal(frame.fire("pointermove", { target: plain, pointerId: 1, clientX: 9, clientY: 9, screenX: 90, screenY: 90 }), true);
+  assert.equal(frame.fire("pointerup", { target: plain, pointerId: 1, clientX: 9, clientY: 9, screenX: 90, screenY: 90 }), true);
+  assert.deepEqual(
+    frame.sent.map(({ t, live, sx }) => ({ t, live, sx })),
+    [
+      { t: "down", live: false, sx: 50 },
+      { t: "move", live: false, sx: 90 },
+      { t: "up", live: false, sx: 90 },
+    ],
+  );
+  assert.equal(frame.fire("click", { target: plain }), true, "a tap pins a comment instead of clicking the design");
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 3, target: plain }] }), true);
+  assert.equal(frame.fire("touchend", { changedTouches: [{ identifier: 3, target: plain }] }), true);
+
+  for (const target of [range, row, knob]) {
+    frame.sent.length = 0;
+    assert.equal(press(target, 2), false, target.tagName);
+    assert.equal(frame.fire("pointermove", { target, pointerId: 2 }), false);
+    frame.fire("pointerup", { target, pointerId: 2 });
+    assert.deepEqual(
+      frame.sent.map(({ t, live }) => ({ t, live })),
+      [
+        { t: "down", live: true },
+        { t: "move", live: true },
+        { t: "up", live: true },
+      ],
+      "the canvas hears it only to tell a tap from a drag",
+    );
+  }
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 4, target: thumb }] }), false, "a slider's thumb sits in its own shadow tree");
+
+  frame.html.scrollHeight = 2000;
+  frame.html.clientHeight = 844;
+  assert.equal(press(plain, 7), false, "a design whose page scrolls keeps the swipe to scroll it");
+  frame.fire("pointerup", { target: plain, pointerId: 7 });
+  frame.sent.length = 0;
+  press(plain, 9);
+  frame.fire("pointermove", { target: plain, pointerId: 9, clientX: 7, clientY: 8, screenX: 70, screenY: 80 });
+  assert.equal(press(plain, 10), true, "a second finger on a page that scrolls pinches the canvas");
+  assert.equal(
+    frame.fire("pointermove", { target: plain, pointerId: 9, clientX: 1, clientY: 1, screenX: 10, screenY: 10 }),
+    true,
+    "and takes the first finger with it",
+  );
+  assert.deepEqual(
+    frame.sent.map(({ t, id, live, sx }) => ({ t, id, live, sx })),
+    [
+      { t: "down", id: 9, live: true, sx: 50 },
+      { t: "move", id: 9, live: true, sx: 70 },
+      { t: "cancel", id: 9, live: true, sx: 70 },
+      { t: "down", id: 9, live: false, sx: 70 },
+      { t: "down", id: 10, live: false, sx: 50 },
+      { t: "move", id: 9, live: false, sx: 10 },
+    ],
+  );
+  frame.fire("pointerup", { target: plain, pointerId: 9 });
+  frame.fire("pointerup", { target: plain, pointerId: 10 });
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 11, target: plain }], touches: [{ identifier: 11, target: plain }] }), false);
+  assert.equal(
+    frame.fire("touchstart", {
+      changedTouches: [{ identifier: 12, target: plain }],
+      touches: [
+        { identifier: 11, target: plain },
+        { identifier: 12, target: plain },
+      ],
+    }),
+    true,
+    "two fingers on the page never scroll or zoom the design",
+  );
+  assert.equal(frame.fire("touchmove", { changedTouches: [{ identifier: 11, target: plain }] }), true);
+  frame.fire("touchend", { changedTouches: [{ identifier: 11 }, { identifier: 12 }] });
+  frame.sent.length = 0;
+  press(plain, 15);
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 16, target: plain }], touches: [{ identifier: 16, target: plain }] }), false);
+  assert.equal(frame.sent.at(-1)?.page, true, "the canvas learns the touch only scrolls the page, so a hold can still mark");
+  frame.fire("message", { source: {}, data: { milagreCanvas: 1, t: "seize", id: 15 } });
+  assert.equal(frame.fire("pointermove", { target: plain, pointerId: 15 }), false, "only the canvas takes a touch back");
+  frame.fire("message", { source: frame.parent, data: { milagreCanvas: 1, t: "seize", id: 15 } });
+  assert.equal(
+    frame.fire("pointermove", { target: plain, pointerId: 15, clientX: 30, clientY: 30, screenX: 300, screenY: 300 }),
+    true,
+    "a held touch marks instead of scrolling",
+  );
+  assert.equal(frame.fire("touchmove", { changedTouches: [{ identifier: 16, target: plain }] }), true);
+  assert.deepEqual(
+    frame.sent.slice(-1).map(({ t, live, sx }) => ({ t, live, sx })),
+    [{ t: "move", live: false, sx: 300 }],
+  );
+  assert.equal(press(plain, 17), true, "a second finger after a hold pinches the canvas");
+  assert.deepEqual(
+    frame.sent.slice(-1).map(({ t, id, live }) => ({ t, id, live })),
+    [{ t: "down", id: 17, live: false }],
+  );
+  frame.fire("pointerup", { target: plain, pointerId: 17 });
+  frame.fire("pointerup", { target: plain, pointerId: 15 });
+  frame.fire("touchend", { changedTouches: [{ identifier: 16 }] });
+  assert.equal(
+    frame.fire("touchstart", {
+      changedTouches: [{ identifier: 13, target: row }],
+      touches: [
+        { identifier: 13, target: row },
+        { identifier: 14, target: plain },
+      ],
+    }),
+    false,
+    "a finger on the list keeps both with the design",
+  );
+  frame.html.style.overflowY = "hidden";
+  assert.equal(press(plain, 8), true, "unless the page can't scroll");
+  frame.fire("pointerup", { target: plain, pointerId: 8 });
+  frame.html.scrollHeight = 844;
+
+  frame.sent.length = 0;
+  press(plain, 5);
+  frame.comment(false);
+  assert.equal(frame.fire("pointerup", { target: plain, pointerId: 5 }), true, "a drag under way when commenting stops still ends on the canvas");
+  assert.deepEqual(
+    frame.sent.map(({ t }) => t),
+    ["down", "up"],
+  );
+  assert.equal(press(plain, 6), false);
 });
 
 test("a marked area and highlighted text ride with the comment and read back", () => {
