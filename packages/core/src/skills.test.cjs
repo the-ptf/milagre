@@ -160,6 +160,22 @@ test("expands requested skills once, preserving arguments and reference director
   await fs.writeFile(file, "Updated instructions");
   assert.ok((await expandSkillPrompt(project, "/review", { home, bundledDirectory: null })).includes("Updated instructions"));
 });
+test("a skill already given in this Chat is named instead of repeated, until its file changes", async (t) => {
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-skill-repeat-"));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
+  const file = path.join(project, ".claude", "skills", "ship", "SKILL.md");
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, "---\nname: ship\ndescription: Ship it\n---\nRun the release checklist.\n");
+  const given = new Map();
+  const earlier = { has: (skill, content) => given.get(skill) === content, add: (skill, content) => given.set(skill, content) };
+  const options = { home: project, bundledDirectory: null };
+  assert.match(await expandSkillPrompt(project, "use /ship now", options, earlier), /Run the release checklist/);
+  const again = await expandSkillPrompt(project, "use /ship now", options, earlier);
+  assert.doesNotMatch(again, /Run the release checklist/);
+  assert.match(again, /Skill \/ship[\s\S]*unchanged since they were given earlier in this Chat/);
+  await fs.writeFile(file, "---\nname: ship\ndescription: Ship it\n---\nRun the new checklist.\n");
+  assert.match(await expandSkillPrompt(project, "use /ship now", options, earlier), /Run the new checklist/);
+});
 
 test("a message led by a skill Claude Code doesn't know never starts with a slash", async (t) => {
   const { project, home, skill } = await fixture(t);
