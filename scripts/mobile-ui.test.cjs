@@ -1503,6 +1503,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
 });
 
 test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1525,7 +1526,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     url: "computer",
     call: async (method, args) => {
       calls.push({ method, args });
-      if (method === "terminal:list") return { terminals: live };
+      if (method === "terminal:list") return { terminals: live.filter((item) => item.chatId === args[0].chatId) };
       if (method === "terminal:close") {
         await releaseClose.promise;
         live = live.filter((item) => item.id !== args[0].terminalId);
@@ -1539,7 +1540,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
       }
       if (method === "terminal:open") {
         if (args[0].command === "echo delayed") await releaseOpen.promise;
-        const next = { ...terminal, id: String(calls.length), title: args[0].command ?? "bash" };
+        const next = { ...terminal, chatId: args[0].chatId, id: String(calls.length), title: args[0].command ?? "bash" };
         live = [...live, next];
         return next;
       }
@@ -1606,9 +1607,9 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     "./terminal-receiver": {},
     "./confirm-store": { confirmSheet: (...args) => alerts.push(args) },
   });
-  const render = (onClose, selectedChatId = "/p#1", places) => {
+  const render = (onClose, selectedChatId = "/p#1", places, newTerminal) => {
     react.begin();
-    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, onClose });
+    const tree = TerminalSheet({ hostId: "computer", chatId: "/p#1", selectedChatId, places, newTerminal, onClose });
     react.flush();
     return tree;
   };
@@ -1636,6 +1637,19 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
+  let dismissed = 0;
+  const dismiss = () => dismissed++;
+  const attached = find(render(dismiss), (node) => node.props?.terminal);
+  live = [];
+  attached.props.onEnded();
+  await settle();
+  render(dismiss);
+  await settle();
+  assert.equal(live.length, 0, "ending the only attached shell leaves the drawer empty");
+  assert.equal(dismissed, 1, "the empty drawer closes before another tab can attach");
+  live = [terminal];
+  t.mock.timers.tick(5000);
+  await settle();
   const places = [
     { path: "/one", label: "One" },
     { path: "/two", label: "Two" },
@@ -1703,6 +1717,32 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.ok(!find(docked(), (node) => node.props?.terminal), "a stale Chat list offers no input to a different shell");
   await settle();
   assert.equal(find(docked(), (node) => node.props?.terminal).props.terminal.id, "browser");
+  const where = { hostId: "computer", projectPath: "/p", worktreeId: "link" };
+  const sessions = { 1: { id: 1 }, 2: { id: 2, worktrees: [{ worktreePath: "/other", alias: "Other" }] } };
+  const project = { path: "/p", state: { sessions } };
+  const drawerReact = hookHost();
+  const drawers = load("workspace-terminal.ts", { react: drawerReact, "react-native": {} });
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const drawer = () => {
+    drawerReact.begin();
+    return drawers.useChatTerminal(where, project, "/p#2", false, client);
+  };
+  const { selectedChatId, newTerminal } = drawer().creation;
+  t.mock.timers.tick(1000);
+  find(
+    render(() => {}, selectedChatId, places, newTerminal),
+    (node) => node.type?.name === "TerminalHeader",
+  ).props.onAdd();
+  await settle();
+  assert.equal(calls.at(-1).method, "terminal:open");
+  assert.deepEqual({ ...calls.at(-1).args[0] }, { chatId: "/p#2", cwd: "/other" });
+  assert.equal(drawer().terminalChatId, "/p#2");
+  await drawers.showWorkspaceTerminal(where, project, 1, client);
+  const another = drawer();
+  const opening = another.creation.newTerminal.open("/other");
+  another.hideTerminal();
+  await opening;
+  assert.equal(drawer().terminalShown, false, "a late open cannot undo a dismissal");
 });
 
 function planPanelHost(initial) {

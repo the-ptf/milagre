@@ -192,7 +192,7 @@ export function TerminalPanel({ chatId, selectedChatId, places, notify }: Termin
   function add(place?: TerminalPlace) {
     if (!chatId) return;
     if (!place) {
-      newTerminal(chatId, places, notify);
+      newTerminal(selectedChatId ?? chatId, places, notify);
       return;
     }
     void openTerminal(chatId, place.path).catch((error) => {

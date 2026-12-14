@@ -2103,7 +2103,7 @@ function ChatPane({
               <TerminalDock
                 key={drawer.terminalChatId}
                 chatId={drawer.terminalChatId}
-                selectedChatId={chatId}
+                {...drawer.creation}
                 places={drawer.chat && terminalPlaces(drawer.chat)}
                 open={drawer.terminalShown}
                 onClosed={drawer.onClosed}

@@ -13,14 +13,14 @@ export default function BrowserScreen() {
   const [enabled] = useWorkspaceTabs();
   const project = enabled && session.client?.url === hostId ? session.snapshot?.project : undefined;
   const id = project && chatId?.startsWith(`${project.path}#`) ? Number(chatId.slice(project.path.length + 1)) : undefined;
-  const drawer = useChatTerminal(id && hostId ? tabsAt(hostId, project, id, undefined) : null, project, chatId, false);
+  const drawer = useChatTerminal(id && hostId ? tabsAt(hostId, project, id, undefined) : null, project, chatId, false, session.client);
   return (
     <>
       <BrowserSheet hostId={hostId} chatId={chatId} url={url} />
       {drawer.terminalShown && drawer.terminalChatId && (
         <TerminalDock
           chatId={drawer.terminalChatId}
-          selectedChatId={chatId}
+          {...drawer.creation}
           places={drawer.chat && terminalPlaces(drawer.chat)}
           open
           keyboard

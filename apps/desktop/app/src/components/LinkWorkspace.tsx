@@ -242,8 +242,8 @@ export function LinkWorkspace({
   const [gitDialog, setGitDialog] = useState<{ sessionId: number; member: WorktreeBinding } | null>(null);
   const [commandsOpen, setCommandsOpen] = useState<false | "commands" | "messages">(false);
   const [canvasOpen, setCanvasOpen] = useState(false);
-  const { terminalOwner, terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
-  const terminalPlaces = linkTerminalPlaces(terminalOwner);
+  const { newTerminalChat, terminalChatId, newTerminalChatId } = useTerminalOwner(owner, state.sessions, session, "link", !canvasOpen);
+  const terminalPlaces = linkTerminalPlaces(newTerminalChat);
   useTerminalSync(terminalChatId);
   const chosen = session?.worktrees.find((member) => member.projectId === memberId);
   const members = session?.worktrees ?? NO_MEMBERS;

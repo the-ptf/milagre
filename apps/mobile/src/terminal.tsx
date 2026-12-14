@@ -44,6 +44,7 @@ function useTerminalPicker(
   selectedChatId: string | undefined,
   places: TerminalPlace[] | undefined,
   open: (cwd?: string, command?: string, initial?: boolean) => Promise<void>,
+  foreground?: object,
 ) {
   const pending = useRef<symbol | null>(null);
   useLayoutEffect(() => {
@@ -54,18 +55,19 @@ function useTerminalPicker(
   }, [selectedChatId]);
   return useCallback(
     (initial = false) => {
-      if (!places || places.length < 2) return void open(places?.[0]?.path, undefined, initial);
+      const folders = !initial && foreground ? terminalPlaces(foreground) : places;
+      if (!folders || folders.length < 2) return void open(folders?.[0]?.path, undefined, initial);
       const choice = Symbol();
       pending.current = choice;
       showActions({
         title: "New Terminal in",
-        actions: places.map((place, index) => ({ id: String(index), title: place.label })),
+        actions: folders.map((place, index) => ({ id: String(index), title: place.label })),
         onSelect: (id) => {
-          if (pending.current === choice) void open(places[Number(id)]?.path, undefined, initial);
+          if (pending.current === choice) void open(folders[Number(id)]?.path, undefined, initial);
         },
       });
     },
-    [places, open],
+    [places, open, foreground],
   );
 }
 
@@ -205,13 +207,31 @@ type TerminalSheetProps = {
   hostId?: string;
   chatId?: string;
   selectedChatId?: string;
+  newTerminal?: { chat: object; open(cwd?: string): Promise<void> };
   places?: TerminalPlace[];
   run?: TerminalRun;
   onClose?: () => void;
   onCount?: (count: number) => void;
 };
 
-export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, places, run, onClose, onCount }: TerminalSheetProps) {
+function useTerminalCount(
+  count: number | undefined,
+  { onCount, onClose, opening, active, error }: Pick<TerminalSheetProps, "onCount" | "onClose"> & { opening: boolean; active?: string; error?: string },
+) {
+  const hadShell = useRef(false);
+  useEffect(() => {
+    if (count !== undefined) onCount?.(count);
+  }, [count, onCount]);
+  useEffect(() => {
+    if (count) hadShell.current = true;
+    if (count === 0 && hadShell.current && !opening && !active && !error) {
+      hadShell.current = false;
+      onClose?.();
+    }
+  }, [count, onClose, opening, active, error]);
+}
+
+export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, newTerminal, places, run, onClose, onCount }: TerminalSheetProps) {
   const docked = !!onClose;
   const { colors } = useTheme();
   const styles = useStyles();
@@ -259,19 +279,16 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, places,
       if (command === undefined && (lastOpen.current.pending || Date.now() - lastOpen.current.at < DOUBLE_TAP_MS)) return;
       lastOpen.current = { pending: true, at: Date.now() };
       setOpening(true);
-      const terminal = await openShell(source, chatId, cwd, command, initial);
+      const terminal = newTerminal && !initial && command === undefined ? await newTerminal.open(cwd) : await openShell(source, chatId, cwd, command, initial);
       lastOpen.current.pending = false;
       setOpening(false);
       if (terminal) setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
     },
-    [source, chatId, setTerminals, openShell],
+    [source, chatId, setTerminals, openShell, newTerminal],
   );
-  const add = useTerminalPicker(selectedChatId, places, open);
+  const add = useTerminalPicker(selectedChatId, places, open, newTerminal?.chat);
 
-  const count = terminals?.length;
-  useEffect(() => {
-    if (count !== undefined) onCount?.(count);
-  }, [count, onCount]);
+  useTerminalCount(terminals?.length, { onCount, onClose, opening, active, error });
 
   const runCommand = useCallback(
     (command: string) => {
@@ -283,9 +300,9 @@ export function TerminalSheet({ hostId, chatId, selectedChatId = chatId, places,
   useTerminalRuns(source?.url, chatId, run, runCommand);
 
   useEffect(() => {
-    if (openedFirst.current || active || error || !terminals || terminals.length) return;
+    if (openedFirst.current || !terminals) return;
     openedFirst.current = true;
-    add(true);
+    if (!terminals.length && !active && !error) add(true);
   }, [terminals, active, error, add]);
 
   function close(terminal: TerminalInfo) {
@@ -758,6 +775,7 @@ function resizeGesture(height: SharedValue<number>, start: SharedValue<number>, 
 export function TerminalDock({
   chatId,
   selectedChatId,
+  newTerminal,
   places,
   open,
   keyboard,
@@ -768,6 +786,7 @@ export function TerminalDock({
 }: {
   chatId: string;
   selectedChatId?: string;
+  newTerminal?: TerminalSheetProps["newTerminal"];
   open: boolean;
   places?: TerminalPlace[];
   /** The Terminal has the keyboard (see ChatPane): it rises with it, over the composer. */
@@ -821,6 +840,7 @@ export function TerminalDock({
               hostId={client?.url}
               chatId={chatId}
               selectedChatId={selectedChatId}
+              newTerminal={newTerminal}
               places={places}
               onClose={onClose}
               onCount={onCount}

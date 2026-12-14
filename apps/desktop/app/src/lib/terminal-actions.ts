@@ -82,7 +82,7 @@ export async function toggleTerminalPanel(
   }
   const owner = selectedChatId && chatTerminals(selectedChatId).active ? selectedChatId : chatId;
   const active = chatTerminals(owner).active;
-  if (!active) return newTerminal(chatId, places, notify);
+  if (!active) return newTerminal(selectedChatId ?? chatId, places, notify);
   focusNext = active;
   setTerminalPanelOpen(owner, true);
 }

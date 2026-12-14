@@ -442,6 +442,15 @@ async function electronChecks() {
     press("Escape");
     await waitFor('!document.querySelector("[data-picker-panel]")', "Escape to dismiss the picker");
     assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
+    await evaluate("window.tabsOn(); window.selectChat(5)");
+    await waitFor('window.newTerminalChatId === "/fixture#5"', "a different Chat above the Link drawer");
+    await evaluate(`document.querySelector('[aria-label="New Terminal"]').click()`);
+    await waitFor('document.activeElement?.hasAttribute("data-picker-row")', "the foreground Chat's folder choices");
+    assert.equal(await evaluate("window.owner"), "/fixture#5", "the drawer plus targets the same Chat as the shortcut");
+    await evaluate('document.querySelectorAll("[data-picker-row]")[1].click()');
+    await waitFor(`${tabs}.length === 2 && !document.querySelector("[data-picker-panel]")`, "the new shell in the foreground Chat");
+    assert.equal((await terminals.list({ chatId: "/fixture#5" })).terminals.at(-1).cwd, scratch);
+    assert.equal((await terminals.list({ chatId: CHAT })).terminals.length, 2);
     assert.deepEqual(await evaluate("window.notices"), []);
     console.log("PASS: Terminal commands, sizing, tabs and closing. Escape and Chat switches dismiss Link folder choices and preserve live shell output.");
     window.destroy();
