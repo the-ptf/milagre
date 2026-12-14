@@ -199,6 +199,8 @@ async function browserChecks() {
       `[...document.querySelectorAll('dialog[aria-label="Command palette"] [role=option]')].find((option) => option.textContent === 'Angelo').click()`,
     );
     await waitFor(angeloShown);
+    await evaluate(`document.querySelector('aside [data-chat-id="3"]').scrollIntoView({ block: "nearest" })`);
+    await waitFor(`!!document.querySelector('aside [data-chat-id="3"] [data-row]')`);
     await evaluate(`document.querySelector('aside [data-chat-id="3"] [data-row]').click()`);
     await waitFor(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'link'`);
     await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);

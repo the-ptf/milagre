@@ -48,6 +48,15 @@ test("every icon has a pre-shaped square PNG with transparency and a picker thum
   assert.equal(appIconFile(PUBLIC, "default"), path.join(PUBLIC, "logo-milagre-image.png"));
 });
 
+const image = (file, width) => ({
+  file,
+  width,
+  isEmpty: () => !fs.existsSync(file),
+  getSize: () => ({ width }),
+  resize: (options) => image(file, options.width),
+  toPNG: () => ({ file, width }),
+});
+
 function fakes() {
   const calls = { dock: [], windows: [] };
   const window = (destroyed) => ({ isDestroyed: () => destroyed, setIcon: (image) => calls.windows.push([destroyed, image.file]) });
@@ -55,8 +64,9 @@ function fakes() {
     calls,
     options: {
       publicDir: PUBLIC,
-      createImage: (file) => ({ file, isEmpty: () => !fs.existsSync(file) }),
-      setDockIcon: (image) => calls.dock.push(image.file),
+      createImage: (file) => image(file, file.endsWith("logo-milagre-image.png") ? 1254 : 512),
+      createRetinaImage: (png) => ({ ...png, scaleFactor: 2 }),
+      setDockIcon: (shown) => calls.dock.push(shown.file),
       windows: () => [window(false), window(true)],
     },
   };
@@ -73,6 +83,18 @@ test("macOS sets the Dock icon; Windows and Linux set every open window's icon",
     assert.deepEqual(other.calls.dock, []);
     assert.deepEqual(other.calls.windows, [[false, appIconFile(PUBLIC, "glass")]]);
   }
+});
+
+test("the Dock gets every icon as 512 px marked Retina, the default one scaled down first", () => {
+  const mac = fakes();
+  const shown = [];
+  const options = { ...mac.options, setDockIcon: ({ width, scaleFactor }) => shown.push({ width, scaleFactor }) };
+  applyAppIcon({ ...options, icon: "default", platform: "darwin" });
+  applyAppIcon({ ...options, icon: "aurora", platform: "darwin" });
+  assert.deepEqual(shown, [
+    { width: 512, scaleFactor: 2 },
+    { width: 512, scaleFactor: 2 },
+  ]);
 });
 
 test("an unreadable image changes nothing", () => {
@@ -128,7 +150,7 @@ test("notifications carry the chosen icon; on macOS only a non-default one", (t)
     installAppIcon({
       app: { getPath: () => dir, isPackaged: false },
       ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
-      nativeImage: { createFromPath: (file) => ({ file, isEmpty: () => false }) },
+      nativeImage: { createFromPath: (file) => image(file, 512), createFromBuffer: (png) => png },
       windows: () => [],
       setDockIcon: () => {},
       publicDir: PUBLIC,

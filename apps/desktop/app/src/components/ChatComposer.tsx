@@ -357,7 +357,7 @@ export function ChatComposer({
               <div />
             </div>
           )}
-          {isNewChat && !offScreen && <WelcomeSky />}
+          {isNewChat ? !offScreen && <WelcomeSky /> : <div aria-hidden className="chat-edge-band" />}
           {setup.newChatScreen && !offScreen && <div aria-hidden className="min-h-0 flex-1 basis-0" />}
           {!isNewChat && findOpen && onFindClose && <FindBar rootRef={root} focusSignal={findSignal} seed={findSeed} onClose={onFindClose} />}
           {setup.newChatScreen && (
@@ -416,7 +416,7 @@ export function ChatComposer({
                     smooth
                     busy={isSending}
                     className="min-h-0 flex-1"
-                    viewportClassName={`${findOpen ? "pt-12" : "pt-7"} pb-[calc(var(--composer-dock,0px)+16px)] chat-edge-fade`}
+                    viewportClassName={`${findOpen ? "pt-12" : "pt-7"} pb-[calc(var(--composer-dock,0px)+16px)]`}
                     contentClassName="min-h-full"
                     autoScrollKey={`${messages.length}-${isSending}-${streamingSteps?.length ?? 0}`}
                     onAtEndChange={setTranscriptAtEnd}
