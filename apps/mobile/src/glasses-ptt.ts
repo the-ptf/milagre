@@ -9,7 +9,6 @@ export type GlassesPttSteps = {
   speaking: () => boolean;
   stopSpeaking: () => void;
   chime: (kind: "start" | "end") => Promise<void>;
-  prompt: () => Promise<void>;
   openMic: () => Promise<void>;
   closeMic: () => Promise<void>;
   heardSoFar: () => Float32Array;
@@ -45,10 +44,6 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
   const open = async () => {
     const run = (generation += 1);
     move("opening");
-    await steps.chime("start").catch(() => {});
-    if (!alive(run)) return;
-    await steps.prompt().catch(() => {});
-    if (!alive(run)) return;
     try {
       await steps.openMic();
     } catch (cause) {
@@ -57,6 +52,11 @@ export function createGlassesPtt(steps: GlassesPttSteps) {
       steps.onError(reason(cause) || MIC_FAILED);
       return;
     }
+    if (!alive(run)) {
+      await steps.closeMic().catch(() => {});
+      return;
+    }
+    await steps.chime("start").catch(() => {});
     if (!alive(run)) {
       await steps.closeMic().catch(() => {});
       return;

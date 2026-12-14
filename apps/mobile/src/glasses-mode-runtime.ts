@@ -75,6 +75,7 @@ export function useGlassesModeRuntime() {
     shown,
     speak: engine.speak,
     chime: engine.chime,
+    think: engine.think,
     replies,
     call,
     language: language ?? "en",

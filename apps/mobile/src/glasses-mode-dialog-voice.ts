@@ -36,11 +36,12 @@ export function useGlassesDialogVoice(input: {
   shown: BoardItem[];
   speak: (line: string) => Promise<void>;
   chime: (kind: "start" | "end") => Promise<void>;
+  think: (signal: AbortSignal) => Promise<void>;
   replies: GlassesReplies;
   call: string;
   language: GlassesLanguage;
 }) {
-  const { client, home, session, storeRef, needs, shown, speak, chime, replies, call, language } = input;
+  const { client, home, session, storeRef, needs, shown, speak, chime, think, replies, call, language } = input;
   const dialog = useRef<GlassesDialogState>({ step: "idle" });
   const active = useRef<ActivePrompt | null>(null);
   const announced = useRef(new Set<string>());
@@ -134,10 +135,12 @@ export function useGlassesDialogVoice(input: {
       if (!storeRef.current) throw new Error("Connect to a computer to use glasses mode.");
       const before = replies.known();
       await storeRef.current.send(trimmed, { call });
-      const answer = await replies.wait(call, before, ANSWER_WAIT_MS);
+      const thinking = new AbortController();
+      void think(thinking.signal).catch(() => {});
+      const answer = await replies.wait(call, before, ANSWER_WAIT_MS).finally(() => thinking.abort());
       await speak(answer ? spokenAnswer(answer) : spokenGlassesProblem("no-answer", language));
     },
-    [applyEffects, call, language, needs, replies, shown, speak, storeRef],
+    [applyEffects, call, language, needs, replies, shown, speak, storeRef, think],
   );
 
   const announcePrompt = useCallback(
