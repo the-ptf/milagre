@@ -78,7 +78,25 @@ async function browserChecks() {
       `[...document.querySelectorAll(${JSON.stringify(`${within} [data-chat-id]`)})].filter((node) => !node.closest("[inert]")).map((node) => node.textContent.trim().split("\\n")[0].trim()).filter(Boolean)`,
     );
   const titlesIn = async (within) => (await order(within)).map((text) => Object.values(TITLES).find((title) => text.includes(title)) ?? text);
-  // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the drop line, and drops it there.
+  // Where the dragged row's gap is drawn among the rows of `onto`'s list: the index of the first row drawn below a
+  // space as tall as the lifted row, once every row has finished sliding.
+  const gapAt = (onto) =>
+    evaluate(`(() => {
+      const lifted = document.querySelector("[data-lifted]");
+      const target = document.querySelector(${JSON.stringify(shopRow(onto))});
+      if (!lifted || !target) return null;
+      const flat = target.closest("[data-chat-list-flat]");
+      const frame = flat ?? target.parentElement;
+      const rows = [...(flat ? flat.querySelectorAll("[data-chat-id]") : frame.children)].filter((row) => row !== lifted && row.matches("[data-chat-id]"));
+      if (rows.some((row) => row.getAnimations().length)) return null;
+      const drawn = rows.map((row) => ({ id: row.dataset.chatId, ...row.getBoundingClientRect().toJSON() })).sort((a, b) => a.top - b.top);
+      const tall = lifted.getBoundingClientRect().height - 2;
+      const box = frame.getBoundingClientRect();
+      const gap = drawn.findIndex((row, at) => row.top - (at ? drawn[at - 1].bottom : box.top) >= tall);
+      return { gap: gap === -1 ? (box.bottom - drawn.at(-1).bottom >= tall ? drawn.length : -1) : gap, at: drawn.findIndex((row) => row.id === "${onto}") };
+    })()`);
+  // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the rows to open its gap there, and
+  // drops it. Free order draws no drop line: the rows sliding aside show where the Chat lands.
   const drag = async (id, onto, zone, shot) => {
     const from = await rect(shopRow(id));
     const end = async () => {
@@ -92,28 +110,21 @@ async function browserChecks() {
       mouse("mouseMove", from.x, Math.round(from.y + ((to.y - from.y) * step) / 12));
       await delay(16);
     }
-    for (let attempt = 0; !(await evaluate(`!!document.querySelector("[data-drop-line]")`)); attempt++) {
-      if (attempt === 25) throw new Error(`Timed out waiting for the drop line dragging ${id} ${zone} ${onto}`);
-      to = await end();
-      mouse("mouseMove", to.x + (attempt % 2), to.y);
-      await delay(120);
-    }
-    // Moves coalesce in a hidden window: settle on the target until the line sits on its edge.
-    const edge = async () => {
-      const target = await rect(shopRow(onto));
-      return zone === "before" ? target.top : target.bottom;
-    };
+    // Moves coalesce in a hidden window: settle on the target until the gap opens on its edge.
     for (let attempt = 0; ; attempt++) {
       to = await end();
       mouse("mouseMove", to.x + (attempt % 2), to.y);
       await delay(120);
-      const line = await evaluate(`document.querySelector("[data-drop-line]")?.getBoundingClientRect().top ?? null`);
-      if (line !== null && Math.abs(line + 1 - (await edge())) <= 3) break;
-      if (attempt === 25) throw new Error(`The drop line never reached ${zone} ${onto}: at ${line}, edge ${await edge()}`);
+      const drawn = await gapAt(onto);
+      if (drawn && drawn.gap === drawn.at + (zone === "after" ? 1 : 0)) break;
+      if (attempt === 25) throw new Error(`The rows never opened a gap ${zone} ${onto} dragging ${id}: ${JSON.stringify(drawn)}`);
     }
+    assert.equal(await evaluate(`document.querySelectorAll("[data-drop-line]").length`), 0, "Free order shows the gap, not a drop line");
     await screenshot(shot);
     mouse("mouseUp", to.x, to.y);
-    await waitFor(`!document.querySelector("[data-drop-line]")`);
+    await waitFor(
+      `!document.querySelector("[data-lifted], [data-reordering]") && ![...document.querySelectorAll("[data-chat-id]")].some((row) => row.style.transform)`,
+    );
     await delay(150);
   };
   const ranked = () => evaluate(`Object.keys(JSON.parse(localStorage.getItem("milagre.chatFreeOrder") ?? "{}")).sort()`);
