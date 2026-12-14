@@ -145,7 +145,7 @@ function DevicePopover({
             <Row label="Last seen">{lastSeenText(machine, openedAt)}</Row>
           </>
         )}
-        <div className="mt-2.5 flex gap-1.5 border-t border-line pt-2.5">
+        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-line pt-2.5">
           {machine.state === "waiting" && (
             <Button variant="secondary" size={28} className="flex-1" data-device-show-request onClick={act(actions.showRequest)}>
               Show request
@@ -162,7 +162,7 @@ function DevicePopover({
               Connect
             </Button>
           )}
-          {!offlineComputer && !connectable && actions.canChangeAccess(machine) && (
+          {!offlineComputer && actions.canChangeAccess(machine) && (
             <Button variant="secondary" size={28} className="flex-1" data-device-change-access onClick={act(actions.changeAccess)}>
               <Icon icon={SecurityCheckIcon} size={14} />
               Change access

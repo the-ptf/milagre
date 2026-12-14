@@ -20,10 +20,15 @@ fleet.enable = (next) => { fleet.state = next; fleet.enabled = true; for (const 
 window.__fleet = fleet;
 const state = { next_id: 3, projects: { 1: { id: 1, name: "shop" } }, worktrees: { 1: { id: 1, name: "main", path: "/fixture", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle" } }, connections: {}, events: [], messages: [], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.milagre = new Proxy({
-  // Fleet's Devices page lists Baguette, Simlock and Computer use only for a bridge that has them; this one doesn't.
+  // Fleet's Devices page lists Baguette and Simlock only for a bridge that has them; this one has only Computer use.
   simlock: undefined,
   baguette: undefined,
-  computerUse: undefined,
+  computerUse: {
+    status: async () => ({ enabled: false, supported: false, cursor: false, blockedApps: [], version: "0" }),
+    onSettings: () => () => {},
+    save: async () => null,
+    guide: async () => null,
+  },
   getRuntimeConnection: async () => ({ connected: true }),
   getAgentPorts: async () => ({}),
   getCurrentProject: async () => ({ path: "/fixture", name: "shop", state }),
@@ -320,6 +325,28 @@ async function fleetChecks({ evaluate, waitFor, prompt, screenshot }) {
   await evaluate(`document.querySelector('[data-device-popover="request:watch"] [data-device-show-request]').click()`);
   await slowWait(`${card}?.textContent.includes("Ana's Watch wants to join your fleet")`);
   console.log("PASS: Show request on the map brings that request to the top card");
+
+  const popover = `document.querySelector('[data-device-popover="member:mbp"]')`;
+  await evaluate(`document.querySelector('[data-map-machine="member:mbp"]').click()`);
+  await slowWait(`!!${popover}`);
+  assert.equal(await evaluate(`!!${popover}.querySelector("[data-device-connect]")`), true, "a fleet computer not driven yet offers Connect");
+  assert.equal(await evaluate(`!!${popover}.querySelector("[data-device-change-access]")`), true, "Change access stays next to Connect");
+  await evaluate(`${popover}.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await slowWait(`!${popover}`);
+  console.log("PASS: with Drive other computers off, an admin can still change a fleet computer's access");
+
+  await evaluate(`document.querySelector("[data-computer-use-row]").click()`);
+  await slowWait(`!!document.querySelector('[data-slot="computer-use-setting"]')`);
+  const searchField = `document.querySelector('[data-settings-search]')`;
+  await evaluate(`${searchField}.focus()`);
+  await evaluate(
+    `(() => { const input = ${searchField}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, "Published pages"); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+  );
+  await slowWait(`document.querySelector('[data-settings-result]')?.textContent.includes("Published pages")`);
+  await evaluate(`${searchField}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await slowWait(`document.querySelector('main [data-settings-found]')?.textContent.includes("Published pages")`);
+  assert.equal(await evaluate(`!!document.querySelector('[data-slot="computer-use-setting"]')`), false, "the search left Computer use for the Devices page");
+  console.log("PASS: a search result opened from Computer use goes back to the Devices page and lights the row");
 
   const ipad = { ...joining("ipad", "Studio iPad", "phone", now + 40_000).member, role: "member", access: "chats", scope: "all" };
   await evaluate(`window.__fleet.set(${JSON.stringify(fleetState([], [ipad]))})`);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { GridViewIcon, Menu01Icon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { FleetMember, FleetSnapshot, FleetState } from "@milagre/shared/fleet";
@@ -7,6 +7,7 @@ import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { useComputers } from "../../lib/computers";
 import { bridgeFor } from "../../lib/computer-bridge";
 import { onFleetInvitation } from "../../lib/fleet-invitation";
+import { useSettingsFindTarget } from "../../lib/settings-find";
 import { connectFleetComputer, flashFleetRequest, runFleet, useFleetDirectory, watchFleetClosely } from "../../lib/fleet-store";
 import { showToast } from "../../lib/toast";
 import { Button } from "../primitives/Button";
@@ -167,6 +168,10 @@ function FleetCard({ snapshot, onLeave }: { snapshot: FleetSnapshot; onLeave: ()
 
 function MemberExtras({ state, snapshot }: { state: FleetState; snapshot: FleetSnapshot }) {
   const [computerUse, setComputerUse] = useState(false);
+  const found = useSettingsFindTarget();
+  useLayoutEffect(() => {
+    if (found?.section === "fleet") setComputerUse(false);
+  }, [found]);
   if (computerUse) return <ComputerUseSettings parent="Devices" onBack={() => setComputerUse(false)} />;
   return (
     <>
@@ -303,7 +308,7 @@ export function FleetDevicesPage() {
       {snapshot && me && <FleetCard snapshot={snapshot} onLeave={() => setDialog({ kind: "leave" })} />}
       {snapshot && state && <MemberExtras state={state} snapshot={snapshot} />}
       {dialog?.kind === "add" && <AddDeviceDialog onClose={() => setDialog(null)} />}
-      {dialog?.kind === "join" && <JoinFleetDialog initialLink={dialog.link} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "join" && <JoinFleetDialog key={dialog.link} initialLink={dialog.link} onClose={() => setDialog(null)} />}
       {dialog?.kind === "leave" && <LeaveFleetDialog lastAdmin={lastAdmin} onClose={() => setDialog(null)} />}
       {dialog?.kind === "access" && snapshot && me && (
         <ChangeAccessDialog
