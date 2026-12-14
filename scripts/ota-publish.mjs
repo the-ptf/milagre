@@ -14,7 +14,8 @@ const USAGE = `Usage: node scripts/ota-publish.mjs <command> [--platform <ios|an
   republish       --update <id>: publish an earlier update again as the newest one (roll back to it)
   rollback        point phones on this runtime back at the update embedded in their build
   register-build  --runtime-version <hash> --build-number <n>: record a shipped build so publish accepts its runtime
-  highest-build   print the highest build number registered on either platform
+  highest-build   print the highest build number reserved or registered on either platform
+  reserve-build   --build-number <n>: claim a build number before the build ships, so no later build takes it
   status          print what the channel serves for this checkout's runtime
 
   --channel <name>            default testflight
@@ -262,13 +263,23 @@ async function registerBuild(store, platform) {
     JSON.stringify({ platform, runtimeVersion, builds: [build, ...previous.filter((entry) => entry.buildNumber !== buildNumber)].slice(0, 20) }),
     JSON_TYPE,
   );
-  const highest = (await readJson(store, HIGHEST_BUILD_KEY))?.buildNumber ?? 0;
-  if (buildNumber > highest) await store.put(HIGHEST_BUILD_KEY, JSON.stringify({ buildNumber, platform }), JSON_TYPE);
+  if (buildNumber > (await highest(store))) await store.put(HIGHEST_BUILD_KEY, JSON.stringify({ buildNumber }), JSON_TYPE);
   report(`${platform} build ${buildNumber} registered for runtime ${runtimeVersion}; OTA updates for it can publish now.`);
 }
 
+const highest = async (store) => (await readJson(store, HIGHEST_BUILD_KEY))?.buildNumber ?? 0;
+
 async function highestBuild(store) {
-  console.log((await readJson(store, HIGHEST_BUILD_KEY))?.buildNumber ?? 0);
+  console.log(await highest(store));
+}
+
+async function reserveBuild(store) {
+  const buildNumber = Number(args["build-number"]);
+  if (!Number.isInteger(buildNumber) || buildNumber < 1) fail("reserve-build needs --build-number <n>.");
+  const taken = await highest(store);
+  if (buildNumber <= taken) fail(`Build number ${buildNumber} is not above ${taken}, the highest already reserved or registered.`);
+  await store.put(HIGHEST_BUILD_KEY, JSON.stringify({ buildNumber }), JSON_TYPE);
+  report(`Build number ${buildNumber} reserved.`);
 }
 
 async function status(store, platform) {
@@ -285,7 +296,7 @@ async function status(store, platform) {
     );
 }
 
-const COMMANDS = { publish, republish, rollback, "register-build": registerBuild, "highest-build": highestBuild, status };
+const COMMANDS = { publish, republish, rollback, "register-build": registerBuild, "highest-build": highestBuild, "reserve-build": reserveBuild, status };
 
 async function main() {
   const command = COMMANDS[positionals[0]];
@@ -293,7 +304,7 @@ async function main() {
     console.log(USAGE);
     process.exit(args.help ? 0 : 2);
   }
-  if (command !== highestBuild && !PLATFORMS.includes(args.platform)) fail("--platform must be ios or android.");
+  if (command !== highestBuild && command !== reserveBuild && !PLATFORMS.includes(args.platform)) fail("--platform must be ios or android.");
   if (!validSegment(args.channel)) fail("--channel must be letters, digits, dots, dashes or underscores.");
   const store = bucket();
   const signer = ["publish", "republish", "rollback"].includes(positionals[0]) ? signing() : null;

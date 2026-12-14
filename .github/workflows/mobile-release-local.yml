@@ -82,13 +82,6 @@ jobs:
             exit 1
           fi
       - run: npm ci --no-audit --no-fund
-      - name: Number the build
-        env:
-          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
-        run: |
-          highest=$(CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN node scripts/ota-publish.mjs highest-build)
-          echo "The update server's highest registered build is $highest."
-          echo "AFTER=$highest" >> "$GITHUB_ENV"
       - name: Write the App Store Connect key
         env:
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
@@ -96,11 +89,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/mobile-build"
           (umask 077 && printf '%s\n' "$ASC_API_KEY" > "$RUNNER_TEMP/mobile-build/AuthKey.p8")
           echo "ASC_KEY_PATH=$RUNNER_TEMP/mobile-build/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Number and reserve the build
+        env:
+          CLOUDFLARE_UPDATES_API_TOKEN: ${{ secrets.CLOUDFLARE_UPDATES_API_TOKEN }}
+        run: |
+          export CLOUDFLARE_API_TOKEN=$CLOUDFLARE_UPDATES_API_TOKEN
+          after=$(node scripts/ota-publish.mjs highest-build)
+          number=$(node scripts/mobile-build-local.mjs --number-only --after "$after" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"})
+          node scripts/ota-publish.mjs reserve-build --build-number "$number"
+          echo "BUILD_NUMBER=$number" >> "$GITHUB_ENV"
       - name: Build iOS and upload it to TestFlight
         if: inputs.platform != 'android'
-        run: |
-          node scripts/mobile-build-local.mjs --platform ios --output "$RUNNER_TEMP/mobile-build/ios" --summary "$RUNNER_TEMP/mobile-build/ios.json" --upload --after "$AFTER" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
-          echo "BUILD_NUMBER=$(node -p 'require(process.argv[1]).buildNumber' "$RUNNER_TEMP/mobile-build/ios.json")" >> "$GITHUB_ENV"
+        run: node scripts/mobile-build-local.mjs --platform ios --output "$RUNNER_TEMP/mobile-build/ios" --summary "$RUNNER_TEMP/mobile-build/ios.json" --upload --build-number "$BUILD_NUMBER"
       - name: Register the iOS build with the update server
         if: inputs.platform != 'android'
         env:
@@ -115,7 +115,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: node scripts/mobile-build-local.mjs --platform android --output "$RUNNER_TEMP/mobile-build/android" --summary "$RUNNER_TEMP/mobile-build/android.json" --after "$AFTER" ${BUILD_NUMBER:+--build-number "$BUILD_NUMBER"}
+        run: node scripts/mobile-build-local.mjs --platform android --output "$RUNNER_TEMP/mobile-build/android" --summary "$RUNNER_TEMP/mobile-build/android.json" --build-number "$BUILD_NUMBER"
       # The arm64-v8a APK is the one every current phone takes and the one /download/android serves; the others leave
       # "android" out of their names so the site's pattern never picks them. Without ABI splits there is one universal APK.
       - name: Attach the APKs to the newest release

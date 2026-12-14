@@ -16,6 +16,7 @@ Builds a release of apps/mobile on this Mac: expo prebuild --clean, then an App 
   --output <dir>       where the IPA, APKs and AAB go (default: a new temp directory)
   --summary <file>     write { platform, runtimeVersion, buildNumber, version, commit, files } as JSON
   --upload             iOS: upload the IPA to TestFlight with altool
+  --number-only        print the build number this build would get and stop
   --keep               leave apps/mobile/ios, apps/mobile/android and the intermediate build files
 
 iOS needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the .p8 file). Android needs ${ANDROID_SIGNING_ENV.join(", ")},
@@ -33,6 +34,7 @@ const { values: args } = parseArgs({
     summary: { type: "string" },
     upload: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
+    "number-only": { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
 });
@@ -80,13 +82,13 @@ async function buildNumber(credentials) {
   if (!credentials) {
     if (args.after === undefined)
       stop("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH to number the build after TestFlight's highest, or pass --build-number or --after.");
-    console.log(`No App Store Connect key; numbering the build after ${after}.`);
+    console.error(`No App Store Connect key; numbering the build after ${after}.`);
     return after + 1;
   }
   const token = ascToken({ keyId: credentials.keyId, issuerId: credentials.issuerId, privateKeyPem: readFileSync(credentials.keyPath, "utf8") });
   const latest = await latestBuildNumber({ token });
   const number = Math.max(latest, after) + 1;
-  console.log(`App Store Connect's highest build is ${latest} and --after is ${after}; this one is ${number}.`);
+  console.error(`App Store Connect's highest build is ${latest} and --after is ${after}; this one is ${number}.`);
   return number;
 }
 
@@ -178,6 +180,10 @@ function buildAndroid({ number, version, out }) {
 
 async function main() {
   if (args.help) return console.log(USAGE);
+  if (args["number-only"]) {
+    absoluteEnv(["ASC_KEY_PATH"]);
+    return console.log(await buildNumber(asc()));
+  }
   const platform = args.platform;
   if (platform !== "ios" && platform !== "android") stop(USAGE);
   if (process.platform !== "darwin") stop("Local phone builds run on macOS.");
