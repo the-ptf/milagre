@@ -97,7 +97,7 @@ async function browserChecks() {
     })()`);
   // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the rows to open its gap there, and
   // drops it. Free order draws no drop line: the rows sliding aside show where the Chat lands.
-  const drag = async (id, onto, zone, shot, { settle = true } = {}) => {
+  const drag = async (id, onto, zone, shot, { settle = true, pinnedHeadingOf } = {}) => {
     const from = await rect(shopRow(id));
     const end = async () => {
       const to = await rect(shopRow(onto));
@@ -123,6 +123,19 @@ async function browserChecks() {
     }
     assert.equal(await evaluate(`document.querySelectorAll("[data-drop-line]").length`), 0, "Free order shows the gap, not a drop line");
     if (shot) await screenshot(shot);
+    if (pinnedHeadingOf) {
+      const off = await rect(`[data-chat-list-pins][data-chat-scope="${pinnedHeadingOf}"] .sidebar-copy`);
+      for (let attempt = 0; ; attempt++) {
+        to = { x: off.x + (attempt % 2), y: off.y };
+        mouse("mouseMove", to.x, to.y);
+        await delay(120);
+        const home = await evaluate(
+          `!document.querySelector("[data-lifted]") && ![...document.querySelectorAll("[data-chat-id]")].some((row) => row.style.transform || row.getAnimations().length)`,
+        );
+        if (home) break;
+        if (attempt === 25) throw new Error(`The Chat never went back to its place with the pointer on the Pinned heading`);
+      }
+    }
     mouse("mouseUp", to.x, to.y);
     if (!settle) return waitFor(`!document.querySelector("[data-reordering]")`);
     await waitFor(
@@ -199,6 +212,13 @@ async function browserChecks() {
       "the first Chat lands even though the second was picked up while it settled",
     );
     console.log("PASS: List: picking up a Chat while another settles leaves no Chat lifted");
+
+    await evaluate(`window.setChatList("grouped")`);
+    await waitFor(`!!document.querySelector('[data-sidebar-scope="/work/shop"] [data-chat-id="13"]')`);
+    assert.deepEqual(await titlesIn(shopScope), [T12, T15, T14, T13, T11]);
+    await drag(13, 15, "before", null, { pinnedHeadingOf: "/work/shop" });
+    assert.deepEqual(await titlesIn(shopScope), [T12, T15, T14, T13, T11], "dropping off the rows leaves the order alone");
+    console.log("PASS: By Project: a Chat dropped on the Pinned heading after opening a gap stays where it was");
 
     assert.deepEqual(errors, []);
     await evaluate(`sessionStorage.clear(); localStorage.removeItem("milagre.chatFreeOrder")`);

@@ -123,7 +123,7 @@ function hitTest({ scopeKey, linkProjectId, sidebarLinks, containers, dragRef, m
     if (drawn) return { id: drawn.row.dataset.chatId ?? null, zone: zoneAt(drawn.at) };
     const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-chat-id], [data-pin-zone]");
     if (!element || !within.some((node) => node.contains(element)))
-      return dragRef.current?.target?.scope === undefined ? (dragRef.current?.target ?? null) : null;
+      return !motionRef.current && dragRef.current?.target?.scope === undefined ? (dragRef.current?.target ?? null) : null;
     if (element.hasAttribute("data-pin-zone")) return { id: null, zone: "before" };
     const rect = element.getBoundingClientRect();
     return { id: element.dataset.chatId ?? null, zone: zoneAt((y - rect.top) / rect.height) };
