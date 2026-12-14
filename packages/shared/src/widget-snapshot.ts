@@ -1,0 +1,170 @@
+import type { AgentRuns } from "./agent-runs.mjs";
+import { chatKey } from "./agent-runs.mjs";
+import { chatLink } from "./chat-link.mjs";
+import { chatTitle, isListedChat } from "./chats.mjs";
+import type { AgentSession, CoordinatorState } from "./model.ts";
+import { providerName } from "./providers.mjs";
+
+export type WidgetStatus = "running" | "needs-you" | "done" | "failed" | "idle";
+
+export type WidgetComputer = { id: string; name: string; online: boolean; seenAt: number; running: number; needsYou: number };
+
+export type WidgetChat = {
+  id: string;
+  computerId: string;
+  project: string;
+  branch: string;
+  title: string;
+  provider: string;
+  status: WidgetStatus;
+  since: number;
+  url: string;
+};
+
+export type WidgetWorktree = {
+  id: string;
+  computerId: string;
+  project: string;
+  branch: string;
+  status: WidgetStatus;
+  added: number;
+  removed: number;
+  lastAt: number;
+  url: string;
+};
+
+export type WidgetProject = { id: string; computerId: string; name: string; lastAt: number; url: string };
+
+/** What the home screen and lock screen widgets show, written to the App Group container. Titles only, no Chat text. */
+export type WidgetSnapshot = {
+  version: 1;
+  updatedAt: number;
+  hideTitles: boolean;
+  computers: WidgetComputer[];
+  projects: WidgetProject[];
+  worktrees: WidgetWorktree[];
+  running: WidgetChat[];
+  needsYou: WidgetChat[];
+};
+
+export type WidgetSourceProject = {
+  path: string;
+  name: string;
+  state: Pick<CoordinatorState, "worktrees" | "sessions">;
+  runs: AgentRuns;
+};
+
+export type WidgetSource = { id: string; name: string; online: boolean; seenAt: number; projects: WidgetSourceProject[] };
+
+const MINUTE = 60_000;
+const LIMIT = { chats: 8, worktrees: 24, projects: 12 } as const;
+const floorMinute = (at: number) => Math.floor(at / MINUTE) * MINUTE;
+
+/** A link that opens a new Chat in a Project, or in one of its Worktrees, on the computer with this id. */
+export function newChatLink({ computerId, projectPath, worktreeId }: { computerId: string; projectPath: string; worktreeId?: number }): string {
+  const worktree = worktreeId === undefined ? "" : `&worktree=${worktreeId}`;
+  return `milagre://new-chat?computer=${encodeURIComponent(computerId)}&project=${encodeURIComponent(projectPath)}${worktree}`;
+}
+
+function chatStatus(chat: AgentSession, runs: AgentRuns, projectPath: string): WidgetStatus {
+  const run = runs[chatKey(projectPath, chat.id)];
+  if (run?.questions.length || run?.approvals.length) return "needs-you";
+  if (run) return "running";
+  if (chat.done_at || chat.summary?.lastOutcome === "completed") return "done";
+  if (chat.summary?.lastOutcome === "failed") return "failed";
+  return "idle";
+}
+
+const RANK: Record<WidgetStatus, number> = { "needs-you": 0, running: 1, failed: 2, done: 3, idle: 4 };
+
+function readProject(computer: WidgetSource, project: WidgetSourceProject, hideTitles: boolean) {
+  const chats: WidgetChat[] = [];
+  const worktrees: WidgetWorktree[] = [];
+  const byWorktree = new Map<number, { chat: AgentSession; status: WidgetStatus; at: number }[]>();
+  for (const chat of Object.values(project.state.sessions ?? {})) {
+    const status = chatStatus(chat, project.runs, project.path);
+    const live = status === "running" || status === "needs-you";
+    if (chat.archived || !isListedChat(chat, Math.max(chat.summary?.count ?? 0, live ? 1 : 0), status === "needs-you")) continue;
+    const run = project.runs[chatKey(project.path, chat.id)];
+    const at = Math.max(run?.startedAt ?? 0, chat.summary?.lastAt ?? 0);
+    byWorktree.set(chat.worktree_id, [...(byWorktree.get(chat.worktree_id) ?? []), { chat, status, at }]);
+    if (!live) continue;
+    chats.push({
+      id: `${computer.id}|${chatKey(project.path, chat.id)}`,
+      computerId: computer.id,
+      project: project.name,
+      branch: project.state.worktrees[chat.worktree_id]?.name ?? "",
+      title: hideTitles ? "" : chatTitle(chat),
+      provider: chat.provider ? providerName(chat.provider) : "",
+      status,
+      since: run?.startedAt ?? at,
+      url: chatLink({ projectPath: project.path, sessionId: chat.id, computer: computer.name }),
+    });
+  }
+  for (const worktree of Object.values(project.state.worktrees ?? {})) {
+    const list = (byWorktree.get(worktree.id) ?? []).toSorted((a, b) => b.at - a.at);
+    const newest = list[0];
+    worktrees.push({
+      id: `${computer.id}|${project.path}|${worktree.id}`,
+      computerId: computer.id,
+      project: project.name,
+      branch: worktree.name,
+      status: list.reduce<WidgetStatus>((best, item) => (RANK[item.status] < RANK[best] ? item.status : best), newest?.status ?? "idle"),
+      added: worktree.diff?.added ?? 0,
+      removed: worktree.diff?.removed ?? 0,
+      lastAt: newest?.at ?? 0,
+      url: newest
+        ? chatLink({ projectPath: project.path, sessionId: newest.chat.id, computer: computer.name })
+        : newChatLink({ computerId: computer.id, projectPath: project.path, worktreeId: worktree.id }),
+    });
+  }
+  return { chats, worktrees };
+}
+
+/** The widget snapshot for these computers, most recently active first. Times are whole minutes, so an unchanged
+ * computer writes the same snapshot until a minute passes. */
+export function widgetSnapshot(sources: readonly WidgetSource[], { now, hideTitles }: { now: number; hideTitles: boolean }): WidgetSnapshot {
+  const computers: { computer: WidgetComputer; lastAt: number }[] = [];
+  const projects: WidgetProject[] = [];
+  const worktrees: WidgetWorktree[] = [];
+  const chats: WidgetChat[] = [];
+  for (const source of sources) {
+    let lastAt = 0;
+    let running = 0;
+    let needsYou = 0;
+    for (const project of source.projects) {
+      const read = readProject(source, project, hideTitles);
+      const projectAt = Math.max(0, ...read.worktrees.map((worktree) => worktree.lastAt));
+      lastAt = Math.max(lastAt, projectAt);
+      running += read.chats.filter((chat) => chat.status === "running").length;
+      needsYou += read.chats.filter((chat) => chat.status === "needs-you").length;
+      worktrees.push(...read.worktrees);
+      chats.push(...read.chats);
+      projects.push({
+        id: `${source.id}|${project.path}`,
+        computerId: source.id,
+        name: project.name,
+        lastAt: projectAt,
+        url: newChatLink({ computerId: source.id, projectPath: project.path }),
+      });
+    }
+    computers.push({ computer: { id: source.id, name: source.name, online: source.online, seenAt: floorMinute(source.seenAt), running, needsYou }, lastAt });
+  }
+  const newest = <T extends { lastAt: number }>(list: T[]) => list.toSorted((a, b) => b.lastAt - a.lastAt);
+  return {
+    version: 1,
+    updatedAt: floorMinute(now),
+    hideTitles,
+    computers: newest(computers).map((item) => item.computer),
+    projects: newest(projects).slice(0, LIMIT.projects),
+    worktrees: newest(worktrees).slice(0, LIMIT.worktrees),
+    running: chats
+      .filter((chat) => chat.status === "running")
+      .toSorted((a, b) => b.since - a.since)
+      .slice(0, LIMIT.chats),
+    needsYou: chats
+      .filter((chat) => chat.status === "needs-you")
+      .toSorted((a, b) => a.since - b.since)
+      .slice(0, LIMIT.chats),
+  };
+}

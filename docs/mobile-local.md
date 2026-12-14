@@ -240,6 +240,18 @@ Chat titles, previews and navigation identifiers pass through Expo and Apple or 
 
 Simulator notification injection bypasses Expo/APNs transport. Live APNs/FCM delivery and Android runtime behavior require signed physical-device validation.
 
+## Home Screen and Lock Screen widgets (iOS)
+
+The widget extension that draws the Live Activity also holds four widgets: **Running now** (small), **Worktrees** (medium), **Overview** (large) and a Lock Screen accessory (circular and rectangular). Long-press a widget and choose Edit Widget to pick the computer and, for Worktrees, which Worktrees it lists; left unset, it follows the most recently active computer and its three most recent Worktrees.
+
+The phone app builds a `WidgetSnapshot` (`@milagre/shared/widget-snapshot`) from every remembered computer it reads: per computer its name, online state and when it was last seen, then the Projects, Worktrees and the Chats that are running or wait for you, each with a `milagre://` link. It carries titles, Project names, branches and line counts only: no tokens and no Chat text. The app writes it to `widget-snapshot.json` in the App Group `group.<bundle id>` a second after it changes (and once a minute while open), then reloads the widget timelines; answering a Live Activity question reloads them too. Widgets never reach a computer themselves, so they say when the data was last updated and show an offline computer muted with its last state.
+
+**Settings › Notifications › Hide Chat titles in widgets** leaves titles out of the snapshot; widgets show the Project and branch instead.
+
+The Overview buttons (New Chat, Needs you, Dictate) are App Intents that only open the app: a widget intent saves its route in the App Group, and the app opens it when it comes to the front. `milagre://new-chat?computer=<id>&project=<path>[&worktree=<id>][&voice=1]` opens the composer, starting dictation with `voice=1`. Nothing a widget does stops, approves or sends anything.
+
+The App Group is a new capability: the App ID and the widget extension's App ID need it in the Apple Developer portal before a signed build (EAS syncs it from the entitlements).
+
 ## Images
 
 `GET /media?projectPath=<abs>&path=<abs>` streams an image file to the paired app through the same authenticated bridge (token, Host and Origin rules). It serves only png, jpeg, gif, webp and heic files (checked by extension and file header) up to 15 MiB, and only from inside the Project's Worktrees, the Project's `.milagre/images` folder, the host profile's `mobile-attachments` folder and the folders where agents save generated images. Paths are resolved through symlinks first. Anything else returns 403, a non-image returns 415 and a relative path returns 400.
