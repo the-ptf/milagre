@@ -7,6 +7,7 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { accountName, openBoardItem, useAccountNames } from "./orchestrator-actions";
 import { BOARD_TABS, columnItems, type BoardItem } from "./orchestrator-board";
 import { DecidingCard, TaskCard, type Projects } from "./orchestrator-cards";
+import { lastAngeloBoard, rememberAngeloView } from "./orchestrator-home";
 import { useTicker } from "./orchestrator-thread";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -114,14 +115,14 @@ export function OrchestratorBoardScreen() {
   const styles = useStyles();
   const session = useSession();
   const home = useOrchestratorClient();
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
   const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
   const accounts = useAccountNames(home.client);
   const now = useTicker(30_000);
-  const [tab, setTab] = useState<BoardColumn>(() => store?.lastBoard() ?? "running");
-  useFocusEffect(useCallback(() => store?.rememberView(tab), [store, tab]));
+  const [tab, setTab] = useState<BoardColumn>(() => lastAngeloBoard(home.hostId, !!snapshot?.settings.boardHidden) ?? "running");
+  useFocusEffect(useCallback(() => rememberAngeloView(home.hostId, tab), [home.hostId, tab]));
   const [landing, setLanding] = useState<ReadonlySet<string>>(() => new Set());
   const routingKey = items
     .filter((item) => item.kind === "deciding")

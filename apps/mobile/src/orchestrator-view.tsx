@@ -16,6 +16,7 @@ import { useReducedMotion } from "./motion";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
+import { rememberAngeloView } from "./orchestrator-home";
 import { isPhoneHeader } from "./chat-phone-header";
 import { useSplitLayout } from "./split-context";
 import type { OrchestratorImage } from "./orchestrator-images";
@@ -433,7 +434,7 @@ export function OrchestratorView() {
   const session = useSession();
   const home = useOrchestratorClient();
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
-  useFocusEffect(useCallback(() => store?.rememberView(null), [store]));
+  useFocusEffect(useCallback(() => rememberAngeloView(home.hostId, null), [home.hostId]));
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
   const paneWidth = useDetailPaneWidth();
   const computer = useComputerViews().find((view) => view.hostId === home.hostId);

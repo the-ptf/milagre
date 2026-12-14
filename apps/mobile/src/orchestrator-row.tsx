@@ -12,6 +12,7 @@ import { useTheme } from "./theme";
 import { ListRow, pressStyle } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
+import { lastAngeloBoard } from "./orchestrator-home";
 import { columnItems } from "./orchestrator-board";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 
@@ -105,7 +106,7 @@ export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
         subtitle={subtitle}
         subtitleLines={needs ? 2 : 1}
         onPress={() => {
-          const board = store?.lastBoard();
+          const board = lastAngeloBoard(home.hostId, snapshot.settings.boardHidden);
           onNavigate("/orchestrator", true);
           if (board) onNavigate("/orchestrator-board", true);
         }}

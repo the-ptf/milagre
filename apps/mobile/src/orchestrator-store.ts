@@ -1,5 +1,4 @@
 import type {
-  BoardColumn,
   OrchestratorSendOptions,
   OrchestratorVideo,
   OrchestratorMemoryNote,
@@ -80,7 +79,6 @@ export function createOrchestratorStore(
   newId: () => string = () => `local-${++fallbackIds}`,
 ) {
   let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
-  let boardTab: BoardColumn | null = null;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
@@ -110,7 +108,6 @@ export function createOrchestratorStore(
       : state;
     if (sameState(shown, showing)) return;
     shown = showing;
-    if (!shown.snapshot?.settings.enabled || shown.snapshot.settings.boardHidden) boardTab = null;
     for (const listener of listeners) listener();
   };
 
@@ -190,10 +187,6 @@ export function createOrchestratorStore(
 
   return {
     get: () => shown,
-    rememberView(tab: BoardColumn | null) {
-      boardTab = tab;
-    },
-    lastBoard: () => (shown.snapshot?.settings.enabled && !shown.snapshot.settings.boardHidden ? boardTab : null),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {

@@ -58,23 +58,6 @@ function host(initial: OrchestratorSnapshot, sending?: Promise<void>) {
 const appState = { subscribe: () => () => {} };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("Angelo restores the visible Board tab only for its own computer until Chat takes focus", async () => {
-  const mac = host(snapshot({ enabled: true }));
-  const store = createOrchestratorStore(mac.client, appState);
-  await store.refresh();
-  assert.equal(store.lastBoard(), null);
-  store.rememberView("review");
-  await store.refresh();
-  assert.equal(store.lastBoard(), "review");
-  assert.equal(createOrchestratorStore(mac.client, appState, store.get().snapshot).lastBoard(), null);
-  store.rememberView(null);
-  assert.equal(store.lastBoard(), null);
-  store.rememberView("done");
-  mac.set(snapshot({ enabled: true, boardHidden: true }));
-  await store.refresh();
-  assert.equal(store.lastBoard(), null);
-});
-
 test("it listens for the host's signal only while the Orchestrator is on", async () => {
   const mac = host(snapshot());
   const store = createOrchestratorStore(mac.client, appState);

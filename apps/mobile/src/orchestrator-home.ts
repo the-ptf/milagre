@@ -1,3 +1,17 @@
+import type { BoardColumn } from "@milagre/shared/orchestrator";
+
+const boards = new Map<string, BoardColumn>();
+
+export function rememberAngeloView(hostId: string | null, tab: BoardColumn | null) {
+  if (!hostId) return;
+  if (tab) boards.set(hostId, tab);
+  else boards.delete(hostId);
+}
+
+export function lastAngeloBoard(hostId: string | null, boardHidden: boolean) {
+  return hostId && !boardHidden ? boards.get(hostId) : undefined;
+}
+
 /** What the phone knows about one computer's Orchestrator: true or false once read, undefined before. */
 export type OrchestratorReading = boolean | undefined;
 
