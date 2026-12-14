@@ -260,11 +260,11 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
       pending = { id: (ids += 1), words };
       const { id } = pending;
       const ready = Promise.all([words, hold > 0 ? wait(hold) : null]).then(([said]) => said);
-      if (!resumePlayback) return { id, words, text: ready };
+      if (!resumePlayback) return { id, words, text: ready, hold };
       const timer = setTimeout(() => {
         if (pending?.id === id) resumePlayback();
       }, 1000);
-      return { id, words, text: ready.finally(() => clearTimeout(timer)) };
+      return { id, words, text: ready.finally(() => clearTimeout(timer)), hold };
     },
     /** The speaker started again before the last turn went out: its words wait for the next turn. */
     resume() {
@@ -670,6 +670,15 @@ const callIssues = {
   audio: "Part of the reply couldn't play. Check the chat.",
 };
 
+const saidByCall = new WeakMap<CallRefs, { acks: ReturnType<typeof callAcks>; lines: Map<string, unknown> }>();
+
+/** The short words a call says while its answer comes, made once at setup and kept with the call, not one playback. */
+function callSaid<T>(refs: CallRefs) {
+  const kept = saidByCall.get(refs) ?? { acks: callAcks("en"), lines: new Map<string, unknown>() };
+  saidByCall.set(refs, kept);
+  return kept as { acks: ReturnType<typeof callAcks>; lines: Map<string, T> };
+}
+
 /** A locally held line can still be played when the host that makes speech has stopped answering. */
 export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { stopped: boolean }>(options: {
   refs: CallRefs;
@@ -686,8 +695,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   stopMessage: (messageId: string) => void;
 }) {
   const { refs, playback, timing, create, synthesize, move, listen, stop, fail } = options;
-  const acks = new Map<string, T>();
-  let ack = callAcks("en");
+  const said = callSaid<T>(refs);
 
   function report(issue: CallIssue) {
     if (refs.live.current === "off") return;
@@ -710,8 +718,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     const made = create({
       async synthesize(line) {
         if (fallback) return fallback;
-        const said = acks.get(line);
-        if (said) return said;
+        const ack = said.lines.get(line);
+        if (ack) return ack;
         turn?.requested();
         const result = await synthesize(line);
         if (result.audio.length) turn?.received();
@@ -753,17 +761,17 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   function acknowledge() {
     const wait = refs.waiting.current;
     if (!wait || wait.gated || wait.spoken || (playback.current && !playback.current.stopped)) return;
-    const word = ack.take();
-    if (acks.has(word)) speaker().add(word);
+    const word = said.acks.take();
+    if (said.lines.has(word)) speaker().add(word);
   }
 
   return {
     acknowledge,
     prepare(language: "en" | "pt") {
-      ack = callAcks(language);
-      for (const word of ack.words)
+      said.acks = callAcks(language);
+      for (const word of said.acks.words)
         void synthesize(word).then(
-          (line) => void acks.set(word, line),
+          (line) => void said.lines.set(word, line),
           () => {},
         );
       const text = language === "pt" ? "Confira a conversa." : "Please check the chat.";
@@ -777,7 +785,14 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
         () => {},
       );
     },
-    send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>, gated = false) {
+    send(
+      heard: string,
+      turn: VoiceTiming,
+      messages: readonly CallMessage[],
+      send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
+      holdMs?: number,
+    ) {
+      const gated = holdMs !== undefined;
       stop(true);
       abandon(messages);
       move("thinking");
@@ -786,7 +801,7 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
       timing.current = turn;
       turn.sent();
       if (!gated) acknowledge();
-      void send(heard, refs.callRef.current).catch(() => {
+      void send(heard, refs.callRef.current, holdMs).catch(() => {
         if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
       });
     },

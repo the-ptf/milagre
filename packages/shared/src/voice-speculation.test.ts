@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { keepEarly, openGate, sendTurn } from "./voice-speculation.ts";
+import { dropEarly, openGate, sendTurn } from "./voice-speculation.ts";
 import { holdThinking, speakReply, spokenRequest, type CallRefs } from "./voice-turns.ts";
 
 function call(): CallRefs {
@@ -26,7 +26,7 @@ function hold() {
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function turnFor(refs: CallRefs, request: ReturnType<typeof spokenRequest>, words: string) {
-  const sent: { heard: string; gated: boolean }[] = [];
+  const sent: { heard: string; holdMs?: number }[] = [];
   const events: string[] = [];
   const done = sendTurn({
     ended: request.end(Promise.resolve(words)),
@@ -35,10 +35,10 @@ function turnFor(refs: CallRefs, request: ReturnType<typeof spokenRequest>, word
     refs,
     messages: () => [],
     response: () => ({ speaker: () => ({ add: () => {}, finish: () => {} }), acknowledge: () => events.push("open") }),
-    send: (heard, gated) => {
-      sent.push({ heard, gated });
-      refs.live.current = "thinking";
-      refs.waiting.current = { after: new Set(), spoken: "", ...(gated && { gated }) };
+    send: (heard, holdMs) => {
+      sent.push({ heard, ...(holdMs !== undefined && { holdMs }) });
+      if (refs.live.current !== "muted") refs.live.current = "thinking";
+      refs.waiting.current = { after: new Set(), spoken: "", ...(holdMs !== undefined && { gated: true }) };
     },
     carryOn: () => events.push("carry on"),
   });
@@ -51,7 +51,7 @@ test("a finished turn goes out before the continuation hold ends, and opens once
   const request = spokenRequest({ holdMs: 900, wait: gate.wait });
   const turn = turnFor(refs, request, "what is running?");
   await settle();
-  assert.deepEqual(turn.sent, [{ heard: "what is running?", gated: true }]);
+  assert.deepEqual(turn.sent, [{ heard: "what is running?", holdMs: 900 }]);
   assert.deepEqual(turn.events, []);
   gate.release();
   await turn.done;
@@ -68,11 +68,11 @@ test("an early message's answer waits for the hold, then plays what came", () =>
   const messages = [{ id: "u1", role: "user", text: "status?", call: "call-1", replyDraft: "Two tasks are running," }];
   speakReply(messages, refs, speaker);
   assert.deepEqual(said, []);
-  openGate(messages, refs, speaker);
+  assert.equal(openGate(messages, refs, speaker, refs.waiting.current), true);
   assert.deepEqual(said, ["Two tasks are running,"]);
 });
 
-test("speaking again during the hold keeps the early words for the next turn instead of opening", async () => {
+test("speaking again during the hold stops the early message and sends the joined words next", async () => {
   const refs = call();
   const gate = hold();
   const request = spokenRequest({ holdMs: 900, wait: gate.wait });
@@ -80,24 +80,41 @@ test("speaking again during the hold keeps the early words for the next turn ins
   await settle();
   assert.equal(holdThinking(refs), true);
   assert.equal(request.resume(), true);
+  const stopped: string[] = [];
+  dropEarly(refs, () => {
+    stopped.push("early");
+    refs.held.current = null;
+  });
+  assert.deepEqual(stopped, ["early"]);
   gate.release();
   await first.done;
   assert.deepEqual(first.events, []);
+  assert.equal(refs.waiting.current, null);
   const next = turnFor(refs, request, "in the last day?");
   await next.done;
-  assert.deepEqual(next.sent[0], { heard: "Which PRs were merged in the last day?", gated: true });
+  assert.deepEqual(next.sent[0], { heard: "Which PRs were merged in the last day?", holdMs: 900 });
 });
 
-test("a noise over the hold keeps waiting on the early message rather than sending its words twice", async () => {
+test("muting during the hold still lets the early answer play once unmuted, without a short word", async () => {
   const refs = call();
-  const request = spokenRequest({ holdMs: 900, wait: hold().wait });
-  turnFor(refs, request, "Which PRs were merged");
+  const gate = hold();
+  const request = spokenRequest({ holdMs: 900, wait: gate.wait });
+  const turn = turnFor(refs, request, "what is running?");
   await settle();
-  holdThinking(refs);
-  request.resume();
-  assert.equal(keepEarly(refs, request), true);
-  assert.equal(refs.held.current?.gated, false);
-  assert.equal(request.holding, false);
+  refs.live.current = "muted";
+  request.clear();
+  gate.release();
+  await turn.done;
+  assert.equal(refs.waiting.current?.gated, false);
+  assert.deepEqual(turn.events, []);
+});
+
+test("a noise over the hold leaves a waiting answer alone", () => {
+  const refs = call();
+  refs.held.current = { after: new Set(), spoken: "" };
+  let stopped = false;
+  dropEarly(refs, () => (stopped = true));
+  assert.equal(stopped, false);
 });
 
 test("filler is never sent early and carries the call on once the hold passes", async () => {

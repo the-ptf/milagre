@@ -22,7 +22,7 @@ import {
   type CallWaiting,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
-import { keepEarly, sendTurn } from "@milagre/shared/voice-speculation";
+import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { speakLine } from "../../lib/call-voice";
 import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
 import { useSettings } from "../../lib/settings";
@@ -157,7 +157,7 @@ function useMute(live: { current: CallPhase }, move: (phase: CallPhase) => void)
  */
 export function useVoiceCall(
   messages: readonly OrchestratorMessage[],
-  send: (text: string, call: string) => Promise<unknown>,
+  send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
   voices: { en: string; pt: string; speed: number; language: "en" | "pt" },
   terms: readonly string[] = [],
   stopMessage: (messageId: string) => Promise<unknown> = stopOrchestratorMessage,
@@ -266,7 +266,7 @@ export function useVoiceCall(
         messages: () => known.current,
         response,
         carryOn: () => carryOn() || (live.current === "listening" && listen()),
-        send: (heard, gated) => (setError(null), response().send(heard, turn, known.current, config.current.send, gated)),
+        send: (heard, holdMs) => (setError(null), response().send(heard, turn, known.current, config.current.send, holdMs)),
       });
     },
     [carryOn, fail, listen, refs, response, resumeSpeaking, setError, transcribe],
@@ -277,7 +277,7 @@ export function useVoiceCall(
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
-        request.current.resume();
+        if (request.current.resume()) dropEarly(refs, () => response().abandon(known.current));
         pauseReply(playback.current);
         move("listening");
       } else if (now !== "listening" && now !== "speaking") return;
@@ -288,7 +288,6 @@ export function useVoiceCall(
         move("listening");
         return;
       }
-      if (event.type === "misfire" && keepEarly(refs, request.current)) return void carryOn();
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
       if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;
@@ -310,7 +309,7 @@ export function useVoiceCall(
           checking.current = false;
         });
     },
-    [carryOn, endTurn, move, refs, transcribe],
+    [carryOn, endTurn, move, refs, response, transcribe],
   );
 
   const openMic = useCallback(async () => {

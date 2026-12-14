@@ -25,7 +25,7 @@ import {
   waveLevel,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
-import { keepEarly, sendTurn } from "@milagre/shared/voice-speculation";
+import { dropEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Client } from "./client";
 import { readDictationModel } from "./hosts-native";
@@ -195,7 +195,7 @@ function resumeReply(current: PhoneSpeaker | null, move: (phase: CallPhase) => v
 export function useOrchestratorCall(
   client: Client | null,
   messages: readonly OrchestratorMessage[],
-  send: (text: string, call: string) => Promise<unknown>,
+  send: (text: string, call: string, holdMs?: number) => Promise<unknown>,
   voices: Voices,
   terms: readonly string[] = [],
   stopMessage: (messageId: string) => Promise<unknown> = () => Promise.resolve(),
@@ -301,7 +301,7 @@ export function useOrchestratorCall(
         messages: () => known.current,
         response,
         carryOn: () => carryOn() || (live.current === "listening" && listen()),
-        send: (heard, gated) => (setError(null), response().send(heard, turn, known.current, config.current.send, gated)),
+        send: (heard, holdMs) => (setError(null), response().send(heard, turn, known.current, config.current.send, holdMs)),
       });
     },
     [carryOn, fail, listen, refs, response, resumeSpeaking, setError, transcribe],
@@ -312,7 +312,7 @@ export function useOrchestratorCall(
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
-        request.current.resume();
+        if (request.current.resume()) dropEarly(refs, () => response().abandon(known.current));
         playback.current?.pause();
         move("listening");
       } else if (now !== "listening" && now !== "speaking") return;
@@ -327,14 +327,13 @@ export function useOrchestratorCall(
         tracker.current.reset();
         return;
       }
-      if (event.type === "misfire" && keepEarly(refs, request.current)) return void carryOn();
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
       if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;
       if (event.type === "pause" && !confirming.current) early.current.start(turn, event.voiced, () => transcribe(tracker.current.heard()));
       if (event.type === "timeout") void endTurn(event.audio, early.current.take(turn, event.voiced));
     },
-    [carryOn, endTurn, move, refs, transcribe],
+    [carryOn, endTurn, move, refs, response, transcribe],
   );
 
   /** Whether a voice over the reply lasted long enough to stop it, or was only a bump: lowered, then judged. */
@@ -474,5 +473,5 @@ export function useConversationCall(
   const { projects, tasks } = hints;
   const terms = useMemo(() => callTerms({ name, projects, tasks }), [name, projects, tasks]);
   const stop = useCallback((messageId: string) => store.act("orchestrator:message:stop", [messageId]), [store]);
-  return useOrchestratorCall(client, messages, (text, id) => store.send(text, { call: id }), voices, terms, stop);
+  return useOrchestratorCall(client, messages, (text, id, holdMs) => store.send(text, { call: id, ...(holdMs ? { holdMs } : {}) }), voices, terms, stop);
 }

@@ -511,7 +511,7 @@ function callWithVoice() {
   const playback = { current: null as Speaker | null };
   const speakers: SpeakerOptions<typeof line>[] = [];
   const stopped: string[] = [];
-  const response = callPlayback<typeof line, Speaker>({
+  const options: Parameters<typeof callPlayback<typeof line, Speaker>>[0] = {
     refs,
     playback,
     timing: { current: null },
@@ -536,24 +536,30 @@ function callWithVoice() {
       refs.live.current = phase;
     },
     stopMessage: (messageId) => stopped.push(messageId),
-  });
-  return { refs, response, spoken, errors, synthesized, speakers, line, stopped };
+  };
+  const response = callPlayback(options);
+  const again = () => callPlayback(options);
+  return { refs, response, again, spoken, errors, synthesized, speakers, line, stopped };
 }
 
 test("a question that stands gets a short word at once, made at setup, unless its answer already started", async () => {
-  const { refs, response, spoken, speakers } = callWithVoice();
+  const { refs, response, again, spoken, speakers, synthesized } = callWithVoice();
   response.prepare("pt");
   await Promise.resolve();
   await Promise.resolve();
+  const made = synthesized.length;
   const turn = voiceTiming("phone", 0);
-  response.send("o que está rodando?", turn, [], async () => {});
+  const holds: (number | undefined)[] = [];
+  again().send("o que está rodando?", turn, [], async (_text, _call, holdMs) => void holds.push(holdMs));
   assert.deepEqual(spoken, ["Tá."]);
   assert.deepEqual(await speakers[0]!.synthesize("Tá."), { audio: "pcm", sampleRate: 24000 });
+  assert.equal(synthesized.length, made);
   refs.playback.current = null;
-  response.send("e agora?", turn, [], async () => {}, true);
+  again().send("e agora?", turn, [], async (_text, _call, holdMs) => void holds.push(holdMs), 450);
   assert.deepEqual(spoken, ["Tá."]);
+  assert.deepEqual(holds, [undefined, 450]);
   refs.waiting.current = { after: new Set(), spoken: "Duas tarefas," };
-  response.acknowledge();
+  again().acknowledge();
   assert.deepEqual(spoken, ["Tá."]);
 });
 
