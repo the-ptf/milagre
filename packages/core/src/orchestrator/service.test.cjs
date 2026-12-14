@@ -1004,6 +1004,27 @@ test("photos sent with a follow-up reach the task's Chat, whether it started or 
   assert.match(store.read().messages.at(-1).text, /images are gone/, "a task whose photos are gone says so instead of starting with only the new ones");
   assert.equal(ports.images.load(lost.id), null);
 
+  const sentBefore = calls.sent.length;
+  const route = ports.routerCall;
+  ports.routerCall = () => async () => {
+    store.updateTask(first.id, () => ({ projectPath: "/p/elsewhere", sessionId: "rerouted" }));
+    return JSON.stringify({
+      intent: "followup",
+      task: first.id,
+      reply: "Passed it on.",
+      project: null,
+      prompt: null,
+      summary: null,
+      question: null,
+      assumptions: [],
+    });
+  };
+  const late = await orchestrator.send("one more", { images: [screen] });
+  await settled(orchestrator, late.id);
+  assert.equal(store.task(late.id)?.images, 1, "a follow-up to a task rerouted while the router thought starts its own task");
+  assert.equal(calls.sent.length, sentBefore, "and nothing reaches the rerouted task's new Chat");
+  ports.routerCall = route;
+
   store.updateTask(first.id, () => ({ remoteComputerId: "studio", remoteTaskId: "t9" }));
   reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
   const elsewhere = await orchestrator.send("this too", { images: [screen] });

@@ -180,12 +180,14 @@ function restoreTasks(store, schedule, settle) {
   }
 }
 
-/** Photos can't follow words to a task on another computer, so a follow-up there that brings them starts a new task. */
-function keepPhotos(store, task, routed) {
-  if (routed.intent !== "followup" || !task.images) return routed;
+/** A follow-up starts a task of its own when the task the router saw has since moved to another Project or Chat, or its photos can't go: to another computer, or past a waiting task's cap. */
+function standAlone(store, task, routed, others) {
+  if (routed.intent !== "followup") return routed;
   const target = store.task(routed.followUp);
-  const full = JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
-  return target?.remoteTaskId || full ? { ...routed, intent: "task", reply: null } : routed;
+  const seen = others.find((entry) => entry.id === routed.followUp);
+  const moved = seen && target && ((seen.projectPath && seen.projectPath !== target.projectPath) || (seen.sessionId && seen.sessionId !== target.sessionId));
+  const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
+  return moved || (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
 }
 
 /** A follow-up's words, videos and photos go to the task it continues: its question, its prompt while it waits, or its Chat. */
@@ -203,7 +205,7 @@ function passFollowUp({ store, actions, messageTask, reply }, target, { task, te
   );
 }
 
-function routeForTask(task, routed, projects, computer, store) {
+function routeForTask(task, routed, projects, computer, store, others) {
   const route = task.analysis
     ? {
         ...routed,
@@ -214,7 +216,7 @@ function routeForTask(task, routed, projects, computer, store) {
         question: null,
         reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
       }
-    : placeableRoute(requiredTask(keepPhotos(store, task, routed), task), task.request ?? task.prompt, computer);
+    : placeableRoute(requiredTask(standAlone(store, task, routed, others), task), task.request ?? task.prompt, computer);
   const sourceProject = task.sourceChatId && projects.find((project) => project.path === projectOfKey(task.sourceChatId));
   if (sourceProject) route.projectPath = sourceProject.path;
   return route;
@@ -438,7 +440,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
       if (!store.task(taskId)) return null;
       if (stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
-      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, store);
+      const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, store, others);
       if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       if (!store.task(taskId)) return null;
