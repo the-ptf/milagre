@@ -167,7 +167,12 @@ test("a join request that leaves the directory unanswered here was answered on a
     { id: "q", name: "Ana's iPad", allowed: true },
     { id: "r", name: "Pixel", allowed: false },
   ]);
-  assert.deepEqual(answeredElsewhere(before, allowedThere, new Set(["q", "r"]), 1_000), []);
+  assert.deepEqual(answeredElsewhere(before, allowedThere, new Set(["q:111111", "r:222222"]), 1_000), []);
+  assert.deepEqual(
+    answeredElsewhere(before, allowedThere, new Set(["q:999999", "r:222222"]), 1_000),
+    [{ id: "q", name: "Ana's iPad", allowed: true }],
+    "an answer to an earlier request by the same device doesn't cover a new one",
+  );
   assert.deepEqual(answeredElsewhere(before, directory([phoneMember], [before[1]]).snapshot, new Set(), 6_000), []);
 });
 

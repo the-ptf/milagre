@@ -7,7 +7,7 @@ import { machineKindOf } from "@milagre/shared/computer-map";
 import { Cancel01Icon, ComputerIcon, SmartPhone01Icon, Tablet01Icon, Tick02Icon } from "./icon-data";
 import { Icon } from "./icons";
 import { fleetCommand, useFleetPoll, useFleetState } from "./fleet-native";
-import { answeredElsewhere, countdown, fleetDirectory, fleetSelf, type AnsweredRequest } from "./fleet-choices";
+import { answeredElsewhere, countdown, fleetDirectory, fleetSelf, requestKey, type AnsweredRequest } from "./fleet-choices";
 import { CodeCells } from "./fleet-code";
 import { ErrorNotice, PillButton, Segmented, useStyles } from "./ui";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -74,7 +74,7 @@ function RequestCard({
   request: Request;
   me: FleetMember;
   revision: number;
-  onAnswer: (id: string, outcome: "sent" | "done" | "failed") => void;
+  onAnswer: (outcome: "sent" | "done" | "failed") => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -97,11 +97,11 @@ function RequestCard({
   const answer = (allow: boolean) => {
     setBusy(true);
     setError("");
-    onAnswer(member.id, "sent");
+    onAnswer("sent");
     fleetCommand(allow ? { op: "allow", id: member.id, code, revision, scope: me.scope, access, role: "member" } : { op: "deny", id: member.id, code }).then(
-      () => onAnswer(member.id, "done"),
+      () => onAnswer("done"),
       (e: Error) => {
-        onAnswer(member.id, "failed");
+        onAnswer("failed");
         setBusy(false);
         setError(e.message);
       },
@@ -184,18 +184,19 @@ export function FleetRequests() {
   }, [elsewhere]);
   if (!approver || !directory || !me) return null;
   if (elsewhere) return <AnsweredCard key={`answered-${elsewhere.id}`} answered={elsewhere} />;
-  const request = directory.requests.find((item) => !done.has(item.member.id));
+  const request = directory.requests.find((item) => !done.has(requestKey(item)));
   if (!request) return null;
   return (
     <RequestCard
-      key={request.member.id}
+      key={requestKey(request)}
       request={request}
       me={me}
       revision={directory.revision}
-      onAnswer={(id, outcome) => {
-        if (outcome === "failed") answeredHere.current.delete(id);
-        else answeredHere.current.add(id);
-        if (outcome === "done") setDone((current) => new Set([...current, id]));
+      onAnswer={(outcome) => {
+        const key = requestKey(request);
+        if (outcome === "failed") answeredHere.current.delete(key);
+        else answeredHere.current.add(key);
+        if (outcome === "done") setDone((current) => new Set([...current, key]));
       }}
     />
   );

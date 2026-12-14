@@ -21723,7 +21723,7 @@ function fleetComputersScreen({ fleetOn, view }) {
     "./phone-name-native": { phoneName: "" },
     "./use-computer-status": { useComputerStatus: () => ({ [studio.id]: "online", [lab.id]: "offline" }), useRouteChanges() {} },
     "./routes-native": { lanRoutes: { kind: () => "lan", address: () => "192.168.1.20" } },
-    "./computer-map": { ComputerMap: "ComputerMap" },
+    "./computer-map": { ComputerMap: "ComputerMap", hostMachine: (value, reach) => ({ id: value.id, name: value.name, state: reach }) },
     "./confirm-store": { confirm: async () => true },
     "./fleet-native": {
       fleetCommand: async (command) => void commands.push(command),
@@ -21880,10 +21880,15 @@ test("Add a device shows the fleet invite with its countdown, shares or copies t
 test("Computers with Fleet on and no fleet offers Join your fleet, and says so when an admin removed this phone", () => {
   const screen = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: null, snapshot: null, checked: 0 }, removed: false } });
   const tree = screen.render();
-  assert.equal(
-    find(tree, (node) => node.type === "ComputerMap"),
-    undefined,
+  const paired = find(tree, (node) => node.type === "ComputerMap");
+  assert.equal(paired.props.hubLabel, "Paired with this iPhone");
+  assert.deepEqual(
+    paired.props.machines.map((machine) => machine.name),
+    ["Lab"],
+    "direct pairings stay on Computers outside a fleet",
   );
+  paired.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } });
   assert.equal(
     find(tree, (node) => node.type === "ToolbarButton"),
     undefined,
@@ -21979,7 +21984,7 @@ test("the Fleet + scanner reads fleet invites only, asks before joining and open
   assert.match(find(member.render(), (node) => node.type === "ErrorNotice").props.message, /already in a fleet\. Leave it before joining another\./);
 });
 
-function fleetJoinScreen({ read, joined }) {
+function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold }) {
   const host = hookHost({ effects: true });
   const routes = [];
   const commands = [];
@@ -21997,7 +22002,10 @@ function fleetJoinScreen({ read, joined }) {
     "../fleet-native": {
       async fleetCommand(command) {
         commands.push(command.op);
-        if (command.op === "local") return { fleet: null, snapshot: null, checked: 0 };
+        if (command.op === "local") {
+          if (hold) await hold;
+          return local;
+        }
         if (command.op === "join") return joined;
         if (command.op === "read") {
           const next = read();
@@ -22079,6 +22087,46 @@ test("a join an admin refuses reads Request denied, and one nobody answers reads
   );
 });
 
+test("a join keeps the saved credential when retrying the same fleet, and an approval that lands at expiry still lets it in", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "a".repeat(43), snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const retry = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "a".repeat(43), snapshot: null, checked: 0 } });
+  retry.render();
+  await settle();
+  assert.deepEqual(plain(retry.commands), ["local", "join"], "no forget before joining the same fleet again");
+  const other = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "o".repeat(43), snapshot: null, checked: 0 } });
+  other.render();
+  await settle();
+  assert.deepEqual(plain(other.commands), ["local", "forget", "join"]);
+
+  let answer = () => pending;
+  const late = fleetJoinScreen({ read: () => answer(), joined: pending });
+  late.render();
+  await settle();
+  late.render();
+  t.mock.timers.tick(5 * 60_000 - 3000);
+  await settle();
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  assert.match(texts(late.render()), /You're in the fleet/);
+  assert.ok(!late.commands.includes("forget"), "an admitted phone keeps its credential");
+});
+
+test("Cancel while the join is starting sends no join", async () => {
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until: Date.now() + 60_000 }, checked: 0 };
+  const screen = fleetJoinScreen({ read: () => pending, joined: pending, hold });
+  const tree = screen.render();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(screen.commands), ["local"]);
+  assert.deepEqual(plain(screen.routes), ["back"]);
+});
+
 function fleetRequestsOverlay(initial) {
   const host = hookHost({ effects: true });
   const commands = [];
@@ -22126,6 +22174,8 @@ test("a join request drops in for an admin, arms Allow after a moment and sends 
   assert.deepEqual(plain(overlay.commands), [{ op: "allow", id: "q", code: "482913", revision: 3, scope: "all", access: "full", role: "member" }]);
   tree = overlay.render();
   assert.equal(tree, null, "the card leaves once answered here");
+  overlay.view.state = fleetIn(undefined, [{ ...request, code: "777111" }]);
+  assert.match(texts(overlay.render()), /Ana's iPad wants to join/, "a new request from the same device shows again");
 
   const members = fleetRequestsOverlay(fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio], [request]));
   assert.equal(members.render(), null, "members don't answer join requests");

@@ -145,12 +145,15 @@ export function countdown(ms: number): string {
 
 export type AnsweredRequest = { id: string; name: string; allowed: boolean };
 
-/** Requests another approver answered: gone from the directory, not answered here and not run out. */
+/** One join request, told apart from a later request by the same device. */
+export const requestKey = (request: Pick<Request, "member" | "code">) => `${request.member.id}:${request.code}`;
+
+/** Requests another approver answered: gone from the directory, not answered here (by `requestKey`) and not run out. */
 export function answeredElsewhere(before: Request[], after: Directory, answeredHere: ReadonlySet<string>, now = Date.now()): AnsweredRequest[] {
   const open = new Set(after.requests.map((request) => request.member.id));
   return before.flatMap((request) => {
     const id = request.member.id;
-    if (open.has(id) || answeredHere.has(id)) return [];
+    if (open.has(id) || answeredHere.has(requestKey(request))) return [];
     const allowed = after.members.some((member) => member.id === id);
     if (!allowed && request.until <= now) return [];
     return [{ id, name: request.member.name, allowed }];

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,7 +22,10 @@ type Phase =
 
 const pendingOf = (state: FleetState) => (state.snapshot && "pending" in state.snapshot ? state.snapshot : null);
 
-async function start(id: string | undefined, invite: string | undefined): Promise<Phase> {
+class Cancelled extends Error {}
+
+/** Sends the join, or resumes one already waiting. A retry for the same fleet keeps the saved credential the directory may already hold. */
+async function start(id: string | undefined, invite: string | undefined, stopped: () => boolean, sending: () => void): Promise<Phase> {
   const local = await fleetCommand({ op: "local" });
   if (!id || !invite) {
     const pending = pendingOf(local);
@@ -30,7 +33,10 @@ async function start(id: string | undefined, invite: string | undefined): Promis
     return { kind: "waiting", code: pending.code, until: pending.until };
   }
   if (fleetSelf(local)) throw new Error(`This ${thisDevice()} is already in a fleet. Leave it before joining another.`);
-  if (local.fleet) await fleetCommand({ op: "forget" });
+  if (stopped()) throw new Cancelled();
+  if (local.fleet && local.fleet !== id) await fleetCommand({ op: "forget" });
+  if (stopped()) throw new Cancelled();
+  sending();
   const next = await fleetCommand({ op: "join", link: `milagre://fleet?id=${id}&invite=${invite}` });
   if (fleetSelf(next)) return { kind: "result", outcome: "allowed" };
   const pending = pendingOf(next);
@@ -73,9 +79,12 @@ export default function FleetJoin() {
   const { state } = useFleetState();
   const [phase, setPhase] = useState<Phase>({ kind: "joining" });
   const [error, setError] = useState("");
+  const cancelled = useRef(false);
+  const sent = useRef(false);
   const now = useDisplayNow(1000, phase.kind === "waiting");
+  const forget = () => void fleetCommand({ op: "forget" }).catch(() => {});
   const finish = (outcome: Exclude<JoinOutcome, "waiting">) => {
-    if (outcome !== "allowed") void fleetCommand({ op: "forget" }).catch(() => {});
+    if (outcome !== "allowed") forget();
     setPhase({ kind: "result", outcome });
   };
   useEffect(() => {
@@ -83,9 +92,20 @@ export default function FleetJoin() {
     void (async () => {
       let next: Phase;
       try {
-        next = await start(id, invite);
+        next = await start(
+          id,
+          invite,
+          () => cancelled.current,
+          () => {
+            sent.current = true;
+          },
+        );
       } catch (e) {
         next = { kind: "failed", message: (e as Error).message };
+      }
+      if (cancelled.current) {
+        if (sent.current) forget();
+        return;
       }
       if (live) setPhase(next);
     })();
@@ -97,7 +117,6 @@ export default function FleetJoin() {
     if (phase.kind !== "waiting") return;
     let live = true;
     const check = async () => {
-      if (Date.now() >= phase.until) return finish("expired");
       try {
         const next = await fleetCommand({ op: "read" });
         if (!live) return;
@@ -106,7 +125,7 @@ export default function FleetJoin() {
         if (outcome !== "waiting") finish(outcome);
       } catch (e) {
         if (!live) return;
-        const outcome = joinOutcome(null, e as { status?: number }, phase.until);
+        const outcome = (e as { status?: number }).status === 403 ? joinOutcome(null, e as { status: number }, phase.until) : "waiting";
         if (outcome === "waiting") setError((e as Error).message);
         else finish(outcome);
       }
@@ -118,7 +137,8 @@ export default function FleetJoin() {
     };
   }, [phase]);
   const cancel = () => {
-    void fleetCommand({ op: "forget" }).catch(() => {});
+    cancelled.current = true;
+    if (phase.kind !== "joining") forget();
     router.back();
   };
   const scanAgain = () => router.replace({ pathname: "/add-computer", params: { fleet: "1" } });

@@ -8,7 +8,7 @@ import { createFleetClient, localFleetRequest, fleetDestinations, FLEET_CHANNEL_
 import { b64url } from "@milagre/shared/relay-crypto";
 import { phoneIdentity, phoneRandom } from "./phone-identity";
 import { phoneName } from "./phone-name-native";
-import { fleetEmptyReason, fleetMembership, fleetRemoved, type FleetEmpty } from "./fleet-choices";
+import { fleetEmptyReason, fleetMembership, fleetRemoved, fleetSelf, type FleetEmpty } from "./fleet-choices";
 
 const storageKey = "milagre.fleet.v1";
 const removedKey = "milagre.fleet-removed.v1";
@@ -83,7 +83,7 @@ export async function fleetCommand(input: FleetCommand) {
   const before = client.view();
   try {
     const next = await client.command(input);
-    if (["join", "create", "forget", "leave"].includes(input.op)) await setRemoved(false);
+    if (input.op === "leave" || fleetSelf(next)) await setRemoved(false);
     if (input.op !== "local") await publishHosts();
     return next;
   } catch (error) {
