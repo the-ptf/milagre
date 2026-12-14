@@ -13,22 +13,27 @@ function agentRestoreNote(context) {
 
 function registerCheckpoints(commands, { directory, states, busy, ready, note = async () => {}, tell = () => {}, assertWritable = async () => {} }) {
   const preparing = new Set();
-  const captures = new Map();
-  async function begin(request) {
+  const lanes = new Map();
+  function inLane(chatId, work) {
+    const run = (lanes.get(chatId) ?? Promise.resolve()).then(work);
+    const settled = run.catch(() => {});
+    lanes.set(chatId, settled);
+    void settled.then(() => lanes.get(chatId) === settled && lanes.delete(chatId));
+    return run;
+  }
+  function begin(request) {
     preparing.add(request.chatId);
-    try {
+    return inLane(request.chatId, async () => {
       await ready();
       await assertWritable(request.chatId);
-      return await store.begin({
+      return store.begin({
         chatId: request.chatId,
         roots: await rootsFor(request.chatId),
         permissionMode: request.permissionMode,
         messageId: request.messageId,
         prompt: request.body,
       });
-    } finally {
-      preparing.delete(request.chatId);
-    }
+    }).finally(() => preparing.delete(request.chatId));
   }
   async function rootsFor(chatId) {
     const scope = projectOfKey(chatId),
@@ -97,19 +102,11 @@ function registerCheckpoints(commands, { directory, states, busy, ready, note = 
     capturing: (chatId) => preparing.has(chatId) || store.running(chatId),
     beforeTask: async (request) => {
       const toolGate = begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message));
-      captures.set(request.chatId, toolGate);
-      void toolGate.then(() => captures.get(request.chatId) === toolGate && captures.delete(request.chatId));
       if (!providerCapabilities(request.provider).holdsToolCalls) await toolGate;
       return { toolGate };
     },
-    finish: async (chatId) => {
-      await captures.get(chatId);
-      return store.finish(chatId);
-    },
-    discard: async (chatId, messageId) => {
-      await captures.get(chatId);
-      return store.discard(chatId, messageId);
-    },
+    finish: (chatId) => inLane(chatId, () => store.finish(chatId)),
+    discard: (chatId, messageId) => inLane(chatId, () => store.discard(chatId, messageId)),
   };
 }
 module.exports = { agentRestoreNote, registerCheckpoints };

@@ -348,6 +348,7 @@ class ClaudeSession {
 
   // A message for the running turn goes straight into Claude Code's input. Claude Code picks it up at
   async steer(request) {
+    if (request.toolGate) this.toolGate = request.toolGate;
     await this.turnReady;
     const ended = this.turnEnded;
     if (this.cancelRequested) {

@@ -226,3 +226,38 @@ test("a Claude turn that ends before its checkpoint is captured still closes tha
   assert.ok(item?.completedAt, "the checkpoint stayed open");
   assert.equal(checkpoints.capturing(chatId), false);
 });
+
+test("a task sent while the last one's checkpoint is still closing gets a checkpoint of its own", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-order-")));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-q", project]);
+  await fs.writeFile(path.join(project, "work.txt"), "before");
+  let open;
+  const opened = new Promise((resolve) => {
+    open = resolve;
+  });
+  const handlers = new Map();
+  const checkpoints = registerCheckpoints(
+    { handle: (name, handler) => handlers.set(name, handler) },
+    {
+      directory: path.join(dir, "checkpoints"),
+      ready: () => opened,
+      busy: () => false,
+      states: { has: () => true, executionContext: async () => ({ cwd: project }), projects: () => [], get: async () => ({ sessions: {} }) },
+    },
+  );
+  const chatId = `${project}#1`;
+  const first = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 1, body: "one" });
+  const closed = checkpoints.finish(chatId);
+  const second = await checkpoints.beforeTask({ chatId, provider: "claude", permissionMode: "full", messageId: 2, body: "two" });
+  open();
+  await Promise.all([first.toolGate, closed, second.toolGate]);
+  await checkpoints.finish(chatId);
+  const items = await handlers.get("checkpoint:list")({}, { chatId });
+  assert.deepEqual(items.map((item) => [item.messageId, !!item.completedAt]).toSorted(), [
+    [1, true],
+    [2, true],
+  ]);
+});
