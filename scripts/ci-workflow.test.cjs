@@ -395,6 +395,16 @@ test("the MBP builds a phone release only for a Hot Updater branch with a curren
     /Milagre-\$\{tag#v\}-\$\(\[ "\$abi" = arm64-v8a \] && echo android \|\| echo "\$abi"\)\$beta\.apk/,
     "the same names Mobile release uses",
   );
+  assert.doesNotMatch(all, /vars\.ANDROID_KEYSTORE_PATH/, "the keystore comes from a secret, not a file on the runner");
+  const keystore = job.steps.find((step) => step.name === "Write the Android keystore");
+  assert.ok(job.steps.indexOf(keystore) < install, "the keystore is written before any project code runs");
+  assert.equal(keystore.env.ANDROID_KEYSTORE_BASE64, "${{ secrets.ANDROID_KEYSTORE_BASE64 }}");
+  assert.match(keystore.run, /mktemp "\$RUNNER_TEMP\//);
+  assert.match(keystore.run, /chmod 600/);
+  assert.doesNotMatch(keystore.run, /echo "?\$ANDROID_KEYSTORE_BASE64/, "the keystore is never printed");
+  const removeKeystore = job.steps.find((step) => step.name === "Remove the Android keystore");
+  assert.equal(removeKeystore.if, "always()", "the keystore is deleted even after a failure");
+  assert.match(removeKeystore.run, /rm -f "\$\{ANDROID_KEYSTORE_PATH:-\}"/);
   const cleanup = job.steps.at(-1);
   assert.equal(cleanup.if, "always()", "it removes its build output even after a failure");
   assert.match(cleanup.run, /rm -rf/);

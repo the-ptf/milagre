@@ -58,11 +58,11 @@ Both platforms embed `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, the client key the app s
 
 The build number is one past the highest of App Store Connect's builds (every page of them). `--number-only` prints it and stops, and the workflow's optional `build_number` input overrides it. Both platforms of one run share it. An Android-only run doesn't raise App Store Connect's highest, and the first local Android build must be numbered above the last EAS `versionCode` or Android won't install it over the EAS APK: pass `build_number` for either.
 
-| Environment      | Secrets                                                                                                                                                   | Variables               |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `mobile-release` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY`, `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | `ANDROID_KEYSTORE_PATH` |
+| Environment      | Secrets                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mobile-release` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY`, `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
 
-The Android upload keystore stays on the MacBook Pro, outside the checkout; the variable is its path. The runner needs Xcode, CocoaPods, a JDK 17 and the Android SDK.
+No keystore lives on the MacBook Pro. `ANDROID_KEYSTORE_BASE64` is the upload keystore, base64-encoded: before checkout the workflow decodes it into a mode-600 `mktemp` file under the runner's temp directory, passes that path to the script as `ANDROID_KEYSTORE_PATH`, and deletes it in an `always()` step. The runner needs Xcode, CocoaPods, a JDK 17 and the Android SDK.
 
 ## Desktop packages
 
