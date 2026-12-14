@@ -2134,10 +2134,10 @@ test("a standalone single-choice Chat question still sends on its pick", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(sent[0][0])), { choice: ["Read"] });
 });
 
-function composerQuestionHost(request) {
-  const react = hookHost();
+function composerQuestionHost(request, sessionId) {
+  const react = hookHost({ effects: true });
   const sent = [];
-  const { ComposerQuestion } = load("composer-question.tsx", {
+  const { ComposerQuestion, ActivityComposerQuestion } = load("composer-question.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Image: "Image", Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View" },
@@ -2167,12 +2167,93 @@ function composerQuestionHost(request) {
   };
   const render = () => {
     react.begin();
-    return draw(ComposerQuestion({ request, busy: false, initialAnswers: {}, field: {}, submit: (...args) => sent.push(args) }));
+    const props = { request, busy: false, field: {}, submit: (...args) => sent.push(args) };
+    return draw(
+      sessionId
+        ? ActivityComposerQuestion({ ...props, hostId: "host", projectPath: "/fixture", sessionId })
+        : ComposerQuestion({ ...props, initialAnswers: {} }),
+    );
   };
   const send = (tree) =>
     find(find(tree, (n) => n.type === "PromptField").props.renderControls("mic"), (n) => n.type === "IconButton" && /Send|Next/.test(n.props.label));
-  return { render, sent, send };
+  return { render, sent, send, unmount: react.unmount };
 }
+
+test("a pending question restores the choice and tab only in the original Chat and request", () => {
+  const questions = ["Timing", "OTA host", "Keystore"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const open = (sessionId, requestId = "batch") => composerQuestionHost({ requestId, questions }, sessionId);
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  const original = open(1);
+  radio(original.render()).props.onPress();
+  assert.equal(header(original.render()), "OTA host");
+  original.unmount();
+  const other = open(2);
+  assert.equal(header(other.render()), "Timing");
+  assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  const returned = open(1);
+  assert.equal(header(returned.render()), "OTA host");
+  find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
+  assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
+  returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
+  assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
+  const revisited = open(1);
+  find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();
+  revisited.unmount();
+  assert.equal(radio(open(1).render()).props.accessibilityState.checked, false);
+});
+
+test("a host resolution clears only that Chat's pending choice, including while another Chat is open", async () => {
+  const questions = ["Timing", "OTA host"].map((header) => ({ id: header, header, question: header, options: [{ label: "First" }] }));
+  const request = { requestId: "remote", questions };
+  const pending = { questions: [request] };
+  let runs = { epoch: "first", seq: 1, runs: { "/fixture#1": pending, "/fixture#2": pending } };
+  const render = sessionHost({ url: "host", call: async () => [], snapshot: async () => ({ ...snapshot("/fixture"), runs }) });
+  await render().connect({ address: "address", token: "token" });
+  await render().open("/fixture");
+  const radio = (tree) => find(tree, (n) => n.props?.accessibilityRole === "radio");
+  const header = (tree) => find(tree, (n) => n.props?.accessibilityRole === "header").props.children;
+  for (const id of [1, 2]) {
+    const composer = composerQuestionHost(request, id);
+    radio(composer.render()).props.onPress();
+    assert.equal(header(composer.render()), "OTA host");
+    composer.unmount();
+  }
+  const { runsStore, snapshot: shown } = render();
+  runsStore.confirm(snapshot("/fixture"));
+  runsStore.confirm(snapshot("/fixture"), "another-host");
+  runsStore.confirm(snapshot("/other"), "host");
+  assert.equal(runsStore.update("host|/fixture", shown, { seq: 0, runs: {} }), false);
+  runsStore.update("host|/fixture", shown, {
+    epoch: "first",
+    seq: 2,
+    detailChats: [1],
+    runs: { "/fixture#1": { questions: [] } },
+    summaries: { "/fixture#2": pending },
+  });
+  const reopened = composerQuestionHost(request, 1);
+  assert.equal(header(reopened.render()), "Timing");
+  assert.equal(radio(reopened.render()).props.accessibilityState.checked, false);
+  reopened.unmount();
+  runs = { epoch: "first", seq: 1, runs: {} };
+  await render().refresh();
+  const other = composerQuestionHost(request, 2);
+  assert.equal(header(other.render()), "OTA host");
+  other.unmount();
+  runs = { epoch: "restarted", seq: 0, runs: {} };
+  await render().refresh();
+  const ended = composerQuestionHost(request, 2);
+  assert.equal(header(ended.render()), "Timing");
+  assert.equal(radio(ended.render()).props.accessibilityState.checked, false);
+  ended.unmount();
+});
 
 test("a Chat question sits in the composer: one pick sends a lone question, the prompt is the typed answer", () => {
   const lone = composerQuestionHost({ requestId: "lone", questions: [{ id: "choice", question: "Choice?", options: [{ label: "Read" }], allowOther: true }] });

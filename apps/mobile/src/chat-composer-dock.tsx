@@ -40,7 +40,7 @@ import { QueuedMessages } from "./queued-messages";
 import { SubchatWaitingNote } from "./subchat-note";
 import { ActivityQuestions } from "./questions";
 import { ActivityComposerQuestion } from "./composer-question";
-import { asksInComposer } from "@milagre/shared/question-composer";
+import { asksInComposer, projectQuestionKey } from "@milagre/shared/question-composer";
 import { UndoPanel, type CheckpointReview, type UndoIntent } from "./undo-panel";
 import type { KnownFiles } from "./file-mentions";
 import type { PastedImage } from "./attachment-picker";
@@ -535,7 +535,7 @@ function QuestionInComposer({
   const { composer } = props;
   return (
     <ActivityComposerQuestion
-      key={question.requestId}
+      key={projectQuestionKey(client.url, project.path, props.sessionId, question.requestId)}
       hostId={client.url}
       projectPath={project.path}
       sessionId={props.sessionId}

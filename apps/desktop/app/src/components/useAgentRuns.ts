@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LOCAL_COMPUTER, computerOfKey } from "@milagre/shared/chat-scopes";
+import { clearResolvedQuestionSelections, saveQuestionSelection } from "@milagre/shared/question-composer";
 import type { ChatSendRequest, CoordinatorState, LinkState, PermissionDecision, QuestionAnswers, QuestionImages } from "../model";
 import {
   applyRunEvents,
@@ -12,12 +13,14 @@ import {
   projectOfKey,
   replaceComputerEntries,
 } from "../lib/agent-runs";
-import { answerSummary } from "../lib/question-answers";
+import { answerSummary, questionSelectionKey } from "../lib/question-answers";
 import { createAgentRunsStore, onlyTextChanged } from "../lib/agent-runs-store";
 import { stateEvents } from "../lib/state-events";
 import { bridgeFor, bridgeForKey } from "../lib/computer-bridge";
 import { useComputers } from "../lib/computers";
 import type { AgentRuns, QueuedRunEvent, SentAnswer } from "../lib/agent-runs";
+
+type BufferedRunEvent = QueuedRunEvent & { seq: number };
 
 /**
  * Agent runs live in a store, so a tool step re-renders only what shows it. An event that carries a Project's state
@@ -50,47 +53,61 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     }),
   );
   const taken = useRef(new Map<string, number>());
-  const generation = useRef(new Map<string, number>());
+  const reading = useRef(new Map<string, BufferedRunEvent[]>());
   const take = useCallback(
     (computerId: string, snapshot: { runs: AgentRuns; seq: number }) => {
       events.flush();
-      generation.current.set(computerId, (generation.current.get(computerId) ?? 0) + 1);
+      reading.current.delete(computerId);
       taken.current.set(computerId, snapshot.seq);
+      clearResolvedQuestionSelections(computerId, snapshot.runs);
       store.set(replaceComputerEntries(store.latest(), computerId, snapshot.runs));
     },
     [events, store],
   );
+  const read = useCallback(
+    async (id: string) => {
+      const pending: BufferedRunEvent[] = [];
+      reading.current.set(id, pending);
+      const snapshot = await bridgeFor(id)
+        .getRuns()
+        .catch(() => null);
+      if (reading.current.get(id) !== pending) return;
+      reading.current.delete(id);
+      if (!snapshot || snapshot.seq < (taken.current.get(id) ?? 0)) return;
+      const runs = applyRunEvents(
+        snapshot.runs,
+        pending.filter(({ seq }) => seq > snapshot.seq),
+      );
+      take(id, { runs, seq: snapshot.seq });
+    },
+    [take],
+  );
 
   useEffect(() => {
-    let recovered = false;
+    const reads = reading.current;
     const unsubscribe = stateEvents.onAgentEvent(({ chatId, event, state, seq }) => {
       if (state) hold();
-      if (eventIsNew(taken.current, chatId, seq))
-        events.push({ chatId, event, model: event.type === "turn-started" ? modelForRef.current(chatId) : "" }, Boolean(state) || isUrgentRunEvent(event));
-      else if (state) events.flush();
+      if (eventIsNew(taken.current, chatId, seq)) {
+        const update = { chatId, event, model: event.type === "turn-started" ? modelForRef.current(chatId) : "" };
+        if (seq !== undefined) reads.get(computerOfKey(chatId))?.push({ ...update, seq });
+        if (event.type === "question-resolved") saveQuestionSelection(questionSelectionKey(chatId, event.requestId), null);
+        events.push(update, Boolean(state) || isUrgentRunEvent(event));
+      } else if (state) events.flush();
       if (state) onStateRef.current(projectOfKey(chatId), state);
     });
-    const recover = window.milagre.onRuntimeSnapshot?.((snapshot) => {
-      recovered = true;
-      take(LOCAL_COMPUTER, snapshot.runs);
-    });
+    const recover = window.milagre.onRuntimeSnapshot?.((snapshot) => take(LOCAL_COMPUTER, snapshot.runs));
     const recoverRemote = window.milagre.onComputerEvent?.((event) => {
       if (event.channel === "runtime:snapshot" && event.payload?.runs) take(event.computerId, event.payload.runs);
     });
-    void window.milagre
-      .getRuns()
-      .then((snapshot) => {
-        if (!recovered) take(LOCAL_COMPUTER, snapshot);
-      })
-      .catch(() => {});
+    void read(LOCAL_COMPUTER);
     return () => {
-      recovered = true;
+      reads.clear();
       events.dispose();
       unsubscribe();
       recover?.();
       recoverRemote?.();
     };
-  }, [events, hold, take]);
+  }, [events, hold, read, take]);
 
   const { computers } = useComputers();
   const online = computers
@@ -103,30 +120,23 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     .map((computer) => computer.id)
     .join("\n");
   useEffect(() => {
-    for (const id of online.split("\n").filter(Boolean)) {
-      const asked = generation.current.get(id) ?? 0;
-      void bridgeFor(id)
-        .getRuns()
-        .then((snapshot) => {
-          if ((generation.current.get(id) ?? 0) === asked) take(id, snapshot);
-        })
-        .catch(() => {});
-    }
-  }, [online, take]);
+    for (const id of online.split("\n").filter(Boolean)) void read(id);
+  }, [online, read]);
   useEffect(() => {
     if (!away) return;
     events.flush();
     let next = store.latest();
     for (const id of away.split("\n").filter(Boolean)) {
+      reading.current.delete(id);
+      taken.current.delete(id);
       if (!Object.keys(next).some((key) => computerOfKey(key) === id)) continue;
       next = dropComputerRuns(next, id);
-      taken.current.delete(id);
-      generation.current.set(id, (generation.current.get(id) ?? 0) + 1);
     }
     if (next !== store.latest()) store.set(next);
   }, [away, events, store]);
   useEffect(() => {
     const ids = new Set(known.split("\n").filter(Boolean));
+    for (const id of reading.current.keys()) if (id !== LOCAL_COMPUTER && !ids.has(id)) reading.current.delete(id);
     events.flush();
     let next = store.latest();
     for (const key of Object.keys(next)) {
@@ -134,7 +144,6 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
       if (id !== LOCAL_COMPUTER && !ids.has(id)) {
         next = dropComputerRuns(next, id);
         taken.current.delete(id);
-        generation.current.set(id, (generation.current.get(id) ?? 0) + 1);
       }
     }
     if (next !== store.latest()) store.set(next);
@@ -171,17 +180,19 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
   );
 
   const answerQuestion = useCallback(
-    (chatId: string, requestId: string, answers: QuestionAnswers | null, images?: QuestionImages, suggestionId?: string) => {
+    async (chatId: string, requestId: string, answers: QuestionAnswers | null, images?: QuestionImages, suggestionId?: string) => {
       const request = store.latest()[chatId]?.questions.find((item) => item.requestId === requestId);
       const summary = answers && request ? answerSummary(request.questions, answers, images) : "";
       const attached = answers && images ? images : undefined;
-      return answer(chatId, requestId, answers ? "answered" : "dismissed", () =>
+      const accepted = await answer(chatId, requestId, answers ? "answered" : "dismissed", () =>
         suggestionId
           ? bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary, attached, suggestionId)
           : attached
             ? bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary, attached)
             : bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary),
       );
+      if (accepted) saveQuestionSelection(questionSelectionKey(chatId, requestId), null);
+      return accepted;
     },
     [answer, store],
   );

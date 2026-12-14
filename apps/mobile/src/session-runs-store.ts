@@ -1,5 +1,5 @@
 import type { Runs, RunsReply, Snapshot } from "./client";
-import { mergeRunsReply } from "./runs-reply.ts";
+import { mergeRunsReply, PendingQuestions } from "./runs-reply.ts";
 
 /**
  * The open Project's streaming turns, kept apart from its snapshot. A streaming turn sends a runs signal up to every
@@ -9,6 +9,7 @@ import { mergeRunsReply } from "./runs-reply.ts";
  * snapshot) never shows half-applied.
  */
 export class RunsStore {
+  private questions = new PendingQuestions();
   private key: string | null = null;
   private runs: Runs | null = null;
   private stamp = 0;
@@ -32,11 +33,13 @@ export class RunsStore {
     return this.stamps.has(snapshot);
   }
   /** A snapshot just put on screen, read whole or from the cache: its runs show until a later runs read. */
-  confirm(snapshot: Snapshot) {
+  confirm(snapshot: Snapshot, liveHostId?: string) {
+    if (liveHostId) this.questions.sync(`${liveHostId}|${snapshot.project.path}`, snapshot.runs);
     this.stamps.set(snapshot, ++this.clock);
     this.changed();
   }
   clear() {
+    this.questions = new PendingQuestions();
     this.key = null;
     this.runs = null;
     this.changed();
@@ -50,6 +53,7 @@ export class RunsStore {
     const current = this.runsFor(key, snapshot);
     const next = mergeRunsReply(current, runs);
     if (next === current) return false;
+    this.questions.sync(key, next);
     this.key = key;
     this.runs = next;
     this.stamp = ++this.clock;

@@ -320,7 +320,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 128]
+        "complexity": ["error", 127]
       }
     },
     {
