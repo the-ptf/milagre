@@ -559,6 +559,7 @@ export function TokenUsagePage({
       <div data-token-usage-page className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-4 px-6 pt-14 pb-10">
         <SettingsTitle
           title="Usage"
+          wrap
           action={
             <div className="flex flex-wrap items-center gap-2">
               {computers.length > 0 && (
