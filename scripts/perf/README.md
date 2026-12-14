@@ -69,7 +69,7 @@ Debug output, by environment variable: `PERF_LAYERS=1` prints the composited lay
 
 ```sh
 npm run build:renderer --workspace milagre
-npm run perf:memory -- all --runs 5 --settle 45 --out after.json   # or new-chat, large-chat, large-project
+npm run perf:memory -- all --runs 5 --out after.json   # or new-chat, large-chat, large-project
 npm run perf:memory -- compare before.json after.json
 ```
 
@@ -81,7 +81,7 @@ Each run builds its fixture from a fixed seed (`memory-fixtures.cjs`), starts it
 | `large-chat`    | One Chat of 400 turns (800 messages, 4.3 MB)                | Open it, scroll up until every page is loaded, scroll back to the end                   |
 | `large-project` | 100 Worktrees, 1,200 Chats (15,290 messages, 37 MB on disk) | Open the first Chat, then 20 Chats down the sidebar, 700 ms each, scrolling to each row |
 
-It samples `footprint` (physical footprint, what Activity Monitor shows as Memory) of every process every 500 ms through launch, workload and a `--settle` second idle (default 45, past the new Chat page's intro animations, which end about 36 s in). `steady` is the median of the samples in the last `--window` seconds (default 10) of the settle; `peak` is the highest simultaneous sum sampled. `desktop` is the Electron main process and everything it started (GPU, renderer, utility); `host` is the background host and its children. `compare` prints both with the change in MB and percent, and each process kind's steady value.
+It samples `footprint` (physical footprint, what Activity Monitor shows as Memory) of every process every 500 ms through launch, workload and a `--settle` second idle (default 50, so the steady window starts after the new Chat page's intro animations, which end about 36 s in). `steady` is the median of the samples in the last `--window` seconds (default 10) of the settle; `peak` is the highest simultaneous sum sampled. `desktop` is the Electron main process and everything it started (GPU, renderer, utility); `host` is the background host and its children. `compare` prints both with the change in MB and percent, and each process kind's steady value.
 
 The window is shown at 1440×900 rather than hidden: macOS composites a visible window differently, and most of the GPU process's memory depends on it. It never takes data from your Milagre.
 

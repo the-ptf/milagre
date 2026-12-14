@@ -551,7 +551,7 @@ async function main() {
     allowPositionals: true,
     options: {
       runs: { type: "string", default: "5" },
-      settle: { type: "string", default: "45" },
+      settle: { type: "string", default: "50" },
       window: { type: "string", default: "10" },
       root: { type: "string" },
       out: { type: "string" },
