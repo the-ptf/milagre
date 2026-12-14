@@ -1184,12 +1184,6 @@ async function browserChecks() {
     await evaluate('window.setSendKey("alt+enter")');
     await waitFor(`${rotation} === "none"`);
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Alt", modifiers: ["alt"] });
-    await waitFor(`${rotation} === "90deg"`);
-    await evaluate("window.setSendKey(null)");
-    await waitFor(`${rotation} === "none"`);
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Alt" });
-    await evaluate('window.setSendKey("alt+enter")');
     // An image pasted into the comment rides with it.
     await evaluate(`(() => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
@@ -1202,7 +1196,15 @@ async function browserChecks() {
     await screenshot("comment-image");
     assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Alt", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate("window.setSendKey(null)");
+    await waitFor(`${rotation} === "none"`);
+    await evaluate('window.setSendKey("alt+enter")');
+    await waitFor(`${rotation} === "90deg"`);
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: ["alt"] });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Enter", modifiers: ["alt"] });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Alt" });
     await waitFor("window.sent.length === 2");
     await evaluate('window.setSendKey("mod+enter")');
     // The comment goes with the id the app named it by, and is recorded under it once the message went.
