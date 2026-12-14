@@ -110,10 +110,15 @@ function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean
         });
       },
       tryNow: (machine) => {
-        if (machine.computerId)
-          void bridgeFor(machine.computerId)
-            .readComputerResources()
-            .catch(() => {});
+        const id = machine.computerId;
+        if (!id) return;
+        window.milagre.computers.redial(id).then(
+          (next) => {
+            const online = next.computers.find((computer) => computer.id === id)?.state === "online";
+            showToast(online ? { text: `${machine.name} is back online` } : { text: `${machine.name} is still offline`, tone: "error" });
+          },
+          (cause: unknown) => showToast({ text: ipcErrorMessage(cause), tone: "error" }),
+        );
       },
       changeAccess: (machine) => {
         if (machine.member) openAccess(machine.member);

@@ -110,6 +110,10 @@ function registerComputers({ ipcMain, computers, thisMac, send, cache = null, on
     await cache?.remove(String(id)).catch(() => {});
     return snapshot();
   });
+  ipcMain.handle("computers:redial", async (_event, id) => {
+    await computers.redial(String(id));
+    return snapshot();
+  });
   ipcMain.handle("computers:set-enabled", async (_event, on) => {
     const ids = computers.list().map((item) => item.id);
     await computers.setEnabled(on === true);
