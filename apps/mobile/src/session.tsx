@@ -42,7 +42,7 @@ const hostOf = (url: string) =>
         .replace(/[:/].*$/, "") || "Computer";
 /** A computer to connect to: a saved one, a scanned pairing, or an address and token typed in. */
 export type HostLink = ClientHost & { name?: string };
-export { chatConnection, RECONNECTING } from "./chat-connection";
+export { chatConnection } from "./chat-connection";
 
 const NO_SUBSCRIBE = () => () => {};
 // The snapshots useSession hands out read their runs live; each one's own snapshot, for the store's checks.
