@@ -53,6 +53,8 @@ export function parseGlassesApprovalIntent(text: string): PermissionDecision | n
   return null;
 }
 
+export type GlassesLanguage = "en" | "pt";
+
 export type GlassesPromptKind = "question" | "approval";
 
 export type GlassesPrompt = {
@@ -75,7 +77,11 @@ export type GlassesDialogEffect =
   | { type: "approve"; decision: PermissionDecision }
   | { type: "deny"; decision: PermissionDecision };
 
-export function glassesDialogReduce(state: GlassesDialogState, action: GlassesDialogAction): { state: GlassesDialogState; effects: GlassesDialogEffect[] } {
+export function glassesDialogReduce(
+  state: GlassesDialogState,
+  action: GlassesDialogAction,
+  language: GlassesLanguage,
+): { state: GlassesDialogState; effects: GlassesDialogEffect[] } {
   if (action.type === "cancel") return { state: { step: "idle" }, effects: [] };
   if (action.type === "open") return { state: { step: "answer", prompt: action.prompt }, effects: [] };
   if (action.type !== "heard" || state.step === "idle") return { state, effects: [] };
@@ -87,65 +93,99 @@ export function glassesDialogReduce(state: GlassesDialogState, action: GlassesDi
     if (intent === "allow")
       return {
         state: { step: "confirm", prompt: state.prompt, decision: "allow" },
-        effects: [{ type: "speak", line: spokenGlassesConfirmPrompt() }],
+        effects: [{ type: "speak", line: spokenGlassesConfirmPrompt(language) }],
       };
-    return { state, effects: [{ type: "speak", line: spokenGlassesRepeatPrompt() }] };
+    return { state, effects: [{ type: "speak", line: spokenGlassesRepeatPrompt(language) }] };
   }
   if (state.step === "confirm") {
     if (isGlassesAffirmative(text)) return { state: { step: "idle" }, effects: [{ type: "approve", decision: state.decision }] };
     if (isGlassesNegative(text)) return { state: { step: "idle" }, effects: [{ type: "deny", decision: "deny" }] };
-    return { state, effects: [{ type: "speak", line: spokenGlassesConfirmPrompt() }] };
+    return { state, effects: [{ type: "speak", line: spokenGlassesConfirmPrompt(language) }] };
   }
   return { state: { step: "idle" }, effects: [{ type: "answer", text }] };
 }
 
-export function spokenGlassesPromptSummary(prompt: GlassesPrompt): string {
+const SPOKEN = {
+  en: {
+    asks: "asks",
+    needsPermission: "needs permission",
+    nothingRunning: "Nothing is running right now",
+    oneRunning: "One task is running",
+    oneRunningDetail: (detail: string) => `One task running: ${detail}`,
+    manyRunning: (count: number) => `${count} tasks are running`,
+    needsYou: (detail: string) => `Needs you: ${detail}`,
+    oneWaiting: "One thing needs you",
+    manyWaiting: (count: number) => `${count} things need you`,
+    nothingWaiting: "Nothing is waiting on you",
+    confirm: "Confirm? Say yes to send or no to cancel.",
+    repeat: "I didn't catch that. Say allow or deny.",
+    sent: "Sent to Milagre.",
+    listening: "Go ahead.",
+  },
+  pt: {
+    asks: "pergunta",
+    needsPermission: "pede permissão",
+    nothingRunning: "Nada está rodando agora",
+    oneRunning: "Uma tarefa está rodando",
+    oneRunningDetail: (detail: string) => `Uma tarefa rodando: ${detail}`,
+    manyRunning: (count: number) => `${count} tarefas estão rodando`,
+    needsYou: (detail: string) => `Precisa de você: ${detail}`,
+    oneWaiting: "Uma coisa precisa de você",
+    manyWaiting: (count: number) => `${count} coisas precisam de você`,
+    nothingWaiting: "Nada esperando sua resposta",
+    confirm: "Confirma? Diga sim para enviar ou não para cancelar.",
+    repeat: "Não entendi. Diga permitir ou negar.",
+    sent: "Enviei para o Milagre.",
+    listening: "Pode falar.",
+  },
+} as const;
+
+export function spokenGlassesPromptSummary(prompt: GlassesPrompt, language: GlassesLanguage): string {
+  const words = SPOKEN[language];
   const title = shortLabel(prompt.title, 48) || "Chat";
-  if (prompt.kind === "approval") return `${title} pede permissão: ${shortLabel(prompt.text, MAX_SPOKEN - title.length - 20)}`;
-  return `${title} pergunta: ${shortLabel(prompt.text, MAX_SPOKEN - title.length - 12)}`;
+  const verb = prompt.kind === "approval" ? words.needsPermission : words.asks;
+  return `${title} ${verb}: ${shortLabel(prompt.text, MAX_SPOKEN - title.length - verb.length - 3)}`;
 }
 
-export function spokenGlassesStatusSummary({
-  running,
-  waiting,
-  runningDetail,
-  waitingDetail,
-}: {
-  running: number;
-  waiting: number;
-  runningDetail?: string | null;
-  waitingDetail?: string | null;
-}): string {
+export function spokenGlassesStatusSummary(
+  {
+    running,
+    waiting,
+    runningDetail,
+    waitingDetail,
+  }: {
+    running: number;
+    waiting: number;
+    runningDetail?: string | null;
+    waitingDetail?: string | null;
+  },
+  language: GlassesLanguage,
+): string {
+  const words = SPOKEN[language];
   const parts: string[] = [];
-  if (running === 0) parts.push("Nada está rodando agora");
-  else if (running === 1) parts.push(runningDetail ? `Uma tarefa rodando: ${shortLabel(runningDetail, 120)}` : "Uma tarefa está rodando");
-  else parts.push(`${running} tarefas estão rodando`);
-  if (waiting > 0)
-    parts.push(
-      waiting === 1
-        ? waitingDetail
-          ? `Precisa de você: ${shortLabel(waitingDetail, 100)}`
-          : "Uma coisa precisa de você"
-        : `${waiting} coisas precisam de você`,
-    );
-  else parts.push("Nada esperando sua resposta");
+  if (running === 0) parts.push(words.nothingRunning);
+  else if (running === 1) parts.push(runningDetail ? words.oneRunningDetail(shortLabel(runningDetail, 120)) : words.oneRunning);
+  else parts.push(words.manyRunning(running));
+  if (waiting === 1) parts.push(waitingDetail ? words.needsYou(shortLabel(waitingDetail, 100)) : words.oneWaiting);
+  else if (waiting > 1) parts.push(words.manyWaiting(waiting));
+  else parts.push(words.nothingWaiting);
   return parts.join(". ");
 }
 
-export function spokenGlassesConfirmPrompt(): string {
-  return "Confirma? Diga sim para enviar ou não para cancelar.";
+export function spokenGlassesConfirmPrompt(language: GlassesLanguage): string {
+  return SPOKEN[language].confirm;
 }
 
-export function spokenGlassesRepeatPrompt(): string {
-  return "Não entendi. Diga permitir ou negar.";
+export function spokenGlassesRepeatPrompt(language: GlassesLanguage): string {
+  return SPOKEN[language].repeat;
 }
 
-export function spokenGlassesTaskSent(): string {
-  return "Enviei para o Milagre.";
+export function spokenGlassesTaskSent(language: GlassesLanguage): string {
+  return SPOKEN[language].sent;
 }
 
-export function spokenGlassesListening(): string {
-  return "Pode falar.";
+export function spokenGlassesListening(language: GlassesLanguage): string {
+  return SPOKEN[language].listening;
 }
 
 function shortLabel(value: string, max: number): string {
@@ -180,8 +220,4 @@ function overlapScore(a: string, b: string): number {
   let shared = 0;
   for (const word of left) if (right.has(word)) shared += 1;
   return shared / Math.max(left.size, right.size);
-}
-
-export function glassesPromptFromNeeds(item: { key: string; title: string; kind: GlassesPromptKind; text: string }): GlassesPrompt {
-  return { key: item.key, kind: item.kind, title: item.title, text: item.text };
 }
