@@ -1160,7 +1160,7 @@ export default memo(function SidebarNav({
             onScroll={(event) => {
               if (event.currentTarget.isConnected && restoreScroll.current === null) scrollPositions.set(scrollKey, event.currentTarget.scrollTop);
             }}
-            className="sidebar-scroll flex-1 overflow-x-hidden"
+            className="sidebar-scroll scroll-fade-painted flex-1 overflow-x-hidden"
           >
             <SidebarLinksProvider scopes={linkScopes} projects={registeredProjects} onAskChat={onAskChat}>
               {showAll ? (
