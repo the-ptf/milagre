@@ -434,7 +434,7 @@ function designFrame() {
     return halted;
   };
   const comment = (on: boolean, source: unknown = parent) => fire("message", { source, data: { milagreCanvas: 1, t: "comment", on } });
-  return { node, body, fire, sent, comment };
+  return { node, html, body, fire, sent, comment };
 }
 
 test("while commenting, a drag on a design's slider, list or draggable stays with the design; any other touch goes to the canvas", () => {
@@ -487,6 +487,15 @@ test("while commenting, a drag on a design's slider, list or draggable stays wit
     );
   }
   assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 4, target: thumb }] }), false, "a slider's thumb sits in its own shadow tree");
+
+  frame.html.scrollHeight = 2000;
+  frame.html.clientHeight = 844;
+  assert.equal(press(plain, 7), false, "a design whose page scrolls keeps the swipe to scroll it");
+  frame.fire("pointerup", { target: plain, pointerId: 7 });
+  frame.html.style.overflowY = "hidden";
+  assert.equal(press(plain, 8), true, "unless the page can't scroll");
+  frame.fire("pointerup", { target: plain, pointerId: 8 });
+  frame.html.scrollHeight = 844;
 
   frame.sent.length = 0;
   press(plain, 5);

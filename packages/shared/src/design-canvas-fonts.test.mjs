@@ -179,6 +179,22 @@ test("an interactive design's frame runs scripts, and Try hands it the touches; 
   assert.equal(told.at(-1), JSON.stringify({ milagreCanvas: 1, t: "comment", on: false }));
 });
 
+test("the touch router goes in right after the design's policy, never inside the design's own markup or scripts", () => {
+  const p = page();
+  const design = '<p>Hi</p><script>const markup = "<head>Title</head>";</script>';
+  const doc = artifactDocument(design, { code: true });
+  p.run({ t: "html", id: "home", doc, run: true });
+  const policy = doc.slice(0, doc.indexOf(">", doc.indexOf("Content-Security-Policy")) + 1);
+  const srcdoc = p.frame().srcdoc;
+  assert.ok(srcdoc.startsWith(policy + "<script data-milagre-router>"));
+  assert.ok(srcdoc.endsWith(doc.slice(policy.length)), "the design's markup and scripts are untouched");
+  const unwrapped = page();
+  unwrapped.run({ t: "html", id: "home", doc: "<html><head></head><body>x</body></html>", run: true });
+  assert.doesNotMatch(unwrapped.frame().srcdoc, /milagre-router/);
+  unwrapped.run({ t: "comment", on: true });
+  assert.equal(unwrapped.frame().style.pointerEvents, "none", "a frame without the router stays still while commenting");
+});
+
 test("while commenting, touches a design hands back pin and mark like the canvas's own, and a drag the design keeps never does", () => {
   const p = page();
   p.run({ t: "html", id: "home", doc: artifactDocument("<input type=range>", { code: true }), run: true });
