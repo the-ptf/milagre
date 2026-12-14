@@ -113,6 +113,11 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
+/** The Chat without what its run waits on, for while Angelo's snapshot is unconfirmed: that ask may be answered already. */
+export function withoutAsks(chat: TaskChat): TaskChat {
+  return chat.run?.approvals?.length || chat.run?.questions?.length ? { ...chat, run: { ...chat.run, approvals: [], questions: [] } } : chat;
+}
+
 type Base = Pick<
   BoardItem,
   "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget" | "opening" | "designPick"

@@ -188,10 +188,10 @@ export function OrchestratorTasksSheet() {
   const session = useSession();
   const bottom = useSheetBottomInset();
   const now = useTicker(30_000);
-  const { snapshot, store } = useOrchestrator(home.client);
+  const { snapshot, store, confirmed } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
-  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId, confirmed);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
       <SheetHeader title="Tasks" trailing={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />

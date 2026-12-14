@@ -6,7 +6,7 @@ import { allComputers, useComputerViews } from "./all-computers";
 import { retentionOf, useDoneRetention } from "./done-retention";
 import { taskHost } from "./orchestrator-actions";
 import type { HostView, ProjectCopy } from "./all-computers-store";
-import { boardItem, boardCounts, hasTaskChat, withAway, type BoardItem, type TaskAway, type TaskChat } from "./orchestrator-board";
+import { boardItem, boardCounts, hasTaskChat, withAway, withoutAsks, type BoardItem, type TaskAway, type TaskChat } from "./orchestrator-board";
 import { keepEqualEntries } from "./keep-equal";
 import { sentAnswers, waitingKeys, withAnswers, type AnswersState } from "./orchestrator-answers";
 import { useListSnapshot, useSession } from "./session";
@@ -50,11 +50,11 @@ function useNow(every: number) {
   return now;
 }
 
-/** The Orchestrator's tasks joined to their Chats, runs and PRs, as board cards. `homeHostId` is the computer the
- * Orchestrator runs on, which may not be the open Chat's. */
 const mergeTargetOn = (hostId: string | null | undefined, target: BoardMergeTarget | null) => (hostId && target ? { ...target, hostId } : null);
 
-export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null) {
+/** The Orchestrator's tasks joined to their Chats, runs and PRs, as board cards. `homeHostId` is the computer the
+ * Orchestrator runs on, which may not be the open Chat's. Until `confirmed`, no card shows what its Chat waits on. */
+export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null, confirmed = true) {
   const session = useSession();
   const snapshot = useListSnapshot();
   const views = useComputerViews();
@@ -71,9 +71,10 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
         const open = at === sessionHost;
         const copy =
           !path || !at ? undefined : open && snapshot?.project.path === path ? snapshot : (view?.copies.get(path) ?? (open ? cachedProject(path) : undefined));
-        return { ...join(task, copy), at, away: awayOf(task, at, view) };
+        const linked = join(task, copy);
+        return { ...linked, chat: linked.chat && !confirmed ? withoutAsks(linked.chat) : linked.chat, at, away: awayOf(task, at, view) };
       }),
-    [tasks, snapshot, views, home, sessionHost, cachedProject],
+    [tasks, snapshot, views, home, sessionHost, cachedProject, confirmed],
   );
   const missing = joined.filter((entry) => hasTaskChat(entry.task) && !entry.chat && entry.at).map((entry) => `${entry.at}\t${entry.task.projectPath}`);
   const missingKey = [...new Set(missing)].sort().join("\n");

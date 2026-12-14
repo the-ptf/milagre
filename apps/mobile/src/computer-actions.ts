@@ -1,3 +1,4 @@
+import { AppState } from "react-native";
 import { machineKindOf } from "@milagre/shared/computer-map";
 import { outbox } from "./outbox";
 import { createClient } from "./client";
@@ -13,16 +14,18 @@ import type { SavedHost } from "./hosts-store";
 import type { usePush } from "./push";
 import type { useSession } from "./session";
 import { promptText } from "./text-prompt";
+import { probeReach, type Reachability } from "./reachability";
 
-export type Reachability = "online" | "checking" | "offline";
+export type { Reachability } from "./reachability";
 
-export async function pingComputer(host: SavedHost): Promise<Reachability> {
-  try {
-    await createClient(host, fetch, 5000, relayRuntime).call("daemon:status");
-    return "online";
-  } catch {
-    return "offline";
-  }
+let departures = 0;
+AppState.addEventListener("change", (state) => {
+  if (state === "background") departures++;
+});
+
+export function pingComputer(host: SavedHost): Promise<Reachability> {
+  const client = createClient(host, fetch, 5000, relayRuntime);
+  return probeReach(() => client.call("daemon:status"), { departures: () => departures, foreground: () => AppState.currentState === "active" });
 }
 
 export const isDesktopComputer = (name: string) => machineKindOf(name) === "desktop";

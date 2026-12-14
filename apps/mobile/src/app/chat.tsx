@@ -39,7 +39,7 @@ import { ChatLinkProvider, chatLinks } from "../chat-link-context";
 import { composerQuote, quotedMessage, quoteSource, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { QuoteFrom } from "../message-actions";
 import { useReachableHost } from "../routes-native";
-import { sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
+import { chatConnection, sameSession, useComposer, useMainSession, usePendingChats, useRunShape, useSession } from "../session";
 import { useChatEdit } from "../use-chat-edit";
 import { checkpointLine } from "../message-edit-divider";
 import { ChatComposerDock } from "../chat-composer-dock";
@@ -780,7 +780,7 @@ function ChatPane({
   }
   const client = session.client;
   const { project } = session.snapshot;
-  const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
+  const { offline, offlineShown, trayOffline } = chatConnection(session.error, allComputers.viewOf?.(client.url)?.state);
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
   const worktreeId = resolvedWorktreeId(chat?.worktree_id, params.worktreeId, starterId);
   const worktree = project.state.worktrees[worktreeId];
@@ -799,7 +799,7 @@ function ChatPane({
   });
   const heldDraft = () => readComposerDraft(composer.readDrafts(), chatId, NO_QUOTES);
   const attachmentDisabled = busy || picking;
-  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offline, hasSavedMessages, params.angeloHome);
+  const { strip, topClear } = chatTopLayout(insets.barBottom, !!bookmark, chat?.orchestrator?.taskId, offlineShown, hasSavedMessages, params.angeloHome);
   const activeRun = chat ? liveRun : undefined;
   const run = strip?.offline ? undefined : activeRun;
   const phase =
@@ -926,7 +926,7 @@ function ChatPane({
     owner: project.path,
     sessionId: params.id ? Number(params.id) : null,
     computerName: computerName || "This computer",
-    offline,
+    offline: trayOffline,
   };
   const computerCopies: NewChatProject[] = projectCopies.length
     ? projectCopies
