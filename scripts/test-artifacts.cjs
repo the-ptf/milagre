@@ -197,6 +197,7 @@ import { useSidePanelRoom } from "/src/components/agents/dock-area";
 import { ChangesToggle } from "/src/components/changes/ChangesChrome";
 import { designHtml } from "@milagre/shared/design";
 import { designFeedbackMessage } from "@milagre/shared/artifact";
+import { defaultKeybindings, withCommandRules } from "@milagre/shared/keybindings";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
 import { createDraftStore } from "/src/lib/draft-store";
@@ -208,6 +209,10 @@ window.calls = [];
 window.shareCalls = [];
 window.shares = [];
 window.milagre = {
+  onKeybindings: (apply) => {
+    window.setSendKey = (key) => apply({ path: "", issues: [], rules: withCommandRules(defaultKeybindings(), "chat.sendStay", key ? [{ key }] : []) });
+    return noop;
+  },
   listEditors: async () => [],
   artifacts: {
     sharingStatus: async () => {
@@ -1174,6 +1179,17 @@ async function browserChecks() {
     await waitFor(`${rotation} === "90deg"`);
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
     await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: hintKey, modifiers: [hintKey.toLowerCase()] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate('window.setSendKey("alt+enter")');
+    await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: hintKey });
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Alt", modifiers: ["alt"] });
+    await waitFor(`${rotation} === "90deg"`);
+    await evaluate("window.setSendKey(null)");
+    await waitFor(`${rotation} === "none"`);
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Alt" });
+    await evaluate('window.setSendKey("alt+enter")');
     // An image pasted into the comment rides with it.
     await evaluate(`(() => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
@@ -1186,8 +1202,9 @@ async function browserChecks() {
     await screenshot("comment-image");
     assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers: ["alt"] });
     await waitFor("window.sent.length === 2");
+    await evaluate('window.setSendKey("mod+enter")');
     // The comment goes with the id the app named it by, and is recorded under it once the message went.
     const commentId = /\(comment ([a-f0-9]{8})\)/.exec(await evaluate("window.sent[1]"))?.[1];
     await waitFor(`window.kept?.[0]?.id === "${commentId}"`);

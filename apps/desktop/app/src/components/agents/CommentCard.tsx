@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowTurnBackwardIcon, ArrowUp02Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { activityAgo } from "@milagre/shared/chat-row";
-import { shortcutCommand } from "../../lib/keybindings";
-import { useShortcutHints } from "../../lib/shortcut-hints";
+import { shortcutCommand, useCommandHint } from "../../lib/keybindings";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
@@ -41,7 +40,7 @@ export function CommentCard({
   const attached = useCommentImages(pin.images, !sent && onImages ? (images) => onImages(pin.key, images) : undefined);
   const value = sent ? reply : pin.text;
   const ready = !!value.trim() || (!sent && !!pin.images?.length);
-  const showShortcut = useShortcutHints() && ready && (sent || !!comments.onSend);
+  const showShortcut = useCommandHint("chat.sendStay") && ready && (sent || !!comments.onSend);
   const canReply = !sent || !!comments.onReply;
   const sendReply = async () => {
     if (ready && (await comments.onReply?.(pin.key, reply))) setReply("");

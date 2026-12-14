@@ -3,6 +3,7 @@ import {
   compileRules,
   commandForEvent,
   defaultKeybindings,
+  eventMatches,
   hasCommandModifier,
   keyFromEvent,
   keyLabelFor,
@@ -14,7 +15,7 @@ import {
   type KeybindingsState,
   type WhenContext,
 } from "@milagre/shared/keybindings";
-import { isMac } from "./shortcut-hints";
+import { isMac, useShortcutHints } from "./shortcut-hints";
 
 let state: KeybindingsState = { path: "", rules: defaultKeybindings(), issues: [] };
 let compiled: CompiledRule[] = compileRules(state.rules);
@@ -86,6 +87,17 @@ export function shortcutLabel(rules: readonly KeybindingRule[], command: Keybind
 
 export function useShortcutLabel(command: KeybindingCommandId): string | undefined {
   return shortcutLabel(useKeybindings().rules, command);
+}
+
+export function useCommandHint(command: KeybindingCommandId): boolean {
+  const rules = useSyncExternalStore(subscribe, () => compiled);
+  return useShortcutHints((modifiers) =>
+    rules.some(({ command: target, shortcut }) => {
+      if (target !== command) return false;
+      const event = { ...modifiers, key: shortcut.key };
+      return eventMatches(event, shortcut, isMac) && shortcutCommand(event) === command;
+    }),
+  );
 }
 
 export function chatJumpIndex(command: KeybindingCommandId | null): number | null {
