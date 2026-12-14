@@ -43,8 +43,8 @@ export function CommentCard({
   const value = sent ? reply : pin.text;
   const ready = !!value.trim() || (!sent && !!pin.images?.length);
   useKeybindings();
-  const isQuickSend = (event: KeyEventLike) => (!sent || !event.shiftKey) && shortcutCommand(event) === "chat.sendStay";
-  const showShortcut = useShortcutHints((keys) => isQuickSend({ ...keys, key: "Enter" })) && ready && (sent || !!comments.onSend);
+  const isQuickSend = (event: KeyEventLike) => ready && (sent ? !event.shiftKey : !!comments.onSend) && shortcutCommand(event) === "chat.sendStay";
+  const showShortcut = useShortcutHints((keys) => isQuickSend({ ...keys, key: "Enter" }));
   const canReply = !sent || !!comments.onReply;
   const sendReply = async () => {
     if (ready && (await comments.onReply?.(pin.key, reply))) setReply("");
