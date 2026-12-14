@@ -9,7 +9,7 @@ import { glassesRemote } from "./glasses-remote";
 import { createGlassesPtt, type GlassesPttPhase } from "./glasses-ptt";
 import { createGlassesSession, MICROPHONE_BLOCKED, type GlassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
 import { askForMicrophone } from "./voice-recorder";
-import { downloadWhisperModel, getTranscriber } from "./voice-transcription-whisper";
+import { fetchSpeechModel, getTranscriber } from "./voice-models";
 import { readDictationModel } from "./hosts-native";
 import type { Client } from "./client";
 
@@ -165,7 +165,7 @@ export function createGlassesEngine(input: {
       const transcriber = getTranscriber();
       if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
       const model = await readDictationModel();
-      if (transcriber.missingModel(whisperLanguage(next), model)) await downloadWhisperModel(model);
+      if (transcriber.missingModel(whisperLanguage(next), model)) await fetchSpeechModel(model);
       await transcriber.prepare(whisperLanguage(next), model);
       return model;
     },
