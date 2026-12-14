@@ -1,8 +1,25 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View, type PointerEvent, type StyleProp, type ViewProps, type ViewStyle } from "react-native";
 
 /** Pointer events also come from touches (pointerType "touch"); only a trackpad, mouse or pencil hovers. */
 const hovers = (event: { nativeEvent: { pointerType?: string } }) => event.nativeEvent.pointerType !== "touch";
+
+let pointing = false;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const notePointer = (next: boolean) => {
+  if (next === pointing) return;
+  pointing = next;
+  for (const listener of listeners) listener();
+};
+
+/** Whether the last pointer seen over a hoverable view was a trackpad, mouse or pencil rather than a finger. */
+export function usePointing() {
+  return useSyncExternalStore(subscribe, () => pointing);
+}
 
 /** Whether an iPad pointer (trackpad, mouse or pencil) is over a view. A finger never hovers, so phones never see it. */
 export function useHover() {
@@ -10,7 +27,9 @@ export function useHover() {
   return {
     hovered,
     onPointerEnter: (event: PointerEvent) => {
-      if (hovers(event)) setHovered(true);
+      const hovering = hovers(event);
+      notePointer(hovering);
+      if (hovering) setHovered(true);
     },
     onPointerLeave: () => setHovered(false),
   };
