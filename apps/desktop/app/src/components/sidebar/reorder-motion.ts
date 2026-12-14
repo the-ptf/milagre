@@ -12,6 +12,13 @@ function duration() {
 const owners = new WeakMap<HTMLElement, object>();
 const owns = (row: HTMLElement, drag: object) => owners.get(row) === drag;
 
+function claim(rows: Iterable<HTMLElement>, drag: object, keep: HTMLElement | null) {
+  for (const row of rows) {
+    owners.set(row, drag);
+    if (row !== keep) delete row.dataset.lifted;
+  }
+}
+
 /**
  * Free order's drag motion over one list of Chat rows: the dragged row follows the pointer and the rows it passes
  * slide aside to open its gap. Rows are measured once, at pickup, against `frame` (an element that does not move with
@@ -38,6 +45,12 @@ export type ReorderMotion = {
 };
 
 export function reorderMotion(frame: HTMLElement, rows: HTMLElement[], dragged: HTMLElement, pressY: number): ReorderMotion {
+  const drag = {};
+  claim(rows, drag, null);
+  for (const row of rows) {
+    row.style.transition = "none";
+    row.style.transform = "";
+  }
   const origin = () => frame.getBoundingClientRect().top;
   const base = origin();
   const boxes = rows.map((row) => {
@@ -52,8 +65,6 @@ export function reorderMotion(frame: HTMLElement, rows: HTMLElement[], dragged: 
   const spacing = neighbour ? Math.max(0, Math.abs(neighbour.top - own.top) - (neighbour.top > own.top ? own.height : neighbour.height)) : 0;
   const step = own.height + spacing;
   const shiftMs = duration();
-  const drag = {};
-  for (const box of boxes) owners.set(box.row, drag);
   frame.dataset.reordering = "";
   for (const box of others) box.row.style.transition = `transform ${shiftMs}ms ${EASE}`;
 
@@ -129,7 +140,7 @@ const isRow = (node: Node) => node instanceof HTMLElement && (node.matches("[dat
 export function settleRows(list: HTMLElement, dragged: HTMLElement | null, moves: boolean) {
   const drawn = new Map([...list.querySelectorAll<HTMLElement>("[data-chat-id]")].map((row) => [row, row.getBoundingClientRect().top]));
   const drag = {};
-  for (const row of drawn.keys()) owners.set(row, drag);
+  claim(drawn.keys(), drag, dragged);
   let done = false;
   const run = () => {
     if (done) return;

@@ -97,7 +97,7 @@ async function browserChecks() {
     })()`);
   // Drags Chat `id` of shop onto the top or bottom edge of Chat `onto`, waits for the rows to open its gap there, and
   // drops it. Free order draws no drop line: the rows sliding aside show where the Chat lands.
-  const drag = async (id, onto, zone, shot) => {
+  const drag = async (id, onto, zone, shot, { settle = true } = {}) => {
     const from = await rect(shopRow(id));
     const end = async () => {
       const to = await rect(shopRow(onto));
@@ -122,8 +122,9 @@ async function browserChecks() {
       if (attempt === 25) throw new Error(`The rows never opened a gap ${zone} ${onto} dragging ${id}: ${JSON.stringify(drawn)}`);
     }
     assert.equal(await evaluate(`document.querySelectorAll("[data-drop-line]").length`), 0, "Free order shows the gap, not a drop line");
-    await screenshot(shot);
+    if (shot) await screenshot(shot);
     mouse("mouseUp", to.x, to.y);
+    if (!settle) return waitFor(`!document.querySelector("[data-reordering]")`);
     await waitFor(
       `!document.querySelector("[data-lifted], [data-reordering]") && ![...document.querySelectorAll("[data-chat-id]")].some((row) => row.style.transform)`,
     );
@@ -188,6 +189,16 @@ async function browserChecks() {
     assert.deepEqual(await titlesIn("[data-chat-list-flat]"), [T15, T14, T11, T13, T12, ATLAS], "List after a reload");
     await screenshot("list-after-reload");
     console.log("PASS: after a reload Free is still picked and every layout shows the order the Chats were dragged into");
+
+    await drag(11, 13, "after", null, { settle: false });
+    await drag(12, 15, "before", null);
+    assert.deepEqual(await titlesIn("[data-chat-list-flat]"), [T12, T15, T14, T13, T11, ATLAS]);
+    assert.equal(
+      await evaluate(`document.querySelectorAll("[data-lifted]").length`),
+      0,
+      "the first Chat lands even though the second was picked up while it settled",
+    );
+    console.log("PASS: List: picking up a Chat while another settles leaves no Chat lifted");
 
     assert.deepEqual(errors, []);
     await evaluate(`sessionStorage.clear(); localStorage.removeItem("milagre.chatFreeOrder")`);
