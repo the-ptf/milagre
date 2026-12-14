@@ -10,7 +10,7 @@ export function questionSelection(key: string | undefined) {
 export function saveQuestionSelection(key: string | undefined, selection: QuestionSelection | null) {
   if (!key) return;
   selections.delete(key);
-  if (!selection || !Object.values(selection.picked).some((labels) => labels.length)) return;
+  if (!selection || (selection.page === 0 && !Object.values(selection.picked).some((labels) => labels.length))) return;
   if (selections.size >= 32) selections.delete(selections.keys().next().value!);
   selections.set(key, selection);
 }

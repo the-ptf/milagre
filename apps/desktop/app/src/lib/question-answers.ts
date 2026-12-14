@@ -11,6 +11,10 @@ export const MAX_ANSWER_IMAGES = 10;
 
 export type QuestionDrafts = Record<string, QuestionDraft>;
 
+export function questionSelectionKey(chatId: string, requestId: string) {
+  return JSON.stringify([chatId, requestId]);
+}
+
 export function draftOf(drafts: QuestionDrafts, questionId: string): QuestionDraft {
   return drafts[questionId] ?? { picked: [], typed: "" };
 }

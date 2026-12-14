@@ -2036,12 +2036,18 @@ test("a pending question restores the choice and tab only in the original Chat a
   const other = open(2);
   assert.equal(header(other.render()), "Timing");
   assert.equal(radio(other.render()).props.accessibilityState.checked, false);
+  find(other.render(), (n) => n.props?.accessibilityRole === "tab" && !n.props.accessibilityState.selected).props.onPress();
+  assert.equal(header(other.render()), "OTA host");
   other.unmount();
   const returned = open(1);
   assert.equal(header(returned.render()), "OTA host");
   find(returned.render(), (n) => n.props?.accessibilityRole === "tab").props.onPress();
   assert.equal(radio(returned.render()).props.accessibilityState.checked, true);
   returned.unmount();
+  const unanswered = open(2);
+  assert.equal(header(unanswered.render()), "OTA host");
+  assert.equal(radio(unanswered.render()).props.accessibilityState.checked, false);
+  unanswered.unmount();
   assert.equal(radio(open(1, "later").render()).props.accessibilityState.checked, false);
   const revisited = open(1);
   find(revisited.render(), (n) => n.props?.accessibilityLabel === "Skip the question").props.onPress();

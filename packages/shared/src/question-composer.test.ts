@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QuestionRequest } from "./model.ts";
-import { answerPlaceholder, asksInComposer } from "./question-composer.ts";
+import { answerPlaceholder, asksInComposer, questionSelection, saveQuestionSelection } from "./question-composer.ts";
 
 const question = { id: "q", header: "Pick", question: "Which one?", options: [{ label: "A" }], multiSelect: false, allowOther: true, secret: false };
+
+test("an unanswered tab is remembered until the question is cleared", () => {
+  const key = "unanswered";
+  saveQuestionSelection(key, { page: 1, picked: {} });
+  assert.deepEqual(questionSelection(key), { page: 1, picked: {} });
+  saveQuestionSelection(key, null);
+  assert.equal(questionSelection(key), undefined);
+});
 
 test("ordinary questions are asked in the composer; secrets, bug reports and masked questions keep their card", () => {
   const ordinary: QuestionRequest = { requestId: "1", questions: [question] };

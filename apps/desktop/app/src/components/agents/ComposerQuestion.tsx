@@ -147,9 +147,7 @@ function useComposerQuestion({ request, waiting, onAnswer, selectionKey }: Compo
 
   function send(next: QuestionDrafts) {
     const answers = draftAnswers(questions, next);
-    if (!answers) return;
-    saveQuestionSelection(selectionKey, null);
-    onAnswer(answers, draftImages(questions, next));
+    if (answers) onAnswer(answers, draftImages(questions, next));
   }
 
   function pick(label: string) {
@@ -184,10 +182,7 @@ function useComposerQuestion({ request, waiting, onAnswer, selectionKey }: Compo
       onSelect={(index) => moveTo(index)}
       onPick={pick}
       onKeyDown={pickWithKey}
-      onSkip={() => {
-        saveQuestionSelection(selectionKey, null);
-        onAnswer(null);
-      }}
+      onSkip={() => onAnswer(null)}
     />
   );
   return {

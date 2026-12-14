@@ -40,6 +40,11 @@ window.ask = (chatId) => {
 window.milagre = new Proxy({
   getRuns: async () => ({ seq: 0, runs: {} }),
   onAgentEvent: handler => { handlers.add(handler); return () => handlers.delete(handler); },
+  answerQuestion: async (chatId, requestId, answers) => {
+    if (answers !== null) return false;
+    window.agentEvent(chatId, { type: "question-resolved", requestId, outcome: "dismissed" });
+    return true;
+  },
   listNamedLinks: async () => [link],
   readLink: async () => ({ state: linkState }),
   readChatMessages: async () => ({ messages: [{ id: 1, session_id: 3, role: "user", body: "Old link chat" }], hasMore: false, total: 1 }),
@@ -221,10 +226,19 @@ async function browserChecks() {
     await promptIs("Draft for alpha");
     await evaluate('window.ask("/fixture#3")');
     await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
+    await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
+    await waitFor(`${active} === "Keystore"`);
     await openChat("Beta chat");
     await waitFor(`${active} === "OTA host"`);
     await evaluate(`document.querySelector('[data-composer-question] [role=tab]').click()`);
     await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "true"`);
+    await press("Escape");
+    await promptIs("Draft for beta");
+    await evaluate('window.ask("/fixture#5")');
+    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
+    await openChat("Alpha chat");
+    await waitFor(`${active} === "Keystore" && ${first}.getAttribute("aria-checked") === "false"`);
+    await openChat("Beta chat");
     await evaluate(`for (const chatId of ["/fixture#3", "/fixture#5"]) window.agentEvent(chatId, { type: "turn-completed" })`);
     await promptIs("Draft for beta");
     console.log("PASS: the pending answer and active question stay with their Chat even when request IDs match");

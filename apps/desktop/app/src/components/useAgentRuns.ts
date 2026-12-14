@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LOCAL_COMPUTER, computerOfKey } from "@milagre/shared/chat-scopes";
+import { saveQuestionSelection } from "@milagre/shared/question-composer";
 import type { ChatSendRequest, CoordinatorState, LinkState, PermissionDecision, QuestionAnswers, QuestionImages } from "../model";
 import {
   applyRunEvents,
@@ -12,7 +13,7 @@ import {
   projectOfKey,
   replaceComputerEntries,
 } from "../lib/agent-runs";
-import { answerSummary } from "../lib/question-answers";
+import { answerSummary, questionSelectionKey } from "../lib/question-answers";
 import { createAgentRunsStore, onlyTextChanged } from "../lib/agent-runs-store";
 import { stateEvents } from "../lib/state-events";
 import { bridgeFor, bridgeForKey } from "../lib/computer-bridge";
@@ -171,17 +172,19 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
   );
 
   const answerQuestion = useCallback(
-    (chatId: string, requestId: string, answers: QuestionAnswers | null, images?: QuestionImages, suggestionId?: string) => {
+    async (chatId: string, requestId: string, answers: QuestionAnswers | null, images?: QuestionImages, suggestionId?: string) => {
       const request = store.latest()[chatId]?.questions.find((item) => item.requestId === requestId);
       const summary = answers && request ? answerSummary(request.questions, answers, images) : "";
       const attached = answers && images ? images : undefined;
-      return answer(chatId, requestId, answers ? "answered" : "dismissed", () =>
+      const accepted = await answer(chatId, requestId, answers ? "answered" : "dismissed", () =>
         suggestionId
           ? bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary, attached, suggestionId)
           : attached
             ? bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary, attached)
             : bridgeForKey(chatId).answerQuestion(chatId, requestId, answers, summary),
       );
+      if (accepted) saveQuestionSelection(questionSelectionKey(chatId, requestId), null);
+      return accepted;
     },
     [answer, store],
   );
