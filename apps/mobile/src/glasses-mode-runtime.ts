@@ -17,7 +17,7 @@ import type { OrchestratorStore } from "./orchestrator-store";
 
 const NO_TASKS: never[] = [];
 
-export function glassesHint(input: { enabled: boolean; orchestratorOn: boolean; session: GlassesSessionState; ptt: GlassesPttPhase }) {
+function glassesHint(input: { enabled: boolean; orchestratorOn: boolean; session: GlassesSessionState; ptt: GlassesPttPhase }) {
   if (!input.enabled) return "";
   if (!input.orchestratorOn) return "Turn on Angelo on your computer to use glasses mode.";
   if (input.session.phase === "starting") return "Starting glasses mode…";

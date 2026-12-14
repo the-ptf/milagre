@@ -220,5 +220,3 @@ export function createGlassesEngine(input: {
     },
   };
 }
-
-export type GlassesEngine = ReturnType<typeof createGlassesEngine>;

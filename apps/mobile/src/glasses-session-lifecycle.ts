@@ -1,6 +1,6 @@
 import type { GlassesLanguage } from "@milagre/shared/glasses-mode";
 
-export type GlassesPhase = "off" | "starting" | "ready" | "failed";
+type GlassesPhase = "off" | "starting" | "ready" | "failed";
 
 export type GlassesSessionState = { phase: GlassesPhase; error: string };
 
