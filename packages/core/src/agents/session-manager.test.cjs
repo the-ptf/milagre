@@ -87,6 +87,16 @@ test("only the provider's final check can claim a reset on the expected account"
   assert.equal(claims, 1);
 });
 
+test("a turn's undo capture reaches the session that holds its tool calls", async (t) => {
+  const { manager, created } = harness();
+  t.after(() => manager.closeAll());
+  const toolGate = new Promise(() => {});
+  await manager.startTurn(request("1", { provider: "claude", toolGate }));
+  await manager.startTurn(request("2"));
+  assert.equal(created[0].turns[0].toolGate, toolGate);
+  assert.equal(created[1].turns[0].toolGate, undefined);
+});
+
 test("createSession receives the turn's accountId", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());

@@ -51,6 +51,7 @@ class SessionManager {
       }
       clearTimeout(entry.idleTimer);
       const result = await entry.session.startTurn({
+        ...(request.toolGate ? { toolGate: request.toolGate } : {}),
         prompt: request.prompt,
         images: request.images,
         model: request.model,
