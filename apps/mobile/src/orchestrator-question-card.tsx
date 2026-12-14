@@ -255,6 +255,7 @@ export function QuestionCard({
         <IconButton label="Hide" icon={ArrowDown01Icon} size={32} onPress={onCollapse} />
       </View>
       <ScrollView
+        key={key}
         style={{ flexGrow: 0, maxHeight: questionCap(room - CARD_CHROME) }}
         contentContainerStyle={{ gap: space.xs }}
         keyboardShouldPersistTaps="handled"
