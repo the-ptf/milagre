@@ -434,7 +434,7 @@ function designFrame() {
     return halted;
   };
   const comment = (on: boolean, source: unknown = parent) => fire("message", { source, data: { milagreCanvas: 1, t: "comment", on } });
-  return { node, html, body, fire, sent, comment };
+  return { node, html, body, fire, sent, comment, parent };
 }
 
 test("while commenting, a drag on a design's slider, list or draggable stays with the design; any other touch goes to the canvas", () => {
@@ -527,6 +527,26 @@ test("while commenting, a drag on a design's slider, list or draggable stays wit
     "two fingers on the page never scroll or zoom the design",
   );
   assert.equal(frame.fire("touchmove", { changedTouches: [{ identifier: 11, target: plain }] }), true);
+  frame.fire("touchend", { changedTouches: [{ identifier: 11 }, { identifier: 12 }] });
+  frame.sent.length = 0;
+  press(plain, 15);
+  assert.equal(frame.fire("touchstart", { changedTouches: [{ identifier: 16, target: plain }], touches: [{ identifier: 16, target: plain }] }), false);
+  assert.equal(frame.sent.at(-1)?.page, true, "the canvas learns the touch only scrolls the page, so a hold can still mark");
+  frame.fire("message", { source: {}, data: { milagreCanvas: 1, t: "seize", id: 15 } });
+  assert.equal(frame.fire("pointermove", { target: plain, pointerId: 15 }), false, "only the canvas takes a touch back");
+  frame.fire("message", { source: frame.parent, data: { milagreCanvas: 1, t: "seize", id: 15 } });
+  assert.equal(
+    frame.fire("pointermove", { target: plain, pointerId: 15, clientX: 30, clientY: 30, screenX: 300, screenY: 300 }),
+    true,
+    "a held touch marks instead of scrolling",
+  );
+  assert.equal(frame.fire("touchmove", { changedTouches: [{ identifier: 16, target: plain }] }), true);
+  assert.deepEqual(
+    frame.sent.slice(-1).map(({ t, live, sx }) => ({ t, live, sx })),
+    [{ t: "move", live: false, sx: 300 }],
+  );
+  frame.fire("pointerup", { target: plain, pointerId: 15 });
+  frame.fire("touchend", { changedTouches: [{ identifier: 16 }] });
   assert.equal(
     frame.fire("touchstart", {
       changedTouches: [{ identifier: 13, target: row }],
