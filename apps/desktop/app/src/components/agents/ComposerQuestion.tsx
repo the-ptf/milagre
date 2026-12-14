@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, RefObject } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp02Icon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { answerPlaceholder, questionPosition, QUESTION_COMPOSER_COPY as COPY } from "@milagre/shared/question-composer";
+import {
+  answerPlaceholder,
+  questionPosition,
+  questionSelection,
+  saveQuestionSelection,
+  QUESTION_COMPOSER_COPY as COPY,
+} from "@milagre/shared/question-composer";
 import type { AgentQuestion, QuestionAnswers, QuestionImages, QuestionRequest } from "../../model";
 import {
   advancesOnPick,
@@ -27,6 +33,7 @@ import { Icon } from "../primitives/Icon";
 import { Tabs } from "../primitives/Tabs";
 
 export type ComposerQuestionProps = {
+  selectionKey?: string;
   request: QuestionRequest;
   waiting: number;
   onAnswer: (answers: QuestionAnswers | null, images?: QuestionImages) => void;
@@ -103,9 +110,11 @@ function withComposerImages(drafts: QuestionDrafts, question: AgentQuestion, ima
   return setAnswerImages(drafts, question, [...(draftOf(drafts, question.id).images ?? []), ...images.images]);
 }
 
-function useComposerQuestion({ request, waiting, onAnswer }: ComposerQuestionProps, images: ImageDraft) {
-  const [drafts, setDrafts] = useState<QuestionDrafts>({});
-  const [selected, setSelected] = useState(0);
+function useComposerQuestion({ request, waiting, onAnswer, selectionKey }: ComposerQuestionProps, images: ImageDraft) {
+  const [drafts, setDrafts] = useState<QuestionDrafts>(() =>
+    Object.fromEntries(Object.entries(questionSelection(selectionKey)?.picked ?? {}).map(([id, picked]) => [id, { picked, typed: "" }])),
+  );
+  const [selected, setSelected] = useState(() => questionSelection(selectionKey)?.page ?? 0);
   const optionsRef = useRef<HTMLDivElement>(null);
   const focusOptions = useRef(false);
   const questions = request.questions;
@@ -113,6 +122,12 @@ function useComposerQuestion({ request, waiting, onAnswer }: ComposerQuestionPro
   const question = questions[active]!;
   const current = withComposerImages(drafts, question, images);
   const ready = primaryEnabled(questions, current, active);
+
+  useEffect(() => {
+    if (!selectionKey || sendsOnPick(questions)) return;
+    const picked = Object.fromEntries(Object.entries(drafts).map(([id, draft]) => [id, draft.picked]));
+    saveQuestionSelection(selectionKey, { page: active, picked });
+  }, [selectionKey, questions, active, drafts]);
 
   useEffect(() => {
     if (!focusOptions.current) return;
@@ -132,7 +147,9 @@ function useComposerQuestion({ request, waiting, onAnswer }: ComposerQuestionPro
 
   function send(next: QuestionDrafts) {
     const answers = draftAnswers(questions, next);
-    if (answers) onAnswer(answers, draftImages(questions, next));
+    if (!answers) return;
+    saveQuestionSelection(selectionKey, null);
+    onAnswer(answers, draftImages(questions, next));
   }
 
   function pick(label: string) {
@@ -167,7 +184,10 @@ function useComposerQuestion({ request, waiting, onAnswer }: ComposerQuestionPro
       onSelect={(index) => moveTo(index)}
       onPick={pick}
       onKeyDown={pickWithKey}
-      onSkip={() => onAnswer(null)}
+      onSkip={() => {
+        saveQuestionSelection(selectionKey, null);
+        onAnswer(null);
+      }}
     />
   );
   return {

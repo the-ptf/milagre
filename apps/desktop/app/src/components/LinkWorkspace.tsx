@@ -797,7 +797,7 @@ export function LinkWorkspace({
                         waitingForSubagents={run?.waitingForSubagents}
                         activity={session ? chatActivity(session, run) : undefined}
                         asking={Boolean(question)}
-                        question={composerQuestionFor(run, chatId ? question : undefined, answerQuestion)}
+                        question={composerQuestionFor(chatId, run, question, answerQuestion)}
                         waitingStepIds={run?.approvals.flatMap((request) => (request.stepId ? [request.stepId] : []))}
                         resume={
                           session?.resumeTurn

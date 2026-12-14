@@ -534,7 +534,7 @@ function QuestionInComposer({
   const { composer } = props;
   return (
     <ActivityComposerQuestion
-      key={question.requestId}
+      key={JSON.stringify([client.url, project.path, props.sessionId, question.requestId])}
       hostId={client.url}
       projectPath={project.path}
       sessionId={props.sessionId}

@@ -1,4 +1,19 @@
-import type { AgentQuestion, QuestionRequest } from "./model.ts";
+import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "./model.ts";
+
+type QuestionSelection = { page: number; picked: QuestionAnswers };
+const selections = new Map<string, QuestionSelection>();
+
+export function questionSelection(key: string | undefined) {
+  return key ? selections.get(key) : undefined;
+}
+
+export function saveQuestionSelection(key: string | undefined, selection: QuestionSelection | null) {
+  if (!key) return;
+  selections.delete(key);
+  if (!selection || !Object.values(selection.picked).some((labels) => labels.length)) return;
+  if (selections.size >= 32) selections.delete(selections.keys().next().value!);
+  selections.set(key, selection);
+}
 
 export const QUESTION_COMPOSER_COPY = {
   skip: "Skip",

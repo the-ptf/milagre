@@ -1,8 +1,8 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { ArrowRight01Icon, ArrowUp01Icon, Attachment01Icon, Cancel01Icon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
-import { answerPlaceholder, QUESTION_COMPOSER_COPY as COPY } from "@milagre/shared/question-composer";
+import { answerPlaceholder, questionSelection, saveQuestionSelection, QUESTION_COMPOSER_COPY as COPY } from "@milagre/shared/question-composer";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -25,6 +25,7 @@ export function ComposerQuestion({
   request,
   busy,
   initialAnswers,
+  selectionKey,
   field,
   submit,
   bare = false,
@@ -32,6 +33,7 @@ export function ComposerQuestion({
   request: QuestionRequest;
   busy: boolean;
   initialAnswers: QuestionAnswers;
+  selectionKey?: string;
   field: FieldProps;
   /** On a sheet's own surface: no glass card or shadow around it. */
   bare?: boolean;
@@ -40,13 +42,16 @@ export function ComposerQuestion({
   const { colors } = useTheme();
   const room = useDockRoom();
   const questions = request.questions;
-  const [page, setPage] = useState(() =>
-    Math.max(
-      0,
-      questions.findIndex((q) => !initialAnswers[q.id]?.length),
-    ),
+  const [saved] = useState(() => (Object.keys(initialAnswers).length ? undefined : questionSelection(selectionKey)));
+  const [page, setPage] = useState(
+    () =>
+      saved?.page ??
+      Math.max(
+        0,
+        questions.findIndex((q) => !initialAnswers[q.id]?.length),
+      ),
   );
-  const [picked, setPicked] = useState<QuestionAnswers>(initialAnswers);
+  const [picked, setPicked] = useState<QuestionAnswers>(saved?.picked ?? initialAnswers);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [images, setImages] = useState<AnswerImages>({});
   const [pickError, setPickError] = useState("");
@@ -61,12 +66,18 @@ export function ComposerQuestion({
   const answered = (q: AgentQuestion) => answerOf(q).length > 0 || imagesOf(q).length > 0;
   const ready = !busy && (last ? questions.every(answered) : answered(question));
 
+  useEffect(() => {
+    if (!selectionKey || (questions.length === 1 && !question.multiSelect)) return;
+    saveQuestionSelection(selectionKey, { page, picked });
+  }, [selectionKey, questions.length, question.multiSelect, page, picked]);
+
   function finish(nextPicked: QuestionAnswers, nextTyped = typed) {
     const answers = Object.fromEntries(questions.map((q) => [q.id, answerOf(q, nextPicked, nextTyped)]));
     const open = questions.findIndex((q) => !answers[q.id]?.length && !imagesOf(q).length);
     if (open >= 0) return setPage(open);
     const attached = Object.fromEntries(questions.flatMap((q) => (imagesOf(q).length ? [[q.id, imagesOf(q)]] : [])));
     const shown = (q: AgentQuestion) => [...(answers[q.id] ?? []), ...(imagesOf(q).length ? [`${imagesOf(q).length} photos`] : [])];
+    saveQuestionSelection(selectionKey, null);
     submit(answers, questions.map((q) => `${q.header || q.question}: ${shown(q).join(", ")}`).join("\n"), Object.keys(attached).length ? attached : undefined);
   }
 
@@ -133,7 +144,17 @@ export function ComposerQuestion({
     >
       {!bare && <ComposerGlass radius={radius.composer} />}
       <ScrollView style={{ flexGrow: 0, maxHeight: questionCap(room) }} keyboardShouldPersistTaps="handled">
-        <QuestionHeader request={request} page={page} answered={answered} busy={busy} onSelect={setPage} onSkip={() => submit(null, "")} />
+        <QuestionHeader
+          request={request}
+          page={page}
+          answered={answered}
+          busy={busy}
+          onSelect={setPage}
+          onSkip={() => {
+            saveQuestionSelection(selectionKey, null);
+            submit(null, "");
+          }}
+        />
         <QuestionOptions question={question} picked={picked[question.id] ?? []} busy={busy} onChoose={choose} scrolls={false} />
       </ScrollView>
       {imagesOf(question).length > 0 && (
@@ -181,7 +202,8 @@ export function ActivityComposerQuestion({
   ...props
 }: Omit<ComponentProps<typeof ComposerQuestion>, "initialAnswers"> & { hostId: string; projectPath: string; sessionId: number }) {
   const [initialAnswers] = useState(() => takeActivityDraft(hostId, projectPath, sessionId, props.request.requestId));
-  return <ComposerQuestion {...props} initialAnswers={initialAnswers} />;
+  const selectionKey = JSON.stringify([hostId, projectPath, sessionId, props.request.requestId]);
+  return <ComposerQuestion {...props} initialAnswers={initialAnswers} selectionKey={selectionKey} />;
 }
 
 function QuestionHeader({

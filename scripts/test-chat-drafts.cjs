@@ -24,7 +24,22 @@ state.next_id = 9;
 // A Link that already has a Chat: a new Chat picked for it from the heading must not open that one.
 const link = { id: "f1713d69-569d-405b-a0b2-19bfdf565a76", name: "Shop + API", projectIds: ["p1", "p2"], createdAt: "" };
 const linkState = { next_id: 9, messagesInChats: true, sessions: { 3: { id: 3, agent_name: "Claude", provider: "claude", status: "Idle", title: "Old link chat", workspacePath: "/w", worktrees: [], summary: { count: 1, firstId: 1, lastId: 1, titleLine: "Old link chat" } } }, messages: [], preparations: {} };
+const handlers = new Set();
+let seq = 0;
+window.agentEvent = (chatId, event) => {
+  const update = { chatId, seq: ++seq, event };
+  for (const handler of handlers) handler(update);
+};
+window.ask = (chatId) => {
+  const questions = ["Timing", "OTA host", "Keystore"].map(header => ({
+    id: header, header, question: header + "?", options: [{ label: "First" }, { label: "Second" }], multiSelect: false, allowOther: true, secret: false,
+  }));
+  window.agentEvent(chatId, { type: "turn-started" });
+  window.agentEvent(chatId, { type: "question-request", requestId: "batch", questions });
+};
 window.milagre = new Proxy({
+  getRuns: async () => ({ seq: 0, runs: {} }),
+  onAgentEvent: handler => { handlers.add(handler); return () => handlers.delete(handler); },
   listNamedLinks: async () => [link],
   readLink: async () => ({ state: linkState }),
   readChatMessages: async () => ({ messages: [{ id: 1, session_id: 3, role: "user", body: "Old link chat" }], hasMore: false, total: 1 }),
@@ -195,6 +210,24 @@ async function browserChecks() {
     await expectPermissionMode("Full");
     await screenshot("beta-permission-full");
     console.log("PASS: permission mode is attached to each chat separately");
+
+    const active = `document.querySelector('[data-composer-question] [role=tab][aria-selected=true]')?.textContent`;
+    const first = `document.querySelector('[data-composer-question] [role=radio]')`;
+    await evaluate('window.ask("/fixture#5")');
+    await waitFor(`${active} === "Timing"`);
+    await evaluate(`${first}.click()`);
+    await waitFor(`${active} === "OTA host"`);
+    await openChat("Alpha chat");
+    await promptIs("Draft for alpha");
+    await evaluate('window.ask("/fixture#3")');
+    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
+    await openChat("Beta chat");
+    await waitFor(`${active} === "OTA host"`);
+    await evaluate(`document.querySelector('[data-composer-question] [role=tab]').click()`);
+    await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "true"`);
+    await evaluate(`for (const chatId of ["/fixture#3", "/fixture#5"]) window.agentEvent(chatId, { type: "turn-completed" })`);
+    await promptIs("Draft for beta");
+    console.log("PASS: the pending answer and active question stay with their Chat even when request IDs match");
 
     await newChat();
     await type("Keep this draft visible");
