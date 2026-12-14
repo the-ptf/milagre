@@ -34,6 +34,7 @@ import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { ImportDialog } from "./settings/ImportDialog";
 import { lazyView } from "../lib/lazy-view";
 import { SETTINGS_INDEX } from "../lib/settings-index";
+import { settingsEntryPage } from "../lib/settings-commands";
 import { SECTION_KEYWORDS, SECTION_TITLES } from "../lib/settings-sections";
 import { findSetting } from "../lib/settings-find";
 import { SettingsTitle } from "./settings/SettingsTitle";
@@ -180,14 +181,21 @@ export function SettingsNav({
         icon: item.icon,
         open: () => onSelect(item.key),
       })),
-      ...SETTINGS_INDEX.filter((entry) => (entry.page !== "fleet" || fleetEnabled) && !(replaced && FLEET_REPLACES.has(entry.page))).map((entry) => ({
-        ...entry,
-        key: `row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
-        open: () => {
-          onSelect(entry.page);
-          findSetting(entry.page, entry.title);
-        },
-      })),
+      ...SETTINGS_INDEX.flatMap((entry) => {
+        const page = settingsEntryPage(entry, { enabled: fleetEnabled, replaced });
+        if (!page) return [];
+        return [
+          {
+            ...entry,
+            page,
+            key: `row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
+            open: () => {
+              onSelect(page);
+              findSetting(page, entry.title);
+            },
+          },
+        ];
+      }),
       ...computers.map((computer) => ({
         key: `computer:${computer.id}`,
         page: "computer",

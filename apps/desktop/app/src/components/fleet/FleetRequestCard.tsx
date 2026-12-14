@@ -5,6 +5,7 @@ import { Button, IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { FleetCode } from "./FleetCode";
+import { useMotionScale } from "../../lib/ease";
 
 export const KIND_ICON = { laptop: LaptopIcon, desktop: ComputerIcon, phone: SmartphoneIcon, tablet: Tablet01Icon } as const;
 const CARD = "relative rounded-window bg-surface p-3.5 shadow-overlay";
@@ -44,12 +45,13 @@ export function FleetRequestCard({
   onDeny: () => void;
   onAllow: () => void;
 }) {
+  const live = useMotionScale() > 0;
   return (
     <div role="alertdialog" aria-label={title} data-fleet-request={id} className={`${CARD} fleet-request-in ${flash ? "ring-2 ring-orange" : ""}`}>
       <div className="flex items-start gap-2.5">
         <span className="relative flex size-9 shrink-0 items-center justify-center rounded-card bg-field text-ink-2">
           <Icon icon={KIND_ICON[kind]} size={18} />
-          <span aria-hidden className="fleet-ring absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-orange ring-2 ring-surface" />
+          <span aria-hidden className={`${live ? "fleet-ring" : ""} absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-orange ring-2 ring-surface`} />
         </span>
         <div className="grid min-w-0 flex-1 gap-px">
           <span className="text-13 font-semibold text-ink">{title}</span>

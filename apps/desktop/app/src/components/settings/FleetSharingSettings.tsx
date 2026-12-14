@@ -16,6 +16,7 @@ export function FleetSharingSettings({ state, snapshot }: { state: FleetState; s
   const [pairs, setPairs] = useState<{ key: string; name: string | null }[]>([]);
   const [review, setReview] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     void local()
       .listProjects()
@@ -27,8 +28,12 @@ export function FleetSharingSettings({ state, snapshot }: { state: FleetState; s
       .catch(() => {});
   }, []);
   const run = (command: Parameters<typeof runFleet>[0]) => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    runFleet(command).catch((cause) => setError(ipcErrorMessage(cause)));
+    runFleet(command)
+      .catch((cause) => setError(ipcErrorMessage(cause)))
+      .finally(() => setBusy(false));
   };
   const reviewable = pairs.filter((pair) => snapshot.members.some((member) => member.key === pair.key) && !state.migrated.includes(pair.key));
   return (
@@ -40,6 +45,7 @@ export function FleetSharingSettings({ state, snapshot }: { state: FleetState; s
             <SettingCheckbox
               label={`Share ${project.name}`}
               checked={!state.excluded.includes(project.path)}
+              disabled={busy}
               onChange={(on) =>
                 run({ op: "exclude", excluded: on ? state.excluded.filter((path) => path !== project.path) : [...state.excluded, project.path] })
               }
@@ -59,7 +65,7 @@ export function FleetSharingSettings({ state, snapshot }: { state: FleetState; s
             </Row>
           ))}
           <div className="flex justify-end px-4 py-2">
-            <Button variant="secondary" size={28} disabled={!review.length} onClick={() => run({ op: "migrate", keys: review })}>
+            <Button variant="secondary" size={28} disabled={busy || !review.length} onClick={() => run({ op: "migrate", keys: review })}>
               Use fleet access
             </Button>
           </div>

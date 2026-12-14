@@ -7,7 +7,7 @@ import { Icon } from "./settings-parts";
 export type MapItem = MapMachine<MapState> & { ghost?: boolean };
 
 const KIND_ICON = { laptop: LaptopIcon, desktop: ComputerIcon, phone: SmartphoneIcon, tablet: Tablet01Icon } as const;
-export const STROKE: Record<MapState, string> = {
+const STROKE: Record<MapState, string> = {
   active: "var(--green)",
   standby: "var(--ink-4)",
   offline: "var(--ink-4)",
@@ -31,7 +31,7 @@ const PILL: Record<MapState, string> = {
   waiting: "bg-orange-tint text-orange-ink",
   connecting: "bg-surface text-ink-2 shadow-hairline",
 };
-export const DASH: Partial<Record<MapState, string>> = { offline: "4 4", waiting: "6 4", connecting: "3 5" };
+const DASH: Partial<Record<MapState, string>> = { offline: "4 4", waiting: "6 4", connecting: "3 5" };
 const STATE_LABEL: Record<MapState, string> = {
   active: "in use",
   standby: "standby",
@@ -81,11 +81,11 @@ export function MachineTile({ kind, state, hub = false, live = false }: { kind: 
   );
 }
 
-function cardLook(machine: MapItem, selected: boolean, dimmed: boolean, fleet: boolean) {
+function cardLook(machine: MapItem, selected: boolean, dimmed: boolean, fleet: boolean, live: boolean) {
   if (machine.ghost) return "border-[1.5px] border-dashed border-line-strong bg-transparent hover:bg-hover";
   const state =
     machine.state === "waiting"
-      ? "fleet-waiting bg-orange-tint shadow-[0_0_0_1.5px_var(--orange)]"
+      ? `${live ? "fleet-waiting" : ""} bg-orange-tint shadow-[0_0_0_1.5px_var(--orange)]`
       : `bg-surface shadow-card ${fleet ? "hover:shadow-raised" : ""} ${fleet && machine.state === "offline" ? "opacity-70" : ""}`;
   return `${state} ${selected ? "ring-2 ring-ink" : ""} ${dimmed ? "opacity-40" : ""}`;
 }
@@ -124,7 +124,7 @@ export function MachineCard<M extends MapItem>({
     "aria-label": label,
     title: label,
     style: { left: rect.x, top: rect.y, width: rect.width, height: rect.height },
-    className: `absolute flex items-center gap-3 rounded-card px-3 transition-[opacity,box-shadow,background-color] ${cardLook(machine, selected, dimmed, fleet)}`,
+    className: `absolute flex items-center gap-3 rounded-card px-3 transition-[opacity,box-shadow,background-color] ${cardLook(machine, selected, dimmed, fleet, live)}`,
   };
   if (!onClick)
     return (

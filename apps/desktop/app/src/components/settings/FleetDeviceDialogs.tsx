@@ -150,7 +150,13 @@ export function JoinFleetDialog({ initialLink = "", onClose }: { initialLink?: s
   };
   if (step === "wait")
     return (
-      <Dialog data-fleet-join="wait" title="Waiting for an admin" description="A request popped up for every admin. Check they see this code." width={480}>
+      <Dialog
+        data-fleet-join="wait"
+        title="Waiting for an admin"
+        description="A request popped up for every admin. Check they see this code."
+        onClose={onClose}
+        width={480}
+      >
         <div className="mt-5 grid justify-items-center gap-4">
           <FleetCode code={membership.status === "pending" ? membership.code : ""} big />
           <span className="flex items-center gap-1.5 text-12 text-ink-2">
@@ -171,6 +177,7 @@ export function JoinFleetDialog({ initialLink = "", onClose }: { initialLink?: s
         data-fleet-join="done"
         title="You're in the fleet"
         description="An admin allowed this computer. Its shared computers are in your sidebar."
+        onClose={onClose}
         width={480}
         actions={<Button onClick={onClose}>Done</Button>}
       />
@@ -245,10 +252,21 @@ export function ChangeAccessDialog({
   computerDetail: (member: FleetMember) => string;
   onClose: () => void;
 }) {
+  const [revision, setRevision] = useState(snapshot.revision);
   const [access, setAccess] = useState<FleetAccess>(member.access);
   const [computers, setComputers] = useState<FleetComputerChoice>(member.scope);
   const [role, setRole] = useState(member.role);
   const [error, setError] = useState("");
+  const reload = async () => {
+    const state = await runFleet({ op: "read" });
+    const latest = state.snapshot && "members" in state.snapshot ? state.snapshot : null;
+    const current = latest?.members.find((candidate) => candidate.id === member.id);
+    if (!latest || !current) return;
+    setRevision(latest.revision);
+    setAccess(current.access);
+    setComputers(current.scope);
+    setRole(current.role);
+  };
   const [busy, setBusy] = useState(false);
   const options = fleetComputerOptions(snapshot, me)
     .filter((option) => option.id !== member.id)
@@ -257,10 +275,11 @@ export function ChangeAccessDialog({
     setBusy(true);
     setError("");
     try {
-      await runFleet({ op: "edit", id: member.id, revision: snapshot.revision, access, scope: computers, role });
+      await runFleet({ op: "edit", id: member.id, revision, access, scope: computers, role });
       onClose();
     } catch (cause) {
       setError(ipcErrorMessage(cause));
+      await reload().catch(() => {});
       setBusy(false);
     }
   };

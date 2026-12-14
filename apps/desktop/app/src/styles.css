@@ -2502,10 +2502,10 @@ dialog [data-slot="appearance-preview-fade"] {
 
 /* Fleet: a join request slides in at the top right, its orange dot rings while it waits, and a device in use breathes. */
 .fleet-request-in {
-  animation: fleet-request-in 340ms var(--ease-slide) both;
+  animation: fleet-request-in calc(340ms * var(--motion-scale)) var(--ease-slide) both;
 }
 .fleet-request-out {
-  animation: fleet-request-out 240ms var(--ease-enter) forwards;
+  animation: fleet-request-out calc(240ms * var(--motion-scale)) var(--ease-enter) forwards;
 }
 .fleet-ring {
   animation: fleet-ring 1.6s ease-out infinite;

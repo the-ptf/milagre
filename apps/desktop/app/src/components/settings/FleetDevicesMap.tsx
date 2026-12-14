@@ -16,7 +16,7 @@ import { KIND_ICON } from "../fleet/FleetRequestCard";
 import { Icon } from "./settings-parts";
 import { usePairedDeviceRoutes } from "./ThisMacMap";
 
-export const STATE_TEXT: Record<MapState, string> = {
+const STATE_TEXT: Record<MapState, string> = {
   active: "In use",
   standby: "Standby",
   offline: "Offline",
@@ -70,7 +70,9 @@ export function computerDetailFor(computers: ComputerView[], me: FleetMember) {
 }
 
 export type DeviceActions = {
-  canManage: (machine: FleetMapMachine) => boolean;
+  canChangeAccess: (machine: FleetMapMachine) => boolean;
+  canRemove: (machine: FleetMapMachine) => boolean;
+  connect: (machine: FleetMapMachine) => void;
   remove: (machine: FleetMapMachine) => void;
   tryNow: (machine: FleetMapMachine) => void;
   changeAccess: (machine: FleetMapMachine) => void;
@@ -86,7 +88,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function StateChip({ state }: { state: MapState }) {
+function StateChip({ state }: { state: MapState }) {
   return (
     <span
       data-device-state={state}
@@ -116,7 +118,7 @@ function DevicePopover({
 }) {
   const [openedAt] = useState(() => Date.now());
   const offlineComputer = machine.state === "offline" && machine.direction !== "in" && Boolean(machine.computerId);
-  const manage = actions.canManage(machine);
+  const connectable = Boolean(machine.member?.host) && machine.direction !== "in" && !machine.computerId;
   const act = (run: (machine: FleetMapMachine) => void) => () => {
     onClose();
     run(machine);
@@ -155,13 +157,18 @@ function DevicePopover({
               Try now
             </Button>
           )}
-          {!offlineComputer && machine.member && manage && (
+          {connectable && (
+            <Button variant="secondary" size={28} className="flex-1" data-device-connect onClick={act(actions.connect)}>
+              Connect
+            </Button>
+          )}
+          {!offlineComputer && !connectable && actions.canChangeAccess(machine) && (
             <Button variant="secondary" size={28} className="flex-1" data-device-change-access onClick={act(actions.changeAccess)}>
               <Icon icon={SecurityCheckIcon} size={14} />
               Change access
             </Button>
           )}
-          {machine.state !== "waiting" && manage && (
+          {actions.canRemove(machine) && (
             <Button variant="danger-ghost" size={28} data-device-remove onClick={act(actions.remove)}>
               Remove
             </Button>

@@ -396,7 +396,7 @@ export function DevicesSettings({ fleet = false }: { fleet?: boolean }) {
 
   const on = status?.state === "on" && status.qrSvg && status.pairingLink;
   // Showing the QR is what invites a new device to pair, so it opens the window; a status that arrives later keeps the countdown honest.
-  const showingQr = Boolean(on) && status?.pairingUntil !== undefined;
+  const showingQr = !fleet && Boolean(on) && status?.pairingUntil !== undefined;
   useEffect(() => {
     if (!showingQr) return;
     let live = true;
@@ -473,9 +473,9 @@ export function DevicesSettings({ fleet = false }: { fleet?: boolean }) {
           onAllowPairing={() => run(() => window.milagre.openPhonePairing())}
         />
       )}
+      <PendingDevicesGroup />
       {!fleet && (
         <>
-          <PendingDevicesGroup />
           {computers.length > 0 && <DeviceGroup devices={computers} fresh={paired.fresh} now={paired.now} busy={busy} onRemove={removeDevice} />}
           <DeviceGroup
             devices={phones}

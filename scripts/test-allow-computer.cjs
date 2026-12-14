@@ -311,6 +311,16 @@ async function fleetChecks({ evaluate, waitFor, prompt, screenshot }) {
   await screenshot("fleet-devices-page");
   console.log("PASS: Settings shows a count on Devices, and the map holds the request as a Waiting node");
 
+  const two = [joining("ipad", "Studio iPad", "phone", now + 40_000), joining("watch", "Ana's Watch", "phone", now + 40_000)];
+  await evaluate(`window.__fleet.set(${JSON.stringify(fleetState(two))})`);
+  await slowWait(`!!document.querySelector('[data-map-machine="request:watch"]') && !!${inCard("[data-fleet-request-position]")}`);
+  assert.equal(await evaluate(`${card}.textContent.includes("Studio iPad")`), true, "the oldest request is on top");
+  await evaluate(`document.querySelector('[data-map-machine="request:watch"]').click()`);
+  await slowWait(`!!document.querySelector('[data-device-popover="request:watch"] [data-device-show-request]')`);
+  await evaluate(`document.querySelector('[data-device-popover="request:watch"] [data-device-show-request]').click()`);
+  await slowWait(`${card}?.textContent.includes("Ana's Watch wants to join your fleet")`);
+  console.log("PASS: Show request on the map brings that request to the top card");
+
   const ipad = { ...joining("ipad", "Studio iPad", "phone", now + 40_000).member, role: "member", access: "chats", scope: "all" };
   await evaluate(`window.__fleet.set(${JSON.stringify(fleetState([], [ipad]))})`);
   await slowWait(`document.querySelector('[data-fleet-answered]')?.textContent.includes("Allowed on another computer")`);

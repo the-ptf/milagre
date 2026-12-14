@@ -1,4 +1,15 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { MAP_ZOOM, fitZoom, layoutMachineMap, matchesMachine, zoomStep, type MapMachineKind, type MapPoint } from "@milagre/shared/computer-map";
 import { ZoomBar } from "../primitives/ZoomBar";
@@ -44,6 +55,11 @@ export function ComputerMap<M extends MapItem>({
   const [query, setQuery] = useState("");
   const [view, setView] = useState<{ zoom: number; pan: MapPoint } | null>(null);
   const anchor = useRef<HTMLButtonElement | null>(null);
+  const [anchored, setAnchored] = useState<HTMLButtonElement | null>(null);
+  const attach = useCallback((element: HTMLButtonElement | null) => {
+    anchor.current = element;
+    setAnchored(element);
+  }, []);
   const fitted = useMemo(() => {
     if (!size) return null;
     const zoom = fitZoom(layout, size);
@@ -146,7 +162,7 @@ export function ComputerMap<M extends MapItem>({
           {layout.machines.map((machine) => (
             <MachineCard
               key={machine.id}
-              ref={machine.id === fleet?.selected ? anchor : undefined}
+              ref={machine.id === fleet?.selected ? attach : undefined}
               machine={machine}
               dimmed={dimmed(machine.id)}
               selected={machine.id === fleet?.selected}
@@ -157,7 +173,7 @@ export function ComputerMap<M extends MapItem>({
           ))}
         </div>
       )}
-      {selected && fleet?.renderPopover?.(selected, anchor)}
+      {selected && anchored && <Fragment key={selected.id}>{fleet?.renderPopover?.(selected, anchor)}</Fragment>}
       {real.length > 0 ? (
         <label className="absolute top-3 left-3 flex h-8 w-56 items-center gap-2 rounded-control bg-surface px-2.5 text-ink-3 shadow-raised">
           <Icon icon={Search01Icon} size={14} />

@@ -128,6 +128,20 @@ test("fleetMapMachines puts a pending request on the left as Waiting and joins f
   assert.equal(byId.get("member:rafa")?.state, "standby");
   assert.match(byId.get("member:rafa")?.detail ?? "", /^Chats only · /);
   assert.equal(byId.get("member:pixel")?.related, false);
+  assert.equal(byId.get("member:rafa")?.deviceKey, "key-rafa", "a member also paired directly keeps its pairing to remove");
+});
+
+test("a fleet computer that refused this one reads as access removed, not offline", () => {
+  const me = member("mbp", { host: host("h-mbp") });
+  const studio = member("studio", { host: host("h-studio") });
+  const [machine] = fleetMapMachines({
+    snapshot: snapshot([me, studio]),
+    computers: [{ id: "c1", hostId: "h-studio", name: "Studio", state: "refused", route: null, relayHost: "", lastSeen: 1, message: null }],
+    devices: [],
+    others: [],
+    now: 1_000_000,
+  });
+  assert.equal(machine?.state, "degraded");
 });
 
 test("fleetDirectPairings keeps only pairings and computers that aren't fleet members", () => {

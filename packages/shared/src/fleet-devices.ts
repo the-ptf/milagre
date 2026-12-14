@@ -151,13 +151,23 @@ const computerState = (state: FleetComputerInput["state"] | undefined): MapState
   if (state === "online") return "active";
   if (state === "connecting" || state === "reconnecting") return "connecting";
   if (state === "off") return "standby";
+  if (state === "refused") return "degraded";
   return "offline";
 };
 
 function drivenLine(view: FleetComputerInput | undefined, now: number) {
   if (!view) return { state: "offline" as const, route: "Offline", detail: "Not shared yet" };
   const state = computerState(view.state);
-  const route = state === "active" ? routeName(view.route, view) : state === "connecting" ? "Connecting" : state === "standby" ? "Off" : "Offline";
+  const route =
+    state === "active"
+      ? routeName(view.route, view)
+      : state === "connecting"
+        ? "Connecting"
+        : state === "standby"
+          ? "Off"
+          : state === "degraded"
+            ? "Refused"
+            : "Offline";
   const detail =
     state === "active"
       ? "Active now"

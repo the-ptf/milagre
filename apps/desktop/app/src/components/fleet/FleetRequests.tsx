@@ -67,12 +67,23 @@ function AnsweredItem({ answer }: { answer: FleetDirectory["answers"][number] })
   return <FleetAnsweredCard id={id} allowed={answer.outcome === "allowed"} title={answeredTitle(answer)} detail={answeredDetail(answer)} leaving={leaving} />;
 }
 
-function openItems(snapshot: FleetSnapshot | null, me: FleetMember | null, direct: PendingDevice[], later: ReadonlySet<string>, now: number): Item[] {
-  const fleet = me && snapshot && canAnswerRequests(me) ? snapshot.requests.filter((request) => request.until > now && !later.has(request.member.id)) : [];
-  return [
+const laterKey = (item: Item) => (item.fleet ? `${item.id}:${item.fleet.code}` : `${item.id}:${item.direct?.code ?? ""}`);
+
+function openItems(
+  snapshot: FleetSnapshot | null,
+  me: FleetMember | null,
+  direct: PendingDevice[],
+  later: ReadonlySet<string>,
+  focus: string,
+  now: number,
+): Item[] {
+  const fleet = me && snapshot && canAnswerRequests(me) ? snapshot.requests.filter((request) => request.until > now) : [];
+  const items: Item[] = [
     ...fleet.map((request) => ({ id: `fleet:${request.member.id}`, fleet: request })),
-    ...direct.filter((device) => !later.has(device.key)).map((device) => ({ id: `direct:${device.key}`, direct: device })),
-  ];
+    ...direct.map((device) => ({ id: `direct:${device.key}`, direct: device })),
+  ].filter((item) => item.id === focus || !later.has(laterKey(item)));
+  const focused = items.find((item) => item.id === focus);
+  return focused ? [focused, ...items.filter((item) => item !== focused)] : items;
 }
 
 export function FleetRequests() {
@@ -85,12 +96,13 @@ export function FleetRequests() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
   const [flashing, setFlashing] = useState("");
+  const [focus, setFocus] = useState("");
   const member = directory.membership.status === "member" ? directory.membership : null;
   const snapshot = member?.snapshot ?? null;
   const me = member?.me ?? null;
   const hasAny = Boolean(snapshot?.requests.length || direct.length || directory.answers.length);
   const now = useNow(hasAny);
-  const items = openItems(snapshot, me, direct, later, now);
+  const items = openItems(snapshot, me, direct, later, focus, now);
   const top = items[0];
   const answers = directory.answers;
   const shown = answers.length > 0 || Boolean(top);
@@ -109,13 +121,18 @@ export function FleetRequests() {
   useEffect(() => {
     const { id, count } = directory.flash;
     if (!count) return;
-    setLater((current) => new Set([...current].filter((key) => key !== id)));
+    setFocus(`fleet:${id}`);
     setFlashing(`fleet:${id}`);
     const timer = setTimeout(() => setFlashing(""), 700);
     return () => clearTimeout(timer);
   }, [directory.flash]);
 
   if (!shown) return null;
+
+  const defer = (item: Item) => {
+    if (focus === item.id) setFocus("");
+    setLater((current) => new Set([...current, laterKey(item)]));
+  };
 
   const run = async (item: Item, allow: boolean, choice?: Choice) => {
     setBusy(true);
@@ -148,7 +165,7 @@ export function FleetRequests() {
           code={device.code ?? null}
           caption={FLEET_CODE_CAPTION}
           position={position}
-          onLater={() => setLater((current) => new Set([...current, device.key]))}
+          onLater={() => defer(item)}
           armed={armed}
           busy={busy}
           error={error}
@@ -186,7 +203,7 @@ export function FleetRequests() {
         code={request.code}
         caption={FLEET_CODE_CAPTION}
         position={position}
-        onLater={() => setLater((current) => new Set([...current, request.member.id]))}
+        onLater={() => defer(item)}
         pickers={
           <>
             <FleetAccessSelect value={choice.access} options={accessOptionsFor(me!)} onChange={(access) => choose({ ...choice, access })} />

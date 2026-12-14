@@ -7,7 +7,7 @@ import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { useComputers } from "../../lib/computers";
 import { bridgeFor } from "../../lib/computer-bridge";
 import { onFleetInvitation } from "../../lib/fleet-invitation";
-import { flashFleetRequest, runFleet, useFleetDirectory, watchFleetClosely } from "../../lib/fleet-store";
+import { connectFleetComputer, flashFleetRequest, runFleet, useFleetDirectory, watchFleetClosely } from "../../lib/fleet-store";
 import { showToast } from "../../lib/toast";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
@@ -52,25 +52,43 @@ function useHidden() {
   return [hidden, hide] as const;
 }
 
-async function commitRemove(machine: FleetMapMachine) {
-  if (machine.member) return runFleet({ op: "remove", id: machine.member.id });
-  if (machine.deviceKey) return bridgeFor(LOCAL_COMPUTER).removeDevice(machine.deviceKey);
-  if (machine.computerId) return window.milagre.computers.remove(machine.computerId);
+type Removal = "fleet" | "pairing" | "computer";
+
+function removalOf(machine: FleetMapMachine, me: FleetMember | null): Removal | null {
+  if (machine.request || machine.ghost) return null;
+  if (machine.member && me?.role === "admin" && machine.member.id !== me.id) return "fleet";
+  if (machine.deviceKey) return "pairing";
+  if (!machine.member && machine.computerId) return "computer";
+  return null;
 }
+
+function commitRemove(machine: FleetMapMachine, removal: Removal) {
+  if (removal === "fleet") return runFleet({ op: "remove", id: machine.member!.id });
+  if (removal === "pairing") return bridgeFor(LOCAL_COMPUTER).removeDevice(machine.deviceKey!);
+  return window.milagre.computers.remove(machine.computerId!);
+}
+
+const REMOVED: Record<Removal, (name: string) => string> = {
+  fleet: (name) => `Removed ${name} from your fleet`,
+  pairing: (name) => `Unpaired ${name} from this computer`,
+  computer: (name) => `Removed ${name}`,
+};
 
 function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean) => void, openAccess: (member: FleetMember) => void): DeviceActions {
   return useMemo(
     () => ({
-      canManage: (machine) => {
-        if (machine.request) return false;
-        if (machine.member) return me?.role === "admin" && machine.member.id !== me.id;
-        return Boolean(machine.deviceKey || machine.computerId);
+      canChangeAccess: (machine) => Boolean(machine.member) && me?.role === "admin" && machine.member?.id !== me.id,
+      canRemove: (machine) => removalOf(machine, me) !== null,
+      connect: (machine) => {
+        if (machine.member) void connectFleetComputer(machine.member.id).catch((cause: unknown) => showToast({ text: ipcErrorMessage(cause), tone: "error" }));
       },
       remove: (machine) => {
+        const removal = removalOf(machine, me);
+        if (!removal) return;
         hide(machine.id, true);
         let undone = false;
         showToast({
-          text: machine.member ? `Removed ${machine.name} from your fleet` : `Removed ${machine.name}`,
+          text: REMOVED[removal](machine.name),
           actions: [
             {
               label: "Undo",
@@ -83,7 +101,7 @@ function useDeviceActions(me: FleetMember | null, hide: (id: string, on: boolean
           onEnd: () =>
             window.setTimeout(() => {
               if (undone) return;
-              commitRemove(machine).catch((cause: unknown) => {
+              commitRemove(machine, removal).catch((cause: unknown) => {
                 hide(machine.id, false);
                 showToast({ text: ipcErrorMessage(cause), tone: "error" });
               });

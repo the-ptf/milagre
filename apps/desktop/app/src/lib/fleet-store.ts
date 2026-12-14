@@ -15,6 +15,7 @@ import {
 } from "@milagre/shared/fleet-devices";
 import { bridgeFor } from "./computer-bridge";
 import { useFleetSetting } from "./fleet-setting";
+import { updateSettings } from "./settings";
 
 const LOCAL_MS = 3000;
 const READ_MS = 15_000;
@@ -126,7 +127,10 @@ export function dismissFleetAnswer(id: string) {
 
 export const flashFleetRequest = (id: string) => publish({ flash: { id, count: directory.flash.count + 1 } });
 
-export const connectFleetComputer = (id: string) => local().fleetConnect(id);
+export async function connectFleetComputer(id: string) {
+  await local().fleetConnect(id);
+  updateSettings({ otherComputers: true });
+}
 
 export function useFleetReplacesPairing() {
   const enabled = useFleetSetting();
