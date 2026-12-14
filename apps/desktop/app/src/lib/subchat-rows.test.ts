@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeFamilyRoot, chatFamily, jumpChatRows, rowKeys, shownChats, standInRow } from "./subchat-rows.ts";
+import { activeFamilyRoot, chatFamily, jumpChatRows, railFamilies, rowKeys, shownChats, standInRow } from "./subchat-rows.ts";
 
 const row = (id: string, parent?: string) => ({ id, label: id, ...(parent ? { parent } : {}) });
 
@@ -134,5 +134,23 @@ test("the ⌘1–9 shortcuts skip Done and snoozed Chats, pins first", () => {
   assert.deepEqual(
     jumpChatRows(rows, "/p", new Set()).map((item) => item.id),
     ["4", "1"],
+  );
+});
+
+test("rail: sub-Chats ride on their nearest listed ancestor instead of getting their own icon", () => {
+  const families = railFamilies([
+    { scopeKey: "/a", row: row("1") },
+    { scopeKey: "/a", row: row("2", "1") },
+    { scopeKey: "/a", row: row("3", "2") },
+    { scopeKey: "/a", row: row("4", "9") },
+    { scopeKey: "/b", row: row("2", "1") },
+  ]);
+  assert.deepEqual(
+    families.map(({ scopeKey, family }) => [scopeKey, family.map((chat) => chat.id)]),
+    [
+      ["/a", ["1", "2", "3"]],
+      ["/a", ["4"]],
+      ["/b", ["2"]],
+    ],
   );
 });
