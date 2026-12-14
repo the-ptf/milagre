@@ -66,9 +66,10 @@ export function useAgentRuns(onState: (projectPath: string, state: CoordinatorSt
     let recovered = false;
     const unsubscribe = stateEvents.onAgentEvent(({ chatId, event, state, seq }) => {
       if (state) hold();
-      if (eventIsNew(taken.current, chatId, seq))
+      if (eventIsNew(taken.current, chatId, seq)) {
+        if (event.type === "question-resolved") saveQuestionSelection(questionSelectionKey(chatId, event.requestId), null);
         events.push({ chatId, event, model: event.type === "turn-started" ? modelForRef.current(chatId) : "" }, Boolean(state) || isUrgentRunEvent(event));
-      else if (state) events.flush();
+      } else if (state) events.flush();
       if (state) onStateRef.current(projectOfKey(chatId), state);
     });
     const recover = window.milagre.onRuntimeSnapshot?.((snapshot) => {

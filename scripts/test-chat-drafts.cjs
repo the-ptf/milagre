@@ -238,6 +238,14 @@ async function browserChecks() {
     await waitFor(`${active} === "Timing" && ${first}.getAttribute("aria-checked") === "false"`);
     await openChat("Alpha chat");
     await waitFor(`${active} === "Keystore" && ${first}.getAttribute("aria-checked") === "false"`);
+    await evaluate(`${first}.click()`);
+    await waitFor(`${first}.getAttribute("aria-checked") === "true"`);
+    await evaluate(`window.agentEvent("/fixture#3", { type: "question-resolved", requestId: "batch", outcome: "cancelled" })`);
+    await promptIs("Draft for alpha");
+    await evaluate('window.ask("/fixture#3")');
+    await waitFor(`${active} === "Timing"`);
+    await evaluate(`document.querySelector('[data-composer-question] [data-tab="2"]').click()`);
+    await waitFor(`${active} === "Keystore" && ${first}.getAttribute("aria-checked") === "false"`);
     await openChat("Beta chat");
     await evaluate(`for (const chatId of ["/fixture#3", "/fixture#5"]) window.agentEvent(chatId, { type: "turn-completed" })`);
     await promptIs("Draft for beta");
