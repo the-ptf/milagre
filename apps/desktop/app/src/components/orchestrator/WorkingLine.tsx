@@ -61,7 +61,7 @@ export function WorkingLine({
           variant="quiet"
           size={24}
           data-orchestrator-stop
-          className="[@media(hover:hover)_and_(pointer:fine)]:group-[:not(:hover,:focus-within)]/working:opacity-0"
+          className="[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-[:not(:hover,:focus-within)]/working:opacity-0"
           onClick={() => onStop(messageId)}
         >
           Stop
