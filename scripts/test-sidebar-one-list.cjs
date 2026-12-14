@@ -25,7 +25,10 @@ const states = {
     session(6, "Done shop chat", 90, { done_at: minutes(60) }),
     session(5, "Snoozed shop chat", 20, { snoozed_until: Date.now() + 45 * 60000 }),
   ]),
-  "/work/api": state([session(4, "API chat", 30, { unread: true })]),
+  "/work/api": state([
+    session(4, "API chat", 30, { unread: true }),
+    ...(new URLSearchParams(location.search).has("long") ? Array.from({ length: 300 }, (_, index) => session(100 + index, \`Long list chat \${index}\`, 1000 + index)) : []),
+  ]),
 };
 window.milagre = {
   fleetSetting: async () => false,
@@ -369,9 +372,19 @@ async function browserChecks() {
     assert.equal(await evaluate(`!!${row(1)}.querySelector("[data-row] [data-chat-project-icon]")`), false, "No Project icon before the title");
     assert.equal(JSON.parse(await evaluate(`localStorage.getItem("milagre-settings")`)).chatList, "list");
 
+    await window.loadURL(`${process.argv[2]}?long`);
+    await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 304`);
+    const mounted = `document.querySelectorAll("[data-chat-list-flat] [data-chat-id]:not([data-row-placeholder])").length`;
+    assert.ok((await evaluate(mounted)) < 100, "A long list mounts only the rows near the visible part");
+    const [first, last] = await evaluate(`[...document.querySelectorAll("[data-chat-list-flat] [data-chat-id]")].filter((_, index, all) => index === 0 || index === all.length - 1).map((node) => node.dataset.chatId)`);
+    assert.equal(await evaluate(`${row(last)}.hasAttribute("data-row-placeholder")`), true, "The last row stands in as a placeholder");
+    await evaluate(`${row(last)}.scrollIntoView()`);
+    await waitFor(`!${row(last)}.hasAttribute("data-row-placeholder") && !!${row(last)}.querySelector("[data-chat-title]")`);
+    await waitFor(`${row(first)}.hasAttribute("data-row-placeholder")`);
+
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back",
+      "PASS: the List sidebar (title first) leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back; a 300-Chat list mounts only the rows near view and mounts a row scrolled to",
     );
     app.exit(0);
   } catch (error) {
@@ -388,6 +401,7 @@ async function main() {
     name: "sidebar-one-list-fixture",
     module: "/__sidebar-one-list.tsx",
     route: "/__sidebar-one-list",
+    matchQuery: true,
     fixture,
     vite: {
       configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
