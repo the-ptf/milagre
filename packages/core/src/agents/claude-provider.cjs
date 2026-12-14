@@ -200,11 +200,6 @@ class ClaudeSession {
     return this.state.sessionId;
   }
 
-  /** Holds each tool call until the turn's `toolGate` settles (its undo checkpoint), so the turn can start before the capture ends. */
-  get gatesTools() {
-    return !this.analysisOnly;
-  }
-
   /** The Claude Code process, while it runs; the ports its commands open belong to the chat. */
   get pid() {
     const child = this.child;

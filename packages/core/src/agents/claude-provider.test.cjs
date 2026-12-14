@@ -1620,7 +1620,6 @@ test("Report only denies push and reply in Full, and the next user turn allows b
 
 test("a turn's tool calls wait for its undo capture, and a steered message keeps that wait", async (t) => {
   const { session, calls } = claude(t, { script: scripts.held });
-  assert.equal(session.gatesTools, true);
   let release;
   const toolGate = new Promise((resolve) => {
     release = resolve;

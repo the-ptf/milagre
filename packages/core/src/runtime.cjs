@@ -587,7 +587,7 @@ function createRuntime(options) {
     interrupt: (chatId) => stopChat(chatId),
     ...(options.limitResume?.now ? { now: options.limitResume.now } : {}),
     contextSettings: () => contextSettings.read(),
-    beforeTask: (request) => ({ toolGate: checkpoints.begin(request).catch((error) => console.warn("Checkpoint capture failed:", error.message)) }),
+    beforeTask: (request) => checkpoints.beforeTask(request),
     beforeChatSend: (...args) => routines?.beforeChatSend(...args),
     resumePolicy: (...args) => routines?.resumePolicy(...args),
     beforeSend: async (request) => {

@@ -1,6 +1,7 @@
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { createCheckpoints } = require("./checkpoints.cjs");
 const { checkpointRestoreText } = require("@milagre/shared/checkpoint-restore");
+const { providerCapabilities } = require("@milagre/shared/provider-capabilities");
 
 function agentRestoreNote(context) {
   const files = `${context.restored} ${context.restored === 1 ? "file" : "files"}`;
@@ -12,6 +13,22 @@ function agentRestoreNote(context) {
 
 function registerCheckpoints(commands, { directory, states, busy, ready, note = async () => {}, tell = () => {}, assertWritable = async () => {} }) {
   const preparing = new Set();
+  async function begin(request) {
+    preparing.add(request.chatId);
+    try {
+      await ready();
+      await assertWritable(request.chatId);
+      return await store.begin({
+        chatId: request.chatId,
+        roots: await rootsFor(request.chatId),
+        permissionMode: request.permissionMode,
+        messageId: request.messageId,
+        prompt: request.body,
+      });
+    } finally {
+      preparing.delete(request.chatId);
+    }
+  }
   async function rootsFor(chatId) {
     const scope = projectOfKey(chatId),
       id = sessionIdFromKey(chatId);
@@ -77,21 +94,10 @@ function registerCheckpoints(commands, { directory, states, busy, ready, note = 
       return store.restore(chatId, request);
     },
     capturing: (chatId) => preparing.has(chatId) || store.running(chatId),
-    begin: async (request) => {
-      preparing.add(request.chatId);
-      try {
-        await ready();
-        await assertWritable(request.chatId);
-        return await store.begin({
-          chatId: request.chatId,
-          roots: await rootsFor(request.chatId),
-          permissionMode: request.permissionMode,
-          messageId: request.messageId,
-          prompt: request.body,
-        });
-      } finally {
-        preparing.delete(request.chatId);
-      }
+    beforeTask: async (request) => {
+      const toolGate = begin(request).catch((error) => console.warn("Checkpoint start capture failed:", error.message));
+      if (!providerCapabilities(request.provider).holdsToolCalls) await toolGate;
+      return { toolGate };
     },
     finish: (chatId) => store.finish(chatId),
     discard: (chatId, messageId) => store.discard(chatId, messageId),

@@ -148,3 +148,48 @@ test("the agent's note names the files undone, and says so for a Redo", () => {
   );
   assert.match(agentRestoreNote({ restored: 1, redo: true }), /redid this Chat's changes to 1 file with Redo/);
 });
+
+test("Claude starts its task while the checkpoint is captured; a provider that can't hold tool calls starts after it", async (t) => {
+  for (const provider of ["claude", "codex"]) {
+    const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-gate-")));
+    const project = path.join(dir, "project");
+    await fs.mkdir(project);
+    execFileSync("git", ["init", "-q", project]);
+    await fs.writeFile(path.join(project, "work.txt"), "before");
+    const starts = [];
+    const runtime = createRuntime({
+      dataDir: path.join(dir, "data"),
+      chatsHome: path.join(dir, "chats"),
+      environmentReady: Promise.resolve(),
+      titleModels: {},
+      agentCli: async () => ({ command: "fixture" }),
+      createSession(_provider, options) {
+        const session = {
+          turnActive: false,
+          async startTurn(request) {
+            starts.push({ toolGate: request.toolGate, captured: (await runtime.invoke("checkpoint:list", [{ chatId }])).length });
+            session.turnActive = true;
+            options.emit({ type: "turn-started", turnId: "turn" });
+            return { turnId: "turn" };
+          },
+          async close() {},
+          async interrupt() {},
+        };
+        return session;
+      },
+    });
+    t.after(async () => {
+      await runtime.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    });
+    const opened = await runtime.openProject(project);
+    const id = Object.values(opened.state.sessions)[0].id;
+    const chatId = `${project}#${id}`;
+    await runtime.invoke("chat:send", [{ projectPath: project, sessionId: id, body: "edit", provider, model: "test", permissionMode: "full" }]);
+    await waitUntil(() => starts.length === 1);
+    assert.ok(starts[0].toolGate instanceof Promise, provider);
+    if (provider === "codex") assert.equal(starts[0].captured, 1);
+    await starts[0].toolGate;
+    assert.equal((await runtime.invoke("checkpoint:list", [{ chatId }])).length, 1, provider);
+  }
+});

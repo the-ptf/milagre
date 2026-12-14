@@ -45,7 +45,7 @@ class FakeSession {
   }
 }
 
-function harness({ idleMs = 60_000, gatesTools = false } = {}) {
+function harness({ idleMs = 60_000 } = {}) {
   const sent = [];
   const closedChats = [];
   const created = [];
@@ -54,7 +54,6 @@ function harness({ idleMs = 60_000, gatesTools = false } = {}) {
     onSessionClosed: (chatId) => closedChats.push(chatId),
     createSession: (provider, options) => {
       const session = new FakeSession(provider, options);
-      if (gatesTools) session.gatesTools = true;
       created.push(session);
       return session;
     },
@@ -88,26 +87,14 @@ test("only the provider's final check can claim a reset on the expected account"
   assert.equal(claims, 1);
 });
 
-test("a turn's undo capture holds the start only for sessions that can't hold their own tool calls", async (t) => {
-  let release;
-  const toolGate = new Promise((resolve) => {
-    release = resolve;
-  });
+test("a turn's undo capture reaches the session that holds its tool calls", async (t) => {
   const { manager, created } = harness();
   t.after(() => manager.closeAll());
-  const waiting = manager.startTurn(request("1", { toolGate }));
-  await waitUntil(() => created.length === 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(created[0].turns.length, 0);
-  release();
-  await waiting;
-  assert.equal(created[0].turns[0].toolGate, undefined);
-
-  const unsettled = new Promise(() => {});
-  const { manager: gating, created: gated } = harness({ gatesTools: true });
-  t.after(() => gating.closeAll());
-  await gating.startTurn(request("2", { provider: "claude", toolGate: unsettled }));
-  assert.equal(gated[0].turns[0].toolGate, unsettled);
+  const toolGate = new Promise(() => {});
+  await manager.startTurn(request("1", { provider: "claude", toolGate }));
+  await manager.startTurn(request("2"));
+  assert.equal(created[0].turns[0].toolGate, toolGate);
+  assert.equal(created[1].turns[0].toolGate, undefined);
 });
 
 test("createSession receives the turn's accountId", async (t) => {
