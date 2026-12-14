@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ClipboardIcon, Copy01Icon, Tick02Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { fleetQr } from "@milagre/shared/fleet-qr";
-import type { FleetMember, FleetSnapshot } from "@milagre/shared/fleet";
+import { FLEET_INVITE_MS, type FleetMember, type FleetSnapshot } from "@milagre/shared/fleet";
 import {
   accessOptionsFor,
   canAllow,
@@ -47,8 +47,7 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
   const snapshot = membership.status === "member" ? membership.snapshot : null;
   const [invite, setInvite] = useState<{ link: string; until: number } | null>(null);
   const [error, setError] = useState("");
-  const before = useRef<Set<string> | null>(null);
-  if (!before.current && snapshot) before.current = new Set(snapshot.requests.map((request) => request.member.id));
+  const [before] = useState(() => new Set(snapshot?.requests.map((request) => request.member.id) ?? []));
   const now = useClock(Boolean(invite));
   const { copied, copy } = useCopied(invite?.link ?? "");
   const qr = useMemo(() => (invite ? fleetQr(invite.link) : null), [invite]);
@@ -63,11 +62,11 @@ export function AddDeviceDialog({ onClose }: { onClose: () => void }) {
       live = false;
     };
   }, []);
-  const arrived = before.current ? fleetNewRequests(before.current, snapshot).length > 0 : false;
+  const arrived = fleetNewRequests(before, snapshot).length > 0;
   useEffect(() => {
     if (arrived) onClose();
   }, [arrived, onClose]);
-  const left = invite ? invite.until - now : 0;
+  const left = invite ? Math.min(invite.until - now, FLEET_INVITE_MS) : 0;
   return (
     <Dialog
       data-fleet-add-device

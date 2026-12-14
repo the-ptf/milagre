@@ -194,7 +194,7 @@ export function FleetRequests() {
               value={choice.computers}
               options={options}
               allowAll={canChooseAllComputers(me!)}
-              onChange={(computers) => choose({ ...choice, computers })}
+              onChange={(picked) => choose({ ...choice, computers: picked })}
             />
           </>
         }

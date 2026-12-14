@@ -227,6 +227,7 @@ export function FleetDevicesPage() {
   const snapshot = membership.status === "member" ? membership.snapshot : null;
   const me = membership.status === "member" ? membership.me : null;
   const machines = useFleetMachines(snapshot, hidden);
+  const related = useMemo(() => machines.filter((machine) => machine.related), [machines]);
   const openAccess = useMemo(() => (member: FleetMember) => setDialog({ kind: "access", member }), []);
   const actions = useDeviceActions(me, hide, openAccess);
   useEffect(() => watchFleetClosely(), []);
@@ -236,7 +237,9 @@ export function FleetDevicesPage() {
     runFleet(command).catch((cause: unknown) => setActionError(ipcErrorMessage(cause)));
   };
   const member = membership.status === "member";
-  const lastAdmin = Boolean(snapshot && me?.role === "admin" && snapshot.members.filter((item) => item.role === "admin").length === 1);
+  const lastAdmin = Boolean(
+    snapshot && me?.role === "admin" && snapshot.members.length > 1 && snapshot.members.filter((item) => item.role === "admin").length === 1,
+  );
   return (
     <div data-fleet-devices={membership.status}>
       <DevicesHeader
@@ -258,8 +261,8 @@ export function FleetDevicesPage() {
           <FleetDevicesMap
             hubName={thisMac}
             me={me}
-            machines={machines.filter((machine) => machine.related)}
-            empty={!member}
+            machines={related}
+            empty={!member || related.length === 0}
             actions={actions}
             onAdd={() => setDialog(member ? { kind: "add" } : { kind: "join", link: "" })}
           />
