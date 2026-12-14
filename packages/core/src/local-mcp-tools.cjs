@@ -45,6 +45,11 @@ async function newestChats(host, { archived, limit, ...args }) {
   return { chats: all.slice(0, limit), ...(all.length > limit ? { more: all.length - limit } : {}) };
 }
 
+async function newestWorktrees(host, { projectPath, limit }) {
+  const all = (await host.worktrees(projectPath)).sort((a, b) => b.id - a.id);
+  return { worktrees: all.slice(0, limit), ...(all.length > limit ? { more: all.length - limit } : {}) };
+}
+
 function managementToolGroups({ host, operations, grantChatProject = () => {} }) {
   return ["projects", "worktrees", "chats"].map((id) => ({
     id,
@@ -168,9 +173,9 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
         return [
           read(
             "worktree_list",
-            "List registered Worktrees in a Project. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
-            projectInput,
-            (args) => host.worktrees(args.projectPath),
+            "List a Project's registered Worktrees, newest first: the newest 50 unless limit says otherwise, with a count of the rest. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
+            { ...projectInput, limit: z.number().int().min(1).max(500).default(50) },
+            (args) => newestWorktrees(host, args),
           ),
           mutate(
             "worktree_create",

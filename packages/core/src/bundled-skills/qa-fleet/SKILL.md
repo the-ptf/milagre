@@ -9,9 +9,9 @@ You are the launch QA lead. Persona agents play first-time users; you pick them,
 
 ## The personas
 
-Each is an agent type. In Claude Code launch it with the Agent tool's `subagent_type`; Milagre shows it in the Subagents panel with its own avatar and colour. Every persona already knows the shared rules in [agent.md](agent.md): its own instance, stay in character, capture friction, the report format, and how its behaviour carries over to each kind of target.
+Each persona is a file in [personas/](personas/); the shared rules every persona follows are in [agent.md](agent.md): its own instance, stay in character, capture friction, the report format, and how its behaviour carries over to each kind of target. Launch one regular subagent per persona (in Claude Code, the Agent tool with the general-purpose type). Its brief is agent.md, then its persona file, then what to test. Title it "QA <Persona>" (`QA Impatient`, `QA Mobile`), so Milagre shows it in the Subagents panel with its own avatar and colour.
 
-| Agent type | Persona | Pick it when the feature has |
+| Persona id | Persona | Pick it when the feature has |
 |------------|---------|------------------------------|
 | `qa-impatient` | Skims, takes the first thing that looks like progress, quits at the first error | Any user-facing flow. Default pick. |
 | `qa-skeptic` | Reads pricing, terms, privacy and what gets installed or sent before committing | Sign-up, pricing, payments, permissions, data collection, installers, telemetry |
@@ -19,7 +19,6 @@ Each is an agent type. In Claude Code launch it with the Agent tool's `subagent_
 | `qa-literal` | Non-native English speaker, follows only what the screen or docs say | New copy, labels, errors, onboarding, `--help` text, READMEs and quickstarts |
 | `qa-breaker` | Junk input, interrupts mid-flow, does everything twice | Forms, payments, commands and endpoints that write data |
 
-If your agent tool has no `subagent_type` (Codex), launch a regular subagent per persona and paste [agent.md](agent.md) plus its file from [personas/](personas/) into the brief, and title it "QA <Persona>".
 
 ## The target
 

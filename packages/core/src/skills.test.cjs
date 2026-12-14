@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { discoverSkills, expandSkillPrompt, readDiscoveredSkill, skillCommands } = require("./skills.cjs");
+const { BUNDLED_SKILLS_DIRECTORY } = require("./bundled-skills.cjs");
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-skills-"));
@@ -247,21 +248,14 @@ test("bundles tldr with its checklist for machines without installed skills", as
   assert.ok((await fs.readFile(path.join(path.dirname(skills.find((skill) => skill.name === "tldr").path), "eval.md"), "utf8")).includes("# tldr eval"));
 });
 
-test("bundles the QA personas as agent types with the shared QA rules", () => {
-  const { bundledAgents } = require("./bundled-skills.cjs");
-  const agents = bundledAgents();
-  assert.deepEqual(Object.keys(agents).sort(), ["qa-breaker", "qa-impatient", "qa-literal", "qa-mobile", "qa-skeptic"]);
-  for (const agent of Object.values(agents)) {
-    assert.ok(agent.description.startsWith("QA persona"));
-    assert.ok(agent.prompt.includes("reached_first_success"));
-  }
-  assert.ok(agents["qa-mobile"].prompt.includes("375 x 812"));
-  // A Windows checkout has CRLF line endings.
-  const { personaAgent } = require("./bundled-skills.cjs");
-  const [name, agent] = personaAgent("---\r\nname: qa-x\r\ndescription: QA persona, x.\r\n---\r\n\r\nYou are x.\r\n", "Rules.");
-  assert.equal(name, "qa-x");
-  assert.equal(agent.description, "QA persona, x.");
-  assert.equal(agent.prompt, "Rules.\n\nYou are x.");
+test("the QA fleet names every persona file, and each persona carries the shared rules' report fields", async () => {
+  const directory = path.join(BUNDLED_SKILLS_DIRECTORY, "qa-fleet");
+  const skill = await fs.readFile(path.join(directory, "SKILL.md"), "utf8");
+  const personas = (await fs.readdir(path.join(directory, "personas"))).map((file) => file.replace(/\.md$/, "")).sort();
+  assert.deepEqual(personas, ["qa-breaker", "qa-impatient", "qa-literal", "qa-mobile", "qa-skeptic"]);
+  for (const persona of personas) assert.ok(skill.includes(`\`${persona}\``), persona);
+  assert.ok((await fs.readFile(path.join(directory, "agent.md"), "utf8")).includes("reached_first_success"));
+  assert.match(skill, /Title it "QA <Persona>"/);
 });
 
 test("installed tldr overrides the bundled slash skill without duplicates", async (t) => {
