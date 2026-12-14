@@ -95,6 +95,31 @@ test("a setting shows at once and a sent task lands before the host lists it", a
   );
 });
 
+test("Angelo navigation follows saved settings through a failed enable and a successful retry", async () => {
+  const mac = host(snapshot({ enabled: false }));
+  let reject = true;
+  const store = createOrchestratorStore(
+    {
+      ...mac.client,
+      call: <T>(method: string, args: unknown[]) =>
+        reject && method === "orchestrator:settings:save" ? Promise.reject(new Error("Enable failed")) : mac.client.call<T>(method, args),
+    },
+    appState,
+  );
+  await store.refresh();
+  const failed = store.saveSettings({ enabled: true });
+  assert.equal(store.get().snapshot?.settings.enabled, true);
+  assert.equal(store.get().savedSettings?.enabled, false);
+  await assert.rejects(failed, /Enable failed/);
+  assert.equal(store.get().savedSettings?.enabled, false);
+  reject = false;
+  const retry = store.saveSettings({ enabled: true });
+  assert.equal(store.get().savedSettings?.enabled, false);
+  mac.release();
+  await retry;
+  assert.equal(store.get().savedSettings?.enabled, true);
+});
+
 test("an older computer without the Orchestrator reads as unavailable", async () => {
   const store = createOrchestratorStore(
     {
@@ -285,6 +310,7 @@ test("after a seed or hours away, Angelo shows no question until a read confirms
   const store = createOrchestratorStore(client, app, snapshot({ enabled: true }, [asking]), undefined, () => clock, timers);
   assert.deepEqual(asked(), [], "a snapshot another connection read is not shown as asking");
   assert.equal(store.get().confirmed, false, "nor are the questions its Chats show");
+  assert.equal(store.get().savedSettings, null, "a replacement client has not yet read its own settings");
   const release = store.acquire();
   await store.refresh();
   assert.deepEqual(asked(), ["q"]);
@@ -306,6 +332,7 @@ test("after a seed or hours away, Angelo shows no question until a read confirms
   await settle();
   assert.deepEqual(asked(), []);
   assert.match(store.get().error, /Connection lost/);
+  assert.equal(store.get().savedSettings?.enabled, true, "the offline conversation was read on this connection");
   assert.equal(waiting.length, 1, "the failed read is tried again");
 
   failing = false;

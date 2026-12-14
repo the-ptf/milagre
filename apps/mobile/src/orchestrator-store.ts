@@ -16,6 +16,8 @@ const RETRY_MAX_MS = 30000;
 
 export type OrchestratorState = {
   snapshot: OrchestratorSnapshot | null;
+  /** Settings read by this connection, including successful saves but excluding optimistic edits. */
+  savedSettings: OrchestratorSettings | null;
   error: string;
   unavailable: boolean;
   /** The computer's Milagre predates the conversation: its snapshot has no messages, so sends would never get a reply. */
@@ -31,7 +33,15 @@ export type OrchestratorClient = {
 export type AppStateLike = { subscribe: (listener: (active: boolean) => void) => () => void };
 export type SettingsPatch = Partial<OrchestratorSettings>;
 
-const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: true, confirmed: true };
+export const EMPTY_ORCHESTRATOR: OrchestratorState = {
+  snapshot: null,
+  savedSettings: null,
+  error: "",
+  unavailable: false,
+  noConversation: false,
+  loading: true,
+  confirmed: true,
+};
 const refused = (failure: unknown) => /not available from mobile|unknown (command|method)|no handler/i.test((failure as Error)?.message ?? "");
 const message = (failure: unknown, fallback: string) => (failure instanceof Error && failure.message ? failure.message : fallback);
 
@@ -64,6 +74,7 @@ const confirmedTasks = (snapshot: OrchestratorSnapshot): OrchestratorSnapshot =>
 
 const sameState = (a: OrchestratorState, b: OrchestratorState) =>
   a.snapshot === b.snapshot &&
+  a.savedSettings === b.savedSettings &&
   a.error === b.error &&
   a.unavailable === b.unavailable &&
   a.noConversation === b.noConversation &&
@@ -101,7 +112,7 @@ export function createOrchestratorStore(
     clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   },
 ) {
-  let state: OrchestratorState = seed ? { ...EMPTY, snapshot: confirmedTasks(seed), loading: false, confirmed: false } : EMPTY;
+  let state: OrchestratorState = seed ? { ...EMPTY_ORCHESTRATOR, snapshot: confirmedTasks(seed), loading: false, confirmed: false } : EMPTY_ORCHESTRATOR;
   let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
@@ -170,7 +181,7 @@ export function createOrchestratorStore(
       }
       if (!value || typeof value !== "object" || !value.settings) {
         confirmed = null;
-        emit({ snapshot: null, unavailable: true, loading: false, error: "" });
+        emit({ snapshot: null, savedSettings: null, unavailable: true, loading: false, error: "" });
         return;
       }
       confirmed = keepEqualSnapshot(confirmed, confirmedSnapshot(value));
@@ -178,13 +189,13 @@ export function createOrchestratorStore(
       confirmedAt = now();
       retries = 0;
       sent = sent.filter((entry) => entry.after >= ticket);
-      emit({ unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
+      emit({ savedSettings: confirmed.settings, unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
       if (value.settings.enabled) openLive();
       else closeLive();
     } catch (failure) {
       if (refused(failure)) {
         confirmed = null;
-        emit({ snapshot: null, unavailable: true, loading: false, error: "" });
+        emit({ snapshot: null, savedSettings: null, unavailable: true, loading: false, error: "" });
         return;
       }
       emit({ loading: false, error: message(failure, "Could not read Angelo.") });
@@ -282,7 +293,7 @@ export function createOrchestratorStore(
         const saved = await run<OrchestratorSettings>("orchestrator:settings:save", [patch]);
         if (confirmed && saved) confirmed = { ...confirmed, settings: saved };
         patches = patches.filter((item) => item !== entry);
-        emit();
+        emit({ savedSettings: state.savedSettings && saved ? saved : state.savedSettings });
         if (confirmed?.settings.enabled) openLive();
       } catch (failure) {
         patches = patches.filter((item) => item !== entry);

@@ -23098,6 +23098,185 @@ test("a task Chat disconnected before its first read only claims a saved copy on
   assert.match(strip(), /Saved copy/);
 });
 
+function angeloScreens() {
+  const home = load("orchestrator-home.ts", {});
+  const routes = [];
+  const screen = () => {
+    const react = hookHost({ effects: true });
+    let focused = true;
+    const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
+      react,
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
+      "./orchestrator-home": home,
+    });
+    return {
+      board(host, hidden = false) {
+        react.begin();
+        return useAngeloBoardTab(host, hidden);
+      },
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          savedHidden = boardHidden,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
+        react.begin();
+        focused = active;
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
+      },
+    };
+  };
+  return { home, screen, routes };
+}
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "review");
+  const chat = screen();
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { noConversation: true });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio", { active: false });
+  chat.chat("studio", { confirmed: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+});
+
+test("turning Angelo back on while focused selects Chat only on the original computer", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("studio", "done");
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("studio", { enabled: false });
+  assert.equal(home.lastAngeloBoard("studio", false), "done");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined);
+  chat.chat("studio", { active: false });
+  home.rememberAngeloView("studio", "needs");
+  chat.chat("studio", { enabled: false });
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "needs");
+});
+
+test("a focused Angelo screen follows the home computer without changing its saved view", () => {
+  const { home, screen } = angeloScreens();
+  const board = screen();
+  home.rememberAngeloView("studio", "done");
+  const compatibility = screen();
+  compatibility.board("studio", true)[1]("running");
+  assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
+  screen().board("other", true);
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");
+  board.board("mac")[1]("review");
+  assert.equal(board.board("mac")[0], "review");
+  assert.equal(board.board("studio")[0], "done");
+  assert.equal(board.board("other")[0], "running");
+  assert.equal(home.lastAngeloBoard("other", false), undefined, "an automatic switch leaves Chat selected");
+  assert.equal(board.board("mac")[0], "review");
+  const chat = screen();
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), "done", "switching computers does not count as choosing Chat");
+  chat.chat("studio", { active: false });
+  chat.chat("studio");
+  assert.equal(home.lastAngeloBoard("studio", false), undefined, "returning to Chat clears the current computer's Board");
+});
+
 test("a waiting task without a saved page opens details and offers its own saved Chat when the page arrives", async () => {
   const screen = chatHost();
   const react = hookHost();
