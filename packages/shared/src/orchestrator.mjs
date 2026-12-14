@@ -175,6 +175,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
 export const BABYSIT_TAKE_OVER = Object.freeze(["idle", "ask", "now"]);
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const tally = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const oneLine = (value, max) => (typeof value === "string" ? text(value.replace(/[\r\n]+/g, " "), max) : null);
 const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
@@ -320,7 +321,8 @@ export function normalizeOrchestratorTask(raw) {
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     checks: normalizeBriefChecks(raw.checks),
     rulesApproved: raw.rulesApproved === true,
-    fixRounds: Number.isInteger(raw.fixRounds) && raw.fixRounds > 0 ? raw.fixRounds : 0,
+    fixRounds: tally(raw.fixRounds),
+    reroutes: tally(raw.reroutes),
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,

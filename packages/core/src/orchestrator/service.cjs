@@ -180,6 +180,7 @@ function createReroute({ store, starting, rerouting, placement, learn, dropChat,
       return task;
     }
     rerouting.add(taskId);
+    store.updateTask(taskId, (current) => ({ reroutes: (current.reroutes ?? 0) + 1 }));
     try {
       if (task.remoteTaskId && !change.projectPath) {
         if ((await placement.rerouteThere(taskId, change)) !== false) learn(change.role ? "role" : "project");

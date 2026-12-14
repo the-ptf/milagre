@@ -10,7 +10,7 @@ const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 const { changeTaskChecks } = require("./checks.cjs");
-const { attachedImages, JOINS_IMAGES, joinImages, MAX_TASK_IMAGES } = require("./images.cjs");
+const { JOINS_IMAGES, joinImages, MAX_TASK_IMAGES, savedImages } = require("./images.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -193,8 +193,8 @@ function restoreTasks(store, schedule, settle) {
 }
 
 /**
- * Words and photos only reach a Chat the owner chose. A follow-up whose task was rerouted (another Project, role, Chat or
- * computer) while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer
+ * Words and photos only reach a Chat the owner chose. A follow-up whose task was rerouted (even back to the same place)
+ * while the router read it waits for the owner to pick a Project; one whose photos can't go, to another computer
  * or past a waiting task's cap, starts a task of its own, and so does a photo message the router would run in a Project
  * the owner didn't name with `@project:`.
  */
@@ -208,7 +208,11 @@ function standAlone(store, task, routed, others, projects) {
   const moved =
     target &&
     seen &&
-    (changed("projectPath") || changed("role") || changed("sessionId") || (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null));
+    (changed("projectPath") ||
+      changed("role") ||
+      changed("sessionId") ||
+      (seen.remoteComputerId ?? null) !== (target.remoteComputerId ?? null) ||
+      (seen.reroutes ?? 0) !== (target.reroutes ?? 0));
   if (moved) return { ...routed, intent: "task", title: routed.title || task.title, reply: null, projectPath: null, moved: target.title };
   const full = task.images && JOINS_IMAGES.includes(target?.state) && (target.images ?? 0) + task.images > MAX_TASK_IMAGES;
   return (task.images && target?.remoteTaskId) || full ? { ...routed, intent: "task", reply: null } : routed;
@@ -406,7 +410,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
     const { taskId, messageId, task, drafting, reply, projects, decided } = context;
     const text = task.request ?? task.prompt;
     const project = route.intent === "run" ? projects.find((entry) => entry.path === route.projectPath) : null;
-    const images = attachedImages(ports.images, task);
+    const images = savedImages(ports.images, task);
     if (assistant && (project || route.intent === "assist")) {
       if (!task.scopeQuestion) {
         dropRouted({ store, ports }, taskId, messageId, null);

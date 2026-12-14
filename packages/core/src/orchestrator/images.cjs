@@ -25,9 +25,6 @@ function savedImages(port, task) {
   return images;
 }
 
-/** The photos a message brought, read before its placeholder task and their file go. */
-const attachedImages = (port, task) => (task?.images ? (port.load(task.id) ?? []) : []);
-
 /** The states a task keeps a follow-up's photos in until its Chat starts. */
 const JOINS_IMAGES = ["needs-answer", "waiting", "needs-project"];
 
@@ -91,4 +88,4 @@ function createTaskImages({ dir }) {
   };
 }
 
-module.exports = { attachedImages, checkedImages, createTaskImages, JOINS_IMAGES, joinImages, keepMessageImages, MAX_TASK_IMAGES, savedImages };
+module.exports = { checkedImages, createTaskImages, JOINS_IMAGES, joinImages, keepMessageImages, MAX_TASK_IMAGES, savedImages };

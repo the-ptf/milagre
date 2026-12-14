@@ -43,6 +43,7 @@ function task(id: string, patch: Partial<OrchestratorTask> = {}): OrchestratorTa
     checks: [],
     rulesApproved: false,
     fixRounds: 0,
+    reroutes: 0,
     state: "started",
     error: null,
     createdAt: NOW,

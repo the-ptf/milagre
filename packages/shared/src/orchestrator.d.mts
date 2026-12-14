@@ -156,6 +156,8 @@ export interface OrchestratorTask {
   rulesApproved: boolean;
   /** Times Angelo sent the agent back because a rule check failed after its turn. */
   fixRounds: number;
+  /** Times the owner moved this task to another Project, role, Chat or computer. */
+  reroutes: number;
   state: OrchestratorTaskState;
   /** While `state` is "routing" after the route is decided: what starting it is doing now. */
   step?: OrchestratorStartStep | null;
