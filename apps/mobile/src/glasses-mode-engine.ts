@@ -4,7 +4,7 @@ import { spokenGlassesListening, spokenGlassesProblem, type GlassesLanguage } fr
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
 import { createPhoneSpeaker, playCallChime, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
-import { openGlassesMic, setGlassesAudioMode, type GlassesMic } from "./glasses-mode-audio";
+import { holdGlassesAudio, openGlassesMic, type GlassesMic } from "./glasses-mode-audio";
 import { glassesRemote } from "./glasses-remote";
 import { createGlassesPtt, type GlassesPttPhase } from "./glasses-ptt";
 import { createGlassesSession, MICROPHONE_BLOCKED, type GlassesSessionPlan, type GlassesSessionState } from "./glasses-session-lifecycle";
@@ -44,6 +44,7 @@ export function createGlassesEngine(input: {
   const loudness = createLoudnessSpeech();
   const level = { current: 0 };
   let mic: GlassesMic | null = null;
+  let releaseAudio: (() => void) | null = null;
   let speaker: { playback: PhoneSpeaker; done: () => void } | null = null;
   let ready = false;
   let vad: PhoneSilero | null = null;
@@ -210,9 +211,15 @@ export function createGlassesEngine(input: {
       await ownAudio(() => remote.startSessionAsync(TITLE, IDLE_LABEL));
     },
     stopRemote: async () => {
+      releaseAudio?.();
+      releaseAudio = null;
       await glassesRemote?.stopSessionAsync();
     },
-    setAudioMode: () => ownAudio(setGlassesAudioMode),
+    setAudioMode: () =>
+      ownAudio(async () => {
+        releaseAudio?.();
+        releaseAudio = await holdGlassesAudio();
+      }),
     keepAwake: (on) => {
       if (on) void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
       else void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
