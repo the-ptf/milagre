@@ -4,23 +4,32 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { ANDROID_SIGNING_ENV, TEAM_ID, ascToken, exportOptionsPlist, latestBuildNumber, releaseGradle } from "./mobile-build/native.mjs";
+import {
+  ANDROID_SIGNING_ENV,
+  TEAM_ID,
+  abiApks,
+  ascToken,
+  exportOptionsPlist,
+  hotUpdaterFingerprint,
+  latestBuildNumber,
+  releaseGradle,
+} from "./mobile-build/native.mjs";
 
 const USAGE = `Usage: node scripts/mobile-build-local.mjs --platform <ios|android> [options]
 
 Builds a release of apps/mobile on this Mac: expo prebuild --clean, then an App Store IPA (xcodebuild archive and
--exportArchive, automatic signing for team ${TEAM_ID}) or signed per-ABI APKs and an AAB (gradlew).
+-exportArchive, automatic signing for team ${TEAM_ID}) or signed per-ABI APKs and an AAB (gradlew). The build takes
+Hot Updater bundles for the fingerprint in apps/mobile/fingerprint.json.
 
-  --build-number <n>   default: one past the highest of App Store Connect's builds and --after
-  --after <n>          a number already in use elsewhere, such as the update server's highest registered build
+  --build-number <n>   default: one past the highest of App Store Connect's builds
   --output <dir>       where the IPA, APKs and AAB go (default: a new temp directory)
-  --summary <file>     write { platform, runtimeVersion, buildNumber, version, commit, files } as JSON
+  --summary <file>     write { platform, fingerprint, buildNumber, version, commit, files } as JSON
   --upload             iOS: upload the IPA to TestFlight with altool
   --number-only        print the build number this build would get and stop
   --keep               leave apps/mobile/ios, apps/mobile/android and the intermediate build files
 
-iOS needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the .p8 file). Android needs ${ANDROID_SIGNING_ENV.join(", ")},
-and the App Store Connect variables unless --build-number is given.`;
+Both need EXPO_PUBLIC_HOT_UPDATER_API_KEY. iOS needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the .p8 file).
+Android needs ${ANDROID_SIGNING_ENV.join(", ")}, and the App Store Connect variables unless --build-number is given.`;
 
 const root = resolve(import.meta.dirname, "..");
 const mobile = join(root, "apps/mobile");
@@ -29,7 +38,6 @@ const { values: args } = parseArgs({
   options: {
     platform: { type: "string" },
     "build-number": { type: "string" },
-    after: { type: "string" },
     output: { type: "string" },
     summary: { type: "string" },
     upload: { type: "boolean", default: false },
@@ -73,23 +81,12 @@ function asc() {
 }
 
 async function buildNumber(credentials) {
-  const after = args.after === undefined ? 0 : wholeNumber("--after", args.after, 0);
-  if (args["build-number"]) {
-    const number = wholeNumber("--build-number", args["build-number"], 1);
-    if (number <= after) stop(`--build-number ${number} is not above ${after}, which is already in use.`);
-    return number;
-  }
-  if (!credentials) {
-    if (args.after === undefined)
-      stop("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH to number the build after TestFlight's highest, or pass --build-number or --after.");
-    console.error(`No App Store Connect key; numbering the build after ${after}.`);
-    return after + 1;
-  }
+  if (args["build-number"]) return wholeNumber("--build-number", args["build-number"], 1);
+  if (!credentials) stop("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH to number the build after App Store Connect's highest, or pass --build-number.");
   const token = ascToken({ keyId: credentials.keyId, issuerId: credentials.issuerId, privateKeyPem: readFileSync(credentials.keyPath, "utf8") });
   const latest = await latestBuildNumber({ token });
-  const number = Math.max(latest, after) + 1;
-  console.error(`App Store Connect's highest build is ${latest} and --after is ${after}; this one is ${number}.`);
-  return number;
+  console.error(`App Store Connect's highest build is ${latest}; this one is ${latest + 1}.`);
+  return latest + 1;
 }
 
 function prebuild(platform) {
@@ -166,13 +163,11 @@ function buildAndroid({ number, version, out }) {
   writeFileSync(gradle, releaseGradle(readFileSync(gradle, "utf8"), number));
   run("./gradlew", ["app:assembleRelease", "app:bundleRelease", "--no-daemon"], { cwd: android });
   const apks = join(android, "app/build/outputs/apk/release");
-  const files = readdirSync(apks)
-    .filter((name) => name.endsWith(".apk"))
-    .map((name) => {
-      const file = join(out, name.replace(/^app-/, `Milagre-${version}-${number}-`));
-      copyFileSync(join(apks, name), file);
-      return file;
-    });
+  const files = abiApks(readdirSync(apks)).map(({ abi, name }) => {
+    const file = join(out, `Milagre-${version}-${number}-${abi}.apk`);
+    copyFileSync(join(apks, name), file);
+    return file;
+  });
   const bundle = join(out, `Milagre-${version}-${number}.aab`);
   copyFileSync(join(android, "app/build/outputs/bundle/release/app-release.aab"), bundle);
   return [...files, bundle];
@@ -201,18 +196,23 @@ async function main() {
   }
   const credentials = asc();
   if (platform === "ios" && !credentials) stop("Set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH: xcodebuild signs and uploads with that App Store Connect key.");
-  const runtimeVersion = JSON.parse(output("npx", ["expo-updates", "fingerprint:generate", "--platform", platform])).hash;
+  const fingerprintFile = join(mobile, "fingerprint.json");
+  const fingerprint = hotUpdaterFingerprint({
+    packageJson: JSON.parse(readFileSync(join(mobile, "package.json"), "utf8")),
+    fingerprint: existsSync(fingerprintFile) ? JSON.parse(readFileSync(fingerprintFile, "utf8")) : null,
+    platform,
+  });
   const version = JSON.parse(readFileSync(join(mobile, "app.json"), "utf8")).expo.version;
   const commit = output("git", ["rev-parse", "HEAD"]);
   const number = await buildNumber(credentials);
   const out = outputDir || mkdtempSync(join(tmpdir(), "milagre-mobile-build-"));
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "milagre-mobile-work-"));
-  console.log(`Building ${platform} ${version} (${number}), runtime ${runtimeVersion}, commit ${commit.slice(0, 8)}.`);
+  console.log(`Building ${platform} ${version} (${number}), fingerprint ${fingerprint.slice(0, 8)}, commit ${commit.slice(0, 8)}.`);
   try {
     prebuild(platform);
     const files = platform === "ios" ? buildIos({ number, version, work, out, credentials }) : buildAndroid({ number, version, out });
-    const summary = { platform, runtimeVersion, buildNumber: number, version, commit, files };
+    const summary = { platform, fingerprint, buildNumber: number, version, commit, files };
     if (summaryFile) writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
     console.log(JSON.stringify(summary, null, 2));
   } finally {

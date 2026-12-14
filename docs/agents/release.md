@@ -8,78 +8,9 @@ The `website-production` GitHub environment allows deployments from `main` and h
 
 ## Phone app
 
-The phone app is moving off EAS. Until the cut-over below finishes, two pipelines exist side by side:
-
-| Pipeline                        | Builds                                                                     | OTA updates                                                                | Serves                                   |
-| ------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
-| EAS (being retired)             | **Mobile release** (`mobile-release.yml`) on EAS                           | **Mobile OTA** (`mobile-ota.yml`), EAS Update                              | build 56 and every earlier build         |
-| Local (from `release/native-2`) | **Mobile release (local)** (`mobile-release-local.yml`) on the MacBook Pro | **Mobile OTA (local)** (`mobile-ota-local.yml`) to `updates.milagre.cloud` | builds whose `updates.url` is our server |
-
-A build takes OTA updates from the server in its `updates.url`, so which OTA workflow reaches a phone depends only on the build it runs. All four workflows are dispatched by hand, from `main` or a `release/native-*` branch only. The release workflows wait for a maintainer's approval on the `mobile-release` environment. Agents never dispatch any of them, never start an EAS build and never run the local build or publish scripts against production.
+The phone app ships two ways. **Mobile OTA** (`.github/workflows/mobile-ota.yml`) publishes an EAS Update on channel `testflight`. **Mobile release** (`.github/workflows/mobile-release.yml`) builds a new native app on EAS: iOS to TestFlight, Android as the APK on the newest GitHub release. Both are dispatched by hand. Mobile release waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch either one, and never start an EAS build.
 
 `runtimeVersion` uses the `fingerprint` policy, so an update reaches only the builds whose runtime equals the native fingerprint of the commit it was published from. A change to that fingerprint (a native dependency, config plugin, native `app.json` field, `apps/mobile/.gitignore` or an SDK upgrade) cuts every later update off from the build people have until a new build ships. The `Mobile fingerprint` PR check fails such a PR into `main` unless it carries the `native-build-approved` label.
-
-### Update server
-
-`apps/updates` is a Cloudflare Worker (`milagre-updates`, custom domain `updates.milagre.cloud`) that implements [Expo Updates protocol v1](https://docs.expo.dev/technical-specs/expo-updates-1/) over the R2 bucket `milagre-updates`:
-
-- `GET /manifest` reads `expo-platform`, `expo-runtime-version`, `expo-channel-name` (default `DEFAULT_CHANNEL`, `testflight`), `expo-protocol-version` (only `1`), `expo-current-update-id` and `expo-expect-signature`. It answers `multipart/mixed` with a `manifest` part and an `extensions` part, or a `directive` part (`rollBackToEmbedded`, or `noUpdateAvailable` when the phone already runs the latest update), each with its `expo-signature` when the app asks for one. No update for that channel, platform and runtime is a `204`. A JSON-only `Accept` gets the manifest as the body and the signature as a response header.
-- `GET /assets/<sha256>` serves an asset from R2 with its content type and `public, max-age=31536000, immutable`. Asset keys are their SHA-256, so a URL never changes what it serves. Cloudflare compresses JavaScript at the edge.
-
-The Worker never holds the signing key. `scripts/ota-publish.mjs` signs each manifest and directive when it publishes, and the Worker serves those exact bytes with the stored signature. R2 holds:
-
-| Key                                            | What                                                                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `channels/<channel>/<platform>/<runtime>.json` | what phones on that runtime get: the signed manifest or rollback directive, the signed `noUpdateAvailable`, and the last 50 publishes |
-| `updates/<id>.json`                            | every published update's signed manifest, commit and message, kept for republishing                                                   |
-| `builds/<platform>/<runtime>.json`             | the shipped builds that run this runtime, written by Mobile release (local)                                                           |
-| `builds/highest.json`                          | the highest build number reserved or registered on either platform, so the next build never reuses one                                |
-| `assets/<sha256>`                              | bundles, images, fonts and sounds                                                                                                     |
-
-R2 rather than KV because a publish must be readable at once: KV can serve the previous pointer for up to a minute.
-
-`scripts/ota-publish.mjs` (run from the repository root, `--help` lists every option):
-
-```sh
-node scripts/ota-publish.mjs publish --platform ios --message "<what changed>"   # export, sign, upload, flip the pointer
-node scripts/ota-publish.mjs status --platform ios                               # what the channel serves, with history
-node scripts/ota-publish.mjs republish --platform ios --update <id>              # roll back to an earlier update
-node scripts/ota-publish.mjs rollback --platform ios                             # send phones back to their embedded bundle
-node scripts/ota-publish.mjs register-build --platform ios --runtime-version <r> --build-number <n>   # what Mobile release (local) runs
-node scripts/ota-publish.mjs highest-build                                       # the highest reserved or registered build number
-node scripts/ota-publish.mjs reserve-build --build-number <n>                    # claim a number before the build ships
-```
-
-`publish` fingerprints the checkout, refuses when no registered build has that runtime (the same rule Mobile OTA enforces with `eas build:list`), runs `expo export`, builds the manifest (base64url SHA-256 `hash`, MD5 `key`, `extra.expoClient` so `Constants.expoConfig` and the Expo push project id survive an OTA launch), signs it, uploads the assets, then the update record, then the pointer. It refuses to publish unsigned, since local builds always embed the certificate; only `--dry-run` may skip the key. Before flipping the pointer it reads it again and stops if another publish changed it meanwhile (R2's REST API has no conditional write, and the shared `mobile-mbp` concurrency group keeps the workflows from racing). `republish` checks the stored manifest's signature before signing a new pointer for it. It does nothing when the channel already serves the same bundle, assets and URLs. It needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a Cloudflare API token with the Workers R2 Storage Write permission: it uses the REST API, which R2's S3-style access keys don't open), and the key with `--private-key-path` or `EXPO_UPDATES_PRIVATE_KEY_PATH`. It checks the key against the certificate before uploading anything and drops both variables from its environment before running the bundler. `--dry-run --out <dir>` writes the objects to a directory instead.
-
-Run the Worker locally with `npm run dev --workspace @milagre/updates` (local R2, no deploy). Deploying it is `npm run deploy --workspace @milagre/updates` and needs the maintainer's go-ahead.
-
-### Local native builds
-
-`scripts/mobile-build-local.mjs --platform <ios|android>` builds on a Mac: `expo prebuild --clean` into `apps/mobile/ios` or `android` (it refuses to run when either exists and removes them afterwards), then:
-
-- **iOS**: `pod install`, `xcodebuild archive` and `-exportArchive` with `method` `app-store-connect`, **automatic signing** for team `9J2K2AFDLJ` with `-allowProvisioningUpdates` and the App Store Connect API key, which covers the app (`com.victorlucas.milagre`) and its Live Activity extension (`.LiveActivity`). Xcode signs with the Apple Distribution certificate in the runner user's login keychain, or with a cloud-managed one when the key has the Admin role. `--upload` sends the IPA to TestFlight with `xcrun altool --upload-app`, which finds the key through a temporary `API_PRIVATE_KEYS_DIR`. Needs `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH`.
-- **Android**: sets `versionCode`, appends a release `signingConfig` that Gradle reads from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, then `./gradlew app:assembleRelease app:bundleRelease`. It writes one APK per ABI where the branch has `plugins/with-abi-split-apks.cjs`, else one universal APK, plus the AAB for Google Play.
-
-The build number is one past the highest of App Store Connect's builds (every page of them) and `--after`. `--number-only` prints that number and stops. The workflow passes `builds/highest.json` as `--after`, then reserves the number with `ota-publish.mjs reserve-build` before either platform builds, so a run that fails after an upload still never lets a later run reuse its number. `--build-number` overrides the number but must still be above `--after`. Both platforms of one run share it. That replaces EAS remote versioning. The first local Android build must be numbered above the last EAS `versionCode`, or Android won't install it over the EAS APK: pass that as the workflow's `build_number` when it is above App Store Connect's highest.
-
-**Mobile release (local)** runs it on the MacBook Pro runner (`runs-on: [self-hosted, macOS, mbp]`). It first checks that the branch's `app.json` asks `https://updates.milagre.cloud/manifest` and embeds the signing certificate, so it fails on `main` until the cut-over merges back. Each platform registers its runtime in `builds/` as soon as it has shipped: iOS after the TestFlight upload, Android after its APKs are attached to the newest GitHub release (like Mobile release), so a failed Android build leaves iOS publishable. It keeps the AAB as a 14-day run artifact. The optional `build_number` input overrides the number. **Mobile OTA (local)** runs `ota-publish.mjs publish` there. Both share the concurrency group `mobile-mbp`, so they never overlap; while one runs, a newer queued run replaces an older queued one. Each removes its build output when it ends.
-
-| Environment      | Secrets                                                                                                                                                | Variables               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| `mobile-ota`     | `EXPO_UPDATES_PRIVATE_KEY`, `CLOUDFLARE_UPDATES_API_TOKEN`                                                                                             |                         |
-| `mobile-release` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `CLOUDFLARE_UPDATES_API_TOKEN` | `ANDROID_KEYSTORE_PATH` |
-
-Both also read the repository secret `CLOUDFLARE_ACCOUNT_ID`. The Android keystore stays on the MacBook Pro, outside the checkout; the variable is its path.
-
-### Cut-over
-
-1. This PR lands: the Worker, the scripts and the two local workflows, with no change to the phone app's fingerprint.
-2. With the maintainer's go-ahead: create the bucket (`npx wrangler@4.147.0 r2 bucket create milagre-updates`), deploy the Worker (its custom domain creates the `updates.milagre.cloud` record), make a Cloudflare API token with Workers R2 Storage Write, add the secrets and variable above, and check `curl -i https://updates.milagre.cloud/health`.
-3. Register the MacBook Pro as a self-hosted runner for the repository with the labels `self-hosted`, `macOS` and `mbp`, running as a LaunchAgent of the logged-in user (`./svc.sh install`) so the login keychain is unlocked. It needs Xcode, CocoaPods, a JDK 17 and the Android SDK, the Apple Distribution certificate (or an Admin App Store Connect key) and the Android upload keystore downloaded from EAS.
-4. On `release/native-2`: set `updates.url` to `https://updates.milagre.cloud/manifest`, keep `codeSigningCertificate` and `codeSigningMetadata`, add `"requestHeaders": { "expo-channel-name": "testflight" }` (EAS builds got that header from `eas.json`'s channel), and drop the EAS project link (`owner`). Keep `extra.eas.projectId`: `push-native.ts` passes it to `getExpoPushTokenAsync`, and Expo's push service needs it whether or not EAS builds the app. `fingerprint.config.cjs` leaves `owner`, `extra.eas` and `updates.url` out of the runtime, so the runtime alone never tells which server a build asks; `requestHeaders` is in it.
-5. Dispatch Mobile release (local) from `release/native-2`, then Mobile OTA (local) from it. From here the release branch flow below applies with the local workflows.
-6. Once no tester runs build 56 or older, delete `mobile-release.yml`, `mobile-ota.yml`, `eas.json`, `npm run update:testflight` and this section's EAS rows.
 
 ### Native release branches
 
@@ -88,17 +19,17 @@ Native work waits on a `release/native-N` branch so `main` keeps shipping OTA up
 1. **Cut** `release/native-N` from `main` when the first native change is approved. Only one is open at a time.
 2. **Target** it with every PR that changes the fingerprint. The `Mobile fingerprint` check lets a PR into `release/native-*` change the fingerprint without the label.
 3. **Merge `main` in** regularly (a merge, never a rebase), so the branch carries every JS change and its OTA updates don't roll phones back.
-4. **Build** by dispatching the release workflow from `release/native-N`. Its build has the branch's fingerprint.
-5. **OTA from both.** The OTA workflows run from `main` or `release/native-*`. They fingerprint the checked-out branch and publish only when a shipped build has that exact runtime, whichever branch made it, so `main`'s updates keep reaching the current build and the branch's reach the new one. A JS fix that the new build needs lands on `main`, is merged into the branch, and is published from both.
-6. **Merge back** on the day the build ships (TestFlight and the Android APK): a PR from `release/native-N` into `main` with the `native-build-approved` label. From then on `main`'s fingerprint is the new build's and `main` takes over its OTA updates. Before merging, let every release and OTA run from the release branch finish or cancel it, and don't publish by hand during the handoff. Check that the merge-back PR's head still has the shipped build's fingerprint on each platform (`npx expo-updates fingerprint:generate --platform <ios|android>` against the build's runtime): a native PR merged into the branch after its build started would otherwise reach `main` with a runtime no shipped build has. Delete the release branch in the same step: the OTA workflows check right before publishing and refuse to publish from a `release/native-*` branch that is gone from origin, which narrows, but doesn't close, the window for a stale run to publish older JS over `main`'s. The next native change cuts `release/native-N+1`.
+4. **Build** by dispatching Mobile release from `release/native-N`. Its build has the branch's fingerprint.
+5. **OTA from both.** Mobile OTA runs from `main` or `release/native-*`. It fingerprints the checked-out branch and publishes only when a finished build on channel `testflight` has that exact runtime, whichever branch made it, so `main`'s updates keep reaching the current build and the branch's reach the new one. A JS fix that the new build needs lands on `main`, is merged into the branch, and is published from both.
+6. **Merge back** on the day the build ships (TestFlight and the Android APK): a PR from `release/native-N` into `main` with the `native-build-approved` label. From then on `main`'s fingerprint is the new build's and `main` takes over its OTA updates. Before merging, let every Mobile release and Mobile OTA run from the release branch finish or cancel it, and don't use the local fallback during the handoff. Check that the merge-back PR's head still has the shipped build's fingerprint on each platform (`npx expo-updates fingerprint:generate --platform <ios|android>` against the build's runtime): a native PR merged into the branch after its build started would otherwise reach `main` with a runtime no shipped build has. Delete the release branch in the same step: Mobile OTA checks right before publishing and refuses to publish from a `release/native-*` branch that is gone from origin, which narrows, but doesn't close, the window for a stale run to publish older JS over `main`'s. The next native change cuts `release/native-N+1`.
 
-Between building from the release branch and merging it back, don't run a release workflow from `main`: its Android APK would replace the release branch's on the same GitHub release, and the site serves whichever was uploaded last.
+Between building from the release branch and merging it back, don't run Mobile release from `main`: its Android APK would replace the release branch's on the same GitHub release, and the site serves whichever was uploaded last.
 
-`npm run update:testflight -- --message "<what changed>"` in `apps/mobile` is the EAS path's local fallback. It publishes the checked-out tree for both platforms with no fingerprint check, so check the fingerprint against the latest build first ([apps/mobile/AGENTS.md](../../apps/mobile/AGENTS.md)).
+`npm run update:testflight -- --message "<what changed>"` in `apps/mobile` is the local fallback. It publishes the checked-out tree for both platforms with no fingerprint check, so check the fingerprint against the latest build first ([apps/mobile/AGENTS.md](../../apps/mobile/AGENTS.md)).
 
 ### Signed updates
 
-Builds whose `app.json` sets `updates.codeSigningCertificate` (`./certs/certificate.pem`, with `codeSigningMetadata` `{"keyid":"main","alg":"rsa-v1_5-sha256"}`) accept only updates signed with the matching private key. Builds made before the certificate ignore signatures, so unsigned updates keep reaching them. Both pipelines sign with the same key.
+Builds whose `app.json` sets `updates.codeSigningCertificate` (`./certs/certificate.pem`, with `codeSigningMetadata` `{"keyid":"main","alg":"rsa-v1_5-sha256"}`) accept only updates signed with the matching private key. Builds made before the certificate ignore signatures, so unsigned updates keep reaching them.
 
 | What                    | Where                                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------- |
@@ -106,9 +37,34 @@ Builds whose `app.json` sets `updates.codeSigningCertificate` (`./certs/certific
 | Private key, CI         | GitHub Actions secret `EXPO_UPDATES_PRIVATE_KEY` on the `mobile-ota` environment   |
 | Private key, local copy | `~/.private_keys/milagre-ota-signing/private-key.pem` on the maintainer's computer |
 
-Both OTA workflows read the checked-out `app.json` and fail before installing anything when the certificate is configured and the secret or the certificate file is missing. Without a certificate, Mobile OTA publishes unsigned and Mobile OTA (local) refuses. Mobile OTA writes the key to a mode-600 file under the runner's temp directory for `eas update --private-key-path` and removes it when the step ends; `eas update` still runs the checkout's bundler and config while it signs, so the key is as safe as `main` and `release/native-*`, the only branches the workflow runs from. Mobile OTA (local) pipes the key to `ota-publish.mjs --private-key-path /dev/stdin`, so it never touches the runner's disk, and the script reads it before running the bundler. `npm run update:testflight` signs with the local copy of the key, unless you pass `--private-key-path` yourself.
+Mobile OTA reads the checked-out `app.json`. The key reaches only the signing check, which runs before `npm ci`, and the publish step, which moves it out of the environment before running any command; `eas update` still runs the checkout's bundler and config while it signs, so the key is as safe as `main` and `release/native-*`, the only branches the workflow runs from. With a certificate it writes the secret to a mode-600 file under the runner's temp directory, passes it to `eas update --private-key-path`, and removes it when the step ends; it fails before installing anything when the certificate is configured and the secret or the certificate file is missing. Without a certificate it publishes unsigned. `npm run update:testflight` does the same with the local copy of the key, unless you pass `--private-key-path` yourself.
 
 Never commit the private key. `eas update` looks for `private-key.pem` next to the certificate when no path is given, so never put a copy in `apps/mobile/certs/`. `apps/mobile/.gitignore` ignores `*.pem`; add the certificate with `git add -f`, because changing that `.gitignore` changes the fingerprint.
+
+### Local native builds
+
+**Mobile release (local)** (`.github/workflows/mobile-release-local.yml`) builds the phone app on the maintainer's MacBook Pro instead of EAS: iOS to TestFlight, Android as per-ABI APKs on the newest GitHub release. It is the native build path that runs alongside Mobile release until the first local build ships. Like Mobile release it is dispatched by hand from `main` or a `release/native-*` branch and waits for a maintainer's approval on the `mobile-release` environment. Agents never dispatch it and never run its script against production.
+
+It builds only a branch on [Hot Updater](https://hot-updater.dev): it fails before installing anything when `apps/mobile` doesn't depend on `@hot-updater/react-native`, and after `npm ci` when `npx hot-updater fingerprint create` changes the committed `apps/mobile/fingerprint.json`, because OTA bundles target that file's hash. `main` still runs `expo-updates`, so the workflow refuses it until `release/native-1` merges back; self-hosted OTA updates through Hot Updater land with that merge-back.
+
+The job runs on the self-hosted runner `mbp` (`runs-on: [self-hosted, macOS, mbp]`), a LaunchAgent of the logged-in user so the login keychain is unlocked, in the concurrency group `mobile-mbp`: runs never overlap, and a newer queued run replaces an older queued one. It removes its build output when it ends, even after a failure.
+
+`scripts/mobile-build-local.mjs --platform <ios|android>` does the build: `expo prebuild --clean` into `apps/mobile/ios` or `android` (it refuses to run when either exists and removes them afterwards), then:
+
+- **iOS**: `pod install`, `xcodebuild archive` and `-exportArchive` with `method` `app-store-connect`, **automatic signing** for team `9J2K2AFDLJ` with `-allowProvisioningUpdates` and the App Store Connect API key, which covers the app (`com.victorlucas.milagre`) and its Live Activity extension (`.LiveActivity`). Xcode signs with the Apple Distribution certificate in the runner user's login keychain, or with a cloud-managed one when the key has the Admin role. `--upload` sends the IPA to TestFlight with `xcrun altool --upload-app`, which finds the key through a temporary `API_PRIVATE_KEYS_DIR`.
+- **Android**: sets `versionCode`, appends a release `signingConfig` that Gradle reads from `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, then `./gradlew app:assembleRelease app:bundleRelease`. It fails unless the `plugins/with-abi-split-apks.cjs` split wrote all three ABI APKs. The workflow attaches them to the newest GitHub release under the names Mobile release uses and keeps the AAB as a 14-day run artifact, for upload to Google Play by hand.
+
+Both platforms embed `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, the client key the app sends to `updates.milagre.cloud`. A build without it never checks for updates, so the script refuses to build without it.
+
+The build number is one past the highest of App Store Connect's builds (every page of them). `--number-only` prints it and stops, and the workflow's optional `build_number` input overrides it. Both platforms of one run share it. App Store Connect never sees an Android number, so before building Android the workflow reads the `versionCode` of the newest published `-android` APK with `aapt2` and, when the number isn't above it, raises it to one past that, or fails when `build_number` asked for it: Android won't install an APK over one with a higher `versionCode`.
+
+Publishing, checking and rolling back OTA bundles for these builds is Hot Updater's flow, documented with it on `release/native-1`.
+
+| Environment      | Secrets                                                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mobile-release` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_API_KEY`, `EXPO_PUBLIC_HOT_UPDATER_API_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
+
+No keystore lives on the MacBook Pro. `ANDROID_KEYSTORE_BASE64` is the upload keystore, base64-encoded: before checkout the workflow decodes it into a mode-600 `mktemp` file under the runner's temp directory, passes that path to the script as `ANDROID_KEYSTORE_PATH`, and deletes it in an `always()` step. The runner needs Xcode, CocoaPods, a JDK 17 and the Android SDK.
 
 ## Desktop packages
 

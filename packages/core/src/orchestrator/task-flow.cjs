@@ -1,3 +1,4 @@
+const { chatLink } = require("@milagre/shared/chat-link");
 const { projectMentionTokens } = require("@milagre/shared/prompt-parts");
 const { projectOfKey } = require("@milagre/shared/agent-runs");
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
@@ -106,6 +107,16 @@ function createReplyDrafts({ store, ports, calls }) {
 
 /** The thread's event for a task that just started or failed to, or null. */
 function startEvent(task, answers) {
+  if (task?.state === "started" && !task.limit && task.review) {
+    const link = task.projectPath && task.sessionId != null ? chatLink(task) : null;
+    return {
+      role: "bot",
+      taskId: task.id,
+      kind: "text",
+      text: link ? `Review started. Follow its Chat: ${link}` : "Review started. Open the task to follow it.",
+      answers,
+    };
+  }
   if (task?.state === "started" && !task.limit)
     return {
       role: "event",
@@ -312,7 +323,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
   const stops = createStops({ store, ports, settle, say, assistant, now });
 
   function announce(task, answers = null) {
-    const event = startEvent(task, answers);
+    const event = startEvent(task, answers ?? (task?.review ? lookupMessage(store, task.id)?.id : null));
     if (event) say(event);
     return task;
   }
@@ -445,18 +456,18 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         services,
       });
       timings.calls?.routed(messageId, routed.intent);
-      if (!store.task(taskId)) return null;
-      if (stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
+      if (!store.task(taskId) || stops.dropped(taskId, messageId) || (await stops.heldBack(taskId, messageId, routed.intent))) return null;
       timings.enter(taskId, "reply");
       const route = routeForTask(task, routed, projects, ports.remote?.thisMac?.() ?? null, store, others);
-      if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       if (!store.task(taskId)) return null;
       settle(messageId);
-      const brief = route.brief;
+      const { brief } = route;
       const told = { reply, drafting, route, router: config.router };
       const base = {
         title: route.title,
+        ...(route.review && { review: true }),
+        ...(route.replyOnly && { outcome: "reply" }),
         role: route.role,
         reason: { ...task.reason, project: route.reason },
         ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)), checks: brief.checks } : {}),
@@ -469,7 +480,7 @@ function createTaskFlow({ store, ports, settings, now, starting, timings, projec
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
-      tellTask(told, taskId, "text", `On it: ${route.title}.`, ", so I matched the Project by keywords");
+      tellTask(told, taskId, "text", route.review ? "Preparing the review task." : `On it: ${route.title}.`, ", so I matched the Project by keywords");
       await access.allow(taskId, store.task(taskId).projectPath);
       if (route.question) {
         timings.enter(taskId, "waiting");
