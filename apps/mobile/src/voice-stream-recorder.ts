@@ -62,7 +62,14 @@ export function createPcmRecorder(onPcm: (pcm: Int16Array) => void, createStream
       limit = null;
       await starting;
       const current = stream;
-      if (!current?.isStreaming) {
+      if (!current) {
+        recording = false;
+        return;
+      }
+      if (!current.isStreaming) {
+        try {
+          current.stop();
+        } catch {}
         recording = false;
         return;
       }

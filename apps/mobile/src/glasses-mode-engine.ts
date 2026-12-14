@@ -149,15 +149,16 @@ export function createGlassesEngine(input: {
     chime,
     openMic: async () => {
       if (!(await askForMicrophone()).granted) throw new Error(MICROPHONE_BLOCKED);
-      tracker.reset();
       touch();
       mic = await openGlassesMic(onFrame);
       touch();
       nowPlaying(LISTENING_LABEL, 1);
-      armQuiet();
     },
     closeMic: stopMic,
-    heardSoFar: () => tracker.heard(),
+    listenAgain: () => {
+      tracker.reset();
+      armQuiet();
+    },
     transcribe,
     respond: (text) => context().heard(text),
     apologize: (problem) => speak(spokenGlassesProblem(problem, language)),
