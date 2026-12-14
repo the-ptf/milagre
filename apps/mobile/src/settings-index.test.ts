@@ -12,7 +12,7 @@ const shared = (name: string) => `../../../packages/shared/src/${name}`;
  */
 const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   fleet: ["app/(tabs)/(settings)/fleet.tsx", shared("use-fleet.ts")],
-  computers: ["app/(tabs)/(settings)/computers.tsx"],
+  computers: ["app/(tabs)/(settings)/computers.tsx", "fleet-computers.tsx"],
   routines: ["app/(tabs)/(routines)/routines.tsx"],
   appearance: ["app/(tabs)/(settings)/appearance.tsx", "appearance-section.tsx", "app-icon-section.tsx", "custom-theme-section.tsx"],
   "chat-display": [
@@ -74,7 +74,8 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
 const NOT_INDEXED: Record<string, string> = {
   // The row opens a page that is itself in SETTINGS_PAGES, so search finds the page by its own name.
   "fleet: Open Church": "shown only when opening a disabled feature directly",
-  "computers: Fleet": "opens the Fleet page",
+  "computers: Your fleet": "drawn only with Fleet on; search finds the Fleet page by its own name",
+  "computers: Leave fleet": "drawn only with Fleet on; the Fleet page, found by its own name, has Leave fleet too",
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "accounts: Usage limits": "opens the Usage limits page",

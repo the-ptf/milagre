@@ -344,6 +344,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      if (base === "fleet-copy" && !(id in modules))
+        return load("fleet-copy.ts", { "react-native": modules["react-native"] ?? { Platform: { OS: "ios" } } }, "", cache);
       if (["browser-back", "save-computer"].includes(base) && !(id in modules)) return load(base + ".ts", modules, "", cache);
       if (base === "use-saved-hosts" && !(id in modules))
         return load(
@@ -21652,6 +21654,9 @@ test("Add computer can remove the public fallback before pairing a pasted invita
       usePairingSteps: () => ({ step: { kind: "idle" }, start: (value) => connected.push(value), connect() {}, cancel() {} }),
     },
     "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet() {} },
+    "../fleet-native": { useFleetState: () => ({ state: { fleet: false, snapshot: null }, removed: false }) },
+    "../fleet-choices": { fleetSelf: () => undefined },
     "../icons": { Icon: "Icon" },
     "../settings-list": { Group: "Group", Row: "Row" },
     "../ui": {
@@ -21684,6 +21689,587 @@ test("Add computer can remove the public fallback before pairing a pasted invita
   assert.equal(connected[0].relay.url, direct[0]);
   assert.deepEqual(Array.from(connected[0].relay.direct), direct);
   assert.equal(connected[0].relay.key, identity.key);
+});
+
+// Fleet screens draw their own parts (FleetMap, FleetJoinState, RequestCard...) in place, as React would.
+function drawFleet(node) {
+  if (Array.isArray(node)) return node.map(drawFleet);
+  if (!node || typeof node !== "object" || !node.props) return node;
+  if (typeof node.type === "function") return drawFleet(node.type(node.props));
+  return "children" in node.props ? { ...node, props: { ...node.props, children: drawFleet(node.props.children) } } : node;
+}
+const fleetKey = "k".repeat(43);
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const fleetPhone = { id: "p", name: "Phone", kind: "phone", key: fleetKey, host: null, role: "admin", access: "full", scope: "all" };
+const fleetStudio = {
+  id: "c1",
+  name: "Studio",
+  kind: "computer",
+  key: fleetKey,
+  host: { hostId: "h".repeat(22), key: fleetKey, url: "wss://relay.example" },
+  role: "admin",
+  access: "full",
+  scope: "all",
+};
+const fleetIn = (members = [fleetPhone, fleetStudio], requests = []) => ({ fleet: "f", snapshot: { me: "p", revision: 3, members, requests }, checked: 1 });
+
+function fleetComputersScreen({ fleetOn, view }) {
+  const host = hookHost();
+  const routes = [];
+  const commands = [];
+  const { FLEET_CHANNEL_TOKEN } = require("@milagre/shared/fleet");
+  const studio = { id: "relay:studio", name: "Studio", address: "relay:studio", token: FLEET_CHANNEL_TOKEN, relay: fleetStudio.host, lastUsed: 0 };
+  const lab = { id: "lab", name: "Lab", address: "https://lab.example", token: "a".repeat(64), lastUsed: 0 };
+  const session = { hosts: [studio, lab], loadHosts: async () => {}, client: { url: studio.id } };
+  const shared = {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Platform: { OS: "ios" }, Pressable: "Pressable", Text: "Text", View: "View" },
+    "expo-router": {
+      Stack: { Screen: "Screen", Toolbar: Object.assign(({ children }) => children, { Button: "ToolbarButton", View: "ToolbarView" }) },
+      router: { push: (route) => routes.push(route) },
+      useIsFocused: () => true,
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+  };
+  const fleetComputers = load("fleet-computers.tsx", {
+    ...shared,
+    "./session": { useSession: () => session },
+    "./phone-name-native": { phoneName: "" },
+    "./use-computer-status": { useComputerStatus: () => ({ [studio.id]: "online", [lab.id]: "offline" }), useRouteChanges() {} },
+    "./routes-native": { lanRoutes: { kind: () => "lan", address: () => "192.168.1.20" } },
+    "./computer-map": { ComputerMap: "ComputerMap", hostMachine: (value, reach) => ({ id: value.id, name: value.name, state: reach }) },
+    "./confirm-store": { confirm: async () => true },
+    "./fleet-native": {
+      fleetCommand: async (command) => void commands.push(command),
+      useFleetEmpty: () => null,
+      useFleetPoll() {},
+      useFleetState: () => view,
+    },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+    },
+  });
+  const { default: Computers } = load("app/(tabs)/(settings)/computers.tsx", {
+    ...shared,
+    "../fleet-setting": { useFleetSetting: () => [fleetOn] },
+    "@milagre/shared/chat-scopes": require("@milagre/shared/chat-scopes"),
+    "../session": { useSession: () => session },
+    "../hosts-native": { savedHosts: {} },
+    "../phone-name-native": { phoneName: "" },
+    "../computer-actions": { statusLine: () => "", isDesktopComputer: () => true },
+    "../use-computer-status": { useComputerStatus: () => ({}), useRouteChanges() {} },
+    "../icons": { Icon: "Icon" },
+    "../routes-native": { lanRoutes: { kind: () => null, address: () => null } },
+    "../computer-map": { ComputerMap: "ComputerMap", hostMachine: (value) => ({ id: value.id }), useComputersView: () => ["map", () => {}] },
+    "../fleet-computers": fleetComputers,
+    "../ui": {
+      EmptyState: "EmptyState",
+      ErrorNotice: "ErrorNotice",
+      Group: "Group",
+      HeaderButton: "HeaderButton",
+      ListRow: "ListRow",
+      PageScroll: "PageScroll",
+      RowCheckbox: "RowCheckbox",
+      Segmented: "Segmented",
+    },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(Computers());
+    },
+  };
+}
+
+test("Computers keeps the paired list and its Map/List switch with Fleet off, and is the Fleet map alone with Fleet on", async () => {
+  const off = fleetComputersScreen({ fleetOn: false, view: { state: fleetIn(), removed: false } }).render();
+  assert.equal(find(off, (node) => node.type === "Segmented")?.props.label, "Show computers as");
+  assert.equal(find(off, (node) => node.type === "ToolbarButton").props.accessibilityLabel, "Add computer");
+
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn(), removed: false } });
+  const tree = screen.render();
+  assert.equal(
+    find(tree, (node) => node.type === "Segmented"),
+    undefined,
+    "no Map/List switch with Fleet on",
+  );
+  assert.match(texts(tree), /Everything your fleet shares with this iPhone\./);
+  const map = find(tree, (node) => node.type === "ComputerMap");
+  assert.deepEqual(
+    map.props.machines.map((machine) => [machine.name, machine.state, machine.route]),
+    [
+      ["Studio", "active", "LAN"],
+      ["Lab", "offline", "Offline"],
+    ],
+  );
+  assert.equal(map.props.hubLabel, "In your fleet · reaches 2");
+  map.props.onOpen("relay:studio");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/fleet-computer", params: { id: "relay:studio" } });
+  map.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } }, "a direct pairing keeps its own settings page");
+  const add = find(tree, (node) => node.type === "ToolbarButton");
+  assert.equal(add.props.accessibilityLabel, "Add a device");
+  add.props.onPress();
+  assert.equal(screen.routes.at(-1), "/fleet-invite");
+  assert.equal(find(tree, (node) => node.type === "ListRow" && node.props.title === "Your fleet").props.subtitle, "2 members · you're an admin");
+  find(tree, (node) => node.type === "ListRow" && node.props.title === "Leave fleet").props.onPress();
+  await settle();
+  assert.deepEqual(plain(screen.commands), [{ op: "leave" }]);
+
+  const member = fleetComputersScreen({ fleetOn: true, view: { state: fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio]), removed: false } }).render();
+  assert.ok(find(member, (node) => node.type === "ComputerMap"));
+  assert.equal(
+    find(member, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "a member can't invite, so there is no +",
+  );
+});
+
+test("Add a device shows the fleet invite with its countdown, shares or copies the link, and makes a new code once it runs out", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const host = hookHost({ effects: true });
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"c".repeat(64)}`;
+  const calls = [];
+  const { default: FleetInvite } = load("app/fleet-invite.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View", Share: { share: async (content) => void calls.push(["share", content.message]) } },
+    "expo-router": { router: { back() {} } },
+    "expo-clipboard": { setStringAsync: async (text) => void calls.push(["copy", text]) },
+    "react-native-svg": { __esModule: true, default: "Svg", Path: "Path", Rect: "Rect" },
+    "@milagre/shared/fleet-qr": require("../packages/shared/src/fleet-qr.mjs"),
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        calls.push([command.op]);
+        return { fleet: "f", snapshot: fleetIn().snapshot, checked: 1, link, until: Date.now() + 10 * 60_000 };
+      },
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { CircleButton: "CircleButton", ErrorNotice: "ErrorNotice", PillButton: "PillButton", SheetBody: "SheetBody", SheetHeader: "SheetHeader" },
+  });
+  const render = () => {
+    host.begin();
+    return FleetInvite();
+  };
+  render();
+  await settle();
+  let tree = render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Add a device");
+  assert.ok(
+    find(tree, (node) => node.type === "Svg"),
+    "the invite shows as a QR code",
+  );
+  assert.match(texts(tree), /Works for 10:00/);
+  assert.match(texts(tree), /Scan this with Milagre on the other device, then allow it when the request pops up\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Share").props.onPress();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Copy link").props.onPress();
+  await settle();
+  assert.deepEqual(plain(calls), [["invite"], ["share", link], ["copy", link]]);
+  assert.ok(find(render(), (node) => node.type === "PillButton" && node.props.title === "Copied"));
+  t.mock.timers.tick(10 * 60_000);
+  tree = render();
+  assert.match(texts(tree), /This code expired\./);
+  assert.equal(
+    find(tree, (node) => node.type === "PillButton" && node.props.title === "Share"),
+    undefined,
+  );
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "New code").props.onPress();
+  render();
+  await settle();
+  assert.match(texts(render()), /Works for 10:00/);
+  assert.equal(calls.filter(([op]) => op === "invite").length, 2);
+});
+
+test("Computers with Fleet on and no fleet offers Join your fleet, and says so when an admin removed this phone", () => {
+  const screen = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: null, snapshot: null, checked: 0 }, removed: false } });
+  const tree = screen.render();
+  const paired = find(tree, (node) => node.type === "ComputerMap");
+  assert.equal(paired.props.hubLabel, "Paired with this iPhone");
+  assert.deepEqual(
+    paired.props.machines.map((machine) => machine.name),
+    ["Lab"],
+    "direct pairings stay on Computers outside a fleet",
+  );
+  paired.props.onOpen("lab");
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/computer", params: { id: "lab" } });
+  assert.equal(
+    find(tree, (node) => node.type === "ToolbarButton"),
+    undefined,
+    "the empty state holds the way in",
+  );
+  const empty = find(tree, (node) => node.type === "EmptyState");
+  assert.equal(empty.props.title, "Join your fleet");
+  empty.props.action.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1" } });
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  assert.deepEqual(plain(screen.routes.at(-1)), { pathname: "/add-computer", params: { fleet: "1", paste: "1" } });
+
+  const removed = fleetComputersScreen({ fleetOn: true, view: { state: { fleet: "f", snapshot: null, checked: 0 }, removed: true } }).render();
+  assert.equal(find(removed, (node) => node.type === "EmptyState").props.title, "You were removed from your fleet");
+  const waiting = fleetComputersScreen({
+    fleetOn: true,
+    view: { state: { fleet: "f", snapshot: { pending: true, code: "123456", until: 1 }, checked: 0 }, removed: false },
+  }).render();
+  assert.equal(find(waiting, (node) => node.type === "EmptyState").props.title, "Waiting for an admin");
+});
+
+function fleetInviteScanner({ state }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const sheets = [];
+  const link = `milagre://fleet?id=${"a".repeat(43)}&invite=${"b".repeat(64)}`;
+  const { default: AddComputer } = load("app/add-computer.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { View: "View", Text: "Text", Pressable: "Pressable", StyleSheet: { absoluteFill: {} }, Linking: {}, Platform: { OS: "ios" } },
+    "expo-router": { router: { dismissAll() {}, replace: (route) => routes.push(route), back() {} }, useLocalSearchParams: () => ({ fleet: "1" }) },
+    "expo-camera": { CameraView: "CameraView", useCameraPermissions: () => [{ granted: true }, () => {}] },
+    "expo-clipboard": { getStringAsync: async () => link },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/pairing-link": require("@milagre/shared/pairing-link"),
+    "../fleet-setting": { useFleetSetting: () => [true] },
+    "../pairing": require("@milagre/shared/pairing-link"),
+    "../pairing-steps": { PairingStepView: "PairingStepView", usePairingSteps: () => ({ step: { kind: "idle" }, start() {}, connect() {}, cancel() {} }) },
+    "../pairing-approval": { usePairingCode: () => null },
+    "../confirm-store": { confirmSheet: (...args) => sheets.push(args) },
+    "../fleet-native": { useFleetState: () => ({ state, removed: false }) },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../icons": { Icon: "Icon" },
+    "../ui": {
+      CircleButton: "CircleButton",
+      ErrorNotice: "ErrorNotice",
+      Field: "Field",
+      PageScroll: "PageScroll",
+      PillButton: "PillButton",
+      Group: "Group",
+      ListRow: "ListRow",
+      SheetHeader: "SheetHeader",
+    },
+  });
+  return {
+    routes,
+    sheets,
+    render() {
+      host.begin();
+      return AddComputer();
+    },
+  };
+}
+
+test("the Fleet + scanner reads fleet invites only, asks before joining and opens the waiting screen", async () => {
+  const scanner = fleetInviteScanner({ state: { fleet: null, snapshot: null, checked: 0 } });
+  let tree = scanner.render();
+  assert.equal(find(tree, (node) => node.type === "SheetHeader").props.title, "Join fleet");
+  assert.equal(
+    find(tree, (node) => node.type === "ListRow"),
+    undefined,
+    "no pairing rows when scanning a fleet invite",
+  );
+  find(tree, (node) => node.type === "CameraView").props.onBarcodeScanned({ data: "milagre://pair?relay=x" });
+  tree = scanner.render();
+  assert.match(find(tree, (node) => node.type === "ErrorNotice").props.message, /not a fleet invite/);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  const [[title, message, buttons]] = scanner.sheets;
+  assert.equal(title, "Join this fleet?");
+  assert.equal(message, "An admin will check a code before you're in.");
+  assert.deepEqual(
+    plain(buttons).map((button) => button.text),
+    ["Join", "Cancel"],
+  );
+  buttons[0].onPress();
+  assert.deepEqual(plain(scanner.routes), [{ pathname: "/fleet-join", params: { id: "a".repeat(43), invite: "b".repeat(64) } }]);
+
+  const member = fleetInviteScanner({ state: fleetIn() });
+  find(member.render(), (node) => node.type === "PillButton" && node.props.title === "Paste a link instead").props.onPress();
+  await settle();
+  assert.equal(member.sheets.length, 0);
+  assert.match(find(member.render(), (node) => node.type === "ErrorNotice").props.message, /already in a fleet\. Leave it before joining another\./);
+});
+
+function fleetJoinScreen({ read, joined, local = { fleet: null, snapshot: null, checked: 0 }, hold, holdJoin }) {
+  const host = hookHost({ effects: true });
+  const routes = [];
+  const commands = [];
+  let view = { state: { fleet: null, snapshot: null, checked: 0 }, removed: false };
+  const { default: FleetJoin } = load("app/fleet-join.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "expo-router": {
+      router: { replace: (route) => routes.push(route), back: () => routes.push("back"), navigate: (route) => routes.push(route) },
+      useLocalSearchParams: () => ({ id: "a".repeat(43), invite: "b".repeat(64) }),
+    },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/fleet": require("@milagre/shared/fleet"),
+    "../fleet-native": {
+      async fleetCommand(command) {
+        commands.push(command.op);
+        if (command.op === "local") {
+          if (hold) await hold;
+          return local;
+        }
+        if (command.op === "join") {
+          if (holdJoin) await holdJoin;
+          if (joined instanceof Error) throw joined;
+          return joined;
+        }
+        if (command.op === "read") {
+          const next = read();
+          if (next instanceof Error) throw next;
+          view = { state: next, removed: false };
+          return next;
+        }
+        return { fleet: null, snapshot: null, checked: 0 };
+      },
+      useFleetState: () => view,
+    },
+    "../fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "../fleet-code": { CodeCells: "CodeCells" },
+    "../display-clock": { useDisplayNow: () => Date.now() },
+    "../ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", ProgressBar: "ProgressBar" },
+  });
+  return {
+    routes,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(FleetJoin());
+    },
+  };
+}
+
+const refused = () => Object.assign(new Error("Fleet request refused."), { status: 403 });
+
+test("joining a fleet shows the code while an admin decides, then You're in from the directory", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  let answer = () => ({ fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 });
+  const screen = fleetJoinScreen({ read: () => answer(), joined: { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 } });
+  assert.match(texts(screen.render()), /Sending your request/);
+  await settle();
+  let tree = screen.render();
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  assert.match(texts(tree), /Waiting for an admin/);
+  assert.match(texts(tree), /Code works for 5:00/);
+  assert.match(texts(tree), /No request on their screen\? They need Milagre open on a computer in your fleet\./);
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  tree = screen.render();
+  assert.match(texts(tree), /You're in the fleet/);
+  assert.match(texts(tree), /with Chats only\. 1 computer is on their way\./);
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Show computers").props.onPress();
+  assert.deepEqual(plain(screen.routes), ["back", "/computers"]);
+  assert.deepEqual(plain(screen.commands), ["local", "join", "read"]);
+});
+
+test("a join an admin refuses reads Request denied, and one nobody answers reads The code expired", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const denied = fleetJoinScreen({ read: refused, joined: pending });
+  denied.render();
+  await settle();
+  denied.render();
+  t.mock.timers.tick(3000);
+  await settle();
+  let tree = denied.render();
+  assert.match(texts(tree), /Request denied/);
+  assert.ok(denied.commands.includes("forget"), "a refused join forgets the fleet on this phone");
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Scan again").props.onPress();
+  assert.deepEqual(plain(denied.routes), [{ pathname: "/add-computer", params: { fleet: "1" } }]);
+
+  const expired = fleetJoinScreen({ read: () => pending, joined: pending });
+  expired.render();
+  await settle();
+  expired.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  tree = expired.render();
+  assert.match(texts(tree), /The code expired/);
+  assert.deepEqual(
+    findAll(tree, (node) => node.type === "PillButton").map((node) => node.props.title),
+    ["Scan again", "Close"],
+  );
+});
+
+test("a join keeps the saved credential when retrying the same fleet, and an approval that lands at expiry still lets it in", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "a".repeat(43), snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const retry = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "a".repeat(43), snapshot: null, checked: 0 } });
+  retry.render();
+  await settle();
+  assert.deepEqual(plain(retry.commands), ["local", "join"], "no forget before joining the same fleet again");
+  const other = fleetJoinScreen({ read: () => pending, joined: pending, local: { fleet: "o".repeat(43), snapshot: null, checked: 0 } });
+  other.render();
+  await settle();
+  assert.deepEqual(plain(other.commands), ["local", "forget", "join"]);
+
+  let answer = () => pending;
+  const late = fleetJoinScreen({ read: () => answer(), joined: pending });
+  late.render();
+  await settle();
+  late.render();
+  t.mock.timers.tick(5 * 60_000 - 3000);
+  await settle();
+  answer = () => fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  t.mock.timers.tick(3000);
+  await settle();
+  assert.match(texts(late.render()), /You're in the fleet/);
+  assert.ok(!late.commands.includes("forget"), "an admitted phone keeps its credential");
+});
+
+test("after the countdown ends the join says Checking until the directory answers, and a cancelled join that got in keeps its credential", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const until = 1_000_000 + 5 * 60_000;
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until }, checked: 0 };
+  const offline = fleetJoinScreen({ read: () => new Error("The network connection was lost."), joined: pending });
+  offline.render();
+  await settle();
+  offline.render();
+  t.mock.timers.tick(5 * 60_000);
+  await settle();
+  const tree = offline.render();
+  assert.match(texts(tree), /Checking…/);
+  assert.doesNotMatch(texts(tree), /The code expired/);
+  assert.ok(!offline.commands.includes("forget"), "nothing is forgotten before the directory answers");
+
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const admitted = fleetIn([{ ...fleetPhone, role: "member", access: "chats" }, fleetStudio]);
+  const late = fleetJoinScreen({ read: () => admitted, joined: admitted, holdJoin: hold });
+  late.render();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"]);
+  find(late.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(late.commands), ["local", "join"], "a join that came back allowed is kept, not forgotten");
+
+  for (const [failure, forgets] of [
+    [new Error("The network connection was lost."), false],
+    [Object.assign(new Error("Fleet request refused."), { status: 403 }), true],
+  ]) {
+    let open;
+    const gate = new Promise((resolve) => (open = resolve));
+    const lost = fleetJoinScreen({ read: () => pending, joined: failure, holdJoin: gate });
+    lost.render();
+    await settle();
+    find(lost.render(), (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+    open();
+    await settle();
+    assert.equal(
+      lost.commands.includes("forget"),
+      forgets,
+      forgets ? "a refused join is forgotten" : "a join with no answer keeps its credential for the next read",
+    );
+  }
+});
+
+test("Cancel while the join is starting sends no join", async () => {
+  let release;
+  const hold = new Promise((resolve) => (release = resolve));
+  const pending = { fleet: "f", snapshot: { pending: true, code: "482913", until: Date.now() + 60_000 }, checked: 0 };
+  const screen = fleetJoinScreen({ read: () => pending, joined: pending, hold });
+  const tree = screen.render();
+  find(tree, (node) => node.type === "PillButton" && node.props.title === "Cancel").props.onPress();
+  release();
+  await settle();
+  assert.deepEqual(plain(screen.commands), ["local"]);
+  assert.deepEqual(plain(screen.routes), ["back"]);
+});
+
+function fleetRequestsOverlay(initial) {
+  const host = hookHost({ effects: true });
+  const commands = [];
+  const view = { state: initial, removed: false };
+  const { FleetRequests } = load("fleet-requests.tsx", {
+    react: host,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Text: "Text", View: "View" },
+    "react-native-reanimated": { default: { View: "AnimatedView" }, FadeInUp: "FadeInUp", FadeOutUp: "FadeOutUp" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_target, key) => key }),
+    "@milagre/shared/computer-map": require("../packages/shared/src/computer-map.ts"),
+    "./fleet-native": { fleetCommand: async (command) => void commands.push(command), useFleetPoll() {}, useFleetState: () => view },
+    "./fleet-choices": require("../apps/mobile/src/fleet-choices.ts"),
+    "./fleet-code": { CodeCells: "CodeCells" },
+    "./ui": { ErrorNotice: "ErrorNotice", PillButton: "PillButton", Segmented: "Segmented" },
+  });
+  return {
+    view,
+    commands,
+    render() {
+      host.begin();
+      return drawFleet(jsx(FleetRequests, {}));
+    },
+  };
+}
+
+test("a join request drops in for an admin, arms Allow after a moment and sends the chosen access", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const request = { member: ipad, code: "482913", until: 1_000_000 + 272_000 };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [request]));
+  let tree = overlay.render();
+  assert.match(texts(tree), /Ana's iPad wants to join/);
+  assert.match(texts(tree), /4:32 left/);
+  assert.match(texts(tree), /Allow only if their screen shows this code\./);
+  assert.doesNotMatch(texts(tree), /can answer too/);
+  assert.equal(find(tree, (node) => node.type === "CodeCells").props.code, "482913");
+  const allow = () => find(overlay.render(), (node) => node.type === "PillButton" && node.props.title === "Allow");
+  assert.equal(allow().props.disabled, true, "Allow waits before it can be tapped");
+  t.mock.timers.tick(500);
+  assert.equal(allow().props.disabled, false);
+  find(overlay.render(), (node) => node.type === "Segmented").props.onChange("full");
+  allow().props.onPress();
+  await settle();
+  assert.deepEqual(plain(overlay.commands), [{ op: "allow", id: "q", code: "482913", revision: 3, scope: "all", access: "full", role: "member" }]);
+  tree = overlay.render();
+  assert.equal(tree, null, "the card leaves once answered here");
+  overlay.view.state = fleetIn(undefined, [{ ...request, code: "777111" }]);
+  assert.match(texts(overlay.render()), /Ana's iPad wants to join/, "a new request from the same device shows again");
+
+  const stale = fleetRequestsOverlay(fleetIn(undefined, [{ ...request, member: { ...ipad, id: "s" } }]));
+  stale.render();
+  t.mock.timers.tick(500);
+  find(stale.render(), (node) => node.type === "Segmented").props.onChange("full");
+  stale.view.state = fleetIn([{ ...fleetPhone, role: "approver", access: "chats" }, fleetStudio], [{ ...request, member: { ...ipad, id: "s" } }]);
+  find(stale.render(), (node) => node.type === "PillButton" && node.props.title === "Allow").props.onPress();
+  await settle();
+  assert.equal(stale.commands[0].access, "chats", "a chats-only approver can't hand out full control");
+
+  const members = fleetRequestsOverlay(fleetIn([{ ...fleetPhone, role: "member" }, fleetStudio], [request]));
+  assert.equal(members.render(), null, "members don't answer join requests");
+});
+
+test("a join request another admin answers first says so and slides away", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  const ipad = { id: "q", name: "Ana's iPad", kind: "phone", key: fleetKey, host: null };
+  const overlay = fleetRequestsOverlay(fleetIn(undefined, [{ member: ipad, code: "482913", until: 1_000_000 + 272_000 }]));
+  overlay.render();
+  overlay.view.state = fleetIn([fleetPhone, fleetStudio, { ...ipad, role: "member", access: "chats", scope: "all" }]);
+  overlay.render();
+  const tree = overlay.render();
+  assert.match(texts(tree), /Allowed on another computer/);
+  assert.match(texts(tree), /Ana's iPad · Nothing to do here\./);
+  t.mock.timers.tick(3200);
+  overlay.render();
+  assert.equal(overlay.render(), null);
 });
 
 function pairingLinkScreen({ hosts = [], params, connects = true }) {

@@ -161,6 +161,7 @@ export { default as SearchRemoveIcon } from "@hugeicons/core-free-icons/SearchRe
 export { default as SecurityCheckIcon } from "@hugeicons/core-free-icons/SecurityCheckIcon";
 export { default as SentIcon } from "@hugeicons/core-free-icons/SentIcon";
 export { default as Settings01Icon } from "@hugeicons/core-free-icons/Settings01Icon";
+export { default as Share01Icon } from "@hugeicons/core-free-icons/Share01Icon";
 export { default as Shield01Icon } from "@hugeicons/core-free-icons/Shield01Icon";
 export { default as ShieldAlertIcon } from "@hugeicons/core-free-icons/ShieldAlertIcon";
 export { default as ShuffleIcon } from "@hugeicons/core-free-icons/ShuffleIcon";

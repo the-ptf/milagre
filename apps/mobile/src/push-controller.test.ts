@@ -174,6 +174,8 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
 
 const SHEETS_OVER_PAGES = new Set([
   "computer-updates",
+  "fleet-computer",
+  "fleet-invite",
   "design-share-sheet",
   "flow-step",
   "flow-add-step",

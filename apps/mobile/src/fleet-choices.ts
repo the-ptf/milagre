@@ -1,5 +1,7 @@
-import { FLEET_LEASE_MS, canReach, type FleetState } from "@milagre/shared/fleet";
+import { FLEET_CHANNEL_TOKEN, FLEET_LEASE_MS, canReach, type FleetMember, type FleetSnapshot, type FleetState } from "@milagre/shared/fleet";
+import { machineKindOf, routeName, type MapMachine } from "@milagre/shared/computer-map";
 import type { SavedHost } from "./hosts-store";
+import { seenAgo } from "./seen-ago.ts";
 
 export type FleetChoice = { name?: string; hidden?: boolean; forgotten?: boolean };
 type Choices = Record<string, FleetChoice>;
@@ -96,4 +98,101 @@ export function fleetEmptyReason(enabled: boolean, state: Pick<FleetState, "flee
   const sharing = computers.filter((member) => member.host);
   if (!sharing.length) return "not-sharing";
   return sharing.some((member) => canReach(me, member)) ? null : "out-of-scope";
+}
+
+type Directory = FleetSnapshot;
+type Request = FleetSnapshot["requests"][number];
+
+export function fleetDirectory(state: Pick<FleetState, "snapshot"> | null | undefined): Directory | null {
+  const snapshot = state?.snapshot;
+  return snapshot && "members" in snapshot ? snapshot : null;
+}
+
+export function fleetSelf(state: Pick<FleetState, "snapshot"> | null | undefined): FleetMember | null {
+  const directory = fleetDirectory(state);
+  return directory?.members.find((member) => member.id === directory.me) ?? null;
+}
+
+export const canInvite = (member: FleetMember | null): boolean => !!member && member.role !== "member";
+
+export const isFleetHost = (host: Pick<SavedHost, "token">): boolean => host.token === FLEET_CHANNEL_TOKEN;
+
+const ROLE: Record<FleetMember["role"], string> = { member: "you're a member", approver: "you approve joins", admin: "you're an admin" };
+
+export function fleetCardDetail(directory: Directory): string {
+  const me = directory.members.find((member) => member.id === directory.me);
+  const count = directory.members.length === 1 ? "1 member" : `${directory.members.length} members`;
+  return me ? `${count} · ${ROLE[me.role]}` : count;
+}
+
+export type JoinOutcome = "waiting" | "allowed" | "denied" | "expired";
+
+/** Where a join stands: in once the directory lists this device, refused when it drops the request before it ran out. */
+export function joinOutcome(state: Pick<FleetState, "snapshot"> | null, failure: { status?: number } | null, until: number, now = Date.now()): JoinOutcome {
+  if (fleetSelf(state)) return "allowed";
+  if (failure?.status === 403) return now >= until ? "expired" : "denied";
+  return now >= until ? "expired" : "waiting";
+}
+
+export function fleetRemoved(before: Pick<FleetState, "snapshot"> | null, failure: { status?: number }): boolean {
+  return failure.status === 403 && fleetSelf(before) !== null;
+}
+
+export function countdown(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export type AnsweredRequest = { id: string; name: string; allowed: boolean };
+
+/** One join request, told apart from a later request by the same device. */
+export const requestKey = (request: Pick<Request, "member" | "code">) => `${request.member.id}:${request.code}`;
+
+/** Requests another approver answered: gone from the directory, not answered here (by `requestKey`) and not run out. */
+export function answeredElsewhere(before: Request[], after: Directory, answeredHere: ReadonlySet<string>, now = Date.now()): AnsweredRequest[] {
+  const open = new Set(after.requests.map(requestKey));
+  return before.flatMap((request) => {
+    const id = request.member.id;
+    if (open.has(requestKey(request)) || answeredHere.has(requestKey(request))) return [];
+    const allowed = after.members.some((member) => member.id === id);
+    if (!allowed && request.until <= now) return [];
+    return [{ id, name: request.member.name, allowed }];
+  });
+}
+
+export type FleetNode = MapMachine & { connecting: boolean };
+
+/** A computer on the Fleet map: in use while this phone works on it, standby while it answers, connecting while checked. */
+export function fleetNode(
+  host: SavedHost,
+  reachability: "online" | "checking" | "offline",
+  { inUse, lan, address, lastSeen }: { inUse: boolean; lan: boolean; address: string | null; lastSeen?: number },
+  now = Date.now(),
+): FleetNode {
+  const relayHost = host.relay ? host.relay.url : host.address;
+  const seen = seenAgo(lastSeen ?? host.lastUsed, now);
+  const online = reachability === "online";
+  return {
+    id: host.id,
+    name: host.name,
+    kind: machineKindOf(host.name),
+    state: online ? (inUse ? "active" : "standby") : reachability === "checking" ? "standby" : "offline",
+    route: online ? routeName(lan ? "lan" : "relay", { address, relayHost }) : reachability === "checking" ? "" : "Offline",
+    detail: online
+      ? inUse
+        ? "In use now"
+        : "Online"
+      : reachability === "checking"
+        ? "Connecting…"
+        : seen
+          ? seen.charAt(0).toUpperCase() + seen.slice(1)
+          : "Offline",
+    direction: "out",
+    connecting: reachability === "checking",
+  };
+}
+
+export function fleetMemberFor(directory: Directory | null, host: Pick<SavedHost, "relay">): FleetMember | null {
+  const hostId = host.relay?.hostId;
+  return (hostId && directory?.members.find((member) => member.host?.hostId === hostId)) || null;
 }
