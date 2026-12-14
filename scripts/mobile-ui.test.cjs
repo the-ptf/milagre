@@ -22875,12 +22875,16 @@ test("a task Chat disconnected before its first read only claims a saved copy on
 
 function angeloScreens() {
   const home = load("orchestrator-home.ts", {});
+  const routes = [];
   const screen = () => {
     const react = hookHost({ effects: true });
     let focused = true;
     const { useAngeloBoardTab, useAngeloChatFocus } = load("use-angelo-view.ts", {
       react,
-      "expo-router": { useIsFocused: () => focused },
+      "expo-router": {
+        useIsFocused: () => focused,
+        router: { push: (route) => routes.push(route), canGoBack: () => true, back: () => routes.push("back") },
+      },
       "./orchestrator-home": home,
     });
     return {
@@ -22888,15 +22892,68 @@ function angeloScreens() {
         react.begin();
         return useAngeloBoardTab(host, hidden);
       },
-      chat(host, { active = true, confirmed = true, enabled = true, noConversation = false } = {}) {
+      chat(
+        host,
+        {
+          active = true,
+          confirmed = true,
+          enabled = true,
+          noConversation = false,
+          boardHidden = false,
+          saved = confirmed ? enabled : null,
+          restore = false,
+        } = {},
+      ) {
         react.begin();
         focused = active;
-        useAngeloChatFocus(host, { snapshot: { settings: { enabled } }, confirmed, noConversation });
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden };
+        useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
       },
     };
   };
-  return { home, screen };
+  return { home, screen, routes };
 }
+
+test("Back to a previously read offline Angelo conversation remembers Chat", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a rejected optimistic enable leaves the Angelo Board selection intact", () => {
+  const { home, screen } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const chat = screen();
+  chat.chat("mac", { enabled: false });
+  chat.chat("mac", { saved: false });
+  chat.chat("mac", { enabled: false });
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  chat.chat("mac");
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("a reconnect restores a visible Angelo Board only once and never opens a hidden one", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false });
+  assert.deepEqual(routes, []);
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, active: false });
+  chat.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "done");
+  const hidden = screen();
+  hidden.chat("mac", { restore: true, confirmed: false });
+  hidden.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
 
 test("reconnecting Angelo waits for a confirmed conversation before replacing the saved Board", () => {
   const { home, screen } = angeloScreens();
@@ -22936,7 +22993,7 @@ test("a focused Angelo screen follows the home computer without changing its sav
   const board = screen();
   home.rememberAngeloView("studio", "done");
   const compatibility = screen();
-  compatibility.board("studio", true);
+  compatibility.board("studio", true)[1]("running");
   assert.equal(compatibility.board("studio")[0], "done", "focusing a hidden Board preserves the saved column");
   screen().board("other", true);
   assert.equal(home.lastAngeloBoard("other", false), undefined, "a hidden Board cannot replace Chat on focus");

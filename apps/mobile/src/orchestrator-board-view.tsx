@@ -145,6 +145,7 @@ export function OrchestratorBoardScreen() {
     });
   }, []);
   const settings = snapshot?.settings;
+  if (settings?.boardHidden) return null;
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: "Board" }} />

@@ -1,7 +1,7 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
@@ -434,7 +434,8 @@ export function OrchestratorView() {
   const session = useSession();
   const home = useOrchestratorClient();
   const angelo = useOrchestrator(home.client);
-  useAngeloChatFocus(home.hostId, angelo);
+  const { restoreBoard } = useLocalSearchParams<{ restoreBoard?: string }>();
+  useAngeloChatFocus(home.hostId, angelo, restoreBoard === "1");
   const { snapshot, error, unavailable, noConversation, loading, store, confirmed } = angelo;
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId, confirmed);
   const paneWidth = useDetailPaneWidth();

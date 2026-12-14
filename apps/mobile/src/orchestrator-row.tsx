@@ -107,8 +107,7 @@ export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
         subtitleLines={needs ? 2 : 1}
         onPress={() => {
           const board = lastAngeloBoard(home.hostId, snapshot.settings.boardHidden);
-          onNavigate("/orchestrator", true);
-          if (board) onNavigate("/orchestrator-board", true);
+          onNavigate(board ? { pathname: "/orchestrator", params: { restoreBoard: "1" } } : "/orchestrator", true);
         }}
         onLongPress={() =>
           showActions({
