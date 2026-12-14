@@ -84,12 +84,16 @@ export function settingsCommands(settings: AppSettings, update: (patch: Partial<
   ];
 }
 
-export function settingsPageCommands(open: (section: SettingsSection, row?: string) => void): Command[] {
-  const pages = Object.entries(SECTION_TITLES) as [keyof typeof SECTION_TITLES, string][];
+export type SettingsFleetPages = { enabled: boolean; replaced: boolean };
+
+export function settingsPageCommands(open: (section: SettingsSection, row?: string) => void, fleet?: SettingsFleetPages): Command[] {
+  const hidden = (page: string) => (page === "fleet" && !fleet?.enabled) || (Boolean(fleet?.replaced) && (page === "devices" || page === "this-mac"));
+  const titleOf = (page: string) => (page === "fleet" && fleet?.enabled ? "Devices" : (SECTION_TITLES[page as keyof typeof SECTION_TITLES] ?? page));
+  const pages = (Object.keys(SECTION_TITLES) as (keyof typeof SECTION_TITLES)[]).filter((section) => section === "fleet" || !hidden(section));
   return [
-    ...pages.map(([section, title]): Command => ({
+    ...pages.map((section): Command => ({
       id: `settings-page:${section}`,
-      label: title,
+      label: titleOf(section),
       group: "Settings",
       icon: "settings",
       detail: "Settings",
@@ -97,8 +101,8 @@ export function settingsPageCommands(open: (section: SettingsSection, row?: stri
       searchOnly: true,
       run: () => open(section),
     })),
-    ...SETTINGS_INDEX.map((entry): Command => {
-      const page = SECTION_TITLES[entry.page as keyof typeof SECTION_TITLES] ?? entry.page;
+    ...SETTINGS_INDEX.filter((entry) => !hidden(entry.page)).map((entry): Command => {
+      const page = titleOf(entry.page);
       return {
         id: `settings-row:${entry.page}:${entry.group ?? ""}:${entry.title}`,
         label: entry.title,
