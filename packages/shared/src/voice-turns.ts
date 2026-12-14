@@ -1,3 +1,4 @@
+import { callAcks } from "./call-acks.ts";
 import { speechSentences, spokenAnswer, unsaid } from "./orchestrator-voice.mjs";
 
 export { speechSentences, unsaid };
@@ -259,11 +260,11 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
       pending = { id: (ids += 1), words };
       const { id } = pending;
       const ready = Promise.all([words, hold > 0 ? wait(hold) : null]).then(([said]) => said);
-      if (!resumePlayback) return { id, text: ready };
+      if (!resumePlayback) return { id, words, text: ready };
       const timer = setTimeout(() => {
         if (pending?.id === id) resumePlayback();
       }, 1000);
-      return { id, text: ready.finally(() => clearTimeout(timer)) };
+      return { id, words, text: ready.finally(() => clearTimeout(timer)) };
     },
     /** The speaker started again before the last turn went out: its words wait for the next turn. */
     resume() {
@@ -272,6 +273,8 @@ export function spokenRequest({ holdMs, wait = pause }: { holdMs: number; wait?:
       pending = null;
       return true;
     },
+    /** Whether the turn `id` is still waiting out its hold, nothing having resumed it. */
+    pending: (id: number) => pending?.id === id,
     /** Whether the turn `id` is still the one to send, nothing having resumed it; the request is then empty again. */
     settle(id: number) {
       if (pending?.id !== id) return false;
@@ -400,8 +403,8 @@ export function createLoudnessSpeech() {
 }
 
 type Ref<T> = { current: T };
-type ReplySpeaker = { add: (text: string) => void; finish: () => void };
-type CallMessage = {
+export type ReplySpeaker = { add: (text: string) => void; finish: () => void };
+export type CallMessage = {
   id: string;
   role: string;
   text: string;
@@ -412,8 +415,11 @@ type CallMessage = {
   sentAs?: string | null;
 };
 
-/** What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said. */
-export type CallWaiting = { after: Set<string>; spoken: string };
+/**
+ * What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said.
+ * `gated`: sent before the continuation hold ran out, so nothing of its answer plays until the hold says it stands.
+ */
+export type CallWaiting = { after: Set<string>; spoken: string; gated?: boolean };
 
 /** The parts of a live call the reply and thinking helpers read and move on. */
 export type CallRefs = {
@@ -445,7 +451,7 @@ function awaited(messages: readonly CallMessage[], refs: Pick<CallRefs, "callRef
 export function speakReply(messages: readonly CallMessage[], refs: CallRefs, speaker: () => ReplySpeaker) {
   const { waiting, live, spokenText } = refs;
   let wait = waiting.current;
-  if (!wait || live.current === "off" || live.current === "setup") return;
+  if (!wait || wait.gated || live.current === "off" || live.current === "setup") return;
   const said = awaited(messages, refs, wait);
   if (!said) return;
   const draft = said.replyDraft ?? "";
@@ -680,6 +686,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
   stopMessage: (messageId: string) => void;
 }) {
   const { refs, playback, timing, create, synthesize, move, listen, stop, fail } = options;
+  const acks = new Map<string, T>();
+  let ack = callAcks("en");
 
   function report(issue: CallIssue) {
     if (refs.live.current === "off") return;
@@ -702,6 +710,8 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     const made = create({
       async synthesize(line) {
         if (fallback) return fallback;
+        const said = acks.get(line);
+        if (said) return said;
         turn?.requested();
         const result = await synthesize(line);
         if (result.audio.length) turn?.received();
@@ -739,8 +749,23 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
     for (const id of dueStops(messages, refs)) options.stopMessage(id);
   }
 
+  /** Says a short word while the answer is still coming, when nothing of it has been heard yet. */
+  function acknowledge() {
+    const wait = refs.waiting.current;
+    if (!wait || wait.gated || wait.spoken || (playback.current && !playback.current.stopped)) return;
+    const word = ack.take();
+    if (acks.has(word)) speaker().add(word);
+  }
+
   return {
+    acknowledge,
     prepare(language: "en" | "pt") {
+      ack = callAcks(language);
+      for (const word of ack.words)
+        void synthesize(word).then(
+          (line) => void acks.set(word, line),
+          () => {},
+        );
       const text = language === "pt" ? "Confira a conversa." : "Please check the chat.";
       const prepared: { text: string; line?: T } = { text };
       options.notice.current = prepared;
@@ -752,14 +777,15 @@ export function callPlayback<T extends VoiceLine, S extends ReplySpeaker & { sto
         () => {},
       );
     },
-    send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>) {
+    send(heard: string, turn: VoiceTiming, messages: readonly CallMessage[], send: (text: string, call: string) => Promise<unknown>, gated = false) {
       stop(true);
       abandon(messages);
       move("thinking");
-      refs.waiting.current = { after: new Set(messages.map((message) => message.id)), spoken: "" };
+      refs.waiting.current = { after: new Set(messages.map((message) => message.id)), spoken: "", ...(gated && { gated }) };
       refs.spokenText.current = "";
       timing.current = turn;
       turn.sent();
+      if (!gated) acknowledge();
       void send(heard, refs.callRef.current).catch(() => {
         if (timing.current === turn && refs.waiting.current && !refs.waiting.current.spoken) report("send");
       });

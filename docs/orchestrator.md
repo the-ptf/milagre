@@ -221,10 +221,17 @@ and send the selected scope to the assistant Chat.
 
 ## What a call hears
 
-Smart Turn on desktop and 650 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
-Whisper transcribes. They allow another 900 ms on desktop or 450 ms on the phone for speech detection to register a
-continuation. If the caller resumes, `spokenRequest` joins the transcripts in order and sends one message. If the
-next sound is only a cough, the call sends the words it already held.
+Smart Turn on desktop and 500 ms of quiet on the phone mark a possible end of speech. Both apps keep listening while
+Whisper transcribes, and send the words the moment they are written down (`sendTurn` in `voice-speculation.ts`), so
+the router works through the continuation hold instead of after it. The hold (900 ms on desktop, 450 ms on the phone)
+now only gates playback: the message's wait is `gated`, and `speakReply` plays nothing of its answer until the hold
+ends with nothing more said (`openGate`). If the caller resumes during the hold, `spokenRequest` keeps the words, the
+next turn sends them joined, and that send abandons the early message like any new question. If the next sound is
+only a cough, `keepEarly` waits on the early message again instead of sending the same words twice.
+
+Once a question stands, the call says a short word in the call language ("Okay.", "Hmm.", "Tá.", made by Kokoro at
+setup, `call-acks.ts`) unless some of the answer is already playing (`acknowledge`). It goes through the reply's
+speaker, so the phone's echo check and barge-in treat it like any line, and the answer's first sentence follows it.
 
 While Angelo speaks, the phone compares microphone loudness with the playing line even on devices without system
 echo cancellation. It lowers the volume first and pauses only for sustained speech above the echo. A filler or echo

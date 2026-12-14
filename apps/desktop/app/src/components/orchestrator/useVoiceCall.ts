@@ -10,8 +10,6 @@ import {
   resumeAll,
   toggleMicrophone,
   createTurnTracker,
-  heardOwnVoice,
-  onlyFiller,
   pcm16,
   speakReply,
   replyTimeout,
@@ -24,6 +22,7 @@ import {
   type CallWaiting,
   type TurnEvent,
 } from "@milagre/shared/voice-turns";
+import { keepEarly, sendTurn } from "@milagre/shared/voice-speculation";
 import { speakLine } from "../../lib/call-voice";
 import { stopOrchestratorMessage } from "../../lib/orchestrator-store";
 import { useSettings } from "../../lib/settings";
@@ -255,25 +254,22 @@ export function useVoiceCall(
       tracker.current.reset();
       const interrupted = Boolean(playback.current?.paused);
       const turn = voiceTiming("desktop", tracker.current.lastVoiceAt);
-      const text = (written ?? transcribe(audio)).catch((cause: unknown) => {
-        fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`);
-        return "";
-      });
-      const ready = text.then((value) => {
-        turn.transcribed();
-        return value;
-      });
+      const ready = (written ?? transcribe(audio))
+        .catch((cause: unknown) => (fail(`Couldn't hear that: ${cause instanceof Error ? cause.message : String(cause)}`), ""))
+        .then((value) => (turn.transcribed(), value));
       const ended = request.current.end(ready, interrupted || !audio.length ? 0 : undefined, interrupted ? resumeSpeaking : undefined);
-      const heard = await ended.text;
-      if (!request.current.settle(ended.id) || live.current === "off" || live.current === "muted") return;
-      if (onlyFiller(heard) || (interrupted && heardOwnVoice(heard, spokenText.current))) {
-        if (!carryOn() && live.current === "listening") listen();
-        return;
-      }
-      setError(null);
-      response().send(heard, turn, known.current, config.current.send);
+      await sendTurn({
+        ended,
+        request: request.current,
+        interrupted,
+        refs,
+        messages: () => known.current,
+        response,
+        carryOn: () => carryOn() || (live.current === "listening" && listen()),
+        send: (heard, gated) => (setError(null), response().send(heard, turn, known.current, config.current.send, gated)),
+      });
     },
-    [carryOn, fail, listen, response, resumeSpeaking, setError, transcribe],
+    [carryOn, fail, listen, refs, response, resumeSpeaking, setError, transcribe],
   );
 
   const onTurn = useCallback(
@@ -281,6 +277,7 @@ export function useVoiceCall(
       const now = live.current;
       if (event.type === "start" && now === "listening" && request.current.resume()) return;
       if (event.type === "start" && now === "thinking" && holdThinking(refs)) {
+        request.current.resume();
         pauseReply(playback.current);
         move("listening");
       } else if (now !== "listening" && now !== "speaking") return;
@@ -291,6 +288,7 @@ export function useVoiceCall(
         move("listening");
         return;
       }
+      if (event.type === "misfire" && keepEarly(refs, request.current)) return void carryOn();
       if (event.type === "misfire" && request.current.holding) return void endTurn(new Float32Array(0), Promise.resolve(""));
       if (event.type === "misfire") return void carryOn();
       const turn = tracker.current.turn;

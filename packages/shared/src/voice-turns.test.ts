@@ -31,6 +31,7 @@ import {
   type CallWaiting,
 } from "./voice-turns.ts";
 import { speakableDraft, spokenAnswer } from "./orchestrator-voice.mjs";
+import { CALL_ACKS } from "./call-acks.ts";
 
 const frame = (level: number) => new Float32Array(FRAME).fill(level);
 
@@ -539,6 +540,23 @@ function callWithVoice() {
   return { refs, response, spoken, errors, synthesized, speakers, line, stopped };
 }
 
+test("a question that stands gets a short word at once, made at setup, unless its answer already started", async () => {
+  const { refs, response, spoken, speakers } = callWithVoice();
+  response.prepare("pt");
+  await Promise.resolve();
+  await Promise.resolve();
+  const turn = voiceTiming("phone", 0);
+  response.send("o que está rodando?", turn, [], async () => {});
+  assert.deepEqual(spoken, ["Tá."]);
+  assert.deepEqual(await speakers[0]!.synthesize("Tá."), { audio: "pcm", sampleRate: 24000 });
+  refs.playback.current = null;
+  response.send("e agora?", turn, [], async () => {}, true);
+  assert.deepEqual(spoken, ["Tá."]);
+  refs.waiting.current = { after: new Set(), spoken: "Duas tarefas," };
+  response.acknowledge();
+  assert.deepEqual(spoken, ["Tá."]);
+});
+
 test("a timeout speaks the cached notice once, ignores late speech and resumes listening", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { refs, response, spoken, errors, synthesized, speakers, line } = callWithVoice();
@@ -552,7 +570,7 @@ test("a timeout speaks the cached notice once, ignores late speech and resumes l
   assert.match(errors[0]!, /longer/);
   assert.deepEqual(spoken, ["Please check the chat."]);
   assert.equal(await speakers[1]!.synthesize(spoken[0]!), line);
-  assert.deepEqual(synthesized, spoken);
+  assert.deepEqual(synthesized.slice(CALL_ACKS.en.length), spoken);
   speakers[1]!.onStart();
   speakers[0]!.onDone();
   assert.equal(refs.live.current, "speaking");
