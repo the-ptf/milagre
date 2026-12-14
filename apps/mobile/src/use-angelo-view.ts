@@ -4,7 +4,14 @@ import type { BoardColumn } from "@milagre/shared/orchestrator";
 import { lastAngeloBoard, rememberAngeloView, subscribeAngeloView } from "./orchestrator-home";
 import type { OrchestratorState } from "./orchestrator-store";
 
-function useAngeloViewFocus(hostId: string | null, tab: BoardColumn | null, ready: boolean, restoreBoard = false) {
+type BoardRestore = "skip" | "wait" | "open";
+
+function boardRestore({ confirmed, savedSettings, snapshot }: OrchestratorState): BoardRestore {
+  if (!confirmed || !!savedSettings?.boardHidden !== !!snapshot?.settings.boardHidden) return "wait";
+  return savedSettings?.boardHidden ? "skip" : "open";
+}
+
+function useAngeloViewFocus(hostId: string | null, tab: BoardColumn | null, ready: boolean, restore: BoardRestore = "skip") {
   const focused = useIsFocused();
   const first = useRef(true);
   const focus = useRef<{ pendingHost: string | null } | null>(null);
@@ -17,18 +24,20 @@ function useAngeloViewFocus(hostId: string | null, tab: BoardColumn | null, read
     focus.current ??= { pendingHost: hostId };
     if (focus.current.pendingHost !== hostId) focus.current.pendingHost = null;
     if (!focus.current.pendingHost) return;
-    if (first.current && restoreBoard && lastAngeloBoard(hostId, false)) router.push("/orchestrator-board");
-    else if (ready) rememberAngeloView(focus.current.pendingHost, tab);
+    if (first.current && lastAngeloBoard(hostId, restore === "skip")) {
+      if (restore === "wait") return;
+      router.push("/orchestrator-board");
+    } else if (ready) rememberAngeloView(focus.current.pendingHost, tab);
     else return;
     focus.current.pendingHost = null;
-  }, [focused, hostId, ready, restoreBoard, tab]);
+  }, [focused, hostId, ready, restore, tab]);
   return focused;
 }
 
-export function useAngeloChatFocus(hostId: string | null, { snapshot, savedSettings, noConversation }: OrchestratorState, restoreBoard: boolean) {
-  const enabled = !!savedSettings?.enabled && !!snapshot?.settings.enabled;
-  const restore = restoreBoard && !savedSettings?.boardHidden && !snapshot?.settings.boardHidden;
-  useAngeloViewFocus(hostId, null, enabled && !noConversation, enabled && restore);
+export function useAngeloChatFocus(hostId: string | null, state: OrchestratorState, restoreBoard: boolean) {
+  const enabled = !!state.savedSettings?.enabled && !!state.snapshot?.settings.enabled;
+  const restore = restoreBoard && enabled ? boardRestore(state) : "skip";
+  useAngeloViewFocus(hostId, null, enabled && !state.noConversation, restore);
 }
 
 export function useAngeloBoardTab(hostId: string | null, hidden: boolean) {

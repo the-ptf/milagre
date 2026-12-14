@@ -22900,13 +22900,14 @@ function angeloScreens() {
           enabled = true,
           noConversation = false,
           boardHidden = false,
+          savedHidden = boardHidden,
           saved = confirmed ? enabled : null,
           restore = false,
         } = {},
       ) {
         react.begin();
         focused = active;
-        const savedSettings = saved === null ? null : { enabled: saved, boardHidden };
+        const savedSettings = saved === null ? null : { enabled: saved, boardHidden: savedHidden };
         useAngeloChatFocus(host, { snapshot: { settings: { enabled, boardHidden } }, confirmed, noConversation, savedSettings }, restore);
       },
     };
@@ -22918,6 +22919,44 @@ test("Back to a previously read offline Angelo conversation remembers Chat", () 
   const { home, screen } = angeloScreens();
   home.rememberAngeloView("mac", "review");
   screen().chat("mac", { confirmed: false, saved: true });
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+});
+
+test("returning to Angelo after time away waits for fresh Board visibility on the same computer", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "review");
+  const chat = screen();
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "review");
+  chat.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), undefined);
+
+  home.rememberAngeloView("mac", "needs");
+  const visible = screen();
+  visible.chat("mac", { restore: true, confirmed: false, saved: true, boardHidden: true });
+  assert.equal(home.lastAngeloBoard("mac", false), "needs");
+  visible.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+});
+
+test("a pending hide preserves the Angelo column until the computer accepts or rejects it", () => {
+  const { home, screen, routes } = angeloScreens();
+  home.rememberAngeloView("mac", "done");
+  const pending = { restore: true, boardHidden: true, savedHidden: false };
+  const rejected = screen();
+  rejected.chat("mac", pending);
+  assert.deepEqual(routes, []);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+  rejected.chat("mac", { restore: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
+  assert.equal(home.lastAngeloBoard("mac", false), "done");
+
+  const accepted = screen();
+  accepted.chat("mac", pending);
+  accepted.chat("mac", { restore: true, boardHidden: true });
+  assert.deepEqual(routes, ["/orchestrator-board"]);
   assert.equal(home.lastAngeloBoard("mac", false), undefined);
 });
 
@@ -22943,7 +22982,7 @@ test("a reconnect restores a visible Angelo Board only once and never opens a hi
   assert.deepEqual(routes, ["/orchestrator-board"]);
   assert.equal(home.lastAngeloBoard("mac", false), "review");
   chat.chat("mac", { restore: true, active: false });
-  chat.chat("mac", { restore: true });
+  chat.chat("mac", { restore: true, confirmed: false, saved: true });
   assert.deepEqual(routes, ["/orchestrator-board"]);
   assert.equal(home.lastAngeloBoard("mac", false), undefined);
 

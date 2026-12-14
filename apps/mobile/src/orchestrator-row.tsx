@@ -12,7 +12,6 @@ import { useTheme } from "./theme";
 import { ListRow, pressStyle } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
-import { lastAngeloBoard } from "./orchestrator-home";
 import { columnItems } from "./orchestrator-board";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 
@@ -105,10 +104,7 @@ export function OrchestratorRow({ onNavigate }: { onNavigate: Destination }) {
         title={snapshot.settings.name}
         subtitle={subtitle}
         subtitleLines={needs ? 2 : 1}
-        onPress={() => {
-          const board = lastAngeloBoard(home.hostId, snapshot.settings.boardHidden);
-          onNavigate(board ? { pathname: "/orchestrator", params: { restoreBoard: "1" } } : "/orchestrator", true);
-        }}
+        onPress={() => onNavigate({ pathname: "/orchestrator", params: { restoreBoard: "1" } }, true)}
         onLongPress={() =>
           showActions({
             title: snapshot.settings.name,
