@@ -1,8 +1,8 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { CALL_LANGUAGES } from "@milagre/shared/orchestrator-voice";
-import { spokenGlassesListening, spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
+import { spokenGlassesProblem, type GlassesLanguage } from "@milagre/shared/glasses-mode";
 import { createLoudnessSpeech, createTurnTracker, onlyFiller, pcm16 } from "@milagre/shared/voice-turns";
-import { createPhoneSpeaker, playCallChime, type PhoneSpeaker } from "./orchestrator-call-audio";
+import { createPhoneSpeaker, playCallChime, playThinkingCue, type PhoneSpeaker } from "./orchestrator-call-audio";
 import { createPhoneSilero, type PhoneSilero } from "./orchestrator-call-vad";
 import { holdGlassesAudio, openGlassesMic, type GlassesMic } from "./glasses-mode-audio";
 import { glassesRemote } from "./glasses-remote";
@@ -50,7 +50,6 @@ export function createGlassesEngine(input: {
   let vad: PhoneSilero | null = null;
   let speechModel = "";
   let language: GlassesLanguage = "en";
-  let prompt: { key: string; line: Promise<Line> } | null = null;
   let quiet: ReturnType<typeof setTimeout> | null = null;
   let ownAudioAt = Number.NEGATIVE_INFINITY;
   const touch = () => {
@@ -70,27 +69,10 @@ export function createGlassesEngine(input: {
     void glassesRemote?.updateNowPlayingAsync(TITLE, label, rate).catch(() => {});
   };
 
-  const voiceKey = (line: string, voices: GlassesVoices) => `${voices.language}|${voices.en}|${voices.pt}|${voices.speed}|${line}`;
-
   const synthesize = (line: string): Promise<Line> => {
     const { client, voices } = context();
     if (!client || !voices) return Promise.reject(new Error("No computer"));
-    const key = voiceKey(line, voices);
-    if (prompt?.key === key) return prompt.line;
     return client.call<Line>("voice:synthesize", [line, voices]);
-  };
-
-  const warmPrompt = () => {
-    const { client, voices } = context();
-    if (!client || !voices) return;
-    const line = spokenGlassesListening(language);
-    const key = voiceKey(line, voices);
-    if (prompt?.key === key) return;
-    const audio = client.call<Line>("voice:synthesize", [line, voices]);
-    prompt = { key, line: audio };
-    audio.catch(() => {
-      if (prompt?.key === key) prompt = null;
-    });
   };
 
   const clearQuiet = () => {
@@ -152,6 +134,11 @@ export function createGlassesEngine(input: {
   };
 
   const chime = (kind: "start" | "end") => ownAudio(() => playCallChime(kind));
+  const think = (signal: AbortSignal) => {
+    touch();
+    signal.addEventListener("abort", touch, { once: true });
+    return playThinkingCue(signal);
+  };
 
   const ptt = createGlassesPtt({
     now: () => Date.now(),
@@ -160,7 +147,6 @@ export function createGlassesEngine(input: {
     speaking: () => !!speaker,
     stopSpeaking: stopSpeaker,
     chime,
-    prompt: () => speak(spokenGlassesListening(language)),
     openMic: async () => {
       if (!(await askForMicrophone()).granted) throw new Error(MICROPHONE_BLOCKED);
       tracker.reset();
@@ -229,7 +215,6 @@ export function createGlassesEngine(input: {
       vad = session.vad;
       language = session.language;
       ready = true;
-      warmPrompt();
     },
     onEnd: () => {
       ready = false;
@@ -250,6 +235,7 @@ export function createGlassesEngine(input: {
     },
     speak,
     chime,
+    think,
     canAnnounce: () => ready && ptt.phase === "idle" && !speaker,
     dispose: () => {
       subscription?.remove();

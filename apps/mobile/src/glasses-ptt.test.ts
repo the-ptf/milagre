@@ -28,7 +28,6 @@ function harness(patch: Partial<GlassesPttSteps> = {}) {
       speaking = false;
     },
     chime: async (kind) => own(`chime:${kind}`),
-    prompt: async () => own("prompt"),
     openMic: async () => own("mic:open"),
     closeMic: async () => own("mic:close"),
     heardSoFar: () => new Float32Array([0.5]),
@@ -56,9 +55,9 @@ function harness(patch: Partial<GlassesPttSteps> = {}) {
   };
 }
 
-const TURN = ["chime:start", "prompt", "mic:open"];
+const TURN = ["mic:open", "chime:start"];
 
-test("a temple tap chimes, says the listening prompt once, then opens the microphone", async () => {
+test("a temple tap opens the microphone, then chimes once it listens", async () => {
   const { ptt, calls, phases } = harness();
   ptt.press();
   await settle();
@@ -67,7 +66,7 @@ test("a temple tap chimes, says the listening prompt once, then opens the microp
   assert.equal(ptt.phase, "listening");
 });
 
-test("play/pause commands our own chime, prompt and microphone set off never start another turn", async () => {
+test("play/pause commands our own chime and microphone set off never start another turn", async () => {
   let echoes = 0;
   const box: { ptt?: ReturnType<typeof createGlassesPtt> } = {};
   const echoed = (name: string) => async () => {
@@ -78,7 +77,6 @@ test("play/pause commands our own chime, prompt and microphone set off never sta
   };
   const { ptt, calls, own, later } = harness({
     chime: async (kind) => echoed(`chime:${kind}`)(),
-    prompt: echoed("prompt"),
     openMic: echoed("mic:open"),
     closeMic: echoed("mic:close"),
     respond: echoed("respond"),
@@ -90,7 +88,7 @@ test("play/pause commands our own chime, prompt and microphone set off never sta
   void ptt.end(new Float32Array(4));
   await settle(40);
   assert.deepEqual(calls, [...TURN, "mic:close", "chime:end", "transcribe:4", "respond"]);
-  assert.equal(calls.filter((call) => call === "prompt").length, 1);
+  assert.equal(calls.filter((call) => call === "chime:start").length, 1);
   assert.equal(ptt.phase, "idle");
 });
 
@@ -104,11 +102,11 @@ test("one tap delivered several times opens one microphone", async () => {
   assert.deepEqual(calls, TURN);
 });
 
-test("a tap while the prompt is still playing is ignored", async () => {
+test("a tap while the start chime is still playing is ignored", async () => {
   let release!: () => void;
   const { ptt, calls, later } = harness({
-    prompt: () => {
-      calls.push("prompt");
+    chime: (kind) => {
+      calls.push(`chime:${kind}`);
       return new Promise<void>((resolve) => (release = resolve));
     },
   });
@@ -140,7 +138,7 @@ test("silence ends the turn once even if a tap lands at the same time", async ()
   later(ECHO_MS);
   ptt.press();
   await settle(4);
-  assert.deepEqual(calls.slice(3), ["mic:close", "chime:end", "transcribe:3", "respond:what is running"]);
+  assert.deepEqual(calls.slice(TURN.length), ["mic:close", "chime:end", "transcribe:3", "respond:what is running"]);
 });
 
 test("a tap while the answer is being worked out is ignored", async () => {
@@ -159,7 +157,7 @@ test("a tap while the answer is being worked out is ignored", async () => {
   reply();
   await settle();
   assert.equal(ptt.phase, "idle");
-  assert.equal(calls.filter((call) => call === "prompt").length, 1);
+  assert.equal(calls.filter((call) => call === "chime:start").length, 1);
 });
 
 test("a tap while the answer is spoken stops it and starts a new turn", async () => {
@@ -180,7 +178,7 @@ test("a tap while the answer is spoken stops it and starts a new turn", async ()
   later(ECHO_MS);
   ptt.press();
   await settle(4);
-  assert.deepEqual(calls.slice(-4), ["speech:stop", ...TURN]);
+  assert.deepEqual(calls.slice(-(TURN.length + 1)), ["speech:stop", ...TURN]);
   assert.equal(ptt.phase, "listening");
 });
 
@@ -250,13 +248,10 @@ test("a message that can't be sent says so once and shows why", async () => {
   assert.equal(ptt.phase, "idle");
 });
 
-test("the chime and prompt failing still open the microphone", async () => {
+test("a failing chime still leaves the microphone listening", async () => {
   const { ptt, calls } = harness({
     chime: async () => {
       throw new Error("no audio");
-    },
-    prompt: async () => {
-      throw new Error("no computer");
     },
   });
   ptt.press();
@@ -283,10 +278,13 @@ test("a microphone that won't open reports why and lets the next tap try again",
   assert.equal(ptt.phase, "listening");
 });
 
-test("ending the session mid-prompt never opens the microphone", async () => {
+test("ending the session while the microphone opens closes it again", async () => {
   let release!: () => void;
   const { ptt, calls } = harness({
-    prompt: () => new Promise<void>((resolve) => (release = resolve)),
+    openMic: () => {
+      calls.push("mic:open");
+      return new Promise<void>((resolve) => (release = resolve));
+    },
   });
   ptt.press();
   await settle();
@@ -294,5 +292,5 @@ test("ending the session mid-prompt never opens the microphone", async () => {
   release();
   await settle();
   assert.equal(ptt.phase, "idle");
-  assert.deepEqual(calls, ["chime:start", "mic:close"]);
+  assert.deepEqual(calls, ["mic:open", "mic:close", "mic:close"]);
 });
